@@ -231,10 +231,22 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   }
   function shortPositions(v){
     if(!v.shortBook)return ''
-    return '<h3>미상환 공매도</h3>'+(v.shortBook.positions.map(p=>
-      '<p><b>'+(p.venture?'선단':'시설')+' #'+p.asset+'</b> · '+atlas.area(0,p.continent)+' · '+lender(p.bank,v.privateBanks)+
+    const custodian=id=>{
+      const bank=v.privateBanks?.find(b=>b.bank===id)
+      return bank?bankName(bank):'민간은행 #'+number(id)
+    }
+    const positions=v.shortBook.positions.map(p=>
+      '<p><b>'+(p.venture?'선단':'시설')+' #'+p.asset+'</b> · '+atlas.area(0,p.continent)+' · '+custodian(p.bank)+
       '<br>미상환 '+shares(p.count)+' · 발행 '+shares(p.outstanding)+'<br>주당 '+money(p.price)+
-      ' · 현재 주가 기준 상환 평가액 '+money(p.notional)+'</p>').join('')||'<p>미상환 공매도가 없습니다.</p>')
+      ' · 현재 주가 기준 상환 평가액 '+money(p.notional)+
+      '<br>공매도 대금 '+money(p.proceeds)+' · 진입 단가 '+money(p.entryPrice)+
+      ' · 추가 대차 한도 '+shares(p.canBorrow)+'</p>').join('')
+    const margins=(v.shortBook.margins??[]).map(m=>
+      '<p><b>'+custodian(m.bank)+'</b> · 증거금 '+money(m.margin)+
+      ' · 필요 증거금 '+money(m.marginRequired)+' · 추가 납입 기준 '+money(m.callLine)+
+      (m.coverTurn==null?'':'<br>'+(m.underCallLine?'증거금 추가 납입 필요':'증거금 충족')+
+        ' · '+number(m.coverTurn+1)+'주차 진행 시 강제 상환 기준 확인')+'</p>').join('')
+    return '<h3>미상환 공매도</h3>'+(positions||'<p>미상환 공매도가 없습니다.</p>')+margins
   }
 
   function shortMarkets(v){
@@ -396,7 +408,11 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     bindMarketBoard(v,group===6)
     byId('group').onchange=changeGroup
     if(byId('choice')){
-      const update=()=>{byId('selection').innerHTML=text(a.options[Number(byId('choice').value)].label,op)}
+      const update=()=>{
+        const option=a.options[Number(byId('choice').value)]
+        byId('selection').innerHTML=text(option.label,op)+(option.max==null?'':' · 최대 '+shares(option.max))
+        if(op==='SellShort'&&byId('units'))byId('units').max=option.max??''
+      }
       byId('choice').onchange=update
       update()
     }

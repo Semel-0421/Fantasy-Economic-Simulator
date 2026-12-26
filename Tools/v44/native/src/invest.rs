@@ -30,21 +30,35 @@ pub fn short_book(ctx: &SimContext) -> Value {
             "remainingWeeks":traded.then_some((cfg.short_licence_weeks - (ctx.turn() - m.first_trade)).max(0))
         })
     }).collect();
+    let mut margins = std::collections::BTreeMap::new();
     let positions: Vec<_> = views::shares(ctx)
         .shorts
         .into_iter()
         .map(|short| {
+            margins.entry(short.bank).or_insert_with(|| {
+                json!({
+                    "bank":short.bank,
+                    "margin":crate::trade::amount(short.margin),
+                    "marginRequired":crate::trade::amount(short.margin_required),
+                    "callLine":crate::trade::amount(short.call_line),
+                    "coverTurn":short.cover_turn,
+                    "underCallLine":short.margin < short.call_line,
+                })
+            });
             let h = short.holding;
             let notional = i128::from(h.count) * i128::from(h.price);
             json!({
                 "venture":h.venture, "asset":h.asset, "continent":h.continent, "bank":short.bank,
                 "count":h.count, "outstanding":crate::trade::amount(h.outstanding),
-                "price":crate::trade::amount(h.price), "notional":notional.to_string()
+                "price":crate::trade::amount(h.price), "notional":notional.to_string(),
+                "proceeds":crate::trade::amount(short.proceeds),
+                "entryPrice":crate::trade::amount(short.entry_price),
+                "canBorrow":short.can_borrow,
             })
         })
         .collect();
     json!({
-        "markets":markets, "positions":positions,
+        "markets":markets, "positions":positions, "margins":margins.into_values().collect::<Vec<_>>(),
         "terms":{
             "licenceWeeks":cfg.short_licence_weeks,
             "licenceDeposit":crate::trade::amount(cfg.short_licence_deposit),
@@ -127,15 +141,29 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
         let args = json!({"venture":venture,"asset":asset});
         let nation = short_households(&ctx.world, r, venture, asset);
         for bank in private_banks.iter().filter(|bank| bank.nation == nation) {
-            if valid(P::SellShort {
-                venture,
-                asset,
-                count: 1,
-                bank: bank.bank,
-            }) {
+            let max = positions
+                .iter()
+                .find(|short| {
+                    short.bank == bank.bank
+                        && short.holding.venture == venture
+                        && short.holding.asset == asset
+                })
+                .map(|short| short.can_borrow);
+            if max.map_or_else(
+                || {
+                    valid(P::SellShort {
+                        venture,
+                        asset,
+                        count: 1,
+                        bank: bank.bank,
+                    })
+                },
+                |count| count > 0,
+            ) {
                 shorts.push(json!({
                     "label":format!("{label} · {}",bank_label(bank)),
-                    "args":{"venture":venture,"asset":asset,"bank":bank.bank}
+                    "args":{"venture":venture,"asset":asset,"bank":bank.bank},
+                    "max":max,
                 }));
             }
         }

@@ -191,3 +191,25 @@ test('requests on a bare road show travel status without listing the origin offe
   assert.match(stage.innerHTML,/진행 중인 계약/)
   assert.doesNotMatch(stage.innerHTML,/id="previewTake"/)
 })
+
+test('short positions show per-position proceeds and only one margin per bank',()=>{
+  const {counter,view,stage,fields}=setup(0)
+  const position={bank:4,continent:0,asset:10,count:2,outstanding:'30',price:'200',notional:'400',
+    proceeds:'500',entryPrice:'250',canBorrow:3}
+  view.shortBook={positions:[position,{...position,asset:11}],margins:[
+    {bank:4,margin:'499',marginRequired:'600',callLine:'500',coverTurn:12,underCallLine:true}
+  ],terms:{},markets:[]}
+  view.actions.push({op:'SellShort',title:'???',note:'',input:{key:'count',label:'??',min:1},
+    options:[{label:'?? #10',max:3}]})
+  fields.choice={value:'0',focus(){}}
+  fields.selection={}
+  fields.units={}
+  counter.click({dataset:{task:'SellShort'}})
+  counter.render(view)
+  assert.equal((stage.innerHTML.match(/증거금 4 골드 99 실버/g)||[]).length,1)
+  assert.match(stage.innerHTML,/공매도 대금 5 골드 · 진입 단가 2 골드 50 실버/)
+  assert.match(stage.innerHTML,/추가 대차 한도 3주/)
+  assert.match(stage.innerHTML,/13주차 진행 시 강제 상환/)
+  assert.match(fields.selection.innerHTML,/최대 3주/)
+  assert.equal(fields.units.max,3)
+})

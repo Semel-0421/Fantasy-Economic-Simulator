@@ -98,7 +98,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     try{
       geography=await port.rpc('geography')
       playerPlace=geography.player_place
-      landStamp=JSON.stringify(geography.map_tiles?.land)
+      landStamp=JSON.stringify(geography.map_tiles?.land??null)
       if(typeof generateWorldMap!=='function'){fallback=true;return}
       world=await generateWorldMap(view,geography)
     }catch{
@@ -125,9 +125,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         const state=await port.rpc('atlasState')
         playerPlace=state.player_place
         geography={...geography,baseFees:state.baseFees,route_tiles:state.route_tiles}
-        const stamp=JSON.stringify(state.land)
-        if((stamp!==landStamp || !world) && state.land && typeof generateWorldMap==='function'){
-          geography.map_tiles={...geography.map_tiles,land:state.land}
+        const stamp=JSON.stringify(state.land??null)
+        if((stamp!==landStamp || !world) && typeof generateWorldMap==='function'){
+          if(geography.map_tiles)geography.map_tiles={...geography.map_tiles,land:state.land}
           world=await generateWorldMap(v,geography)
           landStamp=stamp
           fallback=false

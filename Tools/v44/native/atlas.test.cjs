@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 
-async function refreshesRoutes(withLand){
+async function refreshesRoutes(withLand, failOnce=false){
   const element = {
     dataset:{},style:{},classList:{toggle(){}},insertAdjacentHTML(){},
     addEventListener(){},append(){},querySelector(){return this},querySelectorAll(){return []}
@@ -33,11 +33,15 @@ async function refreshesRoutes(withLand){
       {from:1,to:2,turns:2,terrain:4}]}}
   const land=withLand?{road:[1]}:null
   const calls=[]
+  let failing=failOnce
   const port={rpc:async op=>{
     calls.push(op)
     if(op==='geography')return {nodes,baseFees:[17,23,24],route_tiles:[[[100,100],[120,100]],[],[]],
       map_tiles:withLand?{land}:null}
-    if(op==='atlasState')return {land,baseFees:[29,23,24],route_tiles:[[[100,100],[110,130],[120,100]],[],[]]}
+    if(op==='atlasState'){
+      if(failing){failing=false;throw Error('temporary atlasState failure')}
+      return {land,baseFees:[29,23,24],route_tiles:[[[100,100],[110,130],[120,100]],[],[]]}
+    }
     throw Error(op)
   }}
   await atlas.prepare(view,port)
@@ -46,8 +50,14 @@ async function refreshesRoutes(withLand){
   assert.equal(stage.innerHTML.match(/기본 [0-9]+/)?.[0],'기본 17')
   assert.doesNotMatch(stage.innerHTML,/110,130/)
   assert.doesNotMatch(stage.innerHTML,/<polyline[^>]*class="(?:track )?road3/)
+  if(failOnce){
+    await atlas.refresh(view,port)
+    atlas.map(view)
+    assert.doesNotMatch(stage.innerHTML,/id="land" class="generated /)
+  }
   await atlas.refresh(view,port)
   atlas.map(view)
+  assert.match(stage.innerHTML,/id="land" class="generated /,'a successful refresh restores the generated map')
   const rendered=[stage.innerHTML.match(/기본 [0-9]+/)?.[0],stage.innerHTML.includes('110,130')]
   assert.deepEqual(rendered,['기본 29',withLand],withLand?'live fee and route geometry with unchanged land':'live fee on a legacy map')
   if(withLand){
@@ -56,7 +66,7 @@ async function refreshesRoutes(withLand){
     assert.doesNotMatch(stage.innerHTML,/<polyline[^>]*class="(?:track )?road[34]/)
     assert.match(stage.innerHTML,/id="routeBook"/)
   }
-  assert.deepEqual(calls,['geography','atlasState'])
+  assert.deepEqual(calls,failOnce?['geography','atlasState','atlasState']:['geography','atlasState'])
 }
 
 function roadMasks(){
@@ -83,6 +93,7 @@ function roadMasks(){
   try{
     await refreshesRoutes(true)
     await refreshesRoutes(false)
+    await refreshesRoutes(false,true)
   }catch(error){failed++;console.error(error.message.slice(0,240))}
   assert.equal(failed,0)
   console.log('PASS atlas direction masks, live route geometry and fees, and empty paths')

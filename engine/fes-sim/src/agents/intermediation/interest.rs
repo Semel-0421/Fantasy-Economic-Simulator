@@ -23,6 +23,7 @@ impl DebtKind {
             Self::Shipper => LateDebt::ShipperDamages,
             Self::Consignor => LateDebt::ConsignorDamages,
             Self::Claim => LateDebt::InsuranceClaim,
+            Self::Commission => LateDebt::Commission,
             Self::SpinOff => return None,
         })
     }
@@ -109,12 +110,6 @@ pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig)
         owed.damages_interest += damages;
         owed.penalty_interest += penalty;
         progress.late_liability = Some(owed);
-    }
-    for terms in table.intermediation.agencies.values_mut() {
-        if let Some(since) = terms.commission_since {
-            let balance = &mut terms.commission_balance;
-            *balance += late.interest(LateDebt::Commission, since, *balance);
-        }
     }
 }
 

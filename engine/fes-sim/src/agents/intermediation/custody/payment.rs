@@ -621,7 +621,7 @@ mod tests {
     use crate::agents::intermediation::Employment;
     use crate::agents::GroupTable;
 
-    const KINDS: [DebtKind; 11] = [
+    const KINDS: [DebtKind; 12] = [
         DebtKind::Wage,
         DebtKind::Toll,
         DebtKind::Tax,
@@ -633,6 +633,7 @@ mod tests {
         DebtKind::EmployerUpkeep,
         DebtKind::EmployerRouteFee,
         DebtKind::SeveranceTax,
+        DebtKind::Commission,
     ];
 
     fn debts(groups: &[i32]) -> Vec<Debt> {

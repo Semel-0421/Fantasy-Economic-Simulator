@@ -867,13 +867,14 @@ fn collect_estate_refunds(ctx: &mut SimContext, group: i32) {
     ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;
 }
 
-const LIQUIDATED: [DebtKind; 6] = [
+const LIQUIDATED: [DebtKind; 7] = [
     DebtKind::Wage,
     DebtKind::Tax,
     DebtKind::EmployerUpkeep,
     DebtKind::EmployerRouteFee,
     DebtKind::Toll,
     DebtKind::Claim,
+    DebtKind::Commission,
 ];
 
 fn is_liquidated_of(debt: &Debt, debtor: Account) -> bool {

@@ -17,7 +17,7 @@ const DEBT: i64 = 10_000;
 /// One week of 10% a year on `DEBT`.
 const WEEK: i64 = 19;
 
-const KINDS: [(DebtKind, LateDebt); 13] = [
+const KINDS: [(DebtKind, LateDebt); 14] = [
     (DebtKind::Wage, LateDebt::Wage),
     (DebtKind::Toll, LateDebt::Toll),
     (DebtKind::Tax, LateDebt::CompanyTax),
@@ -31,6 +31,7 @@ const KINDS: [(DebtKind, LateDebt); 13] = [
     (DebtKind::OwnUpkeep, LateDebt::Upkeep),
     (DebtKind::OwnRouteFee, LateDebt::RouteFee),
     (DebtKind::Claim, LateDebt::InsuranceClaim),
+    (DebtKind::Commission, LateDebt::Commission),
 ];
 
 fn grow(solo: &mut Solo) {

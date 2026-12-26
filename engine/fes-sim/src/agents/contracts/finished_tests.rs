@@ -426,7 +426,6 @@ fn closed_agency(ctx: &mut SimContext, transport: Option<i32>) -> i32 {
         commission_balance: 0,
         penalty_balance: 3,
         closed_turn: Some(CLOSE),
-        commission_since: None,
     };
     table.intermediation.agencies.insert(id, terms);
     let shelf = AgencyShelf {

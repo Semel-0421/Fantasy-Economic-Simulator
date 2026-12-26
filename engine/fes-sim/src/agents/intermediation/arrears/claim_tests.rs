@@ -52,13 +52,17 @@ impl Insurance {
     }
 
     fn owes(&mut self, debtor: Account, insured: usize, outstanding: i64) {
+        self.owes_kind(DebtKind::Claim, debtor, insured, outstanding);
+    }
+
+    fn owes_kind(&mut self, kind: DebtKind, debtor: Account, insured: usize, outstanding: i64) {
         let ctx = self.sim.context_mut();
         let seat = ctx.world.get::<GroupTable>().node[self.insurer as usize];
         let debt = Debt {
             debtor,
             creditor: Account::Group(self.insured[insured]),
             currency: node_currency(ctx.services.get::<NodeTable>(), seat),
-            kind: DebtKind::Claim,
+            kind,
             accrual_turn: ctx.turn(),
             row: None,
             outstanding,
@@ -246,16 +250,18 @@ fn a_claim_abroad_waits_for_the_reserve_of_the_other_currency() {
 }
 
 #[test]
-fn a_retained_company_pays_the_claims_it_owes() {
+fn a_retained_company_pays_the_claims_and_commissions_it_owes() {
     let mut rig = Insurance::new();
     let insurer = Account::Group(rig.insurer);
     rig.owes(insurer, 0, 70);
+    rig.owes_kind(DebtKind::Commission, insurer, 1, 30);
     let (row, receiver) = (0, rig.insured[1]);
     let estate = CompanyEstate { row, receiver };
     let company = rig.insurer;
     let table = rig.world().get_mut::<ContractTable>();
     let estates = &mut table.intermediation.company_estates;
     estates.insert(company, estate);
-    assert_eq!(rig.next_week(insurer, 90), 70);
+    assert_eq!(rig.next_week(insurer, 120), 100);
     assert_eq!((rig.stated(), rig.cash(0)), ((0, [0, 0]), 70));
+    assert_eq!(rig.cash(1), 30);
 }

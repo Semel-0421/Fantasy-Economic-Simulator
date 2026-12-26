@@ -1,4 +1,5 @@
 //! Collect toll, tax and employer operating claims in their weekly order.
+use super::creditor_payment::pay_creditor;
 use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRows};
 use super::partnership::call::Funding;
 use super::partnership::purse::tagged_debt_paid;
@@ -44,15 +45,15 @@ pub(crate) fn owed_on_own_account(world: &WorldState, debt: &Debt) -> bool {
     matches!(debt.debtor, Account::Merchant(row) if on_own_account(world, row))
 }
 
-/// The insurance claims of earlier weeks. They are paid before the week's tax books are read,
-/// because the insured earns a claim when it receives it.
+/// The insurance claims and agency commissions of earlier weeks. They are paid before the week's
+/// tax books are read, because the creditor earns them when it receives them.
 pub(crate) fn collect_claims(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
 ) {
     let table = world.try_get::<ContractTable>();
-    let is_claim = |debt: &Debt| debt.kind == DebtKind::Claim;
+    let is_claim = |debt: &Debt| matches!(debt.kind, DebtKind::Claim | DebtKind::Commission);
     if table.is_some_and(|table| table.intermediation.debts.iter().any(is_claim)) {
         collect_due(world, nodes, conversion, |debt, week| {
             is_claim(debt) && debt.accrual_turn < week
@@ -169,6 +170,10 @@ fn pay_claim(
             );
         }
         DebtKind::Claim => return pay_insurance_claim(world, nodes, conversion, debt),
+        DebtKind::Commission => {
+            let terms = (debt, TransferKind::AgencyCommission);
+            return pay_creditor(world, nodes, conversion, terms);
+        }
         DebtKind::Toll
             if linked_toll || matches!(debt.debtor, Account::Group(_) | Account::Facility(_)) =>
         {
@@ -368,11 +373,15 @@ pub(crate) fn attach_debts(table: &mut ContractTable, detached: Vec<LinkedDebt>,
     restore_linked_tolls(table, tolls, links);
 }
 
-/// A retained company pays by rank in `pay_retained`; only tolls and claims have no rank there.
+/// A retained company pays by rank in `pay_retained`; only tolls, claims and
+/// commissions have no rank there.
 fn paid_by_rank(world: &WorldState, debt: &Debt) -> bool {
     let estates = &world.get::<ContractTable>().intermediation.company_estates;
-    !matches!(debt.kind, DebtKind::Toll | DebtKind::Claim)
-        && matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
+    let unranked = matches!(
+        debt.kind,
+        DebtKind::Toll | DebtKind::Claim | DebtKind::Commission
+    );
+    !unranked && matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
 }
 
 #[cfg(test)]

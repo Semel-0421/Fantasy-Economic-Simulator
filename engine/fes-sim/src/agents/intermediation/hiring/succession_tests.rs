@@ -864,13 +864,13 @@ fn the_opening_after_a_closing_forgets_its_losses_and_its_claim() {
 }
 
 #[test]
-fn a_closed_insurers_open_claims_are_written_off_once() {
+fn a_closed_companys_open_claims_and_commissions_are_written_off_once() {
     let mut sim = seeded_fixture(1);
     let ctx = sim.context_mut();
     ctx.world.get_mut::<AgentTable>().mode[1..].fill(0);
     at(ctx, 26);
     let (insurer, home) = company(ctx, 0);
-    let [insured, receiver] = [0, 30].map(|cash| group(ctx, home, cash));
+    let [insured, agent, receiver] = [0, 0, 30].map(|cash| group(ctx, home, cash));
     let claim = |accrual_turn, outstanding| Debt {
         debtor: Account::Group(insurer),
         creditor: Account::Group(insured),
@@ -880,7 +880,12 @@ fn a_closed_insurers_open_claims_are_written_off_once() {
         row: None,
         outstanding,
     };
-    let debts = vec![claim(0, 40), claim(1, 30)];
+    let commission = Debt {
+        creditor: Account::Group(agent),
+        kind: DebtKind::Commission,
+        ..claim(0, 20)
+    };
+    let debts = vec![claim(0, 40), commission, claim(1, 30)];
     ctx.world
         .get_mut::<ContractTable>()
         .intermediation
@@ -912,6 +917,6 @@ fn a_closed_insurers_open_claims_are_written_off_once() {
         .filter(|entry| entry.kind == TransferKind::WriteOff)
         .map(|entry| (entry.payer, entry.payee, entry.amount))
         .collect();
-    let (payer, payee) = (Account::Group(insurer), Account::Group(insured));
-    assert_eq!(written, [(payer, payee, 70)]);
+    let lost = |creditor, coins| (Account::Group(insurer), Account::Group(creditor), coins);
+    assert_eq!(written, [lost(insured, 70), lost(agent, 20)]);
 }

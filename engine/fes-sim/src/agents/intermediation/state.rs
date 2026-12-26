@@ -252,6 +252,7 @@ saved_enum!(DebtKind {
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
     8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
     11 => OwnUpkeep, 12 => OwnRouteFee, 13 => Claim,
+    14 => Commission,
 });
 saved_record!(Debt {
     debtor: Account,
@@ -746,11 +747,10 @@ saved_record!(AgencyTerms {
     losses: Vec<Loss>,
     cash_compensated_units: i32,
     sales: Vec<AgencySale>,
+    /// Read from saves before version 16 only: an unpaid commission is a debt of the consignor.
     commission_balance: i64,
     penalty_balance: i64,
-    closed_turn: Option<i32>;
-    // Written at the end of the contract table since version 16.
-    commission_since: Option<i32>,
+    closed_turn: Option<i32>,
 });
 saved_record!(AgencyShelf {
     good: i32,

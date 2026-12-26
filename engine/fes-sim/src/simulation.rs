@@ -278,7 +278,7 @@ impl Simulation {
         }
         crate::agents::private_banks::validate(&sim.ctx)?;
         crate::agents::private_banks::lender::rate_older_loans(&mut sim.ctx.world);
-        crate::agents::intermediation::agency::date_older_commissions(&mut sim.ctx.world);
+        crate::agents::intermediation::agency::owe_older_commissions(&mut sim.ctx.world);
         if let Some(markets) = sim.ctx.world.try_get::<crate::economy::MarketStore>() {
             markets.validate_lot_owners(&sim.ctx)?;
             crate::agents::receipts::validate(&sim.ctx)?;

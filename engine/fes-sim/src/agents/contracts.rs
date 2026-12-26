@@ -167,22 +167,13 @@ impl ContractTable {
         let carriages: BTreeMap<i32, LateLiability> = progress
             .filter_map(|(&id, progress)| Some((id, progress.late_liability?)))
             .collect();
-        let agencies = self.intermediation.agencies.iter();
-        let commissions: BTreeMap<i32, i32> = agencies
-            .filter_map(|(&id, terms)| Some((id, terms.commission_since?)))
-            .collect();
         carriages.write(writer);
-        commissions.write(writer);
     }
 
     fn read_late_weeks(&mut self, reader: &mut DotNetReader) -> Result<(), IoError> {
         for (id, late) in BTreeMap::<i32, LateLiability>::read(reader)? {
             let progress = self.carriage_progress.get_mut(&id);
             progress.ok_or(IoError::InvalidLength)?.late_liability = Some(late);
-        }
-        for (id, since) in BTreeMap::<i32, i32>::read(reader)? {
-            let terms = self.intermediation.agencies.get_mut(&id);
-            terms.ok_or(IoError::InvalidLength)?.commission_since = Some(since);
         }
         Ok(())
     }

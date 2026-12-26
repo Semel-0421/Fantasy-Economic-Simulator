@@ -4,6 +4,7 @@
 use crate::agents::credit::{BondOffers, CreditStats};
 use crate::agents::player::PlayerState;
 use crate::commands::player_command::PlayerCommand;
+use crate::commands::securities::SharesSold;
 use crate::commands::trade::{ConsignmentChanged, GoodsTraded};
 use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
@@ -27,6 +28,11 @@ pub struct CommandPreview {
     pub consignments: Vec<ConsignmentView>,
     pub trades: Vec<GoodsTraded>,
     pub consignment_changes: Vec<ConsignmentChanged>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub share_sales: Vec<SharesSold>,
 }
 
 /// The player's position now, with `error` as the command's answer.
@@ -49,6 +55,7 @@ pub fn position(ctx: &SimContext, error: Option<RejectReason>) -> CommandPreview
         consignments: views::consignments(ctx),
         trades: Vec::new(),
         consignment_changes: Vec::new(),
+        share_sales: Vec::new(),
     }
 }
 
@@ -193,6 +200,7 @@ impl Simulation {
         let mut out = position(ctx, error);
         out.trades = ctx.events.pending_since(trade_start).copied().collect();
         out.consignment_changes = ctx.events.pending_since(trade_start).copied().collect();
+        out.share_sales = ctx.events.pending_since(trade_start).copied().collect();
         for s in &world {
             ctx.world
                 .load_section(s)

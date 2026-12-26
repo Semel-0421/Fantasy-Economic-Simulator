@@ -1,7 +1,9 @@
 //! What shares, venture shares, land and short sales are worth, and the bank's sales of the
 //! player's holdings (C# `ShareBook`, `VentureBook`, `LandState.Price`/`SellForPlayer`,
 //! `ShortRules.Required`, `BuyFacilityCommand.AskingPrice`; DEC-114, DEC-128 to DEC-134).
-use super::bond_desk::{buyer_sentiment, fund_buyers, offers_of, take_for_security_above, willing};
+use super::bond_desk::{
+    buyer_sentiment, fund_buyers, offers_of, take_for_security_above, willing, HouseholdBid,
+};
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
@@ -274,8 +276,121 @@ pub fn short_required(world: &WorldState, r: Refs, bank: i32, share: Fx) -> i64 
     share.mul_int(value)
 }
 
+/// Shares sold in one order: how many the group bought back and how many the households took.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShareSale {
+    pub price: i64,
+    pub to_group: i32,
+    pub to_households: i32,
+}
+
+impl ShareSale {
+    pub fn count(&self) -> i32 {
+        self.to_group + self.to_households
+    }
+
+    pub fn coins(&self) -> i64 {
+        i64::from(self.count()) * self.price
+    }
+}
+
+/// Who buys the shares of a facility on offer this week (DEC-130): its group, as many as it can
+/// pay for, and the nation's households the rest.
+struct ShareBuyers {
+    group: i32,
+    nation: i32,
+    sale: ShareSale,
+    households: Option<HouseholdBid>,
+}
+
+impl ShareBuyers {
+    fn of(
+        world: &WorldState,
+        offers: &mut BondOffers,
+        (r, turn): (Refs, i32),
+        f: usize,
+        payee: Account,
+        count: i32,
+    ) -> Self {
+        let price = share_price(world, r, f);
+        let facilities = world.get::<FacilityTable>();
+        let group = facilities.group[f];
+        let nation = r.banks.nation_of(r.nodes, facilities.node[f]);
+        let to_group = if group >= 0 {
+            let cash = world.get::<GroupTable>().cash[group as usize];
+            i64::from(count).min(cash.max(0) / price) as i32
+        } else {
+            0
+        };
+        let households = (count > to_group && nation >= 0).then(|| {
+            offers_of(offers, world, &r.db.config, turn);
+            let want = i64::from(count - to_group) * price;
+            let subject = (group >= 0).then_some(group);
+            let sentiment = buyer_sentiment(world, &r.db.config, nation, subject);
+            HouseholdBid::of(world, offers, nation, (payee, want, price), sentiment)
+        });
+        let to_households = households.as_ref().map_or(0, |bid| bid.total / price) as i32;
+        Self {
+            group,
+            nation,
+            sale: ShareSale {
+                price,
+                to_group,
+                to_households,
+            },
+            households,
+        }
+    }
+
+    /// The buyers pay `payee` and take the shares from `holder`.
+    fn buy(
+        self,
+        world: &mut WorldState,
+        offers: &mut BondOffers,
+        f: usize,
+        (holder, payee): (i32, Account),
+    ) -> ShareSale {
+        let kind = TransferKind::Transfer;
+        if let Some(bid) = self.households {
+            bid.collect(world, offers, payee, kind);
+        }
+        let ShareSale {
+            price,
+            to_group,
+            to_households,
+        } = self.sale;
+        let buyback = i64::from(to_group) * price;
+        transfer(world, Account::Group(self.group), payee, buyback, kind);
+        let shares = world.get_mut::<ShareTable>();
+        shares.add(f as i32, holder, -self.sale.count());
+        if to_households > 0 {
+            shares.add(f as i32, households_holder(self.nation), to_households);
+        }
+        self.sale
+    }
+}
+
+fn player_payee(world: &WorldState, r: Refs, f: usize) -> Account {
+    let node = world.get::<FacilityTable>().node[f];
+    Account::Player(r.nodes.continent[node as usize])
+}
+
+/// What `sell_shares_for_player` would sell now; `offers` are filled for the week if need be.
+pub fn quote_shares_for_player(
+    world: &WorldState,
+    offers: &mut BondOffers,
+    r: Refs,
+    turn: i32,
+    f: usize,
+    count: i32,
+) -> ShareSale {
+    let payee = player_payee(world, r, f);
+    let count = count.min(world.get::<ShareTable>().held(f as i32, PLAYER_HOLDER));
+    ShareBuyers::of(world, offers, (r, turn), f, payee, count).sale
+}
+
 /// C# `ShareBook.SellForPlayer` (DEC-130): the group buys back what it can pay for, the nation's
-/// households the rest. Returns the coins raised.
+/// households the rest.
 pub fn sell_shares_for_player(
     world: &mut WorldState,
     offers: &mut BondOffers,
@@ -283,7 +398,7 @@ pub fn sell_shares_for_player(
     turn: i32,
     f: usize,
     count: i32,
-) -> i64 {
+) -> ShareSale {
     sell_shares_above(world, offers, r, turn, f, count, 1)
 }
 
@@ -295,36 +410,27 @@ pub(super) fn sell_shares_above(
     f: usize,
     count: i32,
     minimum: i64,
-) -> i64 {
-    let node = world.get::<FacilityTable>().node[f];
-    let payee = Account::Player(r.nodes.continent[node as usize]);
-    let held = |world: &WorldState| world.get::<ShareTable>().held(f as i32, PLAYER_HOLDER);
-    let whole = held(world);
-    let raised = sell_shares_of(
-        world,
-        offers,
-        r,
-        turn,
-        f,
-        (PLAYER_HOLDER, payee),
-        count,
-        minimum,
-    );
-    let sold = i64::from(whole - held(world));
-    let nation = r.banks.nation_of(r.nodes, node);
+) -> ShareSale {
+    let whole = world.get::<ShareTable>().held(f as i32, PLAYER_HOLDER);
+    let holder = (PLAYER_HOLDER, player_payee(world, r, f));
+    let sale = sell_shares_of(world, offers, r, turn, f, holder, count, minimum);
+    let nation = r
+        .banks
+        .nation_of(r.nodes, world.get::<FacilityTable>().node[f]);
     with_income(world, |s| {
         s.closed(
             Holding::Facility(f as i32),
-            sold,
+            i64::from(sale.count()),
             i64::from(whole),
-            raised,
+            sale.coins(),
             nation,
         );
     });
-    raised
+    sale
 }
 
-/// Sells `holder`'s shares of facility `f` by the forced-sale path, `payee` taking the coins.
+/// Sells `holder`'s shares of facility `f` to those who buy this week, `payee` taking the coins;
+/// nothing is sold for less than `minimum` in all.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sell_shares_of(
     world: &mut WorldState,
@@ -335,59 +441,16 @@ pub(crate) fn sell_shares_of(
     (holder, payee): (i32, Account),
     count: i32,
     minimum: i64,
-) -> i64 {
-    let fi = f as i32;
-    let count = count.min(world.get::<ShareTable>().held(fi, holder));
+) -> ShareSale {
+    let count = count.min(world.get::<ShareTable>().held(f as i32, holder));
     if count <= 0 {
-        return 0;
+        return ShareSale::default();
     }
-    let price = share_price(world, r, f);
-    let (group, node) = {
-        let facilities = world.get::<FacilityTable>();
-        (facilities.group[f], facilities.node[f])
-    };
-    let back = if group >= 0 {
-        let cash = world.get::<GroupTable>().cash[group as usize];
-        i64::from(count).min(cash.max(0) / price) as i32
-    } else {
-        0
-    };
-    let buyback = i64::from(back) * price;
-    let nation = r.banks.nation_of(r.nodes, node);
-    let taken = if count > back && nation >= 0 {
-        let want = i64::from(count - back) * price;
-        let sentiment = buyer_sentiment(world, &r.db.config, nation, (group >= 0).then_some(group));
-        take_for_security_above(
-            world,
-            offers,
-            &r.db.config,
-            turn,
-            nation,
-            (payee, want, price),
-            (TransferKind::Transfer, sentiment),
-            minimum - buyback,
-        )
-    } else {
-        0
-    };
-    if buyback + taken < minimum {
-        return 0;
+    let buyers = ShareBuyers::of(world, offers, (r, turn), f, payee, count);
+    if buyers.sale.coins() < minimum {
+        return ShareSale::default();
     }
-    let raised = transfer(
-        world,
-        Account::Group(group),
-        payee,
-        buyback,
-        TransferKind::Transfer,
-    );
-    world.get_mut::<ShareTable>().add(fi, holder, -back);
-    let sold = (taken / price) as i32;
-    let shares = world.get_mut::<ShareTable>();
-    shares.add(fi, holder, -sold);
-    if sold > 0 {
-        shares.add(fi, households_holder(nation), sold);
-    }
-    raised + i64::from(sold) * price
+    buyers.buy(world, offers, f, (holder, payee))
 }
 
 /// C# `VentureBook.SellForPlayer` (DEC-130): to the port nation's households, as far as they pay.

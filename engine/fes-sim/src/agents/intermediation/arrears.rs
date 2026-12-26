@@ -177,7 +177,10 @@ fn pay_claim(
         DebtKind::Toll => TransferKind::RoadToll,
         _ => unreachable!("claim outside the weekly collector"),
     };
-    pay_from_unit_with(world, nodes, Some(conversion), debt, kind, funding)
+    let first = world.journal.records().len();
+    let paid = pay_from_unit_with(world, nodes, Some(conversion), debt, kind, funding);
+    super::tax::defer_tax_fx_fee(world, first);
+    paid
 }
 
 /// The insurer's own coins pay the claim, in its currency and with the exchange fee out of it, as

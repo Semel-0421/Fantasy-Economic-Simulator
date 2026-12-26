@@ -57,7 +57,7 @@ fn write_offs(firm: &Firm) -> usize {
 }
 
 /// A client owes the company 30, so it cannot close.
-fn block(firm: &mut Firm) {
+pub(crate) fn block(firm: &mut Firm) {
     let debtor = Account::Merchant(firm.next_row());
     let debt = Debt {
         debtor,

@@ -30,7 +30,6 @@
 #desk .advice img {width:224px;height:280px;object-fit:cover;border:3px solid #915838;background:#ae8962}
 #desk .advice small {font-size:19px;color:#175953}
 #desk .advice h2 {margin:8px 0}
-#desk #stage[data-view=services] {background:linear-gradient(#321c3180,#25193090),url(assets/scenes/finance-pixel.png) center/cover}
 #desk #stage[data-view=company] {background:linear-gradient(#321c3180,#25193090),url(assets/scenes/workshops.png) center/cover}
 #desk #stage[data-view=ledger] {background:url(assets/scenes/ledger-pixel.png) center/cover}
 #desk #stage[data-view=board] {background:linear-gradient(#24152d88,#24152d88),url(assets/scenes/guild-pixel.png) center/cover}

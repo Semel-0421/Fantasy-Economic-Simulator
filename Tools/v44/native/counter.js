@@ -39,8 +39,15 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     .replace(/(주당|보유) (-?[0-9]+)(?=$| · )/g,
       (piece,name,value)=>name==='주당'?name+' '+money(value):kind==='Exchange'?name+' '+cash(value):piece)
     .replace(/환산액 10,000당/g,'환산액 '+money(10000)+'당')
-  let group,op,page,choice
-  function reset(index=0){group=index;op=groups[group]?.[1];page=0;choice=0}
+  const banking=window.v44Banking
+  let group,op,page,choice,visit,ticket
+  function reset(index=0){group=index;op=groups[group]?.[1];page=0;choice=0;visit=null;ticket=null}
+  function back(){
+    if(!visit)return false
+    if(!visit.list)visit.list=true
+    else {({group,op,page,choice,ticket}=visit);visit=null}
+    return true
+  }
   const reason=code=>safe(window.gamePort.reasonText?.(code)??'현재 이용할 수 없습니다.')
   const bankName=b=>!b?'—':(b.postal?'우편은행':'무역은행')+' #'+number(b.bank)
   function lender(id,banks=[]){
@@ -58,21 +65,26 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     TakeUpRight:'먼저 만료되는 권리부터 행사합니다. 발행 대륙의 현금과 보유 한도에 따라 수량이 줄어들 수 있습니다.',
     SetBankPolicy:'선택한 항목만 변경합니다. 천분율(‰) 단위로 입력하세요.'
   }
-  function orderForm(b){
-    if(!b.orders?.length)return '<p>이 은행에서 지금 신청할 수 있는 업무가 없습니다.</p>'
-    const choices=b.orders.map((item,i)=>`<option value="${i}">${text(item.title)}</option>`).join('')
-    return `<form><label>은행 업무<select id="bankOrder" data-bank="${b.bank}">${choices}</select></label>
+  function orderForm(b,post){
+    const rows=banking?banking.tickets(b,post):b.orders?.map((item,index)=>({item,index}))
+    if(!rows?.length)return '<p>이 은행에서 지금 신청할 수 있는 업무가 없습니다.</p>'
+    const choices=rows.map(({item,index})=>`<option value="${index}"${item===ticket?' selected':''}>${text(item.title)}</option>`).join('')
+    return `<form><label>${post?'우편환':'은행 업무'}<select id="bankOrder" data-bank="${b.bank}">${choices}</select></label>
       <div id="bankInput"></div>${button('previewCounter','미리보기')}</form>`
   }
-  function orderInput(item){
-    const hint=bankNotes[item.op]
+  const amountHelp='<small id="amountHelp">10골드 25실버처럼 단위까지 적으세요.</small>'
+  function orderInput(item,margin){
+    ticket=item
+    const limit=banking?.withdrawal(item,margin)
+    const hint=limit?.note??bankNotes[item.op]
+    if(banking)byId('previewCounter').disabled=!!limit?.blocked
     const policy=item.op==='SetBankPolicy'
     const range=policy?' · '+item.min+'~'+item.max:''
-    const attrs=monetaryOps.has(item.op)?`data-money-minimum="${item.min??1}" placeholder="${window.v44Money.format(item.min??1)}"`:
+    const attrs=monetaryOps.has(item.op)?`aria-describedby="amountHelp" data-money-minimum="${item.min??1}" placeholder="${window.v44Money.format(item.min??1)}"`:
       `inputmode="${policy?'text':'numeric'}" maxlength="19" pattern="${policy?'-?[0-9]+':'[1-9][0-9]*'}"`
-    const input=item.field?`<label>${safe(item.field+range)}
+    const input=item.field&&!limit?.blocked?`<label>${safe(item.field+range)}
       <input id="units" type="text" ${attrs} required></label>`:''
-    byId('bankInput').innerHTML=input+(hint?'<p>'+safe(hint)+'</p>':'')
+    byId('bankInput').innerHTML=input+(input&&monetaryOps.has(item.op)?amountHelp:'')+(hint?'<p>'+safe(hint)+'</p>':'')
   }
   function bankDetails(v,menu,onRoad){
     const banks=v.privateBanks
@@ -90,18 +102,26 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const branchNames=h?[h.nationalBranch&&'국립은행',h.postalBranch&&'우편은행',h.tradeBranch&&'무역은행',h.postOffice&&'우체국'].filter(Boolean):[]
     const selectedNation=v.shareIncome?.find(r=>r.nation===b.nation)
     const credit=b.credit,margin=b.margin
-    stage.innerHTML=`<section class="paper counterList bankDetails">${menu}
+    const post=visit?.post && h?.postal===b.bank
+    const transfers=b.transfers?.length?'<dt>수령 대기 우편환</dt><dd>'+b.transfers.map(([id,n])=>'목적지 #'+number(id)+' · '+money(n)).join('<br>')+'</dd>':''
+    const left=post?`<h2 class="postOffice">우체국 · ${atlas.place(v.city)}</h2>
+      <p>${bankName(b)}</p><dl><dt>수수료율</dt><dd>${number(h.orderFeePermille)}‰</dd>
+      <dt>송금 목적지 수</dt><dd>${number(h.destinations.length)}</dd>${transfers}</dl>`:`
       <h2>민간은행</h2><label>은행 선택 <select id="privateBank">${options}</select></label>
       <p>${branch}</p>
-      ${!onRoad&&h?.nation>=0?`<p>현지 창구 · ${branchNames.join(' · ')||'없음'}</p>
+      ${!onRoad&&h?.nation>=0?`<details><summary>현지 금융 정보</summary><p>현지 창구 · ${branchNames.join(' · ')||'없음'}</p>
       ${h.mainBank>=0?`<p>주거래 은행 · ${bankName(v.privateBanks.find(bank=>bank.bank===h.mainBank))}</p>`:''}
       ${h.payBank==null?'':`<p>상품 결제 계좌 · ${lender(h.payBank,banks)}</p>`}
       ${h.nationalBranch?`<p>국립은행 · 예금 ${money(h.custody)} · 정책 대출 금리 ${rate(h.policyRateBps)} · 대출 가능액 ${money(h.policyRoom)}${h.nationalOpen?'':' · 상회 필요'}</p>`:''}
-      ${h.postOffice?`<p>우편환 · 수수료율 ${number(h.orderFeePermille)}‰ · 목적지 ${number(h.destinations.length)}곳</p>`:''}`:''}
+      ${h.postOffice?`<p>우편환 · 수수료율 ${number(h.orderFeePermille)}‰ · 목적지 ${number(h.destinations.length)}곳</p>`:''}</details>`:''}
       <dl><dt>보통예금</dt><dd>${money(b.deposit)}</dd>
       <dt>대출 잔액</dt><dd>${money(b.debt??'0')}</dd>
       ${onRoad?'':`<dt>대출 가능액</dt><dd>${money(b.loanRoom)}</dd>`}
       ${b.loan?`<dt>주당 상환</dt><dd>${money(b.loan.weekly)} · 연체 ${number(b.loan.overdue)}주</dd>`:''}
+      <dt>정기예금 만기</dt><dd>${list(b.terms,money)}</dd>
+      ${transfers}</dl>
+      ${!onRoad&&b.branch&&b.refused?'<p>'+safe(refusal)+'</p>':''}
+      <details><summary>대출 · 증거금 조건</summary><dl>
       ${credit?`<dt>대출 금리</dt><dd>${rate(credit.loanRateBps)}</dd><dt>대출 여력</dt><dd>${money(credit.lendable)}</dd>
       <dt>신용 잔액</dt><dd>${money(credit.outstanding)}</dd><dt>대출 상태</dt><dd>${['대출 가능','신용 경색','자본 기준 미달'][credit.lending]??'—'}${credit.underFloorWeeks?' · '+number(credit.underFloorWeeks)+'주':''}</dd>`:''}
       ${b.advertised?`<dt>공시 정기예금 금리</dt><dd>${b.advertised.map(([weeks,bps])=>number(weeks)+'주 · '+rate(bps)).join('<br>')||'없음'}</dd>
@@ -109,10 +129,10 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${margin?`<dt>증거금 조건</dt><dd>신용 비중 ${number(margin.creditShare)}‰ · 레버리지 한도 ${number(margin.leverage)}‰
       <br>추가 증거금 기준 ${number(margin.call)}‰ · ${number(margin.weeks)}주
       <br>담보인정비율 ${number(margin.ltv)}‰</dd>`:''}
-      <dt>정기예금 만기</dt><dd>${list(b.terms,money)}</dd>
-      ${b.transfers?.length?'<dt>수령 대기 우편환</dt><dd>'+b.transfers.map(([id,n])=>'목적지 #'+number(id)+' · '+money(n)).join('<br>')+'</dd>':''}</dl>
-      ${!onRoad&&b.branch&&b.refused?'<p>'+safe(refusal)+'</p>':''}</section>
-      <section class="paper counterForm bankDetails">${onRoad?roadStatus:orderForm(b)}<h2>펀드 · 은행주</h2>
+      </dl></details>`
+    stage.innerHTML=`<section class="paper counterList bankDetails" tabindex="0">${menu}${left}</section>
+      <section class="paper counterForm bankDetails" tabindex="0">${onRoad?roadStatus:orderForm(b,post)}
+      ${post?'':`<details><summary>펀드 · 은행주</summary>
       <dl><dt>펀드 총액</dt><dd>${money(b.fundValue)}</dd>
       <dt>수수료율</dt><dd>${number(b.feePermille)}‰</dd>
       <dt>보유 좌수</dt><dd>${number(b.units)}좌</dd>
@@ -121,12 +141,14 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <dt>보유 은행주</dt><dd>${shares(b.shares)}</dd>
       <dt>최근 수령 배당</dt><dd>${money(b.dividend)}</dd>
       ${selectedNation?`<dt>올해 주식 소득</dt><dd>${money(selectedNation.income)}</dd><dt>현재 주식 소득세</dt><dd>${money(selectedNation.tax)}</dd>`:''}
-      <dt>신주인수권 만료</dt><dd>${list(b.rights,shares)}</dd></dl></section>`
+      <dt>신주인수권 만료</dt><dd>${list(b.rights,shares)}</dd></dl></details>`}</section>`
     const order=byId('bankOrder')
     if(!onRoad&&order){
-      order.onchange=()=>orderInput(b.orders[Number(order.value)])
+      const reserve=v.shortBook?.margins?.find(m=>m.bank===b.bank)
+      order.onchange=()=>orderInput(b.orders[Number(order.value)],reserve)
       order.onchange()
     }
+    if(post)return
     byId('privateBank').onchange=e=>{
       choice=Number(e.target.value)
       render(v,'privateBank')
@@ -183,6 +205,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     return `<h3>${text(row.title)}</h3><p>${text(row.target,row.kind)}</p>
       <dl>${row.value==null?'':'<dt>'+fieldName(row.field)+'</dt><dd>'+rowValue(row)+'</dd>'}
       <dt>현재 거점 현금</dt><dd>${cash(row.before)}</dd></dl>
+      ${banking?.fill(row,true)??''}
       ${row.shareSale?'<p>'+shareSaleSummary(row.shareSale)+'</p>':''}
       ${!hoardOp(row.kind)||row.total==null?'':`<p>가격 ${money(row.price)} · 수수료 ${money(row.fee)}<br>
       ${row.kind==='BuyHoard'?'지불 합계 ':'수령 합계 '}${money(row.total)}
@@ -349,9 +372,13 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const securities=group===5||group===6
     const action=id=>v.actions.find(x=>x.op===id)
     const available=v.privateBanks?.length?[...groups,['민간은행']]:groups
-    const menu=`<div class="counterMenu"><label>업무 분야<select id="group">${available.map(([name],i)=>
-      `<option value="${i}" ${group===i?'selected':''}>${name}</option>`).join('')}</select></label>
-      ${button('town','마을 안내')}${button('accounts','자산·부채')}</div>`
+    if(onRoad)visit=null
+    if(stage.dataset)stage.dataset.department=visit?.list?'bank':['guild','bank','land','policy','auction','stocks','fleet','accounts','town','private'][group]
+    const current=visit?.list?'은행 창구':visit?.post?'우체국':''
+    const local=banking?button(visit?.list?'closeOffices':'localBanks',visit?.list?'업무 목록':'은행 창구',!!onRoad):''
+    const menu=`<div class="counterMenu"><label>업무 분야<select id="group">${current?'<option selected disabled>'+current+'</option>':''}${available.map(([name],i)=>
+      `<option value="${i}" ${!current&&group===i?'selected':''}>${name}</option>`).join('')}</select></label>
+      ${local}${button('town','마을 안내')}${button('accounts','자산·부채')}</div>`
     const changeGroup=e=>{
       reset(Number(e.target.value))
       if(group===groups.length&&!onRoad){
@@ -368,10 +395,21 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ;(byId(focus)??byId('group')).focus()
       return
     }
+    if(visit?.list){
+      const list=banking.offices(v)
+      const item=list.find(x=>x.key===visit.key)??list[0]
+      visit.key=item?.key
+      const [left,right]=banking.directory(v,list,item,{button,place:atlas.place,number})
+      stage.innerHTML='<section class="paper counterList">'+menu+left+'</section>'+
+        '<section class="paper counterForm officeInfo" tabindex="0">'+right+'</section>'
+      byId('group').onchange=changeGroup
+      ;(byId('office-'+visit.key)??byId('bankDirectory')??byId('accountList')).focus()
+      return
+    }
     if(group===groups.length && v.privateBanks?.length){
       bankDetails(v,menu,onRoad)
       byId('group').onchange=changeGroup
-      byId(focus==='privateBank'?'privateBank':'group').focus()
+      ;(byId(focus)??byId('privateBank')??byId('bankOrder')??byId('group')).focus()
       return
     }
     if(group===groups.length-1){
@@ -381,7 +419,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     }
     const shortDesk=groups[group].includes("SellShort")
     const branch=v.settlement?.bankBranch
-    const restricted=id=>branch!=null&&v.holdings.company==null&&['BankTransfer','TakeLoan','RepayLoan'].includes(id)
+    const requiresCompany=v.bankHere?.nationalBranch?!v.bankHere.nationalOpen:branch!=null&&v.holdings.company==null
+    const restricted=id=>requiresCompany&&['BankTransfer','TakeLoan','RepayLoan'].includes(id)
     const a=onRoad?null:action(op)
     const hoardCounter=v.money?.hoardCounter
     const hoards=(v.money?.hoards??[]).map(h=>['주화 비축',
@@ -404,18 +443,18 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <strong>${type==='현금'?cash(value):/^-?\d+$/.test(value)?money(value):safe(value).replace(/^(\d+)주$/,(_,n)=>shares(n))}</strong></div>`).join('')
     const input=a?.input
     const minimum=input&&(op==='BuyBond'||op==='SellBond')?` · 최소 ${money(input.min)}`:''
-    const attrs=input?.key==='amount'?`data-money-minimum="${input.min}" value="${window.v44Money.format(input.min)}"`:
+    const attrs=input?.key==='amount'?`aria-describedby="amountHelp" data-money-minimum="${input.min}" value="${window.v44Money.format(input.min)}"`:
       input?`inputmode="numeric" maxlength="19" pattern="${input.min===0?'0|':''}[1-9][0-9]*" value="${input.min||1}"`:''
     const form=!a?'':restricted(op)?`<p role="status">${reason('needs_company')}</p>`:a.locked?'<p role="status">현재 게임에서는 공시 조정을 사용할 수 없습니다. 자료실에서 공개된 기업 공시를 열람할 수 있습니다.</p>':!rows.length?
       '<p role="status">현재 선택할 대상이 없습니다.</p><p>'+text(conditions[op]??a.note,op)+'</p>':`<form>
       <label>대상 선택<select id="choice">${rows.map((x,i)=>`<option value="${start+i}" ${start+i===choice?'selected':''}>${text(x.label,op)}</option>`).join('')}</select></label>
       <div id="selection"></div>
       ${input?`<label>${fieldName(input.label)}${minimum}<input required id="units" ${attrs}></label>`:''}
-      ${button('previewCounter','미리보기')}</form>${pages}`
-    stage.innerHTML=`<section class="paper counterList">${menu}
+      ${input?.key==='amount'?amountHelp:''}${button('previewCounter','미리보기')}</form>${pages}`
+    stage.innerHTML=`<section class="paper counterList" tabindex="0">${menu}
       ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}
       ${shortDesk?shortMarkets(v):''}</section>
-      <section class="paper counterForm">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&!hoardOp(op)&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>
+      <section class="paper counterForm" tabindex="0">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&!hoardOp(op)&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>
       ${hoardOp(op)&&hoardCounter?`<p>무역은행 #${number(hoardCounter.bank)} · ${nation(hoardCounter.nation)} · 이번 주 판매 한도 ${money(hoardCounter.saleLimit)} · 판매 완료 ${money(hoardCounter.sold)} · 매수 가능 ${money(hoardCounter.left)}</p>`:''}
       ${hoardOp(op)&&v.money?`<p>수수료율 ${number(v.money.feePermille)}‰ · 위험 가산율 ${number(v.money.standard?.risk?v.money.riskPermille:0)}‰</p>`:''}${form}${shortDesk?shortPositions(v):''}`:
       `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${cash(v.money?.cash??v.balance)}</dd>
@@ -427,7 +466,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     byId('group').onchange=changeGroup
     if(byId('choice')){
       const update=()=>{
-        const option=a.options[Number(byId('choice').value)]
+        choice=Number(byId('choice').value)
+        const option=a.options[choice]
         byId('selection').innerHTML=text(option.label,op)+(option.max==null?'':' · 최대 '+shares(option.max))
         if(op==='SellShort'&&byId('units'))byId('units').max=option.max??''
       }
@@ -436,8 +476,25 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     }
     ;(byId(focus)??byId('group')).focus()
   }
-  function click(target){
-    if(target.id==='accounts') reset(groups.length-2)
+  function click(target,v){
+    if(target.id==='localBanks'){
+      if(!visit)visit={group,op,page,choice,ticket}
+      visit.list=true
+    }else if(target.id==='closeOffices')return back()
+    else if(target.dataset.office && visit?.list)visit.key=target.dataset.office
+    else if(visit?.list && (target.id==='openOffice'||target.id==='bankDirectory')){
+      const item=banking.offices(v).find(x=>x.key===visit.key)
+      const directory=target.id==='bankDirectory'
+      if(!directory && (!item || item.requiresCompany))return false
+      group=directory||item.bank?groups.length:1
+      if(group===groups.length && !v.privateBanks?.length)return false
+      const selected=item?.bank??v.privateBanks?.find(b=>b.local&&b.main)
+      choice=Math.max(0,v.privateBanks?.indexOf(selected)??0)
+      page=0;op=groups[group]?.[1];visit.list=false
+      visit.post=!directory&&item.key==='post'
+    }else if(visit?.list && target.id==='accountList'){
+      group=groups.length-2;op=undefined;page=0;visit.list=false
+    }else if(target.id==='accounts')reset(groups.length-2)
     else if(target.id==='town') reset(groups.length-1)
     else if(target.dataset.task){
       op=target.dataset.task
@@ -449,5 +506,5 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     else return false
     return true
   }
-  return {reset,render,summary,receipt,bankResult,payload,click}
+  return {reset,render,summary,receipt,bankResult,payload,click,back}
 }

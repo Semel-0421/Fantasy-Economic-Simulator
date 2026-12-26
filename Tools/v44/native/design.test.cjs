@@ -27,6 +27,20 @@ async function check(){
     await page.keyboard.press('Tab')
     assert(await buttons.nth(1).evaluate(el=>el.matches(':focus-visible') && getComputedStyle(el).outlineStyle!=='none'))
     console.log('Selection, pointer and keyboard focus are distinct')
+    const rooms=await page.evaluate(()=>{
+      const stage=document.createElement('main')
+      stage.id='stage'
+      stage.dataset.view='services'
+      document.getElementById('desk').append(stage)
+      return ['guild','bank','land','stocks','accounts','town','private'].map(department=>{
+        stage.dataset.department=department
+        if(department==='private')stage.innerHTML='<h2 class="postOffice"></h2>'
+        return getComputedStyle(stage).backgroundImage
+      })
+    })
+    for(const [i,name] of ['guild','finance','cart','exchange','ledger','gate','post'].entries())
+      assert(rooms[i].includes('scenes/'+name+'-pixel.png'),name+' missing behind the counter')
+    console.log('Counters keep their own rooms with the full style cascade')
   } finally {await browser.close()}
 }
 check().catch(error=>{console.error(error);process.exitCode=1})

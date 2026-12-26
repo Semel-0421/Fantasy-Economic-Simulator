@@ -199,6 +199,7 @@
     '화폐 공급':'Money supply','유통 #':'In circulation #','목표 #':'Target #','차이 #':'Gap #','발행 주화':'Issued coinage',
     '국가별 주조':'National minting','주조액 #':'New coinage #','주조 차익 #':'Mint income #','금속 매입 #':'Metal purchases #',
     '보유 금속':'Metal reserves','주화·재정 신용':'Coinage and fiscal credit','주화 #%':'Coinage #%','재정 #%':'Fiscal #%','순도 저하':'Debased','재주조 중':'Recoinage underway','재주조 중단':'Recoinage paused',
+    '은행 창구':'Bank counters','업무 목록':'Services','현지 금융 정보':'Local banking details','송금 목적지 수':'Destinations','대출 · 증거금 조건':'Loan and margin terms',
     '업무 분야':'Field' ,'위탁·길드':'Consignment and guild','은행·환전':'Bank and exchange','토지·선박':'Land and ships','면허·정책':'Licences and policy','경매·공시':'Auctions and reports','채권·주식':'Bonds and shares','선단·공매도':'Fleets and short sales',
     '자산·부채':'Assets and debts','마을 안내':'Town guide','민간은행':'Private bank','상회 필요':'Company needed','사용 불가':'Unavailable','대상 #건':'# choices','대상 없음':'No choices','대상 선택':'Choose','장소 선택':'Place','자산·부채 및 보유 내역':'Assets, debts and holdings',
     '상단 자금':'Your money','현지 현금':'Local cash','미설립':'not founded',
@@ -379,9 +380,10 @@
   }
   Object.assign(table,{
     '이번 주에 매입한 #개 전체 취소 시 환불액은 #입니다.':'Cancel the # units bought this week for a refund of #.',
+    '10골드 25실버처럼 단위까지 적으세요.':'Include units, for example 10 gold 25 silver.',
     '금액을 확인하세요.':'Check the amount.','로비 비용':'Lobbying cost','입찰액':'Bid','조정액':'Adjustment',
     '국제은행에서 현지 통화와 교환합니다. 환산액 #당 수수료 #':'Exchange for the local currency at an international bank. The fee is # per # converted.',
-    '상품 체결 주 기준 · 월은 분기마다 4·4·5주 · 수수료 반영 · 판매 수령액은 이익과 다릅니다.':'By trade week · the months of a quarter have 4, 4 and 5 weeks · fees included · money received is not profit.',
+    '체결 주 기준 · 한 분기는 4·4·5주 · 수수료 포함 · 판매 수령액은 이익과 다릅니다. 막대는 통화별 최대 차액이 기준입니다.':'By trade week · 4/4/5 weeks per quarter · fees included · receipts differ from profit. Bar scales use the largest absolute balance in each currency.',
     '접촉한 기업의 최신 공개 보고서와 보유 기업의 결산 자료.':'The latest public reports of companies you have dealt with, and the accounts of your own.',
     '관측 임금 지급액':'Wages paid, as observed','관측 임금 미지급 발생액':'Wages left unpaid, as observed',
     '신청한 좌수로는 환매 대금이 발생하지 않습니다.':'That many units would pay out nothing.'

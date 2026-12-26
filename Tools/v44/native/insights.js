@@ -87,7 +87,8 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     return rows
   }
   let tab=0,page=0,focusId='',marketId=null
-  let macro=null,macroScope=0,macroPeriod=0
+  const stats=window.v44Statistics
+  let macro=null,macroScope=0,macroPeriod=0,charts=false,metric='gdp',origin=null
   function period(week){
     const year=Math.floor((week-1)/52)+1,w=(week-1)%52
     const quarter=Math.floor(w/13),inQuarter=w%13
@@ -100,7 +101,7 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     const area=c=>typeof c==='number'?atlas.area(0,c):atlas.place(c)
     const nodes=new Map(v.atlas.nodes.map(n=>[n.id,n]))
     const cancelled=new Set(v.ledger.filter(r=>r.action==='cancelPurchase' && r.cancelledReceipt!=null).map(r=>r.cancelledReceipt))
-    const trades=v.ledger.filter(r=>!r.action && ['buy','sell'].includes(r.side)
+    const trades=v.ledger.filter(r=>!r.action && ['buy','sell'].includes(r.side) && (r.qty==null || r.qty>0)
       && !(r.side==='buy' && cancelled.has(r.receipt))).reverse()
     const date=r=>r.year+'년'+(r.quarter?' '+r.quarter+'분기':' 연간')
     if(tab<3){
@@ -114,8 +115,12 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
         group.count++
         group[r.side]+=BigInt(r.total)
       }
-      return ['상품 체결 주 기준 · 월은 분기마다 4·4·5주 · 수수료 반영 · 판매 수령액은 이익과 다릅니다.',
-        [...groups.values()].map(r=>[r.stamp+' · '+area(r.area),'체결 '+r.count+'건', '매입 지출 '+money(r.buy),'판매 수령 '+money(r.sell)])]
+      const totals=[...groups.values()]
+      const bars=stats?.tradeBars(totals)
+      const totalValue=n=>bars?'<bdi>'+money(n)+'</bdi>':money(n)
+      return ['체결 주 기준 · 한 분기는 4·4·5주 · 수수료 포함 · 판매 수령액은 이익과 다릅니다. 막대는 통화별 최대 차액이 기준입니다.',
+        totals.map((r,i)=>[r.stamp+' · '+area(r.area),'체결 '+r.count+'건', language('매입 지출 ','Spent ')+totalValue(r.buy),language('판매 수령 ','Received ')+totalValue(r.sell),
+          ...(bars?[language('거래 차액 ','Trade balance ')+bars[i]]:[])])]
     }
     if(tab===3){
       const rows=trades.filter(r=>inSettlement(v) && r.from===v.node)
@@ -158,7 +163,9 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     Compiling:['공표 자료를 집계하고 있습니다.','Figures are being compiled'],
     NoFigures:['공표할 자료가 없습니다.','No figures available']
   }
-  const scopeName=({kind,name})=>kind==='world'?language('세계','World'):atlas.place(name)
+  const scopeName=({kind,name})=>kind==='world'?language('세계','World'):
+    ({continent:language('대륙','Continent'),nation:language('국가','Nation'),region:language('지방','Region')})[kind]+' · '+atlas.place(name)
+  const indicator=key=>macroLabels[key]?language(...macroLabels[key]):safe(key)
   const options=(items,selected,label)=>items.map((item,i)=>
     `<option value="${i}"${i===selected?' selected':''}>${label(item)}</option>`).join('')
   function macroValue({value,unit}){
@@ -174,57 +181,68 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
       (fraction?'.'+fraction:'')+(unit==='permille'?'%':'')
   }
   function macroContents(){
-    const close=button('closeMacroReports',language('공표 보고서 닫기','Close published reports'))
+    const close=button('closeMacroReports',language('자료실로','Back to library'))
     const scope=macro[macroScope]
     if(!scope)return [close,[]]
     const periods=[...scope.releases,...(scope.calendar??[]).filter(period=>period.status!=='Released')]
     const report=periods[macroPeriod]
     if(!report)return [close,[]]
     const scopeField=`<label>${language('범위','Scope')} <select id="macroScope">${options(macro,macroScope,scopeName)}</select></label>`
-    const periodField=`<label>${language('기간','Period')} <select id="macroPeriod">${options(periods,macroPeriod,macroDate)}</select></label>`
+    const periodField=`<label>${language('기준 기간','Period')} <select id="macroPeriod">${options(periods,macroPeriod,p=>macroDate(p)+(p.status?' · '+language('일정','Schedule'):''))}</select></label>`
     const controls=close+scopeField+periodField
     const week=report.release_week+1
     const status=macroStatus[report.status]
     if(status){
       const schedule=report.status==='Running'||report.status==='Compiling'?
         language(week+'주차 공표 예정','Scheduled release: week '+week):''
-      return [`<div class="macroControls">${controls}</div>`,[
-        [macroDate(report),scopeName(scope),language(...status),schedule]
-      ]]
+      const row=[macroDate(report),scopeName(scope),language(...status),schedule]
+      return [`<div class="macroControls">${controls}</div>`,[row],charts?'<p class="noRelease">'+row.filter(Boolean).join(' · ')+'</p>':'']
     }
     const amountNote=scope.kind==='world'?language('세계 기준 통화','World reference currency'):language('현지 통화','Local currency')
     const releaseNote=report.release_week===undefined?'':' · '+language(week+'주차 공표','Released in week '+week)
-    return [`<div class="macroControls">${controls}<span>${amountNote}${releaseNote}</span></div>`,report.lines.map(line=>{
-      const name=macroLabels[line.key]
-      return [macroDate(report),scopeName(scope),name?language(...name):safe(line.key),macroValue(line)]
-    })]
+    const header=`<div class="macroControls">${controls}<span>${amountNote}${releaseNote}</span></div>`
+    if(charts)return [header,[],stats.figures({scope:scope.kind,releases:scope.releases,report,metric,name:indicator,format:macroValue,date:macroDate,safe})]
+    const notes=new Set(report.lines.slice(page*5,page*5+5).map(line=>stats?.basis(scope.kind,line.key)).filter(Boolean))
+    const context=notes.size?'<div>'+header+'<small>'+[...notes].join(' ')+'</small></div>':header
+    return [context,report.lines.map(line=>[macroDate(report),scopeName(scope),indicator(line.key),macroValue(line)])]
   }
   function render(v,focus){
     const published=tab===5 && macro!==null
-    const [hint,rows]=published?macroContents():contents(v)
+    const [hint,rows,figures]=published?macroContents():contents(v)
+    const bureau=language('통계청','Statistics office')
+    const report=language('공표 보고서','Published reports')
     const pages=Math.max(1,Math.ceil(rows.length/5))
     page=Math.min(page,pages-1)
-    stage.innerHTML=`<section class="paper insights">
-      <nav aria-label="자료 선택">${tabs.map((t,i)=>button('reportTab'+i,t)).join('')}</nav>
-      <h2>${published?language('공표 보고서','Published reports'):tabs[tab]}${tab<3?' 거래 요약':''} <small>${number(rows.length)}건</small></h2>
+    const icons=['calendar','ledger','scroll','market','compass','coin','bank','mail','quill','cart']
+    const chartIcon='<img src="assets/ui/icons/chart.png" alt="">'
+    if(figures)stage.innerHTML=`<section class="paper statistics">
+      <div class="statTitle"><h2>${chartIcon}${bureau}</h2>
+      <span>${language(v.week+'주차 열람','Viewed in week '+v.week)}</span>${button('macroSource',report)}</div>
+      ${hint}${figures}</section>`
+    else stage.innerHTML=`<section class="paper insights">
+      <nav aria-label="자료 선택">${tabs.map((t,i)=>button('reportTab'+i,'<img alt="" src="assets/ui/icons/'+icons[i]+'.png">'+t)).join('')}</nav>
+      <h2>${published?report:tabs[tab]}${tab<3?' 거래 요약':''} <small>${number(rows.length)}건</small>
+      ${stats?button('statistics',chartIcon+bureau):''}</h2>
       ${published?hint:`<p>${hint} ${tab===5?button('macroReports',language('공표 보고서','Published reports')):''}</p>`}
-      <div class="reportRows">${rows.slice(page*5,page*5+5).map(row=>'<div>'+row.map(cell=>'<span>'+cell+'</span>').join('')+'</div>').join('')||`<p>${published?language('공표된 보고서가 없습니다.','No reports have been published.'):'아직 열람할 수 있는 기록이 없습니다.'}</p>`}</div>
+      <div class="reportRows${tab<3&&stats?' balances':''}">${rows.slice(page*5,page*5+5).map(row=>'<div>'+row.map(cell=>'<span>'+cell+'</span>').join('')+'</div>').join('')||`<p>${published?language('공표된 보고서가 없습니다.','No reports have been published.'):'아직 열람할 수 있는 기록이 없습니다.'}</p>`}</div>
       <div class="reportPages">${button('reportPrev','이전',page===0)} ${page+1} / ${pages} ${button('reportNext','다음',page+1===pages)}</div>
     </section>`
     if(published){
-      for(const id of ['macroScope','macroPeriod']){
+      for(const id of ['macroScope','macroPeriod','statMetric']){
         const field=byId(id)
         if(!field)continue
+        if(field.selectedOptions?.length)field.title=field.selectedOptions[0].textContent
         field.onchange=()=>{
           if(id==='macroScope'){macroScope=Number(field.value);macroPeriod=0}
+          else if(id==='statMetric')metric=decodeURIComponent(field.value)
           else macroPeriod=Number(field.value)
           page=0
           render(v,id)
         }
       }
     }
-    const active=byId('reportTab'+tab)
-    active.setAttribute('aria-current','page')
+    const active=byId('reportTab'+tab)??byId('closeMacroReports')
+    if(!figures)active.setAttribute('aria-current','page')
     const next=byId(focusId||focus)
     ;(next&&!next.disabled?next:active).focus()
     focusId=''
@@ -232,7 +250,19 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
   function click(target){
     const id=target.closest('button')?.id
     if(/^reportTab\d$/.test(id)){tab=Number(id.at(-1));page=0;marketId=null;macro=null}
-    else if(id==='closeMacroReports'){macro=null;page=0;focusId='macroReports';return true}
+    else if(id==='closeMacroReports'){
+      macro=null;charts=false;tab=origin.tab;page=origin.page;focusId=origin.id
+      return true
+    }else if(macro && (id==='statistics'||id==='macroSource')){
+      charts=id==='statistics'
+      if(!charts){
+        const report=macro[macroScope]?.releases[macroPeriod]
+        const index=report?.lines.findIndex(line=>line.key===metric)??-1
+        page=index<0?0:Math.floor(index/5)
+      }
+      focusId=charts?'macroSource':'statistics'
+      return true
+    }
     else if(id==='reportPrev') page=Math.max(0,page-1)
     else if(id==='reportNext') page++
     else return false
@@ -241,7 +271,10 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
   }
   return {render,click,
     market(id){tab=4;page=0;marketId=id;focusId='reportTab4'},
-    showMacro(releases){macro=releases;macroScope=macroPeriod=page=0;focusId='closeMacroReports'},
+    showMacro(releases,openCharts=false){
+      origin={tab,page,id:openCharts?'statistics':'macroReports'}
+      tab=5;macro=releases;charts=openCharts && !!stats;metric='gdp';macroScope=macroPeriod=page=0;focusId='closeMacroReports'
+    },
     reset(){tab=page=0;focusId='';marketId=null;macro=null}
   }
 }

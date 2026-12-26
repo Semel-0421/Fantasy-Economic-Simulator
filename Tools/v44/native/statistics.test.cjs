@@ -1,0 +1,160 @@
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const vm=require('node:vm')
+const window={v44Money:require('./money.js')}
+vm.runInNewContext(fs.readFileSync(__dirname+'/statistics.js','utf8'),{window})
+const {composition,trend,change,tradeBars}=window.v44Statistics
+const part=(key,value,unit='coins')=>({key,value:String(value),unit})
+const parts=['market_output','own_account_output','government_output','construction']
+const year=(q,y=1,values=[40,10,20,30])=>({year:y,quarter:q,lines:[
+  ...values.map((n,i)=>part(parts[i],n)),part('intermediate',25),part('gdp',75)
+]})
+const data=year(1)
+assert.equal(composition(data).total,100n,'the shares are of output before deductions')
+assert.equal(composition(year(1,1,['9007199254740993',1,2,3])).total,9007199254740999n)
+for(const values of [[0,0,0,0],[1,2,-1,3],[1,2,3]])assert.equal(composition(year(1,1,values)),null)
+const other=year(1)
+other.lines[2].unit='units'
+assert.equal(composition(other),null,'do not mix units')
+const mixed=year(1)
+mixed.lines[1].value=null
+assert.equal(composition(mixed),null)
+const latest=year(1,2)
+const q2=year(2)
+const annual=year(0)
+const later=year(2,2)
+const released=[later,latest,q2,data,annual]
+const untouched=JSON.stringify(released)
+const row=trend(released,latest,'gdp')
+const changedUnits=year(4)
+changedUnits.lines.at(-1).unit='units'
+assert.equal(trend([latest,changedUnits],latest,'gdp').at(0).value,null)
+assert.deepEqual(Array.from(row,p=>p.value),[75n,null,null,75n])
+assert.equal(row.at(-1).quarter,1)
+assert.equal(row[0].quarter,2)
+assert.equal(trend(released,annual,'gdp').length,1)
+assert.equal(JSON.stringify(released),untouched)
+const missing=year(4)
+missing.lines.pop()
+const afterGap=trend([latest,missing,q2],latest,'gdp')
+assert.equal(afterGap.at(-2).value,null)
+assert.equal(change(afterGap.at(-1).value,afterGap.at(-2).value),null)
+assert.equal(trend([year(0,8),year(0,9),year(0,10)],year(0,9),'gdp').length,2)
+assert.equal(change(10n,null),null)
+assert.equal(change(null,1n),null)
+assert.equal(change(100n,0n).percent,null)
+assert.equal(change(5n,-10n).percent,null)
+assert.equal(change(-5n,-10n).delta,5n)
+assert.equal(change(9007199254740995n,9007199254740993n).delta,2n)
+assert.equal(change(135n,100n).percent,'+35.0%')
+assert.equal(change(10005n,10000n).percent,'+0.1%')
+assert.equal(change(9995n,10000n).percent,'−0.1%')
+assert.equal(change(100001n,100000n).percent,'+<0.1%')
+assert.equal(change(1n,3n).percent,'−66.7%')
+assert.equal(change(100n,100n).percent,'0.0%')
+const bars=tradeBars([{area:0,sell:0n,buy:200n},{area:0,sell:100n,buy:0n},
+  {area:1,sell:10n,buy:0n},{area:2,sell:5n,buy:5n}])
+assert.equal(bars.length,4)
+assert.match(bars[0],/width:50%/)
+assert.match(bars[1],/width:25%/)
+assert.match(bars[2],/width:50%/)
+assert.match(bars[3],/width:0%/)
+console.log('PASS complete output, missing periods, frequency, signed change, precision and separate currencies')
+
+const stage={innerHTML:''},fields=new Map()
+function byId(id){
+  if(!fields.has(id))fields.set(id,{focus(){},setAttribute(){}})
+  return fields.get(id)
+}
+const api=vm.runInNewContext(fs.readFileSync(__dirname+'/insights.js','utf8')+'\ncreateInsights',{window})({
+  stage,byId,button:(id,title)=>'<button id="'+id+'">'+title+'</button>',safe:String,number:String,
+  atlas:{place:String,area:(_,i)=>i},trips:{}
+})
+const view={week:70,ledger:[],atlas:{nodes:[{id:1,continent:1}]},insights:{}}
+const show=()=>{api.render(view);return stage.innerHTML}
+const click=id=>api.click({closest:()=>({id})})
+assert.match(show(),/id="statistics"/)
+api.showMacro([{kind:'world',releases:[{...latest,release_week:67},q2,data,annual],
+  calendar:[{year:2,quarter:2,status:'Compiling',release_week:80},
+    {year:2,quarter:3,status:'Running',release_week:93},
+    {year:1,quarter:3,status:'NoFigures',release_week:41}]}],true)
+assert.match(show(),/68주차 공표/)
+assert.match(show(),/산출 구성/)
+assert.match(show(),/40.0%/)
+assert.match(show(),/시장 산출/)
+assert.match(show(),/자료 없음/)
+assert.doesNotMatch(show(),/<line class="series"/,'no line across missing quarters')
+const field=(id,i)=>{byId(id).value=String(i);byId(id).onchange();return stage.innerHTML}
+latest.lines.push(part('m0',300),part('m1',150),part('m2',200),part('loan_nominal',70,'permille'),part('loan_real',-35,'permille'))
+const m1=field('statMetric','m1')
+assert.match(m1,/통화량 비교/)
+assert.doesNotMatch(m1,/class="wheel"|산출 구성/)
+assert.match(m1,/M0.*width:100%.*M1.*width:50%/s,'issued coins may exceed M2')
+latest.lines.splice(latest.lines.findIndex(r=>r.key==='m0'),1)
+assert.match(show(),/M0[^<]*<\/th><td>자료 없음/)
+const rates=field('statMetric','loan_real')
+assert.match(rates,/금리와 물가/)
+assert.match(rates,/명목 대출 금리.*class="in" style="width:50%".*실질 대출 금리.*class="out" style="width:25%"/s)
+assert.doesNotMatch(rates,/NaN|Infinity/)
+data.lines.push(part('loan_real',45,'permille'))
+q2.lines.push(part('loan_real',20,'permille'))
+assert.match(field('macroPeriod',1),/-2\.5%p/)
+window.english=true
+assert.match(show(),/-2\.5 pp/)
+window.english=false
+const stable=field('statMetric','gdp')
+assert.match(stable,/<line class="series"/)
+assert.match(stable,/<div class="scale"><small>75<\/small><\/div>/)
+assert.match(stable,/class="key0">1<\/i>시장 산출/)
+q2.lines.find(r=>r.key==='construction').value='90'
+assert.match(show(),/class="key0">1<\/i>시장 산출/)
+assert.match(field('macroPeriod',4),/81주차 공표 예정/)
+assert.doesNotMatch(show(),/산출 구성|series|GDP/)
+assert.match(field('macroPeriod',5),/진행 중/)
+assert.match(field('macroPeriod',6),/공표할 자료가 없습니다/)
+assert.doesNotMatch(show(),/42주차 공표 예정/)
+field('macroPeriod',1)
+click('macroSource')
+assert.match(show(),/GDP\(생산 측\)<\/span><span>75 실버/)
+click('statistics')
+assert.match(show(),/산출 구성/)
+click('closeMacroReports')
+assert.match(show(),/주간 거래 요약/)
+view.ledger=[{side:'buy',from:1,orderWeek:27,qty:1,total:'500',receipt:0},
+  {action:'cancelPurchase',cancelledReceipt:0},{side:'sell',from:1,orderWeek:27,qty:0,total:'0'},
+  {side:'buy',from:1,orderWeek:27,qty:1,total:'100',receipt:1}]
+assert.match(show(),/체결 1건/)
+assert.match(show(),/-1 골드/)
+const report=y=>({year:y,quarter:0,lines:[part('gdp',200),part('m1',150),
+  part('cambridge_k',y===1?177913:177914,'ratio_q16'),part('velocity',24140,'ratio_q16')]})
+const older=report(1),current=report(2)
+current.lines.push(part('gdp_deflator',65536,'ratio_q16'),part('loan_real',14,'permille'))
+api.showMacro([{kind:'world',releases:[current,older]},{kind:'nation',name:'N',releases:[current,older]},
+  {kind:'region',name:'R',releases:[older]}],true)
+show()
+assert.match(field('statMetric','cambridge_k'),/평균 M1 ÷ 명목 GDP.*2\.71475.*\+0\.00002/s)
+assert.doesNotMatch(show(),/2\.71475219/)
+click('macroSource')
+assert.match(show(),/2\.714752197265625/)
+click('statistics')
+assert.match(field('statMetric','velocity'),/명목 GDP ÷ 평균 M1.*0\.36835/s)
+assert.match(field('statMetric','gdp_deflator'),/2년 차 가격 = 1/)
+assert.match(field('macroPeriod',1),/GDP 디플레이터/)
+assert.match(show(),/이 기간에는 선택한 지표가 없습니다/)
+assert.doesNotMatch(show(),/class="reading"/)
+assert.match(field('macroPeriod',0),/value="gdp_deflator" selected/)
+assert.match(field('macroScope',1),/세계 평균 가격 = 1.*지역 간 가격 차이/)
+click('macroSource')
+assert.match(show(),/세계 평균 가격 = 1/)
+click('statistics')
+assert.match(field('statMetric','loan_real'),/연율.*연초 공표.*대륙/)
+assert.match(field('macroScope',2),/지방은 금리를 집계하지 않습니다/)
+assert.match(field('statMetric','m0'),/M0는 세계.*통화량 비교.*M1/s)
+assert.doesNotMatch(show(),/class="reading"/)
+assert.match(field('statMetric','m1'),/집계 대상 아님/)
+window.english=true
+assert.match(show(),/Outside scope/)
+window.english=false
+click('closeMacroReports')
+show()
+console.log('PASS statistics UI, publication states, gap, source view and cancelled receipts')

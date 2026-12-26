@@ -328,7 +328,7 @@
           Number.isSafeInteger(r.receipt)?button('receiptRow'+r.receipt,cancelled.has(r.receipt)?'취소됨':'#'+r.receipt):'—'].join('</td><td>')+'</td></tr>').join('')}</tbody></table>
         ${trades.length?'':'<p>거래 내역이 없습니다.</p>'}
         ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현지 현금</th></tr></thead>
-        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${cash(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
+        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?(window.v44Banking?.fill(r,false)??'')+counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${cash(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
       byId('back').focus()
       return
     }
@@ -441,7 +441,7 @@
     try {
       await quiet
       if(op==='macroReports'){
-        reports.showMacro(await port.rpc(op))
+        reports.showMacro(await port.rpc(op),args?.charts)
         root.inert=false
         render()
       } else if(op==='mapRoutes'){
@@ -600,7 +600,7 @@
         }
         await drawn
         if(op==='counter' && last.bank!=null){
-          confirmAction('은행 처리 결과',counter.bankResult(last),'','privateBank','닫기')
+          confirmAction('은행 처리 결과',counter.bankResult(last),'',byId('privateBank')?'privateBank':byId('bankOrder')?'bankOrder':'group','닫기')
         }
       }
     } catch(error){
@@ -632,7 +632,9 @@
     if(event.key!=='Escape')return
     if(screen==='stories'){title();return}
     if(!view)return
-    if(screen==='insights') {screen=reportOrigin;render('',reportFocus)}
+    if(screen==='insights' && byId('closeMacroReports')) byId('closeMacroReports').click()
+    else if(screen==='insights') {screen=reportOrigin;render('',reportFocus)}
+    else if(screen==='services' && counter.back?.())render('','localBanks')
     else if(screen==='ledger') {screen=returnTo;render('','ledger')}
     else if(screen==='company' && doorOrigin) {screen='city';render('',doorOrigin)}
     else if(screen==='map' && atlas.destination()!=null && !view.journey.active){atlas.select(null);render('','siteSearch')}
@@ -727,8 +729,8 @@
       return
     }
     if(id==='insights'){if(screen!=='insights'){reportOrigin=screen;reportFocus=id}screen='insights';reports.reset();render();return}
-    if(screen==='insights'&&id==='macroReports'){request(id);return}
     if(screen==='insights'&&reports.click(target)){render();return}
+    if(screen==='insights'&&(id==='macroReports'||id==='statistics')){request('macroReports',{charts:id==='statistics'});return}
     if(id==='services'){
       counter.reset()
       screen='services'
@@ -744,7 +746,7 @@
       firm.reset(f?.owned?'owned':f?.claim?'claims':'offers',facility)
       screen='company'
       render()
-    } else if(screen==='services' && counter.click(target)) render('',target.dataset.task?'choice':'group')
+    } else if(screen==='services' && counter.click(target,view)) render('',target.dataset.task?'choice':id==='openOffice'?'bankOrder':id==='closeOffices'?'localBanks':'group')
     else if(id==='company'){
       doorOrigin=null
       firm.reset()

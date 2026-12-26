@@ -218,16 +218,43 @@
 #desk .firmDesk small {font:21px/1.3 pixel}
 #desk .firmDesk {font:24px pixel}
 #desk #stage[data-view=services] {
-  background:linear-gradient(#20153388,#25193499),url(art/consign.png) center/cover;
-  display:grid;grid-template-columns:1.18fr 1fr;gap:20px;padding:32px 46px
+  --room:url(assets/scenes/finance-pixel.png);
+  display:grid;grid-template-columns:1.18fr 1fr;gap:20px;
+  background:linear-gradient(#2311253d,#1f102457),var(--room) center 8%/cover;
+  grid-template-rows:minmax(0,1fr);padding:28px 42px
 }
+#desk #stage:is([data-department=guild],[data-department=policy]) {--room:url(assets/scenes/guild-pixel.png)}
+#desk #stage[data-department=land] {--room:url(assets/scenes/cart-pixel.png)}
+#desk #stage[data-department=auction] {--room:url(assets/scenes/stall-pixel.png)}
+#desk #stage:is([data-department=stocks],[data-department=fleet]) {--room:url(assets/scenes/exchange-pixel.png)}
+#desk #stage:has([data-office=post][aria-pressed=true],.postOffice) {--room:url(assets/scenes/post-pixel.png)}
+#desk #stage[data-department=accounts] {--room:url(assets/scenes/ledger-pixel.png)}
+#desk #stage[data-department=town] {--room:url(assets/scenes/gate-pixel.png)}
+#desk #stage[data-view=services] :is(.counterList,.counterForm) {
+  align-self:start;max-height:100%;overflow:auto;min-height:0;padding:19px 24px;font:22px/1.22 pixel;
+  scrollbar-color:#955c39 #f3d49f;scroll-padding-block:15px;overscroll-behavior:contain
+}
+#desk #amountHelp {display:block;color:#12544c;font:20px/1.25 pixel;margin-top:6px}
+#desk #stage[data-view=services] :is(.counterList,.counterForm):focus-visible {outline:4px solid #175953;outline-offset:-17px}
 #desk .counterMenu,#desk .counterMenu label,#desk .counterList button[data-task],#desk .assetRow {
   display:flex;align-items:center;justify-content:space-between;gap:14px
 }
-#desk .counterMenu {margin-bottom:20px}
-#desk .counterList button[data-task] {width:100%;padding:10px 22px;height:85px}
-#desk .counterList :is(select,small),#desk .counterForm {font:23px/1.25 pixel}
-#desk .counterForm form {display:grid;gap:12px;margin-bottom:16px}
+#desk .counterMenu {gap:8px;border-bottom:3px double #9a6746;padding-bottom:12px;margin-bottom:14px}
+#desk .counterMenu label {min-width:0;flex:1;justify-content:start;white-space:nowrap;gap:8px;font-size:20px}
+#desk #stage[data-view=services] #group {width:100%;max-width:222px;padding:7px 4px;font-size:20px}
+#desk .counterMenu .btn {flex:none;white-space:nowrap;min-height:48px;padding:3px 5px;font-size:20px}
+#desk #localBanks:enabled,#desk #openOffice:enabled {background:#175953;color:#fff7d3;border:3px solid #683743;box-shadow:inset 0 0 0 2px #b5d5ad,0 3px #422535;padding:5px 14px}
+#desk .counterList button[data-task] {width:100%;height:auto;min-height:74px;padding:9px 16px;font:23px pixel}
+#desk .counterList button[data-task]:disabled {opacity:1;color:#715249;background:#edddbf;filter:none}
+#desk .counterList button[data-task] small {font-size:20px;text-align:right}
+#desk :is([data-department=stocks],[data-department=fleet]) .counterList .goodsList {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px
+}
+#desk :is([data-department=stocks],[data-department=fleet]) .counterList button[data-task] {
+  flex-direction:column;align-items:start;justify-content:center;gap:5px;min-height:82px;text-align:left
+}
+#desk :is(#doBuyShortLicence,#doTakeUpRight) {grid-column:1/-1}
+#desk .counterForm form {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:16px}
 #desk .counterForm label {display:grid;gap:6px;min-width:0}
 #desk #stage[data-view=services] :is(input,select) {
   min-width:0;max-width:100%;background:#fff3d6;border:2px solid #986039;padding:9px;font:23px pixel;color:#422334
@@ -235,14 +262,42 @@
 #desk .counterForm :is(input,select) {width:100%}
 #desk .counterForm #selection {color:#135950;font-size:21px;overflow-wrap:anywhere}
 #desk .counterForm p {margin:10px 0 18px;word-break:keep-all}
-#desk .assetRow {height:74px;border-bottom:2px solid #b18052;font:22px pixel}
+#desk .counterForm h2,#desk .counterList h2 {font:28px pixel;color:#71343a}
+#desk .counterForm [role=status] {border-left:6px solid #9a4039;padding:8px 12px;background:#a667361a}
+#desk .assetRow {border-bottom:2px solid #b18052;height:auto;min-height:82px;font:21px/1.24 pixel;overflow-wrap:anywhere}
 #desk .assetRow span {margin-right:auto}
-#desk .bankDetails {min-height:0;overflow:auto}
+#desk .assetRow b {min-width:100px}
+#desk .assetRow strong {text-align:right;min-width:26%;color:#12544c}
+#desk .officeList h2 {display:inline-block;margin:5px 0 12px}
+#desk .officeList>p:first-of-type {float:right;color:#16564c;margin:7px 0 12px}
+#desk .officeList [data-office] {
+  display:flex;align-items:center;gap:18px;text-align:left;width:100%;min-height:95px;padding:10px 20px;
+  color:#572b34;background:#f9dfac;border:3px solid #a97143;box-shadow:0 3px #734333;margin:5px 0 12px;font:26px pixel
+}
+#desk .officeList [data-office][aria-pressed=true] {color:#fff5cd;background:#175953;border-color:#573142;box-shadow:inset 0 0 0 2px #a6c8a8,0 3px #573142;filter:none}
+#desk .officeList [data-office]:focus-visible {outline:4px solid #a54d26;outline-offset:2px}
+#desk .officeList [data-office] small {display:block;font:21px pixel;margin-top:6px}
+#desk .officeList strong {margin-left:auto;font-size:21px}
+#desk :is(.officeList,.officeInfo) img {width:54px;height:54px;image-rendering:pixelated}
+#desk .officeInfo h2 {display:flex;align-items:center;gap:14px;margin:0 0 21px;font:30px pixel;border-bottom:4px double #ad794d;padding-bottom:14px}
+#desk .officeInfo dl {line-height:1.6}
+#desk .officeInfo :is(dd,dt) {border-bottom:1px solid #bc895c;padding-block:9px}
+#desk .officeInfo dd {color:#10514c;margin:0;overflow-wrap:anywhere}
+#desk .officeActions {display:flex;gap:16px;flex-wrap:wrap}
 #desk .bankDetails dd {overflow-wrap:anywhere}
 #desk #privateBank,#desk #bankOrder {max-width:100%}
-#desk .bankDetails form {min-width:0;grid-template-columns:minmax(0,1fr)}
 #desk .bankDetails #bankInput p {font-size:20px;margin-bottom:0}
 #desk .counterList .pagination {margin-top:14px}
+#desk .bankDetails p {font:20px/1.18 pixel;margin:6px 0}
+#desk .bankDetails dl {font:21px/1.2 pixel;border-block:3px double #a16a43;margin-block:14px}
+#desk .bankDetails :is(dd,dt) {padding:6px;border-bottom:1px solid #ab77484f}
+#desk .bankDetails dd {color:#134d47;margin:0}
+#desk .bankDetails summary,#desk #securitiesBoard summary {padding:11px 8px;background:#eac58e;color:#592838;cursor:pointer}
+#desk .bankDetails summary:focus-visible,#desk #securitiesBoard summary:focus-visible {outline:3px solid #175953;outline-offset:-3px}
+#desk .bankDetails label {font-size:21px}
+#desk .bankDetails #previewCounter:enabled {background:#f0bc63;color:#432334;border:3px solid #8b4c31;box-shadow:0 3px #713744}
+#desk .shareFill {display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:7px 0;color:#144f49;font-weight:bold}
+#desk .shareFill meter {height:21px;width:170px;max-width:100%}
 #desk header {gap:11px}
 #desk header .btn {padding-inline:9px}
 

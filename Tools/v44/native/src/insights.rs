@@ -83,29 +83,27 @@ pub fn macro_reports(ctx: &SimContext) -> Value {
         ("nation", Scope::Nation(nation), Some(nation)),
         ("region", Scope::Region(region), Some(region)),
     ];
-    let history = &ctx.world.stats_history;
     let reports = scopes
         .into_iter()
         .filter(|(_, _, node)| node.is_none_or(|id| id >= 0))
-        .filter_map(|(kind, scope, node)| {
-            let releases: Vec<_> = history
-                .quarters
+        .map(|(kind, scope, node)| {
+            let calendar = views::macro_calendar(ctx, scope);
+            let (quarters, years) = calendar.split_at(calendar.partition_point(|p| p.quarter != 0));
+            let releases: Vec<_> = quarters
                 .iter()
                 .rev()
-                .chain(history.yearly.iter().rev())
-                .filter_map(|obs| {
-                    let period = if obs.quarter == 0 {
-                        Period::Year(obs.year)
+                .chain(years.iter().rev())
+                .filter(|p| p.status == views::MacroStatus::Released)
+                .filter_map(|p| {
+                    let period = if p.quarter == 0 {
+                        Period::Year(p.year)
                     } else {
-                        Period::Quarter(obs.year, obs.quarter)
+                        Period::Quarter(p.year, p.quarter)
                     };
                     views::macro_release(ctx, scope, period)
                 })
                 .collect();
-            // A closed observation only supplies a candidate period. The macro view checks publication.
-            (!releases.is_empty()).then(
-                || json!({"kind":kind,"name":node.map(|id| nodes.name_of(id)),"releases":releases}),
-            )
+            json!({"kind":kind,"name":node.map(|id| nodes.name_of(id)),"releases":releases,"calendar":calendar})
         })
         .collect();
     Value::Array(reports)

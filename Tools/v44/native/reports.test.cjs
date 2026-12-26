@@ -7,11 +7,16 @@ const sandbox={createInsights:null,window:{}}
 vm.runInNewContext(fs.readFileSync(__dirname+'/money.js','utf8'),sandbox)
 vm.runInNewContext(source+';this.createInsights=createInsights',sandbox)
 const stage={innerHTML:''}
+const fields=new Map()
+const byId=id=>{
+  if(!fields.has(id))fields.set(id,{setAttribute(){},focus(){},disabled:false})
+  return fields.get(id)
+}
 const buttons=(id,title,disabled=false)=>`<button id="${id}" ${disabled?'disabled':''}>${title}</button>`
 const node={id:0,continent:'대륙'}
 const trades=[51,52,53].map((orderWeek,i)=>({orderWeek,from:0,side:i?'sell':'buy',total:i?'9007199254740993':'9007199254740995',fills:[]}))
 const v={insights:{reports:[],news:[],economy:[],history:[],routes:[]},atlas:{nodes:[node]},ledger:trades,journey:{active:false},node:0}
-const api=sandbox.createInsights({stage,button:buttons,byId:id=>({setAttribute(){},focus(){},disabled:false}),safe:String,number:x=>String(x),label:r=>r.name,trips:{site:(_,id)=> '정착지 '+id},atlas:{place:n=>n.replace('',''),area:(_,i)=>'대륙 '+i}})
+const api=sandbox.createInsights({stage,button:buttons,byId,safe:String,number:x=>String(x),label:r=>r.name,trips:{site:(_,id)=> '정착지 '+id},atlas:{place:n=>n.replace('',''),area:(_,i)=>'대륙 '+i}})
 for(const [tab,expected] of [[0,['51주차','52주차']],[1,['1년 12월','2년 1월']],[2,['1년','2년']]]){
   api.reset(); api.click({closest:()=>({id:'reportTab'+tab})}); api.render(v)
   for(const text of expected)assert(stage.innerHTML.includes(text),`${tab}: ${text}`)
@@ -28,7 +33,7 @@ v.money={cash:'5030',continent:0,nations:[{nation:0,solith:'27',argen:'38',bulli
 api.render(v)
 assert.match(stage.innerHTML,/솔리스 27 · 아르젠 38<\/span><span>목표 50 골드 30 실버/)
 delete v.money
-api.showMacro([{kind:'world',name:null,releases:[{year:3,quarter:0,lines:[
+api.showMacro([{kind:'world',name:null,releases:[{year:3,quarter:0,release_week:158,lines:[
   {key:'gdp',unit:'coins',value:'9007199254740993'},
   {key:'loan_real',unit:'permille',value:'-91'},
   {key:'velocity',unit:'ratio_q16',value:'81920'},
@@ -37,12 +42,35 @@ api.showMacro([{kind:'world',name:null,releases:[{year:3,quarter:0,lines:[
 ]}]}])
 api.render(v)
 assert.match(stage.innerHTML,/3년 연간/)
+assert.match(stage.innerHTML,/159주차 공표/)
 assert.match(stage.innerHTML,/GDP\(생산 측\)<\/span><span>90,071,992,547,409 골드 93 실버/)
 assert.match(stage.innerHTML,/실질 대출 금리<\/span><span>-9.1%/)
 assert.match(stage.innerHTML,/유통 속도<\/span><span>1.25/)
 assert.match(stage.innerHTML,/M1 로그 변화<\/span><span>-0.015625/)
 assert.match(stage.innerHTML,/가격 없는 투입 수량<\/span><span>6250/)
 assert.doesNotMatch(stage.innerHTML,/디플레이터|관측 임금 지급액/)
+const calendar=[
+  {year:1,quarter:1,release_week:15,status:'NoFigures'},
+  {year:1,quarter:2,release_week:28,status:'Compiling'},
+  {year:1,quarter:3,release_week:41,status:'Running'},
+  {year:1,quarter:0,release_week:54,status:'Running'}
+]
+api.showMacro([{kind:'world',name:null,releases:[],calendar}])
+sandbox.window.english=true
+api.render(v)
+for(const [index,expected] of [
+  [0,/No figures available.*Scheduled release: week 16/],
+  [1,/Figures are being compiled.*Scheduled release: week 29/],
+  [2,/Period still in progress.*Scheduled release: week 42/],
+  [3,/Period still in progress.*Scheduled release: week 55/]
+]){
+  const period=byId('macroPeriod')
+  period.value=String(index)
+  period.onchange()
+  assert.match(stage.innerHTML,expected)
+  assert.doesNotMatch(stage.innerHTML,/GDP|No reports have been published/)
+}
+sandbox.window.english=false
 api.showMacro([])
 api.render(v)
 assert.match(stage.innerHTML,/공표된 보고서가 없습니다\./)
@@ -93,4 +121,4 @@ assert.match(show(4),/정착지 0.*1주 전.*1 골드 19 실버/)
 assert.doesNotMatch(stage.innerHTML,/실시간/)
 v.knownQuotes=[]
 assert.match(show(4),/아직 열람할 수 있는 기록이 없습니다/)
-console.log('reports: period boundaries, exact totals, cancellations, live and remembered quotes, empty states and paging passed')
+console.log('reports: period boundaries, exact totals, macro publication calendar, cancellations, live and remembered quotes, empty states and paging passed')

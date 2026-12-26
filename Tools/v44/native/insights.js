@@ -153,6 +153,11 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
   }
   const language=(ko,en)=>window.english?en:ko
   const macroDate=({year,quarter})=>quarter?language(year+'년 '+quarter+'분기','Year '+year+' Q'+quarter):language(year+'년 연간','Year '+year+' annual')
+  const macroStatus={
+    Running:['집계 기간이 진행 중입니다.','Period still in progress'],
+    Compiling:['공표 자료를 집계하고 있습니다.','Figures are being compiled'],
+    NoFigures:['공표할 자료가 없습니다.','No figures available']
+  }
   const scopeName=({kind,name})=>kind==='world'?language('세계','World'):atlas.place(name)
   const options=(items,selected,label)=>items.map((item,i)=>
     `<option value="${i}"${i===selected?' selected':''}>${label(item)}</option>`).join('')
@@ -170,12 +175,22 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
   }
   function macroContents(){
     const close=button('closeMacroReports',language('공표 보고서 닫기','Close published reports'))
-    const scope=macro[macroScope],report=scope?.releases[macroPeriod]
+    const scope=macro[macroScope]
+    if(!scope)return [close,[]]
+    const periods=[...scope.releases,...(scope.calendar??[]).filter(period=>period.status!=='Released')]
+    const report=periods[macroPeriod]
     if(!report)return [close,[]]
     const scopeField=`<label>${language('범위','Scope')} <select id="macroScope">${options(macro,macroScope,scopeName)}</select></label>`
-    const periodField=`<label>${language('기간','Period')} <select id="macroPeriod">${options(scope.releases,macroPeriod,macroDate)}</select></label>`
+    const periodField=`<label>${language('기간','Period')} <select id="macroPeriod">${options(periods,macroPeriod,macroDate)}</select></label>`
+    const controls=close+scopeField+periodField
+    const week=report.release_week+1
+    const status=macroStatus[report.status]
+    if(status)return [`<div class="macroControls">${controls}</div>`,[
+      [macroDate(report),scopeName(scope),language(...status),language(week+'주차 공표 예정','Scheduled release: week '+week)]
+    ]]
     const amountNote=scope.kind==='world'?language('세계 기준 통화','World reference currency'):language('현지 통화','Local currency')
-    return [`<div class="macroControls">${close}${scopeField}${periodField}<span>${amountNote}</span></div>`,report.lines.map(line=>{
+    const releaseNote=report.release_week===undefined?'':' · '+language(week+'주차 공표','Released in week '+week)
+    return [`<div class="macroControls">${controls}<span>${amountNote}${releaseNote}</span></div>`,report.lines.map(line=>{
       const name=macroLabels[line.key]
       return [macroDate(report),scopeName(scope),name?language(...name):safe(line.key),macroValue(line)]
     })]

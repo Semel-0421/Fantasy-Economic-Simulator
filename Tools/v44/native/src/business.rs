@@ -268,59 +268,70 @@ mod tests {
 
     #[test]
     fn warehouse_round_trip_with_funded_player() -> Result<(), String> {
-        // Seed 1 starts with 500 coins. Only this test funds a facility purchase.
-        #[derive(Debug)]
-        struct Capital;
-        impl fes_sim::commands::Command for Capital {
-            fn validate(&self, _: &SimContext) -> CommandResult {
-                CommandResult::Ok
-            }
-            fn apply(&self, ctx: &mut SimContext) {
-                let local = fes_sim::commands::support::local_continent(ctx);
-                ctx.world
-                    .get_mut::<fes_sim::agents::player::PlayerState>()
-                    .coins[local] = 100_000;
-            }
-        }
+        use fes_sim::{
+            agents::{asset_prices::asking_price, facilities::OWNER_NPC, player::PlayerState},
+            commands::support::{local_continent, player, refs},
+        };
+
+        const WAREHOUSE_CASH: i64 = 50;
         let mut game = Game::new()?;
-        game.trade(crate::trade::Side::Buy, true, 4, 1)?;
-        game.0.queue(Box::new(Capital));
-        game.0.step().map_err(|e| e.to_string())?;
+        let good = fes_sim::views::goods(game.0.context())
+            .into_iter()
+            .find(|good| good.key == "cheese@low")
+            .expect("test cargo")
+            .id;
+        game.trade(crate::trade::Side::Buy, true, good as u32, 1)?;
+        super::asset_tests::fixture(
+            &mut game,
+            |ctx, _| {
+                let table = ctx.world.get::<FacilityTable>();
+                let here = player(ctx).node;
+                let db = &ctx.services.database;
+                let budget = (0..table.count())
+                    .filter(|&f| {
+                        table.node[f] == here
+                            && table.owner[f] == OWNER_NPC
+                            && table.level[f] > 0
+                            && !db.facilities[table.def_index[f] as usize].state_owned
+                    })
+                    .map(|f| asking_price(&ctx.world, refs(ctx), f))
+                    .max()
+                    .expect("local NPC facility offers");
+                let local = local_continent(ctx);
+                ctx.world.get_mut::<PlayerState>().coins[local] = budget + WAREHOUSE_CASH;
+            },
+            0,
+        )?;
         let view = game.view()?;
         let sites = view["holdings"]["facilities"].as_array().unwrap();
         let buy = sites
             .iter()
-            .filter(|s| s["owned"] == false)
+            .filter(|s| s["ask"].is_string())
             .map(|s| json!({"kind":"BuyFacility","facility":s["id"],"price":s["ask"],"axis":0}))
             .find(|p| operate(&mut game.0, p, false).is_ok())
             .expect("one eligible local facility");
         operate(&mut game.0, &buy, true)?;
         let id = &buy["facility"];
-        for p in [
-            json!({"kind":"MoveFacilityCash","facility":id,"amount":"50"}),
-            json!({"kind":"SetFacilityControl","facility":id,"mode":1}),
-            json!({"kind":"SetFacilityRequests","facility":id,"on":true}),
-        ] {
-            operate(&mut game.0, &p, true)?;
-        }
         // Exercise immediate moves on an independent candidate, then the weekly path below.
         let mut candidate = Game::from_bytes(&game.bytes()?)?;
         crate::immediate::open(&mut candidate.0)?;
         let week = candidate.0.turn();
         for (id, deposit) in [(1, true), (2, false)] {
-            let p = json!({"kind":"MoveCargo","facility":buy["facility"],"good":4,"quantity":"2","to_warehouse":deposit});
-            let quote = operate(&mut candidate.0, &p, false)?;
+            let p = json!({"kind":"MoveCargo","facility":buy["facility"],"good":good,"quantity":"2","to_warehouse":deposit});
+            let quote = operate(&mut candidate.0, &p, false)
+                .map_err(|e| format!("immediate cargo to warehouse={deposit}: {e}"))?;
             let (row, out) = crate::immediate::apply(&mut candidate.0, parse(&p)?, id, quote)?;
             assert_eq!(candidate.0.turn(), week);
-            assert_eq!(row["moved"], 1);
+            assert_eq!(row["moved"], 1, "immediate cargo to warehouse={deposit}");
             assert_eq!(out["events"][0]["kind"], "cargoMoved");
             assert_eq!(out["events"][0]["toWarehouse"], deposit);
         }
         for deposit in [true, false] {
-            let p = json!({"kind":"MoveCargo","facility":buy["facility"],"good":4,"quantity":"2","to_warehouse":deposit});
+            let p = json!({"kind":"MoveCargo","facility":buy["facility"],"good":good,"quantity":"2","to_warehouse":deposit});
             let before = game.bytes()?;
             let turn = game.0.turn();
-            let quote = operate(&mut game.0, &p, false)?;
+            let quote = operate(&mut game.0, &p, false)
+                .map_err(|e| format!("weekly cargo to warehouse={deposit}: {e}"))?;
             assert_eq!(quote["committed"], false);
             assert_eq!(quote["quantity"], "2");
             assert!(quote.get("moved").is_none());
@@ -344,11 +355,18 @@ mod tests {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|g| g["good"] == 4 && g["qty"] == "1"),
+                    .any(|g| g["good"] == good && g["qty"] == "1"),
                 deposit
             );
             game = Game::from_bytes(&game.bytes()?)?;
             assert_eq!(game.view()?, after);
+        }
+        for p in [
+            json!({"kind":"MoveFacilityCash","facility":id,"amount":WAREHOUSE_CASH.to_string()}),
+            json!({"kind":"SetFacilityControl","facility":id,"mode":1}),
+            json!({"kind":"SetFacilityRequests","facility":id,"on":true}),
+        ] {
+            operate(&mut game.0, &p, true)?;
         }
         Ok(())
     }

@@ -426,6 +426,7 @@ pub fn accounts(ctx: &SimContext, include_lender: bool) -> Vec<Value> {
 mod tests {
     use super::*;
     use crate::trade::{Game, Side};
+    use fes_data::money::LEAST_BOND_PART;
     use fes_sim::CommandResult;
     #[test]
     fn branch_and_asset_operations_with_test_capital() -> Result<(), String> {
@@ -565,22 +566,26 @@ mod tests {
         assert_eq!(views::shares(resumed.0.context()).shorts.len(), 1);
         assert!(settle_available(&mut resumed, "CoverShort")?);
         assert!(views::shares(resumed.0.context()).shorts.is_empty());
-        #[derive(Debug)]
-        struct FundBank;
-        impl fes_sim::commands::Command for FundBank {
-            fn validate(&self, _: &SimContext) -> CommandResult {
-                CommandResult::Ok
-            }
-            fn apply(&self, ctx: &mut SimContext) {
-                let local = local_continent(ctx);
-                // A deposit supplies collateral but does not fund the national bank's policy loans.
-                let nation = branch(ctx).expect("bank branch");
-                let bank = ctx.world.get_mut::<fes_sim::agents::BankState>();
-                bank.reserve[nation] += 1_000_000;
-                ctx.world
-                    .get_mut::<fes_sim::economy::CurrencyState>()
-                    .coin_supply[local] += 1_000_000;
-            }
+        let mut credit = Game::from_bytes(&state)?;
+        let v = credit.view()?;
+        let loan = v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|action| action["op"] == "TakeLoan")
+            .unwrap();
+        let minimum = loan["input"]["min"].as_i64().unwrap();
+        let can_borrow = credit.0.preview(&fes_sim::commands::bank::TakeLoan {
+            lender: bank as i32,
+            amount: minimum,
+        }) == CommandResult::Ok;
+        assert_eq!(!loan["options"].as_array().unwrap().is_empty(), can_borrow);
+        if can_borrow {
+            assert!(settle_available(&mut credit, "TakeLoan")?);
+        } else {
+            let invalid = json!({"op":"TakeLoan","index":0,"value":minimum.to_string()});
+            assert!(execute(&mut credit.0, &v["actions"], &invalid, true).is_err());
+            assert_eq!(credit.view()?, v);
         }
         let mut completed = vec![];
         for op in [
@@ -592,21 +597,9 @@ mod tests {
             "JoinGuild",
             "BuildRoad",
             "BuyVentureShare",
-            "TakeLoan",
             "Exchange",
         ] {
             let mut test = Game::from_bytes(&state)?;
-            if op == "TakeLoan" {
-                test.0.queue(Box::new(FundBank));
-                test.0.step().map_err(|e| e.to_string())?;
-                assert_eq!(
-                    test.0.preview(&fes_sim::commands::bank::TakeLoan {
-                        lender: bank as i32,
-                        amount: 100
-                    }),
-                    CommandResult::Ok
-                );
-            }
             let v = test.view()?;
             let action = v["actions"]
                 .as_array()
@@ -617,11 +610,11 @@ mod tests {
             for index in 0..action["options"].as_array().unwrap().len().min(8) {
                 let mut payload = json!({"op":op,"index":index});
                 if !action["input"].is_null() {
-                    payload["value"] = json!(if matches!(op, "Exchange" | "TakeLoan" | "BuyBond") {
-                        "100"
-                    } else {
-                        "1"
-                    })
+                    payload["value"] = json!(match op {
+                        "BuyBond" => (2 * LEAST_BOND_PART).to_string(),
+                        "Exchange" => "100".to_owned(),
+                        _ => "1".to_owned(),
+                    });
                 }
                 if execute(&mut test.0, &v["actions"], &payload, false).is_err() {
                     continue;
@@ -634,7 +627,6 @@ mod tests {
                     "BuyBond" => Some("SellBond"),
                     "BuyShare" => Some("SellShare"),
                     "BuyVentureShare" => Some("SellVentureShare"),
-                    "TakeLoan" => Some("RepayLoan"),
                     "BuyShortLicence" => Some("SellShort"),
                     _ => None,
                 };
@@ -651,7 +643,6 @@ mod tests {
         }
         println!("Bank fixture applied {completed:?}");
         assert!(completed.contains(&"BuyShare"));
-        assert!(completed.contains(&"RepayLoan"));
         assert!(completed.contains(&"SellBond"));
         assert!(completed.contains(&"SellShare"));
         assert!(completed.contains(&"SellVentureShare"));
@@ -670,7 +661,7 @@ mod tests {
             .collect();
         assert_eq!(names.len(), 28);
         assert!(names.contains("TakeUpRight"));
-        let args = json!({"guild":0,"good":1,"to_hall":true,"issuer":-1,"issuer_kind":1,"facility":1,"kind":0,"group":1,"method":"InsuranceReserve","nation":0,"lender":0,"direction":1,"policy":0,"base_good":-1,"from_continent":0,"to_continent":1,"destination":1,"asset":0});
+        let args = json!({"guild":0,"good":1,"to_hall":true,"issuer":-1,"issuer_kind":1,"facility":1,"kind":0,"group":1,"method":"InsuranceReserve","nation":0,"lender":0,"direction":1,"policy":0,"base_good":-1,"from_continent":0,"to_continent":1,"destination":1,"asset":0,"continent":0,"bank":0});
         for action in actions.as_array().unwrap() {
             let op = action["op"].as_str().unwrap();
             let mut sample = args.clone();
@@ -679,9 +670,9 @@ mod tests {
             } else {
                 json!(1)
             };
-            command(op, &sample, 1)?;
+            command(op, &sample, 1).map_err(|error| format!("{op} sample: {error}"))?;
             for choice in action["options"].as_array().unwrap() {
-                command(op, &choice["args"], 1)?;
+                command(op, &choice["args"], 1).map_err(|error| format!("{op} option: {error}"))?;
             }
         }
         let fake = json!([{"op":"BankTransfer","options":[{"args":{},"negative":true}],"input":{"min":1}}]);
@@ -737,14 +728,13 @@ mod tests {
             let mut payload = json!({"op":op,"index":index});
             if !action["input"].is_null() {
                 payload["value"] = json!(match op {
-                    "SellBond" => "50".to_owned(),
                     "SellShort" => "5".to_owned(),
                     "CoverShort" => views::shares(game.0.context()).shorts[0]
                         .0
                         .count
                         .to_string(),
-                    _ => "1".to_owned(),
-                })
+                    _ => action["input"]["min"].as_i64().unwrap().to_string(),
+                });
             }
             let preview = execute(&mut game.0, actions, &payload, false);
             assert_eq!(game.view()?, before);

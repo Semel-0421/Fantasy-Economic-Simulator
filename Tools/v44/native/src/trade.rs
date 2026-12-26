@@ -346,62 +346,75 @@ mod tests {
     #[test]
     fn buy_then_sell_with_funded_demand_fixture() -> Result<(), String> {
         let mut game = Game::new()?;
-        let buy = game.trade(Side::Buy, true, 4, 1)?;
-        // Only this test increases retail demand. The opening market otherwise
-        // has no funded bid for produce after the player's first purchase.
-        #[derive(Debug)]
-        struct RetailDemand;
-        impl Command for RetailDemand {
-            fn validate(&self, _: &fes_sim::SimContext) -> fes_sim::CommandResult {
-                fes_sim::CommandResult::Ok
-            }
-            fn apply(&self, ctx: &mut fes_sim::SimContext) {
-                let node = views::purse(ctx).node as usize;
-                let markets = ctx.world.get_mut::<MarketStore>();
-                let cell = markets.try_find_cell(node, 4).unwrap();
-                markets.good_base_demand[4] = 10_000;
-                markets.good_base_price[4] = 20;
-                markets.price[cell] = 20;
-            }
-        }
-        game.0.queue(Box::new(RetailDemand));
-        let mut candidate = Game::from_bytes(&game.bytes()?)?;
-        candidate.0.queue(Box::new(RetailDemand));
-        candidate.0.step().map_err(|e| e.to_string())?;
-        crate::immediate::open(&mut candidate.0)?;
-        let turn = candidate.0.turn();
-        let (sale, outcome) = crate::immediate::apply(
-            &mut candidate.0,
-            fes_sim::PlayerCommand::SellGoods {
-                good: 4,
-                quantity: 1,
+        let ctx = game.0.context();
+        let good = views::goods(ctx)
+            .into_iter()
+            .find(|g| g.key == "cheese@low")
+            .expect("route cargo")
+            .id;
+        let destination = views::map(ctx)
+            .nodes
+            .into_iter()
+            .find(|node| node.key == "aur_n1_r1_c1")
+            .expect("destination market")
+            .id;
+        crate::immediate::open(&mut game.0)?;
+        crate::immediate::apply(
+            &mut game.0,
+            fes_sim::PlayerCommand::BuyGoods {
+                good,
+                quantity: 3,
+                pay_from_deposit: false,
             },
             1,
             json!({}),
         )?;
+        let trip = crate::journey::travel(
+            &mut game.0,
+            &json!({"destination":destination,"guards":false,"insurance":false}),
+            true,
+        )?;
+        for _ in 0..trip["turns"].as_u64().unwrap() {
+            if views::purse(game.0.context()).travel_destination < 0 {
+                break;
+            }
+            crate::journey::advance(&mut game.0)?;
+        }
+        let purse = views::purse(game.0.context());
+        assert_eq!(purse.node, destination);
+        let balance = cash(&purse)?;
+        let starting_cargo = holding(&views::cargo(game.0.context()), good);
+        let mut candidate = Game::from_bytes(&game.bytes()?)?;
+        crate::immediate::open(&mut candidate.0)?;
+        let board = crate::immediate::board(&candidate.0, &json!({"good":good}))?;
+        assert!(board["saleable"].as_i64().unwrap() > 0);
+        let turn = candidate.0.turn();
+        let (sale, outcome) = crate::immediate::apply(
+            &mut candidate.0,
+            fes_sim::PlayerCommand::SellGoods { good, quantity: 1 },
+            2,
+            json!({}),
+        )?;
         assert_eq!(candidate.0.turn(), turn);
         assert_eq!(sale["side"], "sell");
-        assert_eq!(sale["holding"], 0);
+        assert_eq!(sale["holding"], starting_cargo - 1);
         assert_eq!(outcome["events"][0]["bought"], false);
         let original = game.view()?;
-        let quote = game.trade(Side::Sell, false, 4, 1)?;
+        let quote = game.trade(Side::Sell, false, good as u32, 1)?;
         assert_eq!(original, game.view()?);
-        let row = game.trade(Side::Sell, true, 4, 1)?;
+        let row = game.trade(Side::Sell, true, good as u32, 1)?;
         assert_eq!(row["side"], "sell");
         for key in ["good", "qty", "price", "fee", "total", "orderWeek", "fills"] {
             assert_eq!(row[key], quote[key], "{key}");
         }
-        assert_eq!(row["holding"], 0);
-        assert_eq!(row["week"], buy["week"].as_i64().unwrap() + 1);
-        assert_eq!(row["orderWeek"], buy["week"]);
+        assert_eq!(row["holding"], starting_cargo - 1);
+        assert_eq!(row["week"], turn + 2);
+        assert_eq!(row["orderWeek"], turn + 1);
         assert_eq!(
             row["total"],
             row["price"].as_i64().unwrap() - row["fee"].as_i64().unwrap()
         );
-        assert_eq!(
-            row["balance"],
-            buy["balance"].as_i64().unwrap() + row["total"].as_i64().unwrap()
-        );
+        assert_eq!(row["balance"], balance + row["total"].as_i64().unwrap());
         Ok(())
     }
 

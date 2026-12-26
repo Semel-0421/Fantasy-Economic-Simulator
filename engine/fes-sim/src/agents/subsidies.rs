@@ -8,15 +8,18 @@ use super::groups::{city_of, GroupTable, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_
 use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, allowed_off_terrain, is_land};
+use super::production::first_costs::FirstCosts;
 use super::production::refresh_subsidy_rates;
-use super::production::seed::{buy_seed, seed_cost, SeedSite, SeedTaken};
+use super::production::seed::SeedSite;
 use super::purses::PurseState;
 use crate::context::{Services, SimContext};
+use crate::economy::mining_rights::{Founder, MiningRightGranted};
 use crate::economy::{HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::SimClock;
 use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
@@ -141,7 +144,9 @@ impl System for SubsidySystem {
         o.count_facilities();
         let policies = o.world.get::<DevelopmentState>().subsidies.clone();
         for p in &policies {
-            o.open_producer(p);
+            if let Some(right) = o.open_producer(p) {
+                ctx.events.publish(right);
+            }
         }
         Ok(())
     }
@@ -336,20 +341,19 @@ impl Opener<'_> {
             .find(|d| recipes[d.recipe].outputs.iter().any(|l| l.good.0 == good))
     }
 
-    fn open_producer(&mut self, policy: &SubsidyPolicy) {
+    /// Returns the first right of a mine of a coin metal.
+    fn open_producer(&mut self, policy: &SubsidyPolicy) -> Option<MiningRightGranted> {
         let db = self.db;
         let config = &db.config;
-        let Some(def) = Self::producer_of(db, policy.good) else {
-            return;
-        };
+        let def = Self::producer_of(db, policy.good)?;
         let facility_cash = config.facility_start_cash[def.tier as usize];
         let start = &config.group_start_cash;
         let most_group_cash = start[KIND_COMPANY as usize]
             + start[KIND_GUILD as usize]
             + start[KIND_PRIVATE_ENTERPRISE as usize];
-        let (site, seed) = self.site(policy.nation, def, facility_cash + most_group_cash);
+        let (site, first) = self.site(policy.nation, def, facility_cash + most_group_cash);
         if site < 0 {
-            return;
+            return None;
         }
         let plot = land_price(self.world, self.nodes, config, site as usize);
         let nation_node = self.banks.nation_node(self.nodes, policy.nation);
@@ -409,13 +413,13 @@ impl Opener<'_> {
             self.world,
             payer,
             Account::Facility(id as i32),
-            facility_cash + seed,
+            facility_cash + first.total(),
             TransferKind::Subsidy,
         );
-        // `site` quoted it this turn and nothing has traded since.
-        let bought = buy_seed(self.world, self.services, db, id);
-        debug_assert_eq!(bought, Some(seed));
         self.count[site as usize] += 1;
+        // `site` quoted them this turn and nothing has traded since.
+        let opens = self.world.get::<SimClock>().turn + 1;
+        first.buy(self.world, (db, self.services), id, opens)
     }
 
     fn count_facilities(&mut self) {
@@ -449,12 +453,12 @@ impl Opener<'_> {
     }
 
     /// DEC-135: the node shortest of necessities where the good can be made, with a free plot,
-    /// room under the cap, its seed in reach and the money for it all; -1 for none. Also what
-    /// the seed there costs.
-    fn site(&self, nation: i32, def: &FacilityDef, cost: i64) -> (i32, i64) {
+    /// room under the cap, its seed and right for sale and the money for it all; -1 for none. Also
+    /// its first costs there.
+    fn site(&self, nation: i32, def: &FacilityDef, cost: i64) -> (i32, FirstCosts) {
         let db = self.db;
         let config = &db.config;
-        let mut site = (-1, 0);
+        let mut site = (-1, FirstCosts::default());
         let mut lowest = i64::MAX;
         let towns = &self.world.get::<PurseState>().nation_nodes[nation as usize];
         for &node in towns {
@@ -478,15 +482,16 @@ impl Opener<'_> {
                 continue;
             }
             let new = SeedSite::new_at(self.world, node, def.index);
-            let Some(seed) = seed_cost(self.world, self.services, db, new, &mut SeedTaken::new())
+            let Some(first) =
+                FirstCosts::quote(self.world, (db, self.services), new, Founder::Nation)
             else {
-                continue; // its seed is not in reach
+                continue; // its seed or its right cannot be bought
             };
-            if !self.can_build(node, nation, cost + plot + seed) {
+            if !self.can_build(node, nation, cost + plot + first.total()) {
                 continue;
             }
             lowest = supplied;
-            site = (node, seed);
+            site = (node, first);
         }
         site
     }

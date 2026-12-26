@@ -516,7 +516,8 @@ pub struct MapRouteView {
     /// `RouteTerrain` as its number: 0 road, 1 mountain, 2 river, 3 sea, 4 trail.
     pub terrain: u8,
     pub trail: bool,
-    /// A trail's tiles `(q, r)` from start to end, both included; empty for other routes.
+    /// The tiles `(q, r)` of a route over land, from start to end, both included. Empty for a
+    /// water route and in a map whose tiles hold no roads: the map data has no path for it.
     pub tiles: Vec<[i32; 2]>,
 }
 

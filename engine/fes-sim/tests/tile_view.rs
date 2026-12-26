@@ -2,10 +2,11 @@
 use crate::common;
 
 use common::land::{node, tiles, LandMap, EAST, WEST};
-use fes_data::RoadGrade;
-use fes_sim::views::{map_tiles, MapLandView, MapWorkHolder, MapWorkView};
+use fes_data::{RoadGrade, TileTerrain};
+use fes_sim::views::{map, map_tiles, MapLandView, MapWorkHolder, MapWorkView};
 use fes_sim::world::{
-    TileGround, TileHolders, TileRoads, TileWorks, WorkDuty, WorkHolder, WorkKind, WorkLoss,
+    RouteTable, TileCosts, TileGround, TileHolders, TileRoads, TileWorks, WorkDuty, WorkHolder,
+    WorkKind, WorkLoss,
 };
 use fes_sim::Simulation;
 
@@ -120,6 +121,80 @@ fn the_view_shows_the_works_and_the_paving() {
         let json = serde_json::to_string(&view).unwrap();
         assert_eq!(serde_json::from_str::<MapLandView>(&json).unwrap(), view);
     }
+}
+
+/// The roads join the road tiles of one row; they follow the count of the roads, as the steps do.
+#[test]
+fn the_view_shows_which_neighbours_a_road_joins() {
+    let mut sim = LandMap::new(&[]).build();
+    let (view, file) = (land(&sim), tiles(&sim));
+    for (tile, &mask) in view.road_joins.iter().enumerate() {
+        for way in 0..6 {
+            let beside = file.neighbour(tile, way);
+            let both = beside.is_some_and(|b| view.road[tile] > 0 && view.road[b] > 0);
+            assert_eq!(mask >> way & 1 == 1, both, "tile {tile}, direction {way}");
+            if let Some(beside) = beside.filter(|_| both) {
+                assert_ne!(view.road_joins[beside], 0);
+            }
+        }
+        assert_eq!(mask >> 6, 0);
+    }
+    let ends = view.road_joins.iter().filter(|mask| mask.count_ones() == 1);
+    assert_eq!(ends.count(), 2, "a road from west to east");
+    // A tile that lost its road joins as the steps count it, until the roads are counted again.
+    let cut = view.road_joins.iter().position(|m| m.count_ones() == 2);
+    let cut = cut.unwrap();
+    let roads = sim.context_mut().world.get_mut::<TileRoads>();
+    roads.set_grade(cut, RoadGrade::None);
+    assert_eq!(land(&sim).road[cut], 0);
+    assert_eq!(land(&sim).road_joins, view.road_joins);
+    sim.step().unwrap();
+    assert_eq!(land(&sim).road_joins[cut], 0);
+}
+
+#[test]
+fn water_that_touches_is_one_body() {
+    let sim = LandMap::new(&[]).build();
+    let (view, file) = (land(&sim), tiles(&sim));
+    for (tile, &body) in view.water.iter().enumerate() {
+        assert_eq!(body >= 0, file.terrain[tile] == TileTerrain::Water);
+        let wet = file.neighbours(tile).filter(|&t| view.water[t] >= 0);
+        assert!(body < 0 || { wet }.all(|t| view.water[t] == body));
+    }
+    // The land parts the water of the west from that of the east.
+    let last = file.cols as usize - 1;
+    assert_eq!((view.water[0], view.water[last]), (0, 1));
+    assert_eq!(view.water.iter().max(), Some(&1));
+}
+
+#[test]
+fn a_route_over_land_shows_every_tile_and_one_over_water_none() {
+    let sim = LandMap::new(&[]).build();
+    let (ctx, file) = (sim.context(), tiles(&sim));
+    let (routes, costs) = (
+        ctx.services.get::<RouteTable>(),
+        ctx.services.get::<TileCosts>(),
+    );
+    let node_on = map_tiles(ctx).unwrap().node;
+    let (mut land, mut water) = (0, 0);
+    for (r, route) in map(ctx).routes.iter().enumerate() {
+        let on = |&[q, row]: &[i32; 2]| file.index(q, row).unwrap() as u32;
+        let way: Vec<u32> = route.tiles.iter().map(on).collect();
+        if routes.entry(r).is_none() {
+            assert!(way.is_empty() && matches!(route.terrain, 2 | 3));
+            water += 1;
+            continue;
+        }
+        let ends = [way[0], way[way.len() - 1]].map(|tile| node_on[tile as usize]);
+        assert_eq!(ends, [route.from, route.to]);
+        for step in way.windows(2) {
+            let mut near = file.neighbours(step[0] as usize);
+            assert!(near.any(|tile| tile == step[1] as usize));
+        }
+        assert_eq!(costs.way(&way).unwrap().weeks(), route.turns);
+        land += 1;
+    }
+    assert!(land > 0 && water > 0);
 }
 
 #[test]

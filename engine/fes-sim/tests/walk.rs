@@ -15,7 +15,7 @@ use fes_sim::commands::travel::LOSS_CASH;
 use fes_sim::commands::walk::{LeaveGoods, WalkTiles};
 use fes_sim::commands::Command;
 use fes_sim::economy::MarketStore;
-use fes_sim::views::{player_place, tiles_in_reach, TileInReach};
+use fes_sim::views::{map_tiles, player_place, tiles_in_reach, TileInReach};
 use fes_sim::world::{NodeSpecialties, NodeTable, NodeTolls, TileCosts};
 use fes_sim::{PlayerCommand, RejectCode, RejectReason, SimEventRecord as E, Simulation, System};
 
@@ -628,6 +628,29 @@ fn orders_queued_together_share_the_week() {
     let path = [&[start], &way[..4]].concat();
     assert_eq!(carriage, i64::from(UNITS) * walk.charge(&path));
     assert_eq!(encounters(&events), 1);
+}
+
+/// A first step pays the base fee of the road where the map shows a road to that neighbour.
+#[test]
+fn the_roads_of_the_map_are_those_a_step_uses() {
+    let mut walk = traveller(&["road.base_fee,200"]);
+    let map = map_tiles(walk.sim.context()).unwrap().land.unwrap();
+    let file = tiles(&walk.sim).clone();
+    let mut seen = [0; 2];
+    for tile in (0..map.holder.len()).filter(|&tile| map.holder[tile] >= 0) {
+        walk.stand(tile as i32, "x_n1_r1");
+        let player = walk.sim.context_mut().world.get_mut::<PlayerState>();
+        player.walk.as_mut().unwrap().fee_paid = false;
+        let rows = tiles_in_reach(walk.sim.context(), &walked(&[], false), false).unwrap();
+        for row in rows.iter().filter(|row| row.way.len() == 1) {
+            let beside = |&way: &u8| file.neighbour(tile, way) == Some(row.way[0] as usize);
+            let way = (0..6).find(beside).unwrap();
+            let joined = map.road_joins[tile] >> way & 1 == 1;
+            assert_eq!(row.base_fee > 0, joined, "{tile} to {}", row.way[0]);
+            seen[usize::from(joined)] += 1;
+        }
+    }
+    assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
 }
 
 /// The walks of the queue as the view shows them: their steps, and the time now and after them.

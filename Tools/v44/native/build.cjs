@@ -53,5 +53,5 @@ function bundle(folder,filename,contents){
   buildSync({stdin:{contents,resolveDir,loader:'ts'},bundle:true,outfile:output(filename)})
 }
 bundle('data','names.js',"import {names} from './name-data/ko';import {englishNames} from './name-data/en';import {createNames} from './name-generator';window.names43=createNames(window.english?englishNames:names)")
-bundle('i18n','translate.js',"import {scenarioKo} from './scenario/ko';import {createScenarioTranslator} from './scenario-translator';window.translate43=createScenarioTranslator(scenarioKo)")
+bundle('i18n','translate.js',"import {scenarioKo} from './scenario/ko';import {createScenarioTranslator} from './scenario-translator';import {normalizeScenarioMoneyText} from './scenario-money-text';window.translate43=createScenarioTranslator(scenarioKo);window.normalizeScenarioMoneyText=normalizeScenarioMoneyText")
 console.log('Desktop UI built:',Object.keys(paths).length,'asset keys')

@@ -6,9 +6,12 @@ function createStory({stage,button,byId,safe}){
     ['면허와 해외 무역',30,3000000,'무역 면허를 갖추고 이웃 나라에 장신구를 판매하세요.']
   ]
   // The scenarios are written in English.
-  const prose=text=>safe((window.english?text:window.translate43(text))
+  const prose=text=>{
+    const display=window.normalizeScenarioMoneyText?.(text,amount=>window.v44Money.format(amount,true))??text
+    return safe((window.english?display:window.translate43(display))
     .replace(/\{(\w+)\}/g,(_,id)=>window.english?window.names43.goodName(id).toLowerCase():window.names43.goodName(id))
     .replace(/k\d+(?:n\d+)?(?:r\d+)?(?:c\d+)?(?:v\d+)?/g,id=>window.names43.placeName(id)))
+  }
   function menu(){
     stage.innerHTML=`<div class="storyDesk"><section class="paper">
       <h2>시나리오 선택</h2><div class="storyCards">

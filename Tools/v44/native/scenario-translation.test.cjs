@@ -1,0 +1,78 @@
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs'), vm=require('node:vm')
+const {buildSync}=require('esbuild')
+const window={}
+const script=buildSync({stdin:{contents:`
+  import {scenarioKo} from './scenario/ko'
+  import {createScenarioTranslator} from './scenario-translator'
+  import {normalizeScenarioMoneyText} from './scenario-money-text'
+  window.translate43=createScenarioTranslator(scenarioKo)
+  window.normalizeScenarioMoneyText=normalizeScenarioMoneyText
+`,resolveDir:__dirname+'/locale/i18n',loader:'ts'},
+  bundle:true,write:false,platform:'browser'}).outputFiles[0].text
+vm.runInNewContext(script,{window})
+const {translate43:translate,normalizeScenarioMoneyText}=window
+
+test('translates legacy and current contract amounts',()=>{
+  for(const [reward,paid] of [['5030 coins','0 coins'],['50 gold 30 silver','0 silver']]){
+    const text=translate('Delivery complete. Promised '+reward+'; you received '+paid+'.')
+    assert.match(text,/50 \uace8\ub4dc 30 \uc2e4\ubc84/)
+    assert.match(text,/0 \uc2e4\ubc84/)
+  }
+  const offer=translate('Deliver 6 crates of {hand_tools} to k0n0r1c4 by week 16. Promised reward: 1,600 gold. The goods are sold in the town k0n0r1c1; then stop at k0n0r1c0 on the way to the destination.')
+  assert.match(offer,/1,600 \uace8\ub4dc/)
+  assert.match(offer,/\{hand_tools\}/)
+})
+
+test('recognizes both generations of authored gold amounts',()=>{
+  for(const [oldText,newText] of [
+    ['Earn 1,000 coins of net profit.','Earn 1,000 gold of net profit.'],
+    ['The workshop pays 10 coins for each share you hold.','The workshop pays 10 gold for each share you hold.'],
+    ['Earn your first coin of net profit.','Earn your first gold of net profit.']
+  ]){
+    assert.equal(translate(oldText),translate(newText))
+    assert.match(translate(newText),/\uace8\ub4dc/)
+  }
+})
+
+const {format}=require('./money.js')
+const normalize=text=>normalizeScenarioMoneyText(text,silver=>format(silver,true))
+
+test('updates legacy English display without touching raw snapshot fields',()=>{
+  const raw={
+    intro:'Earn 1,000 coins of net profit.',
+    contracts:[{text:'Deliver 6 crates of {hand_tools} to k0n0r1c4 by week 16. Promised reward: 160000 coins. The goods are sold in the town k0n0r1c1; then stop at k0n0r1c0 on the way to the destination.'}],
+    events:[{text:'Delivery complete. Promised 5030 coins; you received 0 coins.'}]
+  }
+  const before=JSON.stringify(raw)
+  assert.equal(normalize(raw.intro),'Earn 1,000 gold of net profit.')
+  assert.equal(normalize(raw.contracts[0].text),raw.contracts[0].text.replace('160000 coins','1,600 gold'))
+  assert.equal(normalize(raw.events[0].text),'Delivery complete. Promised 50 gold 30 silver; you received 0 silver.')
+  assert.equal(JSON.stringify(raw),before)
+})
+
+test('preserves current English and unrelated notifications verbatim',()=>{
+  for(const text of [
+    'Earn 1,000 gold of net profit.',
+    'Delivery complete. Promised 50 gold 30 silver; you received 0 silver.',
+    'Delivery complete. Promised 5030 coins; you received 0 coins. Extra text.',
+    'Not enough coins.',
+    'Someone found 500 coins.'
+  ]) assert.equal(normalize(text),text)
+})
+
+test('renders normalized English in the Chapter desk without modifying the story',()=>{
+  const window={english:true,normalizeScenarioMoneyText,v44Money:{format},
+    names43:{placeName:id=>id,goodName:id=>id}}
+  const createStory=vm.runInNewContext(fs.readFileSync(require.resolve('./story.js'),'utf8')+'\ncreateStory',{window})
+  const stage={}
+  const story={id:1,intro:'Earn 1,000 coins of net profit.',objectives:[],contracts:[],
+    events:[{text:'Delivery complete. Promised 160000 coins; you received 160000 coins.',coins:'160000'}],
+    statement:{weeks:1,net_profit:0}}
+  const before=JSON.stringify(story)
+  createStory({stage,button:()=>'',byId:()=>({focus(){}}),safe:text=>text}).render({story})
+  assert.match(stage.innerHTML,/Earn 1,000 gold of net profit\./)
+  assert.match(stage.innerHTML,/Promised 1,600 gold; you received 1,600 gold\. \+1,600 gold/)
+  assert.equal(JSON.stringify(story),before)
+})

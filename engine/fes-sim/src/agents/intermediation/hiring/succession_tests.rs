@@ -862,3 +862,56 @@ fn the_opening_after_a_closing_forgets_its_losses_and_its_claim() {
     let receiver = succession::return_receiver(ctx, row, living);
     assert_eq!(receiver, Some(creditor));
 }
+
+#[test]
+fn a_closed_insurers_open_claims_are_written_off_once() {
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    ctx.world.get_mut::<AgentTable>().mode[1..].fill(0);
+    at(ctx, 26);
+    let (insurer, home) = company(ctx, 0);
+    let [insured, receiver] = [0, 30].map(|cash| group(ctx, home, cash));
+    let claim = |accrual_turn, outstanding| Debt {
+        debtor: Account::Group(insurer),
+        creditor: Account::Group(insured),
+        currency: currency(ctx, insurer),
+        kind: DebtKind::Claim,
+        accrual_turn,
+        row: None,
+        outstanding,
+    };
+    let debts = vec![claim(0, 40), claim(1, 30)];
+    ctx.world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .extend(debts);
+    let claims_due = |ctx: &SimContext| {
+        let period = crate::stats::aggregate::QuarterStats::default();
+        let filed =
+            crate::stats::disclosure::true_statement(ctx, insurer as usize, &period, None, None);
+        filed.unwrap().balance.claims_due
+    };
+    assert_eq!(claims_due(ctx), 70);
+
+    queue_quarter_company_exit(
+        ctx,
+        QuarterlyCompanyExit {
+            turn: 26,
+            row: 0,
+            receiver: Some(receiver),
+        },
+    )
+    .unwrap();
+    crate::pipeline::begin_turn(ctx).unwrap();
+
+    let kind = ctx.world.get::<GroupTable>().kind[insurer as usize];
+    assert_eq!((kind, claims_due(ctx)), (KIND_CLOSED_COMPANY, 0));
+    let accruals = ctx.world.journal.accruals().iter();
+    let written: Vec<_> = accruals
+        .filter(|entry| entry.kind == TransferKind::WriteOff)
+        .map(|entry| (entry.payer, entry.payee, entry.amount))
+        .collect();
+    let (payer, payee) = (Account::Group(insurer), Account::Group(insured));
+    assert_eq!(written, [(payer, payee, 70)]);
+}

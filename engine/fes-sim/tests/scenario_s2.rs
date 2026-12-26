@@ -7,7 +7,7 @@ use crate::scenario_play;
 use fes_sim::agents::asset_prices::{share_price, Refs};
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::share_capital::{outside_cap, outstanding, ShareIssuer};
-use fes_sim::commands::securities::BuyShare;
+use fes_sim::commands::securities::{BuyShare, SellShare};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
@@ -63,6 +63,39 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
     };
     let price = share_price(sim.world(), r, row);
     assert!((12_600..=15_400).contains(&price), "price {price}");
+}
+
+/// The workshop's group cannot pay for all of them when the rumour comes: the nation's households
+/// buy on, and what the preview names is sold (DEC-129).
+#[test]
+#[ignore = "long gate: plays eight weeks on the full-scale world"]
+fn the_shares_can_be_sold_on_the_rumour() {
+    let mut sim = s2();
+    let mut events = Vec::new();
+    buy_workshop(&mut sim, GOLDEN_SHARES);
+    until(&mut sim, 7, &mut events);
+    assert!(dialogs(&events).iter().any(|d| d.0 == "rumour"));
+    let sale = SellShare {
+        facility: workshop(&sim),
+        count: GOLDEN_SHARES,
+    };
+    let preview = sim.preview_queued(&sale);
+    assert_eq!(preview.error, None);
+    sim.queue(Box::new(sale));
+    let sold = week(&mut sim);
+    let told = sold.iter().filter_map(|event| match event {
+        E::SharesSold(sold) => Some(*sold),
+        _ => None,
+    });
+    assert_eq!(told.collect::<Vec<_>>(), preview.share_sales);
+    let [sale] = preview.share_sales[..] else {
+        panic!("one sale: {:?}", preview.share_sales);
+    };
+    println!("s2 sale on the rumour: {sale:?}");
+    assert!(sale.to_group + sale.to_households > 0);
+    events.extend(sold);
+    let objective = |event: &&E| matches!(event, E::ObjectiveDone { .. });
+    assert_eq!(events.iter().filter(objective).count(), 2);
 }
 
 #[test]

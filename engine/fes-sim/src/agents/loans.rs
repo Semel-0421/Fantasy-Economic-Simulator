@@ -3,11 +3,16 @@
 use super::columns::{native_table, read_items, write_items};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_core::Fx;
+
+/// The rate of a loan read from a save older than the rates, until its lender's rate is known.
+pub const UNKNOWN_RATE: Fx = Fx::from_raw(-1);
 
 native_table! {
     /// Loans of NPC facilities and merchant groups, one per borrower (C# `NpcLoanTable`,
-    /// `agents.npc_loans`, version 2).
-    NpcLoanTable, "agents.npc_loans", 2,
+    /// `agents.npc_loans`). Version 3: `rate`, the lender's yearly
+    /// rate of the day the loan was made.
+    NpcLoanTable, "agents.npc_loans", 3,
     {
         borrower: i32,
         /// A `LenderId`.
@@ -23,6 +28,7 @@ native_table! {
         due: i64,
         overdue_weeks: i32,
     }
+    since 3 { rate: Fx = UNKNOWN_RATE }
 }
 
 /// What each nation's traders owe for the money lent to their float (C# `TraderLoans`,

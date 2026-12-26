@@ -4,7 +4,7 @@ use super::{
     assess_scaled_profit, quarterly_taxpayer, CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter,
     SettledAccruals, TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
 };
-use crate::agents::intermediation::arrears::collect_arrears;
+use crate::agents::intermediation::arrears::{collect_arrears, collect_claims};
 use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion, EmployerRows};
 use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::tax_books;
@@ -33,6 +33,7 @@ pub(crate) fn settle_weekly_company_tax(
     fork: ForkJoin,
 ) -> Result<(), SimError> {
     retire_closings(world);
+    collect_claims(world, nodes, conversion);
     let clock = world.get::<SimClock>();
     let (week, quarter_end) = (clock.turn, clock.is_quarter_end());
     let Some(table) = world.try_get::<ContractTable>() else {
@@ -54,6 +55,7 @@ pub(crate) fn settle_weekly_company_tax(
     world.timed("company_tax/fx_fees", |world| {
         recognize_tax_fx_fees(world, week)
     });
+    world.get_mut::<ContractTable>().company_tax.settled_week = Some(week);
     let ledger = &world.get::<ContractTable>().company_tax;
     let probe = world.probe();
     probe.set(Counter::TaxLedgerAccruals, ledger.accruals().len() as u64);
@@ -86,7 +88,8 @@ pub(crate) fn settle_weekly_company_tax(
     world.timed("company_tax/prepay", |world| {
         prepay(world, nodes, conversion, week, weekly)
     });
-    let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+    let table = world.get_mut::<ContractTable>();
+    let ledger = &mut table.company_tax;
     if closing.is_some() {
         assert!(
             ledger.pending_quarter.is_none(),
@@ -96,8 +99,8 @@ pub(crate) fn settle_weekly_company_tax(
     }
     if quarter_end {
         ledger.prune_settled(first);
+        table.intermediation.prune_regimes(first);
     }
-    ledger.settled_week = Some(week);
     Ok(())
 }
 
@@ -151,6 +154,9 @@ fn recognize_tax_fx_fees(world: &mut WorldState, week: i32) {
     world.get_mut::<ContractTable>().company_tax.pending_fx_fees = fees;
 }
 
+/// The fee of a payment made after the week's books were read is deducted in the next week, by the
+/// company that owns or employs the payer now. Without one, the yearly books count it in the
+/// payer's coins. Before the reading, the books find it in the journal.
 pub(crate) fn defer_tax_fx_fee(world: &mut WorldState, start: usize) {
     // The exchange primitive posts the fee as the last cash leg of a filled payment.
     let Some(last) = world
@@ -164,11 +170,15 @@ pub(crate) fn defer_tax_fx_fee(world: &mut WorldState, start: usize) {
     let Account::InternationalReserve(currency) = last.payee else {
         return;
     };
-    if last.kind != TransferKind::FxFee {
+    let ledger = &world.get::<ContractTable>().company_tax;
+    if last.kind != TransferKind::FxFee || ledger.settled_week != Some(last.turn) {
         return;
     }
+    let Some(taxpayer) = quarterly_taxpayer(world, last.payer, last.turn) else {
+        return;
+    };
     let fee = PendingTaxFxFee {
-        payer: last.payer,
+        payer: taxpayer,
         week: last.turn,
         currency,
         amount: last.amount,
@@ -739,5 +749,7 @@ fn pay_company_refund_principal(
     paid
 }
 
+#[cfg(test)]
+mod fx_fee_tests;
 #[cfg(test)]
 mod tests;

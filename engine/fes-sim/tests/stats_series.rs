@@ -11,7 +11,7 @@ use fes_sim::stats::macro_accounts::money::QuantityCheck;
 use fes_sim::stats::macro_accounts::{published, MacroFigures};
 use fes_sim::stats::office::{office_table, Period, Table, TableView};
 use fes_sim::stats::visibility::{can_receive_scope, EconomicActor};
-use fes_sim::views::macro_release;
+use fes_sim::views::{macro_calendar, macro_period, macro_release, MacroStatus};
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder};
 use std::collections::BTreeSet;
@@ -431,6 +431,63 @@ fn a_nation_without_markets_has_figures_of_zero_and_no_ratio() {
     for table in [Table::Gdp, Table::MoneyVelocity] {
         assert!(office_table(sim.context(), actor, scope, Period::Year(2), table).is_some());
     }
+}
+
+fn period_of(year: i32, quarter: u8) -> Period {
+    match quarter {
+        0 => Period::Year(year),
+        quarter => Period::Quarter(year, quarter),
+    }
+}
+
+/// The week a period is told to come out is the first in which it does, and before it the view
+/// gives the reason and nothing else.
+#[test]
+fn the_calendar_says_when_and_why() {
+    use MacroStatus::{Compiling, NoFigures, Released, Running};
+    let mut sim = with_lag(3);
+    let mut told = std::collections::BTreeMap::new();
+    for turn in 0..=69 {
+        let ctx = sim.context();
+        for row in macro_calendar(ctx, Scope::World) {
+            let key = (row.year, row.quarter);
+            let period = period_of(row.year, row.quarter);
+            assert_eq!(macro_period(ctx, Scope::World, period), Some(row));
+            let view = macro_release(ctx, Scope::World, period);
+            assert_eq!(view.is_some(), row.status == Released, "{row:?} at {turn}");
+            assert_eq!(view.map(|v| v.release_week), {
+                (row.status == Released).then_some(row.release_week)
+            });
+            assert_eq!(turn >= row.release_week, row.status == Released);
+            assert_eq!(turn < row.release_week - 3, row.status == Running);
+            let first = *told.entry(key).or_insert(row.release_week);
+            assert_eq!(first, row.release_week);
+        }
+        step(&mut sim, 1);
+    }
+    let weeks: Vec<_> = told.into_iter().collect();
+    let expected = [
+        ((1, 0), 55),
+        ((1, 1), 16),
+        ((1, 2), 29),
+        ((1, 3), 42),
+        ((1, 4), 55),
+        ((2, 0), 107),
+        ((2, 1), 68),
+        ((2, 2), 81),
+    ];
+    assert_eq!(weeks, expected);
+    // The office keeps four quarters, and nothing of a scope that does not exist.
+    let ctx = sim.context();
+    let status = |scope, period| macro_period(ctx, scope, period).unwrap().status;
+    assert_eq!(status(Scope::World, FIRST), NoFigures);
+    assert_eq!(status(Scope::Region(-1), Period::Year(1)), NoFigures);
+    assert_eq!(macro_period(ctx, Scope::World, Period::Quarter(1, 5)), None);
+    // What it lacks is not told before the release week.
+    let mut early = with_lag(3);
+    step(&mut early, CLOSE);
+    let nowhere = macro_period(early.context(), Scope::Region(-1), FIRST);
+    assert_eq!(nowhere.unwrap().status, Compiling);
 }
 
 #[test]

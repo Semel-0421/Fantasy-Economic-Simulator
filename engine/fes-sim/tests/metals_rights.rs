@@ -9,7 +9,9 @@ use common::metals::{
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::{GoodId, QualityGrade};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
-use fes_sim::agents::{BankState, PlayerState};
+use fes_sim::agents::production::lines_of;
+use fes_sim::agents::requests::post::economics;
+use fes_sim::agents::{BankState, IncomeTaxState, PlayerState};
 use fes_sim::commands::mining::BuyMiningRight;
 use fes_sim::economy::coinage::{ARGEN, SOLITH};
 use fes_sim::economy::metals_math::mine_share;
@@ -19,7 +21,7 @@ use fes_sim::economy::mining_rights::{
 use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::System;
 use fes_sim::stats::production_accounts::ProductionClass;
-use fes_sim::stats::{Account, TransferKind};
+use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, CommandResult, SimEventRecord, Simulation};
 use std::collections::BTreeMap;
@@ -131,6 +133,14 @@ fn item(sim: &Simulation, key: &str, grade: QualityGrade) -> i32 {
 fn wallet(sim: &Simulation, facility: usize) -> i64 {
     let nation = read(sim).nation[row(sim, facility)] as usize;
     sim.world().get::<BankState>().reserve[nation]
+}
+
+/// What the mine keeps for its costs before it pays a dividend: 26 full weeks of them.
+fn buffer_of(sim: &Simulation, facility: usize) -> i64 {
+    let (world, db) = (sim.world(), &sim.context().services.database);
+    let (facilities, markets) = (world.get::<FacilityTable>(), world.get::<MarketStore>());
+    let week = economics(db, facilities, markets, &lines_of(sim.context()), facility);
+    (week.upkeep + week.inputs) * 26
 }
 
 fn facility_cash(sim: &Simulation, facility: usize) -> i64 {
@@ -263,20 +273,114 @@ fn missed_week_is_lost() {
 fn npc_mine_renews_when_it_can_pay() {
     let mut sim = world();
     let mine = mines(&sim, SOLITH)[0];
-    end_right(&mut sim, mine, 3);
-    set_facility_cash(&mut sim, mine, SOLITH_FEE + 700);
+    let left = buffer_of(&sim, mine) + 700;
+    end_right(&mut sim, mine, 3 + YEAR);
+    set_facility_cash(&mut sim, mine, SOLITH_FEE + left);
     let before = wallet(&sim, mine);
     run_rights(&mut sim, 2);
     assert_eq!(
         facility_cash(&sim, mine),
-        SOLITH_FEE + 700,
-        "not before its last week"
+        SOLITH_FEE + left,
+        "not before its last year"
     );
     run_rights(&mut sim, 3);
-    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + TERM);
-    assert_eq!(facility_cash(&sim, mine), 700);
+    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + YEAR + TERM);
+    assert_eq!(facility_cash(&sim, mine), left);
     assert_eq!(wallet(&sim, mine), before + SOLITH_FEE);
     assert_eq!(allowed(&sim, mine), Some(CAPACITY / i64::from(YEAR)));
+}
+
+#[test]
+fn npc_mine_saves_the_fee_and_renews_in_its_last_year() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    let paid = |sim: &Simulation| sim.world().get::<IncomeTaxState>().facility_dividends[mine];
+    let ends = |sim: &Simulation| read(sim).expires_turn[row(sim, mine)];
+    let last_year = 3;
+    end_right(&mut sim, mine, last_year + YEAR);
+    let saved = SOLITH_FEE * i64::from(TERM - YEAR - last_year) / i64::from(TERM);
+    let mut events = Vec::new();
+    let mut idle_week_with = |sim: &mut Simulation, coins| {
+        set_facility_cash(sim, mine, coins);
+        idle_week(sim, mine, sim.turn());
+        events.extend(step(sim));
+    };
+    idle_week_with(&mut sim, saved);
+    assert_eq!(paid(&sim), 0, "the saved part of the fee is no dividend");
+    idle_week_with(&mut sim, 2 * saved);
+    assert!(paid(&sim) > 0, "what it has above that is");
+
+    set_facility_cash(&mut sim, mine, SOLITH_FEE);
+    run_rights(&mut sim, last_year - 1);
+    assert_eq!(ends(&sim), last_year + YEAR, "not before its last year");
+    set_turn(&mut sim, last_year);
+    let whole = SOLITH_FEE + buffer_of(&sim, mine);
+    idle_week_with(&mut sim, SOLITH_FEE);
+    assert_eq!(ends(&sim), last_year + YEAR, "not without its buffer");
+    idle_week_with(&mut sim, whole);
+    assert_eq!(ends(&sim), last_year + YEAR + TERM, "in its last year");
+    events.extend(run_until(&mut sim, last_year + YEAR + 1));
+    let lapsed = |e: &SimEventRecord| matches!(e, SimEventRecord::MiningRightLapsed(_));
+    assert!(!events.iter().any(lapsed));
+}
+
+#[test]
+fn an_early_renewal_leaves_the_mine_its_buffer() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    pin_production(&mut sim, mine);
+    let ends = |sim: &Simulation| read(sim).expires_turn[row(sim, mine)];
+    let week_with = |sim: &mut Simulation, coins| {
+        set_facility_cash(sim, mine, coins);
+        step(sim);
+        let world = sim.world();
+        let payer = Account::Facility(mine as i32);
+        let wages = |r: &&Record| r.payer == payer && r.kind == TransferKind::Wage;
+        let paid: i64 = world
+            .journal
+            .records()
+            .iter()
+            .filter(wages)
+            .map(|r| r.amount)
+            .sum();
+        assert!(paid > 0, "the week's wages are paid");
+        assert!(world.journal.accruals().iter().all(|a| a.payer != payer));
+        assert_eq!(world.get::<FacilityTable>().negative_cash_weeks[mine], 0);
+    };
+    let last = sim.turn() + 5;
+    end_right(&mut sim, mine, last);
+    let whole = SOLITH_FEE + buffer_of(&sim, mine);
+    week_with(&mut sim, SOLITH_FEE + 500);
+    week_with(&mut sim, whole - 1);
+    assert_eq!(ends(&sim), last, "the fee would take its working cash");
+    week_with(&mut sim, whole);
+    assert_eq!(ends(&sim), last + TERM);
+}
+
+#[test]
+fn a_right_that_ends_is_renewed_with_the_fee_alone() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    end_right(&mut sim, mine, 3);
+    set_facility_cash(&mut sim, mine, SOLITH_FEE);
+    run_rights(&mut sim, 2);
+    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3);
+    run_rights(&mut sim, 3);
+    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + TERM);
+}
+
+#[test]
+fn savings_for_the_largest_fee_stay_in_range() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    let key = key_of(&sim, mine);
+    end_right(&mut sim, mine, TERM / 2);
+    rights(&mut sim).open_quota[key] = i64::MAX;
+    rights(&mut sim).open_capacity[key] = 1;
+    let dividends = |sim: &Simulation| sim.world().get::<IncomeTaxState>().facility_dividends[mine];
+    set_facility_cash(&mut sim, mine, SOLITH_FEE);
+    step(&mut sim);
+    assert_eq!(dividends(&sim), 0, "it saves for a fee it can never pay");
 }
 
 #[test]

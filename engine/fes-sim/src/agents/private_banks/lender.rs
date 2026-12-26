@@ -3,8 +3,9 @@
 use super::{invest, resolution, shares, term, PrivateBanks};
 use crate::agents::asset_prices::Refs;
 use crate::agents::banks::{AuctionTable, BankState, LoanTable};
+use crate::agents::credit_system::BondRate;
 use crate::agents::finance::{event_kind::CREDIT_CRUNCH, FinanceState};
-use crate::agents::loans::NpcLoanTable;
+use crate::agents::loans::{NpcLoanTable, UNKNOWN_RATE};
 use crate::agents::money_ledger::state_excess;
 use crate::agents::{BillRoom, GroupTable};
 use crate::clock::SimClock;
@@ -139,6 +140,17 @@ macro_rules! loan_rows {
                 }
             }
 
+            /// What is due and not paid bears the loan's rate for one more week, as a claim of the
+            /// lender's own; no coin moves. Returns the interest added.
+            pub(crate) fn grow_overdue(&mut self, row: usize) -> i64 {
+                let late = BondRate::agreed(self.rate[row]).weekly(self.due[row]);
+                self.balance[row] += late;
+                self.capital_part[row] += late;
+                self.interest[row] += late;
+                self.due[row] += late;
+                late
+            }
+
             /// Takes a payment off the row, off what is due now as far as that goes.
             fn reduce(&mut self, row: usize, paid: Owed) {
                 self.balance[row] -= paid.balance;
@@ -203,6 +215,23 @@ fn all_owed(world: &WorldState) -> impl Iterator<Item = Owed> + '_ {
     let (player, npc) = (world.get::<LoanTable>(), world.get::<NpcLoanTable>());
     let player = (0..player.count()).map(|row| player.owed(row));
     player.chain((0..npc.count()).map(|row| npc.owed(row)))
+}
+
+/// A loan of a save older than the rates takes its lender's rate of today.
+pub(crate) fn rate_older_loans(world: &mut WorldState) {
+    let rates = |world: &WorldState, rates: &[Fx], lenders: &[i32]| -> Vec<Fx> {
+        let rows = rates.iter().zip(lenders);
+        let rate = |(&rate, &lender): (&Fx, &i32)| match rate {
+            UNKNOWN_RATE => loan_rate(world, LenderId(lender)),
+            known => known,
+        };
+        rows.map(rate).collect()
+    };
+    let (player, npc) = (world.get::<LoanTable>(), world.get::<NpcLoanTable>());
+    let player = rates(world, &player.rate, &player.lender);
+    let npc = rates(world, &npc.rate, &npc.lender);
+    world.get_mut::<LoanTable>().rate = player;
+    world.get_mut::<NpcLoanTable>().rate = npc;
 }
 
 /// Policy loans may use the config share of what the state holds over its target. What is already
@@ -497,10 +526,13 @@ pub fn publish_write_offs(ctx: &mut SimContext) {
 pub(super) fn lenders_are_sound(world: &WorldState, nations: i32) -> bool {
     let auctions = world.get::<AuctionTable>().lender.iter().copied();
     let ships = world.get::<BankState>().seized_ships.iter();
+    let (player, npc) = (world.get::<LoanTable>(), world.get::<NpcLoanTable>());
+    let mut rates = player.rate.iter().chain(&npc.rate);
     let known = |lender: LenderId| (0..nations).contains(&lender.nation(world));
     auctions
         .chain(ships.map(|ship| ship.lender))
         .all(|id| known(LenderId(id)))
+        && rates.all(|&rate| rate >= UNKNOWN_RATE)
         && all_owed(world).all(|owed| {
             known(owed.lender)
                 && (0..=owed.balance).contains(&owed.capital_part)

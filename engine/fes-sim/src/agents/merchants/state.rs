@@ -4,6 +4,7 @@ use super::exits::own_debts::debt_ages;
 use super::job::JobState;
 use super::AgentTable;
 use crate::agents::credit::{Liens, PaidLot};
+use crate::agents::intermediation::carriage::carriages_by_row;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{BankState, CargoTable, DevelopmentState, GroupTable, InputStore};
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -118,6 +119,7 @@ impl JobState {
         s.carriage_terms = take(&mut contracts.intermediation.carriage);
         s.carriage_assignments = take(&mut contracts.detailed_carriage);
         s.carriage_progress = take(&mut contracts.carriage_progress);
+        s.row_carriages = carriages_by_row(&s.carriage_progress, &s.carriage_assignments);
         s.earned_freight_unpaid = take(&mut contracts.earned_freight_unpaid);
         s.partnership = take(&mut contracts.partnership);
         s.aggregate_carriage = take(&mut contracts.aggregate_carriage);

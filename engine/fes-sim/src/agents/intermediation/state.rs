@@ -251,7 +251,7 @@ saved_enum!(DebtKind {
     0 => Wage, 1 => Toll, 2 => Tax, 3 => SpinOff, 4 => AdvanceRefund,
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
     8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
-    11 => OwnUpkeep, 12 => OwnRouteFee,
+    11 => OwnUpkeep, 12 => OwnRouteFee, 13 => Claim,
 });
 saved_record!(Debt {
     debtor: Account,
@@ -871,6 +871,20 @@ impl IntermediationState {
             .range((group, turn)..=(group, i32::MAX))
             .next()
             .map(|(_, boundary)| boundary.previous)
+    }
+
+    /// Drops the boundaries that only a turn before `turn` can ask for: of those reached by then,
+    /// each group keeps its last.
+    pub(crate) fn prune_regimes(&mut self, turn: i32) {
+        let mut kept = None;
+        let mut superseded = Vec::new();
+        for &(group, from) in self.regime_boundaries.keys().filter(|key| key.1 <= turn) {
+            let earlier = kept.replace((group, from));
+            superseded.extend(earlier.filter(|key| key.0 == group));
+        }
+        for key in superseded {
+            self.regime_boundaries.remove(&key);
+        }
     }
 
     pub(crate) fn write_succession(&self, writer: &mut Writer) {

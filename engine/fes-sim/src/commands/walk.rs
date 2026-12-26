@@ -78,16 +78,41 @@ impl WalkTiles {
         if self.tiles.is_empty() {
             return Err(refuse(Code::Other, "No tile to walk to."));
         }
-        let mut walker = rules.start(self.guards)?;
+        let walker = rules.start(self.guards)?;
         rules.check_load()?;
+        self.steps(&rules, walker, &[])
+    }
+
+    /// The steps of the order from where `walker` stands; the coins cover them after `paid`.
+    fn steps(
+        &self,
+        rules: &WalkRules,
+        mut walker: Walker,
+        paid: &[Bill],
+    ) -> Result<Walker, RejectReason> {
         for &tile in &self.tiles {
             rules.step(&mut walker, tile)?;
         }
         rules.arrive(&mut walker);
-        if !rules.affordable(&[&walker.bill]) {
-            return Err(refuse(Code::NoFunds, "Not enough coins for the way."));
+        let bills: Vec<&Bill> = paid.iter().chain([&walker.bill]).collect();
+        if !rules.affordable(&bills) {
+            let text = "Not enough coins for the way.";
+            return Err(RejectReason::new(Code::NoFunds, &[], text));
         }
         Ok(walker)
+    }
+
+    /// The order after others of the same week, whose bills are `paid`.
+    fn follow(
+        &self,
+        rules: &WalkRules,
+        mut walker: Walker,
+        paid: &[Bill],
+    ) -> Result<Walker, RejectReason> {
+        if self.guards {
+            rules.hire_guards(&mut walker);
+        }
+        self.steps(rules, walker, paid)
     }
 
     fn pay(ctx: &mut SimContext, walker: &Walker, from: i32) {
@@ -102,6 +127,60 @@ impl WalkTiles {
             turn,
         });
         pay_bill(ctx, bill);
+    }
+}
+
+/// The player's week on the tiles: where the walks that wait for the week's advance leave it.
+pub(crate) struct QueuedWalk {
+    /// Before the first of them; `None` when no order can walk now.
+    pub start: Option<Walker>,
+    /// After the last; its bill is empty.
+    pub end: Option<Walker>,
+    pub tiles: Vec<i32>,
+}
+
+impl QueuedWalk {
+    /// An order that would be refused is left out, as the commands phase does. Of the queue only
+    /// the walks are counted: the cart, the purse and the place are those of now.
+    pub fn of(ctx: &SimContext) -> Self {
+        let mut tiles = Vec::new();
+        let rules = check_free_mode(ctx).ok().and_then(|()| WalkRules::new(ctx));
+        let rules = rules.filter(|rules| rules.check_load().is_ok());
+        let start = rules.as_ref().and_then(|rules| rules.start(false).ok());
+        let (Some(rules), Some(mut walker)) = (rules, start.clone()) else {
+            return Self {
+                start,
+                end: None,
+                tiles,
+            };
+        };
+        let mut paid = Vec::new();
+        for command in ctx.commands.queued() {
+            let command: &dyn std::any::Any = command.as_ref();
+            let Some(order) = command.downcast_ref::<WalkTiles>() else {
+                continue;
+            };
+            let after = order.follow(&rules, walker.clone(), &paid);
+            let Some(after) = after.ok().filter(|_| !order.tiles.is_empty()) else {
+                continue;
+            };
+            walker = after;
+            paid.push(std::mem::take(&mut walker.bill));
+            tiles.extend(&order.tiles);
+            if walker.settlement >= 0 {
+                break; // The week ends in a settlement.
+            }
+        }
+        Self {
+            start,
+            end: Some(walker),
+            tiles,
+        }
+    }
+
+    /// The walks end in a settlement, and the week with them.
+    pub fn arrives(&self) -> bool {
+        !self.tiles.is_empty() && self.end.as_ref().is_some_and(|end| end.settlement >= 0)
     }
 }
 

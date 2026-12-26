@@ -63,17 +63,27 @@ fn borrower_group(world: &WorldState, borrower: i32) -> i32 {
     }
 }
 
-/// E5: Σ (balance − interest) of the NPC loans `nation`'s national bank lent to the group's
-/// facilities and merchant rows.
-pub fn group_debt(world: &WorldState, group: usize, nation: i32) -> i64 {
-    let loans = world.get::<NpcLoanTable>();
-    let lender = LenderId::national(nation).0;
-    (0..loans.count())
-        .filter(|&l| {
-            loans.lender[l] == lender && borrower_group(world, loans.borrower[l]) == group as i32
-        })
-        .map(|l| loans.balance[l] - loans.interest[l])
-        .sum()
+/// E5: Σ (balance − interest) of the NPC loans of each group's facilities and merchant rows, by
+/// group and lender, read in one pass over the loans.
+pub struct GroupDebts(HashMap<(i32, i32), i64>);
+
+impl GroupDebts {
+    pub fn of(world: &WorldState) -> Self {
+        let loans = world.get::<NpcLoanTable>();
+        let mut owed = HashMap::new();
+        for l in 0..loans.count() {
+            let group = borrower_group(world, loans.borrower[l]);
+            *owed.entry((group, loans.lender[l])).or_default() +=
+                loans.balance[l] - loans.interest[l];
+        }
+        Self(owed)
+    }
+
+    /// The group's to the nation's national bank.
+    pub fn at(&self, group: usize, nation: i32) -> i64 {
+        let key = (group as i32, LenderId::national(nation).0);
+        self.0.get(&key).copied().unwrap_or(0)
+    }
 }
 
 /// E6: Σ (balance − interest) of the player's loans from `nation`'s national bank.
@@ -247,6 +257,7 @@ pub fn count_entrusted(
     let mut money = vec![0i64; nations];
     let mut netted = vec![0i64; nations];
     let mut cap = vec![0i64; nations];
+    let debts = GroupDebts::of(world);
     for g in 0..groups {
         let Some(nation) = entrusts_at(world, g) else {
             continue;
@@ -259,7 +270,7 @@ pub fn count_entrusted(
             0
         };
         let place = placeable(world, config, deposits, g, nation);
-        let (c, p) = counted(claim, place, group_debt(world, g, nation));
+        let (c, p) = counted(claim, place, debts.at(g, nation));
         custody[n] += c;
         money[n] += p;
         netted[n] += claim - c;
@@ -269,8 +280,9 @@ pub fn count_entrusted(
     for n in 0..nations {
         let nation = n as i32;
         let deposit = world.get::<BankState>().player_deposit[n];
-        let net = (deposit - player_debt(world, nation)).max(0);
-        let part = player_part(deposit, player_debt(world, nation), cap[n]);
+        let debt = player_debt(world, nation);
+        let net = (deposit - debt).max(0);
+        let part = player_part(deposit, debt, cap[n]);
         let cred = world.get_mut::<Credibility>();
         cred.entrusted_sum[n] += entrusted_share(custody[n] + part, money[n] + part);
         cred.entrusted_weeks[n] += 1;

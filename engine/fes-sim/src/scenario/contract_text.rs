@@ -1,5 +1,6 @@
 //! Contract-only substitutions. One pass keeps inserted data from becoming another template.
 use super::defs::{Effect, EventDef, ScenarioDef, Trigger};
+use crate::money_text::Money;
 
 const NAMES: [&str; 6] = ["reward", "paid", "good", "qty", "dest", "deadline"];
 
@@ -100,8 +101,8 @@ pub(super) fn render(text: &str, contract: &Effect, paid: i64) -> String {
     };
     fill(text, |name| {
         Ok(match name {
-            "reward" => reward.to_string(),
-            "paid" => paid.to_string(),
+            "reward" => Money(*reward).to_string(),
+            "paid" => Money(paid).to_string(),
             "good" => format!("{{{good}}}"),
             "qty" => quantity.to_string(),
             "dest" => node.clone(),
@@ -114,6 +115,31 @@ pub(super) fn render(text: &str, contract: &Effect, paid: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::defs::{Effect, ScenarioDef};
+
+    #[test]
+    fn the_first_scenario_names_its_reward_in_gold() {
+        let text = include_str!("../../../../data/scenarios/s1_first_venture.ron");
+        let def = ScenarioDef::parse(text).unwrap();
+        let effects: Vec<_> = def.events.iter().flat_map(|e| &e.effects).collect();
+        let offer = effects
+            .iter()
+            .find(|e| matches!(e, Effect::OfferContract { .. }));
+        let texts: Vec<_> = effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::OfferContract { text, .. } | Effect::Dialog(text) => Some(text),
+                _ => None,
+            })
+            .map(|text| super::render(text, offer.unwrap(), 5_030))
+            .collect();
+        assert!(texts[0].contains("Promised reward: 1,600 gold. The goods"));
+        assert_eq!(
+            texts[2],
+            "Delivery complete. Promised 1,600 gold; you received 50 gold 30 silver."
+        );
+    }
+
     #[test]
     fn inserted_values_are_not_parsed_again() {
         assert_eq!(

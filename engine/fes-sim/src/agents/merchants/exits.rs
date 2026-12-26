@@ -15,7 +15,7 @@ use crate::agents::intermediation::DebtKind;
 use crate::agents::AgentTable;
 use crate::world::WorldState;
 use crate::{SimClock, SimContext};
-use estate::MerchantEstate;
+use estate::Estates;
 use fes_core::io::IoError;
 use std::collections::BTreeMap;
 
@@ -35,7 +35,7 @@ saved_record!(
     ExitBook {
         rows: BTreeMap<i32, ExitRecord>,
         /// By row; one entry for each row that was ever bankrupt.
-        estates: BTreeMap<i32, MerchantEstate>,
+        estates: Estates,
     }
 );
 
@@ -92,7 +92,9 @@ impl PayRank {
 pub(crate) fn rank_of(kind: DebtKind) -> PayRank {
     match kind {
         DebtKind::Wage => PayRank::Wage,
-        DebtKind::Shipper | DebtKind::Consignor | DebtKind::AdvanceRefund => PayRank::Client,
+        DebtKind::Shipper | DebtKind::Consignor | DebtKind::AdvanceRefund | DebtKind::Claim => {
+            PayRank::Client
+        }
         DebtKind::Tax | DebtKind::SeveranceTax | DebtKind::TaxRefund => PayRank::Tax,
         DebtKind::EmployerUpkeep
         | DebtKind::EmployerRouteFee

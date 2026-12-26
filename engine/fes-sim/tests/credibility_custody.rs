@@ -23,8 +23,8 @@ use fes_sim::commands::facility::FoundCompany;
 use fes_sim::economy::credibility::{update_credibility, Credibility};
 use fes_sim::economy::credibility_math::{bond_spread, relieved_spread, weekly_spread};
 use fes_sim::economy::national_credibility::{
-    count_entrusted, entrusts_at, group_debt, keep_level, move_custody, player_debt,
-    update_national_credibility, GroupDeposits,
+    count_entrusted, entrusts_at, keep_level, move_custody, player_debt,
+    update_national_credibility, GroupDebts, GroupDeposits,
 };
 use fes_sim::replay::{replay_turn, replay_turn_with, StepFile};
 use fes_sim::stats::aggregate::Scope;
@@ -374,7 +374,7 @@ fn debt_is_netted_at_its_principal() {
     for (l, interest) in [(n - 2, 60), (n - 1, 20)] {
         loans.interest[l] = interest;
     }
-    assert_eq!(group_debt(sim.world(), g, lender), 240 + 180);
+    assert_eq!(GroupDebts::of(sim.world()).at(g, lender), 240 + 180);
     let loans = sim.context_mut().world.get_mut::<LoanTable>();
     loans.add(lender, 300, 10);
     let l = loans.count() - 1;

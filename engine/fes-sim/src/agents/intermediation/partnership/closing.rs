@@ -285,4 +285,4 @@ fn take_capital(ctx: &mut SimContext, row: i32, debts: Vec<CapitalDebt>) {
 
 #[cfg(test)]
 #[path = "closing_tests.rs"]
-mod tests;
+pub(crate) mod tests;

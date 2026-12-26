@@ -2,6 +2,7 @@
 //! not in reach or not paid for (user rule 2026-12-22).
 use super::cap_tests::with_investor;
 use super::*;
+use crate::agents::production::lines::OutputMarkets;
 use crate::agents::production::seed::tests::{
     clear_shelves, coins, goods, held_seed, offer, other_at, run_need, stage, Stage,
 };
@@ -32,13 +33,8 @@ fn weighing_prices_a_farms_seed_and_drops_it_without_seed() {
         need,
         ..
     } = stage(1000);
-    let ctx = sim.context_mut();
-    let markets = ctx.world.get_mut::<MarketStore>();
-    let base = markets.good_base_price[markets.cell_good[cell] as usize];
-    markets.price[cell] = base * 20;
-    markets.stock[cell] = 0;
-    ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
-    let price = i64::from(base * 20);
+    make_grain_dear(&mut sim, cell);
+    let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     let db = sim.context().services.database.clone();
     with_investor(&mut sim, &db, |i| {
         let seeds = i.seed_costs(node, -1, i64::MAX / 4);
@@ -156,6 +152,7 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
             gain: 1,
             repurpose: true,
             seed,
+            fee: 0,
         };
         i.repurpose(group, &project);
     });
@@ -173,13 +170,20 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
     }
 }
 
-/// Dear grain with planned demand at the stage's village: the farm is wanted there.
+/// Dear grain with planned demand at the stage's village, and where a farm there sells it: the
+/// farm is wanted there.
 fn make_grain_dear(sim: &mut crate::Simulation, cell: usize) {
     let ctx = sim.context_mut();
-    let markets = ctx.world.get_mut::<MarketStore>();
-    markets.price[cell] = markets.good_base_price[markets.cell_good[cell] as usize] * 20;
-    markets.stock[cell] = 0;
-    ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
+    let markets = ctx.world.get::<MarketStore>();
+    let good = markets.cell_good[cell];
+    let sold_at = OutputMarkets::of(&ctx.services, markets, ctx.world.get());
+    let sold = sold_at.find(markets.market_for_cell(cell), fes_core::GoodId(good));
+    for cell in [cell, sold.unwrap().1] {
+        let markets = ctx.world.get_mut::<MarketStore>();
+        markets.price[cell] = markets.good_base_price[good as usize] * 20;
+        markets.stock[cell] = 0;
+        ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
+    }
 }
 
 /// A group whose cash is exactly the farm's cost before seed still has its seed quoted; one
@@ -252,6 +256,7 @@ fn a_change_of_use_on_negative_cash_is_not_taken() {
             gain: 1,
             repurpose: true,
             seed,
+            fee: 0,
         };
         assert!(
             !i.seed_still_quoted(node, &project),
@@ -296,6 +301,7 @@ fn converts_on_negative_cash(supply: impl FnOnce(&mut crate::context::SimContext
             gain: 1,
             repurpose: true,
             seed: 0,
+            fee: 0,
         };
         assert!(i.seed_still_quoted(node, &project));
         i.repurpose(group, &project);
@@ -504,8 +510,8 @@ fn a_facility_with_a_crop_is_offered_no_change_of_use() {
     assert!(!offered(1));
 }
 
-/// A shelf that holds the grain sold until the next harvest is no glut: the farm is still
-/// wanted, where without the rule the stock refuses it. Far more than that is a glut.
+/// Where the farm sells, a shelf that holds the grain sold until the next harvest is no glut: the
+/// farm is still wanted, where without the rule the stock refuses it. Far more than that is a glut.
 #[test]
 fn grain_kept_for_the_next_harvest_does_not_stop_a_farm() {
     for (keep, extra, wanted) in [(5, 0, true), (0, 0, false), (5, 5200, false)] {
@@ -513,24 +519,29 @@ fn grain_kept_for_the_next_harvest_does_not_stop_a_farm() {
             mut sim,
             def,
             node,
-            cell,
+            good,
             seller,
             ..
-        } = stage(1);
+        } = stage(1000);
+        let ctx = sim.context();
+        let sold_at = OutputMarkets::of(&ctx.services, ctx.world.get(), ctx.world.get());
+        let (at, cell, _) = sold_at.find(node, fes_core::GoodId(good)).unwrap();
         make_grain_dear(&mut sim, cell);
         let ctx = sim.context_mut();
         let db = std::sync::Arc::make_mut(&mut ctx.services.database);
         db.config.seasons_keep_spoil_permille = keep;
-        let good = ctx.world.get::<MarketStore>().cell_good[cell];
-        let at = ctx.world.get::<MarketStore>().market_for_cell(cell);
-        let weeks = weeks_to_harvest(ctx, at, good);
+        let weeks = weeks_to_harvest(ctx, at as i32, good);
         let markets = ctx.world.get_mut::<MarketStore>();
         markets.weekly_demand[cell] = 1000;
         assert!(markets.consign_owned(cell, seller, 1000 * weeks + 1000 * extra));
         let db = sim.context().services.database.clone();
         with_investor(&mut sim, &db, |i| {
             let farm = &db.facilities[def as usize];
-            assert_eq!(i.wanted(node, farm, Fx::ONE), wanted, "{keep} {extra}");
+            assert_eq!(
+                i.wanted(&i.site_at(node), farm, Fx::ONE),
+                wanted,
+                "{keep} {extra}"
+            );
         });
     }
 }

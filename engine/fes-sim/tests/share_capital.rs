@@ -844,14 +844,7 @@ fn share_price_takes_the_facilitys_loans_off() {
     let loan = asking / 3;
     let lender = LenderId::bank(banks(&sim)[1]).0;
     let loans = sim.context_mut().world.get_mut::<NpcLoanTable>();
-    loans.borrower.push(f as i32);
-    loans.lender.push(lender);
-    loans.balance.push(loan);
-    loans.capital_part.push(loan);
-    loans.interest.push(0);
-    loans.weekly_payment.push(0);
-    loans.due.push(0);
-    loans.overdue_weeks.push(0);
+    loans.add(f as i32, lender, loan, 0);
     assert_eq!(facility_debt(sim.world(), f), loan);
     assert_eq!(
         fundamental(&sim, f),

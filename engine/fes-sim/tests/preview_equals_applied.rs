@@ -2,8 +2,10 @@
 //! player's position once the next Commands phase applied them all (coins, cargo, stock).
 #![cfg(feature = "scenario")]
 use crate::common;
+use crate::walk::{traveller, Traveller};
 
 use common::data_dir;
+use common::land::EAST;
 use fes_core::QualityGrade;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
@@ -11,6 +13,8 @@ use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::GroupTable;
+use fes_sim::commands::journey::PlannedJourney;
+use fes_sim::commands::Command;
 use fes_sim::economy::pricing::fresh::FreshGroups;
 use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::{SimPhase, System};
@@ -503,4 +507,51 @@ fn custom_commands_restore_columns_not_written_by_player_commands() {
     let probe = P::BankTransfer { amount: 1 }.into_command();
     sim.preview_queued(probe.as_ref());
     assert_eq!(sim.world_hash(), hash, "queued custom command leaked state");
+}
+
+/// The player gone from the town of `traveller`: in transit on a planned trip, and on a bare tile
+/// after a walk.
+fn gone() -> [Traveller; 2] {
+    let (mut trip, mut walk) = (traveller(&[]), traveller(&[]));
+    let order = PlannedJourney {
+        destination: node(&trip.sim, EAST),
+        way: Criterion::Time,
+        order: Criterion::ALL,
+        guards: false,
+        insurance: false,
+    };
+    assert_eq!(order.validate(trip.sim.context()).reject(), None);
+    order.apply(trip.sim.context_mut());
+    let next = walk.row(1, [2]);
+    walk.go(&next);
+    [trip, walk]
+}
+
+#[test]
+fn the_town_behind_the_player_shows_no_stock() {
+    let mut town = traveller(&[]).sim;
+    let there = position(town.context(), None);
+    assert!(!there.purse.on_the_road && !there.stock.is_empty());
+    for mut away in gone() {
+        let seen = position(away.sim.context(), None);
+        assert!(seen.purse.on_the_road);
+        assert_eq!((seen.stock, seen.purse.node), (vec![], there.purse.node));
+        assert_eq!(seen.purse.deposits, there.purse.deposits);
+        let wait = P::RepayLoan {
+            amount: 1,
+            lender: 0,
+        }
+        .into_command();
+        assert_eq!(away.sim.preview_queued(wait.as_ref()).stock, []);
+    }
+    // The preview of the step itself already shows the road.
+    let step = traveller(&[]).row(1, [2]);
+    let walk = P::WalkTiles {
+        tiles: step,
+        guards: false,
+    }
+    .into_command();
+    let seen = town.preview_queued(walk.as_ref());
+    assert_eq!((seen.error, seen.stock), (None, vec![]));
+    assert!(seen.purse.on_the_road);
 }

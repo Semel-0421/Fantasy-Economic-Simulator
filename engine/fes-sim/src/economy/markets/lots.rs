@@ -664,7 +664,9 @@ impl MarketStore {
         fills
     }
 
+    /// Ends the custody of the agency's lots, which stay on the shelf.
     pub(crate) fn release_agency(&mut self, cell: usize, id: i32) -> i32 {
+        self.drop_agency_rests(id);
         let Some(custody) = self.lots.custody.get_mut(&cell) else {
             return 0;
         };

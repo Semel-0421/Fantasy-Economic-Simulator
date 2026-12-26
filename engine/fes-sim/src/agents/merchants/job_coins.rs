@@ -3,9 +3,8 @@
 use super::job::{u, DetailedJob, JobState};
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::economy::settlement::exchange::{
-    source_to_cover, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
+    principal_within, source_to_cover, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
-use crate::economy::settlement::funded_units;
 use crate::stats::{Account, Accrual, GoodsRecord, Journal, Record, TransferKind};
 use fes_core::{Fx, WorldLevel};
 
@@ -467,7 +466,7 @@ impl DetailedJob<'_> {
         );
     }
 
-    fn accrue_job_debt(
+    pub(super) fn accrue_job_debt(
         &mut self,
         row: usize,
         debtor: Account,
@@ -600,15 +599,6 @@ impl DetailedJob<'_> {
 pub(super) struct Limit {
     pub own: i64,
     pub local: i64,
-}
-
-/// The largest principal whose payer-paid fee still fits within `own`.
-pub(super) fn principal_within(own: i64, fee_rate: Fx) -> i64 {
-    funded_units(own, |principal| {
-        principal
-            .checked_add(fee_rate.mul_int(principal))
-            .is_some_and(|debit| debit <= own)
-    })
 }
 
 /// The affected account slots for an atomic preflight using a cloned turn budget.

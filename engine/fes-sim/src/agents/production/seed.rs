@@ -66,7 +66,7 @@ impl SeedSite {
     }
 
     /// Facility `f` as it stands, at its own level.
-    fn standing(world: &WorldState, f: usize) -> Self {
+    pub(crate) fn standing(world: &WorldState, f: usize) -> Self {
         let facilities = world.get::<FacilityTable>();
         Self {
             level: facilities.level[f],

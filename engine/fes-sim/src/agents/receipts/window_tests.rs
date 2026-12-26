@@ -125,6 +125,22 @@ fn quote_charges_never_reported_as_final() {
     }
 }
 
+/// `open` reads the last turn's receipts alone, in their order.
+#[test]
+fn only_the_purchases_of_this_window_are_open() {
+    let mut d = debtor();
+    let (a, b) = (d.buy(), d.buy());
+    let open = |book: &ReceiptBook| book.open().map(|r| r.id).collect::<Vec<_>>();
+    let book = d.sim.context_mut().world.get_mut::<ReceiptBook>();
+    assert_eq!(open(book), [a, b]);
+    let turn = std::mem::replace(&mut book.receipts.get_mut(&a.0).unwrap().turn, -1);
+    assert_eq!(open(book), [b], "an open one of an earlier turn");
+    let older = book.receipts.get_mut(&a.0).unwrap();
+    (older.turn, older.status) = (turn, ReceiptStatus::Closed);
+    assert_eq!(open(book), [b], "a closed one of this turn");
+    assert_eq!(open(&ReceiptBook::default()), []);
+}
+
 #[test]
 fn combined_charges_refund_in_full() {
     let settled = |kept: &[usize]| {

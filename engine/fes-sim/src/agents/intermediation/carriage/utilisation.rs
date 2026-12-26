@@ -8,7 +8,9 @@ use crate::clock::WEEKS_PER_QUARTER;
 use crate::world::{NodeBanks, NodeTable};
 use crate::SimContext;
 use fes_core::WorldLevel;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 const QUARTER: i64 = WEEKS_PER_QUARTER as i64;
 
@@ -22,12 +24,65 @@ pub(crate) fn group_utilisation_at(
     group: i32,
     projected_headquarters: Option<i32>,
 ) -> (i64, i64) {
-    ctx.world
-        .probe()
-        .count(crate::probe::Counter::GroupUtilisation, 1);
     let rows: Vec<_> = npc_rows(ctx)
         .filter_map(|(row, owner)| (owner == group).then_some(row))
         .collect();
+    let carriers = |nation| Cow::Owned(carrier_rows(ctx, nation).collect());
+    ratio_of(ctx, (group, &rows), projected_headquarters, carriers)
+}
+
+/// The rows both estimates walk, read once and shared by the quotes of one pass. Valid while no
+/// NPC row changes its owner or group and no carrier group moves.
+#[derive(Debug, Default)]
+pub(crate) struct Fleets(OnceLock<FleetRows>);
+
+#[derive(Debug, Default)]
+struct FleetRows {
+    groups: BTreeMap<i32, Vec<i32>>,
+    /// By nation of the carrier group's headquarters.
+    carriers: BTreeMap<i32, Vec<(i32, i32)>>,
+}
+
+impl Fleets {
+    /// `group_utilisation` over the kept rows.
+    pub(crate) fn utilisation(&self, ctx: &SimContext, group: i32) -> (i64, i64) {
+        let fleets = self.0.get_or_init(|| FleetRows::build(ctx));
+        let rows = fleets.groups.get(&group).map_or(&[][..], Vec::as_slice);
+        let carriers = |nation| {
+            let rows = fleets.carriers.get(&nation);
+            Cow::Borrowed(rows.map_or(&[][..], Vec::as_slice))
+        };
+        let ratio = ratio_of(ctx, (group, rows), None, carriers);
+        #[cfg(feature = "testing")]
+        assert_eq!(ratio, group_utilisation(ctx, group), "fleet of {group}");
+        ratio
+    }
+}
+
+impl FleetRows {
+    fn build(ctx: &SimContext) -> Self {
+        let mut fleets = Self::default();
+        for (row, group) in npc_rows(ctx) {
+            fleets.groups.entry(group).or_default().push(row);
+            if group_kind(ctx, group) == Some(KIND_CARRIER) {
+                let nation = headquarters_nation(ctx, group);
+                let carriers = fleets.carriers.entry(nation).or_default();
+                carriers.push((row, group));
+            }
+        }
+        fleets
+    }
+}
+
+fn ratio_of<'a>(
+    ctx: &SimContext,
+    (group, rows): (i32, &[i32]),
+    projected_headquarters: Option<i32>,
+    carriers: impl FnOnce(i32) -> Cow<'a, [(i32, i32)]>,
+) -> (i64, i64) {
+    ctx.world
+        .probe()
+        .count(crate::probe::Counter::GroupUtilisation, 1);
     let contracts = &ctx.world.get::<ContractTable>().intermediation;
     if ctx.turn() >= WEEKS_PER_QUARTER {
         let (weeks, observed) =
@@ -40,13 +95,13 @@ pub(crate) fn group_utilisation_at(
         || headquarters_nation(ctx, group),
         |home| nation_of(ctx, home),
     );
-    jurisdiction_utilisation(ctx, contracts, nation, &rows)
+    jurisdiction_utilisation(ctx, nation, rows, carriers)
 }
 
 /// Estimate a general merchant's carrier utilisation using its home jurisdiction.
 pub fn entrant_utilisation(ctx: &SimContext, home: i32, own_rows: &[i32]) -> (i64, i64) {
-    let contracts = &ctx.world.get::<ContractTable>().intermediation;
-    jurisdiction_utilisation(ctx, contracts, nation_of(ctx, home), own_rows)
+    let carriers = |nation| Cow::Owned(carrier_rows(ctx, nation).collect());
+    jurisdiction_utilisation(ctx, nation_of(ctx, home), own_rows, carriers)
 }
 
 /// Record one finally compared load in the shipper's jurisdiction, including a load left unsent.
@@ -110,23 +165,19 @@ pub fn record_opening_utilisation(
         .opening_utilisation = opening;
 }
 
-fn jurisdiction_utilisation(
+fn jurisdiction_utilisation<'a>(
     ctx: &SimContext,
-    contracts: &IntermediationState,
     nation: i32,
     own_rows: &[i32],
+    carriers: impl FnOnce(i32) -> Cow<'a, [(i32, i32)]>,
 ) -> (i64, i64) {
+    let contracts = &ctx.world.get::<ContractTable>().intermediation;
     let opening = ctx.turn() < WEEKS_PER_QUARTER;
     let fixed = contracts.opening_utilisation.get(&nation);
     if let Some(fixed) = fixed.filter(|fixed| opening && fixed.denominator > 0) {
         return clamp_utilisation(fixed.numerator, fixed.denominator);
     }
-    let carrier_rows: Vec<_> = npc_rows(ctx)
-        .filter(|&(_, group)| {
-            group_kind(ctx, group) == Some(KIND_CARRIER)
-                && headquarters_nation(ctx, group) == nation
-        })
-        .collect();
+    let carrier_rows = carriers(nation);
     if !opening {
         let (weeks, observed) = previous_weeks(ctx, contracts, carrier_rows.iter().copied());
         if observed {
@@ -135,8 +186,8 @@ fn jurisdiction_utilisation(
     }
     let owners = &ctx.world.get::<AgentTable>().owner;
     let eligible: BTreeSet<_> = carrier_rows
-        .into_iter()
-        .map(|(row, _)| row)
+        .iter()
+        .map(|&(row, _)| row)
         .chain(
             own_rows
                 .iter()
@@ -193,6 +244,12 @@ fn npc_rows(ctx: &SimContext) -> impl Iterator<Item = (i32, i32)> + '_ {
     (0..agents.count())
         .filter(|&row| agents.owner[row] == OWNER_NPC)
         .map(|row| (row as i32, agents.group[row]))
+}
+
+fn carrier_rows(ctx: &SimContext, nation: i32) -> impl Iterator<Item = (i32, i32)> + '_ {
+    npc_rows(ctx).filter(move |&(_, group)| {
+        group_kind(ctx, group) == Some(KIND_CARRIER) && headquarters_nation(ctx, group) == nation
+    })
 }
 
 fn group_kind(ctx: &SimContext, group: i32) -> Option<u8> {

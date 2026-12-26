@@ -625,3 +625,29 @@ fn a_funded_bid_waits_for_the_previous_operators_paid_delivery() {
     assert_eq!(bank.world.get::<AuctionTable>().count(), 1);
     assert!(bank.world.journal.records().is_empty());
 }
+
+/// Order W7: the loan that covers a short sale is free, also when it joins a loan with a rate.
+#[test]
+fn a_free_loan_added_to_another_adds_no_interest() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+    let bank = LenderId::bank(world.get::<super::super::PrivateBanks>().of_nation(0)[0]);
+    let cover = |world: &mut WorldState| {
+        crate::agents::shorts::lend_to_player(world, config, bank, 30_000);
+    };
+    cover(world);
+    let loans = world.get_mut::<LoanTable>();
+    assert_eq!(loans.rate, [Fx::ZERO]);
+    loans.due[0] = 30_000;
+    assert_eq!(loans.grow_overdue(0), 0);
+    loans.balance[0] = 10_000;
+    loans.rate[0] = Fx::from_permille(100);
+    loans.due[0] = 10_000;
+    let alone = loans.clone().grow_overdue(0);
+    assert_eq!(alone, 19);
+    cover(world);
+    let loans = world.get_mut::<LoanTable>();
+    loans.due[0] = loans.balance[0];
+    assert_eq!((loans.balance[0], loans.grow_overdue(0)), (40_000, alone));
+}

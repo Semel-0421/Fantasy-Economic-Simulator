@@ -7,7 +7,7 @@ use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
 use fes_data::{FileDataSource, MapDef};
 
-/// A node where a founding is the best first project, with primaries standing on it.
+/// A node where founding a type under the cap is the best first project, with primaries on it.
 struct Case {
     bytes: Vec<u8>,
     db: GameDatabase,
@@ -131,7 +131,7 @@ fn find_case() -> Case {
             let before = rows(&trial);
             let open = db_with(&db, 1000, 2);
             with_investor(&mut trial, &open, |i| i.invest(node, nation));
-            if rows(&trial) != before + 1 {
+            if rows(&trial) != before + 1 || stand(&trial, node).1 != others + 1 {
                 continue;
             }
             case.node = node;

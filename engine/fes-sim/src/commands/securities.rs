@@ -1,16 +1,15 @@
 //! Shares, venture shares and short sales (C# `Shares.cs`, `Ventures.cs` and `Shorts.cs`
 //! commands; DEC-129, DEC-130, DEC-132, DEC-133).
 use super::facility::coins_at;
-use super::support::{fail, nodes, player, refs};
+use super::support::{fail, fail_code, nodes, player, refs};
 use crate::agents::asset_prices::{
-    households_holder, sell_venture_shares_for_player, share_price, venture_price, Refs,
-    PLAYER_HOLDER,
+    households_holder, quote_shares_for_player, sell_shares_for_player,
+    sell_venture_shares_for_player, share_price, venture_price, Refs, PLAYER_HOLDER,
 };
 use crate::agents::balance_sheet::nation_continent;
-use crate::agents::bond_desk::take_from_households;
+use crate::agents::bond_desk::{households_pay, take_from_households};
 use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
-use crate::agents::groups::GroupTable;
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::private_banks::deposits::{deposit, free_in};
@@ -29,7 +28,7 @@ use crate::agents::shorts::{
 use crate::agents::trade_place::{bring_across, far_purchase_check, trade_place, TradePlace};
 use crate::agents::ventures::household_shares;
 use crate::agents::PlayerState;
-use crate::commands::{Command, CommandResult};
+use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -181,7 +180,23 @@ impl Command for BuyShare {
     }
 }
 
-/// Sells shares back to the facility's group (C# `SellShareCommand`).
+/// The player sold facility shares: how many were offered, and who bought how many at `price`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SharesSold {
+    pub facility: i32,
+    pub requested: i32,
+    pub to_group: i32,
+    pub to_households: i32,
+    pub price: i64,
+    /// What the player was paid, in the coins of `continent`.
+    pub coins: i64,
+    pub continent: i32,
+    pub turn: i32,
+}
+
+/// Sells shares back to the facility's group (C# `SellShareCommand`), and to the households of its
+/// nation what the group cannot pay for (DEC-129). What nobody takes this week stays the player's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SellShare {
     pub facility: i32,
@@ -204,13 +219,25 @@ impl Command for SellShare {
         {
             return fail("The player holds fewer shares.");
         }
-        let group = ctx.world.get::<FacilityTable>().group[self.facility as usize];
-        if ctx.world.get::<GroupTable>().cash[group as usize]
-            >= share_cost(ctx, self.facility, self.count)
-        {
+        // A copy of the offers, so that validation changes nothing.
+        let mut offers = ctx.services.get::<BondOffers>().clone();
+        let f = self.facility as usize;
+        let sale = quote_shares_for_player(
+            &ctx.world,
+            &mut offers,
+            refs(ctx),
+            ctx.turn(),
+            f,
+            self.count,
+        );
+        if sale.count() > 0 {
             CommandResult::Ok
         } else {
-            fail("The group cannot pay for them.")
+            fail_code(
+                RejectCode::NoBidder,
+                &[],
+                "Nobody can pay for a share this week.",
+            )
         }
     }
 
@@ -218,34 +245,27 @@ impl Command for SellShare {
         let Ok(place) = exchange_check(ctx, self.facility) else {
             return;
         };
-        let value = share_cost(ctx, self.facility, self.count);
-        let held = ctx
-            .world
-            .get::<ShareTable>()
-            .held(self.facility, PLAYER_HOLDER);
-        let payee = Account::Player(share_continent(ctx, false, self.facility));
-        let group = ctx.world.get::<FacilityTable>().group[self.facility as usize];
-        let paid = transfer(
-            &mut ctx.world,
-            Account::Group(group),
-            payee,
-            value,
-            TransferKind::Transfer,
-        );
-        ctx.world
-            .get_mut::<ShareTable>()
-            .add(self.facility, PLAYER_HOLDER, -self.count);
+        let f = self.facility as usize;
+        let sale = with_desk(ctx, |desk| {
+            sell_shares_for_player(desk.world, desk.offers, desk.r, desk.turn, f, self.count)
+        });
         traded(ctx, false, self.facility);
         let nation = {
-            let node = ctx.world.get::<FacilityTable>().node[self.facility as usize];
+            let node = ctx.world.get::<FacilityTable>().node[f];
             ctx.services.get::<NodeBanks>().nation_of(nodes(ctx), node)
         };
-        let (part, whole) = (i64::from(self.count), i64::from(held));
-        let held = Holding::Facility(self.facility);
-        with_income(&mut ctx.world, |s| {
-            s.closed(held, part, whole, paid, nation);
-        });
-        pay_far_proceeds(ctx, place, nation, paid);
+        pay_far_proceeds(ctx, place, nation, sale.coins());
+        let sold = SharesSold {
+            facility: self.facility,
+            requested: self.count,
+            to_group: sale.to_group,
+            to_households: sale.to_households,
+            price: sale.price,
+            coins: sale.coins(),
+            continent: share_continent(ctx, false, self.facility),
+            turn: ctx.turn(),
+        };
+        ctx.events.publish(sold);
     }
 }
 
@@ -510,17 +530,21 @@ pub struct SellShort {
     pub bank: i32,
 }
 
-impl Command for SellShort {
-    fn validate(&self, ctx: &SimContext) -> CommandResult {
-        if self.count <= 0 {
-            return fail("Count must be positive.");
+impl SellShort {
+    fn new(venture: bool, asset: i32, bank: i32, count: i32) -> Self {
+        Self {
+            venture,
+            asset,
+            count,
+            bank,
         }
-        if let Err(e) = short_desk_check(ctx, (self.venture, self.asset), self.bank) {
-            return e;
-        }
+    }
+
+    /// The shares that are still lent, whatever the margin.
+    fn lent_out(&self, ctx: &SimContext) -> i64 {
         let config = &ctx.services.database.config;
-        let shorts = ctx.world.get::<ShortTable>();
-        let lent = shorts.total_held(self.venture, self.asset) + i64::from(self.count);
+        let held = ctx.world.get::<ShortTable>();
+        let held = held.total_held(self.venture, self.asset);
         let issuer = if self.venture {
             ShareIssuer::Venture(self.asset)
         } else {
@@ -532,17 +556,64 @@ impl Command for SellShort {
             outstanding(&ctx.world, config, issuer)
                 - 1
                 - i64::from(ctx.world.get::<ShareTable>().outside(self.asset))
-                + shorts.total_held(false, self.asset)
+                + held
         };
-        if lent > lent_share_limit(&ctx.world, config, issuer) || lent > room {
-            return fail("No one lends so many shares.");
-        }
+        lent_share_limit(&ctx.world, config, issuer).min(room) - held
+    }
+
+    /// Whether the deposit covers the margin once the proceeds of the sale are in it.
+    fn covered(&self, ctx: &SimContext) -> bool {
         let r = refs(ctx);
         let proceeds = i64::from(self.count) * short_price(&ctx.world, r, self.venture, self.asset);
-        let required = config
-            .short_open_share
-            .mul_int(short_value(&ctx.world, r, self.bank) + proceeds);
-        if free_in(&ctx.world, Account::BankVault(self.bank)) + proceeds >= required {
+        let value = short_value(&ctx.world, r, self.bank) + proceeds;
+        let required = r.db.config.short_open_share.mul_int(value);
+        free_in(&ctx.world, Account::BankVault(self.bank)) + proceeds >= required
+    }
+
+    /// The largest sale of the asset at `bank` that is carried out in full now, 0 for none.
+    /// `offers` are those of the turn.
+    pub(crate) fn largest(
+        ctx: &SimContext,
+        offers: &BondOffers,
+        (venture, asset): (bool, i32),
+        bank: i32,
+    ) -> i32 {
+        if short_desk_check(ctx, (venture, asset), bank).is_err() {
+            return 0;
+        }
+        let r = refs(ctx);
+        let households = short_households(&ctx.world, r, venture, asset);
+        let payee = Account::Player(short_continent(&ctx.world, r, venture, asset));
+        let paid = households_pay(&ctx.world, offers, households, payee)
+            / short_price(&ctx.world, r, venture, asset);
+        let sale = |count| Self::new(venture, asset, bank, count);
+        let most = sale(0).lent_out(ctx).min(paid);
+        let (mut low, mut high) = (0, most.clamp(0, i64::from(i32::MAX)) as i32);
+        // The open share is at least 1, so a larger sale never covers what a smaller one does not.
+        while low < high {
+            let middle = high - (high - low) / 2;
+            if sale(middle).covered(ctx) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        low
+    }
+}
+
+impl Command for SellShort {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.count <= 0 {
+            return fail("Count must be positive.");
+        }
+        if let Err(e) = short_desk_check(ctx, (self.venture, self.asset), self.bank) {
+            return e;
+        }
+        if i64::from(self.count) > self.lent_out(ctx) {
+            return fail("No one lends so many shares.");
+        }
+        if self.covered(ctx) {
             CommandResult::Ok
         } else {
             fail("The deposit at this bank does not cover the margin.")

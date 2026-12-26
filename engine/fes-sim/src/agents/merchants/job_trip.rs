@@ -2,10 +2,11 @@
 //! `EncounterChance`, `TripCharges`, `Depart`, `BuyProtection`, `RollEncounter`, `TakePremium`,
 //! `RefundFrom`; DEC-015, DEC-026, DEC-061, DEC-095, DEC-096, DEC-099, DEC-106).
 use super::job::{u, DetailedJob};
-use super::job_coins::{job_balance, principal_within, CashPreview, Limit};
+use super::job_coins::{job_balance, CashPreview, Limit};
 use crate::agents::intermediation::carriage::{allocate_raid_loss, load_values};
+use crate::agents::intermediation::DebtKind;
 use crate::agents::merchants::VEHICLE_PACK;
-use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
+use crate::economy::settlement::exchange::{principal_within, ExchangePayment, FeePayer};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
 use fes_core::{DetRandom, Fx};
@@ -466,7 +467,8 @@ impl DetailedJob<'_> {
             };
             let fill = self.convert_pay(insurer, from, to, owner, limit, TransferKind::Claim);
             let refund = fill.source + fill.fee;
-            self.unpaid(insurer, owner, claim - refund, TransferKind::Claim);
+            let kinds = (DebtKind::Claim, TransferKind::Claim);
+            self.accrue_job_debt(a, insurer, owner, (from, claim - refund), kinds);
             self.x.trip_stats[17] += refund;
         }
     }

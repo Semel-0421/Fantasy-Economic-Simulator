@@ -247,7 +247,12 @@ impl LotBook {
 impl LotBook {
     #[cfg(feature = "testing")]
     fn offered_by(&self, cell: usize, owner: crate::stats::Account) -> i32 {
-        self.units_where_reference(cell, |lot| lot.owner == owner && lot.agency.is_none())
+        self.units_where_reference(cell, |lot| {
+            lot.owner == owner
+                && lot.agency.is_none()
+                && !super::is_sovereign(owner)
+                && self.local_sale(cell, owner)
+        })
     }
 
     /// `units(cell)` less the buyer's own units on offer, in one walk of the cell's lots: the custody map,
@@ -281,13 +286,13 @@ impl LotBook {
             if !free || super::is_sovereign(lot.owner) {
                 continue;
             }
-            let local = !fast && (all_local || self.local_sale(cell, lot.owner));
+            let local = all_local || self.local_sale(cell, lot.owner);
             let mine = lot.owner == buyer;
-            if !local && !mine {
+            if !local || (fast && !mine) {
                 continue;
             }
             let left = held.on_offer(lot.sequence, lot.units);
-            if local {
+            if !fast {
                 units += left;
             }
             if mine {

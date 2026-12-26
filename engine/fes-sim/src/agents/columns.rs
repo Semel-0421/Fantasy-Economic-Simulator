@@ -29,6 +29,17 @@ impl Elem for i64 {
     }
 }
 
+/// A rate, as its raw number.
+impl Elem for fes_core::Fx {
+    const SIZE: usize = 8;
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        self.raw().put(w);
+    }
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        i64::get(r).map(Self::from_raw)
+    }
+}
+
 impl Elem for u8 {
     const SIZE: usize = 1;
     fn put(self, w: &mut DotNetWriter<Vec<u8>>) {

@@ -8,7 +8,8 @@ use crate::type_map::{IntMap, IntSet};
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade};
 use fes_data::database::GameDatabase;
-use fes_data::defs::{AidKind, RecipeLine};
+use fes_data::defs::{AidKind, FacilityDef, RecipeLine};
+use std::borrow::Cow;
 
 /// `Lines::is_input` of a required input.
 pub const INPUT_LINE: u8 = 1;
@@ -58,6 +59,22 @@ pub fn input_sources(
         }));
     }
     sources
+}
+
+/// What a unit of input `good` costs at `node` where an input line buys it first: at the nearest
+/// market in reach of its own grade, free of the road charge, else another grade with it. `None`
+/// when no market in reach carries it.
+pub(crate) fn input_price(
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    roads: &RoadDistances,
+    node: i32,
+    good: GoodId,
+) -> Option<i64> {
+    let sources = input_sources(nodes, markets, roads, node, good);
+    let own_grade = sources.iter().find(|&&(g, ..)| g == good.0);
+    let &(_, cell, haul) = own_grade.or(sources.first())?;
+    Some(i64::from(markets.price[cell]) + i64::from(haul))
 }
 
 /// Where an output is sold: market, cell and road charge, if any.
@@ -241,7 +258,7 @@ pub(crate) struct OutputMarkets<'a> {
     nodes: &'a NodeTable,
     markets: &'a MarketStore,
     roads: &'a RoadDistances,
-    used: IntSet<(i32, i32)>,
+    used: Cow<'a, GoodsUsed>,
     /// By (node, good): pure within one build, asked again by the line, its grades and its upgrade.
     memo: std::cell::RefCell<IntMap<(i32, i32), MarketHop>>,
 }
@@ -252,7 +269,15 @@ impl<'a> OutputMarkets<'a> {
         markets: &'a MarketStore,
         facilities: &FacilityTable,
     ) -> Self {
-        let used = facility_uses(&services.database, facilities);
+        let used = GoodsUsed::of(&services.database, facilities);
+        Self::new(services.get(), markets, services.get(), Cow::Owned(used))
+    }
+
+    pub(crate) fn over(
+        services: &'a Services,
+        markets: &'a MarketStore,
+        used: Cow<'a, GoodsUsed>,
+    ) -> Self {
         Self::new(services.get(), markets, services.get(), used)
     }
 
@@ -260,7 +285,7 @@ impl<'a> OutputMarkets<'a> {
         nodes: &'a NodeTable,
         markets: &'a MarketStore,
         roads: &'a RoadDistances,
-        used: IntSet<(i32, i32)>,
+        used: Cow<'a, GoodsUsed>,
     ) -> Self {
         Self {
             nodes,
@@ -284,13 +309,21 @@ impl<'a> OutputMarkets<'a> {
         found
     }
 
+    /// What a unit of `good` made at `node` brings its maker: the price where it sells, less the
+    /// road charge the maker pays; 0 without a market.
+    pub(crate) fn net_price(&self, node: i32, good: GoodId) -> i64 {
+        self.find(node, good).map_or(0, |(_, cell, charge)| {
+            i64::from(self.markets.price[cell]) - i64::from(charge)
+        })
+    }
+
     fn search(&self, node: i32, good: GoodId) -> MarketHop {
         let nearest =
             |first| market_in_reach(self.nodes, self.markets, self.roads, node, first, good.0);
         // A user of the good at the node: households with demand for it there, or a facility's line.
         let household = self.markets.good_base_demand[good.0 as usize] > 0
             && self.markets.try_find_cell(node as usize, good.0).is_some();
-        if household || self.used.contains(&(node, good.base_index())) {
+        if household || self.used.0.contains(&(node, good.base_index())) {
             return nearest(node);
         }
         nearest(self.nodes.parent[node as usize]).or_else(|| nearest(node))
@@ -299,24 +332,71 @@ impl<'a> OutputMarkets<'a> {
 
 /// Every `(node, base good)` the input and aid lines of the facilities standing there use. A
 /// facility's own seed (an aid of the good it makes) is not a buyer on the market.
-fn facility_uses(db: &GameDatabase, facilities: &FacilityTable) -> IntSet<(i32, i32)> {
-    let mut used = IntSet::default();
-    for f in 0..facilities.count() {
-        if facilities.level[f] == 0 {
-            continue; // a closed facility buys nothing
-        }
-        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
-        for line in recipe.inputs.iter().chain(&recipe.aids) {
-            let own_output = recipe
-                .outputs
-                .iter()
-                .any(|o| o.good.base_index() == line.good.base_index());
-            if !own_output {
-                used.insert((facilities.node[f], line.good.base_index()));
-            }
+#[derive(Clone, Debug, Default)]
+pub(crate) struct GoodsUsed(IntSet<(i32, i32)>);
+
+impl GoodsUsed {
+    pub(crate) fn of(db: &GameDatabase, facilities: &FacilityTable) -> Self {
+        let mut used = Self::default();
+        used.add(db, facilities, 0..facilities.count());
+        used
+    }
+
+    /// The uses of the node of facility `f`, whose facilities are `rows`, once `f` has become
+    /// a `def`.
+    pub(crate) fn after_change(
+        db: &GameDatabase,
+        facilities: &FacilityTable,
+        rows: &[i32],
+        (f, def): (usize, &FacilityDef),
+    ) -> Self {
+        let mut used = Self::default();
+        let others = rows.iter().map(|&g| g as usize).filter(|&g| g != f);
+        used.add(db, facilities, others);
+        used.add_type(db, facilities.node[f], def);
+        used
+    }
+
+    /// Reads one node again, whose facilities are `rows`.
+    pub(crate) fn refresh(
+        &mut self,
+        db: &GameDatabase,
+        facilities: &FacilityTable,
+        node: i32,
+        rows: &[i32],
+    ) {
+        self.0.retain(|&(at, _)| at != node);
+        self.add(db, facilities, rows.iter().map(|&f| f as usize));
+    }
+
+    fn add(
+        &mut self,
+        db: &GameDatabase,
+        facilities: &FacilityTable,
+        rows: impl Iterator<Item = usize>,
+    ) {
+        // A closed facility buys nothing.
+        for f in rows.filter(|&f| facilities.level[f] > 0) {
+            let def = &db.facilities[facilities.def_index[f] as usize];
+            self.add_type(db, facilities.node[f], def);
         }
     }
-    used
+
+    fn add_type(&mut self, db: &GameDatabase, node: i32, def: &FacilityDef) {
+        let recipe = &db.recipes[def.recipe];
+        let makes = |good: i32| recipe.outputs.iter().any(|o| o.good.base_index() == good);
+        let lines = recipe.inputs.iter().chain(&recipe.aids);
+        let bought = lines.map(|l| l.good.base_index()).filter(|&g| !makes(g));
+        self.0.extend(bought.map(|g| (node, g)));
+    }
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn live_rows(&self) -> Vec<i64> {
+        let rows: std::collections::BTreeSet<_> = self.0.iter().copied().collect();
+        let rows = rows.into_iter();
+        rows.flat_map(|(node, good)| [i64::from(node), i64::from(good)])
+            .collect()
+    }
 }
 
 struct Builder<'a> {
@@ -490,7 +570,12 @@ pub fn build_lines(
         flows,
         specialties,
         roads,
-        outputs: OutputMarkets::new(nodes, markets, roads, facility_uses(db, facilities)),
+        outputs: OutputMarkets::new(
+            nodes,
+            markets,
+            roads,
+            Cow::Owned(GoodsUsed::of(db, facilities)),
+        ),
         out: Lines::default(),
         first_of: Default::default(),
     };
@@ -533,7 +618,7 @@ pub fn lines_of_one(
         flows,
         specialties,
         roads,
-        outputs: OutputMarkets::new(nodes, markets, roads, IntSet::default()),
+        outputs: OutputMarkets::new(nodes, markets, roads, Cow::default()),
         out: Lines::default(),
         first_of: Default::default(),
     };

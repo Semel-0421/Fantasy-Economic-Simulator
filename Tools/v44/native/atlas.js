@@ -32,7 +32,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     arrival=''
   }
   function pin(v){
-    const legs=path(v.atlas,v.node)
+    const legs=path(v)
     if(!legs.length)return
     clearTrip()
     itinerary={stops:[v.node,...legs.map(l=>l.to)],guards,insurance}
@@ -42,15 +42,17 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
   function matching(choices,edges){
     return choices.findIndex(p=>samePath(p.edges,edges))
   }
+  const routeAllowed=(edge,story)=>!story || (edge.terrain!==2 && edge.terrain!==3)
   function savedEdges(v){
     const stops=itinerary.stops
-    return stops.slice(1).map((to,i)=>v.atlas.routes.findIndex(r=>r.from===stops[i]&&r.to===to))
+    return stops.slice(1).map((to,i)=>v.atlas.routes.findIndex(r=>r.from===stops[i]&&r.to===to&&routeAllowed(r,v.story)))
   }
   function resume(v){
     if(!itinerary)return
     const edges=savedEdges(v)
     const i=matching(retained,edges)
-    select(itinerary.stops.at(-1),i<0?[{edges}]:retained,itinerary)
+    const choices=edges.includes(-1)?[]:i<0?[{edges}]:retained
+    select(itinerary.stops.at(-1),choices,itinerary)
     criterion=Math.max(0,i)
   }
   async function follow(v,port,loading){
@@ -186,11 +188,12 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
       ${rows?'<table aria-label="관측 상품 가격"><tbody>'+rows+'</tbody></table>':'<p>확인한 시세가 없습니다.</p>'}</div>`}
   }
 
-  function path(atlas, start) {
+  function path({atlas,node:start,story}) {
     if(destination==null) return []
     if(plans[criterion])return plans[criterion].edges.map(i=>atlas.routes[i])
     const outgoing=new Map()
     for(const edge of atlas.routes){
+      if(!routeAllowed(edge,story))continue
       if(!outgoing.has(edge.from)) outgoing.set(edge.from,[])
       outgoing.get(edge.from).push(edge)
     }
@@ -213,7 +216,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     const local=view.large || !!view.story || atlas.nodes.length>100
     const all=new Map(atlas.nodes.map(n=>[n.id,n]))
     const selected=all.get(destination)
-    const legs=path(atlas,node)
+    const legs=path(view)
     const neighbors=[...new Set(atlas.routes.filter(r=>r.from===node && r.to!==node).map(r=>r.to))]
     if(legs.length) ringPage=Math.floor(neighbors.indexOf(legs[0].to)/6)
     const rings=Math.max(1,Math.ceil(neighbors.length/6))
@@ -276,7 +279,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
       const currency=geography?.nodes[l.from]?.continent
       if(!moving && fee!=null)fees.set(currency,(fees.get(currency)??0n)+BigInt(fee))
       return `<p><img alt="" src="assets/map/caravans/${l.terrain===3?'boat':'cart'}.png">
-        <span>${place(all.get(l.to).name)}</span><b>${['도로','산길','강','바다'][l.terrain]} · ${l.turns}주
+        <span>${place(all.get(l.to).name)}</span><b>${['도로','산길','강','바다',window.english?'Trail':'오솔길'][l.terrain]} · ${l.turns}주
         ${moving||fee==null?'':'<br>기본 '+number(fee)+' 코인'}</b></p>`
     })
     const totals=[...fees].map(([i,sum])=>wallet(view,i)+' '+number(sum)+' 코인')
@@ -525,7 +528,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encou
     reset(){camera=null;select(null);for(const k in filters)filters[k]='';zoom=1;directory=0;query='';resultPage=ringPage=0},
 
 
-    firstLeg(view){return path(view.atlas,view.node)[0]?.to},
+    firstLeg(view){return path(view)[0]?.to},
     scale(delta){zoom=Math.max(world?0:1,Math.min(2,zoom+delta))},
     page(delta){directory+=delta}
   }

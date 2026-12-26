@@ -16,6 +16,7 @@
 }
 #chart .road1 {stroke:#482b41}
 #chart .road2,#chart .road3 {stroke:#123f62;stroke-dasharray:2 10}
+#chart .road4 {stroke:#8d5b36;stroke-dasharray:2 7}
 #chart .chosen {
   stroke:#ffea71;
   stroke-width:9;
@@ -134,8 +135,10 @@
 #land.generated #chart .road1 {stroke:#f8dac6;stroke-dasharray:5 8}
 #land.generated #chart .road2 {stroke:#84e5dd;stroke-dasharray:12 7}
 #land.generated #chart .road3 {stroke:#c9f7ff;stroke-width:6;stroke-dasharray:2 15}
+#land.generated #chart .road4 {stroke:#eac095;stroke-dasharray:2 8}
 #land.generated #chart .chosen {stroke:#ffdd55;stroke-width:8;stroke-dasharray:none}
 #land.generated #chart .chosen.road3 {stroke-dasharray:13 10}
+#land.generated #chart .chosen.road4 {stroke-dasharray:3 8}
 #land.generated #chart .track {stroke:#633c33;stroke-width:9;stroke-dasharray:none}
 #land.generated #chart .track.road2,#land.generated #chart .track.road3 {stroke:#164768}
 #land.generated #chart .track.chosen {stroke:#a73b19;stroke-width:14;stroke-dasharray:none}

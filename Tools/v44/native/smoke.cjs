@@ -119,7 +119,16 @@ async function run(saved,mode='trade'){
         const state=await read()
         assert.equal(state.large,true)
         assert.equal(state.atlas.nodes.length,1580)
-        assert.equal(state.atlas.routes.length,3210)
+        const sites=new Map(state.atlas.nodes.map(node=>[node.id,node.kind]))
+        const terrains=new Set()
+        for(const {from,to,turns,terrain} of state.atlas.routes){
+          assert(sites.has(from) && sites.has(to),`Unknown route endpoint: ${from} to ${to}`)
+          assert(Number.isInteger(turns) && turns>0,`Invalid route duration: ${turns}`)
+          assert(Number.isInteger(terrain) && terrain>=0 && terrain<=4,`Invalid route terrain: ${terrain}`)
+          if(terrain===3)assert(sites.get(from)==='city' && sites.get(to)==='city',`Sea route needs two cities: ${from} to ${to}`)
+          terrains.add(terrain)
+        }
+        assert(terrains.has(0) && terrains.has(3) && terrains.has(4),'Large map needs roads, sea routes and trails')
         if(saved){
           assert.deepEqual(state,saved)
           assert.deepEqual(fs.readdirSync(dir).filter(f=>f.endsWith('.slot')),['large-p4-v2.slot'])

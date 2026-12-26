@@ -63,6 +63,7 @@
 #chart line {stroke:#77452c;stroke-width:6;stroke-dasharray:12 6}
 #chart .road1 {stroke:#482b41}
 #chart .road2,#chart .road3 {stroke:#124574}
+#chart .road4 {stroke:#8d5b36;stroke-dasharray:2 7}
 #chart .chosen {stroke:#ffe35e;stroke-width:10;filter:drop-shadow(0 2px 3px #462613)}
 #chart .landTiles img {position:absolute;width:109px;height:126px;object-fit:fill}
 #chart .site {position:absolute;transform:translate(-50%,-50%);width:max-content;min-width:90px;height:90px;display:flex;align-items:flex-end;justify-content:center;padding:0;background:none;color:#fffad5}

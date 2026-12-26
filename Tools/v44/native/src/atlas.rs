@@ -62,7 +62,8 @@ pub fn plans(ctx: &SimContext, payload: &Value) -> Value {
         agents::ship::PlayerShip,
         commands::travel,
         economy::CurrencyState,
-        world::{NodeTable, RouteTable},
+        scenario::ScenarioRules,
+        world::{NodeTable, RouteTable, Way},
     };
     let purse = views::purse(ctx);
     let nodes = ctx.services.get::<NodeTable>();
@@ -76,6 +77,11 @@ pub fn plans(ctx: &SimContext, payload: &Value) -> Value {
     if purse.travel_destination >= 0 || goal == purse.node as u64 {
         return json!([]);
     }
+    let way = ctx
+        .services
+        .try_get::<ScenarioRules>()
+        .is_some_and(|rules| rules.active)
+        .then_some(Way::Land);
     let cart = views::cargo(ctx).cart;
     let fx = ctx.world.get::<CurrencyState>();
     let ship = ctx.world.get::<PlayerShip>();
@@ -103,6 +109,7 @@ pub fn plans(ctx: &SimContext, payload: &Value) -> Value {
             purse.node as usize,
             goal as usize,
             criterion,
+            way,
             &mut price,
         ) else {
             return json!([]);
@@ -123,7 +130,7 @@ pub fn plans(ctx: &SimContext, payload: &Value) -> Value {
                         .filter(|&n| n < nodes.count() as u64)
                         .map(|n| n as i32)
                 };
-                routes.trip(node(&pair[0])?, node(&pair[1])?, None)
+                routes.trip(node(&pair[0])?, node(&pair[1])?, way)
             })
             .collect();
         if let Some(edges) = edges
@@ -149,6 +156,7 @@ fn best_path(
     start: usize,
     goal: usize,
     criterion: usize,
+    way: Option<fes_sim::world::Way>,
     price: &mut impl FnMut(usize) -> i128,
 ) -> Option<Vec<usize>> {
     use std::{cmp::Reverse, collections::BinaryHeap};
@@ -176,7 +184,7 @@ fn best_path(
             let r = index as usize;
             let v = routes.to[r] as usize;
             // Travel accepts a destination, so only its first matching edge is executable.
-            if routes.trip(u as i32, v as i32, None) != Some(index as usize) {
+            if routes.trip(u as i32, v as i32, way) != Some(r) {
                 continue;
             }
             let weeks = i128::from(routes.travel_turns[r]);
@@ -286,14 +294,15 @@ mod tests {
 
     #[test]
     fn alternatives_follow_directed_edges_and_different_objectives() {
-        use fes_sim::world::RouteTable;
+        use fes_sim::world::{RouteTable, Way};
+        let (road, sea, trail) = (0, 3, 4);
         let routes = RouteTable {
             from: vec![0, 0, 0, 1, 2],
             to: vec![3, 1, 2, 3, 3],
             travel_turns: vec![6, 1, 2, 1, 2],
             cost_per_unit: vec![0; 5],
             base_fee: vec![20, 5, 1, 5, 1],
-            terrain: vec![0; 5],
+            terrain: vec![sea, trail, road, road, road],
             out_start: vec![0, 3, 4, 5],
             out_count: vec![3, 1, 1, 0],
             route_index: vec![0, 1, 2, 3, 4],
@@ -302,11 +311,15 @@ mod tests {
         let mut fare = |r: usize| i128::from(routes.base_fee[r]);
         for (mode, expected) in [vec![0], vec![1, 3], vec![2, 4]].into_iter().enumerate() {
             assert_eq!(
-                super::best_path(&routes, 0, 3, mode, &mut fare),
+                super::best_path(&routes, 0, 3, mode, None, &mut fare),
                 Some(expected)
             );
         }
-        assert_eq!(super::best_path(&routes, 3, 0, 0, &mut fare), None);
+        assert_eq!(
+            super::best_path(&routes, 0, 3, 0, Some(Way::Land), &mut fare),
+            Some(vec![1, 3])
+        );
+        assert_eq!(super::best_path(&routes, 3, 0, 0, None, &mut fare), None);
     }
 
     #[test]

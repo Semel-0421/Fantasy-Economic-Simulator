@@ -1,6 +1,6 @@
 # Dispositions of the participants: strategies per kind, houses that consume, invest and rule (design)
 
-Date: 2026-12-27. Status: **draft for the user's approval.** Korean copy: `2026-12-27-participant-dispositions-design.ko.md`.
+Date: 2026-12-27. Status: **approved by the user on 2026-12-27 ("승인").** Rules marked [Draft] are approved as proposed; their numbers stay placeholders. Korean copy: `2026-12-27-participant-dispositions-design.ko.md`.
 
 **Built right before the balance patch stage, not earlier (user, 2026-12-27).** Documents only until then.
 
@@ -168,7 +168,7 @@ Within approach 1 two sets are shared where the decision is the same **[Call]**:
 | Extractor | loan (대출) | principal and interest, at the rate of the state's bonds, are repaid once the finances are stable |
 
 - **G11 [Draft] A king's loan is not a bond.** Free loan and loan stand in one small ledger, one row per lender. They count neither in the bond limit nor in the debt ratio. If they did, the king's type would decide whether the state debases its coin: a debt ratio of 900 permille is one of the two tests (`credibility_math.rs`, `should_debase`), and D10 keeps character out of that. This departs from the lead's proposal in section 8 of the bond design ("a contract like a bond"), which was never decided. No king withholds help while the purse has coins, and none asks his money back early: the royal house puts the state first (D7).
-  - **[Option, for the user]** With G11 no figure of the state shows which way the king chose. The summary of 12-24 (a reference, not a decision) notes that the three ways read differently from outside: a transfer is good for the state's credit, a free loan signals a passing shortage. The lead recommends, and so does this design: keep G11, and **publish what the state owes the crown and the nobles** as a figure in V1. The player can read the signal; no rule reads it. The other choice is to leave it unpublished.
+  - **[User 12-27, by the approval]** With G11 no figure of the state shows which way the king chose. The summary of 12-24 (a reference, not a decision) notes that the three ways read differently from outside: a transfer is good for the state's credit, a free loan signals a passing shortage. So G11 stays, and the state **publishes what the state owes the crown and the nobles** as a figure in V1. The player can read the signal; no rule reads it.
 - **G12 [Draft] Repayment.** "Stable" is 13 weeks in a row at or above target without arrears. Then at most half of the week's excess repays what is owed, split by the sums; interest first. A loan of this ledger has no date, so it is never late and bears no statutory interest (D11).
 - **G13 [Draft] Two purses, one hand.** When the crown purse falls short of G10, the king adds from the royal house's purse above its keep. The accounts stay apart, as the bond design wants.
 
@@ -271,7 +271,7 @@ Tolls are between territories; relief and works between places.
 
 ### 7.13 What the player sees
 
-- **V1 [Draft]** Shown in one line: the ruling and investing type of the house of a place and of the king, the type of a bank, a guild and a wholesaler, with the current step (toll +1, relief a quarter, premium -10%). What a ruler is known for is public. With the option of G11 also what the state owes the crown and the nobles.
+- **V1 [Draft]** Shown in one line: the ruling and investing type of the house of a place and of the king, the type of a bank, a guild and a wholesaler, with the current step (toll +1, relief a quarter, premium -10%). What a ruler is known for is public. Also what the state owes the crown and the nobles (G11).
 - **V2 [Draft]** Not shown: owners' habits, founders' styles, merchants' types. The player learns them by dealing with them; a firm's record is shown.
 - The engine offers views only. The screens are a later client task.
 

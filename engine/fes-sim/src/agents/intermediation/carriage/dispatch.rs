@@ -410,7 +410,7 @@ fn preflight(
         ));
     }
     let room = if aggregate {
-        aggregate_load_room_with_inputs(ctx, order, inputs)
+        aggregate_load_room_with_inputs(ctx, (order.row, order.good), inputs)
     } else {
         detailed_load_room_with_inputs(ctx, order.row, order.destination, order.good, inputs)
     };
@@ -575,41 +575,41 @@ fn carrier_source_with_inputs(
 }
 
 pub(super) fn aggregate_load_room(ctx: &SimContext, order: &DetailedOrder) -> i32 {
-    aggregate_load_room_with_inputs(ctx, order, None)
+    aggregate_load_room_with_inputs(ctx, (order.row, order.good), None)
 }
 
 fn aggregate_load_room_with_inputs(
     ctx: &SimContext,
-    order: &DetailedOrder,
+    (row, good): (i32, i32),
     inputs: Option<&CarriageQuoteInputs>,
 ) -> i32 {
     let world = &ctx.world;
     let markets = world.get::<MarketStore>();
-    let unit = i64::from(markets.good_weight[order.good as usize]);
+    let unit = i64::from(markets.good_weight[good as usize]);
     if let Some(inputs) = inputs {
-        let (_, owned, quantity_room) = inputs.cargo(ctx, order.row, order.good);
+        let (_, owned, quantity_room) = inputs.cargo(ctx, row, good);
         return aggregate_room(
-            inputs.capacity(ctx, order.row).max_weight,
-            inputs.reserved(order.row),
+            inputs.capacity(ctx, row).max_weight,
+            inputs.reserved(row),
             owned,
-            inputs.pending(order.row, order.good),
+            inputs.pending(row, good),
             quantity_room,
             unit,
         );
     }
     let table = world.get::<ContractTable>();
     let commitments = aggregate_commitments(table, &markets.good_weight);
-    let reserved = commitments.get(&order.row).copied().unwrap_or(0);
+    let reserved = commitments.get(&row).copied().unwrap_or(0);
     let config = &ctx.services.database.config;
     let traits = MerchantTraitTable::new(config);
-    let capacity = capacity_with_traits(ctx, order.row, &traits).max_weight;
+    let capacity = capacity_with_traits(ctx, row, &traits).max_weight;
     let cargo = world.get::<CargoTable>();
-    let holder = merchant_holder(order.row);
+    let holder = merchant_holder(row);
     let own_weight: i64 = cargo
         .probed(world.probe())
         .collect_owned(holder)
         .into_iter()
-        .map(|(good, units)| i64::from(markets.good_weight[good as usize]) * i64::from(units))
+        .map(|(held, units)| i64::from(markets.good_weight[held as usize]) * i64::from(units))
         .sum();
     let pending: i64 = table
         .aggregate_carriage
@@ -618,8 +618,8 @@ fn aggregate_load_room_with_inputs(
             let assignment = &table.detailed_carriage[&id];
             // Stock on the carrying holder already occupies its quantity column.
             stage.source_holder != holder
-                && assignment.row == order.row
-                && assignment.good == order.good
+                && assignment.row == row
+                && assignment.good == good
                 && !table.carriage_progress[&id].departed
                 && table.intermediation.carriage[&id].status != SettlementStatus::Closed
         })
@@ -630,9 +630,7 @@ fn aggregate_load_room_with_inputs(
         reserved,
         own_weight,
         pending,
-        cargo
-            .probed(world.probe())
-            .quantity_room(holder, order.good),
+        cargo.probed(world.probe()).quantity_room(holder, good),
         unit,
     )
 }
@@ -685,22 +683,47 @@ pub(crate) fn agency_leg_room(
     aggregate: bool,
     inputs: Option<&CarriageQuoteInputs>,
 ) -> i32 {
-    if !aggregate {
-        return detailed_load_room_with_inputs(
-            ctx,
-            order.row,
-            order.destination,
-            order.good,
-            inputs,
-        );
+    if agency_destination_conflict(ctx, order, inputs) {
+        return 0;
     }
-    if (order.row as usize) >= ctx.world.get::<AgentTable>().count()
-        || (order.good as usize) >= ctx.world.get::<MarketStore>().good_weight.len()
-        || agency_destination_conflict(ctx, order, inputs)
+    agency_room(
+        ctx,
+        (order.row, order.good),
+        order.destination,
+        aggregate,
+        inputs,
+    )
+}
+
+/// Whether the row has room for the good toward some destination: its room depends on the
+/// destination only through the one it is assigned to.
+pub(crate) fn has_agency_room(
+    ctx: &SimContext,
+    (row, good): (i32, i32),
+    origin: i32,
+    aggregate: bool,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> bool {
+    let toward = assigned_destination(ctx, row, inputs).unwrap_or(origin);
+    agency_room(ctx, (row, good), toward, aggregate, inputs) > 0
+}
+
+fn agency_room(
+    ctx: &SimContext,
+    (row, good): (i32, i32),
+    destination: i32,
+    aggregate: bool,
+    inputs: Option<&CarriageQuoteInputs>,
+) -> i32 {
+    if !aggregate {
+        return detailed_load_room_with_inputs(ctx, row, destination, good, inputs);
+    }
+    if (row as usize) >= ctx.world.get::<AgentTable>().count()
+        || (good as usize) >= ctx.world.get::<MarketStore>().good_weight.len()
     {
         return 0;
     }
-    aggregate_load_room_with_inputs(ctx, order, inputs)
+    aggregate_load_room_with_inputs(ctx, (row, good), inputs)
 }
 
 pub(crate) fn validate_intake(

@@ -4,7 +4,7 @@ use super::scratch::{QuoteScratch, ServiceRooms, ShelfQuotes};
 use super::FacilityLot;
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::intermediation::agency::offer::{
-    quote_agency_with_inputs, AgencyLoad, AgencyQuote,
+    quote_agency_with_inputs, AgencyLoad, AgencyQuote, OriginLists,
 };
 use crate::agents::intermediation::agency::FacilityRetailQuotes;
 use crate::agents::intermediation::carriage::{
@@ -412,33 +412,34 @@ impl<'a> Comparison<'a> {
     // A staged lot has one origin, good and horizon. Only the load and
     // feasibility vary by vehicle. Keep market order for equal returns.
     fn destinations(&self) -> impl Iterator<Item = i32> + '_ {
-        self.destinations
-            .get_or_init(|| {
-                let lot = self.lot;
-                if let Some(list) = self
-                    .indexed
-                    .and_then(|index| index.get(lot.origin, lot.good, self.horizon))
-                {
-                    #[cfg(feature = "testing")]
-                    assert!(
-                        self.scan_destinations().eq(list.iter().copied()),
-                        "stale destinations from {} for good {}",
-                        lot.origin,
-                        lot.good
-                    );
-                    return Cow::Borrowed(list);
-                }
-                let probe = self.ctx.world.probe();
-                let labels = self.site.labels();
-                let label = if self.in_direct.get() {
-                    labels.scan_direct
-                } else {
-                    labels.scan_non_direct
-                };
-                probe.time(label, || self.scan_destinations().collect())
-            })
-            .iter()
-            .copied()
+        self.destination_list().iter().copied()
+    }
+
+    fn destination_list(&self) -> &[i32] {
+        self.destinations.get_or_init(|| {
+            let lot = self.lot;
+            if let Some(list) = self
+                .indexed
+                .and_then(|index| index.get(lot.origin, lot.good, self.horizon))
+            {
+                #[cfg(feature = "testing")]
+                assert!(
+                    self.scan_destinations().eq(list.iter().copied()),
+                    "stale destinations from {} for good {}",
+                    lot.origin,
+                    lot.good
+                );
+                return Cow::Borrowed(list);
+            }
+            let probe = self.ctx.world.probe();
+            let labels = self.site.labels();
+            let label = if self.in_direct.get() {
+                labels.scan_direct
+            } else {
+                labels.scan_non_direct
+            };
+            probe.time(label, || self.scan_destinations().collect())
+        })
     }
 
     /// How many distinct destinations the lot's comparison used (0 if it never asked).
@@ -562,6 +563,7 @@ impl<'a> Comparison<'a> {
                 row,
                 self.inputs,
                 self.inputs.map(|_| self.retail),
+                Some(self.origin_lists()),
             ) {
                 let units = quote.agreement().units;
                 let receipt = quote.facility_return();
@@ -574,6 +576,14 @@ impl<'a> Comparison<'a> {
             self.outside_sales(best);
         }
         end(outside, mark);
+    }
+
+    fn origin_lists(&self) -> OriginLists<'_> {
+        OriginLists {
+            automated: &self.rows.automated,
+            destinations: self.destination_list(),
+            weeks: self.horizon - 1,
+        }
     }
 
     /// Every distinct load size the outside carriers have room for, in ascending order.

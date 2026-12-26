@@ -26,16 +26,18 @@ async function refreshesRoutes(withLand){
   const source=fs.readFileSync(path.join(__dirname,'atlas.js'),'utf8')
   const createAtlas=vm.runInContext(source+'\ncreateAtlas',sandbox)
   const atlas=createAtlas({stage,button:()=>'',icon:()=>'',safe:String})
-  const nodes=[{id:0,name:'Start',kind:'city',continent:0,level:0},{id:1,name:'End',kind:'city'}]
+  const nodes=[{id:0,name:'Start',kind:'city',continent:0,level:0},{id:1,name:'End',kind:'city'},
+    {id:2,name:'Harbor',kind:'city'}]
   const view={story:withLand?null:{id:1},node:0,city:'Start',board:{},journey:{active:false,localContinent:0},
-    atlas:{nodes,routes:[{from:0,to:1,turns:2,terrain:0}]}}
+    atlas:{nodes,routes:[{from:0,to:1,turns:2,terrain:0},{from:0,to:2,turns:2,terrain:3},
+      {from:1,to:2,turns:2,terrain:4}]}}
   const land=withLand?{road:[1]}:null
   const calls=[]
   const port={rpc:async op=>{
     calls.push(op)
-    if(op==='geography')return {nodes,baseFees:[17],route_tiles:[[[100,100],[120,100]]],
+    if(op==='geography')return {nodes,baseFees:[17,23,24],route_tiles:[[[100,100],[120,100]],[],[]],
       map_tiles:withLand?{land}:null}
-    if(op==='atlasState')return {land,baseFees:[29],route_tiles:[[[100,100],[110,130],[120,100]]]}
+    if(op==='atlasState')return {land,baseFees:[29,23,24],route_tiles:[[[100,100],[110,130],[120,100]],[],[]]}
     throw Error(op)
   }}
   await atlas.prepare(view,port)
@@ -43,15 +45,45 @@ async function refreshesRoutes(withLand){
   atlas.map(view)
   assert.equal(stage.innerHTML.match(/기본 [0-9]+/)?.[0],'기본 17')
   assert.doesNotMatch(stage.innerHTML,/110,130/)
+  assert.doesNotMatch(stage.innerHTML,/<polyline[^>]*class="(?:track )?road3/)
   await atlas.refresh(view,port)
   atlas.map(view)
   const rendered=[stage.innerHTML.match(/기본 [0-9]+/)?.[0],stage.innerHTML.includes('110,130')]
   assert.deepEqual(rendered,['기본 29',withLand],withLand?'live fee and route geometry with unchanged land':'live fee on a legacy map')
+  if(withLand){
+    atlas.select(2)
+    atlas.map(view)
+    assert.doesNotMatch(stage.innerHTML,/<polyline[^>]*class="(?:track )?road[34]/)
+    assert.match(stage.innerHTML,/id="routeBook"/)
+  }
   assert.deepEqual(calls,['geography','atlasState'])
 }
 
+function roadMasks(){
+  const source=fs.readFileSync(path.join(__dirname,'world-map.js'),'utf8')
+  const paintWorks=vm.runInNewContext(source+'\npaintWorks')
+  let ends=[]
+  const ctx={beginPath(){},moveTo(){},lineTo(x,y){ends.push([x,y])},stroke(){},fillRect(){}}
+  const pixel=({q,r})=>({x:(q+r/2)*108,y:r*93})
+  for(const [direction,edge] of [[54,0],[27,46.5],[-27,46.5],[-54,0],[-27,-46.5],[27,-46.5]].entries()){
+    paintWorks(ctx,{cols:1,land:{road:[1],road_joins:[1<<direction],paving:[0],works:[]}},pixel)
+    assert(ends.length>0)
+    assert.deepEqual(ends.map(point=>point.join(',')),ends.map(()=>edge.join(',')))
+    ends=[]
+  }
+  paintWorks(ctx,{cols:1,land:{road:[1],road_joins:[0],paving:[0],works:[]}},pixel)
+  assert.deepEqual(ends,[])
+  paintWorks(ctx,{cols:1,land:{road:[0],road_joins:[1],paving:[0],works:[]}},pixel)
+  assert.deepEqual(ends,[[54,0]])
+}
+
 ;(async()=>{
-  await refreshesRoutes(true)
-  await refreshesRoutes(false)
-  console.log('PASS atlas refresh uses live route geometry and fees on engine and legacy chapter maps')
+  let failed=0
+  try{roadMasks()}catch(error){failed++;console.error(error.stack)}
+  try{
+    await refreshesRoutes(true)
+    await refreshesRoutes(false)
+  }catch(error){failed++;console.error(error.message.slice(0,240))}
+  assert.equal(failed,0)
+  console.log('PASS atlas direction masks, live route geometry and fees, and empty paths')
 })().catch(error=>{console.error(error.message.slice(0,240));process.exitCode=1})

@@ -312,6 +312,7 @@ pub fn view(ctx: &SimContext, large: bool) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use super::{json, views};
     use crate::trade::Game;
     use std::collections::HashSet;
 
@@ -361,6 +362,12 @@ mod tests {
         assert_eq!(state["baseFees"], graph["baseFees"]);
         assert_eq!(state["route_tiles"], graph["route_tiles"]);
         assert_eq!(state["route_tiles"].as_array().unwrap().len(), routes.len());
+        assert_eq!(state["land"], graph["map_tiles"]["land"]);
+        let tiles = views::map_tiles(game.0.context()).unwrap();
+        let land = tiles.land.unwrap();
+        assert_eq!(state["land"]["road_joins"], json!(land.road_joins));
+        assert_eq!(state["land"]["water"], json!(land.water));
+        assert!(snapshot["atlas"].get("route_tiles").is_none());
         assert_eq!(nodes.len(), 28);
         assert_eq!(nodes.iter().filter(|n| n["kind"] == "city").count(), 8);
         let mut positions = HashSet::new();
@@ -383,10 +390,11 @@ mod tests {
         );
         let source_routes = fes_sim::views::map(game.0.context()).routes;
         assert_eq!(routes.len(), source_routes.len());
-        for (route, source) in routes.iter().zip(source_routes) {
+        for (index, (route, source)) in routes.iter().zip(source_routes).enumerate() {
             assert_eq!(route["from"], source.from);
             assert_eq!(route["to"], source.to);
             assert_eq!(route["turns"], source.turns);
+            assert_eq!(graph["route_tiles"][index], json!(source.tiles));
             for endpoint in ["from", "to"] {
                 assert!(nodes.iter().any(|n| n["id"] == route[endpoint]));
             }

@@ -63,6 +63,15 @@ async function generateWorldMap(view,source){
     const base=sprites.get('terrain/'+tile.terrain)
     const img=variant<2?sprites.get('variants/'+tile.terrain+(variant+1)):base
     ctx.drawImage(img??base,x-55,y-64,110,128)
+    if(tile.water>=0){
+      ctx.fillStyle=waterTints[tile.water%waterTints.length]
+      ctx.beginPath()
+      for(const [i,[dx,dy]] of hexCorners.entries()){
+        if(i===0)ctx.moveTo(x+dx,y+dy)
+        else ctx.lineTo(x+dx,y+dy)
+      }
+      ctx.fill()
+    }
   }
   ctx.strokeStyle='#4896ac'
   ctx.lineWidth=6
@@ -108,6 +117,7 @@ async function generateWorldMap(view,source){
 }
 
 const tileTerrain=['plains','pasture','forest','hills','mountain','coast','water']
+const waterTints=['#0a56821c','#2da4a34d','#193f7e40','#8eaed23d']
 
 function axialTile(index,cols){
   const r=Math.floor(index/cols)
@@ -120,7 +130,7 @@ function engineLayout(tiles,nodes){
   for(const [index,ground] of tiles.terrain.entries()){
     const cell=axialTile(index,cols)
     const holder=nodes[land?.holder[index]]
-    const tile={...cell,index,terrain:tileTerrain[ground],shore:land?.shore[index],
+    const tile={...cell,index,terrain:tileTerrain[ground],shore:land?.shore[index],water:land?.water?.[index],
       region:holder?.level===2?holder.id:-1,
       nation:holder?.level===2?holder.parent:holder?.level===1?holder.id:-1}
     hexes.set(tile.q+','+tile.r,tile)
@@ -140,11 +150,34 @@ function engineLayout(tiles,nodes){
 }
 
 function paintWorks(ctx,tiles,pixel){
-  const {road,paving,works}=tiles.land
+  const {road,road_joins,paving,works}=tiles.land
   const at=index=>pixel(axialTile(index,tiles.cols))
   for(const [tile,grade] of road.entries()){
-    if(!grade)continue
     const {x,y}=at(tile)
+    if(road_joins){
+      const mask=road_joins[tile]
+      if(!mask)continue
+      ctx.beginPath()
+      for(const [direction,[,q,r]] of hexSides.entries()){
+        if(!(mask & (1<<direction)))continue
+        ctx.moveTo(x,y)
+        ctx.lineTo(x+(q+r/2)*54,y+r*46.5)
+      }
+      ctx.lineCap='round'
+      ctx.strokeStyle='#492f21'
+      ctx.lineWidth=10+grade*2
+      ctx.stroke()
+      ctx.strokeStyle=['#b7804b','#b7804b','#dfc69b','#f5e0bf'][grade]
+      ctx.lineWidth=6+grade*2
+      ctx.stroke()
+      if(paving[tile]){
+        ctx.strokeStyle='#725746'
+        ctx.lineWidth=2
+        ctx.stroke()
+      }
+      continue
+    }
+    if(!grade)continue
     const width=26+grade*9
     ctx.fillStyle='#492f21'
     ctx.fillRect(x-width/2-2,y-5,width+4,10)

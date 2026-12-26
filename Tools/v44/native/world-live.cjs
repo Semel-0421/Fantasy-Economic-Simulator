@@ -103,7 +103,8 @@ class Atlas {
       sea:document.querySelectorAll('polyline.road3').length, land:document.querySelectorAll('polyline[class^="road"]:not(.road3)').length,
       canvas:!!document.querySelector('#land.generated canvas')
     }))
-    assert(drawn.canvas && drawn.region && drawn.sea,JSON.stringify(drawn))
+    assert(drawn.canvas && drawn.region,JSON.stringify(drawn))
+    if(geo.route_tiles)assert.equal(drawn.sea,0,'no engine path for a sea route')
     if(!geo.map_tiles) assert(drawn.land,JSON.stringify(drawn))
     return {nodes:atlas.nodes.length,routes:atlas.routes.length,sea:sea.length,...drawn,...placement}
   }
@@ -369,67 +370,80 @@ async function fit(desk,large){
   return result
 }
 
+async function atlasTiles(desk,large){
+  await desk.begin(large?'startLarge':'start')
+  const atlas = new Atlas(desk)
+  const opening = await desk.view()
+  const geo = await atlas.rpc('geography')
+  const {map_tiles:tiles,player_place:home} = geo
+  const dataset = large?'fullscale':'free'
+  const [header,,...rows] = fs.readFileSync(path.join(__dirname,'../../../data',dataset,'map_tiles.csv'),'utf8').trimEnd().split(/\r?\n/)
+  const [,cols,height] = header.match(/cols=(\d+) rows=(\d+)/).map(Number)
+  assert.equal(tiles.cols,cols)
+  assert.equal(tiles.rows,height)
+  const terrain = ['plains','pasture','forest','hills','mountain','coast','water']
+  const ids = new Map(geo.nodes.map(n=>[n.key,n.id]))
+  for(const row of rows){
+    const [q,r,ground,river,node,holder,,flow,shore] = row.split(',')
+    const tile = Number(r)*cols+Number(q)+Math.floor(Number(r)/2)
+    assert.equal(tiles.terrain[tile],terrain.indexOf(ground))
+    assert.equal(tiles.node[tile],ids.get(node)??-1)
+    assert.equal(tiles.river[tile],river==='1')
+    assert.equal(tiles.land.holder[tile],ids.get(holder)??-1)
+    const {road,paving:packed,road_joins:joins,water}=tiles.land
+    const grade=road[tile],paving=packed[tile]
+    assert(Number.isInteger(grade) && grade>=0 && grade<=3)
+    assert(Number.isInteger(paving) && paving>=0 && paving<=(grade>=2?4:0))
+    assert(Number.isInteger(joins[tile]) && joins[tile]>=0 && joins[tile]<64)
+    assert(Number.isInteger(water[tile]) && (ground==='water'?water[tile]>=0:water[tile]===-1))
+    assert.equal(tiles.land.flow[tile],flow===''?-1:Number(flow))
+    assert.equal(tiles.land.shore[tile],shore==='1')
+  }
+  assert(tiles.land.works.some(w=>w.finished && w.tiles.length))
+  assert.equal(tiles.node[home.tile],opening.node)
+  const {page} = desk
+  assert.equal(await page.locator('#chart').getAttribute('data-world-seed'),'engine')
+  await assertMapPlacement(page,geo,opening.atlas)
+  assert.equal(await page.locator('#atlasPlayer').getAttribute('data-tile'),String(home.tile))
+  assert(await page.locator('.regionLine').getAttribute('d'))
+  assert.equal(await page.locator('#chart canvas').count(),1)
+  assert(tiles.land.road_joins.some(Boolean),'no joined roads')
+  assert.equal(geo.route_tiles.length,opening.atlas.routes.length)
+  assert(geo.route_tiles.some(path=>path.length>1),'no engine land route paths')
+  assert.equal(await page.locator('polyline.road3').count(),0)
+  assert(await page.locator('polyline.road0,polyline.road1,polyline.road4').count()>0)
+  await desk.click('#city')
+  assert.equal(await page.locator('.tileFacts').getAttribute('data-tile'),String(home.tile))
+  const road=['','도로','포장도로','간선도로'][tiles.land.road[home.tile]]
+  if(road) assert((await page.innerText('.tileFacts')).includes(road))
+  if(large)return {tiles:tiles.node.length,works:tiles.land.works.length,home:home.tile}
+  await desk.world()
+  const edge = opening.atlas.routes.filter(e=>e.from===opening.node && e.terrain!==3)
+    .sort((a,b)=>a.turns-b.turns)[0]
+  assert(edge)
+  await atlas.choose(edge.to)
+  await desk.click('#depart')
+  await desk.click('#travel')
+  await atlas.ride()
+  const arrived = await desk.view()
+  const {player_place:place} = await atlas.rpc('atlasState')
+  assert.equal(arrived.node,edge.to)
+  assert.notEqual(place.tile,home.tile)
+  assert.equal(tiles.node[place.tile],arrived.node)
+  assert.equal(await page.locator('#atlasPlayer').getAttribute('data-tile'),String(place.tile))
+  await desk.keep()
+  await desk.bridge.send({restart:true})
+  await desk.title()
+  await desk.begin('load')
+  assert.deepEqual(await desk.view(),arrived)
+  assert.deepEqual((await atlas.rpc('atlasState')).player_place,place)
+  assert.equal(await page.locator('#atlasPlayer').getAttribute('data-tile'),String(place.tile))
+  return {tiles:tiles.node.length,works:tiles.land.works.length,home:home.tile,arrival:place.tile}
+}
+
 const groups = {
-  async atlasTiles(desk){
-    await desk.begin('start')
-    const atlas = new Atlas(desk)
-    const opening = await desk.view()
-    const geo = await atlas.rpc('geography')
-    const {map_tiles:tiles,player_place:home} = geo
-    const [header,,...rows] = fs.readFileSync(path.join(__dirname,'../../../data/free/map_tiles.csv'),'utf8').trimEnd().split(/\r?\n/)
-    const [,cols,height] = header.match(/cols=(\d+) rows=(\d+)/).map(Number)
-    assert.equal(tiles.cols,cols)
-    assert.equal(tiles.rows,height)
-    const terrain = ['plains','pasture','forest','hills','mountain','coast','water']
-    const ids = new Map(geo.nodes.map(n=>[n.key,n.id]))
-    for(const row of rows){
-      const [q,r,ground,river,node,holder,,flow,shore] = row.split(',')
-      const tile = Number(r)*cols+Number(q)+Math.floor(Number(r)/2)
-      assert.equal(tiles.terrain[tile],terrain.indexOf(ground))
-      assert.equal(tiles.node[tile],ids.get(node)??-1)
-      assert.equal(tiles.river[tile],river==='1')
-      assert.equal(tiles.land.holder[tile],ids.get(holder)??-1)
-      const grade=tiles.land.road[tile],paving=tiles.land.paving[tile]
-      assert(Number.isInteger(grade) && grade>=0 && grade<=3)
-      assert(Number.isInteger(paving) && paving>=0 && paving<=(grade>=2?4:0))
-      assert.equal(tiles.land.flow[tile],flow===''?-1:Number(flow))
-      assert.equal(tiles.land.shore[tile],shore==='1')
-    }
-    assert(tiles.land.works.some(w=>w.finished && w.tiles.length))
-    assert.equal(tiles.node[home.tile],opening.node)
-    const {page} = desk
-    assert.equal(await page.locator('#chart').getAttribute('data-world-seed'),'engine')
-    await assertMapPlacement(page,geo,opening.atlas)
-    assert.equal(await page.locator('#atlasPlayer').getAttribute('data-tile'),String(home.tile))
-    assert(await page.locator('.regionLine').getAttribute('d'))
-    assert.equal(await page.locator('#chart canvas').count(),1)
-    await desk.click('#city')
-    assert.equal(await page.locator('.tileFacts').getAttribute('data-tile'),String(home.tile))
-    const road=['','도로','포장도로','간선도로'][tiles.land.road[home.tile]]
-    if(road) assert((await page.innerText('.tileFacts')).includes(road))
-    await desk.world()
-    const edge = opening.atlas.routes.filter(e=>e.from===opening.node && e.terrain!==3)
-      .sort((a,b)=>a.turns-b.turns)[0]
-    assert(edge)
-    await atlas.choose(edge.to)
-    await desk.click('#depart')
-    await desk.click('#travel')
-    await atlas.ride()
-    const arrived = await desk.view()
-    const {player_place:place} = await atlas.rpc('atlasState')
-    assert.equal(arrived.node,edge.to)
-    assert.notEqual(place.tile,home.tile)
-    assert.equal(tiles.node[place.tile],arrived.node)
-    assert.equal(await page.locator('#atlasPlayer').getAttribute('data-tile'),String(place.tile))
-    await desk.keep()
-    await desk.bridge.send({restart:true})
-    await desk.title()
-    await desk.begin('load')
-    assert.deepEqual(await desk.view(),arrived)
-    assert.deepEqual((await atlas.rpc('atlasState')).player_place,place)
-    assert.equal(await page.locator('#atlasPlayer').getAttribute('data-tile'),String(place.tile))
-    return {tiles:tiles.node.length,works:tiles.land.works.length,home:home.tile,arrival:place.tile}
-  },
+  atlasTiles:desk=>atlasTiles(desk,false),
+  atlasLargeTiles:desk=>atlasTiles(desk,true),
   fitSmall:desk=>fit(desk,false),
   fitLarge:desk=>fit(desk,true),
   async small(desk){

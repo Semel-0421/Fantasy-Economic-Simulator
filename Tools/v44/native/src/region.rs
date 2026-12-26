@@ -7,6 +7,7 @@ use fes_sim::{
         groups::GroupTable,
         land::LandState,
         licenses::{TRADE_LICENSE_INTERCONTINENTAL, TRADE_LICENSE_INTERNATIONAL},
+        road_works::RoadPlan,
         ship::PlayerShip,
     },
     commands::{
@@ -107,13 +108,21 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
         let i = index as usize;
         let destination = routes.to[i];
         if !routes.is_water(i)
+            && routes.trip(here, destination, None) == Some(i)
             && matches!(
                 fes_sim::commands::Command::validate(&BuildRoad { destination }, ctx),
                 CommandResult::Ok
             )
         {
+            let cost = routes
+                .entry(i)
+                .and_then(|entry| RoadPlan::road(&entry.tiles, ctx.world.get(), config))
+                .map_or_else(
+                    || config.road_build_cost_per_turn * i64::from(routes.travel_turns[i]),
+                    |plan| plan.price,
+                );
             roads.push(option(
-                n.name_of(destination).to_owned(),
+                format!("{} 방면 · {cost} 코인", n.name_of(destination)),
                 json!({"destination":destination}),
             ));
         }

@@ -234,12 +234,13 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const accounts=a?'':rows.map(([type,name,value,id])=>`<div class="assetRow"><b>${safe(type)}</b><span>${type==='대출'&&id!=null?lender(id,v.privateBanks)+' · ':''}${text(name)}</span>
       <strong>${/^-?\d+$/.test(value)?number(value):safe(value).replace(/^(\d+)주$/,(_,n)=>shares(n))}</strong></div>`).join('')
     const input=a?.input
+    const minimum=input&&(op==='BuyBond'||op==='SellBond')?` · 최소 ${number(input.min)} 코인`:''
     const form=!a?'':restricted(op)?`<p role="status">${reason('needs_company')}</p>`:a.locked?'<p role="status">현재 게임에서는 공시 조정을 사용할 수 없습니다. 자료실에서 공개된 기업 공시를 열람할 수 있습니다.</p>':v.journey.active?'<p>이동을 마친 뒤 신청할 수 있습니다.</p>':!rows.length?
       '<p role="status">현재 선택할 대상이 없습니다.</p><p>'+safe(conditions[op]??a.note)+'</p>':`<form>
       <label>대상 선택<select id="choice">${rows.map((x,i)=>`<option value="${start+i}" ${start+i===choice?'selected':''}>${text(x.label)}</option>`).join('')}</select></label>
       <div id="selection"></div>
-      ${input?`<label>${safe(input.label)}<input required id="units" inputmode="numeric" maxlength="19"
-        pattern="${input.min===0?'0|':''}[1-9][0-9]*" value="1"></label>`:''}
+      ${input?`<label>${safe(input.label)}${minimum}<input required id="units" inputmode="numeric" maxlength="19"
+        pattern="${input.min===0?'0|':''}[1-9][0-9]*" value="${input.min||1}"></label>`:''}
       ${button('previewCounter','미리보기')}</form>${pages}`
     stage.innerHTML=`<section class="paper counterList">${menu}
       ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}</section>

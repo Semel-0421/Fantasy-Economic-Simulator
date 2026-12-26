@@ -118,3 +118,24 @@ test('bank orders send only the selected bank, option and exact input',()=>{
   assert.match(counter.bankResult(row),/정산 후 현금.*10 코인/)
   assert.match(counter.summary(row),/4좌 중 2좌 환매.*펀드 좌수 4 → 2/)
 })
+
+test('bond forms show and fill the snapshot minimum while keeping exact input digits',()=>{
+  const {counter,view,fields,stage}=setup(0)
+  view.actions.push(...['BuyBond','SellBond','BuyShare','SellShare'].map(op=>({op,title:op,note:'',
+    options:[{label:'국채'}],input:{label:'액면 금액',min:100}})))
+  fields.choice={value:'0',focus(){}}
+  fields.selection={}
+  const english={window:{},localStorage:{getItem:()=>'{"language":"en"}'},
+    MutationObserver:class{observe(){}},document:{documentElement:{},body:{nodeType:0}}}
+  vm.runInNewContext(fs.readFileSync(__dirname+'/english.js','utf8'),english)
+  for(const op of ['BuyBond','SellBond']){
+    counter.click({dataset:{task:op}})
+    counter.render(view)
+    const minimumLabel=/<label>([^<]+)<input required id="units"/.exec(stage.innerHTML)[1]
+    assert.equal(minimumLabel,'액면 금액 · 최소 100 코인')
+    assert.equal(english.window.translateEnglish(minimumLabel),'Face value · at least 100 coins')
+    assert.match(stage.innerHTML,/value="100"/)
+    fields.units={value:'9007199254740993'}
+    assert.deepEqual({...counter.payload()},{op,index:0,value:'9007199254740993'})
+  }
+})

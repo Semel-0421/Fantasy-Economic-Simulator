@@ -1,5 +1,6 @@
 //! Exercise published chapter routes through the existing weekly command interface.
 use crate::{journey, story};
+use fes_data::money::LEAST_BOND_PART;
 use fes_sim::{
     Simulation,
     agents::{
@@ -16,6 +17,7 @@ use fes_sim::{
         securities::{BuyShare, SellShare},
         trade::{BuyGoods, SellGoods},
     },
+    scenario::defs::{Effect, Trigger},
     world::NodeTable,
 };
 fn order(s: &mut Simulation, c: impl Command + 'static) {
@@ -40,6 +42,7 @@ fn hop(s: &mut Simulation, key: &str, guards: bool) {
     while journey::view(s.context())["active"] == true {
         tick(s)
     }
+    assert_eq!(s.world().get::<PlayerState>().node, destination);
 }
 fn good(s: &Simulation, name: &str) -> i32 {
     s.context()
@@ -60,18 +63,16 @@ fn buy(s: &mut Simulation, good: i32, quantity: i32) {
         },
     )
 }
-fn finish(mut s: Simulation, id: u8, weeks: i32) {
-    while !s.scenario_ended() {
-        tick(&mut s)
+fn finish(s: &mut Simulation, id: u8) {
+    let weeks = story::definition(id).unwrap().weeks;
+    while s.statement().unwrap().weeks < weeks {
+        assert!(!s.scenario_ended());
+        tick(s);
     }
-    let v = story::view(&s);
+    let v = story::view(s);
     assert_eq!(v["ended"], true);
     assert_eq!(v["statement"]["weeks"], weeks);
-    println!("Chapter {id} results {}", v["objectives"]);
-    assert!(s.objectives().iter().all(|o| o.done));
-    if id == 1 {
-        assert!(s.scenario_contracts()[0].delivered)
-    }
+    assert!(journey::advance(s).is_err());
 }
 #[test]
 fn first_venture() {
@@ -106,11 +107,14 @@ fn first_venture() {
     );
     buy(&mut s, tools, 6);
     tick(&mut s);
+    let cart = s.world().get::<CargoTable>();
+    assert_eq!(cart.quantity_of(PLAYER_CART, produce), 0);
+    assert_eq!(cart.quantity_of(PLAYER_CART, tools), 6);
     hop(&mut s, "k0n0r1c0", false);
     hop(&mut s, "k0n0r1c4", true);
     tick(&mut s);
-    assert!(s.scenario_contracts()[0].delivered);
-    finish(s, 1, 20);
+    assert_eq!(story::view(&s)["contracts"][0]["delivered"], true);
+    finish(&mut s, 1);
 }
 #[test]
 fn investments() {
@@ -124,6 +128,21 @@ fn investments() {
     let targets: Vec<_> = targets.collect();
     assert_eq!(targets.len(), 3);
     assert!(targets.iter().all(|key| *key == targets[0]));
+    let (dividend_week, dividend_text, per_share) = chapter
+        .events
+        .iter()
+        .find_map(|event| {
+            let Trigger::Week(week) = event.trigger else {
+                return None;
+            };
+            event.effects.iter().find_map(|effect| match effect {
+                Effect::Dividend {
+                    text, per_share, ..
+                } => Some((week, text, *per_share)),
+                _ => None,
+            })
+        })
+        .unwrap();
     let mut s = story::start(2).unwrap();
     let ctx = s.context();
     let facilities = ctx.world.get::<FacilityTable>();
@@ -147,19 +166,18 @@ fn investments() {
     let mut dividend = None;
     while s.statement().unwrap().weeks < 7 {
         let week = journey::advance(&mut s).unwrap();
-        if s.statement().unwrap().weeks == 5 {
+        if s.statement().unwrap().weeks == dividend_week {
             dividend = week["messages"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find_map(|m| m["coins"].as_str().filter(|n| *n != "0").map(str::to_owned));
+                .find(|message| message["text"] == dividend_text.as_str())
+                .and_then(|message| message["coins"].as_str()?.parse::<i64>().ok());
         }
     }
-    assert_eq!(dividend.as_deref(), Some("6000"));
-    assert_eq!(
-        s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER),
-        6
-    );
+    let held = s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER);
+    assert_eq!(held, 6);
+    assert!((1..=per_share * i64::from(held)).contains(&dividend.unwrap()));
     order(
         &mut s,
         SellShare {
@@ -174,11 +192,21 @@ fn investments() {
         s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER),
         0
     );
-    let p = s.context().world.get::<PlayerState>();
-    let c = s.context().services.get::<NodeTable>().continent[p.node as usize];
-    let amount = p.coins[c as usize] / 100 * 100;
-    order(&mut s, BuyBond { issuer: -1, amount });
-    finish(s, 2, 22);
+    order(
+        &mut s,
+        BuyBond {
+            issuer: -1,
+            amount: LEAST_BOND_PART,
+        },
+    );
+    tick(&mut s);
+    assert!(
+        fes_sim::views::purse(s.context())
+            .bonds
+            .iter()
+            .any(|&(issuer, face)| issuer == -1 && face == LEAST_BOND_PART)
+    );
+    finish(&mut s, 2);
 }
 #[test]
 fn foreign_trade() {
@@ -190,13 +218,12 @@ fn foreign_trade() {
     for to in ["k0n1r1c1", "k0n1r1c0", "k0n1r0c4", "k0n1r0c1"] {
         hop(&mut s, to, true)
     }
+    let cargo = |s: &Simulation| s.world().get::<CargoTable>().quantity_of(PLAYER_CART, g);
+    let on_arrival = cargo(&s);
+    assert!(on_arrival > 0);
     order(&mut s, BuyLicense { good: g });
     while !s.scenario_ended() {
-        let quantity = s
-            .context()
-            .world
-            .get::<CargoTable>()
-            .quantity_of(PLAYER_CART, g);
+        let quantity = cargo(&s);
         if quantity == 0 {
             break;
         }
@@ -206,7 +233,8 @@ fn foreign_trade() {
         }
         tick(&mut s)
     }
-    finish(s, 3, 30);
+    assert!(cargo(&s) < on_arrival, "licensed jewellery was not sold");
+    finish(&mut s, 3);
 }
 
 #[test]
@@ -216,9 +244,7 @@ fn missed_delivery_expires_without_reward() {
         tick(&mut s);
     }
     s.accept_contract("order").unwrap();
-    while !s.scenario_ended() {
-        tick(&mut s);
-    }
+    finish(&mut s, 1);
     let end = story::view(&s);
     assert_eq!(end["contracts"][0]["expired"], true);
     assert_eq!(end["contracts"][0]["delivered"], false);

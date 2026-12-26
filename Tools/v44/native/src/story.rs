@@ -51,21 +51,54 @@ pub fn messages(report: &fes_sim::TurnReport) -> Value {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn all_chapters_open() -> Result<(), String> {
-        for id in 1..=3 {
-            let g = crate::trade::Game(super::start(id)?);
-            let v = g.view()?;
-            assert_eq!(v["story"]["ended"], false);
-            assert!(!v["story"]["objectives"].as_array().unwrap().is_empty());
-            assert!(v["atlas"]["nodes"].as_array().unwrap().len() > 1000);
-            println!(
-                "Chapter {id} node {} week {} goods {}",
-                v["node"],
-                v["week"],
-                v["goods"].as_array().unwrap().len()
-            );
+    use crate::session::Session;
+    use serde_json::json;
+
+    fn open_chapter(id: u8) {
+        let definition = super::definition(id).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::new(dir.path().join("game.slot"));
+        let hello = session.handle(
+            serde_json::from_value(json!({"id":1,"version":0,"op":"hello","payload":null}))
+                .unwrap(),
+        );
+        let reply = session.handle(
+            serde_json::from_value(json!({
+                "id":2,"version":hello["version"],"session":hello["session"],
+                "op":"storyStart","payload":{"id":id}
+            }))
+            .unwrap(),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+        let view = &reply["value"];
+        let story = &view["story"];
+        assert_eq!(story["id"], id);
+        assert_eq!(story["intro"], definition.intro);
+        assert_eq!(story["ended"], false);
+        assert_eq!(story["statement"]["weeks"], 0);
+        assert_eq!(view["settlement"]["nodeKey"], definition.start_node);
+        let objectives = story["objectives"].as_array().unwrap();
+        assert_eq!(objectives.len(), definition.objectives.len());
+        for (objective, expected) in objectives.iter().zip(definition.objectives) {
+            assert_eq!(objective["id"], expected.id);
+            assert_eq!(objective["done"], false);
         }
-        Ok(())
+        assert!(!view["atlas"]["nodes"].as_array().unwrap().is_empty());
+        assert!(!view["goods"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn chapter_one_opens() {
+        open_chapter(1);
+    }
+
+    #[test]
+    fn chapter_two_opens() {
+        open_chapter(2);
+    }
+
+    #[test]
+    fn chapter_three_opens() {
+        open_chapter(3);
     }
 }

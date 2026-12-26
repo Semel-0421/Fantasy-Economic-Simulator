@@ -90,7 +90,7 @@ fn main() {
             };
             app.manage(profile);
             app.manage(Arc::new(Mutex::new(Session::new(
-                dir.join("free-p4-v1.slot"),
+                dir.join("free-p4-v2.slot"),
             ))));
             // Windows draws a new window white until it has something to paint.
             if let Some(window) = app.get_webview_window("main") {

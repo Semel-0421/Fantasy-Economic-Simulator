@@ -16,7 +16,7 @@ const old = {
 }
 const current = {
   exe:path.join(target,'debug/fes-v44-shell.exe'),
-  dir:path.join(root,'plan4-v1'), slot:'free-p4-v1.slot', key:'v44-plan4-options', species:'furry'
+  dir:path.join(root,'plan4-v1'), slot:'free-p4-v2.slot', key:'v44-plan4-options', species:'furry'
 }
 
 async function withApp(app,run){

@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::Path};
 
-const MAGIC: &[u8] = b"FES-P4/free/1\0";
+const MAGIC: &[u8] = b"FES-P4/free/2\0";
 const INVALID: &str = "저장 형식이나 데이터가 맞지 않습니다.";
 const IO_ERROR: &str = "저장 파일을 읽거나 쓸 수 없습니다.";
 
@@ -29,6 +29,19 @@ pub(crate) fn exists(path: &Path) -> Result<bool, Refusal> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         _ => Err(IO_ERROR.into()),
     }
+}
+
+pub(crate) fn readable_path(path: &Path) -> Result<std::path::PathBuf, Refusal> {
+    if !exists(path)?
+        && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
+        && let Some(mode) = stem.strip_suffix("-p4-v2")
+    {
+        let previous = path.with_file_name(format!("{mode}-p4-v1.slot"));
+        if exists(&previous)? {
+            return Ok(previous);
+        }
+    }
+    Ok(path.to_path_buf())
 }
 
 pub(crate) const GREETING_NODES: [&str; 2] = ["bor_n1_r2_c1_v1", "bor_n1_r2_c2_v1"];
@@ -169,7 +182,7 @@ fn verified_body(buffer: &[u8]) -> Result<&[u8], Refusal> {
     if &Sha256::digest(body)[..] != digest {
         return Err(INVALID.into());
     }
-    if body.starts_with(b"FES-V44/free/") {
+    if body.starts_with(b"FES-V44/free/") || body.starts_with(b"FES-P4/free/1\0") {
         return Err(Refusal::old_save());
     }
     body.strip_prefix(MAGIC).ok_or_else(|| INVALID.into())
@@ -192,7 +205,7 @@ mod tests {
     #[test]
     fn itinerary_round_trip_leaves_the_game_view_unchanged() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("free-p4-v1.slot");
+        let path = dir.path().join("free-p4-v2.slot");
         let mut snap = Snapshot::capture(&Game::new().unwrap(), json!([])).unwrap();
         let next = snap.view["atlas"]["routes"]
             .as_array()
@@ -222,7 +235,7 @@ mod tests {
     #[test]
     fn unreadable_slot_is_not_empty() {
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("free-p4-v1.slot");
+        let path = root.path().join("free-p4-v2.slot");
         assert!(!exists(&path).unwrap());
         fs::create_dir(&path).unwrap();
         assert!(exists(&path).is_err());
@@ -240,11 +253,11 @@ mod tests {
     #[test]
     fn incompatible_metadata_and_abandoned_writes_cannot_replace_a_save() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("free-p4-v1.slot");
+        let path = dir.path().join("free-p4-v2.slot");
         let mut snap = Snapshot::capture(&Game::new().unwrap(), json!([])).unwrap();
         snap.save(&path).unwrap();
         let stored = fs::read(&path).unwrap();
-        assert!(stored.starts_with(b"FES-P4/free/1\0"));
+        assert!(stored.starts_with(MAGIC));
         // Model termination before persist, leaving a short sibling file on disk.
         let unfinished = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
         fs::write(unfinished.path(), &stored[..stored.len() / 2]).unwrap();

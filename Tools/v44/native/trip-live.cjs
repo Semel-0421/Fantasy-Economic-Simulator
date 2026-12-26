@@ -94,7 +94,7 @@ async function run(saved){
       await depart(trip.via)
       await page.click('#save')
       await page.locator('#notice').filter({hasText:'저장했습니다'}).waitFor()
-      assert(fs.existsSync(path.join(profile,mode,'plan4-v1','free-p4-v1.slot')))
+      assert(fs.existsSync(path.join(profile,mode,'plan4-v1','free-p4-v2.slot')))
       assert.deepEqual(errors,[])
       return {...trip,title,state:await read()}
     }

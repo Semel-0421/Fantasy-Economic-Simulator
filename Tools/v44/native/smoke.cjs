@@ -121,7 +121,7 @@ async function run(saved,mode='trade'){
         assert.equal(state.atlas.routes.length,3210)
         if(saved){
           assert.deepEqual(state,saved)
-          assert.deepEqual(fs.readdirSync(dir).filter(f=>f.endsWith('.slot')),['large-p4-v1.slot'])
+          assert.deepEqual(fs.readdirSync(dir).filter(f=>f.endsWith('.slot')),['large-p4-v2.slot'])
           console.log('Large save restored',state.week,state.node)
           return
         }
@@ -350,7 +350,7 @@ async function run(saved,mode='trade'){
           return
         }
         const prior=await save()
-        const endpoint=path.join(profile,mode,'plan4-v1','free-p4-v1.slot')
+        const endpoint=path.join(profile,mode,'plan4-v1','free-p4-v2.slot')
         const bytes=fs.readFileSync(endpoint)
         const second=spawn(exe,[],{windowsHide:true,cwd:profile,env:{
           ...process.env,FES_V44_TEST_DIR:path.join(profile,mode),
@@ -377,7 +377,7 @@ async function run(saved,mode='trade'){
         assert.equal(start.story.id,2)
         if(saved){
           assert.deepEqual(start,saved)
-          const file=path.join(profile,mode,'plan4-v1','story-p4-v1.slot')
+          const file=path.join(profile,mode,'plan4-v1','story-p4-v2.slot')
           const original=fs.readFileSync(file)
           await page.click('#save')
           await page.click('#cancel')
@@ -405,8 +405,8 @@ async function run(saved,mode='trade'){
         const next=await step()
         assert.equal(next.story.statement.weeks,1)
         const savedState=await save()
-        assert(!fs.existsSync(path.join(profile,mode,'plan4-v1','free-p4-v1.slot')))
-        assert(fs.existsSync(path.join(profile,mode,'plan4-v1','story-p4-v1.slot')))
+        assert(!fs.existsSync(path.join(profile,mode,'plan4-v1','free-p4-v2.slot')))
+        assert(fs.existsSync(path.join(profile,mode,'plan4-v1','story-p4-v2.slot')))
         console.log('Scenario saved',savedState.story.id,savedState.story.statement.weeks)
         return savedState
       }
@@ -794,7 +794,7 @@ async function run(saved,mode='trade'){
       assert.deepEqual(board.cancellable,[{receipt:row.receipt,units:1,refund:row.total}])
       await page.click('#save')
       await page.locator('#notice').filter({hasText:'저장했습니다'}).waitFor()
-      assert(fs.existsSync(path.join(profile,mode,'plan4-v1','free-p4-v1.slot')))
+      assert(fs.existsSync(path.join(profile,mode,'plan4-v1','free-p4-v2.slot')))
       return result
     } catch(error){
       console.error((await page.locator('body').innerText({timeout:3000})).slice(-400))

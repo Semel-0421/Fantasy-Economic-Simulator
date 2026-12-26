@@ -445,14 +445,26 @@ impl Session {
         }
     }
     fn run(&mut self, r: &Request) -> Result<Value, Refusal> {
-        let path = self.path.with_file_name("story-p4-v1.slot");
-        let large_path = self.path.with_file_name("large-p4-v1.slot");
+        let path = self.path.with_file_name("story-p4-v2.slot");
+        let large_path = self.path.with_file_name("large-p4-v2.slot");
         let active = || self.current.as_ref().ok_or("게임을 먼저 시작하세요.");
         let mut outcome = None;
         let next = match r.op.as_str() {
-            "readLarge" => return Ok(json!(crate::slot::exists(&large_path)?)),
-            "readSlot" => return Ok(json!(crate::slot::exists(&self.path)?)),
-            "readStory" => return Ok(json!(crate::slot::exists(&path)?)),
+            "readLarge" => {
+                return Ok(json!(crate::slot::exists(&crate::slot::readable_path(
+                    &large_path
+                )?)?));
+            }
+            "readSlot" => {
+                return Ok(json!(crate::slot::exists(&crate::slot::readable_path(
+                    &self.path
+                )?)?));
+            }
+            "readStory" => {
+                return Ok(json!(crate::slot::exists(&crate::slot::readable_path(
+                    &path
+                )?)?));
+            }
             "view" => return Ok(active()?.view.clone()),
             "geography" | "mapListings" | "mapRoutes" => {
                 let read = |ctx: &fes_sim::context::SimContext| match r.op.as_str() {
@@ -506,7 +518,7 @@ impl Session {
                     immediate::open(&mut game.0)?;
                     (Snapshot::capture(&game, json!([]))?, game)
                 } else {
-                    Snapshot::load_free(&large_path, true)?
+                    Snapshot::load_free(&crate::slot::readable_path(&large_path)?, true)?
                 };
                 self.live = Some(game);
                 self.progress = None;
@@ -518,7 +530,7 @@ impl Session {
                     immediate::open(&mut game.0)?;
                     Snapshot::capture(&game, json!([]))?
                 } else {
-                    Snapshot::load(&self.path)?
+                    Snapshot::load(&crate::slot::readable_path(&self.path)?)?
                 };
                 self.live = None;
                 self.progress = None;
@@ -526,7 +538,7 @@ impl Session {
             }
             "storyStart" | "storyResume" => {
                 let (progress, game, snap) = if r.op == "storyResume" {
-                    Progress::load(&path)?
+                    Progress::load(&crate::slot::readable_path(&path)?)?
                 } else {
                     let id = r.payload["id"]
                         .as_u64()
@@ -643,7 +655,7 @@ struct Progress {
     steps: Vec<Request>,
 }
 const BAD_STORY: &str = "시나리오 기록이 손상됐거나 현재 데이터와 맞지 않습니다.";
-const STORY_HEADER: &[u8] = b"FES-P4/story/1\0";
+const STORY_HEADER: &[u8] = b"FES-P4/story/2\0";
 const MAX_STORY: usize = 1_048_576;
 
 // Detect truncation and damaged commands before reconstructing a large world.
@@ -651,6 +663,7 @@ fn story_body(bytes: &[u8]) -> Result<&[u8], Refusal> {
     use sha2::{Digest, Sha256};
     // The first format was a JSON command log followed by a view checksum.
     if bytes.starts_with(b"FES-V44/story/")
+        || bytes.starts_with(b"FES-P4/story/1\0")
         || (bytes.starts_with(b"{")
             && bytes.len() > 32
             && serde_json::from_slice::<Progress>(&bytes[..bytes.len() - 32]).is_ok())
@@ -876,7 +889,7 @@ mod tests {
     #[test]
     fn story_corruption_is_detected_before_replay() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("story-p4-v1.slot");
+        let path = dir.path().join("story-p4-v2.slot");
         let log = Progress {
             itinerary: None,
             id: 1,
@@ -886,7 +899,7 @@ mod tests {
         let mut bytes = std::fs::read(&path).unwrap();
         let legacy = story_body(&bytes).unwrap();
         assert!(legacy.starts_with(b"{"));
-        assert!(bytes.starts_with(b"FES-P4/story/1\0"));
+        assert!(bytes.starts_with(STORY_HEADER));
         assert_eq!(story_body(legacy).unwrap_err().code, "old_save");
         assert_eq!(story_body(b"{").unwrap_err().code, "other");
         assert!(story_body(&bytes[..bytes.len() - 1]).is_err());
@@ -914,14 +927,16 @@ mod tests {
         use sha2::{Digest, Sha256};
         use std::fs;
         let dir = tempfile::tempdir().unwrap();
+        let new_free = dir.path().join("free-p4-v2.slot");
         let free = dir.path().join("free-p4-v1.slot");
         let story = dir.path().join("story-p4-v1.slot");
-        let mut s = Session::new(free.clone());
+        let mut s = Session::new(new_free.clone());
         let live = call(&mut s, "start", json!({}));
         call(&mut s, "save", json!({}));
-        let mut bytes = fs::read(&free).unwrap();
+        let mut bytes = fs::read(&new_free).unwrap();
+        fs::remove_file(&new_free).unwrap();
         bytes.truncate(bytes.len() - 32);
-        let header = b"FES-V44/free/2\0";
+        let header = b"FES-P4/free/1\0";
         bytes[..header.len()].copy_from_slice(header);
         bytes.extend(Sha256::digest(&bytes));
         fs::write(&free, &bytes).unwrap();
@@ -933,7 +948,7 @@ mod tests {
         .save(&story, &json!({}))
         .unwrap();
         let mut chapter = fs::read(&story).unwrap();
-        let header = b"FES-V44/story/3\0";
+        let header = b"FES-P4/story/1\0";
         chapter[..header.len()].copy_from_slice(header);
         fs::write(&story, &chapter).unwrap();
 
@@ -976,6 +991,10 @@ mod tests {
             assert_eq!(call(&mut s, "view", json!({})), live);
             assert!(fs::read(path).unwrap() == before);
         }
+        call(&mut s, "save", json!({}));
+        assert!(new_free.is_file());
+        assert_eq!(call(&mut s, "load", json!({})), live);
+        assert_eq!(fs::read(&free).unwrap(), bytes);
     }
 
     #[test]

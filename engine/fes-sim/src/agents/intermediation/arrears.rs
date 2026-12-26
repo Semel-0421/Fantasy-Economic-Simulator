@@ -6,7 +6,7 @@ use super::hiring::{
 use super::partnership::call::Funding;
 use super::partnership::purse::tagged_debt_paid;
 use super::tax::{pay_company_refund, pay_company_tax};
-use super::tax_books::account_currency;
+use super::tax_books::purse_currency;
 use super::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::merchants::exits::on_own_account;
 use crate::agents::ContractTable;
@@ -197,7 +197,7 @@ fn pay_commission(
 ) -> i64 {
     let owed = (debt.outstanding, debt.currency);
     let payment = CreditorPayment::new(world, nodes, debt.creditor, owed);
-    let from = account_currency(world, nodes, debt.debtor);
+    let from = purse_currency(world, nodes, debt.debtor);
     if let (Account::Group(company), Some(from)) = (debt.debtor, from) {
         let cost = payment.cost_now(world, conversion, from);
         fund_group_cash_from(world, nodes, funding, (company, from, cost));
@@ -217,11 +217,7 @@ fn pay_insurance_claim(
     debt: &Debt,
     funding: Funding,
 ) -> i64 {
-    let to = match debt.creditor {
-        Account::Player(currency) => Some(currency),
-        insured => account_currency(world, nodes, insured),
-    };
-    let Some(to) = to else {
+    let Some(to) = purse_currency(world, nodes, debt.creditor) else {
         return 0;
     };
     let rates = world.get::<CurrencyState>();

@@ -881,7 +881,7 @@ fn is_liquidated_of(debt: &Debt, debtor: Account) -> bool {
     debt.debtor == debtor && LIQUIDATED.contains(&debt.kind)
 }
 
-fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
+pub(super) fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
     // With no liquidated debt of the debtor the pass keeps every debt and writes nothing off.
     if !scans::any_debt(ctx, |debt| is_liquidated_of(debt, debtor)) {
         #[cfg(feature = "testing")]
@@ -906,7 +906,7 @@ fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
         }
         crate::agents::intermediation::tax::discard_company_tax_allotment(&mut ctx.world, debt);
         unpaid
-            .entry((debt.creditor, debt.currency))
+            .entry((debt.creditor, debt.currency, rank_of(debt.kind)))
             .and_modify(|amount| {
                 amount.outstanding += debt.outstanding;
                 amount.row = None;

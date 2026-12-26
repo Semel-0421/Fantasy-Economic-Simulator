@@ -112,10 +112,10 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 
 | Section | Version | Contents |
 |---|---|---|
-| `agents.contracts` | 16 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Version 16 adds, at the end, the damages and delay penalties that open carriages could not pay (first week unpaid, interest of each) (an unpaid agency commission is a debt of the consignor in the debt list). Version 15 loads too: what is unpaid then counts as late from the week of loading. |
+| `agents.contracts` | 16 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Version 16 adds, at the end, the damages and delay penalties that open carriages could not pay (first week unpaid, interest of each) (an unpaid agency commission is a debt of the consignor in the debt list). Version 15 loads too: what is unpaid then counts as late from the week of loading. A save is refused when an open amount of a debt is above 140,737,488,355,327 (interest stops there too), when a version 16 agency holds a commission balance, or when the late damages of a carriage are of a week to come or its cargo is still aboard. |
 | `stats.merchant_exits` | 1 | Counters since the start: bankruptcies and dismissals by cause, write-offs by rank and bearer, recoveries, dormant weeks, calls, distributions, working shares |
 
-Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`. Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`. Group kind 11 is the estate of a merchant.
+Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`. Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`, 13 `Claim` (the unpaid part of an insurance claim), 14 `Commission` (an unpaid agency commission). Group kind 11 is the estate of a merchant.
 
 ## Coinage and metal save sections (DEC-146, DEC-147)
 

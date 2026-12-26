@@ -17,6 +17,7 @@ use crate::agents::intermediation::tax::{
 };
 use crate::agents::intermediation::{Debt, DebtKind, DeliveryTerm, TaxRegime};
 use crate::agents::merchant_vehicles::{vehicle_good, CART, PACK};
+use crate::agents::merchants::exits::{rank_of, PayRank};
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::{BankState, IncomeTaxState, NpcLoanTable};
 use crate::economy::markets::InventoryBasis;
@@ -1000,4 +1001,35 @@ fn a_closing_company_pays_claims_tolls_and_commissions_at_their_rank() {
 
     let [paid, _] = closes_owing(25);
     assert_eq!(paid, [(T::WeeklyWage, 10), (T::Claim, 15)]);
+}
+
+#[test]
+fn what_one_creditor_loses_counts_at_the_rank_of_each_debt() {
+    let mut sim = seeded_fixture(1);
+    let ctx = sim.context_mut();
+    let (debtor, home) = company(ctx, 0);
+    let creditor = Account::Group(group(ctx, home, 0));
+    let lost = |kind, outstanding| Debt {
+        debtor: Account::Group(debtor),
+        creditor,
+        currency: currency(ctx, debtor),
+        kind,
+        accrual_turn: 0,
+        row: None,
+        outstanding,
+    };
+    let debts = [
+        lost(DebtKind::Commission, 20),
+        lost(DebtKind::Claim, 40),
+        lost(DebtKind::Toll, 5),
+    ];
+    let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+    state.debts.extend(debts);
+    succession::write_off_liquidation_debts(ctx, Account::Group(debtor));
+    let state = &ctx.world.get::<ContractTable>().intermediation;
+    let lost = state.liquidation_write_offs.iter();
+    let lost: Vec<_> = lost
+        .map(|debt| (rank_of(debt.kind), debt.outstanding))
+        .collect();
+    assert_eq!(lost, [(PayRank::Client, 40), (PayRank::Operating, 25)]);
 }

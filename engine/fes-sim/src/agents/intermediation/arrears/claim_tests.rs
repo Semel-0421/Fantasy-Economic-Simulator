@@ -4,7 +4,7 @@ use crate::agents::groups::KIND_GUILD;
 use crate::agents::intermediation::partnership::closing::pay_retained;
 use crate::agents::intermediation::state::CompanyEstate;
 use crate::agents::intermediation::tax::settle_weekly_company_tax;
-use crate::agents::{BankState, GroupTable};
+use crate::agents::{BankState, GroupTable, PlayerState};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, HouseholdCash};
 use crate::stats::aggregate::QuarterStats;
@@ -80,7 +80,10 @@ impl Insurance {
             Account::Households(id) => {
                 ctx.world.get_mut::<HouseholdCash>().cash[id as usize] = coins;
             }
-            _ => unreachable!("an insurer is a guild or the households"),
+            Account::Player(area) => {
+                ctx.world.get_mut::<PlayerState>().coins[area as usize] = coins;
+            }
+            _ => unreachable!("a group, the households or the player owe"),
         }
         let before = payer.spendable(&ctx.world).unwrap();
         close_week(ctx, Fx::from_permille(50));
@@ -169,6 +172,19 @@ fn households_pay_the_claims_they_owe() {
     rig.owes(households, 0, 70);
     assert_eq!(rig.next_week(households, 30), 30);
     assert_eq!((rig.stated(), rig.cash(0)), ((0, [40, 0]), 30));
+}
+
+#[test]
+fn households_and_the_player_pay_the_commissions_they_owe() {
+    let mut rig = Insurance::new();
+    let seat = rig.world().get::<GroupTable>().node[0];
+    let area = node_currency(rig.sim.context().services.get::<NodeTable>(), seat);
+    let households = Account::Households(rig.world().household_account_node(seat));
+    for (insured, owner) in [households, Account::Player(area)].into_iter().enumerate() {
+        rig.owes_kind(DebtKind::Commission, owner, insured, 70);
+        assert_eq!(rig.next_week(owner, 30), 30);
+        assert_eq!(rig.cash(insured), 30);
+    }
 }
 
 #[test]

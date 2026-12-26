@@ -1,7 +1,7 @@
 //! A debt paid in the coins its creditor uses: the creditor may have moved to another currency, or
 //! live in another one than the company that made the debt.
 use super::hiring::Conversion;
-use super::tax_books::account_currency;
+use super::tax_books::purse_currency;
 use super::Debt;
 use crate::economy::settlement::exchange::{
     cost_with_fee, source_to_cover, ExchangePayment, FeePayer,
@@ -9,7 +9,7 @@ use crate::economy::settlement::exchange::{
 use crate::economy::settlement::funded_units;
 use crate::economy::CurrencyState;
 use crate::stats::{Account, TransferKind};
-use crate::world::{node_currency, NodeTable, WorldState};
+use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::Fx;
 
@@ -43,11 +43,7 @@ impl CreditorPayment {
         payee: Account,
         (owed, signed): (i64, i32),
     ) -> Self {
-        let currency = match payee {
-            Account::Households(node) => Some(node_currency(nodes, node)),
-            _ => account_currency(world, nodes, payee),
-        };
-        let currency = currency.unwrap_or(signed);
+        let currency = purse_currency(world, nodes, payee).unwrap_or(signed);
         let rates = world.get::<CurrencyState>();
         let rate = rates.rate(signed as usize, currency as usize);
         Self {
@@ -92,7 +88,7 @@ impl CreditorPayment {
         (payer, kind): (Account, TransferKind),
         limit: i64,
     ) -> Paid {
-        let Some(from) = account_currency(world, nodes, payer) else {
+        let Some(from) = purse_currency(world, nodes, payer) else {
             return Paid::default();
         };
         let pair = (from, self.currency);

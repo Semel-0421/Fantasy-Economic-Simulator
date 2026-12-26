@@ -68,7 +68,13 @@ fn example_4_a_call_by_the_first_stake() {
 /// Its late claims, commissions and tolls call the members as its wages do.
 #[test]
 fn a_late_debt_of_each_kind_calls_the_members() {
-    for kind in [DebtKind::Claim, DebtKind::Commission, DebtKind::Toll] {
+    let late = [
+        DebtKind::Claim,
+        DebtKind::Commission,
+        DebtKind::AdvanceRefund,
+        DebtKind::Toll,
+    ];
+    for kind in late {
         let mut firm = example_4(0).owes(kind, Account::Group(1), 260);
         let total = firm.total_coins();
         firm.world_mut().get_mut::<SimClock>().turn += 1;
@@ -85,7 +91,12 @@ fn a_late_debt_of_each_kind_calls_the_members() {
 /// The call brings the coins an exchange takes, with its fee, and no more.
 #[test]
 fn a_late_debt_abroad_calls_for_what_the_exchange_can_pay() {
-    for (kind, left) in [(DebtKind::Claim, 300), (DebtKind::Commission, 290)] {
+    let late = [
+        (DebtKind::Claim, 300),
+        (DebtKind::Commission, 290),
+        (DebtKind::AdvanceRefund, 290),
+    ];
+    for (kind, left) in late {
         let (mut firm, [_, foreign]) = Firm::abroad(0, 0, 0);
         let company = firm.company as usize;
         let creditor = firm.world().get::<GroupTable>().count() as i32;
@@ -112,6 +123,41 @@ fn a_late_debt_abroad_calls_for_what_the_exchange_can_pay() {
             (left, 0, 0)
         );
     }
+}
+
+/// A supply contract ends undelivered and the seller, a company, has spent the advance.
+#[test]
+fn a_company_refunds_the_rest_of_an_advance_when_it_has_coins_again() {
+    use crate::agents::contract_system::ContractSystem;
+    use crate::pipeline::System;
+    let mut firm = Firm::trading().company_coins(40);
+    firm.deposit(100);
+    let buyer = Account::Merchant(firm.next_row());
+    let held = |firm: &Firm| buyer.spendable(firm.world()).unwrap();
+    let before = held(&firm);
+    firm.world_mut().get_mut::<SimClock>().turn = OPENING + 13;
+    ContractSystem::default().execute(firm.ctx_mut()).unwrap();
+    let [refund] = &firm.table().intermediation.debts[..] else {
+        panic!("one debt for the rest of the advance")
+    };
+    let seller = Account::Group(firm.company);
+    assert_eq!(
+        (refund.kind, refund.outstanding),
+        (DebtKind::AdvanceRefund, 60)
+    );
+    assert_eq!((refund.debtor, refund.creditor), (seller, buyer));
+
+    let mut firm = firm.company_coins(100);
+    let collect = |firm: &mut Firm| {
+        pass(firm, |world, nodes, conversion| {
+            collect_claims(world, nodes, conversion);
+        });
+        (held(firm) - before, firm.company_cash())
+    };
+    assert_eq!(collect(&mut firm), (40, 100));
+    firm.world_mut().get_mut::<SimClock>().turn += 1;
+    assert_eq!(collect(&mut firm), (100, 40));
+    assert_eq!(owed(&firm), 0);
 }
 
 #[test]

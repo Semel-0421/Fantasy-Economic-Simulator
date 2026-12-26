@@ -260,7 +260,7 @@ impl Rank {
     pub(super) fn of_company(self, kind: DebtKind) -> bool {
         match self {
             Self::Wage => kind == DebtKind::Wage,
-            Self::Client => kind == DebtKind::Claim,
+            Self::Client => matches!(kind, DebtKind::Claim | DebtKind::AdvanceRefund),
             Self::Tax => kind == DebtKind::Tax,
             Self::Operating => matches!(
                 kind,

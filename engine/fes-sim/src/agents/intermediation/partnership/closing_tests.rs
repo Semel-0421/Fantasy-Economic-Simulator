@@ -414,7 +414,8 @@ fn a_retained_company_pays_claims_tolls_and_commissions_at_their_rank() {
         .owes(DebtKind::Commission, client, 6)
         .owes(DebtKind::Toll, bank, 5)
         .owes(DebtKind::Tax, bank, 7)
-        .owes(DebtKind::Claim, client, 10);
+        .owes(DebtKind::Claim, client, 10)
+        .owes(DebtKind::AdvanceRefund, client, 3);
     let table = firm.table_mut();
     let toll = &mut table.intermediation.debts;
     let toll = toll.iter_mut().find(|debt| debt.kind == DebtKind::Toll);
@@ -434,22 +435,23 @@ fn a_retained_company_pays_claims_tolls_and_commissions_at_their_rank() {
     firm.world_mut().journal.clear();
     pay_retained(firm.ctx_mut());
     let company = Account::Group(firm.company);
-    assert_eq!(debts_of(&firm, company), [(DebtKind::Commission, 2)]);
+    assert_eq!(debts_of(&firm, company), [(DebtKind::Commission, 5)]);
     assert!(firm.table().carriage_progress[&7].toll_arrears.is_empty());
     let paid = firm.world().journal.records().iter();
     let paid: Vec<_> = paid.map(|entry| (entry.kind, entry.amount)).collect();
     let ranked = [
         (TransferKind::Claim, 10),
+        (TransferKind::Withdraw, 3),
         (TransferKind::CompanyTax, 7),
         (TransferKind::ShipperToll, 4),
         (TransferKind::ShipperToll, 5),
-        (TransferKind::AgencyCommission, 4),
+        (TransferKind::AgencyCommission, 1),
     ];
     assert_eq!(paid, ranked);
     // The tolls were deducted when they accrued.
     let turn = firm.world().get::<SimClock>().turn;
     let deducted = firm.table().company_tax.capitalized.indices_at(turn);
-    assert_eq!(deducted.collect::<Vec<_>>(), [2, 3]);
+    assert_eq!(deducted.collect::<Vec<_>>(), [3, 4]);
 }
 
 #[test]

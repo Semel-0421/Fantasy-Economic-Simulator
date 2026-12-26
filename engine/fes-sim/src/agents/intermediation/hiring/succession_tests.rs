@@ -15,7 +15,9 @@ use crate::agents::intermediation::expected_profit::{
 use crate::agents::intermediation::tax::{
     TaxAccrual, TaxEntryKind, TaxJurisdictionPeriod, TaxPeriodKey, TaxQuarterKey,
 };
-use crate::agents::intermediation::{Debt, DebtKind, DeliveryTerm, TaxRegime};
+use crate::agents::intermediation::{
+    CarriageIntake, CarriageProgress, CarriageTollArrear, Debt, DebtKind, DeliveryTerm, TaxRegime,
+};
 use crate::agents::merchant_vehicles::{vehicle_good, CART, PACK};
 use crate::agents::merchants::exits::{rank_of, PayRank};
 use crate::agents::production::lines::find_nearest_market;
@@ -939,6 +941,7 @@ fn closes_owing(cash: i64) -> [Vec<(TransferKind, i64)>; 2] {
         (23, DebtKind::EmployerUpkeep, household, 7),
         (24, DebtKind::Commission, client, 9),
         (25, DebtKind::Tax, treasury, 5),
+        (24, DebtKind::AdvanceRefund, client, 6),
         (25, DebtKind::Claim, client, 20),
         (25, DebtKind::Wage, household, 10),
     ];
@@ -952,7 +955,13 @@ fn closes_owing(cash: i64) -> [Vec<(TransferKind, i64)>; 2] {
         row: None,
         outstanding,
     });
+    let toll = Debt {
+        accrual_turn: 21,
+        outstanding: 3,
+        ..owed[0].clone()
+    };
     state.debts.extend(owed);
+    owe_carriage_toll(ctx, toll);
     let exit = QuarterlyCompanyExit {
         turn: 26,
         row: 0,
@@ -974,6 +983,14 @@ fn closes_owing(cash: i64) -> [Vec<(TransferKind, i64)>; 2] {
     ]
 }
 
+fn owe_carriage_toll(ctx: &mut SimContext, debt: Debt) {
+    let mut progress = CarriageProgress::new(CarriageIntake::MarketShelf, 3, 4);
+    let arrear = CarriageTollArrear { dispatch: 3, debt };
+    progress.toll_arrears.push(arrear);
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.carriage_progress.insert(7, progress);
+}
+
 fn debts_name(ctx: &SimContext, account: Account) -> bool {
     ctx.world.get::<ContractTable>().has_open_claim(account)
 }
@@ -983,24 +1000,30 @@ fn a_closing_company_pays_claims_tolls_and_commissions_at_their_rank() {
     use TransferKind as T;
     let ranked = [
         (T::WeeklyWage, 10),
+        (T::Withdraw, 6),
         (T::Claim, 20),
         (T::CompanyTax, 5),
+        (T::ShipperToll, 3),
         (T::ShipperToll, 8),
         (T::Upkeep, 7),
         (T::AgencyCommission, 9),
     ];
-    let [paid, lost] = closes_owing(65);
-    assert_eq!(paid[..6], ranked);
-    assert_eq!(paid[6..].iter().map(|entry| entry.1).sum::<i64>(), 6);
+    let [paid, lost] = closes_owing(74);
+    assert_eq!(paid[..8], ranked);
+    assert_eq!(paid[8..].iter().map(|entry| entry.1).sum::<i64>(), 6);
     assert_eq!(lost.iter().map(|entry| entry.1).sum::<i64>(), 44);
 
-    let [paid, lost] = closes_owing(45);
-    assert_eq!(paid[..4], ranked[..4]);
-    assert_eq!(paid[4..], [(T::Upkeep, 2)]);
+    let [paid, lost] = closes_owing(54);
+    assert_eq!(paid[..6], ranked[..6]);
+    assert_eq!(paid[6..], [(T::Upkeep, 2)]);
     assert_eq!(lost.iter().map(|entry| entry.1).sum::<i64>(), 50 + 5 + 9);
 
-    let [paid, _] = closes_owing(25);
-    assert_eq!(paid, [(T::WeeklyWage, 10), (T::Claim, 15)]);
+    let [paid, lost] = closes_owing(12);
+    assert_eq!(paid, [(T::WeeklyWage, 10), (T::Withdraw, 2)]);
+    // The client's rest, 4 and 20, then its commission; the treasury's tax, then both tolls.
+    let lost: Vec<_> = lost.into_iter().map(|entry| entry.1).collect();
+    assert_eq!(lost.iter().sum::<i64>(), 50 + 24 + 9 + 5 + 11 + 7);
+    assert!(lost.contains(&24) && lost.contains(&11));
 }
 
 #[test]
@@ -1022,14 +1045,19 @@ fn what_one_creditor_loses_counts_at_the_rank_of_each_debt() {
         lost(DebtKind::Commission, 20),
         lost(DebtKind::Claim, 40),
         lost(DebtKind::Toll, 5),
+        lost(DebtKind::AdvanceRefund, 2),
     ];
+    let toll = lost(DebtKind::Toll, 3);
     let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
     state.debts.extend(debts);
+    owe_carriage_toll(ctx, toll);
     succession::write_off_liquidation_debts(ctx, Account::Group(debtor));
     let state = &ctx.world.get::<ContractTable>().intermediation;
     let lost = state.liquidation_write_offs.iter();
     let lost: Vec<_> = lost
         .map(|debt| (rank_of(debt.kind), debt.outstanding))
         .collect();
-    assert_eq!(lost, [(PayRank::Client, 40), (PayRank::Operating, 25)]);
+    assert_eq!(lost, [(PayRank::Client, 42), (PayRank::Operating, 28)]);
+    let table = ctx.world.get::<ContractTable>();
+    assert!(table.carriage_progress[&7].toll_arrears.is_empty());
 }

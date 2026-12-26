@@ -47,15 +47,20 @@ pub(crate) fn owed_on_own_account(world: &WorldState, debt: &Debt) -> bool {
     matches!(debt.debtor, Account::Merchant(row) if on_own_account(world, row))
 }
 
-/// The insurance claims and agency commissions of earlier weeks. They are paid before the week's
-/// tax books are read, because the creditor earns them when it receives them.
+/// The insurance claims, agency commissions and advance refunds of companies of earlier weeks. They
+/// are paid before the week's tax books are read, because the creditor of the first two earns them
+/// when it receives them. A row refunds an advance with its own debts.
 pub(crate) fn collect_claims(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
 ) {
     let table = world.try_get::<ContractTable>();
-    let is_claim = |debt: &Debt| matches!(debt.kind, DebtKind::Claim | DebtKind::Commission);
+    let is_claim = |debt: &Debt| match debt.kind {
+        DebtKind::Claim | DebtKind::Commission => true,
+        DebtKind::AdvanceRefund => matches!(debt.debtor, Account::Group(_)),
+        _ => false,
+    };
     if table.is_some_and(|table| table.intermediation.debts.iter().any(is_claim)) {
         collect_due(world, nodes, conversion, |debt, week| {
             is_claim(debt) && debt.accrual_turn < week
@@ -173,7 +178,14 @@ pub(super) fn pay_claim(
             );
         }
         DebtKind::Claim => return pay_insurance_claim(world, nodes, conversion, debt, funding),
-        DebtKind::Commission => return pay_commission(world, nodes, conversion, debt, funding),
+        DebtKind::Commission => {
+            let terms = (debt, TransferKind::AgencyCommission);
+            return pay_party(world, nodes, conversion, terms, funding);
+        }
+        DebtKind::AdvanceRefund => {
+            let terms = (debt, TransferKind::Withdraw);
+            return pay_party(world, nodes, conversion, terms, funding);
+        }
         DebtKind::Toll
             if linked_toll || matches!(debt.debtor, Account::Group(_) | Account::Facility(_)) =>
         {
@@ -188,11 +200,12 @@ pub(super) fn pay_claim(
     paid
 }
 
-fn pay_commission(
+/// Pays another party in its coins, with the exchange fee on top.
+fn pay_party(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
-    debt: &Debt,
+    (debt, kind): (&Debt, TransferKind),
     funding: Funding,
 ) -> i64 {
     let owed = (debt.outstanding, debt.currency);
@@ -202,7 +215,7 @@ fn pay_commission(
         let cost = payment.cost_now(world, conversion, from);
         fund_group_cash_from(world, nodes, funding, (company, from, cost));
     }
-    let parties = (debt.debtor, TransferKind::AgencyCommission);
+    let parties = (debt.debtor, kind);
     let paid = payment.pay(world, nodes, conversion, parties, i64::MAX);
     paid.discharged
 }

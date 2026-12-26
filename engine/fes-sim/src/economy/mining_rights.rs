@@ -8,6 +8,9 @@ use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::columns::{read_list, write_col};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::capacity_output;
+use crate::agents::production::lines_of;
+use crate::agents::production::upkeep::dividend_buffer;
+use crate::agents::requests::post::economics;
 use crate::agents::FacilityTable;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
@@ -373,9 +376,9 @@ fn owner_account(world: &WorldState, services: &Services, facility: usize) -> Ac
     }
 }
 
-/// What a right, or its renewal, costs the mine's owner now; the fee is counted on the share of a
-/// whole year at this year's ratio of quota to capacity.
-pub fn offer(
+/// The mine's right at this week's fee, counted on the share of a whole year at this year's ratio
+/// of quota to capacity.
+fn quote(
     world: &WorldState,
     services: &Services,
     facility: usize,
@@ -383,12 +386,7 @@ pub fn offer(
     let config = &services.database.config;
     let metal = metal_of(world, &services.database, facility).ok_or(RightRefused::NotAMine)?;
     let nation = nation_of(world, services, facility).ok_or(RightRefused::NoNation)?;
-    let turn = world.get::<SimClock>().turn;
     let rights = world.get::<MiningRights>();
-    let ends = rights.row(facility).map(|row| rights.expires_turn[row]);
-    if ends.is_some_and(|end| end - turn > WEEKS_PER_YEAR) {
-        return Err(RightRefused::TooEarly);
-    }
     let capacity = yearly_capacity(world, services, facility);
     let key = MiningRights::key(nation, metal);
     let share = part_year_share(
@@ -403,16 +401,49 @@ pub fn offer(
         config.mint_preempt_permille,
         config.mining_right_fee_permille,
     );
-    let payer = owner_account(world, services, facility);
-    if payer.spendable(world).unwrap_or(0) < fee {
-        return Err(RightRefused::NoFunds);
-    }
     Ok(RightOffer {
         nation,
         metal,
         fee,
         capacity,
     })
+}
+
+/// What a right, or its renewal, costs the mine's owner now, if it can be bought.
+pub fn offer(
+    world: &WorldState,
+    services: &Services,
+    facility: usize,
+) -> Result<RightOffer, RightRefused> {
+    let quoted = quote(world, services, facility)?;
+    let turn = world.get::<SimClock>().turn;
+    let rights = world.get::<MiningRights>();
+    let ends = rights.row(facility).map(|row| rights.expires_turn[row]);
+    if ends.is_some_and(|end| end - turn > WEEKS_PER_YEAR) {
+        return Err(RightRefused::TooEarly);
+    }
+    let payer = owner_account(world, services, facility);
+    if payer.spendable(world).unwrap_or(0) < quoted.fee {
+        return Err(RightRefused::NoFunds);
+    }
+    Ok(quoted)
+}
+
+/// What each mine that holds or held a right keeps of its next fee: the part that the passed
+/// weeks of the running term make. After a lapse that is the whole fee; a right renewed ahead
+/// saves nothing until its new term starts.
+pub(crate) fn fee_savings(world: &WorldState, services: &Services) -> BTreeMap<usize, i64> {
+    let term = services.database.config.mining_right_years * WEEKS_PER_YEAR;
+    let turn = world.get::<SimClock>().turn;
+    let rights = world.get::<MiningRights>();
+    let saved = |row: usize| {
+        let facility = rights.facility[row] as usize;
+        let passed = (term - (rights.expires_turn[row] - turn)).clamp(0, term);
+        let fee = quote(world, services, facility).ok()?.fee;
+        let saved = i128::from(fee) * i128::from(passed) / i128::from(term);
+        Some((facility, saved as i64))
+    };
+    (0..rights.facility.len()).filter_map(saved).collect()
 }
 
 /// G3: buys or renews the mine's right; its owner pays the nation's wallet.
@@ -548,27 +579,45 @@ fn drop_gone_mines(ctx: &mut SimContext) {
     }
 }
 
-/// An NPC mine without a right buys one when it can pay; the player uses `BuyMiningRight`.
+/// Whether the mine keeps its dividend buffer, at the costs of a full week, after it pays the fee.
+fn can_spare_fee(ctx: &SimContext, facility: usize) -> bool {
+    let (world, db) = (&ctx.world, &ctx.services.database);
+    let Ok(offer) = offer(world, &ctx.services, facility) else {
+        return false;
+    };
+    let (facilities, markets) = (world.get::<FacilityTable>(), world.get::<MarketStore>());
+    let week = economics(db, facilities, markets, &lines_of(ctx), facility);
+    let buffer = dividend_buffer(&db.config, week.upkeep + week.inputs);
+    facilities.cash[facility] - offer.fee >= buffer
+}
+
+/// An NPC mine buys the next right in the last year of the one it has when it can spare the fee,
+/// and at its end, or without one, when it can pay; the player uses `BuyMiningRight`.
 fn renew_or_lapse(ctx: &mut SimContext, facility: usize) {
+    let npc = ctx.world.get::<FacilityTable>().owner[facility] != OWNER_PLAYER;
+    let turn = ctx.world.get::<SimClock>().turn;
+    let rights = ctx.world.get::<MiningRights>();
+    let left = rights
+        .row(facility)
+        .map_or(0, |row| rights.expires_turn[row] - turn);
+    if left > WEEKS_PER_YEAR || left > 0 && !(npc && can_spare_fee(ctx, facility)) {
+        return;
+    }
     let SimContext {
         world,
         services,
         events,
         ..
     } = ctx;
-    let turn = world.get::<SimClock>().turn;
     let rights = world.get::<MiningRights>();
-    let row = rights.row(facility);
-    if row.is_some_and(|row| rights.is_valid(row, turn)) {
-        return;
-    }
-    let ends_now = row.filter(|&row| rights.expires_turn[row] == turn);
+    let ends_now = rights
+        .row(facility)
+        .filter(|&row| rights.expires_turn[row] == turn);
     let lapsed = ends_now.map(|row| MiningRightLapsed {
         facility: facility as i32,
         nation: rights.nation[row],
         metal: rights.metal[row],
     });
-    let npc = world.get::<FacilityTable>().owner[facility] != OWNER_PLAYER;
     let granted = npc.then(|| grant(world, services, facility).ok()).flatten();
     if let Some(granted) = granted {
         events.publish(granted);

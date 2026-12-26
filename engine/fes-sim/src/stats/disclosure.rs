@@ -29,7 +29,9 @@ pub struct Balance {
     pub bond_holdings: i64,
     pub contract_advances: i64,
     pub bonds: i64,
+    /// Owed to lenders, and the storage fees owed to other groups, which hold them as receivables.
     pub loans: i64,
+    /// Unpaid insurance claims, carried from statement to statement.
     pub claims_due: i64,
     pub advances_received: i64,
     pub equity: Option<i64>,
@@ -331,7 +333,7 @@ fn add_storage_claims(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
         }
         let from = rates.continent(market);
         if let Some(group) = debtor.map(|g| g as usize).filter(|&g| g < out.len()) {
-            out[group].claims_due += rates.convert(amount, from, group);
+            out[group].loans += rates.convert(amount, from, group);
         }
         if let Some(group) = creditor.map(|g| g as usize).filter(|&g| g < out.len()) {
             out[group].receivables += rates.convert(amount, from, group);

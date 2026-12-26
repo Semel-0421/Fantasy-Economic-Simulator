@@ -445,6 +445,23 @@ pub(crate) fn first_fee(world: &WorldState, services: &Services, site: SeedSite)
     }
 }
 
+impl RightOffer {
+    /// The offer, if the mine's owner holds its fee. A fee of nothing needs no coins: a cash below
+    /// nothing (a loaded save) does not stop it.
+    fn if_affordable(
+        self,
+        world: &WorldState,
+        services: &Services,
+        facility: usize,
+    ) -> Result<Self, RightRefused> {
+        let payer = owner_account(world, services, facility);
+        if self.fee > 0 && payer.spendable(world).unwrap_or(0) < self.fee {
+            return Err(RightRefused::NoFunds);
+        }
+        Ok(self)
+    }
+}
+
 /// What a right, or its renewal, costs the mine's owner now, if it can be bought.
 pub fn offer(
     world: &WorldState,
@@ -458,11 +475,7 @@ pub fn offer(
     if ends.is_some_and(|end| end - turn > WEEKS_PER_YEAR) {
         return Err(RightRefused::TooEarly);
     }
-    let payer = owner_account(world, services, facility);
-    if payer.spendable(world).unwrap_or(0) < quoted.fee {
-        return Err(RightRefused::NoFunds);
-    }
-    Ok(quoted)
+    quoted.if_affordable(world, services, facility)
 }
 
 /// What each mine that holds or held a right keeps of its next fee: the part that the passed
@@ -488,38 +501,42 @@ pub fn grant(
     services: &Services,
     facility: usize,
 ) -> Result<MiningRightGranted, RightRefused> {
+    let offer = offer(world, services, facility)?;
     let turn = world.get::<SimClock>().turn;
-    grant_from(world, services, facility, turn)
+    Ok(sell(world, services, facility, offer, turn))
 }
 
 /// The right a mine opens with, for a whole term from `opens`, the first turn it works in. What it
-/// held as a mine of another metal ends.
+/// held as a mine of another metal ends with the sale; a refusal changes nothing.
 pub(crate) fn grant_first(
     world: &mut WorldState,
     services: &Services,
     facility: usize,
     opens: i32,
 ) -> Result<MiningRightGranted, RightRefused> {
+    let offer = quote(world, services, facility)?.if_affordable(world, services, facility)?;
     let rights = world.get_mut::<MiningRights>();
     if let Some(row) = rights.row(facility) {
         rights.remove_row(row);
     }
-    grant_from(world, services, facility, opens)
+    Ok(sell(world, services, facility, offer, opens))
 }
 
-fn grant_from(
+/// Sells what was offered now, for a term from the turn `first` or from the end of the last one.
+fn sell(
     world: &mut WorldState,
     services: &Services,
     facility: usize,
+    offer: RightOffer,
     first: i32,
-) -> Result<MiningRightGranted, RightRefused> {
+) -> MiningRightGranted {
     let RightOffer {
         nation,
         metal,
         fee,
         capacity,
         ..
-    } = offer(world, services, facility)?;
+    } = offer;
     let payer = owner_account(world, services, facility);
     let payee = Account::BankReserve(nation as i32);
     let paid = transfer(world, payer, payee, fee, TransferKind::MiningRight);
@@ -545,13 +562,13 @@ fn grant_from(
             first + term
         }
     };
-    Ok(MiningRightGranted {
+    MiningRightGranted {
         facility: facility as i32,
         nation: nation as i32,
         metal: metal as u8,
         expires_turn,
         fee,
-    })
+    }
 }
 
 impl MiningRights {

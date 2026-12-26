@@ -340,12 +340,24 @@ impl CompanyCalendar {
             .count(crate::probe::Counter::CalendarRebuild, 1);
         let calendar = Self::build(ctx, pass.by_turn(), Some(pass));
         #[cfg(feature = "testing")]
-        {
-            let live = Self::build(ctx, pass.by_turn(), None);
-            assert_eq!(calendar.returns, live.returns, "signing pass returns");
-            assert_eq!(calendar.dates, live.dates, "signing pass dates");
-        }
+        calendar.check(ctx, pass.by_turn());
         calendar
+    }
+
+    /// The dates of the contract just signed, the last in the table and in id order. A signing
+    /// sends no load, and it changes the earlier contracts' dates only by booking a company row.
+    pub(super) fn add_signed(&mut self, ctx: &SimContext, pass: &SigningPass) {
+        let last = ctx.world.get::<ContractTable>().count() - 1;
+        self.project(ctx, pass.by_turn(), Some(pass), last);
+        #[cfg(feature = "testing")]
+        self.check(ctx, pass.by_turn());
+    }
+
+    #[cfg(feature = "testing")]
+    fn check(&self, ctx: &SimContext, first: i32) {
+        let live = Self::build(ctx, first, None);
+        assert_eq!(self.returns, live.returns, "signing pass returns");
+        assert_eq!(self.dates, live.dates, "signing pass dates");
     }
 
     fn build(ctx: &SimContext, first: i32, pass: Option<&SigningPass>) -> Self {
@@ -354,41 +366,36 @@ impl CompanyCalendar {
             ..Self::default()
         };
         let contracts = ctx.world.get::<ContractTable>();
-        let markets = ctx.world.get::<MarketStore>();
         let mut rows: Vec<_> = (0..contracts.count()).collect();
         rows.sort_unstable_by_key(|&r| contracts.intermediation.supply_ids[r]);
         for r in rows {
-            let row = Row::read(contracts, r);
-            let end = contracts.end_turn[r];
-            if first >= end
-                || row.carrying() < 0
-                || contracts.intermediation.supply[&row.id]
-                    .closed_turn
-                    .is_some()
-            {
-                continue;
-            }
-            let lane = Lane {
-                origin: row.from_node,
-                destination: row.to_node,
-                good: markets.cell_good[row.from],
-                units: row.weekly,
-                unit_value: row.unit,
-            };
-            let candidates = calendar.own_candidates(ctx, pass, lane, row.carrying(), first);
-            let (_, dates) = calendar.project_dates(
-                lane,
-                row.id,
-                first,
-                end - first,
-                contracts.undelivered[r],
-                &candidates,
-            );
-            for date in dates {
-                calendar.dates.entry(date.row).or_default().push(date);
-            }
+            calendar.project(ctx, first, pass, r);
         }
         calendar
+    }
+
+    /// Adds the dates of contract `r`, on which every contract with a lower id has its own already.
+    fn project(&mut self, ctx: &SimContext, first: i32, pass: Option<&SigningPass>, r: usize) {
+        let contracts = ctx.world.get::<ContractTable>();
+        let row = Row::read(contracts, r);
+        let end = contracts.end_turn[r];
+        let closed = contracts.intermediation.supply[&row.id].closed_turn;
+        if first >= end || row.carrying() < 0 || closed.is_some() {
+            return;
+        }
+        let lane = Lane {
+            origin: row.from_node,
+            destination: row.to_node,
+            good: ctx.world.get::<MarketStore>().cell_good[row.from],
+            units: row.weekly,
+            unit_value: row.unit,
+        };
+        let candidates = self.own_candidates(ctx, pass, lane, row.carrying(), first);
+        let owed = contracts.undelivered[r];
+        let (_, dates) = self.project_dates(lane, row.id, first, end - first, owed, &candidates);
+        for date in dates {
+            self.dates.entry(date.row).or_default().push(date);
+        }
     }
 
     pub(super) fn allows(
@@ -876,7 +883,7 @@ mod tests {
             .get_mut(&id)
             .unwrap()
             .linked_shipment = Some(added[0].0);
-        index.refresh(ctx);
+        assert!(index.book(ctx, Some(added[0].0)));
         let remaining = index.rows(ctx, 0);
         assert_eq!(remaining, rows_at_source(ctx, 0, first));
         assert!(!remaining.contains(&added[0]));

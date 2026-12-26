@@ -21,7 +21,12 @@ use fes_sim::{
     world::NodeTable,
 };
 fn order(s: &mut Simulation, c: impl Command + 'static) {
-    assert_eq!(s.preview_queued(&c).error, None);
+    assert_eq!(
+        s.preview_queued(&c).error,
+        None,
+        "{c:?} at turn {}",
+        s.turn()
+    );
     s.queue(Box::new(c));
 }
 fn tick(s: &mut Simulation) {
@@ -119,6 +124,8 @@ fn first_venture() {
 #[test]
 fn investments() {
     use fes_sim::scenario::script::Keys;
+    const SHARES: i32 = 20;
+    const ISSUER: i32 = -1;
     let chapter = story::definition(2).unwrap();
     let targets = chapter
         .events
@@ -160,7 +167,7 @@ fn investments() {
         &mut s,
         BuyShare {
             facility: workshop,
-            count: 6,
+            count: SHARES,
         },
     );
     let mut dividend = None;
@@ -176,13 +183,13 @@ fn investments() {
         }
     }
     let held = s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER);
-    assert_eq!(held, 6);
+    assert_eq!(held, SHARES);
     assert!((1..=per_share * i64::from(held)).contains(&dividend.unwrap()));
     order(
         &mut s,
         SellShare {
             facility: workshop,
-            count: 6,
+            count: SHARES,
         },
     );
     while s.statement().unwrap().weeks < 9 {
@@ -192,11 +199,14 @@ fn investments() {
         s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER),
         0
     );
+    let purse = fes_sim::views::purse(s.context());
+    let cash = purse.coins[purse.local_continent as usize];
+    let amount = cash / LEAST_BOND_PART * LEAST_BOND_PART;
     order(
         &mut s,
         BuyBond {
-            issuer: -1,
-            amount: LEAST_BOND_PART,
+            issuer: ISSUER,
+            amount,
         },
     );
     tick(&mut s);
@@ -204,9 +214,11 @@ fn investments() {
         fes_sim::views::purse(s.context())
             .bonds
             .iter()
-            .any(|&(issuer, face)| issuer == -1 && face == LEAST_BOND_PART)
+            .any(|&(issuer, face)| issuer == ISSUER && (1..=amount).contains(&face))
     );
     finish(&mut s, 2);
+    let objectives = s.objectives();
+    assert!(objectives.iter().all(|goal| goal.done), "{objectives:?}");
 }
 #[test]
 fn foreign_trade() {

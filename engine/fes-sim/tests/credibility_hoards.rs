@@ -6,6 +6,7 @@ use common::banks::{found_player_company, player_at_branch};
 use common::credibility::assert_hoard_identity;
 use common::pressed::{build_pressed, press_nation};
 use common::{assert_conserved, assert_saved_and_loaded, build_sample, sample_config};
+use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::private_banks::invest::liquidity_floor;
 use fes_sim::agents::private_banks::system::PrivateBankSystem;
 use fes_sim::agents::{BillRoom, FinanceState, MoneyTotals};
@@ -19,6 +20,7 @@ use fes_sim::economy::standard_coin::refresh_standard;
 use fes_sim::economy::{HouseholdCash, HouseholdState};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::testing::run_alone;
+use fes_sim::views::{buy_hoard_quote, credibility, sell_hoard_quote, HoardCounter};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, CommandResult, Simulation, SimulationBuilder};
 
@@ -636,4 +638,94 @@ fn households(sim: &mut Simulation) -> &mut HouseholdHoards {
 
 fn player(sim: &mut Simulation) -> &mut PlayerHoards {
     sim.context_mut().world.get_mut::<PlayerHoards>()
+}
+
+fn shown(sim: &Simulation) -> Option<HoardCounter> {
+    credibility(sim.context()).hoard_counter
+}
+
+#[test]
+fn a_quote_is_what_the_order_pays() {
+    let (mut sim, trade) = counter();
+    near_debasement(&mut sim, 1000);
+    set_quality(&mut sim, 900);
+    for coins in [1, 7, 333] {
+        let quote = buy_hoard_quote(sim.context(), trade, coins).unwrap();
+        let before = purse(&sim);
+        assert!(buy(&mut sim, trade, coins));
+        assert_eq!(purse(&sim), before - quote.price - quote.fee);
+        assert!(quote.price > coins && quote.fee > 0);
+    }
+    for coins in [1, 7, 333] {
+        let quote = sell_hoard_quote(sim.context(), trade, FULL.0, FULL.1, coins).unwrap();
+        let before = purse(&sim);
+        assert!(sell(&mut sim, trade, FULL, coins));
+        assert_eq!(purse(&sim), before + quote.price - quote.fee);
+    }
+    // An order that is refused has its reason for a quote.
+    let refused = |quote: Result<_, fes_sim::RejectReason>| quote.unwrap_err().text;
+    let more = sell_hoard_quote(sim.context(), trade, FULL.0, FULL.1, 1);
+    assert_eq!(
+        refused(more),
+        "The hoard does not hold that many of the coin."
+    );
+    let dear = buy_hoard_quote(sim.context(), trade, i64::MAX);
+    assert_eq!(
+        refused(dear),
+        "Not that many of the coin are in circulation."
+    );
+}
+
+#[test]
+fn a_row_shows_the_fee_of_selling_all_of_it() {
+    let (mut sim, trade) = counter();
+    assert!(credibility(sim.context()).player_hoards.is_empty());
+    assert!(buy(&mut sim, trade, 777));
+    let row = credibility(sim.context()).player_hoards[0].clone();
+    let before = purse(&sim);
+    assert!(sell(&mut sim, trade, FULL, row.coins));
+    assert_eq!(purse(&sim), before + row.value - row.sale_fee);
+}
+
+#[test]
+fn the_counter_shows_what_the_bank_still_sells_this_week() {
+    let (mut sim, trade) = counter();
+    let open = shown(&sim).unwrap();
+    assert_eq!((open.bank, open.nation), (trade, N));
+    assert_eq!((open.sold, open.left), (0, open.sale_limit));
+    assert!(open.left > 1);
+    assert!(buy(&mut sim, trade, 400));
+    let later = shown(&sim).unwrap();
+    assert_eq!(later.sold, 400);
+    assert_eq!(later.left, later.sale_limit - 400);
+    let refused = buy_hoard_quote(sim.context(), trade, later.left + 1);
+    assert_eq!(
+        refused.unwrap_err().text,
+        "The bank sells no more of it this week."
+    );
+    assert!(buy(&mut sim, trade, later.left));
+    // What was sold in another week is no part of this one.
+    sim.step().expect("step");
+    assert_eq!(shown(&sim).unwrap().sold, 0);
+}
+
+#[test]
+fn there_is_no_counter_away_from_a_trade_bank() {
+    let (mut sim, trade) = counter();
+    let services = &sim.context().services;
+    let (nodes, seats) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let bare = |&n: &i32| seats.branch_nation(nodes, n) < 0;
+    let away = (0..nodes.count() as i32).find(bare).unwrap();
+    let place = |sim: &mut Simulation, node, to| {
+        let player = sim.context_mut().world.get_mut::<PlayerState>();
+        (player.node, player.travel_destination) = (node, to);
+    };
+    let home = sim.world().get::<PlayerState>().node;
+    for (node, to) in [(away, -1), (home, away)] {
+        place(&mut sim, node, to);
+        assert_eq!(shown(&sim), None);
+        assert!(buy_hoard_quote(sim.context(), trade, 1).is_err());
+    }
+    place(&mut sim, home, -1);
+    assert!(shown(&sim).is_some());
 }

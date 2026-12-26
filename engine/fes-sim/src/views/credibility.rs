@@ -1,11 +1,14 @@
 //! The state's credit and the money in use (Plan 4c, spec section 6): the figures of the money card
 //! and of the hoard counter.
 use crate::agents::credit_system::state_spread;
+use crate::agents::private_banks::PrivateBanks;
 use crate::agents::PurseState;
 use crate::clock::WEEKS_PER_YEAR;
+use crate::commands::hoard::{counter, week_limit, BuyHoard, SellHoard, Trade};
+use crate::commands::{CommandResult, RejectReason};
 use crate::economy::coinage::Coinage;
 use crate::economy::credibility::{Credibility, RECOINING, RECOIN_PAUSED};
-use crate::economy::credibility_math::{bond_spread, fiscal_score, hoard_offer};
+use crate::economy::credibility_math::{bond_spread, fiscal_score, hoard_fee, hoard_offer};
 use crate::economy::hoards::{row_premium, PlayerHoards, Row};
 use crate::economy::CurrencyState;
 use crate::world::WorldState;
@@ -22,6 +25,8 @@ pub struct CredibilityView {
     pub hoard_fee_permille: i32,
     /// What the bank adds to its price where `risk_markup` is true.
     pub risk_permille: i32,
+    /// Where the player buys and sells hoards now; none away from a trade bank's branch.
+    pub hoard_counter: Option<HoardCounter>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -115,6 +120,81 @@ pub struct HoardRow {
     pub coins: i64,
     pub premium: Fx,
     pub value: i64,
+    /// The fee when the whole row is sold in one order: the sale pays `value` less this.
+    pub sale_fee: i64,
+}
+
+/// The money changer the player stands at, and what it still sells this week. All in coins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct HoardCounter {
+    pub bank: i32,
+    pub nation: i32,
+    /// A share of the bank's free money, so an order of this week moves it.
+    pub sale_limit: i64,
+    pub sold: i64,
+    /// The most coins the next purchase can ask for.
+    pub left: i64,
+}
+
+/// What an order at the hoard counter costs. A purchase pays `price` and `fee`, a sale gets
+/// `price` less `fee`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct HoardQuote {
+    pub price: i64,
+    pub fee: i64,
+}
+
+fn quote(trade: Result<Trade, CommandResult>) -> Result<HoardQuote, RejectReason> {
+    let quoted = |Trade { price, fee, .. }| HoardQuote { price, fee };
+    let refused = |result: CommandResult| {
+        let text = "The order is refused.";
+        result.reject().unwrap_or_else(|| RejectReason::other(text))
+    };
+    trade.map(quoted).map_err(refused)
+}
+
+/// `BuyHoard` now, or why it is refused.
+pub fn buy_hoard_quote(
+    ctx: &SimContext,
+    bank: i32,
+    coins: i64,
+) -> Result<HoardQuote, RejectReason> {
+    quote(BuyHoard { bank, coins }.trade(ctx))
+}
+
+/// `SellHoard` now, or why it is refused.
+pub fn sell_hoard_quote(
+    ctx: &SimContext,
+    bank: i32,
+    issuer: i32,
+    fineness: i32,
+    coins: i64,
+) -> Result<HoardQuote, RejectReason> {
+    let order = SellHoard {
+        bank,
+        issuer,
+        fineness,
+        coins,
+    };
+    quote(order.trade(ctx))
+}
+
+fn hoard_counter(ctx: &SimContext) -> Option<HoardCounter> {
+    let trade = &ctx.world.try_get::<PrivateBanks>()?.trade;
+    let mut open = trade.iter().map(|&bank| (bank, counter(ctx, bank)));
+    let (bank, nation) = open.find_map(|(bank, at)| Some((bank, at.ok()?.1)))?;
+    let sale_limit = week_limit(ctx, bank);
+    let hoards = ctx.world.try_get::<PlayerHoards>()?;
+    let sold = hoards.sold_in(ctx.clock().turn, nation);
+    Some(HoardCounter {
+        bank,
+        nation,
+        sale_limit,
+        sold,
+        left: (sale_limit - sold).max(0),
+    })
 }
 
 pub fn credibility(ctx: &SimContext) -> CredibilityView {
@@ -135,6 +215,7 @@ pub fn credibility(ctx: &SimContext) -> CredibilityView {
         player_hoards: (0..continents).flat_map(|c| money.hoards(c)).collect(),
         hoard_fee_permille: config.hoard.fee_permille as i32,
         risk_permille: config.hoard.risk_permille as i32,
+        hoard_counter: hoard_counter(ctx),
     }
 }
 
@@ -238,13 +319,15 @@ impl Money<'_> {
         let rows = player.hoards.rows_of(continent);
         rows.map(|((issuer, fineness), coins)| {
             let premium = self.premium(continent, (issuer, fineness));
+            let value = hoard_offer(coins, premium);
             HoardRow {
                 continent,
                 issuer,
                 fineness,
                 coins,
                 premium: Fx::from_permille(premium),
-                value: hoard_offer(coins, premium),
+                value,
+                sale_fee: hoard_fee(value, self.config.hoard.fee_permille),
             }
         })
         .collect()

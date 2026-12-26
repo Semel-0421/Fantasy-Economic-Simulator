@@ -7,7 +7,8 @@ mod metals;
 pub(crate) use coinage::current_supply;
 pub use coinage::{CoinageView, ContinentCoinage, IssuedRow, NationCoinage};
 pub use credibility::{
-    credibility, ContinentMoney, CredibilityView, HoardRow, MoneyRow, NationCredibility,
+    buy_hoard_quote, credibility, sell_hoard_quote, ContinentMoney, CredibilityView, HoardCounter,
+    HoardQuote, HoardRow, MoneyRow, NationCredibility,
 };
 pub use fiscal::{FiscalView, NationFiscal};
 pub(crate) use metals::current_metals;

@@ -31,7 +31,7 @@ use super::{
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::metal_purchases::{close_metal_week, open_metal_week, MetalWeek};
-use crate::economy::mining_rights::weekly_allowances;
+use crate::economy::mining_rights::{fee_savings, weekly_allowances};
 use crate::economy::sovereign_sales::SovereignPurses;
 use crate::economy::{CurrencyState, HouseholdCash, MarketFlows, MarketStore};
 use crate::error::SimError;
@@ -628,6 +628,7 @@ impl System for ProductionSystem {
         let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
+        let fee_savings = fee_savings(&ctx.world, &ctx.services);
         let mut offers = std::mem::take(ctx.services.get_mut::<super::credit::BondOffers>());
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
@@ -642,6 +643,7 @@ impl System for ProductionSystem {
             output_capacity: &week.output_capacity,
             handed: &week.handed,
             seasonal_cost: &week.seasonal_cost,
+            fee_savings: &fee_savings,
             group_dividend: &mut group_dividend,
             bankrupt: &mut bankrupt,
             refunds: &mut refunds,

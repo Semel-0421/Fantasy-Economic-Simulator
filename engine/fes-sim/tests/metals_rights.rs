@@ -9,7 +9,7 @@ use common::metals::{
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::{GoodId, QualityGrade};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
-use fes_sim::agents::{BankState, PlayerState};
+use fes_sim::agents::{BankState, IncomeTaxState, PlayerState};
 use fes_sim::commands::mining::BuyMiningRight;
 use fes_sim::economy::coinage::{ARGEN, SOLITH};
 use fes_sim::economy::metals_math::mine_share;
@@ -263,20 +263,53 @@ fn missed_week_is_lost() {
 fn npc_mine_renews_when_it_can_pay() {
     let mut sim = world();
     let mine = mines(&sim, SOLITH)[0];
-    end_right(&mut sim, mine, 3);
+    end_right(&mut sim, mine, 3 + YEAR);
     set_facility_cash(&mut sim, mine, SOLITH_FEE + 700);
     let before = wallet(&sim, mine);
     run_rights(&mut sim, 2);
     assert_eq!(
         facility_cash(&sim, mine),
         SOLITH_FEE + 700,
-        "not before its last week"
+        "not before its last year"
     );
     run_rights(&mut sim, 3);
-    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + TERM);
+    assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + YEAR + TERM);
     assert_eq!(facility_cash(&sim, mine), 700);
     assert_eq!(wallet(&sim, mine), before + SOLITH_FEE);
     assert_eq!(allowed(&sim, mine), Some(CAPACITY / i64::from(YEAR)));
+}
+
+#[test]
+fn npc_mine_saves_the_fee_and_renews_in_its_last_year() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    let paid = |sim: &Simulation| sim.world().get::<IncomeTaxState>().facility_dividends[mine];
+    let ends = |sim: &Simulation| read(sim).expires_turn[row(sim, mine)];
+    let last_year = 3;
+    end_right(&mut sim, mine, last_year + YEAR);
+    let saved = SOLITH_FEE * i64::from(TERM - YEAR - last_year) / i64::from(TERM);
+    let mut events = Vec::new();
+    let mut idle_week_with = |sim: &mut Simulation, coins| {
+        set_facility_cash(sim, mine, coins);
+        idle_week(sim, mine, sim.turn());
+        events.extend(step(sim));
+    };
+    idle_week_with(&mut sim, saved);
+    assert_eq!(paid(&sim), 0, "the saved part of the fee is no dividend");
+    idle_week_with(&mut sim, 2 * saved);
+    assert!(paid(&sim) > 0, "what it has above that is");
+
+    set_facility_cash(&mut sim, mine, SOLITH_FEE);
+    run_rights(&mut sim, last_year - 1);
+    assert_eq!(ends(&sim), last_year + YEAR, "not before its last year");
+    set_turn(&mut sim, last_year);
+    idle_week_with(&mut sim, SOLITH_FEE - 1);
+    assert_eq!(ends(&sim), last_year + YEAR, "not without the whole fee");
+    idle_week_with(&mut sim, SOLITH_FEE);
+    assert_eq!(ends(&sim), last_year + YEAR + TERM, "in its last year");
+    events.extend(run_until(&mut sim, last_year + YEAR + 1));
+    let lapsed = |e: &SimEventRecord| matches!(e, SimEventRecord::MiningRightLapsed(_));
+    assert!(!events.iter().any(lapsed));
 }
 
 #[test]

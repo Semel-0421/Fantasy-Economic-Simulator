@@ -17,7 +17,7 @@ use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[cfg(test)]
 #[path = "upkeep_tests.rs"]
@@ -37,6 +37,8 @@ pub struct Upkeep<'a> {
     pub handed: &'a [i64],
     /// A full week's costs of a seasonal facility, else 0.
     pub seasonal_cost: &'a [i64],
+    /// By facility: what a mine keeps for its next right.
+    pub fee_savings: &'a BTreeMap<usize, i64>,
     /// Per group: dividends received this week.
     pub group_dividend: &'a mut [i64],
     pub bankrupt: &'a mut Vec<usize>,
@@ -150,7 +152,7 @@ impl Upkeep<'_> {
             let buffer = match self.seasonal_cost[f] {
                 0 => (upkeep + self.input_cost[f]) * i64::from(config.dividend_buffer_weeks),
                 week => week * i64::from(WEEKS_PER_YEAR),
-            };
+            } + self.fee_savings.get(&f).copied().unwrap_or(0);
             if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
                 let dividend =
                     Fx::mul_int_clamped(facilities.cash[f] - buffer, config.dividend_share.raw());

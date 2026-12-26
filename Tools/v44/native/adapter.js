@@ -76,13 +76,25 @@ function desktopAdapter(invoke, timeout = 600000) {
       if (code === 'no_funds' && text === 'You do not hold that many shares.') return '보유한 은행주 수량을 초과했습니다.'
       if (code === 'no_funds' && text === 'You do not hold that many units.') return '보유한 펀드 좌수를 초과했습니다.'
       if (code === 'cart_full' && payload?.to_warehouse) return '창고에 적재 공간이 부족합니다.'
+      if (code === 'no_licence' && (op === 'previewTravel' || op === 'travel'))
+        return '이 화물을 운송하려면 경로에 필요한 무역 면허를 갖춰야 합니다.'
       if (code === 'no_demand' && (args?.room === 0 || args?.room === '0'))
         return notices[code] + ' 남은 매입 가능 수량은 0개입니다.'
       return notices[code]
     }
     if (typeof text === 'string' && /[가-힣]/.test(text) && !/[a-z]/i.test(text)) notice = text
-    else if (op === 'previewTravel' || op === 'travel')
-      notice = '출발할 수 없습니다. 직행 경로, 적재량, 허가와 통화별 잔액을 확인하세요.'
+    else if (op === 'previewTravel' || op === 'travel') {
+      const stop = /^Stop at (\w+) first and ask about the road ahead\.$/.exec(text)
+      const place = stop && (window.names43?.placeName(stop[1]) || stop[1])
+      const travelNotices = new Map([
+        ['A journey is planned in a settlement.', '정착지에서 여정을 계획하세요.'],
+        ['The destination is on another continent.', '목적지가 다른 대륙에 있습니다.'],
+        ['No way over land to the destination.', '목적지까지 갈 수 있는 육로가 없습니다.'],
+        ['Only a way by road from end to end is insured.', '전 구간이 도로인 여정에만 보험을 들 수 있습니다.']
+      ])
+      notice = place ? `${place}에 먼저 들러 앞으로 갈 길을 확인하세요.`
+        : travelNotices.get(text) || '출발할 수 없습니다. 직행 경로, 적재량, 허가와 통화별 잔액을 확인하세요.'
+    }
     else if (op === 'previewTake' || op === 'take') {
       switch (text) {
         case 'Cannot take a request while travelling.': notice = '이동 중에는 의뢰를 받을 수 없습니다.'; break
@@ -108,6 +120,18 @@ function desktopAdapter(invoke, timeout = 600000) {
         ['Not enough collateral.', '담보가 부족합니다.'],
         ['The account does not hold that much.', '예금 잔액이 부족합니다.'],
         ['The deposit holds the margin on short sales.', '공매도 증거금은 인출할 수 없습니다.'],
+        ['Unknown continent.', '대륙을 확인할 수 없습니다.'],
+        ['That bank is not of this continent.', '해당 대륙에 속한 은행을 선택하세요.'],
+        ["That bank is not of the share's nation.", '주식이 속한 국가의 은행을 선택하세요.'],
+        ['The player holds this licence.', '이 대륙의 공매도 면허를 이미 보유하고 있습니다.'],
+        ['The licence needs a year of trading on this exchange.', '첫 거래로부터 1년이 지나야 공매도 면허를 살 수 있습니다.'],
+        ['The licence needs a deposit at this bank.', '공매도 면허를 사려면 이 은행에 예금이 필요합니다.'],
+        ['This short is held at another bank.', '이 공매도 포지션은 다른 은행이 맡고 있습니다.'],
+        ["Short selling needs this exchange's licence.", '이 대륙의 공매도 면허가 필요합니다.'],
+        ['No one lends so many shares.', '빌릴 수 있는 주식 수량을 초과했습니다.'],
+        ['The deposit at this bank does not cover the margin.', '이 은행의 예금이 공매도 증거금에 부족합니다.'],
+        ['The deposit at this bank cannot pay for them.', '이 은행의 예금으로 상환할 주식을 살 수 없습니다.'],
+        ['The international banks hold too few of those coins now.', '국제은행의 해당 통화 보유액이 부족합니다.'],
         ['Nothing to move, or no room.', business ? '옮길 화물이 없거나 적재 공간이 부족합니다.' : '재고와 적재 공간을 확인하세요.'],
         ['The amount is too small to exchange.', '환전 금액이 너무 작습니다.'],
         ['Disclosure adjustments are disabled.', '현재 공시 조정이 비활성화되어 있습니다.'],

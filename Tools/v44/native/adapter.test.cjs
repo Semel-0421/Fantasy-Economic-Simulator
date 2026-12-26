@@ -29,6 +29,10 @@ test('disabled actions and refusals share Korean and English reasons for every M
   assert.equal(reasonText({code:'other',text:'오류 Internal detail'}),fallback)
   assert.equal(reasonText('constructor'),fallback)
   assert.equal(translateEnglish(fallback),'The request was refused.')
+  const road = reasonText({code:'other',text:'Stop at k0n1r1c1 first and ask about the road ahead.'},'previewTravel')
+  assert.equal(translateEnglish(road),'Stop at k0n1r1c1 first and ask about the road ahead.')
+  const margin = reasonText({code:'other',text:'The deposit at this bank does not cover the margin.'},'previewCounter')
+  assert.equal(translateEnglish(margin),'Your deposit at this bank does not cover the short-sale margin.')
 })
 test('a shared code names what is really missing',()=>{
   const {reasonText}=context.window.gamePort

@@ -75,7 +75,13 @@ const untranslatedM3=[
   ['도보 이동','Walk'],
   ['농지 · 광산','Farmland · Mine'],
   ['솔리스 27 · 아르젠 38','Solith 27 · Argen 38'],
-  ['Aurelia 환산','In Aurelia currency']
+  ['Aurelia 환산','In Aurelia currency'],
+  ['공매도 대금 5 골드 · 진입 단가 2 골드 50 실버','Short sale proceeds 5 gold · Entry price 2 gold 50 silver'],
+  ['추가 대차 한도 3 shares · 최대 3 shares','Additional borrowing limit 3 shares · Up to 3 shares'],
+  ['증거금 5 골드 · 필요 증거금 6 골드 · 추가 납입 기준 4 골드','Margin 5 gold · Required margin 6 gold · Margin call level 4 gold'],
+  ['증거금 추가 납입 필요 · 13주차 진행 시 강제 상환 기준 확인','Margin top-up required · Forced cover check when week 13 advances'],
+  ['이번 주 판매 한도 5 골드 · 판매 완료 2 골드 · 매수 가능 3 골드','Weekly sale limit 5 gold · Sold 2 gold · Available to buy 3 gold'],
+  ['가격 5 골드 · 전량 매도 수수료 30 실버','Price 5 gold · Full sale fee 30 silver']
 ].flatMap(([source,expected])=>t(source)===expected?[]:[{source,expected,actual:t(source)}])
 assert.deepEqual(untranslatedM3,[])
 // Use the advertised amount as the player would, including the translated instruction.

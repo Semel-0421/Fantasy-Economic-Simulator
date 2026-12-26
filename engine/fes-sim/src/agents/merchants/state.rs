@@ -4,6 +4,7 @@ use super::exits::own_debts::debt_ages;
 use super::job::JobState;
 use super::AgentTable;
 use crate::agents::credit::{Liens, PaidLot};
+use crate::agents::intermediation::carriage::carriages_by_row;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{BankState, CargoTable, DevelopmentState, GroupTable, InputStore};
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -30,15 +31,6 @@ fn supply_legs(world: &WorldState) -> std::collections::BTreeMap<i32, bool> {
                 .map(move |dispatch| (dispatch.shipment, supplier))
         })
         .collect()
-}
-
-fn row_carriages(state: &JobState) -> std::collections::BTreeMap<i32, Vec<i32>> {
-    let mut rows = std::collections::BTreeMap::<_, Vec<_>>::new();
-    for &id in state.carriage_progress.keys() {
-        let row = state.carriage_assignments[&id].row;
-        rows.entry(row).or_default().push(id);
-    }
-    rows
 }
 
 /// R-46: a merchant row carrying for itself stays booked while its contract dispatches.
@@ -127,7 +119,7 @@ impl JobState {
         s.carriage_terms = take(&mut contracts.intermediation.carriage);
         s.carriage_assignments = take(&mut contracts.detailed_carriage);
         s.carriage_progress = take(&mut contracts.carriage_progress);
-        s.row_carriages = row_carriages(&s);
+        s.row_carriages = carriages_by_row(&s.carriage_progress, &s.carriage_assignments);
         s.earned_freight_unpaid = take(&mut contracts.earned_freight_unpaid);
         s.partnership = take(&mut contracts.partnership);
         s.aggregate_carriage = take(&mut contracts.aggregate_carriage);

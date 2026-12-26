@@ -98,6 +98,14 @@ impl Insurance {
         reserves.fill(1_000_000);
     }
 
+    /// The coins of the other currency area that its reserve can pay out.
+    fn reserve_abroad(&mut self, coins: i64) {
+        let ctx = self.sim.context_mut();
+        let node = ctx.world.get::<GroupTable>().node[self.insured[0] as usize];
+        let abroad = node_currency(ctx.services.get::<NodeTable>(), node);
+        ctx.world.get_mut::<BankState>().international_reserve[abroad as usize] = coins;
+    }
+
     fn balance(&self, group: i32) -> Balance {
         let period = QuarterStats::default();
         let filed = true_statement(self.sim.context(), group as usize, &period, None, None);
@@ -193,6 +201,48 @@ fn a_rest_worth_no_coin_abroad_is_written_off() {
     let written = written.filter(|entry| entry.kind == TransferKind::WriteOff);
     let written: Vec<_> = written.map(|e| (e.payer, e.payee, e.amount)).collect();
     assert_eq!(written, [(insurer, insured, 1)]);
+}
+
+#[test]
+fn a_claim_without_a_rate_waits_until_the_rate_is_back() {
+    let mut rig = Insurance::new();
+    let insurer = Account::Group(rig.insurer);
+    rig.owes(insurer, 0, 100);
+    rig.move_abroad(Fx::ZERO);
+    assert_eq!(rig.next_week(insurer, 100), 0);
+    assert_eq!((rig.stated().0, rig.cash(0)), (100, 0));
+    assert!(rig.world().journal.accruals().is_empty());
+    rig.move_abroad(Fx::ONE);
+    assert_eq!(rig.next_week(insurer, 0), 100);
+    assert_eq!((rig.stated(), rig.cash(0)), ((0, [0, 0]), 95));
+}
+
+#[test]
+fn an_insurer_without_coins_still_owes_the_claim() {
+    let mut rig = Insurance::new();
+    let insurer = Account::Group(rig.insurer);
+    rig.owes(insurer, 0, 100);
+    rig.owes(insurer, 1, 1);
+    rig.move_abroad(Fx::ONE);
+    assert_eq!(rig.next_week(insurer, 0), 0);
+    assert_eq!(rig.stated(), (101, [100, 1]));
+    assert!(rig.world().journal.accruals().is_empty());
+}
+
+#[test]
+fn a_claim_abroad_waits_for_the_reserve_of_the_other_currency() {
+    let mut rig = Insurance::new();
+    let insurer = Account::Group(rig.insurer);
+    rig.owes(insurer, 0, 100);
+    rig.move_abroad(Fx::ONE);
+    rig.reserve_abroad(0);
+    assert_eq!(rig.next_week(insurer, 200), 0);
+    assert_eq!((rig.stated(), rig.cash(0)), ((100, [100, 0]), 0));
+    rig.reserve_abroad(20);
+    // 20 for the insured and the fee of 1.
+    assert_eq!(rig.next_week(insurer, 0), 21);
+    assert_eq!((rig.stated(), rig.cash(0)), ((79, [79, 0]), 20));
+    assert!(rig.world().journal.accruals().is_empty());
 }
 
 #[test]

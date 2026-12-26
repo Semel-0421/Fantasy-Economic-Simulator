@@ -7,8 +7,7 @@ use crate::agents::intermediation::partnership::purse::{
     credit_freight, tagged_debt_ended, MemberPurse,
 };
 use crate::agents::intermediation::{
-    CarriageTerms, LateLiability, LoadingState, LossCause, Replacement, Settlement,
-    SettlementStatus,
+    CarriageTerms, LoadingState, LossCause, Replacement, Settlement, SettlementStatus,
 };
 use crate::economy::markets::InventoryBasis;
 use crate::stats::freight::FreightDelivery;
@@ -45,6 +44,7 @@ impl DetailedJob<'_> {
         if self.own_leg(id)
             || self.s.supply_legs.contains_key(&id)
             || terms.replacement.is_some()
+            || self.progress(id).charged()
             || self.r.turn < terms.deadline_turn
             || self.original_held(id) > 0
         {
@@ -231,8 +231,7 @@ impl DetailedJob<'_> {
         );
         let due_damages = damages - progress.damages_paid;
         let due_penalty = penalty - progress.penalties_paid;
-        let late = progress.late_liability;
-        let mut late = late.unwrap_or_else(|| LateLiability::since(self.r.turn));
+        let mut late = progress.late_with(self.r.turn, (due_damages, due_penalty));
         let owed_damages = due_damages + late.damages_interest;
         let owed_penalty = due_penalty + late.penalty_interest;
         let currency = terms.currency;

@@ -1000,3 +1000,15 @@ fn a_save_with_a_commission_balance_it_cannot_have_is_refused() {
     assert!(refused(&sim, &sim.save()), "negative");
     assert!(refused(&sim, &before_late_weeks(&sim)), "negative, older");
 }
+
+/// Commissions were no debts before version 16.
+#[test]
+fn an_older_save_with_a_commission_debt_is_refused() {
+    let (mut sim, case) = sold_shelf();
+    owe_as_before(&mut sim, &case, 0);
+    assert!(load(&sim, &before_late_weeks(&sim)).is_ok());
+    sale_without_coins(sim.context_mut(), &case);
+    assert_eq!(debts(&sim).len(), 1);
+    assert!(load(&sim, &sim.save()).is_ok());
+    assert!(load(&sim, &before_late_weeks(&sim)).is_err());
+}

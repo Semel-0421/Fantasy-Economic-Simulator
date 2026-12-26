@@ -83,7 +83,7 @@ impl Late<'_> {
 
     /// The interest that has run up on `principal`, with that of this week.
     fn run_up(&self, kind: LateDebt, since: i32, (principal, interest): (i64, i64)) -> i64 {
-        let owed = principal + interest;
+        let owed = principal.saturating_add(interest);
         grown(owed, self.interest(kind, since, owed)) - principal
     }
 }

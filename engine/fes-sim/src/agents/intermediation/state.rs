@@ -1,4 +1,4 @@
-use super::interest::owable;
+use super::interest::{owable, MOST_OWED};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::Account;
 use crate::world::UndoList;
@@ -652,6 +652,25 @@ impl CarriageProgress {
             toll_arrears: Vec::new(),
             late_liability: None,
         }
+    }
+
+    /// The late liability, begun in `week` if there is none. Its interest stops where it and what
+    /// is due of the damages or the penalty reach `MOST_OWED`.
+    pub(crate) fn late_with(&self, week: i32, (damages, penalty): (i64, i64)) -> LateLiability {
+        let late = self.late_liability;
+        let late = late.unwrap_or_else(|| LateLiability::since(week));
+        let within = |interest: i64, due: i64| interest.min((MOST_OWED - due.max(0)).max(0));
+        LateLiability {
+            damages_interest: within(late.damages_interest, damages),
+            penalty_interest: within(late.penalty_interest, penalty),
+            ..late
+        }
+    }
+
+    /// Whether the units missing at the end of the contract were settled in coins: paid, or owed
+    /// late. No replacement comes after that.
+    pub(crate) fn charged(&self) -> bool {
+        self.late_liability.is_some() || self.damages_paid > 0 || self.penalties_paid > 0
     }
 
     /// Whether the row of an own leg closed at `closed` still has its empty return to finish.

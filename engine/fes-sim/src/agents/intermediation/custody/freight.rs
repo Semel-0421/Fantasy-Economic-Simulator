@@ -5,7 +5,7 @@ use crate::agents::intermediation::carriage::settlement::{
 };
 use crate::agents::intermediation::partnership::purse::credit_freight;
 use crate::agents::intermediation::{
-    DeadlineValue, LateLiability, LoadingState, LossCause, Settlement, SettlementStatus,
+    DeadlineValue, LoadingState, LossCause, Settlement, SettlementStatus,
 };
 use crate::agents::merchants::exits::estate::ClientGoods;
 use crate::agents::ContractTable;
@@ -76,9 +76,9 @@ fn record_liability(ctx: &mut SimContext, id: i32, original_held: i32) -> (i32, 
         progress.fault_weeks,
         LossCause::Late,
     );
-    let late = progress
-        .late_liability
-        .unwrap_or_else(|| LateLiability::since(ctx.turn()));
+    let due_damages = damages.saturating_sub(progress.damages_paid);
+    let due_penalty = penalty.saturating_sub(progress.penalties_paid);
+    let late = progress.late_with(ctx.turn(), (due_damages, due_penalty));
     let damage_debt = Debt {
         debtor: terms.carrier,
         creditor: terms.owner,
@@ -86,12 +86,12 @@ fn record_liability(ctx: &mut SimContext, id: i32, original_held: i32) -> (i32, 
         kind: DebtKind::Shipper,
         accrual_turn: ctx.turn(),
         row: Some(table.detailed_carriage[&id].row),
-        outstanding: damages.saturating_sub(progress.damages_paid) + late.damages_interest,
+        outstanding: due_damages + late.damages_interest,
     };
     let delay_debt = Debt {
         creditor: terms.shipper,
         currency: terms.currency,
-        outstanding: penalty.saturating_sub(progress.penalties_paid) + late.penalty_interest,
+        outstanding: due_penalty + late.penalty_interest,
         ..damage_debt.clone()
     };
     let table = ctx.world.get_mut::<ContractTable>();

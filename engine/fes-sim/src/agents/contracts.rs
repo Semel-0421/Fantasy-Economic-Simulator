@@ -8,7 +8,7 @@ use super::intermediation::relocation::Relocations;
 use super::intermediation::tax::CompanyTaxLedger;
 use super::intermediation::{
     read_count, AgencyShelf, AggregateCarriage, CarriageAssignment, CarriageProgress, Debt,
-    Dismissal, IntermediationState, LateLiability, SettlementStatus, Wire,
+    DebtKind, Dismissal, IntermediationState, LateLiability, SettlementStatus, Wire,
 };
 use super::merchants::exits::ExitBook;
 use crate::stats::Account;
@@ -226,7 +226,9 @@ impl ContractTable {
                 return false;
             }
         }
-        self.valid_carriage_progress()
+        let mut carriages = self.intermediation.carriage.values();
+        carriages.all(|terms| (0..=MOST_OWED).contains(&terms.penalty))
+            && self.valid_carriage_progress()
             && self.valid_aggregate_shipments()
             && self
                 .loaded_titles
@@ -252,7 +254,7 @@ impl ContractTable {
                 && progress.fault_weeks >= 0
                 && progress.toll_arrears.iter().all(|arrear| {
                     [progress.dispatch, progress.replacement_dispatch].contains(&arrear.dispatch)
-                        && arrear.debt.kind == super::intermediation::DebtKind::Toll
+                        && arrear.debt.kind == DebtKind::Toll
                         && owable(arrear.debt.outstanding)
                         && arrear.debt.currency >= 0
                 })
@@ -306,12 +308,14 @@ impl ContractTable {
     }
 
     /// An unpaid commission is a debt since version 16; before, it was a balance of its agency.
-    fn valid_commission_balances(&self, version: i32) -> bool {
+    fn valid_commissions(&self, version: i32) -> bool {
+        let older = version <= BEFORE_LATE_WEEKS;
         let mut agencies = self.intermediation.agencies.values();
+        let mut debts = self.intermediation.debts.iter();
         agencies.all(|terms| match terms.commission_balance {
             0 => true,
-            balance => version <= BEFORE_LATE_WEEKS && owable(balance),
-        })
+            balance => older && owable(balance),
+        }) && !(older && debts.any(|debt| debt.kind == DebtKind::Commission))
     }
 
     fn valid_unpaid_freight(&self, id: i32, progress: &CarriageProgress) -> bool {
@@ -450,7 +454,7 @@ impl Component for ContractTable {
         if reader.remaining() != 0
             || (!table.custody.is_empty() && !table.custody.valid(&table))
             || !table.valid_assignments()
-            || !table.valid_commission_balances(version)
+            || !table.valid_commissions(version)
             || table
                 .loaded_titles
                 .iter()

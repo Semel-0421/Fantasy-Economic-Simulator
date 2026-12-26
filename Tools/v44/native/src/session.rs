@@ -868,6 +868,17 @@ mod tests {
                 json!({"destination":-1,"guards":false,"insurance":false}),
             ),
             (
+                "PlannedJourney",
+                "plannedJourney",
+                json!({"destination":-1,"way":"time","guards":false,"insurance":false}),
+            ),
+            (
+                "WalkTiles",
+                "walkTiles",
+                json!({"tiles":[-1],"guards":false}),
+            ),
+            ("LeaveGoods", "leaveGoods", json!({"good":-1,"quantity":0})),
+            (
                 "TakeRequest",
                 "take",
                 json!({"request":"invalid","qty":"0"}),
@@ -900,9 +911,16 @@ mod tests {
             .lines()
             .skip(1)
             .map(|line| line.split(',').next().unwrap().trim_matches('"'))
-            .chain(["BuyMiningRight", "TakeUpRight"])
+            .chain([
+                "BuyMiningRight",
+                "TakeUpRight",
+                "BuyHoard",
+                "SellHoard",
+                "PlannedJourney",
+                "WalkTiles",
+                "LeaveGoods",
+            ])
             .collect::<BTreeSet<_>>();
-        assert_eq!(cases.len(), 41);
         assert_eq!(
             cases.iter().map(|item| item.0).collect::<BTreeSet<_>>(),
             listed
@@ -1145,13 +1163,20 @@ mod tests {
 
     #[test]
     fn free_tile_orders_run_through_the_session() {
-        use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
-
         let dir = tempfile::tempdir().unwrap();
         let mut session = Session::new(dir.path().join("manual.slot"));
         let start = call(&mut session, "start", json!({}));
+        let good = start["goods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["stock"].as_i64().is_some_and(|n| n > 0))
+            .expect("a good in stock")["good"]
+            .clone();
+        call(&mut session, "buy", json!({"good":good,"qty":1}));
+        let loaded = call(&mut session, "view", json!({}));
         let rows = call(&mut session, "tilesInReach", json!({"guards":false}));
-        assert_eq!(call(&mut session, "view", json!({})), start);
+        assert_eq!(call(&mut session, "view", json!({})), loaded);
         let game = session.current.as_ref().unwrap().game().unwrap();
         let map = game.0.context().services.map.tiles.as_ref().unwrap();
         let row = rows
@@ -1178,18 +1203,12 @@ mod tests {
         );
         assert!(walked["journey"]["arrivalWeek"].is_null());
 
-        let mut game = session.current.as_ref().unwrap().game().unwrap();
-        game.0
-            .context_mut()
-            .world
-            .get_mut::<CargoTable>()
-            .change(PLAYER_CART, 0, 1);
-        let ledger = walked["ledger"].clone();
-        session.current = Some(Snapshot::capture(&game, ledger).unwrap());
-        session.live = Some(game);
-        let loaded = call(&mut session, "view", json!({}));
-        assert_eq!(loaded["journey"]["waitLimit"], "carrying_goods");
-        let discarded = call(&mut session, "leaveGoods", json!({"good":0,"quantity":1}));
+        assert_eq!(walked["journey"]["waitLimit"], "carrying_goods");
+        let discarded = call(
+            &mut session,
+            "leaveGoods",
+            json!({"good":good,"quantity":1}),
+        );
         assert!(
             discarded["journey"]["roadCargo"]
                 .as_array()

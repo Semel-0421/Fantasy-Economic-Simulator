@@ -9,7 +9,10 @@ pub fn view(ctx: &SimContext) -> Value {
     let metals = views::metals(ctx);
     let credibility = views::credibility(ctx);
     let supply = coinage.continents.iter().find(|c| c.continent == continent);
-    let standard = credibility.continents.iter().find(|c| c.continent == continent);
+    let standard = credibility
+        .continents
+        .iter()
+        .find(|c| c.continent == continent);
     let nations: Vec<_> = coinage.nations.iter().filter(|n| n.continent == continent).map(|n| {
         let credit = credibility.nations.iter().find(|c| c.nation == n.nation);
         let metal = metals.nations.iter().find(|m| m.nation == n.nation);
@@ -38,13 +41,20 @@ pub fn actions(money: &Value, here: &views::BankHere) -> [Value; 2] {
         let issuer = standard["issuer"].as_i64().unwrap();
         let fineness = standard["fineness"].as_i64().unwrap();
         buy.push(json!({"label":format!("표준 주화 · 국가 {issuer} · 순도 {fineness}‰"),"args":{"bank":here.trade}}));
-        for h in money["hoards"].as_array().unwrap().iter().filter(|h| h["continent"] == money["continent"]) {
+        for h in money["hoards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|h| h["continent"] == money["continent"])
+        {
             sell.push(json!({"label":format!("국가 {} · 순도 {}‰ · 비축 {} 코인",h["issuer"],h["fineness"],h["amount"].as_str().unwrap()),
                 "args":{"bank":here.trade,"issuer":h["issuer"],"fineness":h["fineness"]}}));
         }
     }
     let input = json!({"key":"amount","label":"비축 액면","min":1});
     let note = "무역은행 지점에서 거래합니다. 비축 주화에는 이자가 붙지 않습니다.";
-    [json!({"op":"BuyHoard","title":"주화 비축 매수","note":note,"options":buy,"input":input}),
-        json!({"op":"SellHoard","title":"주화 비축 매도","note":note,"options":sell,"input":input})]
+    [
+        json!({"op":"BuyHoard","title":"주화 비축 매수","note":note,"options":buy,"input":input}),
+        json!({"op":"SellHoard","title":"주화 비축 매도","note":note,"options":sell,"input":input}),
+    ]
 }

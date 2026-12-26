@@ -8,7 +8,7 @@ async function main(){
     desk = await Desk.open(bridge)
     await desk.load([{do:'at',needs:['seat','international']},{do:'fund'}])
     const before = await desk.view()
-    assert.equal(before.money.cash,before.balance)
+    assert.equal(before.money.cash,String(before.balance))
     await desk.click('#insights')
     await desk.click('#reportTab5')
     assert.match(await desk.page.innerText('.reportRows'),/현지 현금/)

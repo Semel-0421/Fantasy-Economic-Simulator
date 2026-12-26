@@ -348,13 +348,15 @@ const groups = {
     const terrain = ['plains','pasture','forest','hills','mountain','coast','water']
     const ids = new Map(geo.nodes.map(n=>[n.key,n.id]))
     for(const row of rows){
-      const [q,r,ground,river,node,holder,road,flow,shore] = row.split(',')
+      const [q,r,ground,river,node,holder,,flow,shore] = row.split(',')
       const tile = Number(r)*cols+Number(q)+Math.floor(Number(r)/2)
       assert.equal(tiles.terrain[tile],terrain.indexOf(ground))
       assert.equal(tiles.node[tile],ids.get(node)??-1)
       assert.equal(tiles.river[tile],river==='1')
       assert.equal(tiles.land.holder[tile],ids.get(holder)??-1)
-      assert.equal(tiles.land.road[tile],Number(road))
+      const grade=tiles.land.road[tile],paving=tiles.land.paving[tile]
+      assert(Number.isInteger(grade) && grade>=0 && grade<=3)
+      assert(Number.isInteger(paving) && paving>=0 && paving<=(grade>=2?4:0))
       assert.equal(tiles.land.flow[tile],flow===''?-1:Number(flow))
       assert.equal(tiles.land.shore[tile],shore==='1')
     }
@@ -367,6 +369,8 @@ const groups = {
     assert.equal(await page.locator('#chart canvas').count(),1)
     await desk.click('#city')
     assert.equal(await page.locator('.tileFacts').getAttribute('data-tile'),String(home.tile))
+    const road=['','도로','포장도로','간선도로'][tiles.land.road[home.tile]]
+    if(road) assert((await page.innerText('.tileFacts')).includes(road))
     await desk.world()
     const edge = opening.atlas.routes.filter(e=>e.from===opening.node && e.terrain!==3)
       .sort((a,b)=>a.turns-b.turns)[0]

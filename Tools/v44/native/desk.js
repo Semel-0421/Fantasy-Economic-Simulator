@@ -472,11 +472,11 @@
         const available=rows.filter(row=>row.affordable)
         quote={guards,available}
         const choices=available.map((row,index)=>{
-          const fees=row.tolls.reduce((sum,toll)=>sum+BigInt(toll.coins),0n)
+          const fees=row.tolls.map(toll=>atlas.wallet(view,toll.currency)+' '+money(toll.coins)).join(' / ')
           const cost=BigInt(row.carriage)+BigInt(row.baseFee)+BigInt(row.guards)
           return '<option value="'+index+'">타일 '+row.tile+' · 이동 '+row.timePermille/10+
-            '% · 남은 시간 '+row.leftPermille/10+'% · '+money(cost)+
-            (fees?' · 통행료 '+money(fees):'')+'</option>'
+            '% · 남은 시간 '+row.leftPermille/10+'% · '+atlas.wallet(view,row.currency)+' '+money(cost)+
+            (fees?' · 통행료 '+fees:'')+'</option>'
         }).join('')
         notice('')
         root.inert=false

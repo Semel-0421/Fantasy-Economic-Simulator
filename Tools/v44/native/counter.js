@@ -349,7 +349,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const restricted=id=>branch!=null&&v.holdings.company==null&&['BankTransfer','TakeLoan','RepayLoan'].includes(id)
     const a=action(op)
     const hoards=(v.money?.hoards??[]).map(h=>['주화 비축',
-      '대륙 '+h.continent+' · 국가 '+h.issuer+' · 순도 '+number(h.fineness)+'‰ · 비축 액면 '+money(h.amount),h.value])
+      '대륙 '+h.continent+' · 국가 '+h.issuer+' · 순도 '+number(h.fineness)+'‰ · 비축 액면 '+money(h.amount)+' · 수수료 차감 전',h.value])
     const income=(v.shareIncome??[]).flatMap(r=>[['올해 주식 소득','국가 '+r.nation,r.income],['현재 주식 소득세','국가 '+r.nation,r.tax]])
     const entries=a?a.options:[...v.accounts,...hoards,...income]
     const last=Math.max(0,Math.ceil(entries.length/5)-1)

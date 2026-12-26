@@ -330,7 +330,11 @@ pub fn private_banks(ctx: &SimContext, view: views::PrivateBanksView) -> Value {
         let loan = loans.iter().find(|l| l.lender == b.lender);
         let debt = loan.map_or(0, |l| l.balance);
         let margin = &b.margin_terms;
-        let advertised: Vec<_> = b.terms.iter().map(|(weeks,rate)| json!([weeks,rate.mul_int(10_000)])).collect();
+        let advertised: Vec<_> = b
+            .terms
+            .iter()
+            .map(|(weeks, rate)| json!([weeks, rate.mul_int(10_000)]))
+            .collect();
         let is_main = main.get(b.nation as usize) == Some(&b.bank);
         let orders = crate::bank::orders(ctx, &here, &b, branch, is_main, debt);
         let transfers: Vec<_> = p
@@ -616,12 +620,12 @@ mod tests {
         assert!(settle_available(&mut seasoned, "SellShort")?);
         let mut resumed = Game::from_bytes(&seasoned.bytes()?)?;
         let positions = views::shares(resumed.0.context()).shorts;
-        let [(position, bank)] = positions.as_slice() else {
+        let [(position, custodian)] = positions.as_slice() else {
             panic!("one short after reload")
         };
         let book = resumed.view()?;
         let short = &book["shortBook"]["positions"][0];
-        assert_eq!(short["bank"], *bank);
+        assert_eq!(short["bank"], *custodian);
         assert_eq!(short["count"], position.count);
         assert_eq!(
             short["outstanding"],

@@ -301,17 +301,18 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       }else if(paired && !active && (r.from>=r.to || chosen.has(r.to+':'+r.from)))continue
       const from=points.get(r.from),to=points.get(r.to)
       const route=world?.routePoint && geography.route_tiles?.[index]?.map(world.routePoint)
-      // Some named connections have no tile path. Show their endpoints when selected.
-      if(world?.routePoint && !route?.length && !active && r.terrain!==3)continue
+      const schematic=world?.routePoint && !route?.length
+      if(schematic && !active && r.terrain!==3)continue
       const chain=route?.length?route:[from,to]
       const segments=chain.slice(1).flatMap((b,i)=>world?worldSegments(chain[i],b,world.period):[[chain[i],b]])
       for(const [part,[a,b]] of segments.entries()){
         const cls='road'+r.terrain+(active?' chosen':'')
         const arrow=(paired && !active)||part!==segments.length-1?'':' marker-mid="url(#direction)"'
         const coords=`${a.x},${a.y} ${(a.x+b.x)/2},${(a.y+b.y)/2} ${b.x},${b.y}`
-        const art=world?routeArt(a,b,r.terrain,active):''
-        const casing=world?`<polyline class="track ${cls}" points="${coords}"/>`:''
-        const stroke=`<polyline class="${cls}" points="${coords}"${arrow}/>`
+        const art=world&&!schematic?routeArt(a,b,r.terrain,active):''
+        const casing=world&&!schematic?`<polyline class="track ${cls}" points="${coords}"/>`:''
+        const stroke=schematic?`<polyline class="${cls}" points="${coords}"${arrow}><title>타일 경로 미공개 · 연결 개략도</title></polyline>`:
+          `<polyline class="${cls}" points="${coords}"${arrow}/>`
         const layer=active?highlight:lines
         layer.push(casing+art+stroke)
       }

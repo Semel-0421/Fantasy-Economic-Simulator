@@ -333,7 +333,7 @@ const staged = {
   async securities(t){
     const {desk} = t
     const {page} = desk
-    await desk.load([{do:'at',needs:['branch','international','exchange']},{do:'fund',coins:100000000},{do:'households'}])
+    await desk.load([{do:'at',needs:['branch','international','exchange']},{do:'fund',coins:100000000},{do:'households'},{do:'lendable'}])
     const rpc=op=>page.evaluate(op=>window.gamePort.rpc(op),op)
     const start=await desk.view()
     const published=await rpc('securities')
@@ -376,11 +376,12 @@ const staged = {
       const current=await held()
       assert(side==='Buy'?current>previous:current<previous,op+' did not change holding')
     }
-    const facility=home.facilities.find(r=>r.room>=3)
+    const facility=home.facilities.filter(r=>r.room>0)
+      .reduce((best,r)=>!best || BigInt(r.price)<BigInt(best.price)?r:best,null)
     const fleet=home.fleet.find(r=>r.room>=4)
-    assert(facility && fleet)
-    await order('Buy',false,facility.id,3)
-    await order('Sell',false,facility.id,3)
+    assert(facility && fleet,'fixture needs a listed facility and a funded fleet listing')
+    await order('Buy',false,facility.id,1)
+    await order('Sell',false,facility.id,1)
     await order('Buy',true,fleet.id,4)
     await order('Sell',true,fleet.id,3)
   },

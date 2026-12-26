@@ -188,6 +188,10 @@
     '이번 주 거래를 시작할 수 없습니다.':'Trading cannot start this week.','예금 사용 여부를 확인하세요.':'Check whether to use your deposit.','품목을 확인하세요.':'Check the goods.','영수증 번호를 확인하세요.':'Check the receipt number.',
     '거래를 처리할 수 없습니다.':'The trade could not be processed.','거래 영수증을 확인할 수 없습니다.':'The trade receipt could not be checked.','{} #개':'{} ×#','{} #주 → #주':'{} # → #','펀드 좌수':'Fund units','보유 주식':'Shares held','{} #':'{} #',
     // More refusals
+    '이 주식은 상장된 대륙의 은행 지점에서 거래하세요.':'Trade these shares at a bank branch on their listed continent.',
+    '다른 대륙의 주식은 통합 거래소에서 거래하세요.':'Trade shares from another continent at a unified exchange.',
+    '이동 경로를 확인할 수 없습니다.':'The route could not be checked.',
+    '상장 대륙의 은행 지점이나 통합 거래소에서 거래합니다.':'Trade at a bank branch on the listed continent or at a unified exchange.',
     '엔진 연결 대기 중':'Waiting for the game engine','남은 매입 가능 수량은 0개입니다.':'No more can be sold here now.','결과 확인 중입니다. 다시 누르면 영수증만 조회합니다.':'Checking the result. Press again to look up the receipt only.','영수증을 확인할 수 없어 변경을 중단했습니다.':'Stopped: the receipt could not be checked.','이전 요청을 확인했습니다. 상태를 다시 조회하세요.':'The last request was found. Refresh to see it.',
     '다른 명령에 이미 사용된 요청 번호입니다.':'This order number was already used for another action.','매입 영수증을 찾을 수 없습니다.':'The purchase receipt was not found.','취소 기간이 지났거나 이미 취소된 매입입니다.':'It is too late, or the purchase was already cancelled.',
     '매입한 수량이 모두 수레에 있어야 취소할 수 있습니다.':'You can cancel only while all of it is in your cart.','이동 중에만 기다릴 수 있습니다.':'You can wait only on the road.','수레에 상품이 있으면 이동 중에 기다릴 수 없습니다.':'You cannot wait on the road with goods in your cart.',

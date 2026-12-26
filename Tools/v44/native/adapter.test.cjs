@@ -4,13 +4,18 @@ const vm=require('node:vm')
 const fs=require('node:fs')
 const context={window:{},setTimeout,clearTimeout}
 vm.runInNewContext(fs.readFileSync(__dirname+'/adapter.js','utf8'),context)
-test('disabled actions and refusals share Korean reasons for every M2 code',()=>{
+test('disabled actions and refusals share Korean and English reasons for every M3 code',()=>{
   const {reasonText}=context.window.gamePort
+  const english={window:{},localStorage:{getItem:()=>'{"language":"en"}'},
+    document:{documentElement:{},body:{nodeType:1,getAttribute:()=>null,childNodes:[]}},
+    MutationObserver:class{observe(){}}}
+  vm.runInNewContext(fs.readFileSync(__dirname+'/english.js','utf8'),english)
+  const {translateEnglish}=english.window
   const codes=`not_arrived invalid_quantity not_traded_here travelling no_licence cart_full
     no_funds no_stock no_bidder no_demand cancel_instead scenario_unsupported week_not_open
     queue_not_empty not_immediate request_conflict receipt_not_found receipt_expired
     receipt_not_in_cart remote_node not_travelling carrying_goods week_spent needs_company
-    not_offered old_save`.split(/\s+/)
+    not_offered trade_on_continent unified_exchange_only old_save`.split(/\s+/)
   const fallback=reasonText('other')
   for(const code of codes){
     const message=reasonText({code,text:'Internal detail',args:{unknown:999}})
@@ -18,10 +23,12 @@ test('disabled actions and refusals share Korean reasons for every M2 code',()=>
     assert.notEqual(message,fallback,code)
     assert.match(message,/[가-힣]/)
     assert.doesNotMatch(message,/[a-z]|999/i)
+    assert.doesNotMatch(translateEnglish(message),/[가-힣]/,code)
   }
   for(const room of [0,'0']) assert.match(reasonText({code:'no_demand',args:{room}}),/0개/)
   assert.equal(reasonText({code:'other',text:'오류 Internal detail'}),fallback)
   assert.equal(reasonText('constructor'),fallback)
+  assert.equal(translateEnglish(fallback),'The request was refused.')
 })
 test('a shared code names what is really missing',()=>{
   const {reasonText}=context.window.gamePort

@@ -62,6 +62,8 @@ function desktopAdapter(invoke, timeout = 600000) {
     week_spent: '이번 주에는 이미 이동하거나 기다렸습니다.',
     needs_company: '국립은행을 이용하려면 회사를 설립하세요.',
     not_offered: '은행에서 제공하지 않는 서비스입니다.',
+    trade_on_continent: '이 주식은 상장된 대륙의 은행 지점에서 거래하세요.',
+    unified_exchange_only: '다른 대륙의 주식은 통합 거래소에서 거래하세요.',
     old_save: '이전 버전의 저장 기록은 열 수 없습니다. 파일은 그대로 보관됩니다.'
   }
 

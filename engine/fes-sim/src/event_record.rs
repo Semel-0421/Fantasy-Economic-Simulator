@@ -153,6 +153,7 @@ event_records! {
     RoadBuilt => crate::agents::roads::RoadBuilt,
     RoadLost => crate::agents::roads::RoadLost,
     ShareCountChanged => crate::agents::share_capital::ShareCountChanged,
+    SharesSold => crate::commands::securities::SharesSold,
     ShortCalled => crate::agents::shorts::ShortCalled,
     ShortsCovered => crate::agents::shorts::ShortsCovered,
     StateProjectFinished => crate::agents::state_projects::StateProjectFinished,

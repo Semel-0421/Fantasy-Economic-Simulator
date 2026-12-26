@@ -65,10 +65,10 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
     assert!((12_600..=15_400).contains(&price), "price {price}");
 }
 
-/// Fails today: the workshop's group can pay for 3 of the 20 shares when the rumour comes
-/// (`.superpowers/sdd/m3-after/s2-share-sale.md`).
+/// The workshop's group cannot pay for all of them when the rumour comes: the nation's households
+/// buy on, and what the preview names is sold (DEC-129).
 #[test]
-#[ignore = "open: the group cannot pay for the shares on the rumour; plays seven full-scale weeks"]
+#[ignore = "long gate: plays eight weeks on the full-scale world"]
 fn the_shares_can_be_sold_on_the_rumour() {
     let mut sim = s2();
     let mut events = Vec::new();
@@ -79,7 +79,23 @@ fn the_shares_can_be_sold_on_the_rumour() {
         facility: workshop(&sim),
         count: GOLDEN_SHARES,
     };
-    assert_eq!(sim.preview_queued(&sale).error, None);
+    let preview = sim.preview_queued(&sale);
+    assert_eq!(preview.error, None);
+    sim.queue(Box::new(sale));
+    let sold = week(&mut sim);
+    let told = sold.iter().filter_map(|event| match event {
+        E::SharesSold(sold) => Some(*sold),
+        _ => None,
+    });
+    assert_eq!(told.collect::<Vec<_>>(), preview.share_sales);
+    let [sale] = preview.share_sales[..] else {
+        panic!("one sale: {:?}", preview.share_sales);
+    };
+    println!("s2 sale on the rumour: {sale:?}");
+    assert!(sale.to_group + sale.to_households > 0);
+    events.extend(sold);
+    let objective = |event: &&E| matches!(event, E::ObjectiveDone { .. });
+    assert_eq!(events.iter().filter(objective).count(), 2);
 }
 
 #[test]

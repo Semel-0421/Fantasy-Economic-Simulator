@@ -26,13 +26,16 @@ use fes_sim::commands::places::BuildRoad;
 use fes_sim::commands::private_bank::PrivateBankTransfer;
 use fes_sim::commands::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
+    SharesSold,
 };
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::news::{Article, ArticleKind, Issue, Paper};
 use fes_sim::stats::Account;
 use fes_sim::world::roads::{MAX_CONDITION, PLAYER_OWNER};
 use fes_sim::world::{NodeBanks, NodeTable, RoadState, RouteTable};
-use fes_sim::{views, Command, CommandResult, PlayerCommand, Simulation};
+use fes_sim::{
+    views, Command, CommandResult, PlayerCommand, RejectCode, SimEventRecord, Simulation,
+};
 
 const PLENTY: i64 = 100_000_000_000;
 
@@ -177,6 +180,179 @@ fn the_player_buys_shares_from_the_group_and_sells_them_back() {
     let view = views::shares(sim.context());
     assert_eq!(1, view.shares.len());
     assert_eq!(6, view.shares[0].count);
+}
+
+const NO_SHARE_BUYER: &str = "Nobody can pay for a share this week.";
+
+/// The player holds ten shares of a facility; its group can pay for `group` of them and the
+/// households of its nation offer enough for `households`, in both cases with some coins over.
+struct ShareSaleRig {
+    sim: Simulation,
+    facility: usize,
+    price: i64,
+}
+
+impl ShareSaleRig {
+    fn new(group: i64, households: i64) -> Self {
+        let mut sim = build_sample(&[]);
+        let facility = group_facility(&sim);
+        at_the_exchange(&mut sim, facility);
+        let shares = sim.context_mut().world.get_mut::<ShareTable>();
+        shares.add(facility as i32, PLAYER_HOLDER, 10);
+        let price = share_price_of(&sim, facility);
+        let mut rig = Self {
+            sim,
+            facility,
+            price,
+        };
+        rig.funds(group * price + price - 1, households * price + price - 1);
+        rig
+    }
+
+    fn group(&self) -> usize {
+        self.sim.world().get::<FacilityTable>().group[self.facility] as usize
+    }
+
+    /// The nation's towns that hold coins of their households.
+    fn towns(&self) -> Vec<i32> {
+        let nation = nation(&self.sim, self.facility) as usize;
+        let world = self.sim.world();
+        let nodes = &world.get::<PurseState>().nation_nodes[nation];
+        let cash = &world.get::<HouseholdCash>().cash;
+        let pays = |node: &i32| cash[*node as usize] > 0;
+        nodes.iter().copied().filter(pays).collect()
+    }
+
+    /// The group's coins, and this week's offers of the nation's households, on two towns.
+    fn funds(&mut self, group: i64, households: i64) {
+        let (at, towns) = (self.group(), self.towns());
+        only_offers(&mut self.sim, &[]);
+        let ctx = self.sim.context_mut();
+        ctx.world.get_mut::<GroupTable>().cash[at] = group;
+        let offers = ctx.services.get_mut::<BondOffers>();
+        offers.houses.fill(0);
+        for (town, coins) in towns
+            .iter()
+            .zip([households / 3, households - households / 3])
+        {
+            offers.houses[*town as usize] = coins;
+            ctx.world.get_mut::<HouseholdCash>().cash[*town as usize] = coins;
+        }
+    }
+
+    fn sale(&self, count: i32) -> SellShare {
+        SellShare {
+            facility: self.facility as i32,
+            count,
+        }
+    }
+
+    /// Shares of the player and of the households; coins of the player, the group and the towns;
+    /// what the households still offer this week.
+    fn state(&mut self) -> ([i32; 2], [i64; 3], i64) {
+        let nation = nation(&self.sim, self.facility);
+        let node = self.sim.world().get::<PlayerState>().node;
+        let player = *coins_at(&mut self.sim, node);
+        let (group, towns) = (self.group(), self.towns());
+        let ctx = self.sim.context();
+        let holders = [PLAYER_HOLDER, households_holder(nation)];
+        let shares = ctx.world.get::<ShareTable>();
+        let held = holders.map(|holder| shares.held(self.facility as i32, holder));
+        let sum = |column: &[i64]| towns.iter().map(|&town| column[town as usize]).sum();
+        let households = sum(&ctx.world.get::<HouseholdCash>().cash);
+        let coins = [
+            player,
+            ctx.world.get::<GroupTable>().cash[group],
+            households,
+        ];
+        (held, coins, sum(&ctx.services.get::<BondOffers>().houses))
+    }
+
+    /// Orders `count` shares sold: the preview names what the sale then does.
+    fn sells(&mut self, count: i32, [to_group, to_households]: [i32; 2]) {
+        let (sale, price) = (self.sale(count), self.price);
+        let (held, coins, offered) = self.state();
+        let money = total_money(&self.sim);
+        let preview = self.sim.preview_queued(&sale);
+        assert_eq!(preview.error, None);
+        let turn = self.sim.context().turn();
+        let continent = continent_of(&self.sim, nation(&self.sim, self.facility));
+        let sold = SharesSold {
+            facility: sale.facility,
+            requested: count,
+            to_group,
+            to_households,
+            price,
+            coins: i64::from(to_group + to_households) * price,
+            continent,
+            turn,
+        };
+        assert_eq!(preview.share_sales, [sold]);
+        assert_eq!(
+            self.state(),
+            (held, coins, offered),
+            "a preview sells nothing"
+        );
+        run(&mut self.sim, &sale);
+        let [group, households] = [to_group, to_households].map(|n| i64::from(n) * price);
+        let after = (
+            [held[0] - to_group - to_households, held[1] + to_households],
+            [
+                coins[0] + group + households,
+                coins[1] - group,
+                coins[2] - households,
+            ],
+            offered - households,
+        );
+        assert_eq!(self.state(), after);
+        assert_eq!(total_money(&self.sim), money);
+    }
+}
+
+#[test]
+fn a_share_sale_goes_on_to_the_households_where_the_group_cannot_pay() {
+    let mut rig = ShareSaleRig::new(3, 4);
+    rig.sells(10, [3, 4]);
+    let refused = rig.sim.preview_queued(&rig.sale(3)).error;
+    assert_eq!(refused.map(|r| r.text).as_deref(), Some(NO_SHARE_BUYER));
+}
+
+#[test]
+fn a_group_with_coins_buys_every_share_itself() {
+    ShareSaleRig::new(10, 4).sells(10, [10, 0]);
+}
+
+#[test]
+fn the_households_buy_the_shares_of_a_group_without_coins() {
+    ShareSaleRig::new(0, 12).sells(10, [0, 10]);
+}
+
+#[test]
+fn a_share_sale_nobody_can_pay_is_refused() {
+    let mut rig = ShareSaleRig::new(0, 0);
+    let (sale, before) = (rig.sale(10), rig.state());
+    let preview = rig.sim.preview_queued(&sale);
+    assert_eq!(preview.share_sales, []);
+    let refused = preview.error.expect("nobody can pay");
+    assert_eq!(refused.code, RejectCode::NoBidder);
+    assert_eq!(refused.text, NO_SHARE_BUYER);
+    assert_eq!(rig.state(), before);
+}
+
+/// The sale as ordered, through the Commands phase of the week.
+#[test]
+fn a_queued_share_sale_tells_who_bought() {
+    let mut rig = ShareSaleRig::new(3, 4);
+    let sale = rig.sale(10);
+    let sold = rig.sim.preview_queued(&sale).share_sales;
+    assert_eq!(sold.len(), 1);
+    rig.sim.queue(Box::new(sale));
+    let report = rig.sim.step().expect("step");
+    let told = report.events.iter().filter_map(|event| match event {
+        SimEventRecord::SharesSold(sold) => Some(*sold),
+        _ => None,
+    });
+    assert_eq!(told.collect::<Vec<_>>(), sold);
 }
 
 #[test]

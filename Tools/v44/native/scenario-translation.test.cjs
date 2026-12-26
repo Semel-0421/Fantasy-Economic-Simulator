@@ -36,6 +36,13 @@ test('recognizes both generations of authored gold amounts',()=>{
   }
 })
 
+test('translates the exact joined Chapter 2 introduction and rumour',()=>{
+  const intro="Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop's small group can buy back only a few shares. Local households may buy more, as far as their savings go. Your final wealth includes coins, deposits, shares at market price and bonds at face value."
+  const rumour='The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell what you can this week at the current price: the group and local households may not have the coins for every share. What you keep is at risk.'
+  assert.match(translate(intro),/10,000 골드.*현지 가계.*저축/)
+  assert.match(translate(rumour),/공방과 현지 가계.*남은 주식.*위험/)
+})
+
 const {format}=require('./money.js')
 const normalize=text=>normalizeScenarioMoneyText(text,silver=>format(silver,true))
 

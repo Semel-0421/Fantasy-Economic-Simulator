@@ -19,6 +19,8 @@ mod region;
 mod region_tests;
 mod services;
 mod session;
+#[cfg(test)]
+mod share_sale_tests;
 mod slot;
 mod story;
 mod trade;

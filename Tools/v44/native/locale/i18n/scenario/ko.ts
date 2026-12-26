@@ -72,6 +72,10 @@ export const scenarioKo: Record<string, string> = {
     '납품을 완료했어요. 약속된 보상은 {reward}, 실제 수령액은 {paid}입니다.',
   'Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group buys back only a few shares a week. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
     '10,000 골드를 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 한 주에 몇 주만 되사 줘요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
+  'Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group can buy back only a few shares. Local households may buy more, as far as their savings go. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
+    '10,000 골드를 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 몇 주만 되살 수 있어요. 현지 가계도 저축이 허락하는 만큼 더 살 수 있어요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
+  'The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell what you can this week at the current price: the group and local households may not have the coins for every share. What you keep is at risk.':
+    '공방이 도구를 실은 배를 잃었을지도 몰라요. 사실이라면 현금 대부분을 잃을 수 있어요. 이번 주에 현재 가격으로 팔 수 있는 만큼 파세요. 공방과 현지 가계가 모든 주식을 살 만큼 현금이 없을 수 있어요. 남은 주식은 여전히 위험을 안고 있어요.',
   'Earn 500 gold of net profit.':
     '순이익 500 골드 벌기',
   'Earn 1,000 gold of net profit.':

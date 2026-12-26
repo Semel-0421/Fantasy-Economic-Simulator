@@ -197,6 +197,36 @@ pub(crate) fn run_week(
     Ok(report)
 }
 
+fn share_sale(
+    row: &mut Value,
+    sale: &fes_sim::commands::securities::SharesSold,
+    (facility, count): (i32, i32),
+    turn: i32,
+) -> Result<(), crate::session::Refusal> {
+    let invalid = "주식 매도 결과를 확인할 수 없습니다.";
+    let filled = sale
+        .to_group
+        .checked_add(sale.to_households)
+        .ok_or(invalid)?;
+    if sale.facility != facility
+        || sale.requested != count
+        || sale.turn != turn
+        || sale.to_group < 0
+        || sale.to_households < 0
+        || !(1..=count).contains(&filled)
+    {
+        return Err(invalid.into());
+    }
+    row["filled"] = json!(filled);
+    row["shareSale"] = json!({
+        "facility":sale.facility,"requested":count,"filled":filled,
+        "toGroup":sale.to_group,"toHouseholds":sale.to_households,"remaining":count-filled,
+        "price":sale.price.to_string(),"coins":sale.coins.to_string(),
+        "continent":sale.continent,"turn":sale.turn
+    });
+    Ok(())
+}
+
 pub fn execute(
     game: &mut Simulation,
     actions: &Value,
@@ -232,6 +262,10 @@ pub fn execute(
     }
     let mut row = json!({"kind":op,"title":action["title"],"target":option["label"],"field":action["input"]["label"],
         "value":p["value"],"before":local_coins(game.context()).to_string(),"args":option["args"]});
+    let share_order = match &requested {
+        PlayerCommand::SellShare { facility, count } => Some((*facility, *count)),
+        _ => None,
+    };
     let quote = match &requested {
         PlayerCommand::BuyHoard { bank, coins } => {
             Some(views::buy_hoard_quote(game.context(), *bank, *coins))
@@ -269,6 +303,16 @@ pub fn execute(
         row["cashAfterOrder"] = json!(projected.purse.coins[local].to_string());
     }
     if !commit {
+        if let Some(order) = share_order {
+            let projected = game.preview_queued(requested.into_command().as_ref());
+            if let Some(reason) = projected.error {
+                return Err(reason.into());
+            }
+            let [sale] = projected.share_sales.as_slice() else {
+                return Err("주식 매도 결과를 확인할 수 없습니다.".into());
+            };
+            share_sale(&mut row, sale, order, game.turn())?;
+        }
         return Ok(row);
     }
     let label = match op {
@@ -278,6 +322,17 @@ pub fn execute(
     };
     let before = label.map(|_| position(game));
     let report = run_week(game, requested.clone())?;
+    if let Some(order) = share_order {
+        let sale = report
+            .events
+            .iter()
+            .find_map(|event| match event {
+                SimEventRecord::SharesSold(sale) if sale.facility == order.0 => Some(sale),
+                _ => None,
+            })
+            .ok_or("주식 매도 결과를 확인할 수 없습니다.")?;
+        share_sale(&mut row, sale, order, report.turn)?;
+    }
     if let (Some(label), Some(before)) = (label, before) {
         let after = position(game);
         row["filled"] = json!((after - before).abs());

@@ -48,6 +48,13 @@ test('disabled actions and refusals share Korean and English reasons for every M
   assert.equal(reasonText({code:'travelling',text:settlementText},'preview'),reasonText('travelling'))
   const margin = reasonText({code:'other',text:'The deposit at this bank does not cover the margin.'},'previewCounter')
   assert.equal(translateEnglish(margin),'Your deposit at this bank does not cover the short-sale margin.')
+  const rejectedSale={code:'no_bidder',text:'Nobody can pay for a share this week.'}
+  for(const op of ['previewCounter','counter']){
+    const notice=reasonText(rejectedSale,op,{op:'SellShare'})
+    assert.equal(notice,'이번 주에는 이 주식을 살 자금이 있는 매수자가 없습니다.')
+    assert.equal(translateEnglish(notice),rejectedSale.text)
+  }
+  assert.equal(reasonText(rejectedSale,'sell'),reasonText('no_bidder'))
   const minBond=reasonText({code:'other',text:'Bonds trade from one gold up.'},'previewCounter')
   assert.equal(minBond,'채권은 1 골드부터 거래할 수 있습니다.')
   assert.equal(translateEnglish(minBond),'Bonds trade at a face value of 1 gold or more.')

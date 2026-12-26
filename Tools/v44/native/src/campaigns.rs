@@ -14,7 +14,7 @@ use fes_sim::{
         Command,
         bonds::BuyBond,
         licenses::{BuyLicense, BuyTradeLicense},
-        securities::{BuyShare, SellShare},
+        securities::BuyShare,
         trade::{BuyGoods, SellGoods},
     },
     scenario::defs::{Effect, Trigger},
@@ -185,20 +185,42 @@ fn investments() {
     let held = s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER);
     assert_eq!(held, SHARES);
     assert!((1..=per_share * i64::from(held)).contains(&dividend.unwrap()));
-    order(
-        &mut s,
-        SellShare {
-            facility: workshop,
-            count: SHARES,
-        },
+    let bank = fes_sim::views::private_banks(s.context());
+    let actions = serde_json::Value::Array(crate::invest::actions(s.context(), &bank.banks));
+    let options = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["op"] == "SellShare")
+        .unwrap()["options"]
+        .as_array()
+        .unwrap();
+    let index = options
+        .iter()
+        .position(|option| option["args"]["facility"] == workshop)
+        .expect("the investment chapter lists the shares held");
+    let request = serde_json::json!({"op":"SellShare","index":index,"value":held.to_string()});
+    let turn = s.turn();
+    let quote = crate::counter::execute(&mut s, &actions, &request, false).unwrap();
+    assert_eq!(s.turn(), turn);
+    assert_eq!(
+        s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER),
+        held
+    );
+    let result = crate::counter::execute(&mut s, &actions, &request, true).unwrap();
+    let sale = &result["shareSale"];
+    assert_eq!(sale, &quote["shareSale"]);
+    let filled = sale["filled"].as_i64().unwrap() as i32;
+    assert!((1..held).contains(&filled));
+    assert!(sale["toHouseholds"].as_i64().unwrap() > 0);
+    assert_eq!(sale["remaining"], held - filled);
+    assert_eq!(
+        s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER),
+        held - filled
     );
     while s.statement().unwrap().weeks < 9 {
         tick(&mut s)
     }
-    assert_eq!(
-        s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER),
-        0
-    );
     let purse = fes_sim::views::purse(s.context());
     let cash = purse.coins[purse.local_continent as usize];
     let amount = cash / LEAST_BOND_PART * LEAST_BOND_PART;

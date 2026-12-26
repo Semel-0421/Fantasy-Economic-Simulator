@@ -244,7 +244,7 @@
     '만기 #주차':'due in week #','면허':'Licence','판매':'Sale','대륙 간 교역':'Trade between continents','상단 ## 회사채':'Company ## bond','보유 액면 #':'face value held #','보유 #주':'# shares held','매물 #주':'# shares for sale','미상환 #주':'# shares owed',
     '시설 주식':'Business shares','선단 주식':'Fleet shares','액면 금액':'Face value','수량(주)':'Shares','채권 매수':'Buy bonds','현지 은행에서 발행 여력이 있는 채권을 현금으로 매수합니다.':'Buy bonds the local bank can still issue, for cash.','채권 매도':'Sell bonds',
     '현지 은행에서 매수 제안이 있어야 매도할 수 있습니다.':'You can sell only if there is an offer to buy at the local bank.','시설 주식 매수':'Buy business shares','현지 은행에서 거래합니다. 매물과 현금을 확인하세요.':'Traded at the local bank. Check the shares for sale and your cash.',
-    '시설 주식 매도':'Sell business shares','상단의 현금이 부족하면 매도할 수 없습니다.':'You cannot sell if the buying company is short of cash.','공매도 면허 구입':'Buy short-selling licence','첫 거래 후 #주':'# weeks after your first trade','최소 예금 #':'deposit of at least #',
+    '시설 주식 매도':'Sell business shares','회사가 먼저 사고 현지 가계도 여유 자금으로 매수합니다. 체결되지 않은 주식은 계속 보유합니다.':'The company buys first, then local households can buy with their available funds. You keep any unsold shares.','공매도 면허 구입':'Buy short-selling licence','첫 거래 후 #주':'# weeks after your first trade','최소 예금 #':'deposit of at least #',
     '비용 #':'cost #','면허와 예금 증거금이 필요합니다. 주가가 오르면 손실이 발생합니다.':'You need a licence and a margin deposit. You lose money if the price rises.','공매도 상환':'Return borrowed shares',
     '예금으로 주식을 다시 사서 빌린 주식을 갚습니다.':'Uses your deposit to buy shares and give back the ones you borrowed.','선단 주식 매수':'Buy fleet shares','대륙 거래소에서 거래합니다. 매물과 현금을 확인하세요.':'Traded at the continent\'s exchange. Check the shares for sale and your cash.',
     '선단 주식 매도':'Sell fleet shares','대륙 거래소에서 보유한 수량까지 매도할 수 있습니다.':'Sell up to what you hold at the continent\'s exchange.',
@@ -356,6 +356,8 @@
     '아직 도착하지 않았습니다.':'You have not arrived yet.','수량을 1개 이상 입력하세요.':'Enter a quantity of 1 or more.','이 시장에서는 해당 상품을 거래하지 않습니다.':'This market does not trade that.','이동 중에는 이용할 수 없습니다.':'Not available on the road.',
     '이 나라에서 해당 상품을 판매하려면 허가가 필요합니다.':'You need a permit to sell that here.','수레에 적재 공간이 부족합니다.':'There is not enough room in your cart.','사용 가능한 자금이 부족합니다.':'You do not have enough money.','이용 가능한 재고가 없습니다.':'There is no stock.',
     '이 상품을 매입하려는 사람이 없습니다.':'Nobody wants to buy this.','현지 매입 한도에 도달했습니다.':'Local buyers want no more.','현지 매입 한도에 도달했습니다. 남은 매입 가능 수량은 0개입니다.':'Local buyers want no more.','요청이 거절되었습니다.':'The request was refused.',
+    '이번 주에는 이 주식을 살 자금이 있는 매수자가 없습니다.':'Nobody can pay for a share this week.',
+    '주식 매도 결과를 확인할 수 없습니다.':'The share sale result could not be verified.',
     '출발할 수 없습니다. 직행 경로, 적재량, 허가와 통화별 잔액을 확인하세요.':'You cannot set out. Check the direct route, cargo, permits and your cash in each currency.','보유량과 판매 허가, 현지 매입 수요를 확인하세요.':'Check your goods, permits and local buyers.','재고와 보유금, 적재량을 확인하세요.':'Check the stock, your cash and your cart.',
     '응답 대기 시간이 지났습니다.':'The game did not answer in time.','응답을 확인할 수 없습니다.':'The answer could not be read.','이전 요청을 처리하고 있습니다.':'Still working on the last request.','이전 버전의 저장 기록은 열 수 없습니다. 파일은 그대로 보관됩니다.':'Saves from older versions cannot be opened. The file is kept.'
   }

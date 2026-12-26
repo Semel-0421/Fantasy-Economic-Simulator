@@ -2,13 +2,14 @@ const assert=require('node:assert/strict')
 const test=require('node:test')
 const vm=require('node:vm')
 const fs=require('node:fs')
-const createCounter=vm.runInNewContext(fs.readFileSync(__dirname+'/counter.js','utf8')+'\ncreateCounter',{
-  window:{v44Money:require('./money.js'),gamePort:{reasonText:code=>'사유 '+code}}
-})
-function setup(company){
+const counterSource=fs.readFileSync(__dirname+'/counter.js','utf8')+'\ncreateCounter'
+function setup(company,english=false){
+  const createCounter=vm.runInNewContext(counterSource,{
+    window:{english,v44Money:require('./money.js'),gamePort:{reasonText:code=>'사유 '+code}}
+  })
   const stage={},fields={privateBank:{focus(){}},group:{focus(){}},place:{value:'0',focus(){}},placeActions:{}}
   const counter=createCounter({stage,button:()=>'',byId:id=>fields[id],safe:String,number:String,
-    atlas:{place:n=>n.replace('Aurelia City','아우렐리아 도시'),area:(level,i)=>(level==null?'노드':['대륙','나라'][level])+'명'+i}})
+    atlas:{place:n=>n.replace('Aurelia City','아우렐리아 도시'),area:(level,i)=>english?'Continent '+i:(level==null?'노드':['대륙','나라'][level])+'명'+i}})
   const view={journey:{active:false},balance:'1',holdings:{company,facilities:[]},
     settlement:{market:true,bankBranch:0,places:[{kind:'bank',key:'bank:0',actions:[
       {action:'deposit',code:'needs_company'},{action:'withdraw',code:null}]}]},
@@ -223,4 +224,22 @@ test('hoard receipt shows the quoted price, fee and exact total',()=>{
   assert.match(receipt,/가격 90,071,992,547,409 골드 90 실버 · 수수료 3 실버/)
   assert.match(receipt,/지불 합계 90,071,992,547,409 골드 93 실버/)
   assert.match(counter.receipt({...row,kind:'SellHoard',price:'100',fee:'3',total:'97'},false),/수령 합계 97 실버/)
+})
+
+test('share sale preview and ledger distinguish buyers and leave the unfilled shares held',()=>{
+  const {counter}=setup(0)
+  const row={kind:'SellShare',title:'주식 매도',target:'공방',value:'8',field:'수량',before:'1000',
+    shareSale:{requested:8,filled:5,toGroup:3,toHouseholds:2,remaining:3,price:'1006',coins:'5030',continent:0}}
+  for(const output of [counter.receipt(row,false),counter.summary(row)]){
+    assert.match(output,/신청 8주 · 체결 5주/)
+    assert.match(output,/회사 3주 · 가계 2주/)
+    assert.match(output,/미체결 3주 보유 유지/)
+    assert.match(output,/주당 10 골드 6 실버/)
+    assert.match(output,/대륙명0 수령액 50 골드 30 실버/)
+  }
+  const full={...row,shareSale:{...row.shareSale,requested:5,remaining:0}}
+  assert.doesNotMatch(counter.summary(full),/보유 유지/)
+  const english=setup(0,true).counter.summary(row)
+  assert.match(english,/Requested 8 shares · Filled 5 shares · Company 3 shares · Households 2 shares/)
+  assert.match(english,/Kept 3 shares unsold · Per share 10 gold 6 silver · Continent 0 proceeds 50 gold 30 silver/)
 })

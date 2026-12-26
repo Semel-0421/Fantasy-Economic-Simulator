@@ -163,14 +163,27 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     select.onchange()
     select.focus()
   }
+  function shareSaleSummary(sale){
+    const en=Boolean(window.english)
+    const amount=value=>window.v44Money.format(value,en)
+    return [
+      (en?'Requested ':'신청 ')+shares(sale.requested),(en?'Filled ':'체결 ')+shares(sale.filled),
+      (en?'Company ':'회사 ')+shares(sale.toGroup),(en?'Households ':'가계 ')+shares(sale.toHouseholds),
+      sale.remaining?(en?'Kept '+shares(sale.remaining)+' unsold':'미체결 '+shares(sale.remaining)+' 보유 유지'):'',
+      (en?'Per share ':'주당 ')+amount(sale.price),
+      atlas.area(0,sale.continent)+(en?' proceeds ':' 수령액 ')+amount(sale.coins)
+    ].filter(Boolean).join(' · ')
+  }
   function summary(row){
-    return [text(row.title),text(row.target,row.kind),row.value!=null?fieldName(row.field)+' '+rowValue(row):'',
+    return [text(row.title),text(row.target,row.kind),row.shareSale?shareSaleSummary(row.shareSale):
+      row.value!=null?fieldName(row.field)+' '+rowValue(row):'',
       row.detail?text(row.detail):'',row.position?text(row.position):'',row.closedLot!=null?'계약 종료 #'+row.closedLot:''].filter(Boolean).join(' · ')
   }
   function receipt(row,instant){
     return `<h3>${text(row.title)}</h3><p>${text(row.target,row.kind)}</p>
       <dl>${row.value==null?'':'<dt>'+fieldName(row.field)+'</dt><dd>'+rowValue(row)+'</dd>'}
       <dt>현재 거점 현금</dt><dd>${cash(row.before)}</dd></dl>
+      ${row.shareSale?'<p>'+shareSaleSummary(row.shareSale)+'</p>':''}
       ${!hoardOp(row.kind)||row.total==null?'':`<p>가격 ${money(row.price)} · 수수료 ${money(row.fee)}<br>
       ${row.kind==='BuyHoard'?'지불 합계 ':'수령 합계 '}${money(row.total)}
       · 주문 직후 예상 현금 ${cash(row.cashAfterOrder)}</p>`}

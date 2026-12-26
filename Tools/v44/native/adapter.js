@@ -86,6 +86,8 @@ function desktopAdapter(invoke, timeout = 600000) {
       if (code === 'no_funds' && text === 'The bank cannot pay that.') return '은행이 매도 대금을 지급할 수 없습니다.'
       if (code === 'no_funds' && text === 'You do not hold that many shares.') return '보유한 은행주 수량을 초과했습니다.'
       if (code === 'no_funds' && text === 'You do not hold that many units.') return '보유한 펀드 좌수를 초과했습니다.'
+      if (code === 'no_bidder' && payload?.op === 'SellShare' && ['counter','previewCounter'].includes(op))
+        return '이번 주에는 이 주식을 살 자금이 있는 매수자가 없습니다.'
       if (code === 'cart_full' && payload?.to_warehouse) return '창고에 적재 공간이 부족합니다.'
       if (code === 'no_licence' && travel)
         return '이 화물을 운송하려면 경로에 필요한 무역 면허를 갖춰야 합니다.'

@@ -224,7 +224,7 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
         action(
             "SellShare",
             "시설 주식 매도",
-            "상단의 현금이 부족하면 매도할 수 없습니다.",
+            "회사가 먼저 사고 현지 가계도 여유 자금으로 매수합니다. 체결되지 않은 주식은 계속 보유합니다.",
             &sell[0],
         ),
         json!({"op":"BuyShortLicence","title":"공매도 면허 구입","note":format!("첫 거래 후 {}주 · 최소 예금 {} · 비용 {}",cfg.short_licence_weeks,cfg.short_licence_deposit,cfg.short_licence_fee),"options":licences}),

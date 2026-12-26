@@ -961,7 +961,7 @@ fn a_late_commission_to_an_agent_abroad_is_paid_in_its_coins() {
     let held = case.custodian.spendable(&ctx.world).unwrap();
     // 1,000 coins of the consignor are 500 of the agent.
     assert_eq!(consignor_earns(&mut sim, &case, 0), held + 500);
-    // They cost it 1,000 and the fee, 5% rounded down.
+    // 999 of its coins buy them, and the fee is 50.
     let left = case.consignor.spendable(sim.world()).unwrap();
     assert_eq!(left, 5_000 - 1_049);
     assert_eq!(debts(&sim), []);

@@ -88,15 +88,16 @@ fn a_late_debt_of_each_kind_calls_the_members() {
     }
 }
 
-/// The call brings the coins an exchange takes, with its fee, and no more.
+/// The reserve holds 40 coins, fewer than the debt of 100 and than the allowance of the week. The call
+/// brings what the exchange takes of the company's coins, with its fee, and no more.
 #[test]
 fn a_late_debt_abroad_calls_for_what_the_exchange_can_pay() {
     let late = [
-        (DebtKind::Claim, 300),
-        (DebtKind::Commission, 290),
-        (DebtKind::AdvanceRefund, 290),
+        (DebtKind::Claim, 78),
+        (DebtKind::Commission, 80),
+        (DebtKind::AdvanceRefund, 80),
     ];
-    for (kind, left) in late {
+    for (kind, rest) in late {
         let (mut firm, [_, foreign]) = Firm::abroad(0, 0, 0);
         let company = firm.company as usize;
         let creditor = firm.world().get::<GroupTable>().count() as i32;
@@ -112,6 +113,7 @@ fn a_late_debt_abroad_calls_for_what_the_exchange_can_pay() {
         ctx.world.get_mut::<SimClock>().turn += 1;
         let nodes = ctx.services.get::<NodeTable>();
         let mut budget = ExchangeBudget::take(&mut ctx.world);
+        ctx.world.get_mut::<BankState>().international_reserve[foreign] = 40;
         let mut conversion = Conversion {
             budget: &mut budget,
             fee_rate: Fx::from_permille(100),
@@ -120,7 +122,8 @@ fn a_late_debt_abroad_calls_for_what_the_exchange_can_pay() {
         budget.put_back(&mut ctx.world);
         assert_eq!(
             (firm.cash(1), firm.company_cash(), owed(&firm)),
-            (left, 0, 0)
+            (400 - 22, 0, rest),
+            "{kind:?}"
         );
     }
 }

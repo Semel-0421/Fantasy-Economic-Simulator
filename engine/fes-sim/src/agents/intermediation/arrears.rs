@@ -256,7 +256,8 @@ fn pay_insurance_claim(
     }
     let pair = (debt.currency, to);
     if let Account::Group(company) = debt.debtor {
-        let payable = principal.min(conversion.budget.source_limit(pair, rate));
+        let limit = conversion.budget.source_limit_now(world, pair, rate);
+        let payable = principal.min(limit);
         let debit = payable + fee_rate.mul_int(payable);
         fund_group_cash_from(world, nodes, funding, (company, debt.currency, debit));
     }

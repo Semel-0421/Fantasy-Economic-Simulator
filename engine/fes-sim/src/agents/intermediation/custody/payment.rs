@@ -248,7 +248,7 @@ fn operating_cost_for_row(ctx: &SimContext, row: i32, debt: &Debt) -> Option<Tra
 }
 
 /// The ranks at which an estate pays debts of the ledger; custody claims are kept apart.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rank {
     Wage,
     Client,
@@ -282,7 +282,13 @@ pub(super) fn settle_rest(
     rank: Rank,
 ) {
     let payer = row.map(|row| RowPayer::of(ctx, row));
-    let (mut debts, links) = take_tolls(ctx.world.get_mut::<ContractTable>());
+    let table = ctx.world.get_mut::<ContractTable>();
+    // Only a company owes tolls of carriages, at the operating rank.
+    let (mut debts, links) = if rank == Rank::Operating && company.is_some() {
+        take_tolls(table)
+    } else {
+        (std::mem::take(&mut table.intermediation.debts), Vec::new())
+    };
     let ordinary = debts.len() - links.len();
     let mut order: Vec<_> = (debts.iter().enumerate())
         .filter(|(_, debt)| selects(ctx, payer, company, rank, debt))

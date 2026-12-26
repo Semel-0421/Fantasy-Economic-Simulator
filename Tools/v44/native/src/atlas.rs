@@ -50,7 +50,15 @@ pub fn geography(ctx: &SimContext) -> Value {
 }
 
 pub fn state(ctx: &SimContext) -> Value {
+    let routes = ctx.services.get::<fes_sim::world::RouteTable>();
+    let route_tiles: Vec<_> = views::map(ctx)
+        .routes
+        .into_iter()
+        .map(|route| route.tiles)
+        .collect();
     json!({
+        "baseFees": routes.base_fee,
+        "route_tiles": route_tiles,
         "land": views::map_tiles(ctx).and_then(|tiles| tiles.land),
         "player_place": views::player_place(ctx),
     })
@@ -349,6 +357,10 @@ mod tests {
         let nodes = atlas["nodes"].as_array().unwrap();
         let routes = atlas["routes"].as_array().unwrap();
         assert_eq!(graph["baseFees"].as_array().unwrap().len(), routes.len());
+        let state = super::state(game.0.context());
+        assert_eq!(state["baseFees"], graph["baseFees"]);
+        assert_eq!(state["route_tiles"], graph["route_tiles"]);
+        assert_eq!(state["route_tiles"].as_array().unwrap().len(), routes.len());
         assert_eq!(nodes.len(), 28);
         assert_eq!(nodes.iter().filter(|n| n["kind"] == "city").count(), 8);
         let mut positions = HashSet::new();

@@ -120,20 +120,21 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   async function refresh(v,port){
     listings=[]
     listingError=false
-    if(geography?.map_tiles?.land){
+    if(geography && Object.hasOwn(geography,'route_tiles')){
       try{
         const state=await port.rpc('atlasState')
         playerPlace=state.player_place
+        geography={...geography,baseFees:state.baseFees,route_tiles:state.route_tiles}
         const stamp=JSON.stringify(state.land)
         if((stamp!==landStamp || !world) && state.land && typeof generateWorldMap==='function'){
-          const next={...geography,map_tiles:{...geography.map_tiles,land:state.land}}
-          world=await generateWorldMap(v,next)
-          geography=next
+          geography.map_tiles={...geography.map_tiles,land:state.land}
+          world=await generateWorldMap(v,geography)
           landStamp=stamp
           fallback=false
         }
       }catch{
         playerPlace=null
+        geography={...geography,baseFees:null,route_tiles:null}
         world=null
         fallback=true
       }

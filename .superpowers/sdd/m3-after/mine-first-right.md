@@ -14,12 +14,13 @@ Branch `claude/mine-first-right`. Model: Opus, no subagents. Paths under `engine
 | Investor's change of use | `agents/investment.rs` `repurpose` | the group, through the facility |
 | Boom of the prehistory | `agents/start/history/effects.rs` → `found_facility` | the group |
 | State project on farm land | `agents/state_projects.rs` `open_facility` | the nation's reserve |
-| Subsidised producer | `agents/subsidies.rs` `open_producer` | the group |
+| Subsidised producer | `agents/subsidies.rs` `open_producer` | the nation's reserve |
 | Player's change of use | `commands/facility.rs` `RepurposeFacility` | unchanged, see below |
 
 - The order named the first two. The other three were found in the search and follow the same rule.
 - The boom counts as "later": `set_up_rights` runs once, when the world is built and before the prehistory, so a boom's mine got no free right either.
 - A state project may pick a coin-metal mine as its "farm", since the test is a primary type that is not state-owned. Its fee leaves the reserve and comes back to the same reserve.
+- Changed since by order R2 (`mine-first-right-2.md`): on the two paths the reserve pays, no coin moves for the fee.
 
 ## How it works
 

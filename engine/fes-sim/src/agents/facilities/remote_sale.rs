@@ -19,7 +19,7 @@ use crate::pipeline::{SimPhase, System};
 use crate::probe::Counter;
 use crate::stats::Account;
 use crate::{SimContext, SimError};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod destinations;
 mod hire_pass;
@@ -109,12 +109,19 @@ fn sell_planned_loads(ctx: &mut SimContext) -> Result<BTreeSet<(i32, i32)>, SimE
     if lots.is_empty() {
         return Ok(planned);
     }
-    let mut inputs = quotes::QuoteInputs::new(ctx);
-    for (row, employer, (facility, good)) in assignments {
-        for &lot in &lots {
-            if lot.facility != facility || lot.good != good || lot.group != employer {
-                continue;
-            }
+    let mut shelves: BTreeMap<_, Vec<FacilityLot>> = assignments
+        .iter()
+        .map(|&(_, employer, load)| ((employer, load), vec![]))
+        .collect();
+    for lot in lots {
+        if let Some(shelf) = shelves.get_mut(&(lot.group, (lot.facility, lot.good))) {
+            shelf.push(lot);
+        }
+    }
+    let horizon = WEEKS_PER_QUARTER - ctx.turn();
+    let mut inputs = quotes::QuoteInputs::at_horizon(ctx, shelves.values().flatten(), horizon);
+    for (row, employer, load) in assignments {
+        for &lot in &shelves[&(employer, load)] {
             let choice = lot.with_staged(ctx, lot.fill, |ctx| {
                 quotes::opening_direct(ctx, lot, row, &retail, Some(&inputs))
             });

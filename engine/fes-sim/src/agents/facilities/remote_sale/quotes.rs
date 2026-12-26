@@ -186,9 +186,17 @@ pub(super) struct QuoteInputs {
 impl QuoteInputs {
     /// Inputs for a pass over `lots` at the full quarter horizon.
     pub(super) fn for_lots(ctx: &SimContext, lots: &[FacilityLot]) -> Self {
-        let keys = lots.iter().map(|lot| (lot.origin, lot.good));
+        Self::at_horizon(ctx, lots, WEEKS_PER_QUARTER)
+    }
+
+    pub(super) fn at_horizon<'a>(
+        ctx: &SimContext,
+        lots: impl IntoIterator<Item = &'a FacilityLot>,
+        horizon: i32,
+    ) -> Self {
+        let keys = lots.into_iter().map(|lot| (lot.origin, lot.good));
         Self {
-            destinations: DestinationIndex::build(ctx, keys, WEEKS_PER_QUARTER),
+            destinations: DestinationIndex::build(ctx, keys, horizon),
             ..Self::new(ctx)
         }
     }
@@ -824,7 +832,7 @@ pub(super) fn opening_direct(
     comparison.site = Site::Opening;
     ctx.world.probe().count(Counter::OpeningDirectLots, 1);
     let mut best = None;
-    for destination in comparison.scan_destinations() {
+    for destination in comparison.destinations() {
         ctx.world
             .probe()
             .count(Counter::OpeningDirectDestinations, 1);

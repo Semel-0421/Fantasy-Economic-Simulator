@@ -7,7 +7,7 @@ const assert = require('node:assert/strict')
 const {setTimeout:delay} = require('node:timers/promises')
 
 const lab = path.resolve(__dirname,'../../../..')
-const target = path.join(__dirname,'target')
+const target = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(__dirname,'target')
 const temp = fs.mkdtempSync(path.join(target,'profiles-'))
 const root = path.join(temp,'saves')
 const old = {

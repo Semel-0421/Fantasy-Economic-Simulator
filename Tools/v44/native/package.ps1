@@ -2,8 +2,9 @@
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-$game = (Resolve-Path 'target/release/fes-v44-shell.exe').Path
-$folder = New-Item -Force -ItemType Directory -Path 'target/package'
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+$game = (Resolve-Path (Join-Path $target 'release/fes-v44-shell.exe')).Path
+$folder = New-Item -Force -ItemType Directory -Path (Join-Path $target 'package')
 $installer = Join-Path $folder.FullName 'FES-V44-Plan4-Setup.exe'
 & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /win32icon:icons/icon.ico "/resource:$game,fes-v44-shell.exe" "/out:$installer" Setup.cs
 if ($LASTEXITCODE) { throw 'Unable to compile the installer' }

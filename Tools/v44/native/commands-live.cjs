@@ -183,7 +183,7 @@ const groups = {
   async start(t){
     await t.desk.begin('start')
     let v = await t.desk.view()
-    const grain = v.goods.find(g=>g.stock>10 && g.price<10).good
+    const grain = v.goods.find(g=>g.name.startsWith('grain@') && g.stock>=5 && g.price*5<=v.balance).good
     v = await t.trade('buy',grain,5)
     const receipt = v.ledger.at(-1).receipt
     await t.run('CancelPurchase',{open:async()=>{await t.desk.click('#ledger')},submit:'#undoBuy'+receipt,confirm:'#cancelPurchase',
@@ -207,7 +207,7 @@ const groups = {
   async sell(t){
     await t.desk.begin('start')
     // Goods this hamlet has and the next city lacks.
-    const goods = (await t.desk.view()).goods.filter(g=>[4,96,161,172].includes(g.good) && g.stock>=3)
+    const goods = (await t.desk.view()).goods.filter(g=>/^(cheese|pickles|bread|porridge)@/.test(g.name) && g.stock>=3)
     for(const g of goods) assert(await t.trade('buy',g.good,3,{bad:false}))
     t.rows.length = 0
     await t.go(8,{record:true})
@@ -222,8 +222,8 @@ const groups = {
   async request(t){
     await t.desk.begin('start')
     for(let week=0;week<5;week++){
-      const {board,balance} = await t.desk.view()
-      const wanted = board.requests.find(r=>r.deadline>r.turnsAway+(27+week)+1 && Number(r.reward)<balance)
+      const {board,balance,week:current} = await t.desk.view()
+      const wanted = board.requests.find(r=>r.deadline>r.turnsAway+current+1 && Number(r.reward)<balance)
       if(wanted){
         await t.run('TakeRequest',{open:async()=>{
           await t.desk.click('#board')
@@ -254,20 +254,19 @@ const groups = {
   },
 
   async city(t){
-    await t.desk.begin('start')
-    await t.go(8)
-    await t.arrive()
+    await t.desk.load([{do:'at',needs:['branch','international','exchange']},{do:'fund',coins:100000000},{do:'households'}])
     const v = await t.desk.view()
     const [postal,trade] = v.privateBanks.filter(b=>b.branch).map(b=>b.bank)
     await t.counter('Exchange',{value:40,effect:changed(v=>v.journey.wallets[1])})
-    await t.counter('BuyBond',{value:20,effect:changed(v=>sum(v,'채권'))})
-    await t.counter('SellBond',{value:10,effect:changed(v=>sum(v,'채권'))})
-    await t.counter('BuyShare',{value:1,effect:changed(v=>sum(v,'주식','시설'))})
-    await t.counter('SellShare',{value:1,effect:changed(v=>sum(v,'주식','시설'))})
+    const bondMinimum = v.actions.find(a=>a.op==='BuyBond').input.min
+    await t.counter('BuyBond',{value:bondMinimum*20,effect:changed(v=>sum(v,'채권'))})
+    await t.counter('SellBond',{value:bondMinimum*10,effect:changed(v=>sum(v,'채권'))})
+    await t.counter('BuyShare',{value:3,effect:changed(v=>sum(v,'주식','시설'))})
+    await t.counter('SellShare',{value:3,effect:changed(v=>sum(v,'주식','시설'))})
     await t.bank('PrivateBankTransfer',{id:trade,value:30,effect:changed(v=>bank(v,trade).deposit)})
     await t.bank('PrivateBankTransfer',{id:trade,target:o=>o.arg<0,value:10,effect:changed(v=>bank(v,trade).deposit)})
     await t.bank('OpenTermDeposit',{id:trade,value:20,effect:changed(v=>bank(v,trade).terms.length)})
-    await t.bank('BuyFundUnits',{id:trade,value:20,effect:changed(v=>bank(v,trade).units)})
+    await t.bank('BuyFundUnits',{id:trade,value:20000,effect:changed(v=>bank(v,trade).units)})
     await t.bank('RedeemFundUnits',{id:trade,value:5,effect:changed(v=>bank(v,trade).units)})
     await t.bank('BuyBankShare',{id:postal,value:1,effect:changed(v=>bank(v,postal).shares)})
   },
@@ -328,7 +327,7 @@ const staged = {
   },
 
   async property(t){
-    await t.desk.load([{do:'at',needs:['branch','exchange','port','land','seat','improvable']},{do:'fund'},{do:'households'},{do:'cargo',good:0,units:20}])
+    await t.desk.load([{do:'at',needs:['branch','exchange','port','land','seat','improvable']},{do:'fund',coins:100000000},{do:'households'},{do:'cargo',good:0,units:20}])
     await t.counter('BuyPlot',{effect:(a,b)=>{const n=v=>Number(/보유 (\d+)필지/.exec(v.actions.find(x=>x.op==='BuyPlot').note)[1]);assert.equal(n(b),n(a)+1);return [n(a),n(b)]}})
     await t.counter('SellPlot',{effect:(a,b)=>{const n=v=>Number(/보유 (\d+)필지/.exec(v.actions.find(x=>x.op==='BuyPlot').note)[1]);assert.equal(n(b),n(a)-1);return [n(a),n(b)]}})
     await t.counter('BuyShip',{effect:changed(v=>v.actions.find(x=>x.op==='SellShip').options.length)})
@@ -340,11 +339,11 @@ const staged = {
   },
 
   async facility(t){
-    await t.desk.load([{do:'at',needs:['branch','improvable']},{do:'fund'},{do:'cargo',good:0,units:20}])
+    await t.desk.load([{do:'at',needs:['branch','improvable']},{do:'fund',coins:100000000},{do:'cargo',good:0,units:20}])
     const v = await t.desk.view()
     const move = (id,to_warehouse)=>({kind:'MoveCargo',facility:id,good:0,quantity:'3',to_warehouse})
     let id = null
-    for(const site of v.holdings.facilities.filter(f=>!f.owned && f.ask && Number(f.ask)<100000)){
+    for(const site of v.holdings.facilities.filter(f=>!f.owned && f.ask && Number(f.ask)<=v.balance)){
       const kept = t.rows.length
       const done = await t.company('BuyFacility',{tab:'offers',id:site.id,effect:(a,b)=>{
         assert.equal(facility(b,site.id).owned,true)
@@ -413,7 +412,9 @@ const staged = {
   async shorts(t){
     await t.desk.load([{do:'at',needs:['branch','exchange']},{do:'fund'},{do:'lendable'}])
     await t.company('FoundCompany',{tab:'overview',fill:p=>p.fill('#cost','100'),effect:changed(v=>v.holdings.company)})
-    await t.counter('BankTransfer',{value:200000,effect:changed(v=>sum(v,'예금'))})
+    const funding = (await t.desk.view()).privateBanks.find(b=>b.branch && !b.postal)
+    assert(funding,'no local trade bank for margin')
+    await t.bank('PrivateBankTransfer',{id:funding.bank,value:600000,effect:changed(v=>bank(v,funding.bank).deposit)})
     await t.counter('BuyShare',{value:1,effect:changed(v=>sum(v,'주식','시설'))})
     await t.counter('BuyVentureShare',{value:4,effect:changed(v=>sum(v,'주식','선단'))})
     // The households' payment is split by town and rounded down, so an order can fill one share short.
@@ -433,14 +434,14 @@ const staged = {
     // A licence needs a year of trading.
     await t.desk.keep()
     await t.desk.load([],{from:'slot',weeks:52})
-    for(const kind of [0,2]) await t.counter('BuyShortLicence',{target:o=>o.args.kind===kind,effect:changed(v=>v.actions.find(a=>a.op==='BuyShortLicence').options.length)})
+    await t.counter('BuyShortLicence',{target:o=>o.args.bank===funding.bank,effect:changed(v=>v.actions.find(a=>a.op==='BuyShortLicence').options.length)})
     await t.desk.keep()
     await t.desk.load([{do:'lendable'}],{from:'slot'})
     const v = await t.desk.view()
-    const {args} = v.actions.find(a=>a.op==='SellShort').options.at(-1)
+    const {args} = v.actions.find(a=>a.op==='SellShort').options.find(o=>o.args.bank===funding.bank)
     const same = o=>o.args.asset===args.asset && o.args.venture===args.venture
     await t.counter('SellShort',{target:same,value:2,effect:changed(v=>sum(v,'공매도'))})
-    // The engine adds the held count and the order in 32 bits. The shell must refuse this first.
+    // Extreme orders still have to leave the position and its margin untouched.
     await t.desk.counter('SellShort')
     await t.desk.click('#doSellShort')
     const state = await t.desk.view()
@@ -457,7 +458,7 @@ const staged = {
   async mining(t){
     const needs = ['mine']
     const owned = async (left,extra=[])=>{
-      await t.desk.load([{do:'at',needs},{do:'fund'},{do:'own',what:'mine'},{do:'right',left},...extra])
+      await t.desk.load([{do:'at',needs},{do:'fund',coins:100000000},{do:'own',what:'mine'},{do:'right',left},...extra])
       return (await t.desk.view()).holdings.facilities.find(f=>f.owned)
     }
     const effect = id=>(a,b,row)=>{
@@ -519,15 +520,22 @@ const staged = {
 
 async function runGroup(name){
   // The game ships with this rule off. Only this group runs with it on.
-  const bridge = await Bridge.start(name==='disclosure'?{V44_BRIDGE_DISCLOSURE:'1'}:{})
-  const desk = await Desk.open(bridge)
-  const trial = new Trial(desk,groups[name]?'normal':'staged')
-  try { await (groups[name]??staged[name])(trial) }
-  catch(error){ trial.rows.push({command:name+' (group)',outcome:'failed',error:error.message.slice(0,600)}) }
-  if(desk.errors.length) trial.rows.push({command:name+' (page)',outcome:'failed',error:desk.errors.join(' | ')})
-  await desk.close()
-  bridge.stop()
-  return trial.rows.map(row=>({group:name,...row}))
+  let bridge, desk
+  const rows = []
+  try {
+    bridge = await Bridge.start(name==='disclosure'?{V44_BRIDGE_DISCLOSURE:'1'}:{})
+    desk = await Desk.open(bridge)
+    const trial = new Trial(desk,groups[name] && name!=='city'?'normal':'staged')
+    trial.rows = rows
+    await (groups[name]??staged[name])(trial)
+  } catch(error){
+    rows.push({command:name+' (group)',outcome:'failed',error:error.message.slice(0,600)})
+  } finally {
+    if(desk?.errors.length) rows.push({command:name+' (page)',outcome:'failed',error:desk.errors.join(' | ')})
+    if(desk) await desk.close()
+    bridge?.stop()
+  }
+  return rows.map(row=>({group:name,...row}))
 }
 
 async function main(){
@@ -541,9 +549,9 @@ async function main(){
       const done = await runGroup(queue.shift())
       for(const r of done) console.log(r.outcome,r.group,r.command,r.outcome==='executed'?JSON.stringify(r.effect).slice(0,160):r.error)
       rows.push(...done)
+      if(file) fs.writeFileSync(file,JSON.stringify(rows,null,1))
     }
   }))
-  if(file) fs.writeFileSync(file,JSON.stringify(rows,null,1))
   const failed = rows.filter(r=>r.outcome!=='executed').length
   console.log(new Set(rows.filter(r=>r.outcome==='executed').map(r=>r.command)).size,'commands executed,',failed,'failed rows')
   process.exit(failed?1:0)

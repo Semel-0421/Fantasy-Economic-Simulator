@@ -5,8 +5,9 @@ const path = require('node:path')
 const {spawn} = require('node:child_process')
 const assert = require('node:assert/strict')
 const {setTimeout:delay} = require('node:timers/promises')
-const exe = path.resolve(process.argv[2] || path.join(__dirname,'target/debug/fes-v44-shell.exe'))
-const profile = fs.mkdtempSync(path.join(__dirname,'target','검증-'))
+const target = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(__dirname,'target')
+const exe = path.resolve(process.argv[2] || path.join(target,'debug/fes-v44-shell.exe'))
+const profile = fs.mkdtempSync(path.join(target,'검증-'))
 async function checkWorldLayers(page){
   await page.waitForSelector('#land.generated #chart[data-world-seed] canvas')
   const metrics=await page.evaluate(()=>{
@@ -35,7 +36,7 @@ async function run(saved,mode='trade'){
   const userData=path.join(profile,mode+(saved?'resume':'first'))
   fs.mkdirSync(userData)
   assert(fs.existsSync(exe))
-  const binary=mode==='upgrade'&&!saved?path.join(__dirname,'target','baseline-24f0a4fe','fes-v44-shell.exe'):exe
+  const binary=mode==='upgrade'&&!saved?path.join(target,'baseline-24f0a4fe','fes-v44-shell.exe'):exe
   assert(fs.existsSync(binary),'Missing executable '+binary)
   const proc=spawn(binary,[],{windowsHide:true, cwd:profile, env:{
     ...process.env, FES_V44_TEST_DIR:path.join(profile,mode),
@@ -663,7 +664,7 @@ async function run(saved,mode='trade'){
         for (const [i,row] of [...saved.ledger].reverse().entries()){
           const cells=await rows.nth(i).locator('td').allTextContents()
           assert.equal(cells[2],row.side==='sell'?'매도':'매입')
-          assert.deepEqual(cells.slice(4,12).map(Number),[row.requested,row.qty,row.price,row.fee-row.tax,row.tax,row.total,row.balance,row.holding])
+          assert.deepEqual(cells.slice(4,12).map(cell=>Number(cell.replaceAll(',',''))),[row.requested,row.qty,row.price,row.fee-row.tax,row.tax,row.total,row.balance,row.holding])
           assert.equal(cells[12],'#'+row.receipt)
         }
         await snapshot('ledger')

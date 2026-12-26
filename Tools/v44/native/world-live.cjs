@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const {Bridge,Desk} = require('./live-desk.cjs')
+const {Trial} = require('./commands-live.cjs')
 
 const slots = dir=>fs.readdirSync(dir).filter(f=>f.endsWith('.slot')).sort()
 const read = (dir,name)=>fs.readFileSync(path.join(dir,name))
@@ -280,7 +281,56 @@ class Chapter {
   }
 }
 
+async function fit(desk,large){
+  const atlas = new Atlas(desk)
+  const trial = new Trial(desk,'normal')
+  await desk.begin(large?'startLarge':'start')
+  const opening = await desk.view()
+  assert.equal(opening.large===true,large)
+  const goods = opening.goods.filter(g=>g.stock>=3 && g.price>0 && g.price*3<=opening.balance)
+  const foods = goods.filter(g=>/^(cheese|pickles|bread|porridge|salt_fish|sausage)@/.test(g.name))
+  const cargo = [...foods,...goods.filter(g=>!foods.includes(g))].slice(0,4)
+  assert(cargo.length,'no available purchase in the opening market')
+  for(const g of cargo) assert(await trial.trade('buy',g.good,3,{bad:false}),trial.rows.at(-1).error)
+  const neighbors = opening.atlas.routes.filter(r=>r.from===opening.node).sort((a,b)=>a.turns-b.turns)
+  let destination
+  for(const edge of neighbors){
+    const quote = await atlas.rpc('previewTravel',{destination:edge.to,guards:false,insurance:false}).catch(()=>null)
+    if(quote?.affordable && !quote.refusal){ destination=edge.to; break }
+  }
+  assert(destination!=null,'no affordable departure from the opening market')
+  await trial.go(destination,{record:true})
+  await trial.arrive()
+  assert.equal((await desk.view()).node,destination)
+  let sale
+  for(const g of cargo){
+    const board = await atlas.rpc('tradeBoard',{good:g.good}).catch(()=>null)
+    if(board?.saleable>0){ sale=await trial.trade('sell',g.good,1,{bad:false}); break }
+  }
+  while((await desk.view()).week<opening.week+4) await desk.nextWeek()
+  await desk.keep()
+  const before = await desk.view()
+  const enter = async()=>{
+    await desk.world()
+    await desk.click('#city')
+    await desk.click('#market')
+    return desk.page.innerText('#stage')
+  }
+  const market = await enter()
+  await desk.bridge.send({restart:true})
+  await desk.title()
+  await desk.begin(large?'loadLarge':'load')
+  assert.deepEqual(await desk.view(),before)
+  assert.equal(await enter(),market)
+  const result = {weeks:before.week-opening.week,bought:cargo.length,arrived:destination,
+    sold:sale?1:0,restoredView:true,restoredMarket:true}
+  assert(sale,JSON.stringify(result)+' · '+(trial.rows.at(-1).error??'no funded bid'))
+  return result
+}
+
 const groups = {
+  fitSmall:desk=>fit(desk,false),
+  fitLarge:desk=>fit(desk,true),
   async small(desk){
     await desk.begin('start')
     const atlas = new Atlas(desk)
@@ -309,26 +359,26 @@ const groups = {
     }
     const near = view.atlas.nodes.find(n=>atlas.best(view,n.id,()=>1)===2)
     const tour = await atlas.tour(view,near.id,'loadLarge')
-    assert.deepEqual(slots(desk.bridge.dir),['large-p4-v1.slot'])
+    assert.deepEqual(slots(desk.bridge.dir),['large-p4-v2.slot'])
     return {map,filters,abroad,tour}
   },
   async chapter1(desk){
     const c = new Chapter(desk,1)
     await c.open()
-    const bought = await c.order('buy','produce@mid',30)
+    const bought = await c.order('buy','produce@mid',40)
     assert(bought.qty>0)
-    await c.hop('k0n0r0c1')
+    await c.hop('k0n0r1c1')
     if(!await desk.page.locator('[data-contract]').count()) await desk.click('#objectives')
     await desk.click('[data-contract]')
     await desk.doubleClick('#acceptStory')
     assert.equal((await desk.view()).story.contracts[0].accepted,true)
     await c.resume()
     let sold = null
-    for(let i=0;i<8 && !(sold=await c.order('sell','produce@mid',30));i++) await c.week()
+    for(let i=0;i<8 && !(sold=await c.order('sell','produce@mid',40));i++) await c.week()
     assert(sold?.qty>0,'produce never sold')
     assert((await c.order('buy','hand_tools@mid',6)).qty===6)
-    await c.hop('k0n0r0')
-    await c.hop('k0n0r0c0',true)
+    await c.hop('k0n0r1c0')
+    await c.hop('k0n0r1c4',true)
     await c.week()
     assert.equal((await desk.view()).story.contracts[0].delivered,true)
     return {trades:(await desk.view()).ledger.map(r=>[r.side,r.name,r.qty,r.total,r.week]),...await c.finish(20)}
@@ -336,19 +386,23 @@ const groups = {
   async chapter2(desk){
     const c = new Chapter(desk,2)
     const v = await c.open()
-    await c.counter('BuyShare',6)
-    const at = v.actions.find(a=>a.op==='BuyShare').options.findIndex(o=>o.args.facility===427)
-    assert(at>=0,'workshop 427 is not listed')
+    const atlas = new Atlas(desk)
+    const geo = await atlas.rpc('geography')
+    const home = geo.nodes.find(n=>n.key==='k0n0r1c3').id
+    const workshop = (await atlas.rpc('mapListings')).find(row=>row.node===home && row.key==='toolsmith')
+    await c.counter('BuyShare',20)
+    const at = v.actions.find(a=>a.op==='BuyShare').options.findIndex(o=>o.args.facility===workshop?.id)
+    assert(at>=0,'the chapter workshop is not listed')
     for(let i=0;i<Math.floor(at/5);i++) await desk.click('#choiceNext')
     await desk.page.selectOption('#choice',String(at))
-    await desk.page.fill('#units','6')
+    await desk.page.fill('#units','20')
     await c.commit()
     const news = []
     while((await desk.view()).story.statement.weeks<7) await c.week()
     news.push(...(await desk.view()).story.events.map(e=>[e.text.slice(0,60),e.coins]))
-    assert(news.some(([,coins])=>coins==='60'),JSON.stringify(news))
+    assert(news.some(([,coins])=>coins==='20000'),JSON.stringify(news))
     await c.resume()
-    await c.counter('SellShare',6)
+    await c.counter('SellShare',20)
     await c.commit()
     while((await desk.view()).story.statement.weeks<9) await c.week()
     const {balance} = await desk.view()
@@ -364,10 +418,10 @@ const groups = {
     const kind = v.actions.find(a=>a.op==='BuyTradeLicense').options.findIndex(o=>o.args.kind===-1)
     await desk.page.selectOption('#choice',String(kind))
     await c.commit()
-    const bought = await c.order('buy','solith_jewellery@mid',12)
-    for(const to of ['k0n0r0','k0n0','k0']) await c.hop(to,true)
+    const bought = await c.order('buy','solith_jewellery@mid',8)
+    await c.hop('k0n1r1c1',true)
     await c.resume()
-    for(const to of ['k0n1','k0n1r0','k0n1r0c1']) await c.hop(to,true)
+    for(const to of ['k0n1r1c0','k0n1r0c4','k0n1r0c1']) await c.hop(to,true)
     // A licence covers a good in every grade, so its option carries another grade's number.
     const now = await desk.view()
     const jewellery = new Set(now.goods.filter(g=>g.name.startsWith('solith_jewellery@')).map(g=>g.good))
@@ -385,7 +439,7 @@ const groups = {
   },
   async saves(desk){
     const {bridge,page} = desk
-    const free = 'free-p4-v1.slot', story = 'story-p4-v1.slot'
+    const free = 'free-p4-v2.slot', story = 'story-p4-v2.slot'
     await desk.begin('start')
     await desk.nextWeek()
     await desk.keep()

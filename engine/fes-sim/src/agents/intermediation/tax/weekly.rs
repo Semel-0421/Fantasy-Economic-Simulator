@@ -154,8 +154,9 @@ fn recognize_tax_fx_fees(world: &mut WorldState, week: i32) {
     world.get_mut::<ContractTable>().company_tax.pending_fx_fees = fees;
 }
 
-/// The fee of a payment made after the week's books were read is deducted in the next week. Before
-/// that, the books find it in the journal.
+/// The fee of a payment made after the week's books were read is deducted in the next week, by the
+/// company that owns or employs the payer now. Without one, the yearly books count it in the
+/// payer's coins. Before the reading, the books find it in the journal.
 pub(crate) fn defer_tax_fx_fee(world: &mut WorldState, start: usize) {
     // The exchange primitive posts the fee as the last cash leg of a filled payment.
     let Some(last) = world
@@ -173,8 +174,11 @@ pub(crate) fn defer_tax_fx_fee(world: &mut WorldState, start: usize) {
     if last.kind != TransferKind::FxFee || ledger.settled_week != Some(last.turn) {
         return;
     }
+    let Some(taxpayer) = quarterly_taxpayer(world, last.payer, last.turn) else {
+        return;
+    };
     let fee = PendingTaxFxFee {
-        payer: last.payer,
+        payer: taxpayer,
         week: last.turn,
         currency,
         amount: last.amount,

@@ -26,13 +26,13 @@ export const scenarioKo: Record<string, string> = {
 
   // s2_shares_and_bonds.ron
   'Start at the bank in k0n0r0c0 with 10,000 coins. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group buys back only a few shares a week. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
-    '10,000 골드을 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 한 주에 몇 주만 되사 줘요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
+    '10,000 골드를 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 한 주에 몇 주만 되사 줘요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
   'Earn 500 coins of net profit.': '순이익 500 골드 벌기',
   'The tool workshop in k0n0r1c3 offers shares for about 130 coins each. A large order may be coming. Buy shares now, or keep your cash.':
     'k0n0r1c3의 도구 공방이 주식을 한 주에 130코인 정도에 내놓았어요. 큰 주문이 들어올지도 몰라요. 지금 주식을 살지, 현금을 지킬지 정하세요.',
   'The k0n0r1c3 workshop has won 6,000 coins of orders. Its cash and share price rise.':
     'k0n0r1c3 공방이 6,000 골드어치 주문을 따냈어요. 공방의 현금과 주가가 올라요.',
-  'The workshop pays 10 coins for each share you hold.': '공방이 가진 주식 한 주마다 10 골드을 배당해요.',
+  'The workshop pays 10 coins for each share you hold.': '공방이 가진 주식 한 주마다 10 골드를 배당해요.',
   'The workshop may have lost a ship carrying its tools. If true, it could lose most of its cash. Sell your shares this week at the current price, or risk holding them.':
     '공방이 도구를 실은 배를 잃었을지도 몰라요. 사실이라면 현금 대부분을 잃을 수 있어요. 이번 주에 지금 가격으로 팔지, 위험을 안고 계속 가질지 정하세요.',
   'The workshop has lost 95% of its cash. Its shares now mainly reflect the value of its buildings.':
@@ -64,8 +64,6 @@ export const scenarioKo: Record<string, string> = {
     '500 골드와 빈 수레로 k0n0r1c1v0에서 시작해요. 여기서 {produce} 상품을 싸게 사서 한 주 거리인 k0n0r1c1까지 가져가세요. 곧 마을의 구매자가 이곳에서 파는 {hand_tools} 6개를 찾을 거예요. 첫 판매는 산 값의 1.5배 이상을 받아요. 그 뒤로는 평소 시세가 적용돼요.',
   'Start in k0n0r1c1v0 with 500 gold and an empty cart. Buy cheap {produce} here, then take it to k0n0r1c1, one week away. A buyer in the town will soon ask for 6 {hand_tools}, sold in the town. Your first sale pays at least 1.5 times what you paid. After that sale, normal market prices apply.':
     '500 골드와 빈 수레로 k0n0r1c1v0에서 시작해요. 여기서 {produce} 상품을 싸게 사서 한 주 거리인 k0n0r1c1까지 가져가세요. 곧 마을의 구매자가 이곳에서 파는 {hand_tools} 6개를 찾을 거예요. 첫 판매는 산 값의 1.5배 이상을 받아요. 그 뒤로는 평소 시세가 적용돼요.',
-  'Earn 1,000 gold of net profit.':
-    '순이익 1,000 골드 벌기',
   'Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward} coins. The goods are sold in the town k0n0r1c1; then stop at k0n0r1c0 on the way to the destination.':
     '{deadline}주까지 {good} {qty}상자를 {dest}에 납품하세요. 약속된 보상은 {reward}입니다. 상품은 k0n0r1c1 마을에서 팔아요. 목적지에 가기 전에 k0n0r1c0에 들르세요.',
   'Deliver {qty} crates of {good} to {dest} by week {deadline}. Promised reward: {reward}. The goods are sold in the town k0n0r1c1; then stop at k0n0r1c0 on the way to the destination.':
@@ -73,7 +71,7 @@ export const scenarioKo: Record<string, string> = {
   'Delivery complete. Promised {reward}; you received {paid}.':
     '납품을 완료했어요. 약속된 보상은 {reward}, 실제 수령액은 {paid}입니다.',
   'Start at the bank in k0n0r0c0 with 10,000 gold. Buy company shares or national bonds. Share prices reflect buildings, cash and two years of earnings, divided among 100 shares. You may hold up to 49 shares per company, but the workshop\'s small group buys back only a few shares a week. Your final wealth includes coins, deposits, shares at market price and bonds at face value.':
-    '10,000 골드을 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 한 주에 몇 주만 되사 줘요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
+    '10,000 골드를 들고 k0n0r0c0의 은행에서 시작해요. 회사 주식이나 국채를 사세요. 주가는 건물, 현금, 2년 치 수익을 100주로 나눈 값이에요. 한 회사의 주식은 49주까지 가질 수 있지만, 공방의 소규모 모임은 한 주에 몇 주만 되사 줘요. 최종 재산에는 현금, 예금, 시가로 친 주식, 액면가로 친 채권이 들어가요.',
   'Earn 500 gold of net profit.':
     '순이익 500 골드 벌기',
   'Earn 1,000 gold of net profit.':
@@ -85,7 +83,7 @@ export const scenarioKo: Record<string, string> = {
   'The k0n0r1c3 workshop has won 6,000 gold of orders. Its cash and share price rise.':
     'k0n0r1c3 공방이 6,000 골드어치 주문을 따냈어요. 공방의 현금과 주가가 올라요.',
   'The workshop pays 10 gold for each share you hold.':
-    '공방이 가진 주식 한 주마다 10 골드을 배당해요.',
+    '공방이 가진 주식 한 주마다 10 골드를 배당해요.',
   'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Stop at k0n1r1c1 on the way, then travel on through k0n1r1c0 and k0n1r0c4 to k0n1r0c1. There, buy that nation\'s licence for {solith_jewellery} before you sell.':
     '30,000 골드를 들고 k0n0r0c0에서 시작해요. 여기서 {solith_jewellery} 상품을 사서 귀한 상품으로 취급되는 k0n1r0c1에 파세요. 먼저 여기서 300 골드에 국제 무역 면허를 사세요. 가는 길에 k0n1r1c1에 들른 뒤 k0n1r1c0과 k0n1r0c4를 거쳐 k0n1r0c1까지 가세요. 그곳에서 {solith_jewellery} 판매 면허를 사고 상품을 파세요.',
   'Start in k0n0r0c0 with 30,000 gold. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 gold. Stop at k0n1r1c1 on the way, then travel on through k0n1r1c0 and k0n1r0c4 to k0n1r0c1. There, buy that nation\'s licence for {solith_jewellery} before you sell.':

@@ -117,6 +117,11 @@ function desktopAdapter(invoke, timeout = 600000) {
     } else if (['business','previewBusiness','counter','previewCounter'].includes(op)) {
       const business = op === 'business' || op === 'previewBusiness'
       if(text==='Bonds trade from one gold up.')return `채권은 ${window.v44Money.format(100,false)}부터 거래할 수 있습니다.`
+      const bondRoom=/^The issuer may owe only (.+) more\.$/.exec(text)?.[1]
+      if(bondRoom){
+        const silver=/^\d+$/.test(bondRoom)?bondRoom:window.v44Money.parse(bondRoom)
+        if(silver!=null)return `발행인은 ${window.v44Money.format(silver,false)}까지만 더 빚질 수 있습니다.`
+      }
       const messages = new Map([
         ['Not enough cash.', '보유 현금이 부족합니다.'],
         ['Not enough coins.', '보유 현금이 부족합니다.'],

@@ -142,6 +142,7 @@
     '화물을 버릴까요?':'Discard goods?','버리기 확정':'Confirm discard',
     '{*} #개를 되찾을 수 없습니다. 확정하면 한 주가 진행됩니다.':'You cannot recover {*} # units. Confirming advances one week.',
     '이동 중 한 주 대기':'Waited a week on the road',
+    '발행인은 #까지만 더 빚질 수 있습니다.':'The issuer may owe only # more.',
     '지불 합계 #':'Total paid #','수령 합계 #':'Total received #','우체국':'Post office',
     '{} 주당 #':'{} · # a share','매수':'Buy','추천':'Recommended','잔액 부족':'Insufficient cash',
     '통행료 {*}':'Tolls {*}','이번 주에는 이동하지 않습니다.':'You stay put this week.',

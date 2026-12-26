@@ -181,3 +181,15 @@ test('only unknown trade receipts may return null',async()=>{
   assert.equal(await port.rpc('receipt',{receipt:99}),null)
   await assert.rejects(port.rpc('view'),/응답/)
 })
+
+test('bond issuance capacity accepts the old silver and new gold and silver wording',()=>{
+  const {reasonText}=context.window.gamePort
+  const english={window:{},localStorage:{getItem:()=>'{"language":"en"}'},
+    document:{documentElement:{},body:{nodeType:0}},MutationObserver:class{observe(){}}}
+  vm.runInNewContext(fs.readFileSync(__dirname+'/english.js','utf8'),english)
+  for(const capacity of ['5030','50 gold 30 silver']){
+    const reason=reasonText({code:'other',text:'The issuer may owe only '+capacity+' more.'},'previewCounter')
+    assert.equal(reason,'발행인은 50 골드 30 실버까지만 더 빚질 수 있습니다.')
+    assert.equal(english.window.translateEnglish(reason),'The issuer may owe only 50 gold 30 silver more.')
+  }
+})

@@ -5,8 +5,10 @@ use super::supply_week::Row;
 use super::{account, party_group};
 use crate::agents::cargo::{merchant_holder, CargoCapacity};
 use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::intermediation::carriage::utilisation::Fleets;
 use crate::agents::intermediation::carriage::{
-    licensed_for_load, prospective_cost, AggregateRoute, CarriageLoad, CarriageMode,
+    licensed_for_load, prospective_cost, prospective_cost_with, AggregateRoute, CarriageLoad,
+    CarriageMode,
 };
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::relocation::row_is_committed;
@@ -50,7 +52,7 @@ use outside_costs::price_options;
 #[cfg(test)]
 use outside_costs::rows_at_source;
 pub(super) use outside_costs::{carrier_options, DispatchCosts, FreshCosts, OutsideCosts};
-use outside_costs::{cost_of, self_option};
+use outside_costs::{prospect, self_option};
 pub(super) use pass::{SigningPass, SigningRows};
 
 /// The row facts a quote reads: scanned live, or answered by a signing pass's record.
@@ -284,8 +286,9 @@ struct Booking {
     shipment: Option<i32>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub(super) struct CompanyCalendar {
+    fleets: Fleets,
     returns: BTreeMap<i32, Booking>,
     dates: BTreeMap<i32, Vec<Booking>>,
 }
@@ -314,11 +317,11 @@ impl CompanyCalendar {
             .count(crate::probe::Counter::CalendarRebuild, 1);
         let calendar = Self::build(ctx, pass.by_turn(), Some(pass));
         #[cfg(feature = "testing")]
-        assert_eq!(
-            calendar,
-            Self::build(ctx, pass.by_turn(), None),
-            "signing pass calendar"
-        );
+        {
+            let live = Self::build(ctx, pass.by_turn(), None);
+            assert_eq!(calendar.returns, live.returns, "signing pass returns");
+            assert_eq!(calendar.dates, live.dates, "signing pass dates");
+        }
         calendar
     }
 
@@ -474,7 +477,11 @@ impl CompanyCalendar {
                 let interval = trip_weeks(ctx, lane.origin, lane.destination, aggregate)?
                     .checked_add(trip_weeks(ctx, lane.destination, lane.origin, aggregate)?)?
                     .checked_add(1)?;
-                let cost = cost_of(ctx, row, shipper, lane, true)?;
+                let cost = prospective_cost_with(
+                    ctx,
+                    prospect(row, shipper, lane, true),
+                    &mut |carrier| self.fleets.utilisation(ctx, carrier),
+                )?;
                 (units > 0 && ready != i32::MAX).then_some(DatedCapacity {
                     option: CarrierOption {
                         row,

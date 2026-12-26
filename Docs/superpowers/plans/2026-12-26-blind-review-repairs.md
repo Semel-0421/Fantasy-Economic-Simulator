@@ -103,3 +103,5 @@ E2 to E5 need a damaged or hand-made save. The builder writes the failing test f
 ## Checks
 
 Part A: the failing test, then green; five years on the small set, both starts, with a list of what changed and from which week. Part B: the same run with events and every saved section equal. Both: fmt, clippy with -D warnings, the touched modules, then the full default suite once. Independent review before the join.
+
+**Status, 12-26 late evening.** W1 and W3 are joined (`7b0ae8d0`, reviewed by Antigravity, no fault). W5 is held back: the review blocked it (a rest that cannot be converted is never paid; the fee bearer differs from the payment at once), repairs ordered. W6: E1 is dropped, because `offer_metal` follows the user's rule of 12-13 and the finding was wrong; E2 to E5 are built and in review together with W4 (mining rights). Order F (a cell whose last maker closed keeps its old plan) is with the Hex trails session. W2 has not arrived.

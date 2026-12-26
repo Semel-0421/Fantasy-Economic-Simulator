@@ -19,7 +19,7 @@ use fes_sim::{
             fund::FundVentureShares,
             shares::{BankShareTable, share_price},
         },
-        securities::{AssetMarkets, VentureTable},
+        securities::VentureTable,
         share_capital::{IssueRight, ShareCapital},
     },
     commands::support::{nodes, player, player_nation_node, refs},
@@ -110,10 +110,8 @@ fn suits(ctx: &SimContext, node: i32, need: &str) -> bool {
             (0..groups.count()).any(|g| groups.kind[g] == KIND_GUILD && groups.node[g] == node)
         }
         "exchange" => {
-            let markets = ctx.world.get::<AssetMarkets>();
             let ventures = ctx.world.get::<VentureTable>();
-            (0..ventures.count())
-                .any(|v| markets.exchange_node(map, banks, ventures.continent[v]) == node)
+            banks.is_branch(map, node) && ventures.continent.contains(&map.continent[node as usize])
         }
         "mine" => here(&|f| is_mine(ctx, f)),
         "improvable" => here(&|f| improvable(ctx, f)),
@@ -309,7 +307,7 @@ fn write_slot(path: &Path, message: &Value) -> Result<Value, String> {
 #[ignore = "started by commands-live.cjs"]
 fn serve() {
     let dir = std::env::var_os("V44_BRIDGE_DIR").expect("temporary profile");
-    let path = Path::new(&dir).join("free-p4-v1.slot");
+    let path = Path::new(&dir).join("free-p4-v2.slot");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     println!("BRIDGE {}", listener.local_addr().unwrap().port());
     let (stream, _) = listener.accept().unwrap();

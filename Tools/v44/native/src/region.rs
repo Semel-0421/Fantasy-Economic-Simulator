@@ -10,13 +10,13 @@ use fes_sim::{
         ship::PlayerShip,
     },
     commands::{
+        CommandResult,
         facility::player_company,
         licenses::license_player_price,
+        places::BuildRoad,
         support::{needs_license, nodes, player, player_nation_node, port_check},
-        travel::find_route,
     },
-    views,
-    world::{NodeBanks, RoadState, RouteTable, roads::MAX_CONDITION},
+    world::{NodeBanks, RouteTable},
 };
 use serde_json::{Value, json};
 
@@ -103,20 +103,18 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
     }
     let mut roads = Vec::new();
     let routes = ctx.services.get::<RouteTable>();
-    let state = ctx.world.get::<RoadState>();
-    for r in views::map(ctx)
-        .routes
-        .iter()
-        .filter(|r| r.from == here && r.terrain < 2)
-    {
-        let Ok(i) = usize::try_from(find_route(routes, here, r.to)) else {
-            continue;
-        };
-        if state.build_done_turn[i] < 0 && state.condition[i] != MAX_CONDITION {
-            let cost = config.road_build_cost_per_turn * i64::from(routes.travel_turns[i]);
+    for &index in routes.out_of(here as usize) {
+        let i = index as usize;
+        let destination = routes.to[i];
+        if !routes.is_water(i)
+            && matches!(
+                fes_sim::commands::Command::validate(&BuildRoad { destination }, ctx),
+                CommandResult::Ok
+            )
+        {
             roads.push(option(
-                format!("{} 방면 · {cost} 코인", n.name_of(r.to)),
-                json!({"destination":r.to}),
+                n.name_of(destination).to_owned(),
+                json!({"destination":destination}),
             ));
         }
     }

@@ -28,7 +28,7 @@ The small free map has 28 settlements and 54 directed links. The bundled M2 hex 
 
 Free-mode purchases, sales, consignments, withdrawals and cargo transfers settle immediately without advancing the week. Open a ledger receipt for fills, fees, tax, net amount and status. Only a whole open purchase from the current week can be cancelled. Scenario trades still settle weekly.
 
-Protocol 3 uses a per-connection UUID, increasing request IDs and state versions. The last mutation receipt is available for reconciliation within the session. Ambiguous results never trigger automatic resubmission. Save format FES-P4/free/1 stores the engine bytes, engine data hash, week, ledger and SHA-256 checksum in one atomically replaced free-p4-v1.slot under the app local data directory. Old browser and UI-M1 slots are excluded. No automatic crash recovery for unsaved turns. The checksum detects corruption and provides no authentication.
+Protocol 3 uses a per-connection UUID, increasing request IDs and state versions. The last mutation receipt is available for reconciliation within the session. Ambiguous results never trigger automatic resubmission. M3 writes free-p4-v2.slot, large-p4-v2.slot and story-p4-v2.slot under the app local data directory. Free slots include the engine bytes, data hash, week and ledger. Story slots store a replay log. The shell verifies checksums and replaces each file atomically. It reports M2 slots as older saves and leaves those files in place.
 
 ## Travel and delivery contracts
 
@@ -101,7 +101,7 @@ With the debug build, run `node smoke.cjs target/debug/fes-v44-shell.exe species
 
 ## Five-continent free play
 
-Choose Large free mode for a new five-continent game, or Large continue to open its separate manual save (large-p4-v1.slot). The small map and the three authored chapters retain their own geography and saves. Large free play combines the original fullscale graph with map_nodes_sea.csv and map_routes_sea.csv. A port is an existing coastal settlement. No new settlement IDs are assigned.
+Choose Large free mode for a new five-continent game or Large continue to load its manual save. Large free play and the chapters load the fullscale map, including the engine's tile roads and water routes.
 
 Search for 국제은행 to locate the five exchange ports or 항구 for all 25 ports. Use Services → Banking and exchange before sailing. Buy the destination currency while you can still exchange it. A passenger pays the existing water passage charge in addition to the route fee. A usable ship at the departure port waives passage. Cargo may also require a trade licence and destination currency for tolls. Check each leg's quote. No vessel is required for the first passenger trip.
 

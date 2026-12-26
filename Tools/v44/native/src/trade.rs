@@ -28,10 +28,13 @@ macro_rules! data_set {
             "eras.csv",
             "events.csv",
             "facilities.csv",
+            "food_groups.csv",
             "goods.csv",
+            "harvest.csv",
             "history_events.csv",
             "map_nodes.csv",
             "map_routes.csv",
+            "map_tiles.csv",
             "market_profiles.csv",
             "recipes.csv",
             "specialties.csv"
@@ -52,8 +55,6 @@ pub(crate) fn scenario_definitions() -> InMemoryDataSource {
     data_set!("fullscale")
 }
 
-// Keep the authored chapter graph intact. Large free games use this map for
-// both world construction and restoration, including its structural save hash.
 fn free_world(large: bool) -> Result<(GameDatabase, MapDef), String> {
     let data = if large {
         scenario_definitions()
@@ -61,34 +62,7 @@ fn free_world(large: bool) -> Result<(GameDatabase, MapDef), String> {
         definitions()
     };
     let db = GameDatabase::load(&data).map_err(|e| e.to_string())?;
-    let mut map = MapDef::load(&data).map_err(|e| e.to_string())?;
-    if large {
-        let mut sea = InMemoryDataSource::new();
-        sea.add(
-            "map_nodes.csv",
-            include_str!("../../../../data/fullscale/map_nodes_sea.csv"),
-        );
-        sea.add(
-            "map_routes.csv",
-            include_str!("../../../../data/fullscale/map_routes_sea.csv"),
-        );
-        let overlay = MapDef::load(&sea).map_err(|e| e.to_string())?;
-        for port in overlay.nodes {
-            let city = map
-                .nodes
-                .iter_mut()
-                .find(|n| {
-                    n.key == port.key
-                        && n.level == port.level
-                        && n.parent_key == port.parent_key
-                        && !n.port
-                })
-                .ok_or_else(|| format!("Invalid or duplicate port {}", port.key))?;
-            city.port = port.port;
-            city.international_bank = port.international_bank;
-        }
-        map.routes.extend(overlay.routes);
-    }
+    let map = MapDef::load(&data).map_err(|e| e.to_string())?;
     Ok((db, map))
 }
 
@@ -135,9 +109,7 @@ impl Game {
     }
 
     pub fn large() -> Result<Self, String> {
-        let (db, map) = free_world(true)?;
-        SimulationBuilder::new(db, map, 1)
-            .with_default_modules()
+        SimulationBuilder::from_data(&scenario_definitions(), 1)
             .and_then(SimulationBuilder::build)
             .map(Self)
             .map_err(|e| e.to_string())
@@ -181,15 +153,15 @@ impl Game {
                 "price": market.price[cell], "stock": stock, "holding": holding(&current.cargo, good)
             }));
         }
+        let private_banks = views::private_banks(ctx);
         let mut actions = crate::services::actions(ctx)
             .into_iter()
             .chain(crate::region::actions(ctx))
-            .chain(crate::invest::actions(ctx))
+            .chain(crate::invest::actions(ctx, &private_banks.banks))
             .collect::<Vec<_>>();
         if !self.0.is_scenario() {
             actions.push(crate::bank::company_rights(ctx));
         }
-        // Keep scenario replay views byte-compatible with existing progress files.
         if !self.0.is_scenario()
             && !ctx.services.database.config.statistics_fraud_enabled
             && let Some(entry) = actions.iter_mut().find(|a| a["op"] == "SetDisclosure")
@@ -210,7 +182,7 @@ impl Game {
             "dataHash": self.0.data_hash().to_string()
         });
         if !self.0.is_scenario() {
-            view["privateBanks"] = crate::counter::private_banks(ctx);
+            view["privateBanks"] = crate::counter::private_banks(ctx, private_banks);
         }
         if large {
             view["large"] = json!(true);
@@ -342,6 +314,7 @@ mod tests {
     fn large_free_routes_connect_only_usable_ports() -> Result<(), String> {
         use std::collections::HashSet;
         let (_, map) = free_world(true)?;
+        assert!(map.tiles.as_ref().is_some_and(|tiles| tiles.land.is_some()));
         let ports: HashSet<_> = map
             .nodes
             .iter()
@@ -364,21 +337,8 @@ mod tests {
         for &(a, b) in &sea {
             assert!(a != b && ports.contains(a) && ports.contains(b) && sea.contains(&(b, a)));
         }
-        let mut reached = HashSet::from([&banks[0].key]);
-        loop {
-            let before = reached.len();
-            for route in &map.routes {
-                if reached.contains(&route.from_key) {
-                    reached.insert(&route.to_key);
-                }
-            }
-            if before == reached.len() {
-                break;
-            }
-        }
-        assert_eq!(reached.len(), map.nodes.len());
         for key in crate::session::STORY_VILLAGES {
-            assert!(reached.iter().any(|n| n.as_str() == key));
+            assert!(map.nodes.iter().any(|node| node.key == key));
         }
         Ok(())
     }

@@ -1,7 +1,7 @@
 //! Only selections from the server-owned, versioned snapshot reach the engine.
 use fes_sim::{
-    PlayerCommand, SimContext, SimEventRecord, Simulation, agents::securities::VentureTable,
-    commands::support::local_coins, stats::fraud::FraudMethod, views,
+    PlayerCommand, SimContext, SimEventRecord, Simulation, commands::support::local_coins,
+    stats::fraud::FraudMethod, views,
 };
 use serde_json::{Value, json};
 const INVALID: &str = "목록을 다시 열고 대상과 수량을 확인하세요.";
@@ -108,12 +108,14 @@ fn command(op: &str, a: &Value, amount: i64) -> Result<PlayerCommand, &'static s
             count: units()?,
         },
         "BuyShortLicence" => BuyShortLicence {
-            kind: byte("kind")?,
+            continent: id("continent")?,
+            bank: id("bank")?,
         },
         "SellShort" => SellShort {
             venture: flag("venture")?,
             asset: id("asset")?,
             count: units()?,
+            bank: id("bank")?,
         },
         "CoverShort" => CoverShort {
             venture: flag("venture")?,
@@ -197,21 +199,19 @@ pub fn execute(
     // Short trades and venture sales can settle in part. No engine event names their size.
     let position = |game: &Simulation| {
         let args = &option["args"];
+        let book = views::shares(game.context());
         if let PlayerCommand::SellVentureShare { venture, .. } = &requested {
-            return game.context().world.get::<VentureTable>().player_shares[*venture as usize];
+            return book
+                .ventures
+                .iter()
+                .find(|h| h.asset == *venture)
+                .map_or(0, |h| h.count);
         }
-        views::shares(game.context())
-            .shorts
+        book.shorts
             .iter()
             .find(|(h, _)| args["asset"] == h.asset && args["venture"] == h.venture)
             .map_or(0, |(h, _)| h.count)
     };
-    // The engine adds the existing position and order as i32 before checking the lending limit.
-    if let PlayerCommand::SellShort { count, .. } = &requested
-        && position(game).checked_add(*count).is_none()
-    {
-        return Err(INVALID.into());
-    }
     if let Some(reason) = game
         .preview(requested.clone().into_command().as_ref())
         .reject()
@@ -272,9 +272,8 @@ pub fn execute(
     Ok(row)
 }
 
-pub fn private_banks(ctx: &SimContext) -> Value {
+pub fn private_banks(ctx: &SimContext, view: views::PrivateBanksView) -> Value {
     use fes_sim::agents::groups::KIND_POSTAL_BANK;
-    let view = views::private_banks(ctx);
     let here = view.here;
     let mut banks = Vec::new();
     let loans = views::purse(ctx).loans;
@@ -433,11 +432,12 @@ mod tests {
         use fes_sim::{
             agents::{
                 player::PlayerState,
-                private_banks::fund::FundVentureShares,
-                securities::{AssetMarkets, VentureTable},
+                private_banks::{PrivateBanks, deposits::deposit, fund::FundVentureShares},
+                securities::VentureTable,
                 ventures::household_shares,
             },
             commands::support::{branch, local_continent, nodes},
+            stats::Account,
             world::NodeBanks,
         };
         #[derive(Debug)]
@@ -448,16 +448,27 @@ mod tests {
             }
             fn apply(&self, ctx: &mut SimContext) {
                 let banks = ctx.services.get::<NodeBanks>();
-                let markets = ctx.world.get::<AssetMarkets>();
                 let ventures = ctx.world.get::<VentureTable>();
-                let node = (0..ventures.count())
-                    .filter(|&i| household_shares(&ctx.world, &ctx.services.database.config, i) > 0)
-                    .map(|i| markets.exchange_node(nodes(ctx), banks, ventures.continent[i]))
-                    .find(|&id| id >= 0 && banks.is_branch(nodes(ctx), id))
+                let map = nodes(ctx);
+                let node = (0..map.count() as i32)
+                    .filter(|&node| banks.is_branch(map, node))
+                    .find(|&node| {
+                        (0..ventures.count()).any(|i| {
+                            ventures.continent[i] == map.continent[node as usize]
+                                && household_shares(&ctx.world, &ctx.services.database.config, i)
+                                    > 0
+                        })
+                    })
                     .expect("bank at an exchange with venture shares");
+                let nation = banks.nation_of(map, node);
+                let bank = ctx.world.get::<PrivateBanks>().trade[nation as usize];
                 ctx.world.get_mut::<PlayerState>().node = node;
                 let local = local_continent(ctx);
-                ctx.world.get_mut::<PlayerState>().coins[local] = 100_000;
+                ctx.world.get_mut::<PlayerState>().coins[local] = 1_000_000;
+                assert_eq!(
+                    deposit(&mut ctx.world, Account::Player(local as i32), bank, 600_000),
+                    600_000
+                );
             }
         }
         let mut game = Game::new()?;

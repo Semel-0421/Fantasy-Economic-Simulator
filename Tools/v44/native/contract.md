@@ -4,6 +4,8 @@ Engine ref: `origin/claude/plan4a-impl` at `f814cf83`. Plan: `Docs/superpowers/p
 
 Codex owns this client contract and its mock replies. Anything marked **not verified** was not checked at the ref.
 
+On M3, the shell also handles `trade_on_continent` and `unified_exchange_only`. Free play quotes the engine's default way for a destination. Chapters with tile roads quote a planned journey with the engine's default criterion order and use the same destination confirmation. M3 writes separate `*-p4-v2.slot` files. When a v2 slot is absent, an M2 slot is discoverable and loading it returns `old_save`.
+
 ## 1. Conventions (kept from protocol 3)
 
 - **Naming style.** Op names and every key the shell writes into a reply or the view are **lowerCamelCase** (`previewTravel`, `storyStart`, `arrivalWeek`, `departureCost`, `localContinent`, `minGrade`). New ops and new keys follow it. Engine snake_case fields are renamed one to one (`buy_max` → `buyMax`, `fee_currency` → `feeCurrency`). Payload keys of the old `counter` and `business` ops stay as they are (they use engine names such as `to_warehouse`); new ops use camelCase payload keys.

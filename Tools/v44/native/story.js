@@ -1,8 +1,8 @@
 function createStory({stage,button,byId,safe,number}){
   const chapters=[
-    ['첫 장사',20,500,'마을에서 산 상품을 팔고 도구 납품 계약을 완수하세요.'],
-    ['주식과 채권',22,10000,'공방의 주가와 국채 이자를 살펴 투자 수익을 올리세요.'],
-    ['면허와 해외 무역',30,30000,'무역 면허를 갖추고 이웃 나라에 장신구를 판매하세요.']
+    ['첫 장사',20,50000,'마을에서 산 상품을 팔고 도구 납품 계약을 완수하세요.'],
+    ['주식과 채권',22,1000000,'공방의 주가와 국채 이자를 살펴 투자 수익을 올리세요.'],
+    ['면허와 해외 무역',30,3000000,'무역 면허를 갖추고 이웃 나라에 장신구를 판매하세요.']
   ]
   // The scenarios are written in English.
   const prose=text=>safe((window.english?text:window.translate43(text))

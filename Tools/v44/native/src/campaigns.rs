@@ -15,7 +15,6 @@ use fes_sim::{
         licenses::{BuyLicense, BuyTradeLicense},
         securities::{BuyShare, SellShare},
         trade::{BuyGoods, SellGoods},
-        travel::Travel,
     },
     world::NodeTable,
 };
@@ -34,15 +33,10 @@ fn hop(s: &mut Simulation, key: &str, guards: bool) {
         .try_find(key)
         .unwrap()
         .0;
-    order(
-        s,
-        Travel {
-            destination,
-            guards,
-            insurance: guards,
-        },
-    );
-    tick(s);
+    let payload = serde_json::json!({"destination":destination,"guards":guards,"insurance":guards});
+    let quote = journey::travel(s, &payload, false).unwrap();
+    let receipt = journey::travel(s, &payload, true).unwrap();
+    assert_eq!(receipt["arrivalWeek"], quote["arrivalWeek"]);
     while journey::view(s.context())["active"] == true {
         tick(s)
     }
@@ -85,7 +79,8 @@ fn first_venture() {
     let produce = good(&s, "produce");
     let tools = good(&s, "hand_tools");
     buy(&mut s, produce, 40);
-    hop(&mut s, "k0n0r0c1", false);
+    tick(&mut s);
+    hop(&mut s, "k0n0r1c1", false);
     s.accept_contract("order").unwrap();
     let accepted = story::view(&s);
     s.accept_contract("order").unwrap();
@@ -110,33 +105,30 @@ fn first_venture() {
         },
     );
     buy(&mut s, tools, 6);
-    hop(&mut s, "k0n0r0", false);
-    hop(&mut s, "k0n0r0c0", true);
+    tick(&mut s);
+    hop(&mut s, "k0n0r1c0", false);
+    hop(&mut s, "k0n0r1c4", true);
     tick(&mut s);
     assert!(s.scenario_contracts()[0].delivered);
     finish(s, 1, 20);
 }
 #[test]
 fn investments() {
-    use fes_sim::scenario::Effect;
-    const WORKSHOP: i32 = 427;
+    use fes_sim::scenario::script::Keys;
     let chapter = story::definition(2).unwrap();
-    let targets =
-        chapter
-            .events
-            .iter()
-            .flat_map(|e| &e.effects)
-            .filter_map(|effect| match effect {
-                Effect::CompanyOrders { facility, .. }
-                | Effect::Dividend { facility, .. }
-                | Effect::CompanyNews { facility, .. } => Some(*facility),
-                _ => None,
-            });
-    assert!(targets.eq([WORKSHOP; 3]));
+    let targets = chapter
+        .events
+        .iter()
+        .flat_map(|e| &e.effects)
+        .filter_map(|effect| effect.company());
+    let targets: Vec<_> = targets.collect();
+    assert_eq!(targets.len(), 3);
+    assert!(targets.iter().all(|key| *key == targets[0]));
     let mut s = story::start(2).unwrap();
     let ctx = s.context();
     let facilities = ctx.world.get::<FacilityTable>();
-    let row = WORKSHOP as usize;
+    let workshop = Keys(ctx).facility(targets[0]).unwrap();
+    let row = workshop as usize;
     let def = &ctx.services.database.facilities[facilities.def_index[row] as usize];
     assert_eq!(def.key, "toolsmith");
     let town = ctx
@@ -148,7 +140,7 @@ fn investments() {
     order(
         &mut s,
         BuyShare {
-            facility: WORKSHOP,
+            facility: workshop,
             count: 6,
         },
     );
@@ -163,15 +155,15 @@ fn investments() {
                 .find_map(|m| m["coins"].as_str().filter(|n| *n != "0").map(str::to_owned));
         }
     }
-    assert_eq!(dividend.as_deref(), Some("60"));
+    assert_eq!(dividend.as_deref(), Some("6000"));
     assert_eq!(
-        s.world().get::<ShareTable>().held(WORKSHOP, PLAYER_HOLDER),
+        s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER),
         6
     );
     order(
         &mut s,
         SellShare {
-            facility: WORKSHOP,
+            facility: workshop,
             count: 6,
         },
     );
@@ -179,7 +171,7 @@ fn investments() {
         tick(&mut s)
     }
     assert_eq!(
-        s.world().get::<ShareTable>().held(WORKSHOP, PLAYER_HOLDER),
+        s.world().get::<ShareTable>().held(workshop, PLAYER_HOLDER),
         0
     );
     let p = s.context().world.get::<PlayerState>();
@@ -193,8 +185,9 @@ fn foreign_trade() {
     let mut s = story::start(3).unwrap();
     let g = good(&s, "solith_jewellery");
     order(&mut s, BuyTradeLicense { kind: -1 });
-    buy(&mut s, g, 12);
-    for to in ["k0n0r0", "k0n0", "k0", "k0n1", "k0n1r0", "k0n1r0c1"] {
+    buy(&mut s, g, 8);
+    tick(&mut s);
+    for to in ["k0n1r1c1", "k0n1r1c0", "k0n1r0c4", "k0n1r0c1"] {
         hop(&mut s, to, true)
     }
     order(&mut s, BuyLicense { good: g });

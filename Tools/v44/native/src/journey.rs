@@ -4,10 +4,12 @@ use fes_sim::{
     SimEventRecord, Simulation, TurnReport,
     commands::{
         Command,
+        journey::PlannedJourney,
         travel::{LOSS_CARGO, LOSS_CASH, Travel, WaitOnRoad, try_quote},
     },
     context::SimContext,
-    views,
+    views::{self, TripQuoteView},
+    world::{Criterion, RouteTable},
 };
 use serde_json::{Value, json};
 
@@ -80,6 +82,18 @@ pub fn events(report: &TurnReport) -> Value {
             "arrivalWeek":t.arrival_turn+1,"departureCost":amount(t.paid.departure_cost()),
             "feeContinent":t.paid.fee_continent,"toll":amount(t.paid.toll),"tollContinent":t.paid.toll_continent
         })),
+        SimEventRecord::JourneyStarted(t) => {
+            let toll = report.events.iter().filter_map(|event| match event {
+                SimEventRecord::TollPaid(row) if row.turn == t.turn => Some(row.coins),
+                _ => None,
+            }).sum();
+            Some(json!({
+                "kind":"departure","week":t.turn+1,"destination":t.destination,
+                "arrivalWeek":t.arrival_turn+1,
+                "departureCost":amount(t.carriage+t.base_fee+t.guards+t.insurance),
+                "feeContinent":t.currency,"toll":amount(toll),"tollContinent":t.currency
+            }))
+        }
         SimEventRecord::PlayerArrived(t) => Some(json!({
             "kind":"arrival","week":t.turn+1,"destination":t.node
         })),
@@ -126,41 +140,126 @@ struct Options {
     insurance: bool,
 }
 
-pub fn travel(
+fn quote_reply(
+    quote: &TripQuoteView,
+    arrival_turn: i32,
+    refusal: Option<crate::session::Refusal>,
+) -> Value {
+    json!({
+        "to":quote.to,"baseWeeks":quote.base_weeks,"weeks":quote.weeks,
+        "fee":amount(quote.fee),"passage":amount(quote.passage),"guards":amount(quote.guards),
+        "insurance":amount(quote.insurance),"feeCurrency":quote.fee_currency,
+        "toll":amount(quote.toll),"tollCurrency":quote.toll_currency,"affordable":quote.affordable,
+        "arrivalWeek":arrival_turn+1,"refusal":refusal
+    })
+}
+
+fn travel_in_chapter(
     sim: &mut Simulation,
-    payload: &Value,
+    options: Options,
     commit: bool,
 ) -> Result<Value, crate::session::Refusal> {
     let Options {
         destination,
         guards,
         insurance,
-    } = serde_json::from_value(payload.clone())
-        .map_err(|_| "목적지와 호위·보험 선택을 확인해 주세요.")?;
-    let command = Travel {
+    } = options;
+    // Keep the existing destination confirmation usable in chapters with tile roads.
+    let order = Criterion::ALL;
+    let plan = views::journey_quote(sim.context(), destination, order, guards, insurance)?;
+    let way = plan
+        .ways
+        .iter()
+        .find(|way| way.by == plan.recommended)
+        .ok_or("이동 경로를 확인할 수 없습니다.")?;
+    let cmd = PlannedJourney {
         destination,
+        way: way.by,
+        order,
         guards,
         insurance,
     };
-    let quote = views::trip_quote(sim, destination, guards, insurance)?;
+    let quote = TripQuoteView {
+        to: destination,
+        base_weeks: way.weeks,
+        weeks: way.weeks,
+        fee: way.base_fee,
+        passage: way.carriage,
+        guards: way.guards,
+        insurance: way.insurance,
+        fee_currency: way.currency,
+        toll: way.tolls.iter().map(|(_, coins)| coins).sum(),
+        toll_currency: way.currency,
+        affordable: way.affordable,
+    };
+    let arrival = sim.turn() + quote.weeks;
+    let refusal = sim
+        .preview(&cmd)
+        .reject()
+        .map(crate::session::Refusal::from);
+    if !commit {
+        return Ok(quote_reply(&quote, arrival, refusal));
+    }
+    if let Some(reason) = refusal {
+        return Err(reason);
+    }
+    sim.queue(Box::new(cmd));
+    let report = step(sim)?;
+    let log = events(&report);
+    let departure_cost = amount(quote.fee + quote.passage + quote.guards + quote.insurance);
+    if !log.as_array().unwrap().iter().any(|event| {
+        event["kind"] == "departure"
+            && event["destination"] == destination
+            && event["arrivalWeek"] == arrival + 1
+            && event["departureCost"] == departure_cost
+            && event["toll"] == amount(quote.toll)
+    }) {
+        return Err("실제 출발 내역이 견적과 일치하지 않습니다.".into());
+    }
+    Ok(json!({
+        "messages":crate::story::messages(&report),"events":log,"destination":destination,
+        "guards":guards,"insurance":insurance,"turns":quote.weeks,"arrivalWeek":arrival+1,
+        "fee":amount(quote.fee),"passage":amount(quote.passage),"guardCost":amount(quote.guards),
+        "insuranceCost":amount(quote.insurance),"departureCost":departure_cost,
+        "feeContinent":quote.fee_currency,"toll":amount(quote.toll),"tollContinent":quote.toll_currency,
+        "week":sim.turn()+1
+    }))
+}
+
+pub fn travel(
+    sim: &mut Simulation,
+    payload: &Value,
+    commit: bool,
+) -> Result<Value, crate::session::Refusal> {
+    let options = serde_json::from_value(payload.clone())
+        .map_err(|_| "목적지와 호위·보험 선택을 확인해 주세요.")?;
+    if sim.is_scenario() && sim.context().services.get::<RouteTable>().on_tiles() {
+        return travel_in_chapter(sim, options, commit);
+    }
+    let Options {
+        destination,
+        guards,
+        insurance,
+    } = options;
+    let command = Travel {
+        destination,
+        way: None,
+        guards,
+        insurance,
+    };
+    let quote = views::trip_quote(sim, destination, command.way, guards, insurance)?;
     let arrival_turn = sim.turn() + quote.weeks;
     let refusal = sim
         .preview(&command)
         .reject()
         .map(crate::session::Refusal::from);
     if !commit {
-        return Ok(json!({
-            "to":quote.to,"baseWeeks":quote.base_weeks,"weeks":quote.weeks,
-            "fee":amount(quote.fee),"passage":amount(quote.passage),"guards":amount(quote.guards),
-            "insurance":amount(quote.insurance),"feeCurrency":quote.fee_currency,
-            "toll":amount(quote.toll),"tollCurrency":quote.toll_currency,"affordable":quote.affordable,
-            "arrivalWeek":arrival_turn+1,"refusal":refusal
-        }));
+        return Ok(quote_reply(&quote, arrival_turn, refusal));
     }
     if let Some(reason) = refusal {
         return Err(reason);
     }
-    let q = try_quote(sim.context(), destination, guards, insurance)
+    let q = try_quote(sim.context(), destination, command.way, guards, insurance)
         .ok_or("이동 비용을 확인할 수 없습니다.")?;
     sim.queue(Box::new(command));
     let report = step(sim)?;

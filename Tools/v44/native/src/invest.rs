@@ -2,22 +2,23 @@ use fes_sim::{
     SimContext,
     agents::{
         asset_prices::venture_price,
-        groups::GroupTable,
+        groups::{GroupTable, KIND_POSTAL_BANK},
         purses::PurseState,
-        securities::{AssetMarkets, VentureTable},
+        securities::VentureTable,
+        shorts::short_households,
         ventures::household_shares,
     },
     commands::{
         CommandResult,
         player_command::PlayerCommand as P,
-        support::{branch, nodes, player},
+        support::{branch, refs},
     },
     views,
     world::NodeBanks,
 };
 use serde_json::{Value, json};
 
-pub fn actions(ctx: &SimContext) -> Vec<Value> {
+pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value> {
     let valid = |cmd: P| matches!(cmd.into_command().validate(ctx), CommandResult::Ok);
     let mut bonds = vec![];
     let mut sales = vec![];
@@ -56,6 +57,16 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
     let mut shorts = vec![];
     let mut covers = vec![];
     let positions = views::shares(ctx).shorts;
+    let markets = views::stock_markets(ctx);
+    let r = refs(ctx);
+    let bank_label = |bank: &views::BankView| {
+        let name = if bank.kind == KIND_POSTAL_BANK {
+            "우편은행"
+        } else {
+            "무역은행"
+        };
+        format!("{name} #{}", bank.bank)
+    };
     let mut list = |venture: bool, asset: i32, price: i64, held: i32, room: i32| {
         let name = if venture { "선단" } else { "시설" };
         let label = format!("{name} #{asset} · 주당 {price} · 보유 {held}주");
@@ -72,12 +83,19 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
             sell[venture as usize].push(json!({"label":label,"args":args}));
         }
         let args = json!({"venture":venture,"asset":asset});
-        if valid(P::SellShort {
-            venture,
-            asset,
-            count: 1,
-        }) {
-            shorts.push(json!({"label":label,"args":args}));
+        let nation = short_households(&ctx.world, r, venture, asset);
+        for bank in private_banks.iter().filter(|bank| bank.nation == nation) {
+            if valid(P::SellShort {
+                venture,
+                asset,
+                count: 1,
+                bank: bank.bank,
+            }) {
+                shorts.push(json!({
+                    "label":format!("{label} · {}",bank_label(bank)),
+                    "args":{"venture":venture,"asset":asset,"bank":bank.bank}
+                }));
+            }
         }
         if let Some((h, _)) = positions
             .iter()
@@ -86,32 +104,36 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
             covers.push(json!({"label":format!("{label} · 미상환 {}주",h.count),"args":args}));
         }
     };
-    for f in views::exchange(ctx) {
-        list(false, f.facility, f.price, f.held, f.room);
-    }
-    let p = player(ctx);
-    if !p.is_travelling() {
-        let markets = ctx.world.get::<AssetMarkets>();
+    for market in markets.iter().filter(|market| market.tradable != 0) {
+        for f in views::exchange_of(ctx, market.continent) {
+            list(false, f.facility, f.price, f.held, f.room);
+        }
         let v = ctx.world.get::<VentureTable>();
-        for i in 0..v.count() {
-            if markets.exchange_node(nodes(ctx), ctx.services.get::<NodeBanks>(), v.continent[i])
-                == p.node
-            {
-                list(
-                    true,
-                    i as i32,
-                    venture_price(&ctx.world, cfg, i),
-                    v.player_shares[i],
-                    household_shares(&ctx.world, cfg, i),
-                );
-            }
+        for i in (0..v.count()).filter(|&i| v.continent[i] == market.continent) {
+            list(
+                true,
+                i as i32,
+                venture_price(&ctx.world, cfg, i),
+                v.player_shares[i],
+                household_shares(&ctx.world, cfg, i),
+            );
         }
     }
-    let licences: Vec<_> = [(0, "시설 주식"), (2, "선단 주식")]
-        .into_iter()
-        .filter(|&(kind, _)| valid(P::BuyShortLicence { kind }))
-        .map(|(kind, label)| json!({"label":label,"args":{"kind":kind}}))
-        .collect();
+    let mut licences = Vec::new();
+    let nodes = r.nodes;
+    let banks = ctx.services.get::<NodeBanks>();
+    for bank in private_banks {
+        let continent = nodes.continent[banks.nation_node(nodes, bank.nation) as usize];
+        if valid(P::BuyShortLicence {
+            continent,
+            bank: bank.bank,
+        }) {
+            licences.push(json!({
+                "label":format!("대륙 #{continent} · {}",bank_label(bank)),
+                "args":{"continent":continent,"bank":bank.bank}
+            }));
+        }
+    }
     let action = |op: &str, title: &str, note: &str, options: &[Value]| {
         let input = if op.ends_with("Bond") {
             json!({"key":"amount","label":"액면 금액","min":1})
@@ -136,7 +158,7 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
         action(
             "BuyShare",
             "시설 주식 매수",
-            "현지 은행에서 거래합니다. 매물과 현금을 확인하세요.",
+            "상장 대륙의 은행 지점이나 통합 거래소에서 거래합니다.",
             &buy[0],
         ),
         action(
@@ -161,7 +183,7 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
         action(
             "BuyVentureShare",
             "선단 주식 매수",
-            "대륙 거래소에서 거래합니다. 매물과 현금을 확인하세요.",
+            "상장 대륙의 은행 지점이나 통합 거래소에서 거래합니다.",
             &buy[1],
         ),
         action(

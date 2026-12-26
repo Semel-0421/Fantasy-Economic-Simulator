@@ -46,8 +46,10 @@ pub fn geography(ctx: &SimContext) -> Value {
 
 pub fn listings(ctx: &SimContext) -> Value {
     Value::Array(
-        views::exchange(ctx)
+        views::stock_markets(ctx)
             .into_iter()
+            .filter(|market| market.tradable != 0)
+            .flat_map(|market| views::exchange_of(ctx, market.continent))
             .map(|f| json!({"id":f.facility,"key":f.name,"node":f.node}))
             .collect(),
     )
@@ -121,7 +123,7 @@ pub fn plans(ctx: &SimContext, payload: &Value) -> Value {
                         .filter(|&n| n < nodes.count() as u64)
                         .map(|n| n as i32)
                 };
-                usize::try_from(travel::find_route(routes, node(&pair[0])?, node(&pair[1])?)).ok()
+                routes.trip(node(&pair[0])?, node(&pair[1])?, None)
             })
             .collect();
         if let Some(edges) = edges
@@ -174,7 +176,7 @@ fn best_path(
             let r = index as usize;
             let v = routes.to[r] as usize;
             // Travel accepts a destination, so only its first matching edge is executable.
-            if fes_sim::commands::travel::find_route(routes, u as i32, v as i32) != index {
+            if routes.trip(u as i32, v as i32, None) != Some(index as usize) {
                 continue;
             }
             let weeks = i128::from(routes.travel_turns[r]);
@@ -295,6 +297,7 @@ mod tests {
             out_start: vec![0, 3, 4, 5],
             out_count: vec![3, 1, 1, 0],
             route_index: vec![0, 1, 2, 3, 4],
+            ..RouteTable::default()
         };
         let mut fare = |r: usize| i128::from(routes.base_fee[r]);
         for (mode, expected) in [vec![0], vec![1, 3], vec![2, 4]].into_iter().enumerate() {
@@ -338,20 +341,17 @@ mod tests {
                 .iter()
                 .any(|n| n["id"] == atlas["current"] && n["name"] == snapshot["city"])
         );
-        assert_eq!(routes.len(), 54);
-        for route in routes {
+        let source_routes = fes_sim::views::map(game.0.context()).routes;
+        assert_eq!(routes.len(), source_routes.len());
+        for (route, source) in routes.iter().zip(source_routes) {
+            assert_eq!(route["from"], source.from);
+            assert_eq!(route["to"], source.to);
+            assert_eq!(route["turns"], source.turns);
             for endpoint in ["from", "to"] {
                 assert!(nodes.iter().any(|n| n["id"] == route[endpoint]));
             }
             assert!(route["turns"].as_i64().unwrap() > 0);
         }
-        assert_eq!(
-            routes
-                .iter()
-                .filter(|r| r["terrain"] == 3 && r["turns"] == 4)
-                .count(),
-            2
-        );
         Ok(())
     }
 }

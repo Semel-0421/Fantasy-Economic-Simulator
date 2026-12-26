@@ -920,3 +920,84 @@ fn a_closed_companys_open_claims_and_commissions_are_written_off_once() {
     let lost = |creditor, coins| (Account::Group(insurer), Account::Group(creditor), coins);
     assert_eq!(written, [lost(insured, 70), lost(agent, 20)]);
 }
+
+/// A company with `cash` closes: what it pays, what it writes off, in order.
+fn closes_owing(cash: i64) -> [Vec<(TransferKind, i64)>; 2] {
+    let mut sim = fixture(1);
+    let ctx = sim.context_mut();
+    at(ctx, 26);
+    let (debtor, home) = company(ctx, cash);
+    let [former_owner, client] = [0, 0].map(|cash| group(ctx, home, cash));
+    seed_claim(ctx, debtor, former_owner, 50);
+    let currency = currency(ctx, debtor);
+    let nodes = ctx.services.get::<NodeTable>();
+    let treasury = Account::BankReserve(ctx.services.get::<NodeBanks>().nation_of(nodes, home));
+    let (household, client) = (Account::Households(home), Account::Group(client));
+    let owed = [
+        (22, DebtKind::Toll, treasury, 8),
+        (23, DebtKind::EmployerUpkeep, household, 7),
+        (24, DebtKind::Commission, client, 9),
+        (25, DebtKind::Tax, treasury, 5),
+        (25, DebtKind::Claim, client, 20),
+        (25, DebtKind::Wage, household, 10),
+    ];
+    let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
+    let owed = owed.map(|(accrual_turn, kind, creditor, outstanding)| Debt {
+        debtor: Account::Group(debtor),
+        creditor,
+        currency,
+        kind,
+        accrual_turn,
+        row: None,
+        outstanding,
+    });
+    state.debts.extend(owed);
+    let exit = QuarterlyCompanyExit {
+        turn: 26,
+        row: 0,
+        receiver: None,
+    };
+    queue_quarter_company_exit(ctx, exit).unwrap();
+    crate::pipeline::begin_turn(ctx).unwrap();
+    let kind = ctx.world.get::<GroupTable>().kind[debtor as usize];
+    assert_eq!(kind, KIND_CLOSED_COMPANY);
+    assert!(!debts_name(ctx, Account::Group(debtor)));
+    let journal = &ctx.world.journal;
+    let paid = journal.records().iter();
+    let paid = paid.filter(|entry| entry.payer == Account::Group(debtor));
+    let lost = journal.accruals().iter();
+    let lost = lost.filter(|entry| entry.kind == TransferKind::WriteOff);
+    [
+        paid.map(|entry| (entry.kind, entry.amount)).collect(),
+        lost.map(|entry| (entry.kind, entry.amount)).collect(),
+    ]
+}
+
+fn debts_name(ctx: &SimContext, account: Account) -> bool {
+    ctx.world.get::<ContractTable>().has_open_claim(account)
+}
+
+#[test]
+fn a_closing_company_pays_claims_tolls_and_commissions_at_their_rank() {
+    use TransferKind as T;
+    let ranked = [
+        (T::WeeklyWage, 10),
+        (T::Claim, 20),
+        (T::CompanyTax, 5),
+        (T::ShipperToll, 8),
+        (T::Upkeep, 7),
+        (T::AgencyCommission, 9),
+    ];
+    let [paid, lost] = closes_owing(65);
+    assert_eq!(paid[..6], ranked);
+    assert_eq!(paid[6..].iter().map(|entry| entry.1).sum::<i64>(), 6);
+    assert_eq!(lost.iter().map(|entry| entry.1).sum::<i64>(), 44);
+
+    let [paid, lost] = closes_owing(45);
+    assert_eq!(paid[..4], ranked[..4]);
+    assert_eq!(paid[4..], [(T::Upkeep, 2)]);
+    assert_eq!(lost.iter().map(|entry| entry.1).sum::<i64>(), 50 + 5 + 9);
+
+    let [paid, _] = closes_owing(25);
+    assert_eq!(paid, [(T::WeeklyWage, 10), (T::Claim, 15)]);
+}

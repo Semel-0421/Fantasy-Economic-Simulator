@@ -405,6 +405,54 @@ fn a_retained_company_pays_clients_before_tax() {
 }
 
 #[test]
+fn a_retained_company_pays_claims_tolls_and_commissions_at_their_rank() {
+    let mut firm = Firm::trading().partner(0, 100, 0, 0);
+    block(&mut firm);
+    dismiss(&mut firm, 0);
+    let (bank, client) = (Account::BankReserve(0), Account::Group(1));
+    let mut firm = firm
+        .owes(DebtKind::Commission, client, 6)
+        .owes(DebtKind::Toll, bank, 5)
+        .owes(DebtKind::Tax, bank, 7)
+        .owes(DebtKind::Claim, client, 10);
+    let table = firm.table_mut();
+    let toll = &mut table.intermediation.debts;
+    let toll = toll.iter_mut().find(|debt| debt.kind == DebtKind::Toll);
+    let toll = toll.expect("the toll owed");
+    toll.accrual_turn -= 1;
+    // A toll of a carriage is older still.
+    let debt = Debt {
+        accrual_turn: OPENING - 2,
+        outstanding: 4,
+        ..toll.clone()
+    };
+    let mut progress = CarriageProgress::new(CarriageIntake::MarketShelf, 3, 4);
+    let arrear = CarriageTollArrear { dispatch: 3, debt };
+    progress.toll_arrears.push(arrear);
+    table.carriage_progress.insert(7, progress);
+    unblock(&mut firm);
+    firm.world_mut().journal.clear();
+    pay_retained(firm.ctx_mut());
+    let company = Account::Group(firm.company);
+    assert_eq!(debts_of(&firm, company), [(DebtKind::Commission, 2)]);
+    assert!(firm.table().carriage_progress[&7].toll_arrears.is_empty());
+    let paid = firm.world().journal.records().iter();
+    let paid: Vec<_> = paid.map(|entry| (entry.kind, entry.amount)).collect();
+    let ranked = [
+        (TransferKind::Claim, 10),
+        (TransferKind::CompanyTax, 7),
+        (TransferKind::ShipperToll, 4),
+        (TransferKind::ShipperToll, 5),
+        (TransferKind::AgencyCommission, 4),
+    ];
+    assert_eq!(paid, ranked);
+    // The tolls were deducted when they accrued.
+    let turn = firm.world().get::<SimClock>().turn;
+    let deducted = firm.table().company_tax.capitalized.indices_at(turn);
+    assert_eq!(deducted.collect::<Vec<_>>(), [2, 3]);
+}
+
+#[test]
 fn a_retained_company_closes_when_its_receiver_is_poor() {
     let mut firm = example_15();
     unblock(&mut firm);

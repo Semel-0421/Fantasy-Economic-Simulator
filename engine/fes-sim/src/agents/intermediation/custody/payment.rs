@@ -1,10 +1,16 @@
+use super::close::selects;
 use super::{ClaimCause, CustodyClaim, Debt, DebtKind};
+use crate::agents::intermediation::arrears::{
+    operating_cost_kind, pay_claim, restore_linked_tolls, take_tolls,
+};
+use crate::agents::intermediation::hiring::Conversion;
 use crate::agents::intermediation::partnership::call::{
     call_members, has_accounts, pay_from_holders, Funding,
 };
 use crate::agents::intermediation::partnership::purse::{
     book_move, move_coins, tagged_debt_paid, Purpose, WorldPurse,
 };
+use crate::agents::intermediation::tax_books::mark_capitalized;
 use crate::agents::merchants::exits::rank_of;
 use crate::agents::{AgentTable, ContractTable};
 use crate::economy::settlement::exchange::{
@@ -15,6 +21,7 @@ use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{node_currency, NodeTable};
 use crate::SimContext;
+use std::ops::Range;
 
 pub(super) fn currency(ctx: &SimContext, account: Account) -> i32 {
     match account {
@@ -123,7 +130,7 @@ impl RowPayer {
     }
 
     pub(super) fn operating_cost(&self, debt: &Debt) -> Option<TransferKind> {
-        let kind = super::super::arrears::operating_cost_kind(debt.kind)?;
+        let kind = operating_cost_kind(debt.kind)?;
         self.employs(debt).then_some(kind)
     }
 
@@ -207,7 +214,7 @@ pub(super) fn settle_debts(
         } else if debt.kind == DebtKind::SeveranceTax {
             let fee_rate = ctx.services.database.config.exchange_fee;
             let nodes = ctx.services.get::<NodeTable>();
-            let mut conversion = super::super::hiring::Conversion { budget, fee_rate };
+            let mut conversion = Conversion { budget, fee_rate };
             crate::agents::income_tax::pay_severance_tax_arrears(
                 &mut ctx.world,
                 nodes,
@@ -235,52 +242,107 @@ pub(super) fn settle_debts(
 
 #[cfg(feature = "testing")]
 fn operating_cost_for_row(ctx: &SimContext, row: i32, debt: &Debt) -> Option<TransferKind> {
-    let kind = super::super::arrears::operating_cost_kind(debt.kind)?;
+    let kind = operating_cost_kind(debt.kind)?;
     let employer = super::super::hiring::payroll_employer(&ctx.world, row).map(Account::Group);
     (debt.row == Some(row) && employer == Some(debt.debtor)).then_some(kind)
 }
 
-/// R-38 reimburses the accrued operating claims after the four senior ranks.
-pub(super) fn settle_operating_costs(
+/// The ranks at which an estate pays debts of the ledger; custody claims are kept apart.
+#[derive(Clone, Copy)]
+pub(super) enum Rank {
+    Wage,
+    Client,
+    Tax,
+    Operating,
+}
+
+impl Rank {
+    pub(super) fn of_company(self, kind: DebtKind) -> bool {
+        match self {
+            Self::Wage => kind == DebtKind::Wage,
+            Self::Client => kind == DebtKind::Claim,
+            Self::Tax => kind == DebtKind::Tax,
+            Self::Operating => matches!(
+                kind,
+                DebtKind::EmployerUpkeep
+                    | DebtKind::EmployerRouteFee
+                    | DebtKind::Toll
+                    | DebtKind::Commission
+            ),
+        }
+    }
+}
+
+/// Pays the operating costs of the row and what the company owes at the rank, oldest first.
+pub(super) fn settle_rest(
     ctx: &mut SimContext,
     budget: &mut ExchangeBudget,
     row: Option<i32>,
     company: Option<i32>,
+    rank: Rank,
 ) {
-    let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
     let payer = row.map(|row| RowPayer::of(ctx, row));
-    let mut selected: Vec<_> = debts
-        .iter()
-        .enumerate()
-        .filter_map(|(index, debt)| {
-            let kind = if company.map(Account::Group) == Some(debt.debtor) {
-                super::super::arrears::operating_cost_kind(debt.kind)
-            } else {
-                payer.and_then(|payer| {
-                    payer.check(ctx, debt);
-                    payer.operating_cost(debt)
-                })
-            }?;
-            Some((debt.accrual_turn, index, kind))
-        })
+    let (mut debts, links) = take_tolls(ctx.world.get_mut::<ContractTable>());
+    let ordinary = debts.len() - links.len();
+    let mut order: Vec<_> = (debts.iter().enumerate())
+        .filter(|(_, debt)| selects(ctx, payer, company, rank, debt))
+        .map(|(index, debt)| (debt.accrual_turn, index))
         .collect();
-    selected.sort_by_key(|&(accrued, _, _)| accrued);
-    for (_, index, kind) in selected {
-        let debt = &debts[index];
+    order.sort();
+    for (_, index) in order {
+        let link = index.checked_sub(ordinary).map(|at| links[at]);
         let first = ctx.world.journal.records().len();
-        let paid = pay_from_estate(ctx, budget, row, debt, (kind, FeePayer::Payer), &debts);
-        tagged_debt_paid(&mut ctx.world, debt, paid);
+        let paid = pay_rest(ctx, budget, row, (&debts[index], link.is_some()), &debts);
+        tagged_debt_paid(&mut ctx.world, &debts[index], paid);
         debts[index].outstanding -= paid;
         let end = ctx.world.journal.records().len();
-        for index in first..end {
-            if ctx.world.journal.records()[index].kind == kind {
-                // These payments reconcile existing accrued expense principal.
-                super::super::tax_books::mark_capitalized(&mut ctx.world, index..index + 1);
-            }
+        if let Some(link) = link {
+            ctx.world.journal.link_carriage(first..end, &[link]);
+        }
+        mark_accrued(ctx, first..end);
+    }
+    let tolls = debts.split_off(ordinary);
+    debts.retain(|debt| debt.outstanding > 0);
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.intermediation.debts = debts;
+    restore_linked_tolls(table, tolls, links);
+}
+
+fn pay_rest(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    row: Option<i32>,
+    (debt, linked_toll): (&Debt, bool),
+    taken: &[Debt],
+) -> i64 {
+    if let Some(kind) = operating_cost_kind(debt.kind) {
+        return pay_from_estate(ctx, budget, row, debt, (kind, FeePayer::Payer), taken);
+    }
+    let funding = match row {
+        Some(_) => Funding::with_taken(taken),
+        None => Funding::Own,
+    };
+    let fee_rate = ctx.services.database.config.exchange_fee;
+    let nodes = ctx.services.get::<NodeTable>();
+    let conversion = &mut Conversion { budget, fee_rate };
+    pay_claim(
+        &mut ctx.world,
+        nodes,
+        conversion,
+        (debt, linked_toll),
+        funding,
+    )
+}
+
+/// The payments of costs that were deducted when they accrued.
+fn mark_accrued(ctx: &mut SimContext, posted: Range<usize>) {
+    use TransferKind::{RouteFee, ShipperToll, Upkeep};
+    for index in posted {
+        let kind = ctx.world.journal.records()[index].kind;
+        if matches!(kind, Upkeep | RouteFee | ShipperToll) {
+            mark_capitalized(&mut ctx.world, index..index + 1);
         }
     }
-    debts.retain(|debt| debt.outstanding > 0);
-    ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;
 }
 
 fn pay_wage(

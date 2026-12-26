@@ -1,6 +1,7 @@
 //! Row D5 (user 2026-12-26): the unpaid part of an insurance claim is a debt that is paid later.
 use super::*;
 use crate::agents::groups::KIND_GUILD;
+use crate::agents::intermediation::partnership::closing::pay_retained;
 use crate::agents::intermediation::state::CompanyEstate;
 use crate::agents::intermediation::tax::settle_weekly_company_tax;
 use crate::agents::{BankState, GroupTable};
@@ -261,7 +262,12 @@ fn a_retained_company_pays_the_claims_and_commissions_it_owes() {
     let table = rig.world().get_mut::<ContractTable>();
     let estates = &mut table.intermediation.company_estates;
     estates.insert(company, estate);
-    assert_eq!(rig.next_week(insurer, 120), 100);
-    assert_eq!((rig.stated(), rig.cash(0)), ((0, [0, 0]), 70));
-    assert_eq!(rig.cash(1), 30);
+    // The weekly collection of the others leaves it to its ranks.
+    assert_eq!(rig.next_week(insurer, 90), 0);
+    pay_retained(rig.sim.context_mut());
+    assert_eq!((rig.stated().0, rig.cash(0), rig.cash(1)), (0, 70, 20));
+    assert_eq!(
+        rig.world().get::<ContractTable>().intermediation.debts[0].outstanding,
+        10
+    );
 }

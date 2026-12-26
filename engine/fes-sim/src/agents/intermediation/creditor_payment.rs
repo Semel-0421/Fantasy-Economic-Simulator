@@ -65,6 +65,18 @@ impl CreditorPayment {
         cost_with_fee(self.whole, terms.rate, terms.fee_rate)
     }
 
+    /// `cost`, of the part the exchange can pay now.
+    pub(crate) fn cost_now(&self, world: &WorldState, conversion: &Conversion, from: i32) -> i64 {
+        let pair = (from, self.currency);
+        let terms = Terms::of(world, conversion.fee_rate, pair);
+        if terms.rate <= Fx::ZERO {
+            return 0;
+        }
+        let available = conversion.budget.available_now(world, pair);
+        let part = funded_units(self.owed, |part| self.price(part) <= available);
+        cost_with_fee(self.price(part), terms.rate, terms.fee_rate)
+    }
+
     /// Coins of the payee for `part` of the debt.
     fn price(&self, part: i64) -> i64 {
         self.whole - worth(self.owed - part, self.rate)

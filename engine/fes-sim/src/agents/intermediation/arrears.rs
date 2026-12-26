@@ -1,6 +1,8 @@
 //! Collect toll, tax and employer operating claims in their weekly order.
-use super::creditor_payment::pay_creditor;
-use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRows};
+use super::creditor_payment::CreditorPayment;
+use super::hiring::{
+    fund_group_cash_from, pay_from_unit_with, payroll_employer, Conversion, EmployerRows,
+};
 use super::partnership::call::Funding;
 use super::partnership::purse::tagged_debt_paid;
 use super::tax::{pay_company_refund, pay_company_tax};
@@ -154,7 +156,8 @@ pub(crate) fn collect_toll_arrears(
     collect_from_rows(world, nodes, conversion) + collect_arrears(world, nodes, conversion)
 }
 
-fn pay_claim(
+/// `funding` brings the coins a company misses.
+pub(super) fn pay_claim(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
@@ -169,11 +172,8 @@ fn pay_claim(
                 world, nodes, conversion, debt,
             );
         }
-        DebtKind::Claim => return pay_insurance_claim(world, nodes, conversion, debt),
-        DebtKind::Commission => {
-            let terms = (debt, TransferKind::AgencyCommission);
-            return pay_creditor(world, nodes, conversion, terms);
-        }
+        DebtKind::Claim => return pay_insurance_claim(world, nodes, conversion, debt, funding),
+        DebtKind::Commission => return pay_commission(world, nodes, conversion, debt, funding),
         DebtKind::Toll
             if linked_toll || matches!(debt.debtor, Account::Group(_) | Account::Facility(_)) =>
         {
@@ -188,14 +188,34 @@ fn pay_claim(
     paid
 }
 
-/// The insurer's own coins pay the claim, in its currency and with the exchange fee out of it, as
-/// when a claim is paid at once. A rest that buys the insured no coin is written off;
+fn pay_commission(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    debt: &Debt,
+    funding: Funding,
+) -> i64 {
+    let owed = (debt.outstanding, debt.currency);
+    let payment = CreditorPayment::new(world, nodes, debt.creditor, owed);
+    let from = account_currency(world, nodes, debt.debtor);
+    if let (Account::Group(company), Some(from)) = (debt.debtor, from) {
+        let cost = payment.cost_now(world, conversion, from);
+        fund_group_cash_from(world, nodes, funding, (company, from, cost));
+    }
+    let parties = (debt.debtor, TransferKind::AgencyCommission);
+    let paid = payment.pay(world, nodes, conversion, parties, i64::MAX);
+    paid.discharged
+}
+
+/// The insurer pays the claim in its currency and with the exchange fee out of it, as when a claim
+/// is paid at once. A rest that buys the insured no coin is written off;
 /// without a rate the claim waits.
 fn pay_insurance_claim(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
     debt: &Debt,
+    funding: Funding,
 ) -> i64 {
     let to = match debt.creditor {
         Account::Player(currency) => Some(currency),
@@ -225,8 +245,14 @@ fn pay_insurance_claim(
         });
         return debt.outstanding;
     }
+    let pair = (debt.currency, to);
+    if let Account::Group(company) = debt.debtor {
+        let payable = principal.min(conversion.budget.source_limit(pair, rate));
+        let debit = payable + fee_rate.mul_int(payable);
+        fund_group_cash_from(world, nodes, funding, (company, debt.currency, debit));
+    }
     let payment = ExchangePayment {
-        pair: (debt.currency, to),
+        pair,
         payer: debt.debtor,
         payee: debt.creditor,
         amount: principal,
@@ -373,15 +399,10 @@ pub(crate) fn attach_debts(table: &mut ContractTable, detached: Vec<LinkedDebt>,
     restore_linked_tolls(table, tolls, links);
 }
 
-/// A retained company pays by rank in `pay_retained`; only tolls, claims and
-/// commissions have no rank there.
+/// A retained company pays by rank in `pay_retained`.
 fn paid_by_rank(world: &WorldState, debt: &Debt) -> bool {
     let estates = &world.get::<ContractTable>().intermediation.company_estates;
-    let unranked = matches!(
-        debt.kind,
-        DebtKind::Toll | DebtKind::Claim | DebtKind::Commission
-    );
-    !unranked && matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
+    matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
 }
 
 #[cfg(test)]

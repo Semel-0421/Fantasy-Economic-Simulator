@@ -88,7 +88,7 @@ pub fn fund_group_cash(
 
 /// With the pass's row index only the group's own rows are visited, in the same order. A company
 /// with working accounts calls its members instead.
-fn fund_group_cash_from(
+pub(super) fn fund_group_cash_from(
     world: &mut WorldState,
     nodes: &NodeTable,
     funding: Funding,

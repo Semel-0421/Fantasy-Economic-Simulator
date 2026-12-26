@@ -1,6 +1,8 @@
 use super::super::rig::{Firm, OPENING};
 use super::*;
-use crate::agents::intermediation::arrears::{collect_arrears, collect_operating_arrears};
+use crate::agents::intermediation::arrears::{
+    collect_arrears, collect_claims, collect_operating_arrears,
+};
 use crate::agents::intermediation::hiring::{run_payroll, Conversion};
 use crate::agents::intermediation::DebtKind;
 use crate::agents::BankState;
@@ -61,6 +63,55 @@ fn example_4_a_call_by_the_first_stake() {
     assert_eq!(partner(&firm, 0), (5, 5, 345, 300));
     assert_eq!(partner(&firm, 1), (15, 15, 115, 100));
     assert_eq!((owed(&firm), firm.total_coins()), (0, total));
+}
+
+/// Its late claims, commissions and tolls call the members as its wages do.
+#[test]
+fn a_late_debt_of_each_kind_calls_the_members() {
+    for kind in [DebtKind::Claim, DebtKind::Commission, DebtKind::Toll] {
+        let mut firm = example_4(0).owes(kind, Account::Group(1), 260);
+        let total = firm.total_coins();
+        firm.world_mut().get_mut::<SimClock>().turn += 1;
+        pass(&mut firm, |world, nodes, conversion| {
+            collect_claims(world, nodes, conversion);
+            collect_arrears(world, nodes, conversion);
+        });
+        assert_eq!(partner(&firm, 0), (5, 5, 345, 300), "{kind:?}");
+        assert_eq!(partner(&firm, 1), (15, 15, 115, 100), "{kind:?}");
+        assert_eq!((owed(&firm), firm.total_coins()), (0, total));
+    }
+}
+
+/// The call brings the coins an exchange takes, with its fee, and no more.
+#[test]
+fn a_late_debt_abroad_calls_for_what_the_exchange_can_pay() {
+    for (kind, left) in [(DebtKind::Claim, 300), (DebtKind::Commission, 290)] {
+        let (mut firm, [_, foreign]) = Firm::abroad(0, 0, 0);
+        let company = firm.company as usize;
+        let creditor = firm.world().get::<GroupTable>().count() as i32;
+        let mut areas = firm.nodes().continent.iter();
+        let abroad = areas.position(|&area| area as usize == foreign);
+        let groups = firm.world_mut().get_mut::<GroupTable>();
+        groups.cash[company] = 0;
+        groups.add(0, abroad.unwrap() as i32, -1, 0, false);
+        let mut firm = firm
+            .partner(400, 400, 400, 0)
+            .owes(kind, Account::Group(creditor), 100);
+        let ctx = firm.ctx_mut();
+        ctx.world.get_mut::<SimClock>().turn += 1;
+        let nodes = ctx.services.get::<NodeTable>();
+        let mut budget = ExchangeBudget::take(&mut ctx.world);
+        let mut conversion = Conversion {
+            budget: &mut budget,
+            fee_rate: Fx::from_permille(100),
+        };
+        collect_claims(&mut ctx.world, nodes, &mut conversion);
+        budget.put_back(&mut ctx.world);
+        assert_eq!(
+            (firm.cash(1), firm.company_cash(), owed(&firm)),
+            (left, 0, 0)
+        );
+    }
 }
 
 #[test]

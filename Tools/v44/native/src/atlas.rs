@@ -7,6 +7,7 @@ pub fn geography(ctx: &SimContext) -> Value {
     use fes_sim::world::{NodeBanks, NodePorts, NodeSpecialties, NodeTable, RouteTable};
     let table = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
+    let exchanges = views::unified_exchanges(ctx);
     let ports = ctx.services.get::<NodePorts>();
     let specialties = ctx.services.get::<NodeSpecialties>();
     let routes = ctx.services.get::<RouteTable>();
@@ -36,7 +37,8 @@ pub fn geography(ctx: &SimContext) -> Value {
             json!({"id":n.id,"parent":n.parent,"level":n.level,"tags":n.tags,
             "name":n.name,"key":n.key,"specialties":products,"continent":n.continent,
             "port":ports.is_port[i],"branch":banks.is_branch(table,n.id),
-            "international":banks.is_international_bank(table,n.id)})
+            "international":banks.is_international_bank(table,n.id),
+            "unifiedExchange":exchanges.contains(&n.id)})
         })
         .collect();
     // Same directed edge order as views::map. Variable charges require a live trip quote.
@@ -50,7 +52,10 @@ pub fn listings(ctx: &SimContext) -> Value {
             .into_iter()
             .filter(|market| market.tradable != 0)
             .flat_map(|market| views::exchange_of(ctx, market.continent))
-            .map(|f| json!({"id":f.facility,"key":f.name,"node":f.node}))
+            .map(|f| {
+                json!({"id":f.facility,"key":f.name,"node":f.node,
+                "continent":f.continent,"price":f.price.to_string(),"held":f.held,"room":f.room})
+            })
             .collect(),
     )
 }

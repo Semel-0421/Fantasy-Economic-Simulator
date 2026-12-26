@@ -478,6 +478,13 @@ impl Session {
                 }
                 return Ok(read(snap.game()?.0.context()));
             }
+            "securities" => {
+                let snap = active()?;
+                if let Some(game) = &self.live {
+                    return Ok(crate::invest::publication(game.0.context()));
+                }
+                return Ok(crate::invest::publication(snap.game()?.0.context()));
+            }
             "greet" => {
                 let snap = self.current.as_mut().ok_or("게임을 먼저 시작하세요.")?;
                 if greet(&mut snap.view, &r.payload)?

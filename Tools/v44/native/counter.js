@@ -249,6 +249,75 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
         (m.firstWeek==null?'':'<br>첫 거래 '+number(m.firstWeek)+'주차 · '+number(m.ageWeeks)+'주 경과')+'</p>').join('')
   }
 
+  let marketId, listingId
+  function bindMarketBoard(v,fleet){
+    const board=byId('securitiesBoard')
+    if(!board)return
+    const body=board.querySelector('div')
+    let loading=false, loaded=false
+    const load=async()=>{
+      if(!board.open || loading || loaded)return
+      loading=true
+      body.textContent='증권 시장 조회 중…'
+      try{
+        const {markets,exchanges}=await window.gamePort.rpc('securities')
+        if(!board.isConnected)return
+        if(!markets.length){body.textContent='공시된 증권 시장이 없습니다.';return}
+        const here=markets.find(m=>m.tradable===1)??markets.find(m=>m.tradable)
+        if(!markets.some(m=>m.continent===marketId))marketId=(here??markets[0]).continent
+        body.innerHTML='<label>대륙 시장<select id="securitiesMarket">'+markets.map(m=>
+          '<option value="'+m.continent+'">'+atlas.area(0,m.continent)+'</option>').join('')+'</select></label>'+
+          '<div id="marketPublication"></div><div id="marketOrderListing"></div>'
+        const select=byId('securitiesMarket')
+        const ratio=basisPoints=>new Intl.NumberFormat(window.english?'en':'ko',{
+          style:'percent',maximumFractionDigits:2}).format(basisPoints/10000)
+        const place=id=>atlas.area(null,id)
+        select.value=marketId
+        select.onchange=()=>{
+          marketId=Number(select.value)
+          const market=markets.find(m=>m.continent===marketId)
+          const venue=['현재 위치에서 거래할 수 없습니다.','현지 은행 지점에서 거래할 수 있습니다.','이 통합 거래소에서 환전하여 거래할 수 있습니다.'][market.tradable]
+          const phase=['안정','과열','급락'][market.phase]??'공시 없음'
+          const localExchanges=exchanges.filter(x=>x.continent===marketId)
+          const nearby=exchanges.find(x=>x.node===v.node)
+          byId('marketPublication').innerHTML='<p>'+venue+'</p><dl><dt>시장 국면</dt><dd>'+phase+
+            '</dd><dt>가격 프리미엄</dt><dd>'+ratio(market.premium)+'</dd><dt>레버리지</dt><dd>'+ratio(market.leverage)+
+            '</dd><dt>신용 증가율</dt><dd>'+ratio(market.creditGrowth)+'</dd><dt>공매도 잔고 비율</dt><dd>'+ratio(market.shortInterest)+
+            '</dd><dt>대륙 내 통합 거래소</dt><dd>'+(localExchanges.map(x=>place(x.nation)+' · '+place(x.node)).join('<br>')||'없음')+
+            '</dd>'+(nearby?'<dt>현재 통합 거래소</dt><dd>'+place(nearby.node)+'</dd>':'')+'</dl>'
+          const rows=fleet?market.fleet:market.facilities
+          const listing=byId('marketOrderListing')
+          if(!rows.length){listing.textContent=market.tradable?'표시할 상장 종목이 없습니다.':'';return}
+          const name=r=>fleet?'선단 #'+number(r.id)+' · '+place(r.node)+' → '+place(r.destination):
+            safe(window.names43?.facilityName(r.key)??r.key)+' #'+number(r.id)+' · '+place(r.node)
+          listing.innerHTML='<label>상장 종목<select id="securityListing">'+rows.map((r,i)=>
+            '<option value="'+i+'">'+name(r)+'</option>').join('')+'</select></label><div id="securityOffer"></div>'
+          const choice=byId('securityListing')
+          choice.value=Math.max(0,rows.findIndex(r=>r.id===listingId))
+          choice.onchange=()=>{
+            const r=rows[Number(choice.value)]
+            listingId=r.id
+            const key=fleet?'venture':'facility'
+            const unit=fleet?'VentureShare':'Share'
+            const order=(side,title)=>{
+              const task=side+unit
+              const index=v.actions.find(a=>a.op===task)?.options.findIndex(o=>o.args[key]===r.id)??-1
+              return index<0?'':'<button class="btn" type="button" data-task="'+task+'" data-index="'+index+'">'+title+'</button>'
+            }
+            byId('securityOffer').innerHTML='<p>'+atlas.area(0,marketId)+' 주당 '+money(r.price)+
+              ' · 매물 '+shares(r.room)+' · 보유 '+shares(r.held)+'</p>'+order('Buy','매수')+order('Sell','매도')
+          }
+          choice.onchange()
+        }
+        select.onchange()
+        loaded=true
+      }catch{
+        body.textContent='증권 시장을 조회하지 못했습니다. 닫았다 다시 여세요.'
+      }finally{loading=false}
+    }
+    board.ontoggle=load
+
+  }
   function render(v,focus){
     const action=id=>v.actions.find(x=>x.op===id)
     const available=v.privateBanks?.length?[...groups,['민간은행']]:groups
@@ -315,7 +384,9 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${cash(v.money?.cash??v.balance)}</dd>
       <dt>상회 자금</dt><dd>${v.holdings.companyCash==null?'미설립':money(v.holdings.companyCash)}</dd></dl>
       <p>지갑과 예금은 통화와 국가별로 표시합니다. 공매도 증거금 등 인출이 제한된 금액도 예금에 포함됩니다.</p>
-      <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>${shortPositions(v)}`}</section>`
+      <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>${shortPositions(v)}`}
+      ${group===5||group===6?`<details id="securitiesBoard"><summary>증권 시장 공시</summary><div></div></details>`:''}</section>`
+    bindMarketBoard(v,group===6)
     byId('group').onchange=changeGroup
     if(byId('choice')){
       const update=()=>{byId('selection').innerHTML=text(a.options[Number(byId('choice').value)].label,op)}

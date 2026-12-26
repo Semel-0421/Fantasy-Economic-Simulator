@@ -235,3 +235,56 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
         ),
     ]
 }
+
+/// Published market data is fetched by the counter without changing the replay view.
+pub fn publication(ctx: &SimContext) -> Value {
+    use fes_sim::world::NodeTable;
+
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let ventures = ctx.world.get::<VentureTable>();
+    let config = &ctx.services.database.config;
+    let exchanges: Vec<_> = views::unified_exchanges(ctx)
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, node)| node >= 0)
+        .map(|(nation, node)| {
+            let nation = banks.nation_node(nodes, nation as i32);
+            json!({"nation":nation,"node":node,"continent":nodes.continent[node as usize]})
+        })
+        .collect();
+    let markets: Vec<_> = views::stock_markets(ctx)
+        .into_iter()
+        .map(|market| {
+            let continent = market.continent;
+            let facilities: Vec<_> = views::exchange_of(ctx, continent)
+                .into_iter()
+                .map(|f| {
+                    json!({"id":f.facility,"key":f.name,"node":f.node,
+                    "price":f.price.to_string(),"held":f.held,"room":f.room,"nation":f.nation})
+                })
+                .collect();
+            let fleet: Vec<_> = (0..ventures.count())
+                .filter(|&i| market.tradable != 0 && ventures.continent[i] == continent)
+                .map(|i| {
+                    json!({
+                        "id":i,"node":ventures.port[i],"destination":ventures.far[i],
+                        "price":venture_price(&ctx.world, config, i).to_string(),
+                        "held":ventures.player_shares[i],
+                        "room":household_shares(&ctx.world, config, i),
+                    })
+                })
+                .collect();
+            json!({
+                "continent":continent,"tradable":market.tradable,"phase":market.phase,
+                "premium":market.premium.mul_int(10_000),
+                "leverage":market.leverage.mul_int(10_000),
+                "creditGrowth":market.credit_growth.mul_int(10_000),
+                "shortInterest":market.short_interest.mul_int(10_000),
+                "licensed":market.licensed,"firstTrade":market.first_trade,
+                "facilities":facilities,"fleet":fleet,
+            })
+        })
+        .collect();
+    json!({"markets":markets,"exchanges":exchanges})
+}

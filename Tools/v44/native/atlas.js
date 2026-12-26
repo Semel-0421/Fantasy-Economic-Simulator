@@ -125,6 +125,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const places=new Set()
     if(node?.port)places.add('항구')
     if(node?.international)places.add('국제은행')
+    if(node?.unifiedExchange)places.add('통합 거래소')
     if(node?.branch||local?.bankBranch!=null)places.add('국립은행')
     if(local?.market)places.add('시장')
     const facilities=new Map()
@@ -164,6 +165,12 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const tags=(node?.tags??[site.terrain]).map(t=>terrain[t]).filter(Boolean)
     const products=node?.specialties?.map(name=>goodsIcon({name})+label({name})).join(' · ')
     const places=publicSites(v,id,node,local)
+    const listed=listings.filter(f=>f.node===id && f.price!=null)
+    const exchange=listed.length?'<h3>거래 가능한 상장 시설</h3><ul>'+listed.map(f=>{
+      const name=safe(window.names43?.facilityName(f.key)??f.key)
+      return '<li>'+name+' #'+f.id+' · '+wallet(v,f.continent)+' 주당 '+money(f.price)+
+        ' · 매물 '+f.room+'주 · 보유 '+f.held+'주</li>'
+    }).join('')+'</ul>':''
     const people=locals(node?.key??local?.nodeKey??'').map(p=>{
       const role=roleOf(p)
       return {role,html:`<div><img alt="" width="48" height="60" src="${portrait(p.id)}"><span>${safe(p.name)} · ${role}<br>${safe(p.job)}</span></div>`}
@@ -184,6 +191,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       ${!node&&!local?'<small>인물 배치 미확인</small>':people[0]?.role==='지역 대표'?'':'<small>배치된 지역 대표 없음</small>'}
       <div class="sitePeople">${people.map(p=>p.html).join('')}</div>
       <h3>공개 시설</h3>${listingError?'<small>상장 목록 조회 실패</small>':''}<p>${[...places].join(' · ')||'시설 정보 미확인'}</p>
+      ${exchange}
       ${local?'':'<small>그 밖의 시설은 현지에서 확인하세요.</small>'}
       <h3>시세${market?' · '+stamp+' · '+wallet(v,market.currency):''}</h3>
       ${rows?'<table aria-label="관측 상품 가격"><tbody>'+rows+'</tbody></table>':'<p>확인한 시세가 없습니다.</p>'}</div>`}

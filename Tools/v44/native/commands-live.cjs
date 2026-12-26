@@ -330,6 +330,60 @@ async function refuseAll(t,unmet){
 }
 
 const staged = {
+  async securities(t){
+    const {desk} = t
+    const {page} = desk
+    await desk.load([{do:'at',needs:['branch','international','exchange']},{do:'fund',coins:100000000},{do:'households'}])
+    const rpc=op=>page.evaluate(op=>window.gamePort.rpc(op),op)
+    const start=await desk.view()
+    const published=await rpc('securities')
+    const geo=await rpc('geography')
+    const home=published.markets.find(m=>m.tradable===1)
+    assert(published.exchanges.some(x=>x.node===start.node))
+    assert(geo.nodes[start.node].unifiedExchange)
+    assert(home && published.markets.some(m=>m.tradable===2))
+    const map=await rpc('mapListings')
+    const local=map.filter(f=>f.continent===home.continent)
+    assert.deepEqual(local.map(f=>[f.id,f.node,f.price,f.room,f.held]),
+      home.facilities.map(f=>[f.id,f.node,f.price,f.room,f.held]))
+
+    const order=async(side,fleet,id,value)=>{
+      const op=side+(fleet?'VentureShare':'Share')
+      const field=fleet?'fleet':'facilities'
+      const key=fleet?'venture':'facility'
+      const held=async()=>((await rpc('securities')).markets.find(m=>m.continent===home.continent)[field]
+        .find(r=>r.id===id)?.held??0)
+      const previous=await held()
+      await t.run(op,{submit:'#previewCounter',confirm:'#counter',op:'counter',bad:false,
+        open:async()=>{
+          await desk.click('#services')
+          await page.selectOption('#group',fleet?'6':'5')
+          const board=page.locator('#securitiesBoard')
+          if(!await board.evaluate(node=>node.open)) await board.locator('summary').click()
+          await page.selectOption('#securitiesMarket',String(home.continent))
+          const market=(await rpc('securities')).markets.find(m=>m.continent===home.continent)
+          await page.selectOption('#securityListing',String(market[field].findIndex(r=>r.id===id)))
+          const view=await desk.view()
+          const index=view.actions.find(a=>a.op===op).options.findIndex(x=>x.args[key]===id)
+          assert(index>=0,op+' has no order for '+id)
+          await desk.click('#securityOffer [data-task="'+op+'"][data-index="'+index+'"]')
+          assert.equal(await page.inputValue('#choice'),String(index))
+          await page.fill('#units',String(value))
+        },
+        effect:(_,after,row)=>({week:after.week,detail:row.detail})
+      })
+      assert.equal(t.rows.at(-1).outcome,'executed',JSON.stringify(t.rows.at(-1)))
+      const current=await held()
+      assert(side==='Buy'?current>previous:current<previous,op+' did not change holding')
+    }
+    const facility=home.facilities.find(r=>r.room>=3)
+    const fleet=home.fleet.find(r=>r.room>=4)
+    assert(facility && fleet)
+    await order('Buy',false,facility.id,3)
+    await order('Sell',false,facility.id,3)
+    await order('Buy',true,fleet.id,4)
+    await order('Sell',true,fleet.id,3)
+  },
   async refusals(t){
     const unmet = []
     await t.desk.begin('start')

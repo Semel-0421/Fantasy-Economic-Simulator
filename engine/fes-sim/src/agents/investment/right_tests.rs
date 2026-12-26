@@ -6,8 +6,10 @@ use super::*;
 use crate::agents::production::seed::tests::coins;
 use crate::agents::BankState;
 use crate::economy::coinage::{CoinageRules, SOLITH};
+use crate::economy::fiscal::week_receipts;
 use crate::economy::mining_rights::{
-    allowed_this_week, grant_first, mined_metal, MiningRights, MiningRightsSystem, RightRefused,
+    allowed_this_week, grant_first, mined_metal, Founder, MiningRights, MiningRightsSystem,
+    RightRefused,
 };
 use crate::{SimClock, Simulation};
 
@@ -120,6 +122,38 @@ impl MineSite {
     pub fn configure(&mut self, change: impl FnOnce(&mut fes_data::SimulationConfig)) {
         change(&mut self.db.config);
         self.sim.context_mut().services.database = std::sync::Arc::new(self.db.clone());
+    }
+
+    /// The week's net tax of the nation.
+    pub fn net_tax(&mut self) -> i64 {
+        week_receipts(&mut self.sim.context_mut().world).net_tax[self.nation]
+    }
+
+    /// The mine that `found` opens at the site: the nation's coins fall by `cost` alone, none of
+    /// them is booked as tax or as a fee, and its right is the one an investor's mine there gets.
+    pub fn assert_founded_by_the_state(mut self, cost: i64, found: impl FnOnce(&mut Self)) {
+        let f = self.sim.world().get::<FacilityTable>().count();
+        let (tax, first) = (self.net_tax(), self.sim.world().journal.records().len());
+        let ((), moved) = self.paid_by(found);
+        assert_eq!(moved, -cost, "the fee is no cost");
+        assert_eq!(self.net_tax(), tax, "the nation's own coins are no tax");
+        let records = &self.sim.world().journal.records()[first..];
+        assert!(records.iter().all(|r| r.kind != TransferKind::MiningRight));
+        let wallet = Account::BankReserve(self.nation as i32);
+        let start = self.db.config.facility_start_cash[IndustryTier::Primary as usize];
+        let to_mine = records
+            .iter()
+            .filter(|r| (r.payer, r.payee) == (wallet, Account::Facility(f as i32)));
+        assert_eq!(to_mine.map(|r| r.amount).sum::<i64>(), start);
+        assert_eq!(self.sim.world().get::<FacilityTable>().cash[f], start);
+        let turn = self.sim.turn();
+        self.assert_digs_from(f, turn + 1);
+
+        let mut paid = Self::new();
+        paid.investor(paid.building() + paid.fee());
+        assert!(paid.invest());
+        let rights = |site: &Self| site.sim.world().get::<MiningRights>().clone();
+        assert_eq!(rights(&self), rights(&paid), "term, share and quota");
     }
 
     pub fn wallet(&self) -> i64 {
@@ -330,7 +364,7 @@ fn a_mine_refused_a_first_right_keeps_the_one_it_holds() {
     let rights = ctx.world.get_mut::<MiningRights>();
     rights.hold_for_test(f, site.nation, SOLITH, turn + 4 * WEEKS_PER_YEAR);
     let held = rights.clone();
-    let refused = grant_first(&mut ctx.world, &ctx.services, f, turn + 1);
+    let refused = grant_first(&mut ctx.world, &ctx.services, f, turn + 1, Founder::Owner);
     assert_eq!(refused, Err(RightRefused::NoFunds));
     assert_eq!(*ctx.world.get::<MiningRights>(), held);
 }

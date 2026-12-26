@@ -90,28 +90,26 @@ fn a_subsidised_site_needs_the_money_for_its_seed_to_the_coin() {
     assert_ne!(unseeded, site, "the cost and the plot alone are not enough");
 }
 
-/// A subsidised mine of a coin metal opens with its first right, paid from the subsidy.
+/// A subsidised mine of a coin metal opens with its first right, and the nation that sells the
+/// right needs no coins for it.
 #[test]
 fn a_subsidised_mine_opens_with_its_right() {
     let mut site = MineSite::new();
-    let good = site.db.recipes[site.db.facilities[site.def as usize].recipe].outputs[0]
-        .good
-        .0;
-    let (nation, turn) = (site.nation as i32, site.sim.turn());
-    let f = site.sim.world().get::<FacilityTable>().count();
+    let def = site.db.facilities[site.def as usize].clone();
+    let good = site.db.recipes[def.recipe].outputs[0].good.0;
+    let nation = site.nation as i32;
     let ctx = site.sim.context_mut();
     ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000_000;
-    let def = site.db.facilities[site.def as usize].clone();
     let (nodes, banks) = (
         ctx.services.get::<NodeTable>(),
         ctx.services.get::<NodeBanks>(),
     );
     let excess = state_excess(&ctx.world, nodes, banks, &site.db.config, nation);
     let (found, _) = opener(ctx, |o| o.site(nation, &def, 0));
+    assert_eq!(found, site.node);
     let nodes = ctx.services.get::<NodeTable>();
     let plot = land_price(&ctx.world, nodes, &site.db.config, found as usize);
-    let most = excess - plot - site.fee();
-    let ctx = site.sim.context_mut();
+    let most = excess - plot;
     assert_eq!(opener(ctx, |o| o.site(nation, &def, most)).0, found);
     assert_ne!(opener(ctx, |o| o.site(nation, &def, most + 1)).0, found);
     let policy = SubsidyPolicy {
@@ -119,10 +117,16 @@ fn a_subsidised_mine_opens_with_its_right() {
         good,
         end_year: 99,
     };
-    site.paid_by(|site| opener(site.sim.context_mut(), |o| o.open_producer(&policy)));
-    let facilities = site.sim.world().get::<FacilityTable>();
-    assert_eq!(facilities.def_index[f..], [site.def]);
-    let start = site.db.config.facility_start_cash[def.tier as usize];
-    assert_eq!(facilities.cash[f], start);
-    site.assert_digs_from(f, turn + 1);
+    let groups = ctx.world.get::<GroupTable>().count();
+    let mut probe = MineSite::new();
+    let ctx = probe.sim.context_mut();
+    ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000_000;
+    opener(ctx, |o| o.open_producer(&policy));
+    let founded = &ctx.world.get::<GroupTable>().kind[groups..];
+    let config = &site.db.config;
+    let stakes = founded.iter().map(|&k| config.group_start_cash[k as usize]);
+    let cost = config.facility_start_cash[def.tier as usize] + plot + stakes.sum::<i64>();
+    site.assert_founded_by_the_state(cost, |site| {
+        opener(site.sim.context_mut(), |o| o.open_producer(&policy));
+    });
 }

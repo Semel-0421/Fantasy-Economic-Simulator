@@ -21,7 +21,7 @@ use super::purses::PurseState;
 use super::requests::settle::withdraw_facility;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
-use crate::economy::mining_rights::first_fee;
+use crate::economy::mining_rights::{first_fee, Founder};
 use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::events::EventBus;
@@ -138,6 +138,7 @@ impl Project {
         FirstCosts {
             seed: self.seed,
             fee: self.fee,
+            founder: Founder::Owner,
         }
     }
 
@@ -969,7 +970,7 @@ pub(crate) fn founding_cost(
     project: &Founding,
 ) -> Option<(i64, FirstCosts)> {
     let site = SeedSite::new_at(world, project.node, project.def_index);
-    let first = FirstCosts::quote(world, (db, services), site)?;
+    let first = FirstCosts::quote(world, (db, services), site, Founder::Owner)?;
     let stake = if family_at_node(world, project.node) < 0 {
         db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
     } else {

@@ -13,7 +13,7 @@ use super::production::refresh_subsidy_rates;
 use super::production::seed::SeedSite;
 use super::purses::PurseState;
 use crate::context::{Services, SimContext};
-use crate::economy::mining_rights::MiningRightGranted;
+use crate::economy::mining_rights::{Founder, MiningRightGranted};
 use crate::economy::{HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -482,7 +482,9 @@ impl Opener<'_> {
                 continue;
             }
             let new = SeedSite::new_at(self.world, node, def.index);
-            let Some(first) = FirstCosts::quote(self.world, (db, self.services), new) else {
+            let Some(first) =
+                FirstCosts::quote(self.world, (db, self.services), new, Founder::Nation)
+            else {
                 continue; // its seed or its right cannot be bought
             };
             if !self.can_build(node, nation, cost + plot + first.total()) {

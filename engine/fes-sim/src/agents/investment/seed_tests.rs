@@ -33,13 +33,8 @@ fn weighing_prices_a_farms_seed_and_drops_it_without_seed() {
         need,
         ..
     } = stage(1000);
-    let ctx = sim.context_mut();
-    let markets = ctx.world.get_mut::<MarketStore>();
-    let base = markets.good_base_price[markets.cell_good[cell] as usize];
-    markets.price[cell] = base * 20;
-    markets.stock[cell] = 0;
-    ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
-    let price = i64::from(base * 20);
+    make_grain_dear(&mut sim, cell);
+    let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     let db = sim.context().services.database.clone();
     with_investor(&mut sim, &db, |i| {
         let seeds = i.seed_costs(node, -1, i64::MAX / 4);
@@ -174,13 +169,20 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
     }
 }
 
-/// Dear grain with planned demand at the stage's village: the farm is wanted there.
+/// Dear grain with planned demand at the stage's village, and where a farm there sells it: the
+/// farm is wanted there.
 fn make_grain_dear(sim: &mut crate::Simulation, cell: usize) {
     let ctx = sim.context_mut();
-    let markets = ctx.world.get_mut::<MarketStore>();
-    markets.price[cell] = markets.good_base_price[markets.cell_good[cell] as usize] * 20;
-    markets.stock[cell] = 0;
-    ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
+    let markets = ctx.world.get::<MarketStore>();
+    let good = markets.cell_good[cell];
+    let sold_at = OutputMarkets::of(&ctx.services, markets, ctx.world.get());
+    let sold = sold_at.find(markets.market_for_cell(cell), fes_core::GoodId(good));
+    for cell in [cell, sold.unwrap().1] {
+        let markets = ctx.world.get_mut::<MarketStore>();
+        markets.price[cell] = markets.good_base_price[good as usize] * 20;
+        markets.stock[cell] = 0;
+        ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
+    }
 }
 
 /// A group whose cash is exactly the farm's cost before seed still has its seed quoted; one
@@ -532,7 +534,11 @@ fn grain_kept_for_the_next_harvest_does_not_stop_a_farm() {
         let db = sim.context().services.database.clone();
         with_investor(&mut sim, &db, |i| {
             let farm = &db.facilities[def as usize];
-            assert_eq!(i.wanted(node, farm, Fx::ONE), wanted, "{keep} {extra}");
+            assert_eq!(
+                i.wanted(&i.site_at(node), farm, Fx::ONE),
+                wanted,
+                "{keep} {extra}"
+            );
         });
     }
 }

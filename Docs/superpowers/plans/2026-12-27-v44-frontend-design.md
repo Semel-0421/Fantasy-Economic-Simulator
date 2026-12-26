@@ -25,6 +25,12 @@
 
 **Evidence limits** On 2026-12-27 the `Tools/v44` trees at capture revision `063a79d9` and updated fit base `75279aa3` matched. Built the presentation on `codex/v44-m3-design` and connected Edge to an existing Rust test session via `m3-screens-tests-v2.exe`. Ran Korean standard free play at 1280×720 and also viewed the route book and market at 1280×800. One low-grade grain purchase at week 27 in 멜파발 kept the week unchanged. Cash went from 500 gold 0 silver to 499 gold 0 silver, holdings from 0 to 1 and stock from 510 to 509. Four week 28 captures in 애시퍼드 used a staged location and one million gold. This pass did not verify the installer, complete chapters, a partial share fill, all languages or all input paths.
 
+## Implementation update · Dec 27
+
+The user has authorized all six stages, followed by independent review and a Korean Google Docs audit. The design branch owns new presentation modules and minimal script connections. Inspect conflicts with the moving fit branch. The engine, shared data, adapters and other writers' tests remain with their owners. This updates the provisional scope and handoff rules below.
+
+Include every screen in the system inventory. Show facilities and scene-specific visual differences using disclosed local data. Connect neighboring tile materials and routes without changing the engine map. Choose charts by measure, including composition, tabular comparison, signed change and time trends. Verify improvements against real scenes and distinguish tested paths from remaining risks.
+
 ## Global constraints and ownership
 
 - Work in `D:/FES-work/v44-m3-design`. Inspect changes and keep the local branch based on the latest fit tip. Never push the client to public `origin`. Separate caches and build output on D: and avoid overlapping Rust builds and long runs.
@@ -47,37 +53,37 @@
 
 Review tasks 1–3 together as the first sample. Record the existing failure before changing each surface. Use the reproduction steps and paired captures below for design verification. Request new automated checks from the test owner. Numeric acceptance targets below are proposed for this plan.
 
-### 1. Selection and legibility
+### Task 1. Selection and legibility
 
 - [ ] Compare `desk.css:35,105`, `atlas7.css:201–207` and `../base.css:5`. Hover the selected route and hover the third market row with the first selected. Route text `#fff5ce` has contrast 7.76:1 on `#14564f` and 1.23:1 on `#ffda78` before the 1.16 brightness filter. Both market rows use `#175953`.
 - [ ] Preserve the selected route's check and fill and suppress the brightness filter locally. Use a pale hover only for unselected rows. Give keyboard focus an independent outline.
 - [ ] Compare colors and captures at the same pointer position. Require at least 4.5:1 for normal text and 3:1 for boundaries and focus. Tab navigation and mixed use must preserve the order target.
 
-### 2. Atlas and route book
+### Task 2. Atlas and route book
 
 - [ ] Capture current place, another destination and a long path. Inspect `#atlasIndex`, `#siteResults`, `#routeBook`, `.legs` and `.tripControls` in `atlas7.css` and `.cityPanel` in `desk.css`. Use the seven-terrain comparison for marker legibility.
 - [ ] Lead with terrain and location, then origin, destination, next leg and remaining cost. Keep guards, insurance and walking reachable past the sticky controls. Compare current search and a compact filter mockup at the same camera position.
 - [ ] Check camera, zoom and focus on closure. Separate local, unknown and historical quotes, tile movement and wait, land and sea travel. Distinguish a single departure from a full overland quote.
 
-### 3. Town, market and first receipt
+### Task 3. Town, market and first receipt
 
 - [ ] Check `.cityPanel`, `.goodsList .columns`, `.orderDesk`, `#tradeBoard`, `#notice`, `.bookDesk` and `dialog.paper` in `desk.css` along with request rewards.
 - [ ] Reallocate name and price widths. Put the order target, quantity, payment and timing ahead of other actions. Hand off unit grouping if CSS alone cannot keep the pairs together. Keep the merchant's face and confirmation visible before and after ordering.
 - [ ] In free play verify purchase, current-week receipt and full cancellation. In a separate transaction check sale after travel and remaining goods. Test guidance separately in free play and Chapter 1. Derive immediate, weekly or irreversible states from the response. Avoid reusing the old mockup's blanket next-week message.
 
-### 4. Banking, securities and reports
+### Task 4. Banking, securities and reports
 
 - [ ] For UI-M4 mock up no counter, a village post office and a multi-bank city. Compare the national company requirement, the main bank marker, rates and deposits of postal and trade banks, and village money orders. Return to the original counter.
 - [ ] Refine `.counterMenu`, `.counterList`, `.counterForm` and `.assetRow` in `desk.css`, plus `.reportRows` and `.macroControls` in `insights.css`. Separate cash, deposits, reservations and margin, order and result, and statistical scope, units and publication time.
 - [ ] Distinguish missing facilities from ineligibility. Reach controls below the fold by keyboard. Verify full, partial and zero sales after U. Do not estimate fees or deadlines while waiting for V.
 
-### 5. Entry and other desks
+### Task 5. Entry and other desks
 
 - [ ] Apply task 1 to title, modes, chapters, company, requests, advisor and settings in `preferences.css`, `story.css`, `desk.css` and `insights.css`. Verify lock reasons, cancel and return positions, and keyboard access.
 - [ ] Mock up fixed mixed chapters and random or single-species random-seed free play without a global default. Track the user-selected November 2026 Steam top 20 language target separately from the current Korean/English selector.
 - [ ] Sample only unclear map markers, market signs or receipt marks. Record path, use, rights and original for adopted images. Coordinate inventory and dimension changes with the `test.cjs` owner.
 
-### 6. Integration and evidence
+### Task 6. Integration and evidence
 
 - [ ] In `Tools/v44/native/` run each affected check once. Expect `node build.cjs` to finish without missing images or CSS references. Select `node desk.test.cjs` for tasks 1–3, `node counter.test.cjs` and `node reports.test.cjs` for 4, and `node opening.test.cjs` and `node english-screens.test.cjs` for 5 as appropriate. Record visual review separately.
 - [ ] Start at 1280×720 and 1280×800. Extend to 1600×900, 1920×1080 and Windows scaling at 100, 125 and 150 percent. `desk.js:20` scales the 1600×900 scene to 0.8 at width 1280. An 18px label appears at about 14.4px. Target 16px after scaling for essential text. Allow the 40px top and bottom bars at height 800.

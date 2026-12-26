@@ -32,7 +32,14 @@
   box-shadow:0 3px #ad6d43;
   font:25px pixel;
 }
-#desk .goodsList button:is([aria-pressed=true],:hover) {background:#175953;color:#fff2cc}
+#desk .goodsList button[aria-pressed=true] {
+  background:#175953;color:#fff2cc;border-color:#103f3d;
+  box-shadow:inset 0 0 0 2px #75bc9f,0 3px #103f3d;filter:none
+}
+#desk .goodsList button:enabled:hover:not([aria-pressed=true]) {
+  color:#352331;background:#fff3ce;border-color:#14625d;filter:none
+}
+#desk .goodsList button:focus-visible {outline:3px solid #863215;outline-offset:1px}
 #desk .pagination, #desk form {display:flex;justify-content:space-between;align-items:center;gap:14px}
 #desk #qty {min-width:0;width:175px;height:54px;font:26px pixel;text-align:center;background:#fff6d9;color:#412137;border:3px solid #a46d44}
 #desk hr {margin:26px 0;border:1px solid #b67c4f}

@@ -201,8 +201,8 @@
 #desk .routeChoices {display:grid;gap:4px;margin-top:6px}
 #desk .routeChoices button {display:grid;gap:2px;text-align:left;padding:6px 10px}
 #desk .routeChoices strong {font-size:18px}
-#desk .routeChoices button:hover {background:#ffda78}
-#desk .routeChoices [aria-pressed=true] {color:#fff5ce;background:#14564f;border-color:#093630}
+#desk .routeChoices button:enabled:hover:not([aria-pressed=true]) {background:#ffda78;filter:none}
+#desk .routeChoices [aria-pressed=true] {color:#fff5ce;background:#14564f;border-color:#093630;filter:none}
 #desk .routeChoices [aria-pressed=true] strong::before {content:'✓ '}
 #desk :is(.routeChoices button,.siteFilters input,.siteFilters button):focus-visible {outline:3px solid #b74620;outline-offset:1px}
 #desk #routeBook:has(.routeChoices) .legs {height:112px}
@@ -214,7 +214,7 @@
   padding:6px 9px;font:19px/1.18 pixel;overflow-wrap:anywhere
 }
 #desk .goodsList .noTarget:not([aria-pressed=true],:hover) {color:#75503f;background:#fdeac4}
-#desk .goodsList button:is([aria-pressed=true],:hover) .urgent {color:#ffd98f}
+#desk .goodsList button[aria-pressed=true] .urgent {color:#ffd98f}
 #desk .indexNav {font-size:19px;gap:6px;white-space:nowrap}
 #desk .indexNav button {flex:none}
 /* The panel scrolls, but its next step stays in sight. */

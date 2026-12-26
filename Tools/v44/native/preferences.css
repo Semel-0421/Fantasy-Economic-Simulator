@@ -41,7 +41,11 @@ body:not(.still) #desk #stage > section.paper:not(.cityPanel):not(#routeBook) {a
 #desk #stage.greet {overflow:clip}
 @keyframes raiseDesk {from{transform:translateY(calc(100% + 40px))}}
 body:not(.still) #desk #stage.greet > section.orderDesk:not(.cityPanel):not(#routeBook) {animation:raiseDesk .35s .7s ease-out backwards}
-#desk :focus-visible {outline:4px solid #d58836;outline-offset:2px}
+#desk :focus-visible {outline:3px solid #89371c;outline-offset:2px}
+#desk :is(header,footer) button:focus-visible {outline:3px solid #103f3d;outline-offset:-4px}
+#desk :is(input,select,button) {font-variant-numeric:tabular-nums}
+#desk input::placeholder {color:#704e38;opacity:1}
+#desk ::selection {color:#fff8e1;background:#125750}
 #desk #stage:after {pointer-events:none}
 #desk .extras small[role=status]{display:block}
 

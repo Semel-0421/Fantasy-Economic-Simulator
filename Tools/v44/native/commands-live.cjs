@@ -201,7 +201,12 @@ const groups = {
     const other = v.privateBanks.find(b=>b.local && !b.main).bank
     await t.bank('SendMoneyOrder',{id:local,value:50,effect:changed(v=>bank(v,local).transfers.length)})
     await t.bank('SetMainBank',{id:other,effect:changed(v=>bank(v,other).main)})
-    await t.counter('BuildRoad',{effect:changed(v=>v.balance)})
+    await t.counter('BuildRoad',{effect:(a,b,entry)=>{
+      const quote = entry.target.match(/ 방면 · (\d+) 코인$/)
+      assert(quote,'missing road price')
+      assert.equal(BigInt(a.balance)-BigInt(b.balance),BigInt(quote[1]))
+      return {price:quote[1],balance:[a.balance,b.balance]}
+    }})
   },
 
   async sell(t){
@@ -404,6 +409,8 @@ const staged = {
     if(actions.find(a=>a.op==='TakeLoan').options.length){
       await t.counter('TakeLoan',{value:1000,effect:changed(bankDebt)})
       await t.counter('RepayLoan',{value:300,effect:changed(bankDebt)})
+    } else {
+      console.log('Skipped national TakeLoan and RepayLoan: no national loan option is offered')
     }
     const lender = privateBanks.find(b=>b.branch && b.orders.some(o=>o.op==='TakeLoan'))
     assert(lender,'no private lender: '+privateBanks.filter(b=>b.branch).map(b=>b.refused+b.loanRoom))

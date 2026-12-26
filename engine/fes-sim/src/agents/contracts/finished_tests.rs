@@ -8,7 +8,7 @@ use crate::agents::intermediation::{
     CarriageProgress, CarriageTerms, CarriageTollArrear, Debt, DebtKind, Escrow, LoadingState,
     RiskTerms, SettlementStatus, Shipment, SupplyDispatch,
 };
-use crate::agents::{AgentTable, CargoTable, ContractTable};
+use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::stats::aggregate::foreign_eliminations;
@@ -527,4 +527,49 @@ fn a_reload_before_the_sweep_plays_on_like_the_original() {
         loaded.step().unwrap();
     }
     assert!(sim.save() == loaded.save(), "the saves differ");
+}
+
+/// Interest is no part of the penalty or the storage costs: their records keep to what was agreed.
+#[test]
+fn interest_paid_on_an_agencys_claims_stays_out_of_its_terms() {
+    const OWED: i64 = 10_000;
+    let mut sim = world();
+    let ctx = sim.context_mut();
+    let id = closed_agency(ctx, None);
+    let contracts = ctx.world.get_mut::<ContractTable>();
+    let terms = contracts.intermediation.agencies.get_mut(&id).unwrap();
+    (terms.penalty, terms.penalty_balance) = (OWED, OWED);
+    contracts
+        .agency_shelf
+        .get_mut(&id)
+        .unwrap()
+        .reimbursement_due = OWED;
+    contracts.custody.claims.clear();
+    for cause in [ClaimCause::AgencyPenalty, ClaimCause::Storage] {
+        let claim = Debt {
+            outstanding: OWED,
+            accrual_turn: CLOSE - 1,
+            ..debt(DebtKind::Consignor)
+        };
+        contracts.custody.add_claim(id, cause, claim);
+    }
+    let config = &ctx.services.database.config;
+    crate::agents::intermediation::interest::grow_late_debts(&mut ctx.world, config);
+    let figures = |ctx: &SimContext| {
+        let table = table(ctx);
+        let claims = table.custody.claims.iter();
+        (
+            table.intermediation.agencies[&id].penalty_balance,
+            table.agency_shelf[&id].reimbursement_paid,
+            claims.map(|claim| claim.remaining()).collect::<Vec<_>>(),
+        )
+    };
+    let fund = |ctx: &mut SimContext, coins| {
+        ctx.world.get_mut::<GroupTable>().cash[1] = coins;
+        crate::agents::intermediation::custody::settle_memberless_estate(ctx, 1);
+    };
+    fund(ctx, 10);
+    assert_eq!(figures(ctx), (OWED, 0, vec![OWED + 9, OWED + 19]));
+    fund(ctx, 3 * OWED);
+    assert_eq!(figures(ctx), (0, OWED, vec![0, 0]));
 }

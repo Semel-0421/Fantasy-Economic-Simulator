@@ -23,7 +23,7 @@ pub(super) fn agency_for_carriage(table: &ContractTable, id: i32) -> Option<i32>
         .find_map(|(&agency, terms)| (terms.transport_contract == Some(id)).then_some(agency))
 }
 
-pub(super) fn begin_return(ctx: &mut SimContext, id: i32) {
+pub(crate) fn begin_return(ctx: &mut SimContext, id: i32) {
     let turn = ctx.turn();
     let original_held = super::returns::Leg::new(ctx, id, false).held(ctx);
     let replacement_held = super::returns::Leg::new(ctx, id, true).held(ctx);
@@ -53,32 +53,11 @@ pub(super) fn begin_return(ctx: &mut SimContext, id: i32) {
         .retain(|_, shipment| shipment.contract != id);
 }
 
-fn missing_units(terms: &crate::agents::intermediation::CarriageTerms, original_held: i32) -> i32 {
-    let raids = terms
-        .losses
-        .iter()
-        .filter(|loss| loss.cause == LossCause::Raid)
-        .map(|loss| loss.units)
-        .sum::<i32>();
-    let replaced = terms
-        .replacement
-        .as_ref()
-        .filter(|extra| extra.cause != LossCause::Raid)
-        .map_or(0, |extra| extra.delivered_units);
-    (terms.signed_units
-        - terms.delivered_units
-        - original_held
-        - raids
-        - terms.allowance_units
-        - replaced)
-        .max(0)
-}
-
 fn record_liability(ctx: &mut SimContext, id: i32, original_held: i32) -> (i32, i64) {
     let table = ctx.world.get::<ContractTable>();
     let terms = &table.intermediation.carriage[&id];
     let progress = &table.carriage_progress[&id];
-    let claim_units = missing_units(terms, original_held);
+    let claim_units = terms.missing_units(original_held);
     let claim_currency = agency_for_carriage(table, id).map_or(terms.currency, |agency| {
         table.intermediation.agencies[&agency].currency
     });
@@ -97,6 +76,9 @@ fn record_liability(ctx: &mut SimContext, id: i32, original_held: i32) -> (i32, 
         progress.fault_weeks,
         LossCause::Late,
     );
+    let due_damages = damages.saturating_sub(progress.damages_paid);
+    let due_penalty = penalty.saturating_sub(progress.penalties_paid);
+    let late = progress.late_with(ctx.turn(), (due_damages, due_penalty));
     let damage_debt = Debt {
         debtor: terms.carrier,
         creditor: terms.owner,
@@ -104,15 +86,17 @@ fn record_liability(ctx: &mut SimContext, id: i32, original_held: i32) -> (i32, 
         kind: DebtKind::Shipper,
         accrual_turn: ctx.turn(),
         row: Some(table.detailed_carriage[&id].row),
-        outstanding: damages.saturating_sub(progress.damages_paid),
+        outstanding: due_damages + late.damages_interest,
     };
     let delay_debt = Debt {
         creditor: terms.shipper,
         currency: terms.currency,
-        outstanding: penalty.saturating_sub(progress.penalties_paid),
+        outstanding: due_penalty + late.penalty_interest,
         ..damage_debt.clone()
     };
     let table = ctx.world.get_mut::<ContractTable>();
+    let progress = table.carriage_progress.get_mut(&id).unwrap();
+    progress.late_liability = None;
     if let Some(valuation) = valuation {
         table.detailed_carriage.get_mut(&id).unwrap().deadline_value = Some(valuation);
     }

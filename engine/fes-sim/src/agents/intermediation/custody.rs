@@ -1,4 +1,5 @@
 //! Saved evidence for the closure of a merchant row's client obligations.
+use super::interest::owable;
 use super::state::{saved_enum, saved_record, Reader, Wire, Writer};
 use super::{Debt, DebtKind};
 use crate::agents::ContractTable;
@@ -15,6 +16,8 @@ pub(crate) use close::{
     close, company_estate_blocked, prepare_company_estate, retry_escrows, retry_returns,
     settle_company_estate, settle_memberless_estate, settle_rank, take_unreturned,
 };
+#[cfg(test)]
+pub(crate) use freight::begin_return as begin_transport_return;
 pub(crate) use payment::write_off_memberless_claims;
 pub(crate) use returns::return_goods;
 
@@ -126,7 +129,7 @@ impl CustodyLedger {
             contract
                 && claim.debt.currency >= 0
                 && claim.debt.row.is_some_and(|row| row >= 0)
-                && claim.debt.outstanding > 0
+                && owable(claim.debt.outstanding)
                 && (0..=claim.debt.outstanding).contains(&claim.paid)
                 && (0..=claim.debt.outstanding - claim.paid).contains(&claim.written_off)
                 && (0..=claim.debt.outstanding - claim.paid - claim.written_off)

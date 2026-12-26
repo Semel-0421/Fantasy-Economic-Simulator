@@ -19,7 +19,7 @@ mod parity_defs;
 pub mod source;
 pub mod tiles;
 
-pub use config::{SimulationConfig, TierCadence, WorldLevel};
+pub use config::{LateDebt, SimulationConfig, TierCadence, WorldLevel};
 pub use csv::{try_parse_enum_name, CsvEnum, CsvTable};
 pub use error::DataError;
 pub use map::MapDef;

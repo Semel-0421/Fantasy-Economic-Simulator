@@ -155,6 +155,19 @@ impl ExchangeBudget {
         }
     }
 
+    /// `source_limit` of what the pair can really pay now.
+    pub(crate) fn source_limit_now(
+        &self,
+        world: &crate::WorldState,
+        pair: CurrencyPair,
+        rate: Fx,
+    ) -> i64 {
+        match self.available_now(world, pair) {
+            i64::MAX => i64::MAX,
+            available => source_capacity(available, rate),
+        }
+    }
+
     /// Release unused capacity to all pairs with the same destination. Spent capacity stays spent.
     pub(crate) fn release(&mut self, pair: CurrencyPair) {
         if let Some(unused) = self.held.remove(&pair) {

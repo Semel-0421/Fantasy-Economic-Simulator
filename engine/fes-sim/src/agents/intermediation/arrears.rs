@@ -181,7 +181,8 @@ fn pay_claim(
 }
 
 /// The insurer's own coins pay the claim, in its currency and with the exchange fee out of it, as
-/// when a claim is paid at once. A rest that buys the insured no coin is written off.
+/// when a claim is paid at once. A rest that buys the insured no coin is written off;
+/// without a rate the claim waits.
 fn pay_insurance_claim(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -197,6 +198,9 @@ fn pay_insurance_claim(
     };
     let rates = world.get::<CurrencyState>();
     let rate = rates.rate(debt.currency as usize, to as usize);
+    if rate <= Fx::ZERO {
+        return 0;
+    }
     let fee_rate = match debt.currency == to {
         true => Fx::ZERO,
         false => conversion.fee_rate,

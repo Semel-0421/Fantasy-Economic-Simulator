@@ -37,3 +37,18 @@ Not repaired: it is a missing deduction, not missing income, and `defer_tax_fx_f
 ## Checks
 
 fmt and clippy with `-D warnings`: clean. All library tests of `fes-sim` and the integration tests on insurance, tax, exits, carriage, travel and saves: 1,571 passed, 0 failed. The full default suite and the five-year runs come at the end of part 2.
+
+## Addition after the second review: a claim without an exchange rate
+
+`pay_insurance_claim` returns 0 at a rate of 0 or less: nothing is paid or written off, and the claim waits. The write-off stays for a positive rate at which the rest buys no coin.
+
+Tests (`arrears/claim_tests.rs`):
+- `a_claim_without_a_rate_waits_until_the_rate_is_back` failed before the guard.
+- `an_insurer_without_coins_still_owes_the_claim` and `a_claim_abroad_waits_for_the_reserve_of_the_other_currency` passed before it, as the code already did this. Both fail if an unpaid claim is written off (tried and undone).
+
+- **`quote_payment`** refuses a rate of 0 or less between two currencies: `source_capacity` is then 0, so there is no fill. In one currency it does not read the rate.
+- **A loaded save** with an exchange rate of 0, or below, is not refused: nothing checks `CurrencyState`. Tried with 0 and -7: both load, and the next week's `CurrencySystem` sets the rate again. Nothing changed here.
+
+While the rate is 0, the insured's statement shows the claim at 0, as it converts at that rate; the debt itself stays whole.
+
+Checks: fmt and clippy clean; 145 tests of arrears, claims and the weekly tax passed.

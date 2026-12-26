@@ -1,8 +1,6 @@
 use super::*;
 use crate::agents::groups::KIND_GUILD;
-use crate::agents::intermediation::arrears::collect_arrears;
-use crate::agents::intermediation::hiring::Conversion;
-use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::agents::intermediation::arrears::claim_tests::close_week;
 use crate::economy::HouseholdCash;
 use crate::stats::aggregate::QuarterStats;
 use crate::stats::disclosure::true_statement;
@@ -37,14 +35,7 @@ fn the_players_unpaid_claim_is_a_debt_that_the_guild_pays_later() {
     for (taken_in, due) in [(50, 20), (90, 0)] {
         ctx.world.get_mut::<SimClock>().turn += 1;
         ctx.world.get_mut::<GroupTable>().cash[guild] += taken_in;
-        let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let mut conversion = Conversion {
-            budget: &mut budget,
-            fee_rate: Fx::ZERO,
-        };
-        let nodes = ctx.services.get::<NodeTable>();
-        collect_arrears(&mut ctx.world, nodes, &mut conversion);
-        budget.put_back(&mut ctx.world);
+        close_week(ctx, Fx::ZERO);
         assert_eq!((claims_due(ctx), coins(ctx) - before), (due, 100 - due));
     }
 }

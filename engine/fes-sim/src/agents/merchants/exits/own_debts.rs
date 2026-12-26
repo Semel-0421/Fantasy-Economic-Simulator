@@ -178,9 +178,8 @@ fn pay_own_debt(
         DebtKind::Shipper => TransferKind::CarriageDamages,
         DebtKind::Consignor => TransferKind::AgencyPenalty,
         DebtKind::AdvanceRefund => TransferKind::Withdraw,
-        DebtKind::SpinOff | DebtKind::TaxRefund | DebtKind::Claim => {
-            unreachable!("no merchant owes these")
-        }
+        DebtKind::Claim => TransferKind::Claim,
+        DebtKind::SpinOff | DebtKind::TaxRefund => unreachable!("no merchant owes these"),
     };
     pay_creditor(world, nodes, conversion, (debt, kind))
 }

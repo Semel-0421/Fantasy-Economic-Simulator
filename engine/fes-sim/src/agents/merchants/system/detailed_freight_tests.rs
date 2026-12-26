@@ -553,6 +553,84 @@ mod raids {
         );
     }
 
+    /// The coins an owner abroad nets from a claim and those the insurer pays, when the insurer
+    /// has its coins at once or only a week later.
+    fn claim_abroad(late: bool) -> (i64, i64) {
+        use crate::agents::intermediation::arrears::claim_tests::close_week;
+        const RICH: i64 = 10_000_000;
+        let fee_rate = Fx::from_permille(50);
+        let mut rig = Rig::new();
+        let trip = prepare(&mut rig);
+        let ctx = rig.sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let home = nodes.continent[trip.node as usize];
+        let abroad = (0..nodes.count())
+            .find(|&n| nodes.continent[n] != home)
+            .expect("a second currency area");
+        let foreign = nodes.continent[abroad];
+        ctx.world.get_mut::<GroupTable>().node[trip.group as usize] = abroad as i32;
+        let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+        rates[home as usize] = Fx::from_permille(700);
+        rates[foreign as usize] = Fx::ONE;
+        rig.system.caches.prepare_coins(ctx);
+        let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
+        reserves[home as usize] = 100_000_000;
+        reserves[foreign as usize] = 100_000_000;
+        let group = Account::Group(trip.group);
+        let (route, good, node) = (trip.route, trip.good, trip.node);
+        let fee_rules = |r: &mut JobRules, a| {
+            raid_rules(r, a);
+            r.exchange_fee_raw = fee_rate.raw();
+        };
+        let insurer = with_raid_job(&mut rig, &trip, fee_rules, |job, a| {
+            job.add_cargo(a, good, own_lot(60, group, node));
+            job.s.group_cash[trip.group as usize] = 100_000;
+            let insurer = job.insurer(node);
+            // Too deep in debt for the premium to pay any of the claim.
+            let coins = if late { -RICH } else { RICH };
+            match insurer {
+                Account::Group(guild) => job.s.group_cash[guild as usize] = coins,
+                Account::Households(home) => job.s.household_cash[home as usize] = coins,
+                _ => unreachable!("an insurer is a guild or the households"),
+            }
+            job.depart(a, node, route);
+            insurer
+        });
+        let ctx = rig.sim.context_mut();
+        if late {
+            assert_eq!(
+                paid(ctx.world.journal.records(), TransferKind::Claim, group),
+                0
+            );
+            match insurer {
+                Account::Group(guild) => {
+                    ctx.world.get_mut::<GroupTable>().cash[guild as usize] = RICH;
+                }
+                Account::Households(home) => {
+                    ctx.world.get_mut::<crate::economy::HouseholdCash>().cash[home as usize] = RICH;
+                }
+                _ => unreachable!("an insurer is a guild or the households"),
+            }
+            ctx.world.get_mut::<crate::SimClock>().turn += 1;
+            close_week(ctx, fee_rate);
+        }
+        let records = ctx.world.journal.records();
+        let spent = |payer, kind| -> i64 {
+            let own = records
+                .iter()
+                .filter(|r| r.payer == payer && r.kind == kind);
+            own.map(|r| r.amount).sum()
+        };
+        let net = paid(records, TransferKind::Claim, group) - spent(group, TransferKind::FxFee);
+        let debit = spent(insurer, TransferKind::Claim) + spent(insurer, TransferKind::FxFee);
+        (net, debit)
+    }
+
+    #[test]
+    fn a_claim_abroad_costs_and_brings_the_same_a_week_later() {
+        assert_eq!(claim_abroad(true), claim_abroad(false));
+    }
+
     #[test]
     fn an_unaffordable_premium_leaves_the_group_and_reserves_untouched() {
         let mut rig = Rig::new();

@@ -1,14 +1,28 @@
 //! Row D5 (user 2026-12-26): the unpaid part of an insurance claim is a debt that is paid later.
 use super::*;
 use crate::agents::groups::KIND_GUILD;
+use crate::agents::intermediation::state::CompanyEstate;
+use crate::agents::intermediation::tax::settle_weekly_company_tax;
 use crate::agents::{BankState, GroupTable};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, HouseholdCash};
 use crate::stats::aggregate::QuarterStats;
 use crate::stats::disclosure::{true_statement, Balance};
 use crate::world::node_currency;
-use crate::Simulation;
-use fes_core::Fx;
+use crate::{SimContext, Simulation};
+
+/// The weekly settlement, in which the insurers pay what they owe.
+pub(crate) fn close_week(ctx: &mut SimContext, fee_rate: Fx) {
+    let nodes = ctx.services.get::<NodeTable>();
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let mut conversion = Conversion {
+        budget: &mut budget,
+        fee_rate,
+    };
+    let fork = ctx.services.fork_join;
+    settle_weekly_company_tax(&mut ctx.world, nodes, &mut conversion, fork).unwrap();
+    budget.put_back(&mut ctx.world);
+}
 
 /// An insurer with no coins and two insured groups at its seat.
 struct Insurance {
@@ -52,7 +66,7 @@ impl Insurance {
         record_job_debts(&mut ctx.world, vec![debt]);
     }
 
-    /// The next week's collection, for which `payer` has taken in `coins`; the coins it paid.
+    /// The end of the next week, for which `payer` has taken in `coins`; the coins it paid.
     fn next_week(&mut self, payer: Account, coins: i64) -> i64 {
         let ctx = self.sim.context_mut();
         ctx.world.get_mut::<SimClock>().turn += 1;
@@ -63,15 +77,25 @@ impl Insurance {
             }
             _ => unreachable!("an insurer is a guild or the households"),
         }
-        let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let mut conversion = Conversion {
-            budget: &mut budget,
-            fee_rate: Fx::from_permille(50),
-        };
+        let before = payer.spendable(&ctx.world).unwrap();
+        close_week(ctx, Fx::from_permille(50));
+        before - payer.spendable(&ctx.world).unwrap()
+    }
+
+    /// The first insured group sits in another currency area, whose coin is worth `1 / rate`.
+    fn move_abroad(&mut self, rate: Fx) {
+        let (insurer, insured) = (self.insurer as usize, self.insured[0] as usize);
+        let ctx = self.sim.context_mut();
         let nodes = ctx.services.get::<NodeTable>();
-        let paid = collect_arrears(&mut ctx.world, nodes, &mut conversion);
-        budget.put_back(&mut ctx.world);
-        paid
+        let home = node_currency(nodes, ctx.world.get::<GroupTable>().node[insurer]);
+        let abroad = (0..nodes.count() as i32).find(|&node| node_currency(nodes, node) != home);
+        let abroad = abroad.expect("a second currency area");
+        ctx.world.get_mut::<GroupTable>().node[insured] = abroad;
+        let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+        rates.fill(Fx::ONE);
+        rates[home as usize] = rate;
+        let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
+        reserves.fill(1_000_000);
     }
 
     fn balance(&self, group: i32) -> Balance {
@@ -135,26 +159,53 @@ fn households_pay_the_claims_they_owe() {
 }
 
 #[test]
-fn an_insured_abroad_bears_the_exchange_fee() {
+fn an_insured_abroad_is_paid_with_the_fee_out_of_the_claim() {
     let mut rig = Insurance::new();
     let insurer = Account::Group(rig.insurer);
     rig.owes(insurer, 0, 100);
-    let ctx = rig.sim.context_mut();
-    let nodes = ctx.services.get::<NodeTable>();
-    let seat = ctx.world.get::<GroupTable>().node[rig.insurer as usize];
-    let home = node_currency(nodes, seat);
-    let abroad = (0..nodes.count() as i32).find(|&node| node_currency(nodes, node) != home);
-    let abroad = abroad.expect("a second currency area");
-    ctx.world.get_mut::<GroupTable>().node[rig.insured[0] as usize] = abroad;
-    let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
-    rates.fill(Fx::ONE);
-    let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
-    reserves.fill(1_000_000);
+    rig.move_abroad(Fx::ONE);
+    let insured = rig.insured[0] as usize;
+    rig.world().get_mut::<GroupTable>().cash[insured] = -100;
     assert_eq!(rig.next_week(insurer, 60), 60);
-    assert_eq!((rig.stated(), rig.cash(0)), ((40, [40, 0]), 57));
+    assert_eq!((rig.stated(), rig.cash(0)), ((40, [40, 0]), 57 - 100));
+    let fees = rig.world().journal.records().iter();
+    let mut fees = fees.filter(|r| r.kind == TransferKind::FxFee);
+    assert!(fees.all(|fee| fee.payer == insurer && fee.amount == 3));
     let reserves = &rig.world().get::<BankState>().international_reserve;
+    let opening = 1_000_000 * reserves.len() as i64;
+    assert_eq!(reserves.iter().sum::<i64>(), opening + 3);
+}
+
+#[test]
+fn a_rest_worth_no_coin_abroad_is_written_off() {
+    let mut rig = Insurance::new();
+    let insurer = Account::Group(rig.insurer);
+    rig.owes(insurer, 0, 1);
+    rig.owes(insurer, 1, 1);
+    rig.move_abroad(Fx::from_permille(400));
+    assert_eq!(rig.next_week(insurer, 10), 1);
     assert_eq!(
-        reserves.iter().sum::<i64>(),
-        1_000_003 + 1_000_000 * (reserves.len() as i64 - 1)
+        (rig.stated(), rig.cash(0), rig.cash(1)),
+        ((0, [0, 0]), 0, 1)
     );
+    let insured = Account::Group(rig.insured[0]);
+    let written = rig.world().journal.accruals().iter();
+    let written = written.filter(|entry| entry.kind == TransferKind::WriteOff);
+    let written: Vec<_> = written.map(|e| (e.payer, e.payee, e.amount)).collect();
+    assert_eq!(written, [(insurer, insured, 1)]);
+}
+
+#[test]
+fn a_retained_company_pays_the_claims_it_owes() {
+    let mut rig = Insurance::new();
+    let insurer = Account::Group(rig.insurer);
+    rig.owes(insurer, 0, 70);
+    let (row, receiver) = (0, rig.insured[1]);
+    let estate = CompanyEstate { row, receiver };
+    let company = rig.insurer;
+    let table = rig.world().get_mut::<ContractTable>();
+    let estates = &mut table.intermediation.company_estates;
+    estates.insert(company, estate);
+    assert_eq!(rig.next_week(insurer, 90), 70);
+    assert_eq!((rig.stated(), rig.cash(0)), ((0, [0, 0]), 70));
 }

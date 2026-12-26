@@ -63,26 +63,28 @@ impl DetailedJob<'_> {
         }
     }
 
-    fn active_carriage(&self, id: i32, row: usize) -> bool {
-        self.s.carriage_assignments[&id].row == row as i32
-            && self.s.carriage_terms[&id].status != SettlementStatus::Closed
-            && !self.s.aggregate_carriage.contains_key(&id)
+    /// The row's open detailed carriages, in contract order.
+    fn active_carriages(&self, row: usize) -> impl Iterator<Item = i32> + '_ {
+        let of_row = self.s.row_carriages.get(&(row as i32));
+        #[cfg(feature = "testing")]
+        assert!(
+            (self.s.carriage_progress.keys())
+                .filter(|&id| self.s.carriage_assignments[id].row == row as i32)
+                .eq(of_row.into_iter().flatten()),
+            "stale carriages of row {row}"
+        );
+        of_row.into_iter().flatten().copied().filter(|id| {
+            self.s.carriage_terms[id].status != SettlementStatus::Closed
+                && !self.s.aggregate_carriage.contains_key(id)
+        })
     }
 
     pub(super) fn has_executable_carriage(&self, row: usize) -> bool {
-        self.s
-            .carriage_progress
-            .keys()
-            .any(|&id| self.active_carriage(id, row))
+        self.active_carriages(row).next().is_some()
     }
 
     fn carriage_ids(&self, row: usize) -> Vec<i32> {
-        self.s
-            .carriage_progress
-            .keys()
-            .copied()
-            .filter(|&id| self.active_carriage(id, row))
-            .collect()
+        self.active_carriages(row).collect()
     }
 
     /// Stable dispatch associations for shared route costs and own-group premium funding.

@@ -32,6 +32,15 @@ fn supply_legs(world: &WorldState) -> std::collections::BTreeMap<i32, bool> {
         .collect()
 }
 
+fn row_carriages(state: &JobState) -> std::collections::BTreeMap<i32, Vec<i32>> {
+    let mut rows = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for &id in state.carriage_progress.keys() {
+        let row = state.carriage_assignments[&id].row;
+        rows.entry(row).or_default().push(id);
+    }
+    rows
+}
+
 /// R-46: a merchant row carrying for itself stays booked while its contract dispatches.
 pub(super) fn booked_rows(world: &WorldState, turn: i32) -> std::collections::BTreeMap<usize, i32> {
     let Some(contracts) = world.try_get::<crate::agents::ContractTable>() else {
@@ -118,6 +127,7 @@ impl JobState {
         s.carriage_terms = take(&mut contracts.intermediation.carriage);
         s.carriage_assignments = take(&mut contracts.detailed_carriage);
         s.carriage_progress = take(&mut contracts.carriage_progress);
+        s.row_carriages = row_carriages(&s);
         s.earned_freight_unpaid = take(&mut contracts.earned_freight_unpaid);
         s.partnership = take(&mut contracts.partnership);
         s.aggregate_carriage = take(&mut contracts.aggregate_carriage);

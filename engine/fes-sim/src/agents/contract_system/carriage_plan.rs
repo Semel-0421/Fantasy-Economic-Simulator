@@ -90,13 +90,39 @@ fn available_rows(
     rows: impl Iterator<Item = i32>,
 ) -> Vec<(i32, i32)> {
     let agents = ctx.world.get::<AgentTable>();
+    let booked: BTreeSet<i32> = self_carriage_bookings(ctx, by_turn).collect();
     rows.filter(|&row| {
         agents.mode[row as usize] == MODE_AUTOMATED
             && !blocked_row(ctx, row)
-            && !self_carriage_booked(ctx, row, by_turn)
+            && !booked.contains(&row)
     })
     .filter_map(|row| payroll_employer(&ctx.world, row).map(|group| (row, group)))
     .collect()
+}
+
+/// Rows by the source they stand at by a turn, in row order. Positions change neither while
+/// contracts are signed nor while the week's supply is dispatched.
+#[derive(Default)]
+struct Standing(BTreeMap<i32, Vec<i32>>);
+
+impl Standing {
+    fn new(ctx: &SimContext, by_turn: i32) -> Self {
+        let agents = ctx.world.get::<AgentTable>();
+        let mut sources = BTreeMap::<i32, Vec<i32>>::new();
+        for at in 0..agents.count() {
+            let destination = agents.destination[at];
+            if destination < 0 {
+                sources.entry(agents.node[at]).or_default().push(at as i32);
+            } else if agents.arrival_turn[at] <= by_turn {
+                sources.entry(destination).or_default().push(at as i32);
+            }
+        }
+        Self(sources)
+    }
+
+    fn at(&self, source: i32) -> &[i32] {
+        self.0.get(&source).map_or(&[], Vec::as_slice)
+    }
 }
 
 fn blocked_row(ctx: &SimContext, row: i32) -> bool {
@@ -304,10 +330,7 @@ struct DatedCapacity {
 
 impl CompanyCalendar {
     pub(super) fn rebuild(ctx: &SimContext, first: i32) -> Self {
-        ctx.world
-            .probe()
-            .count(crate::probe::Counter::CalendarRebuild, 1);
-        Self::build(ctx, first, None)
+        Self::rebuild_in(ctx, &SigningPass::new(ctx, first))
     }
 
     /// The same calendar, its company rows read from the signing pass's record.

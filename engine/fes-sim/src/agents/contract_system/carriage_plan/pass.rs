@@ -4,7 +4,8 @@
 use super::{
     aggregate_own_rows, blocked_row, open_carriage_rows, party_group, payroll_employer,
     prospective_room, self_carriage_bookings, self_option, AgentTable, CarrierOption,
-    CompanyCalendar, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts, MODE_AUTOMATED,
+    CompanyCalendar, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts, Standing,
+    MODE_AUTOMATED,
 };
 use crate::agents::PolicyState;
 use crate::probe::Counter;
@@ -28,7 +29,7 @@ pub(in crate::agents::contract_system) struct SigningPass {
 }
 
 impl SigningPass {
-    fn new(ctx: &SimContext, by_turn: i32) -> Self {
+    pub(super) fn new(ctx: &SimContext, by_turn: i32) -> Self {
         let agents = ctx.world.get::<AgentTable>();
         let self_booked: BTreeSet<i32> = self_carriage_bookings(ctx, by_turn).collect();
         let mut employer = vec![None; agents.count()];
@@ -144,7 +145,7 @@ impl RowFacts for SigningPass {
 /// stand at, and the pass record answers what a signing can change.
 pub(in crate::agents::contract_system) struct SigningRows {
     by_turn: i32,
-    sources: BTreeMap<i32, Vec<i32>>,
+    sources: Standing,
     /// By agent row: whether it holds a merchant licence (a fixed draw per row and seed).
     licensed: Vec<bool>,
     pass: SigningPass,
@@ -152,16 +153,7 @@ pub(in crate::agents::contract_system) struct SigningRows {
 
 impl SigningRows {
     pub(in crate::agents::contract_system) fn new(ctx: &SimContext, by_turn: i32) -> Self {
-        let agents = ctx.world.get::<AgentTable>();
-        let mut sources = BTreeMap::<i32, Vec<i32>>::new();
-        for at in 0..agents.count() {
-            let destination = agents.destination[at];
-            if destination < 0 {
-                sources.entry(agents.node[at]).or_default().push(at as i32);
-            } else if agents.arrival_turn[at] <= by_turn {
-                sources.entry(destination).or_default().push(at as i32);
-            }
-        }
+        let count = ctx.world.get::<AgentTable>().count();
         let pass = ctx
             .world
             .probe()
@@ -172,8 +164,8 @@ impl SigningRows {
             |row| DetRandom::for_key(ctx.seed(), 0, stream, row, 0).chance_permille(permille);
         Self {
             by_turn,
-            sources,
-            licensed: (0..agents.count() as i32).map(draw).collect(),
+            sources: Standing::new(ctx, by_turn),
+            licensed: (0..count as i32).map(draw).collect(),
             pass,
         }
     }
@@ -204,7 +196,7 @@ impl SigningRows {
     }
 
     fn source(&self, source: i32) -> &[i32] {
-        self.sources.get(&source).map_or(&[], Vec::as_slice)
+        self.sources.at(source)
     }
 
     #[cfg(any(test, feature = "testing"))]

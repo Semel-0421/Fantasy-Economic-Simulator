@@ -7,7 +7,7 @@ use crate::agents::production::seed::tests::coins;
 use crate::agents::BankState;
 use crate::economy::coinage::{CoinageRules, SOLITH};
 use crate::economy::mining_rights::{
-    allowed_this_week, mined_metal, MiningRights, MiningRightsSystem,
+    allowed_this_week, grant_first, mined_metal, MiningRights, MiningRightsSystem, RightRefused,
 };
 use crate::{SimClock, Simulation};
 
@@ -114,6 +114,12 @@ impl MineSite {
         (0..facilities.count())
             .filter(|&f| facilities.def_index[f] == self.def && facilities.level[f] > 0)
             .collect()
+    }
+
+    /// Runs the whole site, its rules too, under a changed config.
+    pub fn configure(&mut self, change: impl FnOnce(&mut fes_data::SimulationConfig)) {
+        change(&mut self.db.config);
+        self.sim.context_mut().services.database = std::sync::Arc::new(self.db.clone());
     }
 
     pub fn wallet(&self) -> i64 {
@@ -277,4 +283,54 @@ fn a_mine_that_changes_its_metal_buys_a_new_right() {
     let rights = site.sim.world().get::<MiningRights>();
     assert_eq!(rights.quota[key(metal)], quota[key(metal)]);
     assert!(rights.quota[key(SOLITH)] > quota[key(SOLITH)]);
+}
+
+/// A right that costs nothing needs no coins: a facility below nothing (a loaded save) gets it.
+#[test]
+fn a_facility_below_nothing_opens_as_a_mine_with_its_free_right() {
+    let free: [fn(&mut SimulationConfig); 2] = [
+        |config| config.mining_right_fee_permille = 0,
+        |config| config.mint_preempt_permille = 0,
+    ];
+    for free in free {
+        let mut site = MineSite::new();
+        site.configure(free);
+        assert_eq!(site.fee(), 0);
+        let cost = repurpose_cost(&site.db.facilities[site.def as usize], &site.db.config);
+        let group = site.investor(cost);
+        let f = site.convertible(group);
+        site.sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = -100;
+        let (invested, paid) = site.paid_by(MineSite::invest);
+        assert!(invested && site.mines().contains(&f));
+        assert_eq!(paid, 0);
+        assert_eq!(site.sim.world().get::<FacilityTable>().cash[f], -100);
+        let turn = site.sim.turn();
+        site.assert_digs_from(f, turn + 1);
+    }
+}
+
+#[test]
+fn a_facility_below_nothing_is_no_site_for_a_right_with_a_fee() {
+    let mut site = MineSite::new();
+    let group = site.investor(100 * site.fee());
+    let f = site.convertible(group);
+    site.sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = -100;
+    let (_, paid) = site.paid_by(MineSite::invest);
+    assert!(!site.mines().contains(&f));
+    assert_eq!(paid, 0);
+}
+
+#[test]
+fn a_mine_refused_a_first_right_keeps_the_one_it_holds() {
+    let mut site = MineSite::new();
+    let f = site.mines()[0];
+    let ctx = site.sim.context_mut();
+    let turn = ctx.turn();
+    ctx.world.get_mut::<FacilityTable>().cash[f] = 0;
+    let rights = ctx.world.get_mut::<MiningRights>();
+    rights.hold_for_test(f, site.nation, SOLITH, turn + 4 * WEEKS_PER_YEAR);
+    let held = rights.clone();
+    let refused = grant_first(&mut ctx.world, &ctx.services, f, turn + 1);
+    assert_eq!(refused, Err(RightRefused::NoFunds));
+    assert_eq!(*ctx.world.get::<MiningRights>(), held);
 }

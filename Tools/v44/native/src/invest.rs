@@ -2,12 +2,9 @@ use fes_data::money::LEAST_BOND_PART;
 use fes_sim::{
     SimContext,
     agents::{
-        asset_prices::venture_price,
         groups::{GroupTable, KIND_POSTAL_BANK},
         purses::PurseState,
-        securities::VentureTable,
         shorts::short_households,
-        ventures::household_shares,
     },
     commands::{
         CommandResult,
@@ -178,15 +175,8 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
         for f in views::exchange_of(ctx, market.continent) {
             list(false, f.facility, f.price, f.held, f.room);
         }
-        let v = ctx.world.get::<VentureTable>();
-        for i in (0..v.count()).filter(|&i| v.continent[i] == market.continent) {
-            list(
-                true,
-                i as i32,
-                venture_price(&ctx.world, cfg, i),
-                v.player_shares[i],
-                household_shares(&ctx.world, cfg, i),
-            );
+        for v in views::venture_exchange_of(ctx, market.continent) {
+            list(true, v.venture, v.price, v.held, v.on_offer);
         }
     }
     let mut licences = Vec::new();
@@ -271,8 +261,6 @@ pub fn publication(ctx: &SimContext) -> Value {
 
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
-    let ventures = ctx.world.get::<VentureTable>();
-    let config = &ctx.services.database.config;
     let exchanges: Vec<_> = views::unified_exchanges(ctx)
         .into_iter()
         .enumerate()
@@ -293,15 +281,11 @@ pub fn publication(ctx: &SimContext) -> Value {
                     "price":f.price.to_string(),"held":f.held,"room":f.room,"nation":f.nation})
                 })
                 .collect();
-            let fleet: Vec<_> = (0..ventures.count())
-                .filter(|&i| market.tradable != 0 && ventures.continent[i] == continent)
-                .map(|i| {
-                    json!({
-                        "id":i,"node":ventures.port[i],"destination":ventures.far[i],
-                        "price":venture_price(&ctx.world, config, i).to_string(),
-                        "held":ventures.player_shares[i],
-                        "room":household_shares(&ctx.world, config, i),
-                    })
+            let fleet: Vec<_> = views::venture_exchange_of(ctx, continent)
+                .into_iter()
+                .map(|v| {
+                    json!({"id":v.venture,"node":v.port,"destination":v.destination,
+                        "price":v.price.to_string(),"held":v.held,"room":v.on_offer})
                 })
                 .collect();
             json!({

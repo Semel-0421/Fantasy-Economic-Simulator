@@ -17,6 +17,7 @@ use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
+use fes_data::SimulationConfig;
 use std::collections::{BTreeMap, HashMap};
 
 #[cfg(test)]
@@ -54,6 +55,12 @@ pub(super) fn wages_due(base: i64, capacity: i64, handed: i64, output_wage: i64)
         0
     };
     (fixed + output_wage).max(0)
+}
+
+/// The cash a facility keeps for its running costs, `week` coins of them a week, before it pays a
+/// dividend.
+pub(crate) fn dividend_buffer(config: &SimulationConfig, week: i64) -> i64 {
+    week * i64::from(config.dividend_buffer_weeks)
 }
 
 impl Upkeep<'_> {
@@ -150,9 +157,10 @@ impl Upkeep<'_> {
             let facilities = world.get::<FacilityTable>();
             let owner = facilities.owner[f];
             let buffer = match self.seasonal_cost[f] {
-                0 => (upkeep + self.input_cost[f]) * i64::from(config.dividend_buffer_weeks),
+                0 => dividend_buffer(config, upkeep + self.input_cost[f]),
                 week => week * i64::from(WEEKS_PER_YEAR),
-            } + self.fee_savings.get(&f).copied().unwrap_or(0);
+            }
+            .saturating_add(self.fee_savings.get(&f).copied().unwrap_or(0));
             if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
                 let dividend =
                     Fx::mul_int_clamped(facilities.cash[f] - buffer, config.dividend_share.raw());

@@ -311,6 +311,7 @@ changing a default in code does.
 | guild.hall_max_weight, guild.hall_max_size | 1000, 800 | a member's guild hall warehouse |
 | bank.initial_reserve_permille, bank.exchange_fee_permille | 100, 30 | starting reserves (share of coin supply), exchange fee ([Draft]) |
 | bank.loan_interest_permille, bank.loan_term_weeks, bank.loan_to_value_permille, bank.grace_weeks | 100, 52, 500, 4 | loans ([Draft]) |
+| statutory.<kind>_permille | 1000 each | a kind of debt's share of the base rate (`bank.loan_interest_permille`): the yearly interest of such a debt while it is unpaid after the week it was due, 0 for none. The kinds: wage, toll, company_tax, company_tax_refund, severance_tax, upkeep, route_fee, advance_refund, shipper_damages, consignor_damages, partner_capital, insurance_claim ([Draft]) |
 | bank.auction_weeks, bank.auction_reserve_permille | 2, 800 | auction of seized facilities ([Draft]) |
 | bank.state_reserve_target_permille, bank.state_spending_permille | 2000, 20 | reserve target as a multiple of the nation's share of the initial reserve share of the coin supply; weekly share of the reserve above it spent as public wages ([Draft]) |
 | facility.dividend_buffer_weeks, facility.dividend_permille | 26, 100 | weeks of costs a facility keeps; weekly share of the cash above it paid as dividends ([Draft] values from DEC-061) |

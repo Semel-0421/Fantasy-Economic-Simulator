@@ -567,24 +567,19 @@ fn update_agency_relief(table: &mut ContractTable, id: i32) {
     }
 }
 
+/// Interest paid stays out of the storage costs and the penalty of an agency.
 fn update_paid_claim(ctx: &mut SimContext, claim: &super::CustodyClaim, paid: i64) {
     let turn = ctx.turn();
     let table = ctx.world.get_mut::<ContractTable>();
     match claim.cause {
         ClaimCause::Storage => {
-            table
-                .agency_shelf
-                .get_mut(&claim.contract)
-                .unwrap()
-                .reimbursement_paid += paid
+            let shelf = table.agency_shelf.get_mut(&claim.contract).unwrap();
+            shelf.reimbursement_paid = shelf.reimbursement_due.min(shelf.reimbursement_paid + paid);
         }
         ClaimCause::AgencyPenalty => {
-            table
-                .intermediation
-                .agencies
-                .get_mut(&claim.contract)
-                .unwrap()
-                .penalty_balance = claim.remaining()
+            let agencies = &mut table.intermediation.agencies;
+            let balance = &mut agencies.get_mut(&claim.contract).unwrap().penalty_balance;
+            *balance = claim.remaining().min(*balance);
         }
         cause => {
             let progress = table.carriage_progress.get_mut(&claim.contract).unwrap();

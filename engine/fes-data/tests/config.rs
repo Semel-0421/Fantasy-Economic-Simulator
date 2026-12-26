@@ -542,3 +542,22 @@ fn merchant_exit_defaults() {
     assert_eq!(changed.merchant_exits.loss_limit, 4);
     assert_ne!(changed.compute_hash(), config.compute_hash());
 }
+
+#[test]
+fn statutory_shares_default_to_the_whole_base_rate() {
+    use fes_core::Fx;
+    use fes_data::LateDebt;
+    let config = load_rows("").unwrap();
+    for &kind in LateDebt::ALL {
+        let key = kind.key();
+        assert_eq!(config.statutory_shares[kind], Fx::ONE, "{key}");
+        assert!(!config.effective_values().contains_key(key));
+        let changed = load_rows(&format!("{key},250\n")).unwrap();
+        for &other in LateDebt::ALL {
+            let share = if other == kind { 250 } else { 1000 };
+            assert_eq!(changed.statutory_shares[other], Fx::from_permille(share));
+        }
+        assert_ne!(changed.compute_hash(), config.compute_hash());
+        assert!(load_rows(&format!("{key},-1\n")).is_err());
+    }
+}

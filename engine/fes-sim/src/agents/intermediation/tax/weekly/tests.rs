@@ -215,6 +215,42 @@ fn r80_arrears_distribute_only_on_actual_collection_including_rank_four() {
         .valid_allotment_accounts(&world, &table.intermediation.debts));
 }
 
+/// The interest of a late tax is shared out with the tax, and the ledger still names the debt.
+#[test]
+fn r80_shares_out_the_interest_of_a_late_tax() {
+    let (mut world, nodes) = fixture(0);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    enter(&mut world, period, 12, 100_000);
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
+    let owed = |world: &WorldState| world.get::<ContractTable>().intermediation.debts.clone();
+    assert_eq!(owed(&world)[0].outstanding, 20_000);
+
+    world.get_mut::<SimClock>().turn = 14;
+    crate::agents::intermediation::interest::grow_late_debts(
+        &mut world,
+        &SimulationConfig::defaults(),
+    );
+    assert_eq!(owed(&world)[0].outstanding, 20_038);
+    reload_contract_table(&mut world);
+    let coins = TransferKind::Seeding;
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::Group(0),
+        20_038,
+        coins,
+    );
+    settle(&mut world, &nodes);
+    assert!(owed(&world).is_empty());
+    let (noble, state) = (Account::Noble(home), Account::BankReserve(0));
+    assert_eq!(noble.spendable(&world), Some(16_031));
+    assert_eq!(state.spendable(&world), Some(4_007));
+}
+
 #[test]
 fn pending_assessment_equals_what_the_assessment_posts() {
     for (last_week, net) in [(100, 20), (-40, -8)] {

@@ -1,6 +1,8 @@
-# Orders W8 to W8d: statutory interest on late debts
+# Orders W8 to W8e: statutory interest on late debts
 
-**W8d (the repairs after the review) is at the very end.** Where it differs from the parts before, W8d holds.
+**W8e (the lead's answers to the two open questions of W8d) is at the very end.** The two debts that W8d lists under "Not repaired" are repaired there.
+
+**W8d (the repairs after the review) comes before it.** Where it differs from the parts before, W8d holds.
 
 **W8c (the unpaid commission is collected; the line in `assets.rs`) is at the end.** Where it differs from the W8b part, W8c holds: `commission_since` is gone, and the commission is now a debt in the debt table.
 
@@ -319,6 +321,8 @@ With one seed these differences do not show an effect of the interest.
 
 ## Not repaired, and why
 
+The first two are repaired by W8e.
+
 - **A carriage toll of a company that closes without an heir.** What it cannot pay is not written off: `write_off_liquidation_debts` does not read the carriages. The toll stays with the closed company and goes on bearing interest. The order says not to change which debts are written off.
 - **An advance refund (`AdvanceRefund`) owed by a company.** No weekly collection, rank or write-off of a company takes this kind; only merchant rows pay it, and an heir takes it over. 6.4 puts it at rank 3. It was so before W8. Found by reading the code, not by a test.
 - **Coins and goods in a hostile save** have no bound of their own. The order was about debts.
@@ -338,5 +342,71 @@ With one seed these differences do not show an effect of the interest.
 
 ## Open questions for the lead
 
+Answered by order W8e: yes to both.
+
 1. Should the unpaid carriage toll of a closed company be written off with its other debts?
 2. Should a company pay an advance refund with the clients, and write off the rest when it closes?
+
+# Order W8e
+
+One commit after `0e55c862`: `00bb8d72`. Both points share their tests, so I did not split it.
+
+## Read this first
+
+- **A company can owe an advance refund, and does so in play.** In five years it happened 2 times on the flat start (350,112 coins) and 8 times on the living start. So point 2 is repaired.
+- **The five-year results change because of it**, from the first week in which such a debt is collected. Before, such a debt stayed until an heir took it over.
+- **No company closed without an heir while it owed one of these debts** in either run. Only the tests cover the write-offs.
+
+## Point 1: the carriage toll of a closed company
+
+- `write_off_liquidation_debts` also takes the open tolls of the debtor's carriages. They leave `toll_arrears`, so the carriage shows no open toll and can be cleared as finished.
+- The loss is added to the treasury's other losses at the operating rank and counted in `MerchantExitStats::written_off`.
+- Tolls of other debtors keep their link and their order.
+- A toll that passes to an heir is as before: that path does not call this function, and its test passes unchanged.
+- A closing that is rolled back restores the toll: the settlement undo already keeps every carriage with an open toll. I read this and did not add a test.
+
+## Point 2: the advance refund
+
+**How a company comes to owe it.** A trading company is the contract party as seller (`signing.rs`, `ranked.push((.., group))`) and holds the buyer's deposit in its own coins. When the contract ends undelivered, `refund_once` in `supply_week.rs` pays back what the company still has; the rest becomes an `AdvanceRefund` of `Account::Group(seller)`. Callers: `finish` (the term ends) and `close_supply_of` (the buyer goes bankrupt). `close_legacy_supply` does the same for old saves.
+
+**What happens to it now.**
+
+- The weekly collection takes it from a living company with its other late client debts and calls the members for it.
+- The estate and the retained company pay it at the clients' rank, before tax, oldest first with the insurance claims.
+- A closing without an heir writes off the rest at the clients' rank.
+- What passes to an heir, and what a merchant row owes itself, did not change.
+
+**The tax books** are not touched: giving back a deposit is neither a cost nor an income (`TransferKind::Withdraw`, as in the payment at the close).
+
+## What I decided myself
+
+- **Exchange fee.** The company pays the refund in the buyer's coins, with the fee on top, as merchant rows pay it and as a commission is paid. `pay_commission` became `pay_party` for both kinds.
+- **The early exit** of `write_off_liquidation_debts` now asks `scans::debt_amounts`, which reads the tolls of carriages too. Its own assert replaces the one that stood there.
+
+## Tests
+
+Six failed first for the expected reason, then passed:
+
+- a seller company with 40 of 100 coins at the end of a contract, through the real supply week: it owes 60, does not pay in the same week, pays in the next (new);
+- the call on the members for this kind, at home and abroad;
+- a retained company pays it between the insurance claim and the tax;
+- a closing company with 74, 54 and 12 coins, one toll on a carriage and one in the table;
+- the losses by rank, and an empty `toll_arrears`.
+
+## Checks
+
+- fmt, and clippy with `-D warnings`: clean.
+- 941 tests of the touched and neighbouring modules (as for W8d, and supply contracts): all passed. No full run.
+- Five years, small set, seed 1, against `0e55c862`. The coin gap is 0 in all four runs.
+
+| | flat, before | flat, after | living, before | living, after |
+|---|---|---|---|---|
+| First week that differs | | 110 | | 125 |
+| Refunds a company could not pay | 2 | 2 | 8 | 8 |
+| Coins of them | 350,112 | 350,112 | 1,657,983 | 1,340,598 |
+| `MerchantBankrupt` | 209 | 213 | 137 | 154 |
+| `LoanWrittenOff` | 71 | 74 | 62 | 64 |
+| `SupplyContractBroken` | 2 | 2 | 18 | 20 |
+
+- **What the payments look like.** With members to call, most debts were paid in full the week after (for example 357,904 in one payment). A company without coins pays what it earns: one on the flat start still owed 157,714 of 170,475 after 165 weeks, because the interest takes most of what it pays.
+- **More bankruptcies on the living start (137 to 154).** Members now pay these refunds from their own coins, which can be a cause. One seed cannot tell that from the runs drifting apart after week 125. I did not look further.

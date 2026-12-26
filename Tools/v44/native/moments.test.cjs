@@ -90,11 +90,13 @@ async function test(){
         window.sound.length=0
       }
       watch()
+      const cashPattern=window.english?/^Cash ([\d,]+) gold ([\d,]+) silver$/:/^현금 ([\d,]+)골드 ([\d,]+)실버$/
       const look=()=>{
-        const text=document.querySelector('#cash')?.innerText
+        const text=document.querySelector('#cash')?.textContent
         if(text){
-          const gold=Number(text.match(/([\d,]+) 골드/)?.[1].replaceAll(',','')??0)
-          const silver=Number(text.match(/([\d,]+) 실버/)?.[1].replaceAll(',','')??0)
+          const [,goldText,silverText]=cashPattern.exec(text)
+          const gold=Number(goldText.replaceAll(',',''))
+          const silver=Number(silverText.replaceAll(',',''))
           const cash=String(gold*100+silver)
           if(seen.cash.at(-1)!==cash)seen.cash.push(cash)
         }
@@ -274,6 +276,7 @@ async function test(){
   }
   async function voyage(){
     const page=await open({saved:{language:'en'},options:{viewport:{width:1920,height:1080}}})
+    assert.match(await page.innerText('#cash'),/^Cash 5 gold 0 silver$/)
     await depart(page,2)
     await page.waitForSelector('#trip.sea img[src$="boat.png"]')
     await page.waitForTimeout(1200)

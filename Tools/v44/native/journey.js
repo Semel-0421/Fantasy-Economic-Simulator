@@ -1,5 +1,6 @@
 function createJourney({stage,atlas,button,icon,label,number,byId}){
   const money=value=>window.v44Money.format(value,Boolean(window.english))
+  const cash=window.v44Money.cash
   const site=(v,id)=>atlas.place(v.atlas.nodes.find(n=>n.id===id)?.name ?? '위치 미확인')
   const line=(title,value)=>`<dt>${title}</dt><dd>${value}</dd>`
   const grade=['하급','중급','상급','최상급']
@@ -65,7 +66,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     if(BigInt(q.toll))payment.set(q.tollCurrency,(payment.get(q.tollCurrency)??0n)+BigInt(q.toll))
     const totals=[...payment].map(([i,debit])=>{
       const left=BigInt(v.journey.wallets[i])-debit
-      return line(wallet(i)+' 지불 합계',money(debit)+'<br>'+(left<0n?'부족 '+money(-left):'예상 잔액 '+money(left)))
+      return line(wallet(i)+' 지불 합계',money(debit)+'<br>'+(left<0n?'부족 '+money(-left):'예상 잔액 '+cash(left)))
     }).join('')
     const reason=q.refusal?.code==='no_licence'?'화물을 반출하려면 교역 면허가 필요합니다.':
       !q.affordable?'이동 비용을 낼 잔액이 부족합니다.':q.refusal?'적재량과 출발 조건을 확인하세요.':''
@@ -75,7 +76,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
       ${line('호위',money(q.guards))}${line('보험',money(q.insurance))}
       ${line('출발 비용 소계',wallet(q.feeCurrency)+' '+money(cost))}
       ${line('통행료 (통행증)',wallet(q.tollCurrency)+' '+money(q.toll))}${totals}</dl>
-      <p>출발지 지갑 · ${money(v.journey.wallets[q.feeCurrency])}${q.tollCurrency!==q.feeCurrency?' / 통행증 지갑 · '+money(v.journey.wallets[q.tollCurrency]):''}</p>
+      <p>출발지 지갑 · ${cash(v.journey.wallets[q.feeCurrency])}${q.tollCurrency!==q.feeCurrency?' / 통행증 지갑 · '+cash(v.journey.wallets[q.tollCurrency]):''}</p>
       <p>지불 합계에 통행료가 포함됩니다. 구매한 통행증은 환불되지 않습니다.</p>
       ${reason?'<p class="urgent">'+reason+'</p>':'<p>출발하면 한 주가 진행됩니다.</p>'}`
   }

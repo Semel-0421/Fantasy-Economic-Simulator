@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict')
 const test=require('node:test')
-const {format,parse,marked}=require('./money.js')
+const {format,cash,parse,marked}=require('./money.js')
 
 test('gold and silver formatting is exact in both languages',()=>{
   for(const [amount,ko,en] of [
@@ -24,4 +24,18 @@ test('gold and silver formatting is exact in both languages',()=>{
   assert.equal(parse('92233720368547758 gold 8 silver'),null)
   assert.equal(parse('100'),null)
   assert.equal(parse('0 silver',0),'0')
+})
+
+test('cash on hand always shows both denominations in both languages',()=>{
+  for(const [amount,ko,en] of [
+    [50000,'500골드 0실버','500 gold 0 silver'],
+    [30,'0골드 30실버','0 gold 30 silver'],
+    [0,'0골드 0실버','0 gold 0 silver'],
+    [-30,'-0골드 30실버','-0 gold 30 silver']
+  ]){
+    assert.equal(cash(amount,false),ko)
+    assert.equal(cash(amount,true),en)
+  }
+  assert.equal(format(50000,false),'500 골드')
+  assert.equal(format(30,true),'30 silver')
 })

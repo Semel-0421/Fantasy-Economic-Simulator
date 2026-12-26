@@ -94,7 +94,7 @@ function createPreferences({stage,button,byId}){
       screen==='insights'?'거래 요약에서 매입 지출과 판매 수령액을 따로 볼 수 있어요.':hint
     popup(`<div class="advice"><img alt="${name}" src="${portrait('popup',advisorIds[who]??advisorIds.rina)}"><div>
       <small>${role}</small><h2 id="extraTitle">${name}</h2><p>${extra}</p>
-      <small>${v.week}주차 · 현지 현금 ${window.v44Money.format(v.balance)}</small></div></div>`)
+      <small>${v.week}주차 · 현지 현금 ${window.v44Money.cash(v.balance)}</small></div></div>`)
   }
   function guide(){
     const pages=[

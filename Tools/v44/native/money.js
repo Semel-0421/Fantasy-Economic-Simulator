@@ -7,7 +7,7 @@
   const digits=value=>BigInt(value.replaceAll(',',''))
 
   // Fixed-point share quotes can contain fractions of a silver piece.
-  function format(value,english=inEnglish(),scale=1){
+  function format(value,english=inEnglish(),scale=1,full=false){
     if(value==null || value==='')return '—'
     const amount=BigInt(value)
     const absolute=amount<0n?-amount:amount
@@ -15,14 +15,17 @@
     const gold=absolute/(100n*divisor)
     const silver=absolute%(100n*divisor)
     const locale=english?'en-US':'ko-KR'
+    const space=english||!full?' ':''
     const fields=[]
-    if(gold)fields.push(gold.toLocaleString(locale)+(english?' gold':' 골드'))
-    if(silver || !gold){
+    if(full || gold)fields.push(gold.toLocaleString(locale)+space+(english?'gold':'골드'))
+    if(full || silver || !gold){
       const decimals=(silver%divisor).toString().padStart(String(scale).length-1,'0').replace(/0+$/,'')
-      fields.push((silver/divisor).toLocaleString(locale)+(decimals?'.'+decimals:'')+(english?' silver':' 실버'))
+      fields.push((silver/divisor).toLocaleString(locale)+(decimals?'.'+decimals:'')+space+(english?'silver':'실버'))
     }
     return (amount<0n?'-':'')+fields.join(' ')
   }
+
+  const cash=(value,english=inEnglish())=>format(value,english,1,true)
 
   function parse(text,minimum=0){
     if(typeof text!=='string' || text.length>64)return null
@@ -46,7 +49,7 @@
       })
   }
 
-  const api={format,parse,marked}
+  const api={format,cash,parse,marked}
   if(typeof window!=='undefined')window.v44Money=api
   if(typeof module!=='undefined')module.exports=api
 })()

@@ -22,7 +22,7 @@
   window.addEventListener('resize',fit)
   const icon = id=>'<img alt="" src="assets/ui/icons/'+id+'.png">'
   const number = value=>typeof value==='string' && /^-?\d+$/.test(value)?BigInt(value).toLocaleString('ko-KR'):value.toLocaleString('ko-KR')
-  const money = window.v44Money.format
+  const {format:money,cash} = window.v44Money
   const safe = value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;')
   function label(item){
     const [key,grade] = item.name.split('@')
@@ -177,7 +177,7 @@
       <dt>단가</dt><dd>${unit(row)}</dd>
       <dt>수수료·세금</dt><dd>${money(row.fee)}</dd>
       <dt>${row.side==='sell'?'받을 금액':'지불액'}</dt><dd>${money(row.total)}</dd>
-      <dt>거래 ${preview?'전':'후'} 잔액</dt><dd>${money(row.balance)}</dd>
+      <dt>거래 ${preview?'전':'후'} 잔액</dt><dd>${cash(row.balance)}</dd>
       <dt>거래 ${preview?'전':'후'} 보유량</dt><dd>${number(row.holding)}</dd></dl>`
   }
 
@@ -271,7 +271,7 @@
     const history=view.ledger.filter(r=>r.action || r.closedLot!=null)
     head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
       <span>${icon('calendar')}${view.story?'세계 ':''}${number(view.week)}주차</span>
-      <span id="cash">${icon('coin')}<bdi>현금 ${money(view.balance)}</bdi></span>
+      <span id="cash">${icon('coin')}<bdi>현금 ${cash(view.balance)}</bdi></span>
       ${trading?button('view','새로고침'):''}
       ${button('services','업무·금융')}${button('company','상회',moving)}${button('board',view.board.lot?'진행 계약':'납품 의뢰')}${button('nextWeek','한 주 진행')}${button('save',icon('save')+'저장')}`
     const nav=screen==='story'?'':screen==='map'
@@ -296,11 +296,11 @@
         <table><thead><tr>${['주문 주','결과 주','구분','상품','주문량','체결량','단가','수수료','세금','거래액','잔액','보유량','영수증'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead>
         <tbody>${[...trades].reverse().map(r=>'<tr><td>'+[r.orderWeek ?? r.week,r.week,direction(r),label(r),r.requested ?? r.qty,r.qty,unit(r),
           r.tax==null?money(r.fee)+' (세금 포함)':money(BigInt(r.fee)-BigInt(r.tax)),
-          r.tax==null?'—':money(r.tax),money(r.total),money(r.balance),number(r.holding),
+          r.tax==null?'—':money(r.tax),money(r.total),cash(r.balance),number(r.holding),
           Number.isSafeInteger(r.receipt)?button('receiptRow'+r.receipt,cancelled.has(r.receipt)?'취소됨':'#'+r.receipt):'—'].join('</td><td>')+'</td></tr>').join('')}</tbody></table>
         ${trades.length?'':'<p>거래 내역이 없습니다.</p>'}
         ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현지 현금</th></tr></thead>
-        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${money(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
+        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${cash(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
       byId('back').focus()
       return
     }

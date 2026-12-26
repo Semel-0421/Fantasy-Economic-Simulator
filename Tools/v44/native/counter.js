@@ -12,6 +12,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   // '3주' is three shares here and three weeks elsewhere, so English needs it said.
   const shares=n=>number(n)+(window.english?' share'+(String(n)==='1'?'':'s'):'주')
   const money=(value,scale=1)=>window.v44Money.format(value,false,scale)
+  const cash=window.v44Money.cash
   const monetaryOps=new Set(['BankTransfer','Exchange','TakeLoan','RepayLoan','Lobby','Bid','SetDisclosure',
     'BuyBond','SellBond','PrivateBankTransfer','OpenTermDeposit','SendMoneyOrder','BuyFundUnits'])
   const fieldName=field=>safe(String(field??'').replace(/\(코인\)$/,''))
@@ -28,9 +29,12 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     .replace(/[a-z_]+@(low|mid|high|best)\b/g,name=>label({name}))
     .replace(/(품목 |면허 대상 )([a-z_]+)/g,(_,prefix,key)=>prefix+safe(window.names43?.goodName(key)??key))
     .replace(/(현금|예금|대출 잔액|납부 예정액|잔액|보유 액면|거래 액면|주당 상환|지불|수령|수수료|회비|비용) (-?[0-9]+|—)(?: → (-?[0-9]+|—))?(?=$| · )/g,
-      (_,name,before,after)=>name+' '+(before==='—'?before:money(before))+(after==null?'':' → '+(after==='—'?after:money(after))))
+      (_,name,before,after)=>{
+        const amount=name==='현금'?cash:money
+        return name+' '+(before==='—'?before:amount(before))+(after==null?'':' → '+(after==='—'?after:amount(after)))
+      })
     .replace(/(주당|보유) (-?[0-9]+)(?=$| · )/g,
-      (piece,name,value)=>name==='주당'||kind==='Exchange'?name+' '+money(value):piece)
+      (piece,name,value)=>name==='주당'?name+' '+money(value):kind==='Exchange'?name+' '+cash(value):piece)
     .replace(/환산액 10,000당/g,'환산액 '+money(10000)+'당')
   let group,op,page,choice
   function reset(index=0){group=index;op=groups[group]?.[1];page=0;choice=0}
@@ -145,7 +149,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   function receipt(row,instant){
     return `<h3>${text(row.title)}</h3><p>${text(row.target,row.kind)}</p>
       <dl>${row.value==null?'':'<dt>'+fieldName(row.field)+'</dt><dd>'+rowValue(row)+'</dd>'}
-      <dt>현재 거점 현금</dt><dd>${money(row.before)}</dd></dl>
+      <dt>현재 거점 현금</dt><dd>${cash(row.before)}</dd></dl>
       ${row.kind==='TakeUpRight'&&row.bank==null?'<p>발행 대륙 지갑에서 납입합니다. 실제 인수량은 잔액과 보유 한도에 따라 달라집니다.</p>':''}
       ${row.bank!=null?`<p>주문 직후 예상 · ${row.projection.map(text).join(' · ')||'현금 변동 없음'}</p>
       <p>${safe(bankNotes[row.kind]??'')}</p>`:''}
@@ -154,8 +158,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   function bankResult(row){
     return `<h3>${text(row.title)}</h3><p>${text(row.target,row.kind)} · ${number(row.week)}주차</p>
       <dl>${row.value==null?'':'<dt>'+fieldName(row.field)+'</dt><dd>'+rowValue(row)+'</dd>'}
-      <dt>주문 전 현금</dt><dd>${money(row.before)}</dd>
-      <dt>정산 후 현금</dt><dd>${money(row.balance)}</dd></dl>
+      <dt>주문 전 현금</dt><dd>${cash(row.before)}</dd>
+      <dt>정산 후 현금</dt><dd>${cash(row.balance)}</dd></dl>
       ${row.closedLot!=null?'<p>계약 종료 #'+number(row.closedLot)+'</p>':''}
       ${[row.detail,row.position].filter(Boolean).map(line=>'<p>'+text(line)+'</p>').join('')}
       <p>정산 후 잔액에는 이번 주의 다른 수입과 지출도 포함됩니다.</p>`
@@ -244,7 +248,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
         <small>${x.locked?'사용 불가':x.options.length?'대상 '+number(x.options.length)+'건':'대상 없음'}</small></button>`
     }).join('')
     const accounts=a?'':rows.map(([type,name,value,id])=>`<div class="assetRow"><b>${safe(type)}</b><span>${type==='대출'&&id!=null?lender(id,v.privateBanks)+' · ':''}${text(name)}</span>
-      <strong>${/^-?\d+$/.test(value)?money(value):safe(value).replace(/^(\d+)주$/,(_,n)=>shares(n))}</strong></div>`).join('')
+      <strong>${type==='현금'?cash(value):/^-?\d+$/.test(value)?money(value):safe(value).replace(/^(\d+)주$/,(_,n)=>shares(n))}</strong></div>`).join('')
     const input=a?.input
     const minimum=input&&(op==='BuyBond'||op==='SellBond')?` · 최소 ${money(input.min)}`:''
     const attrs=input?.key==='amount'?`data-money-minimum="${input.min}" value="${window.v44Money.format(input.min)}"`:
@@ -258,7 +262,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     stage.innerHTML=`<section class="paper counterList">${menu}
       ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}</section>
       <section class="paper counterForm">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>${form}`:
-      `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${money(v.balance)}</dd>
+      `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${cash(v.balance)}</dd>
       <dt>상회 자금</dt><dd>${v.holdings.companyCash==null?'미설립':money(v.holdings.companyCash)}</dd></dl>
       <p>지갑과 예금은 통화와 국가별로 표시합니다. 공매도 증거금 등 인출이 제한된 금액도 예금에 포함됩니다.</p>
       <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>`}</section>`

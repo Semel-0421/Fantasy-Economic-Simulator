@@ -1,7 +1,7 @@
 // What a trade and a journey look like. Every number comes from the engine's answer; this file only shows it.
 function createMoments({root,byId,number,safe,chime}){
   const money=value=>window.v44Money.format(value,Boolean(window.english))
-  const balance=()=> (window.english?'Cash ':'현금 ')+money(shown)
+  const balance=()=> (window.english?'Cash ':'현금 ')+window.v44Money.cash(shown)
   // Milliseconds, tuned here only. gap: between coins. chain: a trade this soon after the last one only rolls the cash on.
   const feel={flight:420,gap:45,bigGap:80,roll:400,bigRoll:700,chain:2500,firstTrip:3000,trip:1000,firstArrival:1800,arrival:900,guard:250}
   const still=()=>document.body.classList.contains('still')||matchMedia('(prefers-reduced-motion: reduce)').matches

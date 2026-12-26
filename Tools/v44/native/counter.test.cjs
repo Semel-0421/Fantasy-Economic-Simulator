@@ -57,6 +57,7 @@ test('company gate excludes exchange and accepts company zero',()=>{
     assert.match(accounts,/국립은행 #0/)
     assert.match(accounts,/민간은행 #1/)
     assert.match(accounts,/9 골드 98 실버/)
+    assert.match(accounts,/현지 현금<\/dt><dd>0골드 1실버/)
   }
 })
 
@@ -115,12 +116,12 @@ test('bank orders send only the selected bank, option and exact input',()=>{
   assert.deepEqual({...counter.payload()},{bank:0,index:3})
   const row={bank:0,title:'환매',kind:'RedeemFundUnits',target:'무역은행 #0',before:'9',
     projection:['대륙 0 현금 9 → 12'],week:8,balance:'10',detail:'4좌 중 2좌 환매',position:'펀드 좌수 4 → 2'}
-  assert.match(counter.receipt(row,false),/대륙명0 현금 9 실버 → 12 실버/)
+  assert.match(counter.receipt(row,false),/대륙명0 현금 0골드 9실버 → 0골드 12실버/)
   assert.match(counter.summary({title:'우편환 · Aurelia City 1-1 #8 · 수수료 10‰',target:'국가 0 · 교역 #-1'}),
     /우편환 · 아우렐리아 도시 1-1 #8 · 수수료 10‰ · 노드명0 · 교역$/)
   assert.match(counter.summary({title:'우편환 · A &amp; B #8',target:'국가 5 · 교역 #-2'}),/우편환 · A & B #8 · 노드명5 · 대륙 간 교역$/)
   assert.match(counter.summary({title:'도로 포장',target:'Aurelia City 1-1 방면 · 300 코인'}),/· 아우렐리아 도시 1-1 방면 · 3 골드/)
-  assert.match(counter.bankResult(row),/정산 후 현금.*10 실버/)
+  assert.match(counter.bankResult(row),/정산 후 현금.*0골드 10실버/)
   assert.match(counter.summary(row),/4좌 중 2좌 환매.*펀드 좌수 4 → 2/)
 })
 

@@ -305,15 +305,15 @@
   }
   // {} stays inside one piece: it never runs over a joint or into the next sentence.
   const numeric='[+-]?[\\d,]+(?:\\.\\d+)?'
-  const goldSilver=`${numeric}(?: (?:골드|gold)(?: ${numeric} (?:실버|silver))?| (?:실버|silver))?`
-  const koreanAmount=new RegExp(`^${numeric}(?: 골드(?: ${numeric} 실버)?| 실버)$`)
+  const goldSilver=`${numeric}(?: ?(?:골드|gold)(?: ${numeric} ?(?:실버|silver))?| ?(?:실버|silver))?`
+  const koreanAmount=new RegExp(`^${numeric}(?: ?골드(?: ${numeric} ?실버)?| ?실버)$`)
   const patterns=Object.keys(table).filter(k=>/#|\{\*?\}/.test(k))
     .sort((a,b)=>b.replace(/#|\{\*?\}/g,'').length-a.replace(/#|\{\*?\}/g,'').length)
     .map(k=>[k,RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replaceAll('##','(#\\d+)').replace(/(?<!\()#/g,`(${goldSilver})`).replaceAll('{\\*}','(.+?)').replaceAll('{}','((?:(?! · | / |\\. ).)+?)')+'$')])
   const korean=/[가-힣]/
   function translate(text){
     if(!korean.test(text))return text
-    if(koreanAmount.test(text))return text.replace('골드','gold').replace('실버','silver')
+    if(koreanAmount.test(text))return text.replace(/ ?골드/,' gold').replace(/ ?실버/,' silver')
     if(Object.hasOwn(table,text))return table[text]
     for(const [key,pattern] of patterns){
       const found=pattern.exec(text)?.slice(1)

@@ -1,4 +1,6 @@
-# Orders W8, W8b and W8c: statutory interest on late debts
+# Orders W8 to W8d: statutory interest on late debts
+
+**W8d (the repairs after the review) is at the very end.** Where it differs from the parts before, W8d holds.
 
 **W8c (the unpaid commission is collected; the line in `assets.rs`) is at the end.** Where it differs from the W8b part, W8c holds: `commission_since` is gone, and the commission is now a debt in the debt table.
 
@@ -261,3 +263,80 @@ With one seed these differences do not show an effect of the interest.
 - 871 tests passed: intermediation, merchants, contracts, facilities, and the neighbouring tests on coins, exits, saves, replay and rollback.
 - Not run: the full default suite, golden records, benches.
 - No open question.
+
+---
+
+# Order W8d
+
+| Commit | What |
+|---|---|
+| `603c0479` | Merge of `origin/rust-port` (`e6a77f61`), no conflict |
+| `93a27bd1` | Point 1: save checks, and a bound for every debt |
+| `773b56c5` | Point 2: tolls, insurance claims and commissions are paid at their rank |
+| `f75a7c16` | Point 3: the smaller points |
+
+## Read this first
+
+- **The design puts the three debts inside the ranks** (6.4: clients at 3, "tolls and operating debts" at 6; 5.8: a retained company pays "by rank, from every coin it receives"). So I repaired and did not stop.
+- **The five-year runs do not exercise point 2.** All 260 week hashes and all event counts are equal before and after, flat and living. Only one of the three debts, a toll of 7,438, came up at a closing, leaving or retained company, and nothing was paid on it (the upkeep and route fees at those estates got nothing either). The tests alone cover the repair.
+- **Two more debts are left behind when a company closes** (see "Not repaired").
+
+## Point 1: the save checks
+
+**a. The commission balance.** `ContractTable::read` checks it before it becomes a debt. Version 16: anything but 0 is refused. Version 15: 0 or a possible debt; a negative balance is refused. The check that could never fire is gone.
+
+**b. The late liability of a carriage.** Refused when its first week lies after the week of the save, or when cargo of the contract is still aboard. "Aboard" means a loaded title of the contract. Once the cargo of a carriage is closed no title comes back, so the game never writes such a save.
+
+**c. Amounts near the largest number.** The saves bound share capital (a quarter of `i64::MAX`), but no debt. I added one bound, `interest::MOST_OWED` = `i64::MAX >> 16` = 140,737,488,355,327. Above it `Fx::mul_int` can no longer hold the result.
+
+- A save is refused when one open debt is above it: debts, tolls of carriages, custody claims, capital debts, the damages and penalty of a late carriage with their interest, an old commission balance, and the freight and largest possible damages of a carriage.
+- Interest stops at it, for every kind that grows. So the game does not write a save that it refuses.
+- The sums over several debts saturate. `partnership/assets.rs` clamps its total in place of a panic, and the missing units of a carriage are counted in 64 bits.
+
+## Point 2: a closing company
+
+- **Order.** Wages; clients (custody claims, then insurance claims); tax; operating debts (upkeep, route fees, tolls, commissions), oldest first. Then the spin-off claim, the write-off and the sweep.
+- **Where.** The final estate and the retained company use the same code, so both changed together. `paid_by_rank` has no exception any more: the weekly collection leaves every debt of a retained company to its ranks.
+- **Tolls of a carriage** are paid too, and keep the link to their dispatch.
+- **Tax books.** A toll was deducted when it accrued, so its payment is marked and not deducted again. A commission and a claim count when they are paid, as before.
+- **Which debts pass to an heir or are written off** did not change.
+
+**The call on members: the same rule, repaired.** 5.4 names client claims and operating arrears among the debts a partnership calls its members for. A late commission and a late insurance claim now do so, in the weekly collection and at the closing. Abroad the call asks only for what the exchange can pay now, with the fee.
+
+## Point 3
+
+- The GDD lists `13 Claim` and `14 Commission`, and the new reasons to refuse a save.
+- `write_off_liquidation_debts` sums by creditor, currency and rank.
+- The test of the agent abroad asserts the consignor's balance: 5,000 - 1,049 (1,000 and the fee, 5 % rounded down).
+- **A consignor without books.** The smallest consistent thing was a few lines, so I did it: `tax_books::purse_currency` also knows the coins of households and of the player. A late commission or claim is collected from them and paid to them. `account_currency` itself is unchanged, because the tax books read its `None` as "keeps no books".
+
+## What I decided myself
+
+- **A leaving partner.** `settle_leaving` pays the company's debts with the same code before it works out the partner's part. So it now pays these three as well, from the company's own coins.
+- **Custody claims before insurance claims** within the clients' rank. They lie in two tables; one order by age over both would have meant rewriting the custody payment.
+- **The sole row of a company without partner accounts** also gives its coins for these debts at the closing, as it does for wages and upkeep.
+- **The bound for debts** is lower than that for share capital, because a debt is multiplied by a rate each week.
+
+## Not repaired, and why
+
+- **A carriage toll of a company that closes without an heir.** What it cannot pay is not written off: `write_off_liquidation_debts` does not read the carriages. The toll stays with the closed company and goes on bearing interest. The order says not to change which debts are written off.
+- **An advance refund (`AdvanceRefund`) owed by a company.** No weekly collection, rank or write-off of a company takes this kind; only merchant rows pay it, and an heir takes it over. 6.4 puts it at rank 3. It was so before W8. Found by reading the code, not by a test.
+- **Coins and goods in a hostile save** have no bound of their own. The order was about debts.
+
+## Tests
+
+- Each repair had a test that failed first, except the consignor's balance (nothing was wrong there) and the exact size of the bound, which I settled after the first failing run.
+- New for point 1: eight tests on refused saves and on growth up to the bound, one old test extended.
+- New for point 2: a closing company with 65, 45 and 25 coins; a retained company with 30; the call for each of the three kinds; the call abroad. One old test changed: a retained company now pays in `pay_retained`, not in the weekly collection.
+- New for point 3: losses by rank; households and the player as debtors.
+
+## Checks
+
+- fmt, and clippy with `-D warnings`: clean.
+- 924 tests of the touched and neighbouring modules (intermediation, merchants, contracts, facilities, old saves, coins, exits, replay, rollback, consignment): all passed. No full run.
+- Five years, small set, seed 1, against `603c0479`: equal, as said above. The coin gap is 0.
+
+## Open questions for the lead
+
+1. Should the unpaid carriage toll of a closed company be written off with its other debts?
+2. Should a company pay an advance refund with the clients, and write off the rest when it closes?

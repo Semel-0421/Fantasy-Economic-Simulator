@@ -1,7 +1,6 @@
 //! Which members a company dismisses at the next opening, and why (design 5.8).
 use super::assets::{working_cash, AssetReader};
 use super::figures::RowFigures;
-use super::week::plan_top_ups;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{Dismissal, DismissalCause};
 use crate::agents::merchants::exits::credit::overdue_rows;
@@ -13,16 +12,18 @@ use crate::world::{NodeTable, WorldState};
 use crate::SimContext;
 use std::collections::BTreeMap;
 
-/// Before the week's top-up: a row that this top-up would leave short has stalled one week more.
-pub(crate) fn mark_members(ctx: &mut SimContext) {
-    count_weeks(ctx);
+/// Before the week's top-up `plan`: a row that it would leave short has stalled one week more.
+/// Returns the rows that are marked now.
+pub(super) fn mark_members(ctx: &mut SimContext, plan: &BTreeMap<i32, i64>) -> Vec<i32> {
+    count_weeks(ctx, plan);
     let turn = ctx.turn();
     let causes = causes(ctx);
     let table = ctx.world.get_mut::<ContractTable>();
-    for (row, cause) in causes {
+    for (&row, &cause) in &causes {
         let employer = table.partnership.accounts[&row].company;
         mark(table, row, employer, turn, cause);
     }
+    causes.into_keys().collect()
 }
 
 /// How a member spent the week.
@@ -64,8 +65,7 @@ fn waits(world: &WorldState, row: i32) -> bool {
 }
 
 /// Idle weeks, and weeks in which the row stays below W, of every member at a market.
-fn count_weeks(ctx: &mut SimContext) {
-    let plan = plan_top_ups(ctx);
+fn count_weeks(ctx: &mut SimContext, plan: &BTreeMap<i32, i64>) {
     let (world, config) = (&ctx.world, &ctx.services.database.config);
     let steps = WorldSteps::new(ctx);
     let coins = &world.get::<AgentTable>().cash;

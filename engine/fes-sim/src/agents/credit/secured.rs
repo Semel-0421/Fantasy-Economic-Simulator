@@ -410,6 +410,20 @@ pub(super) fn move_capital(world: &mut WorldState, borrower: Account, delta: i64
     }
 }
 
+/// A bill unpaid after its date bears its agreed interest, the discount over the term, on all that
+/// is owed: one week of it is added to the bill, and no coin moves. A guarantor pays at the date,
+/// so a bill with a guarantee has nothing to grow.
+fn grow_overdue(ctx: &mut SimContext, row: usize) {
+    let turn = ctx.turn();
+    let config = &ctx.services.database.config;
+    let bill = &mut ctx.world.get_mut::<BillRoom>().secured[row];
+    if turn > bill.due && bill.guarantor < 0 {
+        let late = config.bill_discount.mul_int(bill.balance) / i64::from(config.bill_weeks);
+        bill.face += late;
+        bill.balance += late;
+    }
+}
+
 fn record_payment(ctx: &mut SimContext, row: usize, paid: i64) {
     let bill = ctx.world.get::<BillRoom>().secured[row];
     move_capital(&mut ctx.world, bill.borrower, -principal_due(bill, paid));
@@ -734,6 +748,7 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
         "sold pledged units are paid before the bills are serviced"
     );
     for row in (0..ctx.world.get::<BillRoom>().secured.len()).rev() {
+        grow_overdue(ctx, row);
         let bill = ctx.world.get::<BillRoom>().secured[row];
         if bill.recourse && ctx.turn() >= bill.due {
             let paid = pay_bill(&mut ctx.world, bill.borrower, bill, bill.balance);

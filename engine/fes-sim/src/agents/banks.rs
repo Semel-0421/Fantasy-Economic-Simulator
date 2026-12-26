@@ -69,6 +69,7 @@ impl LoanTable {
         self.weekly_payment.push(weekly);
         self.due.push(0);
         self.overdue_weeks.push(0);
+        self.rate.push(Fx::ZERO);
     }
 }
 
@@ -431,8 +432,9 @@ impl Component for MarginState {
 }
 
 native_table! {
-    /// The player's loans, at most one per lender (C# `LoanTable`, `agents.loans`, version 2).
-    LoanTable, "agents.loans", 2,
+    /// The player's loans, at most one per lender (C# `LoanTable`, `agents.loans`). Version 3:
+    /// `rate`, the lender's yearly rate of the day the loan was made, 0 for one lent free.
+    LoanTable, "agents.loans", 3,
     {
         /// A `LenderId`.
         lender: i32,
@@ -448,6 +450,7 @@ native_table! {
         /// Consecutive weeks that ended with something still due.
         overdue_weeks: i32,
     }
+    since 3 { rate: Fx = super::loans::UNKNOWN_RATE }
 }
 
 native_table! {

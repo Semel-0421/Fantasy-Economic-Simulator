@@ -17,6 +17,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   const monetaryOps=new Set(['BankTransfer','Exchange','TakeLoan','RepayLoan','Lobby','Bid','SetDisclosure',
     'BuyBond','SellBond','PrivateBankTransfer','OpenTermDeposit','SendMoneyOrder','BuyFundUnits','BuyHoard','SellHoard'])
   const hoardOp=op=>op==='BuyHoard'||op==='SellHoard'
+  const roadStatus='<p role="status">이동을 마친 뒤 신청할 수 있습니다.</p>'
   const fieldName=field=>safe(String(field??'').replace(/\(코인\)$/,''))
   const rowValue=row=>monetaryOps.has(row.kind)?money(row.value):number(row.value)
   const nation=i=>atlas.area(1,Number(i))
@@ -57,8 +58,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     TakeUpRight:'먼저 만료되는 권리부터 행사합니다. 발행 대륙의 현금과 보유 한도에 따라 수량이 줄어들 수 있습니다.',
     SetBankPolicy:'선택한 항목만 변경합니다. 천분율(‰) 단위로 입력하세요.'
   }
-  function orderForm(v,b){
-    if(v.journey.active)return '<p>이동이 끝난 뒤 주문할 수 있습니다.</p>'
+  function orderForm(b){
     if(!b.orders?.length)return '<p>이 은행에서 지금 신청할 수 있는 업무가 없습니다.</p>'
     const choices=b.orders.map((item,i)=>`<option value="${i}">${text(item.title)}</option>`).join('')
     return `<form><label>은행 업무<select id="bankOrder" data-bank="${b.bank}">${choices}</select></label>
@@ -74,7 +74,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <input id="units" type="text" ${attrs} required></label>`:''
     byId('bankInput').innerHTML=input+(hint?'<p>'+safe(hint)+'</p>':'')
   }
-  function bankDetails(v,menu){
+  function bankDetails(v,menu,onRoad){
     const banks=v.privateBanks
     if(!banks[choice])choice=0
     const b=banks[choice]
@@ -85,7 +85,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       "This bank's loan is not repaid yet.":'이 은행에서 받은 대출을 먼저 상환하세요.',
       'A credit crunch: the bank makes no new loans.':'신용 경색으로 신규 대출을 중단했습니다.'
     }[b.refused]??'현재 이 은행에서 대출을 받을 수 없습니다.'
-    const branch=v.journey.active?'이동 중':b.branch?'현지 지점 있음':b.local?'현지 지점 없음':'다른 국가'
+    const branch=onRoad?'이동 중':b.branch?'현지 지점 있음':b.local?'현지 지점 없음':'다른 국가'
     const h=v.bankHere
     const branchNames=h?[h.nationalBranch&&'국립은행',h.postalBranch&&'우편은행',h.tradeBranch&&'무역은행',h.postOffice&&'우체국'].filter(Boolean):[]
     const selectedNation=v.shareIncome?.find(r=>r.nation===b.nation)
@@ -93,14 +93,14 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     stage.innerHTML=`<section class="paper counterList bankDetails">${menu}
       <h2>민간은행</h2><label>은행 선택 <select id="privateBank">${options}</select></label>
       <p>${branch}</p>
-      ${h?.nation>=0&&!v.journey.active?`<p>현지 창구 · ${branchNames.join(' · ')||'없음'}</p>
+      ${!onRoad&&h?.nation>=0?`<p>현지 창구 · ${branchNames.join(' · ')||'없음'}</p>
       ${h.mainBank>=0?`<p>주거래 은행 · ${bankName(v.privateBanks.find(bank=>bank.bank===h.mainBank))}</p>`:''}
       ${h.payBank==null?'':`<p>상품 결제 계좌 · ${lender(h.payBank,banks)}</p>`}
       ${h.nationalBranch?`<p>국립은행 · 예금 ${money(h.custody)} · 정책 대출 금리 ${rate(h.policyRateBps)} · 대출 가능액 ${money(h.policyRoom)}${h.nationalOpen?'':' · 상회 필요'}</p>`:''}
       ${h.postOffice?`<p>우편환 · 수수료율 ${number(h.orderFeePermille)}‰ · 목적지 ${number(h.destinations.length)}곳</p>`:''}`:''}
       <dl><dt>보통예금</dt><dd>${money(b.deposit)}</dd>
       <dt>대출 잔액</dt><dd>${money(b.debt??'0')}</dd>
-      <dt>대출 가능액</dt><dd>${money(b.loanRoom)}</dd>
+      ${onRoad?'':`<dt>대출 가능액</dt><dd>${money(b.loanRoom)}</dd>`}
       ${b.loan?`<dt>주당 상환</dt><dd>${money(b.loan.weekly)} · 연체 ${number(b.loan.overdue)}주</dd>`:''}
       ${credit?`<dt>대출 금리</dt><dd>${rate(credit.loanRateBps)}</dd><dt>대출 여력</dt><dd>${money(credit.lendable)}</dd>
       <dt>신용 잔액</dt><dd>${money(credit.outstanding)}</dd><dt>대출 상태</dt><dd>${['대출 가능','신용 경색','자본 기준 미달'][credit.lending]??'—'}${credit.underFloorWeeks?' · '+number(credit.underFloorWeeks)+'주':''}</dd>`:''}
@@ -111,8 +111,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <br>담보인정비율 ${number(margin.ltv)}‰</dd>`:''}
       <dt>정기예금 만기</dt><dd>${list(b.terms,money)}</dd>
       ${b.transfers?.length?'<dt>수령 대기 우편환</dt><dd>'+b.transfers.map(([id,n])=>'목적지 #'+number(id)+' · '+money(n)).join('<br>')+'</dd>':''}</dl>
-      ${b.branch&&b.refused?'<p>'+safe(refusal)+'</p>':''}</section>
-      <section class="paper counterForm bankDetails">${orderForm(v,b)}<h2>펀드 · 은행주</h2>
+      ${!onRoad&&b.branch&&b.refused?'<p>'+safe(refusal)+'</p>':''}</section>
+      <section class="paper counterForm bankDetails">${onRoad?roadStatus:orderForm(b)}<h2>펀드 · 은행주</h2>
       <dl><dt>펀드 총액</dt><dd>${money(b.fundValue)}</dd>
       <dt>수수료율</dt><dd>${number(b.feePermille)}‰</dd>
       <dt>보유 좌수</dt><dd>${number(b.units)}좌</dd>
@@ -123,7 +123,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${selectedNation?`<dt>올해 주식 소득</dt><dd>${money(selectedNation.income)}</dd><dt>현재 주식 소득세</dt><dd>${money(selectedNation.tax)}</dd>`:''}
       <dt>신주인수권 만료</dt><dd>${list(b.rights,shares)}</dd></dl></section>`
     const order=byId('bankOrder')
-    if(order){
+    if(!onRoad&&order){
       order.onchange=()=>orderInput(b.orders[Number(order.value)])
       order.onchange()
     }
@@ -275,7 +275,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   }
 
   let marketId, listingId
-  function bindMarketBoard(v,fleet){
+  function bindMarketBoard(v,fleet,onRoad){
     const board=byId('securitiesBoard')
     if(!board)return
     const body=board.querySelector('div')
@@ -288,7 +288,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
         const {markets,exchanges}=await window.gamePort.rpc('securities')
         if(!board.isConnected)return
         if(!markets.length){body.textContent='공시된 증권 시장이 없습니다.';return}
-        const here=markets.find(m=>m.tradable===1)??markets.find(m=>m.tradable)
+        const here=onRoad?null:markets.find(m=>m.tradable===1)??markets.find(m=>m.tradable)
         if(!markets.some(m=>m.continent===marketId))marketId=(here??markets[0]).continent
         body.innerHTML='<label>대륙 시장<select id="securitiesMarket">'+markets.map(m=>
           '<option value="'+m.continent+'">'+atlas.area(0,m.continent)+'</option>').join('')+'</select></label>'+
@@ -301,10 +301,10 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
         select.onchange=()=>{
           marketId=Number(select.value)
           const market=markets.find(m=>m.continent===marketId)
-          const venue=['현재 위치에서 거래할 수 없습니다.','현지 은행 지점에서 거래할 수 있습니다.','이 통합 거래소에서 환전하여 거래할 수 있습니다.'][market.tradable]
+          const venue=['현재 위치에서 거래할 수 없습니다.','현지 은행 지점에서 거래할 수 있습니다.','이 통합 거래소에서 환전하여 거래할 수 있습니다.'][onRoad?0:market.tradable]
           const phase=['안정','과열','급락'][market.phase]??'공시 없음'
           const localExchanges=exchanges.filter(x=>x.continent===marketId)
-          const nearby=exchanges.find(x=>x.node===v.node)
+          const nearby=onRoad?null:exchanges.find(x=>x.node===v.node)
           byId('marketPublication').innerHTML='<p>'+venue+'</p><dl><dt>시장 국면</dt><dd>'+phase+
             '</dd><dt>가격 프리미엄</dt><dd>'+ratio(market.premium)+'</dd><dt>레버리지</dt><dd>'+ratio(market.leverage)+
             '</dd><dt>신용 증가율</dt><dd>'+ratio(market.creditGrowth)+'</dd><dt>공매도 잔고 비율</dt><dd>'+ratio(market.shortInterest)+
@@ -312,7 +312,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
             '</dd>'+(nearby?'<dt>현재 통합 거래소</dt><dd>'+place(nearby.node)+'</dd>':'')+'</dl>'
           const rows=fleet?market.fleet:market.facilities
           const listing=byId('marketOrderListing')
-          if(!rows.length){listing.textContent=market.tradable?'표시할 상장 종목이 없습니다.':'';return}
+          if(!rows.length){listing.textContent=onRoad||market.tradable?'표시할 상장 종목이 없습니다.':'';return}
           const name=r=>fleet?'선단 #'+number(r.id)+' · '+place(r.node)+' → '+place(r.destination):
             safe(window.names43?.facilityName(r.key)??r.key)+' #'+number(r.id)+' · '+place(r.node)
           listing.innerHTML='<label>상장 종목<select id="securityListing">'+rows.map((r,i)=>
@@ -325,6 +325,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
             const key=fleet?'venture':'facility'
             const unit=fleet?'VentureShare':'Share'
             const order=(side,title)=>{
+              if(onRoad)return ''
               const task=side+unit
               const index=v.actions.find(a=>a.op===task)?.options.findIndex(o=>o.args[key]===r.id)??-1
               return index<0?'':'<button class="btn" type="button" data-task="'+task+'" data-index="'+index+'">'+title+'</button>'
@@ -344,6 +345,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
 
   }
   function render(v,focus){
+    const onRoad=v.onTheRoad??v.bankHere?.onTheRoad??(v.journey.active||v.journey.place?.onTheRoad)
+    const securities=group===5||group===6
     const action=id=>v.actions.find(x=>x.op===id)
     const available=v.privateBanks?.length?[...groups,['민간은행']]:groups
     const menu=`<div class="counterMenu"><label>업무 분야<select id="group">${available.map(([name],i)=>
@@ -351,23 +354,22 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${button('town','마을 안내')}${button('accounts','자산·부채')}</div>`
     const changeGroup=e=>{
       reset(Number(e.target.value))
-      if(group===groups.length){
+      if(group===groups.length&&!onRoad){
         const local=v.privateBanks.findIndex(b=>b.local)
         const branch=v.privateBanks.findIndex(b=>b.branch)
         choice=branch>=0?branch:Math.max(0,local)
       }
       render(v,'group')
     }
-    const onRoad=v.bankHere?.onTheRoad??v.onTheRoad??(v.journey.active||v.journey.place?.onTheRoad)
-    if(onRoad && group!==groups.length-2){
+    if(onRoad && !securities && group!==groups.length-2 && group!==groups.length){
       stage.innerHTML=`<section class="paper counterList">${menu}</section>
-        <section class="paper counterForm"><p role="status">이동을 마친 뒤 신청할 수 있습니다.</p></section>`
+        <section class="paper counterForm">${roadStatus}</section>`
       byId('group').onchange=changeGroup
       ;(byId(focus)??byId('group')).focus()
       return
     }
     if(group===groups.length && v.privateBanks?.length){
-      bankDetails(v,menu)
+      bankDetails(v,menu,onRoad)
       byId('group').onchange=changeGroup
       byId(focus==='privateBank'?'privateBank':'group').focus()
       return
@@ -380,7 +382,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const shortDesk=groups[group].includes("SellShort")
     const branch=v.settlement?.bankBranch
     const restricted=id=>branch!=null&&v.holdings.company==null&&['BankTransfer','TakeLoan','RepayLoan'].includes(id)
-    const a=action(op)
+    const a=onRoad?null:action(op)
     const hoardCounter=v.money?.hoardCounter
     const hoards=(v.money?.hoards??[]).map(h=>['주화 비축',
       '대륙 '+h.continent+' · 국가 '+h.issuer+' · 순도 '+number(h.fineness)+'‰ · 비축 액면 '+money(h.amount)+(h.saleFee==null?'':' · 전량 매도 수수료 '+money(h.saleFee))+' · 수수료 차감 전',h.value])
@@ -404,7 +406,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const minimum=input&&(op==='BuyBond'||op==='SellBond')?` · 최소 ${money(input.min)}`:''
     const attrs=input?.key==='amount'?`data-money-minimum="${input.min}" value="${window.v44Money.format(input.min)}"`:
       input?`inputmode="numeric" maxlength="19" pattern="${input.min===0?'0|':''}[1-9][0-9]*" value="${input.min||1}"`:''
-    const form=!a?'':restricted(op)?`<p role="status">${reason('needs_company')}</p>`:a.locked?'<p role="status">현재 게임에서는 공시 조정을 사용할 수 없습니다. 자료실에서 공개된 기업 공시를 열람할 수 있습니다.</p>':v.journey.active?'<p>이동을 마친 뒤 신청할 수 있습니다.</p>':!rows.length?
+    const form=!a?'':restricted(op)?`<p role="status">${reason('needs_company')}</p>`:a.locked?'<p role="status">현재 게임에서는 공시 조정을 사용할 수 없습니다. 자료실에서 공개된 기업 공시를 열람할 수 있습니다.</p>':!rows.length?
       '<p role="status">현재 선택할 대상이 없습니다.</p><p>'+text(conditions[op]??a.note,op)+'</p>':`<form>
       <label>대상 선택<select id="choice">${rows.map((x,i)=>`<option value="${start+i}" ${start+i===choice?'selected':''}>${text(x.label,op)}</option>`).join('')}</select></label>
       <div id="selection"></div>
@@ -420,8 +422,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <dt>상회 자금</dt><dd>${v.holdings.companyCash==null?'미설립':money(v.holdings.companyCash)}</dd></dl>
       <p>지갑과 예금은 통화와 국가별로 표시합니다. 공매도 증거금 등 인출이 제한된 금액도 예금에 포함됩니다.</p>
       <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>${shortPositions(v)}`}
-      ${group===5||group===6?`<details id="securitiesBoard"><summary>증권 시장 공시</summary><div></div></details>`:''}</section>`
-    bindMarketBoard(v,group===6)
+      ${securities?`${onRoad?roadStatus:''}<details id="securitiesBoard"><summary>증권 시장 공시</summary><div></div></details>`:''}</section>`
+    bindMarketBoard(v,group===6,onRoad)
     byId('group').onchange=changeGroup
     if(byId('choice')){
       const update=()=>{

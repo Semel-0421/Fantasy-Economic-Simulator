@@ -3,9 +3,9 @@ const test=require('node:test')
 const vm=require('node:vm')
 const fs=require('node:fs')
 const counterSource=fs.readFileSync(__dirname+'/counter.js','utf8')+'\ncreateCounter'
-function setup(company,english=false){
+function setup(company,english=false,rpc){
   const createCounter=vm.runInNewContext(counterSource,{
-    window:{english,v44Money:require('./money.js'),gamePort:{reasonText:code=>'사유 '+code}}
+    window:{english,v44Money:require('./money.js'),gamePort:{rpc,reasonText:code=>'사유 '+code}}
   })
   const stage={},fields={privateBank:{focus(){}},group:{focus(){}},place:{value:'0',focus(){}},placeActions:{}}
   const counter=createCounter({stage,button:()=>'',byId:id=>fields[id],safe:String,number:String,
@@ -150,23 +150,77 @@ test('bond forms show and fill the snapshot minimum while keeping exact input di
   }
 })
 
-test('a bare road hides the old bank and order forms but keeps the wallet accessible',()=>{
-  const {counter,view,stage}=setup(1)
-  view.journey={active:false}
-  view.bankHere={onTheRoad:true}
-  view.settlement=null
-  view.privateBanks=[{bank:3,nation:0,lender:-4,branch:true,local:true,terms:[],rights:[],
-    orders:[{op:'TakeLoan',title:'대출 신청'}]}]
-  counter.reset(9)
+for(const active of [false,true]){
+  test(`${active?'planned travel':'a bare road'} keeps personal holdings and publications readable`,()=>{
+    const {counter,view,stage}=setup(1)
+    view.onTheRoad=true
+    view.journey={active}
+    view.bankHere={onTheRoad:active,nation:0,nationalBranch:true}
+    view.privateBanks=[{bank:3,nation:0,lender:-4,branch:true,local:true,deposit:'109',
+      terms:[[6,'91']],transfers:[[12,'92']],rights:[[8,'3']],fundValue:'188',units:'4',unitsValue:'93',
+      shares:'2',dividend:'94',sharePriceE4:'15000',advertised:[[6,235]],
+      orders:[{op:'TakeLoan',title:'대출 신청'}]}]
+    view.shortBook={terms:{},markets:[{continent:0,licensed:true}],positions:[],margins:[]}
+    if(active){
+      view.actions=[]
+    }else{
+      view.actions.push({op:'BuyBond',title:'Origin bond order',options:[{label:'Origin bond offer'}]},
+        {op:'BuyVentureShare',title:'Origin fleet order',options:[{label:'Origin fleet offer'}]})
+    }
+    const render=group=>{
+      counter.reset(group)
+      counter.render(view)
+      return stage.innerHTML
+    }
+    const bank=render(9)
+    assert.match(bank,/보통예금<\/dt><dd>1 골드 9 실버/)
+    assert.match(bank,/정기예금 만기<\/dt><dd>7주차 · 91 실버/)
+    assert.match(bank,/수령 대기 우편환<\/dt><dd>목적지 #12 · 92 실버/)
+    assert.match(bank,/보유 좌수<\/dt><dd>4좌/)
+    assert.match(bank,/평가액<\/dt><dd>93 실버/)
+    assert.match(bank,/보유 은행주<\/dt><dd>2주/)
+    assert.match(bank,/최근 수령 배당<\/dt><dd>94 실버/)
+    assert.match(bank,/신주인수권 만료<\/dt><dd>9주차 · 3주/)
+    assert.match(bank,/공시 정기예금 금리<\/dt><dd>6주 · 2\.35%/)
+    assert.doesNotMatch(bank,/현지 지점 있음|현지 창구|대출 신청|<form/)
+    assert.doesNotMatch(render(8),/장소 선택|placeActions/)
+    assert.doesNotMatch(render(1),/<form|id="doBankTransfer"/)
+    assert.match(render(7),/자산·부채 및 보유 내역/)
+    const bonds=render(5)
+    assert.match(bonds,/증권 시장 공시/)
+    assert.doesNotMatch(bonds,/Origin bond|<form/)
+    const fleet=render(6)
+    assert.match(fleet,/증권 시장 공시/)
+    assert.match(fleet,/공매도 면허와 조건/)
+    assert.match(fleet,/면허 보유/)
+    assert.doesNotMatch(fleet,/Origin fleet|<form/)
+  })
+}
+
+test('securities publications stay readable on the road without origin trading links',async()=>{
+  const {counter,view,fields}=setup(1,false,async method=>{
+    assert.equal(method,'securities')
+    return {
+      markets:[{continent:0,tradable:2,phase:0,facilities:[{id:6,node:8,key:'mill',price:'100',room:2,held:3}]}],
+      exchanges:[{continent:0,node:8,nation:2}]
+    }
+  })
+  view.node=8
+  view.onTheRoad=true
+  view.actions.push({op:'BuyShare',title:'Buy',options:[{args:{facility:6}}]})
+  const body={}
+  fields.securitiesBoard={open:true,isConnected:true,querySelector:()=>body}
+  for(const id of ['securitiesMarket','marketPublication','marketOrderListing','securityListing','securityOffer']){
+    fields[id]={}
+  }
+  counter.reset(5)
   counter.render(view)
-  assert.doesNotMatch(stage.innerHTML,/현지 지점 있음|id="bankOrder"|id="previewCounter"/)
-  assert.match(stage.innerHTML,/이동을 마친 뒤 신청할 수 있습니다/)
-  counter.reset(1)
-  counter.render(view)
-  assert.doesNotMatch(stage.innerHTML,/<form|id="doBankTransfer"/)
-  counter.reset(7)
-  counter.render(view)
-  assert.match(stage.innerHTML,/자산·부채 및 보유 내역/)
+  await fields.securitiesBoard.ontoggle()
+  assert.match(fields.marketPublication.innerHTML,/시장 국면/)
+  assert.match(fields.marketPublication.innerHTML,/현재 위치에서 거래할 수 없습니다/)
+  assert.doesNotMatch(fields.marketPublication.innerHTML,/현재 통합 거래소/)
+  assert.match(fields.securityOffer.innerHTML,/보유 3주/)
+  assert.doesNotMatch(fields.securityOffer.innerHTML,/data-task/)
 })
 
 test('requests on a bare road show travel status without listing the origin offers',()=>{

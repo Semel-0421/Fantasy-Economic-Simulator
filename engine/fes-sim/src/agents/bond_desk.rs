@@ -336,6 +336,16 @@ impl HouseholdBid {
     }
 }
 
+/// The most `take_from_households` takes for `payee` now; `offers` are those of the turn.
+pub(crate) fn households_pay(
+    world: &WorldState,
+    offers: &BondOffers,
+    nation: i32,
+    payee: Account,
+) -> i64 {
+    HouseholdBid::of(world, offers, nation, (payee, i64::MAX, 1), 0).total
+}
+
 /// The sum, at most `i64::MAX`.
 fn wide_sum(amounts: &[i64]) -> i64 {
     let sum: i128 = amounts.iter().map(|&amount| i128::from(amount)).sum();

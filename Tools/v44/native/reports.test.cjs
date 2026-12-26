@@ -5,6 +5,7 @@ const vm=require('node:vm')
 const source=fs.readFileSync(__dirname+'/insights.js','utf8')
 const sandbox={createInsights:null,window:{}}
 vm.runInNewContext(fs.readFileSync(__dirname+'/money.js','utf8'),sandbox)
+vm.runInNewContext(fs.readFileSync(__dirname+'/journey.js','utf8'),sandbox)
 vm.runInNewContext(source+';this.createInsights=createInsights',sandbox)
 const stage={innerHTML:''}
 const fields=new Map()
@@ -22,6 +23,14 @@ for(const [tab,expected] of [[0,['51주차','52주차']],[1,['1년 12월','2년 
   for(const text of expected)assert(stage.innerHTML.includes(text),`${tab}: ${text}`)
   assert(stage.innerHTML.includes('90,071,992,547,409 골드 95 실버'))
 }
+const road={...v,onTheRoad:true,week:53,ledger:[{from:0,side:'buy',orderWeek:53,name:'Last town sale',fills:[{price:100}]}],
+  knownQuotes:[{node:0,weeksAgo:2,prices:[{good:0,price:100}]}]}
+api.reset(); api.click({closest:()=>({id:'reportTab3'})}); api.render(road)
+assert.doesNotMatch(stage.innerHTML,/Last town sale/,'origin trades are no longer local on a bare tile')
+api.click({closest:()=>({id:'reportTab4'})}); api.render(road)
+assert.match(stage.innerHTML,/여행 중에는 마지막으로 확인한 시세만 표시됩니다/)
+assert.match(stage.innerHTML,/2주 전/)
+assert.doesNotMatch(stage.innerHTML,/실시간/)
 v.insights.economy=[{group:1,region:'대륙',year:1,quarter:1,metric:'인구 가중 모형 고용률(만분율)',amount:'7500'},
   {group:1,region:'대륙',year:1,quarter:1,metric:'관측 임금 지급액(주화)',amount:'5030'},
   {group:1,region:'대륙',year:1,quarter:1,metric:'관측 임금 미지급 발생액(주화)',amount:'-120'}]

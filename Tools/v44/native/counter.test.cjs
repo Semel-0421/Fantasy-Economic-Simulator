@@ -2,7 +2,7 @@ const assert=require('node:assert/strict')
 const test=require('node:test')
 const vm=require('node:vm')
 const fs=require('node:fs')
-const counterSource=fs.readFileSync(__dirname+'/counter.js','utf8')+'\ncreateCounter'
+const counterSource=['journey.js','counter.js'].map(name=>fs.readFileSync(__dirname+'/'+name,'utf8')).join('\n')+'\ncreateCounter'
 function setup(company,english=false,rpc){
   const createCounter=vm.runInNewContext(counterSource,{
     window:{english,v44Money:require('./money.js'),gamePort:{rpc,reasonText:code=>'사유 '+code}}

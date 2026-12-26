@@ -97,7 +97,7 @@ pub fn plans(ctx: &SimContext, payload: &Value) -> Value {
     else {
         return json!([]);
     };
-    if purse.travel_destination >= 0 || goal == purse.node as u64 {
+    if purse.on_the_road || goal == purse.node as u64 {
         return json!([]);
     }
     let way = ctx

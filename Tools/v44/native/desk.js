@@ -193,7 +193,7 @@
         notice('이 영수증을 확인할 수 없습니다. 거래 장부의 기록은 유지됩니다.')
         return
       }
-      const open=r.side==='buy' && r.status==='open' && r.week===view.week && !view.journey.active
+      const open=r.side==='buy' && r.status==='open' && r.week===view.week && inSettlement(view)
       const refunds=open?(await port.rpc('tradeBoard',{good:r.good})).cancellable:[]
       const undo=refunds.find(x=>x.receipt===id && x.units===r.filled && x.refund!=null)
       const status={open:'이번 주 거래',closed:'마감',cancelled:'취소 완료'}[r.status]??'확인 필요'
@@ -266,14 +266,14 @@
       document.addEventListener(type,()=>document.getAnimations().find(a=>a.animationName==='raiseDesk')?.finish(),{once:true,capture:true})
     document.body.dataset.scene = stage.dataset.view = screen
     const trading=screen==='market'
-    const moving=view.onTheRoad??(view.journey.active || view.journey.place?.onTheRoad)
+    const moving=!inSettlement(view)
     const trades=view.ledger.filter(r=>!r.action)
     const history=view.ledger.filter(r=>r.action || r.closedLot!=null)
     head.innerHTML = `${view.story?button('objectives','목표'):''}${icon('pin')}${moving?'출발지 · ':''}${atlas.place(view.city)}
       <span>${icon('calendar')}${view.story?'세계 ':''}${number(view.week)}주차</span>
       <span id="cash">${icon('coin')}<bdi>현금 ${cash(view.balance)}</bdi></span>
       ${trading?button('view','새로고침'):''}
-      ${button('services','업무·금융')}${button('company','상회',moving)}${button('board',view.board.lot?'진행 계약':'납품 의뢰')}${button('nextWeek','한 주 진행')}${button('save',icon('save')+'저장')}`
+      ${button('services','업무·금융')}${button('company','상회')}${button('board',view.board.lot?'진행 계약':'납품 의뢰')}${button('nextWeek','한 주 진행')}${button('save',icon('save')+'저장')}`
     const nav=screen==='story'?'':screen==='map'
       ? button('city',moving?'이동 중':'현재지 들어가기',moving)+button('smaller','축소')+button('larger','확대')+button('locate','현 위치')
       : button('map',icon('compass')+'월드맵')+(trading?button('city','마을·도시'):'')
@@ -294,18 +294,15 @@
       const panel=book??byId('atlasIndex')
       const options=atlas.repriceOptions()
       const continent=id=>view.atlas.nodes.find(node=>node.id===id)?.continent
-      if(book && !place.onTheRoad && Number.isInteger(options.destination) &&
+      if(book && !moving && Number.isInteger(options.destination) &&
         options.destination!==view.node && continent(options.destination)===continent(view.node))
         book.querySelector('.tripControls')?.insertAdjacentHTML('beforeend',button('previewPlannedJourney','육로 전체 견적'))
-      if(place.onTheRoad && book){
-        for(const name of ['depart','pinRoute','previewPlannedJourney'])if(byId(name))byId(name).disabled=true
-      }
       const cargo=view.journey.roadCargo??[]
       panel?.insertAdjacentHTML('beforeend', [
-        place.onTheRoad?'<p>이동 중 · 타일 '+place.tile+'</p>':'',
+        moving?'<p>이동 중 · 타일 '+place.tile+'</p>':'',
         trips.walkStatus(place),
         button('tilesInReach','이번 주 도보 이동',(place.queuedLeftPermille??place.leftPermille)===0),
-        place.onTheRoad?button('waitRoad','한 주 대기',view.journey.waitLimit!==null):'',
+        moving?button('waitRoad','한 주 대기',view.journey.waitLimit!==null):'',
         view.journey.waitLimit==='carrying_goods'
           ?'<p>화물이 있으면 대기할 수 없습니다.</p>':'',
         cargo.length?`<label for="roadCargo">버릴 화물</label>
@@ -443,7 +440,7 @@
         render()
       } else if(op==='mapRoutes'){
         const {focus,...options}=args
-        const choices=await port.rpc(op,options)
+        const choices=inSettlement(view)?await port.rpc(op,options):[]
         atlas.updatePlans(view,choices,options)
         root.inert=false
         render('',focus)
@@ -748,7 +745,7 @@
       render()
     } else if(target.hasAttribute('data-node')){
       const site=Number(target.dataset.node)
-      if(site===view.node && !(view.onTheRoad??(view.journey.active||view.journey.place?.onTheRoad))) screen='city'
+      if(site===view.node && inSettlement(view)) screen='city'
       else return request('mapRoutes',{destination:site})
       render()
     } else if(['map','city','market','ledger','back'].includes(id)){

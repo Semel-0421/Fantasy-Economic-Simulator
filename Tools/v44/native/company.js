@@ -54,7 +54,8 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     const reclaim=tab==='claims'
     const offers=h.facilities.filter(f=>!f.owned&&f.ask!=null)
     const overview=tab==='overview'
-    const tabs=[['overview','상회 개요'],['owned','보유 시설 '+owned.length],['offers','현지 매물 '+offers.length]]
+    const tabs=[['overview','상회 개요'],['owned','보유 시설 '+owned.length]]
+    if(inSettlement(v))tabs.push(['offers','현지 매물 '+offers.length])
     if(claims.length) tabs.push(['claims','회수 '+claims.length])
     const info=h.company==null?`<h3>개인 상인</h3><p>현재 거점에 본사를 세우면 보유 시설이 상회에 편입됩니다.</p>`:
       `<h3>상회 #${h.company}</h3><dl><dt>본사</dt><dd>${trips.site(v,h.headquarters)}</dd>
@@ -74,9 +75,10 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     const h=v.holdings
     const overview=tab==='overview',reclaim=tab==='claims'
     const f=overview?null:list.chosen()
-    const local=f?.node===v.node
+    const inTown=inSettlement(v)
+    const local=inTown && f?.node===v.node
     if(reclaim) out=true
-    const actions=reclaim?(local?['MoveCargo']:[]):overview?(h.company==null?['FoundCompany']:[]):!f?[]:!f.owned?['BuyFacility']:
+    const actions=!inTown?[]:reclaim?(local?['MoveCargo']:[]):overview?(h.company==null?['FoundCompany']:[]):!f?[]:!f.owned?['BuyFacility']:
       ['SetFacilityControl','SetFacilityRequests',...(local?['MoveFacilityCash','MoveCargo','ExpandFacility','RepurposeFacility']:[])]
     if(local && f?.owned && f.level>0 && isMine(f.key)) actions.push('BuyMiningRight')
     if(!actions.includes(kind)) kind=actions[0]
@@ -108,9 +110,10 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       ${f?.owned?`<p>${modes[f.mode]??'방식 미확인'} · 의뢰 ${f.requests?'허용':'중단'} · 창고 ${f.stock.length}종</p>
       ${isMine(f.key)&&!v.story?`<p>광업권 ${f.rightThrough==null?'없음':(f.rightThrough<v.week?number(f.rightThrough+1)+'주차에 만료':number(f.rightThrough)+'주차까지 유효')}</p>`:''}
       ${local?'':'<p>입출고와 자금 이동은 현지에서 가능합니다.</p>'}`:''}
+      ${!inTown&&f?.stock.length?'<ul>'+f.stock.map(x=>'<li>'+label(x)+' · '+number(x.qty)+'개</li>').join('')+'</ul>':''}
       ${kind?`<form>${actions.length===1?'<h3>'+names[kind]+'</h3>':select('operation','업무',actions.map(k=>[k,names[k]]))}
       ${fields}${hint?'<small>'+hint+'</small>':''}${button('previewBusiness','미리보기',blocked)}</form>`:
-      reclaim?'<p>창고가 있는 거점으로 이동하세요.</p>':'<p>보유 시설이나 현지 매물을 선택하세요.</p>'}`
+      !inTown?'':reclaim?'<p>창고가 있는 거점으로 이동하세요.</p>':'<p>보유 시설이나 현지 매물을 선택하세요.</p>'}`
     if(byId('operation')){
       byId('operation').value=kind
       byId('operation').onchange=e=>{kind=e.target.value;out=false;work(v);byId('operation').focus()}

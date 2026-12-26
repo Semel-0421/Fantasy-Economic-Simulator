@@ -345,7 +345,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
 
   }
   function render(v,focus){
-    const onRoad=v.onTheRoad??v.bankHere?.onTheRoad??(v.journey.active||v.journey.place?.onTheRoad)
+    const onRoad=!inSettlement(v)
     const securities=group===5||group===6
     const action=id=>v.actions.find(x=>x.op===id)
     const available=v.privateBanks?.length?[...groups,['민간은행']]:groups

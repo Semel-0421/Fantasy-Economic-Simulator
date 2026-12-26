@@ -1,3 +1,7 @@
+function inSettlement(v){
+  return !(v.onTheRoad??v.board?.onTheRoad??v.bankHere?.onTheRoad??(v.journey.active||v.journey.place?.onTheRoad))
+}
+
 function createJourney({stage,atlas,button,icon,label,number,byId}){
   const money=value=>window.v44Money.format(value,Boolean(window.english))
   const cash=window.v44Money.cash
@@ -14,8 +18,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     }
     return best
   }
-  const onRoad=v=>v.board.onTheRoad??v.onTheRoad??(v.journey.active||v.journey.place?.onTheRoad)
-  const late=(v,r,weeks)=>!onRoad(v) && weeks.get(r.node)>r.deadline
+  const late=(v,r,weeks)=>inSettlement(v) && weeks.get(r.node)>r.deadline
   function deadline(v,r){
     const weeks=earliest(v)
     if(!v.board.lot && r.deadline>=v.week && late(v,r,weeks)) return `<p class="urgent">기한 부족 · 지금 수락하면 빨라도 ${weeks.get(r.node)}주차에 납품합니다. 보증금을 잃을 수 있습니다.</p>`
@@ -40,7 +43,7 @@ function createJourney({stage,atlas,button,icon,label,number,byId}){
     const {lot}=v.board
     shown=v
     weeks=earliest(v)
-    const moving=onRoad(v)
+    const moving=!inSettlement(v)
     const list=requests.html(moving?[]:[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks)))
     const terms=()=>{
       const r=requests.chosen()

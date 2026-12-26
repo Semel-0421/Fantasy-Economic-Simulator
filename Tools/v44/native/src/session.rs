@@ -259,8 +259,9 @@ impl Session {
         }
         if previous.view["greetings"].is_object() {
             next.view["greetings"] = previous.view["greetings"].clone();
-            if (next.view["journey"]["active"] == true
-                || next.view["journey"]["place"]["onTheRoad"] == true
+            if (next.view["onTheRoad"]
+                .as_bool()
+                .unwrap_or(next.view["journey"]["active"] == true)
                 || next.view["node"] != previous.view["node"])
                 && let Some(key) = previous.view["settlement"]["nodeKey"].as_str()
                 && next.view["greetings"][key] == "first"
@@ -362,9 +363,7 @@ impl Session {
                     Some("ConsignGoods" | "WithdrawConsignment")
                 ) =>
             {
-                if snap.view["journey"]["active"] == true {
-                    return Err("이동이 끝난 뒤 이용하세요.".into());
-                }
+                Self::require_settlement(game)?;
                 let actions = &snap.view["actions"];
                 let cmd = crate::counter::selected_command(actions, p)?;
                 let mut row = crate::counter::execute(&mut game.0, actions, p, false)?;
@@ -386,6 +385,13 @@ impl Session {
             .len() as u64
             + 1;
         immediate::apply(&mut game.0, command, request, row).map(Some)
+    }
+
+    fn require_settlement(game: &Game) -> Result<(), Refusal> {
+        if fes_sim::views::purse(game.0.context()).on_the_road {
+            return Err("이동이 끝난 뒤 이용하세요.".into());
+        }
+        Ok(())
     }
 
     fn action(snap: &Snapshot, r: &Request, game: &mut Game) -> Result<Value, Refusal> {
@@ -414,9 +420,8 @@ impl Session {
                 if matches!(
                     r.op.as_str(),
                     "previewCounter" | "counter" | "previewTake" | "take"
-                ) && fes_sim::views::purse(game.0.context()).on_the_road
-                {
-                    return Err("이동이 끝난 뒤 이용하세요.".into());
+                ) {
+                    Self::require_settlement(game)?;
                 }
                 let mut row = match r.op.as_str() {
                     "previewCounter" | "counter" => {
@@ -1214,6 +1219,23 @@ mod tests {
         assert_eq!(walked["onTheRoad"], true);
         assert_eq!(walked["board"]["onTheRoad"], true);
         assert_eq!(walked["board"]["requests"], json!([]));
+        assert_eq!(walked["actions"], json!([]));
+        assert!(
+            walked["holdings"]["facilities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["ask"].is_null())
+        );
+        assert!(
+            walked["privateBanks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|bank| bank["local"] == false
+                    && bank["branch"] == false
+                    && bank["orders"] == json!([]))
+        );
         assert_eq!(walked["bankHere"]["onTheRoad"], true);
         for key in ["nation", "postal", "trade", "mainBank"] {
             assert_eq!(walked["bankHere"][key], -1, "bank field {key} on the road");
@@ -1225,6 +1247,21 @@ mod tests {
             "walk"
         );
         assert!(walked["journey"]["arrivalWeek"].is_null());
+        let destination = loaded["atlas"]["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|edge| edge["from"] == loaded["node"])
+            .unwrap()["to"]
+            .clone();
+        assert_eq!(
+            call(
+                &mut session,
+                "mapRoutes",
+                json!({"destination":destination})
+            ),
+            json!([])
+        );
 
         assert_eq!(walked["journey"]["waitLimit"], "carrying_goods");
         let discarded = call(

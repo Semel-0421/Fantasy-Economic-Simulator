@@ -118,7 +118,7 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
         [...groups.values()].map(r=>[r.stamp+' · '+area(r.area),'체결 '+r.count+'건', '매입 지출 '+money(r.buy),'판매 수령 '+money(r.sell)])]
     }
     if(tab===3){
-      const rows=trades.filter(r=>!v.journey.active && r.from===v.node)
+      const rows=trades.filter(r=>inSettlement(v) && r.from===v.node)
         .flatMap(r=>r.fills.map(fill=>({...r,fill})))
       return ['현재 정착지에서 직접 체결한 가격 · 수수료 제외 · 여행 중에는 조회할 수 없습니다.',
         rows.map(r=>[label(r),site(r.from)+' · '+area(nodes.get(r.from)?.continent??'통화 미상'),r.orderWeek+'주차', (r.side==='buy'?'매입':'판매')+' 단가 '+money(r.fill.price)])]
@@ -127,13 +127,13 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
       const names=new Map((v.goods??[]).map(g=>[g.good,g]))
       const markets=(v.knownQuotes??[]).filter(m=>marketId===null || m.node===marketId)
       const rows=markets.flatMap(m=>{
-        const live=!v.journey.active && m.node===v.node
+        const live=inSettlement(v) && m.node===v.node
         const stamp=live?'실시간':m.weeksAgo+'주 전'
         const where=site(m.node)+' · '+area(nodes.get(m.node)?.continent??'통화 #'+m.currency)
         return m.prices.map(p=>({...p,stamp,area:where}))
       }).sort((a,b)=>a.good-b.good)
       const hint=marketId===null?
-        (v.journey.active?'여행 중에는 마지막으로 확인한 시세만 표시됩니다.':'현재 마을은 실시간 시세, 다른 마을은 마지막으로 확인한 시세입니다.'):
+        (inSettlement(v)?'현재 마을은 실시간 시세, 다른 마을은 마지막으로 확인한 시세입니다.':'여행 중에는 마지막으로 확인한 시세만 표시됩니다.'):
         site(marketId)+' 시세 · 지역 비교를 다시 누르면 모든 마을이 표시됩니다.'
       return [hint,rows.map(r=>[names.has(r.good)?label(names.get(r.good)):'상품 #'+r.good,r.area,r.stamp,money(r.price)])]
     }

@@ -65,7 +65,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(v.story?.ended)clearTrip()
     if(!itinerary)return ''
     const stops=itinerary.stops
-    if(!loading && !v.journey.active && stops[1]===v.node){
+    if(!loading && inSettlement(v) && stops[1]===v.node){
       stops.shift()
       if(stops.length===1){
         clearTrip()
@@ -79,7 +79,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       return '현재 위치와 맞지 않아 경로 안내를 종료했습니다.'
     }
     retained=[]
-    if(!v.journey.active){
+    if(inSettlement(v)){
       try{
         retained=await port.rpc('mapRoutes',{...itinerary,destination:stops.at(-1)})
       }catch{ /* The completed move stands. Keep the original stops without stale prices. */ }
@@ -139,7 +139,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         fallback=true
       }
     }
-    if(v.settlement?.bankBranch!=null){
+    if(inSettlement(v) && v.settlement?.bankBranch!=null){
       try{listings=await port.rpc('mapListings')}
       catch{listingError=true}
     }
@@ -200,7 +200,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   function details(v,id){
     const site=v.atlas.nodes.find(n=>n.id===id)
     const node=geography?.nodes[id]
-    const local=id===v.node && !v.journey.active ? v.settlement : null
+    const local=id===v.node && inSettlement(v) ? v.settlement : null
     const chain=[]
     for(let p=node;p && p.parent>=0;){
       p=geography.nodes[p.parent]
@@ -223,7 +223,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const order=['지역 대표','주민','구직자','관할 기록']
     people.sort((a,b)=>order.indexOf(a.role)-order.indexOf(b.role))
     const market=v.knownQuotes?.find(m=>m.node===id)
-    const stamp=market && (id===v.node&&!v.journey.active?'실시간':(market.seenWeek??v.week-market.weeksAgo)+'주차 관측 · '+market.weeksAgo+'주 전')
+    const stamp=market && (id===v.node&&inSettlement(v)?'실시간':(market.seenWeek??v.week-market.weeksAgo)+'주차 관측 · '+market.weeksAgo+'주 전')
     const names=new Map((v.goods??[]).map(g=>[g.good,g.name]))
     const rows=market?.prices.map(p=>{
       const item=geography?.goods?.[p.good]??names.get(p.good)
@@ -243,7 +243,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       ${rows?'<table aria-label="관측 상품 가격"><tbody>'+rows+'</tbody></table>':'<p>확인한 시세가 없습니다.</p>'}</div>`}
   }
 
-  function path({atlas,node:start,story}) {
+  function path(view) {
+    const {atlas,node:start,story}=view
+    if(!inSettlement(view) && !view.journey.active)return []
     if(destination==null) return []
     if(plans[criterion])return plans[criterion].edges.map(i=>atlas.routes[i])
     const outgoing=new Map()
@@ -264,6 +266,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   function map(view,focus) {
     const {atlas,node}=view
     const moving=view.journey.active
+    const inTown=inSettlement(view)
     if(moving){
       if(itinerary)resume(view)
       else select(view.journey.destination)
@@ -322,12 +325,13 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const currentTile=world?.tilePoint?.(playerPlace?.tile)
     const markers=[...points.values()].map(p=>{
       const label=place(p.name)+(ports.has(p.id)?' · 항구':'')
+      const atTown=p.id===node && inTown && (!currentTile||p.tile===playerPlace.tile)
       return `<button ${moving?'disabled':''} id="site${p.id}" data-node="${p.id}" aria-label="${label}" aria-pressed="${p.id===destination}"
-        style="left:${p.x}px;top:${p.y}px" class="site ${p.kind} ${ports.has(p.id)?'port ':''}${p.id===node&&(!currentTile||p.tile===playerPlace.tile)?'here':''}">
-        <img alt="" src="assets/map/towns/${p.kind}.png"><span>${!world && p.id===node?'현 위치 · ':''}${short(p.name)}</span></button>`
+        style="left:${p.x}px;top:${p.y}px" class="site ${p.kind} ${ports.has(p.id)?'port ':''}${atTown?'here':''}">
+        <img alt="" src="assets/map/towns/${p.kind}.png"><span>${!world && atTown?'현 위치 · ':''}${short(p.name)}</span></button>`
     })
     const quote=view.knownQuotes?.find(m=>m.node===destination)
-    const stamp=!moving && destination===node?'실시간':quote?.weeksAgo+'주 전'
+    const stamp=inTown && destination===node?'실시간':quote?.weeksAgo+'주 전'
     const prices=quote?`<button class="btn" id="routePrices" data-market="${destination}">시세 · ${stamp}</button>`:'<small>시세 미확인</small>'
     const limit=view.journey.waitLimit
     const waitReason=limit==='carrying_goods'?'화물을 실은 상태에서는 대기할 수 없습니다.':
@@ -356,7 +360,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         <strong>${titles.join(' · ')}</strong>
         <span>${plan.edges.length}구간 · ${weeks}주 · ${money(plan.cost)}</span></button>`
     }).join('')
-    const book=selected?`<aside id="routeBook" class="paper">
+    const book=selected&&!inTown&&!moving?`<aside id="routeBook" class="paper">
+      <h2>${place(selected.name)}</h2><div class="siteLinks">${infoButton(selected.id)} ${prices}</div>
+      ${button('closeRoute','장부 닫기')}</aside>`:selected?`<aside id="routeBook" class="paper">
       <h2>${icon('compass')} 이동 경로</h2>
       <p>${arrival&&following?arrival:'출발'} · ${place(view.city)}</p><h3>최종 목적지 · ${place(selected.name)}</h3>
       ${next?`<div class="nextStop" role="status" tabindex="-1" id="nextStop">${moving?'이동 중':following?'다음 구간':'첫 구간'} → ${next}
@@ -560,7 +566,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       <div class="siteLinks">${infoButton(here.id)} <small>${place(here.nation||'')} ${short(here.region||'')}</small></div>
       ${tileDetails(here.id)}
       <div class="townActions">${button('market',icon('market')+'시장 들어가기')}
-      ${!view.story?.ended && !view.journey.active && view.settlement ? button('locals','현지 인물') : ''}</div>
+      ${!view.story?.ended && inSettlement(view) && view.settlement ? button('locals','현지 인물') : ''}</div>
       <hr><h3>현지 상장 시설</h3>
       <div class="businessList">${localListings.slice(directory*5,directory*5+5).map(f=>
         '<div>'+safe(window.names43?.facilityName(f.name)??f.name)+' <small>제'+f.facility+'호</small></div>').join('')||'상장된 시설이 없습니다.'}</div>

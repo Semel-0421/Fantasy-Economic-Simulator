@@ -137,6 +137,7 @@ impl Game {
         let ctx = self.0.context();
         let current = position(ctx, None);
         let node = current.purse.node;
+        let at_settlement = !current.purse.on_the_road;
         let market = ctx.world.get::<MarketStore>();
         let place = (!self.0.is_scenario()).then(|| crate::journey::tile_place(ctx));
         let on_open_road = current.purse.on_the_road && current.purse.travel_destination < 0;
@@ -151,17 +152,23 @@ impl Game {
             }));
         }
         let private_banks = views::private_banks(ctx);
-        let mut actions = crate::services::actions(ctx)
-            .into_iter()
-            .chain(crate::region::actions(ctx))
-            .chain(crate::invest::actions(ctx, &private_banks.banks))
-            .collect::<Vec<_>>();
+        let mut actions = if at_settlement {
+            crate::services::actions(ctx)
+                .into_iter()
+                .chain(crate::region::actions(ctx))
+                .chain(crate::invest::actions(ctx, &private_banks.banks))
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let money = if self.0.is_scenario() {
             None
         } else {
-            actions.push(crate::bank::company_rights(ctx));
             let money = crate::money::view(ctx);
-            actions.extend(crate::money::actions(&money, &private_banks.here));
+            if at_settlement {
+                actions.push(crate::bank::company_rights(ctx));
+                actions.extend(crate::money::actions(&money, &private_banks.here));
+            }
             Some(money)
         };
         if !self.0.is_scenario()
@@ -178,7 +185,7 @@ impl Game {
             "story":crate::story::view(&self.0),"insights":crate::insights::view(ctx),
             "accounts":crate::counter::accounts(ctx, !self.0.is_scenario()),
             "actions":actions,
-            "holdings":crate::holdings::holdings(ctx, !self.0.is_scenario()),
+            "holdings":crate::holdings::holdings(ctx, at_settlement.then_some(node), !self.0.is_scenario()),
             "knownQuotes":crate::journey::known_quotes(&self.0),"settlement":crate::journey::settlement(&self.0)?,
             "journey":crate::journey::view(ctx),"board":crate::orders::view(ctx),
             "dataHash": self.0.data_hash().to_string()

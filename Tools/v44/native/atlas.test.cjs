@@ -23,9 +23,10 @@ async function refreshesRoutes(withLand, failOnce=false){
     routeArt:()=>''
   }
   vm.createContext(sandbox)
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'journey.js'),'utf8'),sandbox)
   const source=fs.readFileSync(path.join(__dirname,'atlas.js'),'utf8')
   const createAtlas=vm.runInContext(source+'\ncreateAtlas',sandbox)
-  const atlas=createAtlas({stage,button:()=>'',icon:()=>'',safe:String})
+  const atlas=createAtlas({stage,button:()=>'',icon:()=>'',safe:String,locals:()=>[]})
   const nodes=[{id:0,name:'Start',kind:'city',continent:0,level:0},{id:1,name:'End',kind:'city'},
     {id:2,name:'Harbor',kind:'city'}]
   const view={story:withLand?null:{id:1},node:0,city:'Start',board:{},journey:{active:false,localContinent:0},
@@ -37,7 +38,7 @@ async function refreshesRoutes(withLand, failOnce=false){
   const port={rpc:async op=>{
     calls.push(op)
     if(op==='geography')return {nodes,baseFees:[17,23,24],route_tiles:[[[100,100],[120,100]],[],[]],
-      map_tiles:withLand?{land}:null}
+      map_tiles:withLand?{land,node:[]}:null}
     if(op==='atlasState'){
       if(failing){failing=false;throw Error('temporary atlasState failure')}
       return {land,baseFees:[29,23,24],route_tiles:[[[100,100],[110,130],[120,100]],[],[]]}
@@ -65,6 +66,14 @@ async function refreshesRoutes(withLand, failOnce=false){
     atlas.map(view)
     assert.doesNotMatch(stage.innerHTML,/<polyline[^>]*class="(?:track )?road[34]/)
     assert.match(stage.innerHTML,/id="routeBook"/)
+    const road={...view,onTheRoad:true,knownQuotes:[{node:view.node,weeksAgo:1,seenWeek:4,prices:[]}]}
+    const location=atlas.details(road,view.node).body
+    assert.match(location,/4주차 관측/)
+    assert.doesNotMatch(location,/실시간/)
+    atlas.select(1)
+    atlas.map(road)
+    assert.match(stage.innerHTML,/id="siteInfo"/)
+    assert.doesNotMatch(stage.innerHTML,/id="guards"|id="insurance"|기본 29|경로 비교/)
   }
   assert.deepEqual(calls,failOnce?['geography','atlasState','atlasState']:['geography','atlasState'])
 }

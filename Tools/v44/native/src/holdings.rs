@@ -7,23 +7,19 @@ use fes_sim::{
         facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER},
         groups::GroupTable,
     },
-    commands::{
-        facility::player_company,
-        support::{player, refs},
-    },
+    commands::{facility::player_company, support::refs},
     economy::MiningRights,
     views,
 };
 use serde_json::{Value, json};
 
 // Scenario replay compares whole views, so older progress files must not gain a field.
-pub fn holdings(ctx: &SimContext, show_rights: bool) -> Value {
+pub fn holdings(ctx: &SimContext, here: Option<i32>, show_rights: bool) -> Value {
     let db = &ctx.services.database;
     let groups = ctx.world.get::<GroupTable>();
     let company = usize::try_from(player_company(groups)).ok();
     let sites = ctx.world.get::<FacilityTable>();
     let board = ctx.world.get::<RequestBoard>();
-    let here = player(ctx).node;
     let cargo = views::cargo(ctx);
     let item = |good: i32, qty: i32| {
         json!({
@@ -36,7 +32,8 @@ pub fn holdings(ctx: &SimContext, show_rights: bool) -> Value {
     for f in 0..sites.count() {
         let owned = sites.owner[f] == OWNER_PLAYER;
         let claim = !owned && sites.warehouse_claim_until[f] >= 0;
-        let offer = sites.node[f] == here && sites.owner[f] == OWNER_NPC && sites.level[f] > 0;
+        let offer =
+            Some(sites.node[f]) == here && sites.owner[f] == OWNER_NPC && sites.level[f] > 0;
         if !owned && !claim && !offer {
             continue;
         }

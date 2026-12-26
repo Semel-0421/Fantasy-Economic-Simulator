@@ -65,6 +65,9 @@ pub fn orders(
     is_main: bool,
     debt: i64,
 ) -> Vec<Value> {
+    if here.on_the_road {
+        return Vec::new();
+    }
     let mut items = Vec::new();
     let mut add = |op: &str, title: &str, field: &str, arg: i32| {
         items.push(json!({"op":op,"title":title,"field":field,"arg":arg}));

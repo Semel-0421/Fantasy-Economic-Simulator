@@ -1,3 +1,4 @@
+use fes_data::money::LEAST_BOND_PART;
 use fes_sim::{
     SimContext,
     agents::{
@@ -43,10 +44,13 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
             };
             let opt =
                 json!({"label":format!("{name} · 보유 액면 {held}"),"args":{"issuer":issuer}});
-            if valid(P::BuyBond { issuer, amount: 1 }) {
+            if valid(P::BuyBond {
+                issuer,
+                amount: LEAST_BOND_PART,
+            }) {
                 bonds.push(opt.clone());
             }
-            if held > 0 {
+            if held >= LEAST_BOND_PART {
                 sales.push(opt);
             }
         }
@@ -136,7 +140,7 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
     }
     let action = |op: &str, title: &str, note: &str, options: &[Value]| {
         let input = if op.ends_with("Bond") {
-            json!({"key":"amount","label":"액면 금액","min":1})
+            json!({"key":"amount","label":"액면 금액","min":LEAST_BOND_PART})
         } else {
             json!({"key":"count","label":"수량(주)","min":1})
         };

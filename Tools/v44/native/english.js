@@ -209,6 +209,8 @@
     '이 은행의 예금이 공매도 증거금에 부족합니다.':'Your deposit at this bank does not cover the short-sale margin.',
     '이 은행의 예금으로 상환할 주식을 살 수 없습니다.':'Your deposit at this bank cannot pay for the shares to cover the short.',
     '국제은행의 해당 통화 보유액이 부족합니다.':'The international banks hold too little of that currency.',
+    '채권은 금화 1개에 해당하는 액면 금액부터 거래할 수 있습니다.':'Bonds trade at a face value of one gold or more.',
+    '수확이 끝난 뒤에 시설의 업종을 전환할 수 있습니다.':'You can repurpose the facility after its harvest.',
     '상장 대륙의 은행 지점이나 통합 거래소에서 거래합니다.':'Trade at a bank branch on the listed continent or at a unified exchange.',
     '엔진 연결 대기 중':'Waiting for the game engine','남은 매입 가능 수량은 0개입니다.':'No more can be sold here now.','결과 확인 중입니다. 다시 누르면 영수증만 조회합니다.':'Checking the result. Press again to look up the receipt only.','영수증을 확인할 수 없어 변경을 중단했습니다.':'Stopped: the receipt could not be checked.','이전 요청을 확인했습니다. 상태를 다시 조회하세요.':'The last request was found. Refresh to see it.',
     '다른 명령에 이미 사용된 요청 번호입니다.':'This order number was already used for another action.','매입 영수증을 찾을 수 없습니다.':'The purchase receipt was not found.','취소 기간이 지났거나 이미 취소된 매입입니다.':'It is too late, or the purchase was already cancelled.',

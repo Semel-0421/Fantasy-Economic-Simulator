@@ -109,6 +109,19 @@ impl AggregateRoute {
     }
 }
 
+/// The contracts in progress by carrying row, in contract order. Neither changes while rows move
+/// or are paid.
+pub(crate) fn carriages_by_row(
+    progress: &BTreeMap<i32, CarriageProgress>,
+    assignments: &BTreeMap<i32, CarriageAssignment>,
+) -> BTreeMap<i32, Vec<i32>> {
+    let mut rows = BTreeMap::<_, Vec<_>>::new();
+    for &id in progress.keys() {
+        rows.entry(assignments[&id].row).or_default().push(id);
+    }
+    rows
+}
+
 /// The dispatch currently attributed to shared row costs.
 pub(crate) fn dispatch_evidence(id: i32, progress: &CarriageProgress) -> Option<(i32, i32)> {
     if progress.replacement_departed || progress.replacement_source.is_some() {

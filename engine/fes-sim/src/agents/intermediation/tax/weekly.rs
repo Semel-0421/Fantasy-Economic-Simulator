@@ -86,7 +86,8 @@ pub(crate) fn settle_weekly_company_tax(
     world.timed("company_tax/prepay", |world| {
         prepay(world, nodes, conversion, week, weekly)
     });
-    let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+    let table = world.get_mut::<ContractTable>();
+    let ledger = &mut table.company_tax;
     if closing.is_some() {
         assert!(
             ledger.pending_quarter.is_none(),
@@ -98,6 +99,9 @@ pub(crate) fn settle_weekly_company_tax(
         ledger.prune_settled(first);
     }
     ledger.settled_week = Some(week);
+    if quarter_end {
+        table.intermediation.prune_regimes(first);
+    }
     Ok(())
 }
 

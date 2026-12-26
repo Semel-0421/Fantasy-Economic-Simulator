@@ -22,7 +22,7 @@ pub struct CommandPreview {
     pub error: Option<RejectReason>,
     pub purse: PurseView,
     pub cargo: CargoView,
-    /// (good, stock) of the market where the player then stands.
+    /// (good, stock) of the market where the player then stands; empty when `purse.on_the_road`.
     pub stock: Vec<(i32, i32)>,
     pub consignments: Vec<ConsignmentView>,
     pub trades: Vec<GoodsTraded>,
@@ -31,10 +31,12 @@ pub struct CommandPreview {
 
 /// The player's position now, with `error` as the command's answer.
 pub fn position(ctx: &SimContext, error: Option<RejectReason>) -> CommandPreview {
-    let node = ctx.world.get::<PlayerState>().node as usize;
+    let player = ctx.world.get::<PlayerState>();
+    let (node, on_the_road) = (player.node as usize, player.is_travelling());
     let markets = ctx.world.get::<MarketStore>();
     let goods = ctx.services.database.goods.len() as i32;
     let stock = (0..goods)
+        .filter(|_| !on_the_road)
         .filter_map(|g| {
             markets
                 .try_find_cell(node, g)

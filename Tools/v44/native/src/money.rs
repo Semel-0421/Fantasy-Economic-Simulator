@@ -29,18 +29,23 @@ pub fn view(ctx: &SimContext) -> Value {
         "standard":standard.map(|c| json!({"issuer":c.standard_issuer,"fineness":c.standard_fineness,"qualityBps":c.quality.mul_int(10_000),
             "trustBps":c.trust.mul_int(10_000),"premiumBps":c.standard_premium.mul_int(10_000),"risk":c.risk_markup,"overPath":c.over_path.to_string()})),
         "nations":nations,"feePermille":credibility.hoard_fee_permille,"riskPermille":credibility.risk_permille,
+        "hoardCounter":credibility.hoard_counter.map(|c| json!({"bank":c.bank,"nation":c.nation,
+            "saleLimit":c.sale_limit.to_string(),"sold":c.sold.to_string(),"left":c.left.to_string()})),
         "hoards":credibility.player_hoards.iter().map(|h| json!({"continent":h.continent,"issuer":h.issuer,"fineness":h.fineness,
-            "amount":h.coins.to_string(),"value":h.value.to_string(),"premiumBps":h.premium.mul_int(10_000)})).collect::<Vec<_>>()})
+            "amount":h.coins.to_string(),"value":h.value.to_string(),"saleFee":h.sale_fee.to_string(),"premiumBps":h.premium.mul_int(10_000)})).collect::<Vec<_>>()})
 }
 
-pub fn actions(money: &Value, here: &views::BankHere) -> [Value; 2] {
+pub fn actions(money: &Value, _here: &views::BankHere) -> [Value; 2] {
     let mut buy = vec![];
     let mut sell = vec![];
     let standard = &money["standard"];
-    if here.trade_branch && !standard.is_null() {
+    if let Some(bank) = money["hoardCounter"]["bank"]
+        .as_i64()
+        .filter(|_| !standard.is_null())
+    {
         let issuer = standard["issuer"].as_i64().unwrap();
         let fineness = standard["fineness"].as_i64().unwrap();
-        buy.push(json!({"label":format!("표준 주화 · 국가 {issuer} · 순도 {fineness}‰"),"args":{"bank":here.trade}}));
+        buy.push(json!({"label":format!("표준 주화 · 국가 {issuer} · 순도 {fineness}‰"),"args":{"bank":bank}}));
         for h in money["hoards"]
             .as_array()
             .unwrap()
@@ -48,7 +53,7 @@ pub fn actions(money: &Value, here: &views::BankHere) -> [Value; 2] {
             .filter(|h| h["continent"] == money["continent"])
         {
             sell.push(json!({"label":format!("국가 {} · 순도 {}‰ · 비축 {} 코인",h["issuer"],h["fineness"],h["amount"].as_str().unwrap()),
-                "args":{"bank":here.trade,"issuer":h["issuer"],"fineness":h["fineness"]}}));
+                "args":{"bank":bank,"issuer":h["issuer"],"fineness":h["fineness"]}}));
         }
     }
     let input = json!({"key":"amount","label":"비축 액면","min":1});

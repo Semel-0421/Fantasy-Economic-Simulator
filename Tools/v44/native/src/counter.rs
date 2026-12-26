@@ -232,7 +232,35 @@ pub fn execute(
     }
     let mut row = json!({"kind":op,"title":action["title"],"target":option["label"],"field":action["input"]["label"],
         "value":p["value"],"before":local_coins(game.context()).to_string(),"args":option["args"]});
-    if matches!(op, "BuyHoard" | "SellHoard") {
+    let quote = match &requested {
+        PlayerCommand::BuyHoard { bank, coins } => {
+            Some(views::buy_hoard_quote(game.context(), *bank, *coins))
+        }
+        PlayerCommand::SellHoard {
+            bank,
+            issuer,
+            fineness,
+            coins,
+        } => Some(views::sell_hoard_quote(
+            game.context(),
+            *bank,
+            *issuer,
+            *fineness,
+            *coins,
+        )),
+        _ => None,
+    };
+    if let Some(quote) = quote {
+        let quote = quote?;
+        let (price, fee) = (i128::from(quote.price), i128::from(quote.fee));
+        let total = if op == "BuyHoard" {
+            price + fee
+        } else {
+            price - fee
+        };
+        row["price"] = json!(quote.price.to_string());
+        row["fee"] = json!(quote.fee.to_string());
+        row["total"] = json!(total.to_string());
         let projected = game.preview_queued(requested.clone().into_command().as_ref());
         if let Some(reason) = projected.error {
             return Err(reason.into());

@@ -30,7 +30,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     .replace(' · 교역 #-1',' · 교역').replace(' · 교역 #-2',' · 대륙 간 교역')
     .replace(/[a-z_]+@(low|mid|high|best)\b/g,name=>label({name}))
     .replace(/(품목 |면허 대상 )([a-z_]+)/g,(_,prefix,key)=>prefix+safe(window.names43?.goodName(key)??key))
-    .replace(/(현금|예금|대출 잔액|납부 예정액|잔액|보유 액면|거래 액면|주당 상환|지불|수령|수수료|회비|비용) (-?[0-9]+|—)(?: → (-?[0-9]+|—))?(?=$| · )/g,
+    .replace(/(현금|예금|대출 잔액|납부 예정액|잔액|보유 액면|거래 액면|주당 상환|지불|수령|수수료|회비|비용|최소 예금) (-?[0-9]+|—)(?: → (-?[0-9]+|—))?(?=$| · )/g,
       (_,name,before,after)=>{
         const amount=name==='현금'?cash:money
         return name+' '+(before==='—'?before:amount(before))+(after==null?'':' → '+(after==='—'?after:amount(after)))
@@ -168,11 +168,11 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       row.detail?text(row.detail):'',row.position?text(row.position):'',row.closedLot!=null?'계약 종료 #'+row.closedLot:''].filter(Boolean).join(' · ')
   }
   function receipt(row,instant){
-    const hoardChange=row.cashAfterOrder==null?null:BigInt(row.cashAfterOrder)-BigInt(row.before)
     return `<h3>${text(row.title)}</h3><p>${text(row.target,row.kind)}</p>
       <dl>${row.value==null?'':'<dt>'+fieldName(row.field)+'</dt><dd>'+rowValue(row)+'</dd>'}
       <dt>현재 거점 현금</dt><dd>${cash(row.before)}</dd></dl>
-      ${hoardChange==null?'':`<p>${hoardChange<0n?'지불 합계 ':'수령 합계 '}${money(hoardChange<0n?-hoardChange:hoardChange)}
+      ${!hoardOp(row.kind)||row.total==null?'':`<p>가격 ${money(row.price)} · 수수료 ${money(row.fee)}<br>
+      ${row.kind==='BuyHoard'?'지불 합계 ':'수령 합계 '}${money(row.total)}
       · 주문 직후 예상 현금 ${cash(row.cashAfterOrder)}</p>`}
       ${row.kind==='TakeUpRight'&&row.bank==null?'<p>발행 대륙 지갑에서 납입합니다. 실제 인수량은 잔액과 보유 한도에 따라 달라집니다.</p>':''}
       ${row.bank!=null?`<p>주문 직후 예상 · ${row.projection.map(text).join(' · ')||'현금 변동 없음'}</p>
@@ -367,8 +367,9 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const branch=v.settlement?.bankBranch
     const restricted=id=>branch!=null&&v.holdings.company==null&&['BankTransfer','TakeLoan','RepayLoan'].includes(id)
     const a=action(op)
+    const hoardCounter=v.money?.hoardCounter
     const hoards=(v.money?.hoards??[]).map(h=>['주화 비축',
-      '대륙 '+h.continent+' · 국가 '+h.issuer+' · 순도 '+number(h.fineness)+'‰ · 비축 액면 '+money(h.amount)+' · 수수료 차감 전',h.value])
+      '대륙 '+h.continent+' · 국가 '+h.issuer+' · 순도 '+number(h.fineness)+'‰ · 비축 액면 '+money(h.amount)+(h.saleFee==null?'':' · 전량 매도 수수료 '+money(h.saleFee))+' · 수수료 차감 전',h.value])
     const income=(v.shareIncome??[]).flatMap(r=>[['올해 주식 소득','국가 '+r.nation,r.income],['현재 주식 소득세','국가 '+r.nation,r.tax]])
     const entries=a?a.options:[...v.accounts,...hoards,...income]
     const last=Math.max(0,Math.ceil(entries.length/5)-1)
@@ -399,6 +400,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}
       ${shortDesk?shortMarkets(v):''}</section>
       <section class="paper counterForm">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&!hoardOp(op)&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>
+      ${hoardOp(op)&&hoardCounter?`<p>무역은행 #${number(hoardCounter.bank)} · ${nation(hoardCounter.nation)} · 이번 주 판매 한도 ${money(hoardCounter.saleLimit)} · 판매 완료 ${money(hoardCounter.sold)} · 매수 가능 ${money(hoardCounter.left)}</p>`:''}
       ${hoardOp(op)&&v.money?`<p>수수료율 ${number(v.money.feePermille)}‰ · 위험 가산율 ${number(v.money.standard?.risk?v.money.riskPermille:0)}‰</p>`:''}${form}${shortDesk?shortPositions(v):''}`:
       `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${cash(v.money?.cash??v.balance)}</dd>
       <dt>상회 자금</dt><dd>${v.holdings.companyCash==null?'미설립':money(v.holdings.companyCash)}</dd></dl>

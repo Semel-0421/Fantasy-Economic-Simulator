@@ -213,3 +213,13 @@ test('short positions show per-position proceeds and only one margin per bank',(
   assert.match(fields.selection.innerHTML,/최대 3주/)
   assert.equal(fields.units.max,3)
 })
+
+test('hoard receipt shows the quoted price, fee and exact total',()=>{
+  const {counter}=setup(0)
+  const row={kind:'BuyHoard',title:'주화 비축 매수',before:'9007199254741993',
+    cashAfterOrder:'1000',price:'9007199254740990',fee:'3',total:'9007199254740993'}
+  const receipt=counter.receipt(row,false)
+  assert.match(receipt,/가격 90,071,992,547,409 골드 90 실버 · 수수료 3 실버/)
+  assert.match(receipt,/지불 합계 90,071,992,547,409 골드 93 실버/)
+  assert.match(counter.receipt({...row,kind:'SellHoard',price:'100',fee:'3',total:'97'},false),/수령 합계 97 실버/)
+})

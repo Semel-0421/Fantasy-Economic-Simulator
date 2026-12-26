@@ -39,3 +39,20 @@ test('cash on hand always shows both denominations in both languages',()=>{
   assert.equal(format(50000,false),'500 골드')
   assert.equal(format(30,true),'30 silver')
 })
+
+test('facility cash receipts state the withdrawal direction once',()=>{
+  const fs=require('node:fs'), vm=require('node:vm')
+  const window={v44Money:{format,cash}}
+  const context={window,createListing:()=>({})}
+  const createCompany=vm.runInNewContext(fs.readFileSync(__dirname+'/company.js','utf8')+'\ncreateCompany',context)
+  const firm=createCompany({})
+  const row={kind:'MoveFacilityCash',facility:12,amount:'-5030',before:'0',balance:'5030'}
+  const summary='운영 자금 #12 · 인출 50 골드 30 실버'
+  assert.equal(firm.summary(row),summary)
+  assert.ok(firm.receipt(row,false).includes('<h3>'+summary+'</h3>'))
+  assert.equal(firm.summary({...row,amount:'5030'}),'운영 자금 #12 · 입금 50 골드 30 실버')
+  vm.runInNewContext(fs.readFileSync(__dirname+'/english.js','utf8'),{window,
+    localStorage:{getItem:()=>'{"language":"en"}'},MutationObserver:class{observe(){}},
+    document:{documentElement:{},body:{nodeType:0}}})
+  assert.equal(window.translateEnglish(firm.summary(row)),'Business cash #12 · took out 50 gold 30 silver')
+})

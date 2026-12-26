@@ -142,7 +142,10 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       switch(r.kind){
         case 'FoundCompany': return axes[r.focus]+' · 출자 '+money(r.cost)
         case 'BuyFacility': return axes[r.axis]+' · '+money(r.price)
-        case 'MoveFacilityCash': return (r.amount.startsWith('-')?'인출 ':'입금 ')+money(r.amount)
+        case 'MoveFacilityCash': {
+          const withdrawal=r.amount.startsWith('-')
+          return withdrawal?'인출 '+money(r.amount.slice(1)):'입금 '+money(r.amount)
+        }
         case 'SetFacilityControl': return modes[r.mode]
         case 'SetFacilityRequests': return r.on?'허용':'중단'
         case 'BuyMiningRight': return (r.renewal?'갱신':'신규')+' · 수수료 '+money(r.cost)+(r.validThrough!=null?' · '+number(r.validThrough)+'주차까지 유효':'')

@@ -456,6 +456,11 @@ fn weeks_of_accruals() {
             accrue_in(w, 0);
             accrue_in(w, -1);
         }),
+        ("a week before the first", |w| {
+            w.journal.clear();
+            let turn = w.get::<crate::SimClock>().turn;
+            accrue_in(w, -1 - turn);
+        }),
     ]);
     check(&[("this week again", |w| accrue_in(w, 0))], false);
 }

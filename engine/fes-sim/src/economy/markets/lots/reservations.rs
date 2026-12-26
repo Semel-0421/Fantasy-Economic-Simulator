@@ -248,7 +248,10 @@ impl LotBook {
     #[cfg(feature = "testing")]
     fn offered_by(&self, cell: usize, owner: crate::stats::Account) -> i32 {
         self.units_where_reference(cell, |lot| {
-            lot.owner == owner && lot.agency.is_none() && self.local_sale(cell, owner)
+            lot.owner == owner
+                && lot.agency.is_none()
+                && !super::is_sovereign(owner)
+                && self.local_sale(cell, owner)
         })
     }
 

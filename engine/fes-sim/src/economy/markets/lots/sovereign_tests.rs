@@ -34,6 +34,14 @@ fn finance_candidates_leave_sovereign_lots_out_before_eligibility() {
     assert!(!asked.borrow().iter().any(|&owner| is_sovereign(owner)));
 }
 
+/// Its own lot is no part of the units on offer, so nothing is taken off them.
+#[test]
+fn a_sovereign_buyer_is_offered_every_ordinary_unit() {
+    let mut market = market_with_sovereign_lot();
+    assert!(market.consign_owned(0, Account::Merchant(3), 2));
+    assert_eq!(market.lots.available_to(0, NOBLE), 2);
+}
+
 #[test]
 #[should_panic(expected = "sovereign")]
 fn an_order_cannot_hold_a_sovereign_fill() {

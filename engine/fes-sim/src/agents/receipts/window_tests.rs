@@ -133,10 +133,11 @@ fn only_the_purchases_of_this_window_are_open() {
     let open = |book: &ReceiptBook| book.open().map(|r| r.id).collect::<Vec<_>>();
     let book = d.sim.context_mut().world.get_mut::<ReceiptBook>();
     assert_eq!(open(book), [a, b]);
-    book.receipts.get_mut(&a.0).unwrap().status = ReceiptStatus::Closed;
-    assert_eq!(open(book), [b]);
-    book.receipts.get_mut(&a.0).unwrap().turn = -1;
-    assert_eq!(open(book), [b]);
+    let turn = std::mem::replace(&mut book.receipts.get_mut(&a.0).unwrap().turn, -1);
+    assert_eq!(open(book), [b], "an open one of an earlier turn");
+    let older = book.receipts.get_mut(&a.0).unwrap();
+    (older.turn, older.status) = (turn, ReceiptStatus::Closed);
+    assert_eq!(open(book), [b], "a closed one of this turn");
     assert_eq!(open(&ReceiptBook::default()), []);
 }
 

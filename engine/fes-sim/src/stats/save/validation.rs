@@ -122,7 +122,10 @@ fn validate_records(
         }
     }
     let weeks = || journal.accruals.iter().map(|record| record.week);
-    if !weeks().is_sorted() || weeks().next_back().is_some_and(|week| week > turn) {
+    if !weeks().is_sorted()
+        || weeks().next().is_some_and(|week| week < 0)
+        || weeks().next_back().is_some_and(|week| week > turn)
+    {
         return Err(invalid("invalid accrual week"));
     }
 

@@ -186,3 +186,22 @@ The games part in the first weeks, so with one seed these differences do not sho
 - 1,195 tests of `fes-data`, `agents::` and the neighbouring integration tests passed. After that, two small changes (a simpler sum in point 1, the date of the claim); 468 tests of the modules touched passed again.
 - On `origin/rust-port` with W8 and point 2: 76 tests of the two orders passed.
 - Not run: the full default suite, golden records, benches.
+
+---
+
+# Order W8c: stopped at the merge
+
+`origin/rust-port` (`a7185c1d`) does not merge cleanly into this branch (`a7729059`). The order says to stop when more than the texts of Chapter 2 conflicts, so the merge was aborted. Points 1 and 2 are not started: both come after the merge.
+
+**What conflicts:** one place in one file, `engine/fes-sim/src/agents/asset_prices.rs`, in `ShareBuyers`. The Chapter 2 texts merge without a conflict.
+
+| Side | Code |
+|---|---|
+| This branch (`2a6d4a05`, order U) | `transfer(world, Account::Group(self.group), payee, buyback, kind);` |
+| rust-port (`03c9c216`, order U, then the repair `a0360b69`) | the same line inside `if buyback > 0 { ... }`, with the comment "A facility without a group has no account to pay from." |
+
+**Why:** order U is on both branches, and only rust-port has the repair on top of it. These lines are the only difference between the two versions of the file.
+
+**Proposal:** take rust-port's side. The file is then the same as on rust-port, and nothing of this branch is lost.
+
+**Needed from the lead:** a yes to that, then the order goes on as written.

@@ -198,6 +198,7 @@ fn project(ctx: &SimContext, node: i32, def: i32, group: i32) -> Founding {
         group,
         def_index: def,
         cost: db.config.facility_value[tier] + db.config.facility_start_cash[tier] + plot,
+        opens: ctx.turn() + 1,
     }
 }
 

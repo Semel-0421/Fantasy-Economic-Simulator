@@ -157,6 +157,7 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
             gain: 1,
             repurpose: true,
             seed,
+            fee: 0,
         };
         i.repurpose(group, &project);
     });
@@ -253,6 +254,7 @@ fn a_change_of_use_on_negative_cash_is_not_taken() {
             gain: 1,
             repurpose: true,
             seed,
+            fee: 0,
         };
         assert!(
             !i.seed_still_quoted(node, &project),
@@ -297,6 +299,7 @@ fn converts_on_negative_cash(supply: impl FnOnce(&mut crate::context::SimContext
             gain: 1,
             repurpose: true,
             seed: 0,
+            fee: 0,
         };
         assert!(i.seed_still_quoted(node, &project));
         i.repurpose(group, &project);

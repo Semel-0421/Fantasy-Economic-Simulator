@@ -1,0 +1,55 @@
+const assert=require('node:assert/strict')
+const {Bridge,Desk}=require('./live-desk.cjs')
+
+async function main(){
+  const bridge=await Bridge.start()
+  let desk
+  try{
+    desk=await Desk.open(bridge)
+    await desk.load([{do:'fund'},{do:'cargo',good:0,units:1}])
+    const start=await desk.view(),page=desk.page
+    const rpc=(op,payload={})=>page.evaluate(([op,payload])=>window.gamePort.rpc(op,payload),[op,payload])
+    const geo=await rpc('geography')
+    const destination=start.atlas.routes.find(r=>r.from===start.node && r.terrain!==3).to
+    await page.fill('#siteSearch',String(destination))
+    while(!await page.locator('#siteResults [data-node="'+destination+'"]').count())
+      await desk.click('#indexNext')
+    await desk.click('#siteResults [data-node="'+destination+'"]')
+    await desk.click('#previewPlannedJourney')
+    assert.equal(await desk.dialog().locator('[id^="journey-"]').count(),3)
+    await desk.click('#cancel')
+
+    const available=(await rpc('tilesInReach',{guards:false})).filter(r=>r.affordable)
+    const index=available.findIndex(r=>geo.map_tiles.node[r.tile]===-1)
+    assert(index>=0)
+    await desk.click('#tilesInReach')
+    await page.selectOption('#walkTile',String(index))
+    await desk.click('#walkTiles')
+    const after=await desk.view()
+    assert.equal(after.journey.place.tile,available[index].tile)
+    assert.equal(after.journey.waitLimit,'carrying_goods')
+    await desk.click('#services')
+    assert.equal(await page.locator('#previewCounter').count(),0)
+    await desk.click('#accounts')
+    assert.match(await page.locator('.counterList').innerText(),/자산·부채/)
+    await desk.click('#board')
+    assert.equal(await page.locator('#previewTake').count(),0)
+    assert.equal(await page.locator('[data-request]').count(),0)
+    await desk.world()
+    assert(await page.locator('#waitRoad').isDisabled())
+    await desk.click('#discardRoad')
+    await desk.click('#leaveGoods')
+    assert(await page.locator('#waitRoad').isEnabled())
+    await desk.click('#waitRoad')
+    await desk.click('#wait')
+    const later=await desk.view()
+    assert.equal(later.week,after.week+2)
+    assert.equal(later.journey.place.tile,after.journey.place.tile)
+    assert.deepEqual(desk.errors,[])
+    console.log('Route Book: three paths, reachable tile, loaded-cart wait gate, discard and wait passed.')
+  }finally{
+    await desk?.close()
+    bridge.stop()
+  }
+}
+main().catch(error=>{console.error(error);process.exitCode=1})

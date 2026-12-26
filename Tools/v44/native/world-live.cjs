@@ -10,6 +10,47 @@ const {format:money} = require('./money.js')
 const slots = dir=>fs.readdirSync(dir).filter(f=>f.endsWith('.slot')).sort()
 const read = (dir,name)=>fs.readFileSync(path.join(dir,name))
 
+function hasNationalBorder({map_tiles:tiles,nodes}){
+  if(!tiles){
+    const nations=nodes.filter(n=>n.level===1).map(n=>n.continent)
+    return new Set(nations).size<nations.length
+  }
+  if(!tiles.land)return false
+  const {cols,rows,wrap}=tiles
+  const nations=tiles.land.holder.map(id=>{
+    const holder=nodes[id]
+    return holder?.level===2?holder.parent:holder?.id
+  })
+  return nations.some((nation,tile)=>{
+    if(nation==null)return false
+    const row=Math.floor(tile/cols),col=tile%cols
+    const below=col+(row%2===0?-1:1)
+    return [[row,col+1],[row+1,col],[row+1,below]].some(([r,c])=>{
+      if(r>=rows || (!wrap && (c<0 || c>=cols)))return false
+      const other=nations[r*cols+(c+cols)%cols]
+      return other!=null && other!==nation
+    })
+  })
+}
+
+async function assertMapPlacement(page,geo,atlas){
+  const drawn=await page.evaluate(()=>({
+    sites:[...document.querySelectorAll('#chart .site')].map(n=>Number(n.dataset.node)),
+    ports:[...document.querySelectorAll('#chart .site.port')].map(n=>Number(n.dataset.node)),
+    nation:document.querySelector('.nationLine')?.getAttribute('d')?.length??0
+  }))
+  const ordered=values=>values.sort((a,b)=>a-b)
+  const towns=geo.nodes.filter(n=>n.level===3 || n.level===4).map(n=>n.id)
+  const anchored=geo.map_tiles?new Set(geo.map_tiles.node.filter(id=>id>=0)):null
+  if(anchored)assert.deepEqual(towns.filter(id=>!anchored.has(id)),[],'settlements missing a tile')
+  const sites=anchored?[...new Set([...towns,...anchored])]:atlas.nodes.map(n=>n.id)
+  const ports=geo.nodes.filter(n=>n.port && (anchored || sites.includes(n.id))).map(n=>n.id)
+  assert.deepEqual(ordered(drawn.sites),ordered(sites),'map marker IDs')
+  assert.deepEqual(ordered(drawn.ports),ordered(ports),'map port IDs')
+  assert.equal(drawn.nation>0,hasNationalBorder(geo),'map nation border')
+  return {sites:drawn.sites.length,ports:drawn.ports.length,nation:drawn.nation}
+}
+
 class Atlas {
   constructor(desk){ this.desk=desk; this.page=desk.page }
   rpc(op,payload={}){ return this.page.evaluate(([op,p])=>window.gamePort.rpc(op,p),[op,payload]) }
@@ -56,21 +97,15 @@ class Atlas {
     while(stack.length) for(const r of this.out.get(stack.pop())??[]) if(!seen.has(r.to)){ seen.add(r.to); stack.push(r.to) }
     const towns = atlas.nodes.filter(n=>['city','village'].includes(n.kind))
     assert.deepEqual(towns.filter(n=>!seen.has(n.id)).map(n=>n.name),[])
+    const placement = await assertMapPlacement(this.page,geo,atlas)
     const drawn = await this.page.evaluate(()=>({
-      sites:document.querySelectorAll('#chart .site').length, ports:document.querySelectorAll('#chart .site.port').length,
-      nation:document.querySelector('.nationLine')?.getAttribute('d').length, region:document.querySelector('.regionLine')?.getAttribute('d').length,
+      region:document.querySelector('.regionLine')?.getAttribute('d').length,
       sea:document.querySelectorAll('polyline.road3').length, land:document.querySelectorAll('polyline[class^="road"]:not(.road3)').length,
       canvas:!!document.querySelector('#land.generated canvas')
     }))
-    // A nation alone on its continent has no land border to draw.
-    const nations = geo.nodes.filter(n=>n.level===1).map(n=>n.continent)
-    const placed = geo.map_tiles?new Set(geo.map_tiles.node):new Set(ids)
-    if(!geo.map_tiles) assert.equal(drawn.nation>0,new Set(nations).size<nations.length,JSON.stringify(drawn))
     assert(drawn.canvas && drawn.region && drawn.sea,JSON.stringify(drawn))
     if(!geo.map_tiles) assert(drawn.land,JSON.stringify(drawn))
-    assert.equal(drawn.sites,atlas.nodes.filter(n=>placed.has(n.id)).length)
-    assert.equal(drawn.ports,atlas.nodes.filter(n=>placed.has(n.id) && geo.nodes[n.id].port).length)
-    return {nodes:atlas.nodes.length,routes:atlas.routes.length,sea:sea.length,...drawn}
+    return {nodes:atlas.nodes.length,routes:atlas.routes.length,sea:sea.length,...drawn,...placement}
   }
 
   async listed(){
@@ -364,6 +399,7 @@ const groups = {
     assert.equal(tiles.node[home.tile],opening.node)
     const {page} = desk
     assert.equal(await page.locator('#chart').getAttribute('data-world-seed'),'engine')
+    await assertMapPlacement(page,geo,opening.atlas)
     assert.equal(await page.locator('#atlasPlayer').getAttribute('data-tile'),String(home.tile))
     assert(await page.locator('.regionLine').getAttribute('d'))
     assert.equal(await page.locator('#chart canvas').count(),1)

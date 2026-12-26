@@ -83,7 +83,19 @@ mod tests {
             assert_eq!(objective["id"], expected.id);
             assert_eq!(objective["done"], false);
         }
-        assert!(!view["atlas"]["nodes"].as_array().unwrap().is_empty());
+        let map = fes_data::MapDef::load(&crate::trade::scenario_definitions()).unwrap();
+        let expected: std::collections::BTreeSet<_> =
+            map.nodes.iter().map(|node| node.key.as_str()).collect();
+        let nodes = view["atlas"]["nodes"].as_array().unwrap();
+        let shown: std::collections::BTreeSet<_> = nodes
+            .iter()
+            .map(|node| node["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(shown.len(), nodes.len(), "duplicate chart locations");
+        assert_eq!(
+            shown, expected,
+            "chapter chart uses the complete authored map"
+        );
         assert!(!view["goods"].as_array().unwrap().is_empty());
     }
 

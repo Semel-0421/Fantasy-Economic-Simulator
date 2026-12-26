@@ -12,4 +12,6 @@ Antigravity is back (user, 12-26 evening), so reviews go to `agy` first, in the 
 
 While Antigravity has quota, the order before the list is: `agy` with a Gemini model (Neon is the top one, `--model gemini-4-neon-xhigh` without `--effort`; Helium `gemini-helium-high` for a small review; the Gemini models share one quota, so a quota error skips the other), then a Claude model in `agy` (`claude-opus-5-5-high`, its quota is separate), then the Claude Code subagent; no asking between tiers.
 
+When `agy` answers that its Gemini quota is used up (user, 12-26 night): go on at once, without asking, with the Gemini review pull request of item 1, and note the reset time the error names. From that time on reviews go to `agy` again. The Claude model in `agy` and the Claude Code subagent come only when the pull request gets no comment.
+
 Report in one line which tier ran. Never use a pay-per-use API key: only the quota of existing accounts and subscriptions.

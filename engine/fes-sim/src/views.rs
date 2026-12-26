@@ -184,7 +184,10 @@ pub struct LoanView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PurseView {
+    /// On the road the settlement last left or passed.
     pub node: i32,
+    /// On a tile without a settlement or on a trip.
+    pub on_the_road: bool,
     pub local_continent: i32,
     /// Coins per continent currency.
     pub coins: Vec<i64>,
@@ -349,6 +352,7 @@ pub fn purse(ctx: &SimContext) -> PurseView {
     let bonds = ctx.world.get::<BondTable>();
     PurseView {
         node: p.node,
+        on_the_road: p.is_travelling(),
         local_continent: nodes.continent[p.node as usize],
         coins: p.coins.clone(),
         travel_destination: p.travel_destination,
@@ -662,6 +666,8 @@ pub struct PostingView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BoardView {
+    /// On a tile without a settlement or on a trip: no request can be taken, so none is listed.
+    pub on_the_road: bool,
     pub requests: Vec<RequestView>,
     pub lot: Option<LotView>,
     pub facilities: Vec<PostingView>,
@@ -677,15 +683,17 @@ fn own_request(ctx: &SimContext, poster: crate::agents::requests::Poster) -> boo
     }
 }
 
-/// Requests within reach of the player's node (board order), the player's lot and the player's
+/// Requests within reach of the town the player stands in (board order), the player's lot and the player's
 /// facilities with their opt-in flag.
 pub fn requests(ctx: &SimContext) -> BoardView {
     use crate::agents::requests::{request_id, Poster, RequestBoard};
     let board = ctx.world.get::<RequestBoard>();
     let turn = ctx.turn();
+    let on_the_road = ctx.world.get::<PlayerState>().is_travelling();
     let requests = board
         .requests()
         .iter()
+        .filter(|_| !on_the_road)
         .filter(|q| q.open > 0 && !q.closed && turn < q.deadline)
         .filter(|q| !own_request(ctx, q.poster))
         .filter_map(|q| {
@@ -725,6 +733,7 @@ pub fn requests(ctx: &SimContext) -> BoardView {
         })
         .collect();
     BoardView {
+        on_the_road,
         requests,
         lot,
         facilities: postings,

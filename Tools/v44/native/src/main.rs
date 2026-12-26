@@ -12,6 +12,7 @@ mod immediate;
 mod insights;
 mod invest;
 mod journey;
+mod money;
 mod orders;
 mod region;
 #[cfg(test)]

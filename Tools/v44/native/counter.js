@@ -1,7 +1,7 @@
 function createCounter({stage,button,byId,safe,number,label,atlas}){
   const groups=[
     ['위탁·길드','ConsignGoods','WithdrawConsignment','JoinGuild','MoveGuildHallCargo'],
-    ['은행·환전','BankTransfer','Exchange','TakeLoan','RepayLoan'],
+    ['은행·환전','BankTransfer','Exchange','TakeLoan','RepayLoan','BuyHoard','SellHoard'],
     ['토지·선박','BuyPlot','SellPlot','BuyShip','SellShip'],
     ['면허·정책','BuyLicense','BuyTradeLicense','Lobby','BuildRoad'],
     ['경매·공시','Bid','SetDisclosure'],
@@ -14,7 +14,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   const money=(value,scale=1)=>window.v44Money.format(value,false,scale)
   const cash=window.v44Money.cash
   const monetaryOps=new Set(['BankTransfer','Exchange','TakeLoan','RepayLoan','Lobby','Bid','SetDisclosure',
-    'BuyBond','SellBond','PrivateBankTransfer','OpenTermDeposit','SendMoneyOrder','BuyFundUnits'])
+    'BuyBond','SellBond','PrivateBankTransfer','OpenTermDeposit','SendMoneyOrder','BuyFundUnits','BuyHoard','SellHoard'])
+  const hoardOp=op=>op==='BuyHoard'||op==='SellHoard'
   const fieldName=field=>safe(String(field??'').replace(/\(코인\)$/,''))
   const rowValue=row=>monetaryOps.has(row.kind)?money(row.value):number(row.value)
   const nation=i=>atlas.area(1,Number(i))
@@ -147,9 +148,12 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       row.detail?text(row.detail):'',row.position?text(row.position):'',row.closedLot!=null?'계약 종료 #'+row.closedLot:''].filter(Boolean).join(' · ')
   }
   function receipt(row,instant){
+    const hoardChange=row.cashAfterOrder==null?null:BigInt(row.cashAfterOrder)-BigInt(row.before)
     return `<h3>${text(row.title)}</h3><p>${text(row.target,row.kind)}</p>
       <dl>${row.value==null?'':'<dt>'+fieldName(row.field)+'</dt><dd>'+rowValue(row)+'</dd>'}
       <dt>현재 거점 현금</dt><dd>${cash(row.before)}</dd></dl>
+      ${hoardChange==null?'':`<p>${hoardChange<0n?'지불 합계 ':'수령 합계 '}${money(hoardChange<0n?-hoardChange:hoardChange)}
+      · 주문 직후 예상 현금 ${cash(row.cashAfterOrder)}</p>`}
       ${row.kind==='TakeUpRight'&&row.bank==null?'<p>발행 대륙 지갑에서 납입합니다. 실제 인수량은 잔액과 보유 한도에 따라 달라집니다.</p>':''}
       ${row.bank!=null?`<p>주문 직후 예상 · ${row.projection.map(text).join(' · ')||'현금 변동 없음'}</p>
       <p>${safe(bankNotes[row.kind]??'')}</p>`:''}
@@ -234,7 +238,9 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const branch=v.settlement?.bankBranch
     const restricted=id=>branch!=null&&v.holdings.company==null&&['BankTransfer','TakeLoan','RepayLoan'].includes(id)
     const a=action(op)
-    const entries=a?a.options:v.accounts
+    const hoards=(v.money?.hoards??[]).map(h=>['주화 비축',
+      '대륙 '+h.continent+' · 국가 '+h.issuer+' · 순도 '+number(h.fineness)+'‰ · 비축 액면 '+money(h.amount),h.value])
+    const entries=a?a.options:[...v.accounts,...hoards]
     const last=Math.max(0,Math.ceil(entries.length/5)-1)
     page=Math.min(last,Math.max(0,page))
     const start=5*page
@@ -242,7 +248,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     const pages=last?`<div class="pagination">${button('choicePrev','이전',!page)}${page+1} / ${last+1}${button('choiceNext','다음',page===last)}</div>`:''
     const options=groups[group].slice(1).map(id=>{
       const x=action(id)
-      if(!x&&id==='TakeUpRight')return ''
+      if(!x)return ''
       if(restricted(id)) return `<button id="do${id}" data-task="${id}" disabled><span>${safe(x.title)}</span><small>상회 필요</small></button>`
       return `<button id="do${id}" data-task="${id}" aria-pressed="${id===op}" ${x.locked||!x.options.length?'class="noTarget"':''}><span>${safe(x.title)}</span>
         <small>${x.locked?'사용 불가':x.options.length?'대상 '+number(x.options.length)+'건':'대상 없음'}</small></button>`
@@ -261,8 +267,9 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${button('previewCounter','미리보기')}</form>${pages}`
     stage.innerHTML=`<section class="paper counterList">${menu}
       ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}</section>
-      <section class="paper counterForm">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>${form}`:
-      `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${cash(v.balance)}</dd>
+      <section class="paper counterForm">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&!hoardOp(op)&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>
+      ${hoardOp(op)&&v.money?`<p>수수료율 ${number(v.money.feePermille)}‰ · 위험 가산율 ${number(v.money.standard?.risk?v.money.riskPermille:0)}‰</p>`:''}${form}`:
+      `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${cash(v.money?.cash??v.balance)}</dd>
       <dt>상회 자금</dt><dd>${v.holdings.companyCash==null?'미설립':money(v.holdings.companyCash)}</dd></dl>
       <p>지갑과 예금은 통화와 국가별로 표시합니다. 공매도 증거금 등 인출이 제한된 금액도 예금에 포함됩니다.</p>
       <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>`}</section>`

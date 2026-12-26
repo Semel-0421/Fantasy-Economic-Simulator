@@ -159,9 +159,14 @@ impl Game {
             .chain(crate::region::actions(ctx))
             .chain(crate::invest::actions(ctx, &private_banks.banks))
             .collect::<Vec<_>>();
-        if !self.0.is_scenario() {
+        let money = if self.0.is_scenario() {
+            None
+        } else {
             actions.push(crate::bank::company_rights(ctx));
-        }
+            let money = crate::money::view(ctx);
+            actions.extend(crate::money::actions(&money, &private_banks.here));
+            Some(money)
+        };
         if !self.0.is_scenario()
             && !ctx.services.database.config.statistics_fraud_enabled
             && let Some(entry) = actions.iter_mut().find(|a| a["op"] == "SetDisclosure")
@@ -183,6 +188,7 @@ impl Game {
         });
         if !self.0.is_scenario() {
             view["privateBanks"] = crate::counter::private_banks(ctx, private_banks);
+            view["money"] = money.unwrap();
         }
         if large {
             view["large"] = json!(true);

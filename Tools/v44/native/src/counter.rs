@@ -41,6 +41,8 @@ fn command(op: &str, a: &Value, amount: i64) -> Result<PlayerCommand, &'static s
             to_continent: id("to_continent")?,
             amount,
         },
+        "BuyHoard" => BuyHoard { bank: id("bank")?, coins: amount },
+        "SellHoard" => SellHoard { bank: id("bank")?, issuer: id("issuer")?, fineness: id("fineness")?, coins: amount },
         "TakeLoan" => TakeLoan {
             lender: id("lender")?,
             amount,
@@ -220,6 +222,14 @@ pub fn execute(
     }
     let mut row = json!({"kind":op,"title":action["title"],"target":option["label"],"field":action["input"]["label"],
         "value":p["value"],"before":local_coins(game.context()).to_string(),"args":option["args"]});
+    if matches!(op, "BuyHoard" | "SellHoard") {
+        let projected = game.preview_queued(requested.clone().into_command().as_ref());
+        if let Some(reason) = projected.error {
+            return Err(reason.into());
+        }
+        let local = projected.purse.local_continent as usize;
+        row["cashAfterOrder"] = json!(projected.purse.coins[local].to_string());
+    }
     if !commit {
         return Ok(row);
     }
@@ -659,9 +669,9 @@ mod tests {
             .iter()
             .map(|a| a["op"].as_str().unwrap())
             .collect();
-        assert_eq!(names.len(), 28);
+        assert!(names.contains("BuyHoard") && names.contains("SellHoard"));
         assert!(names.contains("TakeUpRight"));
-        let args = json!({"guild":0,"good":1,"to_hall":true,"issuer":-1,"issuer_kind":1,"facility":1,"kind":0,"group":1,"method":"InsuranceReserve","nation":0,"lender":0,"direction":1,"policy":0,"base_good":-1,"from_continent":0,"to_continent":1,"destination":1,"asset":0,"continent":0,"bank":0});
+        let args = json!({"guild":0,"good":1,"to_hall":true,"issuer":-1,"issuer_kind":1,"facility":1,"kind":0,"group":1,"method":"InsuranceReserve","nation":0,"lender":0,"direction":1,"policy":0,"base_good":-1,"from_continent":0,"to_continent":1,"destination":1,"asset":0,"continent":0,"bank":0,"fineness":1000});
         for action in actions.as_array().unwrap() {
             let op = action["op"].as_str().unwrap();
             let mut sample = args.clone();

@@ -6,6 +6,32 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     OfficeRelease:'통계 발표',Disclosure:'기업 공시',RedFlag:'위험 신호',FraudRumour:'부정 의혹',ContractBroken:'계약 파기'}
   const papers={Gazette:'관보',Optimist:'낙관지',Pessimist:'비관지'}
   const tones={positive:'긍정',negative:'부정',neutral:'중립'}
+  const rate=bps=>number(bps/100)+'%'
+  function moneyRows(m){
+    if(!m)return []
+    const scope=atlas.area(0,m.continent),issuer=id=>atlas.area(1,id)
+    const s=m.standard,c=m.supply
+    const rows=[['현지 현금',scope,window.v44Money.cash(m.cash,Boolean(window.english)),'']]
+    if(s)rows.push(['표준 주화',issuer(s.issuer),'순도 '+number(s.fineness)+'‰',
+      '품질 '+rate(s.qualityBps)+' · 신뢰 '+rate(s.trustBps)+' · 표준 할증 '+rate(s.premiumBps)])
+    if(c){
+      const target=Number(c.target),circulating=Number(c.circulating)
+      const bar=target>0?` <meter aria-label="화폐 공급" min="0" max="${target}" value="${Math.max(0,Math.min(circulating,target))}"></meter>`:''
+      rows.push(['화폐 공급','유통 '+money(c.circulating)+bar,'목표 '+money(c.target),'차이 '+money(c.gap)])
+      for(const i of c.issued)rows.push(['발행 주화',issuer(i.issuer),'순도 '+number(i.fineness)+'‰',money(i.amount)])
+    }
+    for(const n of m.nations){
+      rows.push(['국가별 주조',issuer(n.nation),'주조액 '+money(n.minted),
+        n.mintGain==null?'':'주조 차익 '+money(n.mintGain)+' · 금속 매입 '+money(n.spentOnMetal)])
+      rows.push(['보유 금속',issuer(n.nation),'Solith '+number(n.solith)+' · Argen '+number(n.argen),'목표 '+number(n.bullionTarget)])
+      if(n.credit){
+        const c=n.credit
+        rows.push(['주화·재정 신용',issuer(n.nation),'주화 '+rate(c.coinBps)+' · 재정 '+rate(c.fiscalBps),
+          [c.debased?'순도 저하':'',c.recoining?'재주조 중':'',c.paused?'재주조 중단':''].filter(Boolean).join(' · ')])
+      }
+    }
+    return rows
+  }
   let tab=0,page=0,focusId='',marketId=null
   function period(week){
     const year=Math.floor((week-1)/52)+1,w=(week-1)%52
@@ -57,10 +83,10 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
       return [hint,rows.map(r=>[names.has(r.good)?label(names.get(r.good)):'상품 #'+r.good,r.area,r.stamp,money(r.price)])]
     }
     if(tab===5) return ['보유 기업이 열람할 수 있는 지역별 발표 자료입니다.',
-      data.economy.map(r=>{
+      [...moneyRows(v.money),...data.economy.map(r=>{
         const wages=r.metric.endsWith('(주화)')
         return [date(r),atlas.place(r.region)+' · 기업 #'+r.group,safe(r.metric.replace(/\(주화\)$/, '')),wages?money(r.amount):number(r.amount)]
-      })]
+      })]]
     if(tab===6) return ['접촉한 기업의 최신 공개 보고서와 보유 기업의 결산 자료.',
       data.reports.map(r=>[(r.owned?'보유 ':'')+'기업 #'+r.group+' · '+date(r),'현금 '+money(r.cash),'대출 '+money(r.loans),'발행 채권 '+money(r.bonds)])]
     if(tab===7) return ['현재 열람 가능한 신문입니다. 논조와 의혹은 각 신문의 보도 내용입니다.',

@@ -83,6 +83,7 @@ function desktopAdapter(invoke, timeout = 600000) {
     if (code !== 'other') {
       if (!Object.hasOwn(notices, code)) return notice
       // The engine reports missing units and shares as missing funds.
+      if (code === 'no_funds' && text === 'The bank cannot pay that.') return '은행이 매도 대금을 지급할 수 없습니다.'
       if (code === 'no_funds' && text === 'You do not hold that many shares.') return '보유한 은행주 수량을 초과했습니다.'
       if (code === 'no_funds' && text === 'You do not hold that many units.') return '보유한 펀드 좌수를 초과했습니다.'
       if (code === 'cart_full' && payload?.to_warehouse) return '창고에 적재 공간이 부족합니다.'
@@ -119,6 +120,11 @@ function desktopAdapter(invoke, timeout = 600000) {
       const messages = new Map([
         ['Not enough cash.', '보유 현금이 부족합니다.'],
         ['Not enough coins.', '보유 현금이 부족합니다.'],
+        ['The amount must be positive.', '금액은 0보다 커야 합니다.'],
+        ['Only a trade bank changes money.', '무역은행에서 거래하세요.'],
+        ['Not that many of the coin are in circulation.', '해당 주화의 유통량을 초과했습니다.'],
+        ['The bank sells no more of it this week.', '이번 주 무역은행의 매도 한도에 도달했습니다.'],
+        ['The hoard does not hold that many of the coin.', '비축한 해당 주화의 액면을 초과했습니다.'],
         ['That does not buy a whole unit.', '펀드 1좌를 매수하기에 부족한 금액입니다.'],
         ['Those units are worth no coin.', '신청한 좌수로는 환매 대금이 발생하지 않습니다.'],
         ['The households do not hold that many shares.', '현지 가계가 보유한 은행주 수량을 초과했습니다.'],

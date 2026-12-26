@@ -20,6 +20,8 @@ mod publications;
 mod receipt;
 mod seasons;
 mod settlement;
+mod shorts;
+pub use shorts::ShortView;
 mod statistics;
 mod stock_market;
 pub(crate) use stock_market::is_listed;
@@ -59,7 +61,7 @@ use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
 use crate::agents::player::PlayerState;
 use crate::agents::private_banks::PrivateBanks;
-use crate::agents::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
+use crate::agents::securities::{AssetMarkets, ShareTable, VentureTable};
 use crate::agents::share_capital::{outstanding, ShareCapital, ShareIssuer};
 use crate::agents::ship::PlayerShip;
 use crate::agents::AgentTable;
@@ -300,8 +302,7 @@ impl HoldingView {
 pub struct SharesView {
     pub shares: Vec<HoldingView>,
     pub ventures: Vec<HoldingView>,
-    /// Shorts, with the group id of the private bank holding the margin.
-    pub shorts: Vec<(HoldingView, i32)>,
+    pub shorts: Vec<ShortView>,
 }
 
 /// One license (C# `LicenseInfo`); a negative `base_good` is a trade licence kind.
@@ -442,29 +443,10 @@ pub fn shares(ctx: &SimContext) -> SharesView {
             HoldingView::of(world, r, issuer, (v.player_shares[i], price))
         })
         .collect();
-    let s = world.get::<ShortTable>();
-    let shorts = (0..s.count())
-        .filter(|&i| s.seller[i] == PLAYER_HOLDER) // the player's rows only
-        .map(|i| {
-            let venture = s.venture[i] != 0;
-            let price = if venture {
-                venture_price(world, &r.db.config, s.asset[i] as usize)
-            } else {
-                share_price(world, r, s.asset[i] as usize)
-            };
-            let issuer = if venture {
-                ShareIssuer::Venture(s.asset[i])
-            } else {
-                ShareIssuer::Facility(s.asset[i])
-            };
-            let holding = HoldingView::of(world, r, issuer, (s.shares[i], price));
-            (holding, s.bank[i])
-        })
-        .collect();
     SharesView {
         shares,
         ventures,
-        shorts,
+        shorts: shorts::shorts(ctx, r),
     }
 }
 

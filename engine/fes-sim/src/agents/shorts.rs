@@ -187,6 +187,26 @@ pub fn short_value(world: &WorldState, r: Refs, bank: i32) -> i64 {
         .sum()
 }
 
+/// The deposit under which `bank` calls for margin on the player's short sales there.
+pub(crate) fn call_line(world: &WorldState, r: Refs, bank: i32) -> i64 {
+    let value = short_value(world, r, bank);
+    r.db.config.short_call_share.mul_int(value)
+}
+
+/// The turn in which `bank` buys the player's short sales back, while its margin call stands.
+pub(crate) fn cover_turn(world: &WorldState, config: &SimulationConfig, bank: i32) -> Option<i32> {
+    let banks = world.get::<PrivateBanks>();
+    let called = &world.get::<ShortLicences>().called_turn;
+    let slot = (0..called.len()).find(|&slot| bank_of_slot(banks, slot) == bank)?;
+    (called[slot] >= 0).then(|| called[slot] + config.margin_call_weeks)
+}
+
+/// Slot `2 * nation + i` of the margin calls is the nation's `i`-th bank in the order of
+/// `PrivateBanks`.
+fn bank_of_slot(banks: &PrivateBanks, slot: usize) -> i32 {
+    banks.of_nation((slot / 2) as i32)[slot % 2]
+}
+
 /// Returns the cost of the shares covered and the amount borrowed for the purchase.
 pub(crate) fn buy_back(
     world: &mut WorldState,
@@ -352,16 +372,12 @@ impl Desk<'_> {
         take_claim(self.world, payer, paid);
     }
 
-    /// The margin of the private bank in call slot `slot`: slot `2 * nation + i` is the nation's
-    /// `i`-th bank in the order of `PrivateBanks`.
+    /// The margin of the private bank in call slot `slot`.
     fn margin(&mut self, slot: usize) {
         let config = &self.r.db.config;
-        let bank = self
-            .world
-            .get::<PrivateBanks>()
-            .of_nation((slot / 2) as i32)[slot % 2];
+        let bank = bank_of_slot(self.world.get::<PrivateBanks>(), slot);
         let value = short_value(self.world, self.r, bank);
-        let line = config.short_call_share.mul_int(value);
+        let line = call_line(self.world, self.r, bank);
         let deposit = free_in(self.world, Account::BankVault(bank));
         let licences = self.world.get_mut::<ShortLicences>();
         if value <= 0 || deposit >= line {
@@ -378,10 +394,10 @@ impl Desk<'_> {
             });
             return;
         }
-        if self.turn - licences.called_turn[slot] < config.margin_call_weeks {
+        if cover_turn(self.world, config, bank).is_some_and(|cover| self.turn < cover) {
             return;
         }
-        licences.called_turn[slot] = -1;
+        self.world.get_mut::<ShortLicences>().called_turn[slot] = -1;
         let mut cost = 0;
         let mut lent = 0;
         for row in (0..self.world.get::<ShortTable>().count()).rev() {

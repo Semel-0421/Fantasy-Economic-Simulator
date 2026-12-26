@@ -7,7 +7,7 @@ use crate::agents::asset_prices::{
     PLAYER_HOLDER,
 };
 use crate::agents::balance_sheet::nation_continent;
-use crate::agents::bond_desk::take_from_households;
+use crate::agents::bond_desk::{households_pay, take_from_households};
 use crate::agents::credit::BondOffers;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC};
 use crate::agents::groups::GroupTable;
@@ -510,17 +510,21 @@ pub struct SellShort {
     pub bank: i32,
 }
 
-impl Command for SellShort {
-    fn validate(&self, ctx: &SimContext) -> CommandResult {
-        if self.count <= 0 {
-            return fail("Count must be positive.");
+impl SellShort {
+    fn new(venture: bool, asset: i32, bank: i32, count: i32) -> Self {
+        Self {
+            venture,
+            asset,
+            count,
+            bank,
         }
-        if let Err(e) = short_desk_check(ctx, (self.venture, self.asset), self.bank) {
-            return e;
-        }
+    }
+
+    /// The shares that are still lent, whatever the margin.
+    fn lent_out(&self, ctx: &SimContext) -> i64 {
         let config = &ctx.services.database.config;
-        let shorts = ctx.world.get::<ShortTable>();
-        let lent = shorts.total_held(self.venture, self.asset) + i64::from(self.count);
+        let held = ctx.world.get::<ShortTable>();
+        let held = held.total_held(self.venture, self.asset);
         let issuer = if self.venture {
             ShareIssuer::Venture(self.asset)
         } else {
@@ -532,17 +536,64 @@ impl Command for SellShort {
             outstanding(&ctx.world, config, issuer)
                 - 1
                 - i64::from(ctx.world.get::<ShareTable>().outside(self.asset))
-                + shorts.total_held(false, self.asset)
+                + held
         };
-        if lent > lent_share_limit(&ctx.world, config, issuer) || lent > room {
-            return fail("No one lends so many shares.");
-        }
+        lent_share_limit(&ctx.world, config, issuer).min(room) - held
+    }
+
+    /// Whether the deposit covers the margin once the proceeds of the sale are in it.
+    fn covered(&self, ctx: &SimContext) -> bool {
         let r = refs(ctx);
         let proceeds = i64::from(self.count) * short_price(&ctx.world, r, self.venture, self.asset);
-        let required = config
-            .short_open_share
-            .mul_int(short_value(&ctx.world, r, self.bank) + proceeds);
-        if free_in(&ctx.world, Account::BankVault(self.bank)) + proceeds >= required {
+        let value = short_value(&ctx.world, r, self.bank) + proceeds;
+        let required = r.db.config.short_open_share.mul_int(value);
+        free_in(&ctx.world, Account::BankVault(self.bank)) + proceeds >= required
+    }
+
+    /// The largest sale of the asset at `bank` that is carried out in full now, 0 for none.
+    /// `offers` are those of the turn.
+    pub(crate) fn largest(
+        ctx: &SimContext,
+        offers: &BondOffers,
+        (venture, asset): (bool, i32),
+        bank: i32,
+    ) -> i32 {
+        if short_desk_check(ctx, (venture, asset), bank).is_err() {
+            return 0;
+        }
+        let r = refs(ctx);
+        let households = short_households(&ctx.world, r, venture, asset);
+        let payee = Account::Player(short_continent(&ctx.world, r, venture, asset));
+        let paid = households_pay(&ctx.world, offers, households, payee)
+            / short_price(&ctx.world, r, venture, asset);
+        let sale = |count| Self::new(venture, asset, bank, count);
+        let most = sale(0).lent_out(ctx).min(paid);
+        let (mut low, mut high) = (0, most.clamp(0, i64::from(i32::MAX)) as i32);
+        // The open share is at least 1, so a larger sale never covers what a smaller one does not.
+        while low < high {
+            let middle = high - (high - low) / 2;
+            if sale(middle).covered(ctx) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        low
+    }
+}
+
+impl Command for SellShort {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if self.count <= 0 {
+            return fail("Count must be positive.");
+        }
+        if let Err(e) = short_desk_check(ctx, (self.venture, self.asset), self.bank) {
+            return e;
+        }
+        if i64::from(self.count) > self.lent_out(ctx) {
+            return fail("No one lends so many shares.");
+        }
+        if self.covered(ctx) {
             CommandResult::Ok
         } else {
             fail("The deposit at this bank does not cover the margin.")

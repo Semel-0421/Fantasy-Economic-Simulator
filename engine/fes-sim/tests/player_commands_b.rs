@@ -559,6 +559,169 @@ fn a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back() {
     assert_eq!(before, vault(&sim, nation));
 }
 
+/// The player's one short of `f`, as the view shows it.
+fn short_shown(sim: &Simulation) -> views::ShortView {
+    let [short] = &views::shares(sim.context()).shorts[..] else {
+        panic!("one short");
+    };
+    short.clone()
+}
+
+/// The player at the exchange of a listed facility, licensed, with rich households, one share
+/// short and no fee on it.
+fn one_short() -> (Simulation, usize, i32, SellShort) {
+    let mut sim = listed_with(&["short.fee_permille,0"]);
+    let f = listed_facility(&sim);
+    let nation = nation(&sim, f);
+    at_the_exchange(&mut sim, f);
+    licence(&mut sim, nation);
+    set_vault(&mut sim, nation, 10_000_000);
+    for node in sim.world().get::<PurseState>().nation_nodes[nation as usize].clone() {
+        let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
+        cash.cash[node as usize] += 100_000_000;
+    }
+    *sim.context_mut().services.get_mut::<BondOffers>() = BondOffers::default();
+    let short = SellShort {
+        venture: false,
+        asset: f as i32,
+        count: 1,
+        bank: margin_bank(&sim, nation),
+    };
+    assert!(views::shares(sim.context()).shorts.is_empty());
+    run(&mut sim, &short);
+    (sim, f, nation, short)
+}
+
+#[test]
+fn a_short_shows_what_it_was_opened_at() {
+    let (mut sim, f, nation, short) = one_short();
+    let first = share_price_of(&sim, f);
+    assert_eq!(short_shown(&sim).entry_price, first);
+    let market = continent_of(&sim, nation) as usize;
+    let markets = sim.context_mut().world.get_mut::<AssetMarkets>();
+    markets.premium[market] *= 2;
+    let second = share_price_of(&sim, f);
+    assert!(second > first);
+    run(&mut sim, &SellShort { count: 3, ..short });
+    let shown = short_shown(&sim);
+    assert_eq!((shown.holding.count, shown.holding.price), (4, second));
+    assert_eq!(shown.proceeds, first + 3 * second);
+    assert_eq!(shown.entry_price, (first + 3 * second) / 4);
+    let cover = CoverShort {
+        venture: false,
+        asset: f as i32,
+        count: 2,
+    };
+    run(&mut sim, &cover);
+    let left = short_shown(&sim);
+    assert_eq!(left.proceeds, shown.proceeds - shown.proceeds * 2 / 4);
+}
+
+/// The bank calls for margin at one coin under the line, and buys back in the turn shown.
+#[test]
+fn the_call_line_and_its_deadline_are_the_banks() {
+    use fes_sim::agents::shorts::ShortSystem;
+    let week = |sim: &mut Simulation| {
+        fes_sim::testing::run_alone(&mut ShortSystem, sim.context_mut()).unwrap();
+    };
+    let (mut sim, _, nation, _) = one_short();
+    let shown = short_shown(&sim);
+    assert!(0 < shown.call_line && shown.call_line <= shown.margin_required);
+    set_vault(&mut sim, nation, shown.call_line);
+    week(&mut sim);
+    assert_eq!(short_shown(&sim).cover_turn, None);
+    set_vault(&mut sim, nation, shown.call_line - 1);
+    week(&mut sim);
+    let called = short_shown(&sim);
+    assert_eq!(
+        (called.margin, called.call_line),
+        (shown.call_line - 1, shown.call_line)
+    );
+    let cover = called.cover_turn.unwrap();
+    let weeks = sim.context().services.database.config.margin_call_weeks;
+    assert_eq!(cover, sim.turn() + weeks);
+    let at = |sim: &mut Simulation, turn| {
+        sim.context_mut().world.get_mut::<fes_sim::SimClock>().turn = turn;
+    };
+    at(&mut sim, cover - 1);
+    week(&mut sim);
+    assert_eq!(short_shown(&sim).cover_turn, Some(cover));
+    at(&mut sim, cover);
+    week(&mut sim);
+    assert!(views::shares(sim.context()).shorts.is_empty());
+}
+
+/// Nothing under the margin required leaves the deposit.
+#[test]
+fn the_margin_required_is_what_the_bank_locks() {
+    let (mut sim, _, nation, short) = one_short();
+    let shown = short_shown(&sim);
+    assert_eq!(shown.margin, vault(&sim, nation));
+    let draw = |amount: i64| PrivateBankTransfer {
+        bank: short.bank,
+        amount: -amount,
+    };
+    let free = shown.margin - shown.margin_required;
+    assert!(error(&draw(free + 1), &sim).is_some());
+    run(&mut sim, &draw(free));
+    assert_eq!(short_shown(&sim).margin, shown.margin_required);
+}
+
+/// The largest short that is carried out: it sells all its shares, and one more does not.
+#[test]
+fn the_most_that_can_be_borrowed_is_sold_in_full() {
+    let sells = |sim: &mut Simulation, order: SellShort| {
+        let before = short_shown(sim).holding.count;
+        run(sim, &order);
+        short_shown(sim).holding.count - before
+    };
+    let more = |short: &SellShort, count| SellShort {
+        count,
+        ..short.clone()
+    };
+    // The lenders' limit.
+    let (mut sim, _, _, short) = one_short();
+    let most = short_shown(&sim).can_borrow;
+    assert!(most > 1);
+    let refusal = error(&more(&short, most + 1), &sim);
+    assert_eq!(refusal.as_deref(), Some("No one lends so many shares."));
+    assert_eq!(sells(&mut sim, more(&short, most)), most);
+    assert_eq!(short_shown(&sim).can_borrow, 0);
+    // The margin.
+    let (mut sim, f, nation, short) = one_short();
+    let price = share_price_of(&sim, f);
+    let deposit = short_shown(&sim).margin_required + 2 * price;
+    set_vault(&mut sim, nation, deposit);
+    let few = short_shown(&sim).can_borrow;
+    assert!(0 < few && few < most, "{few} of {most}");
+    let refusal = error(&more(&short, few + 1), &sim);
+    let text = "The deposit at this bank does not cover the margin.";
+    assert_eq!(refusal.as_deref(), Some(text));
+    assert_eq!(sells(&mut sim, more(&short, few)), few);
+    // The households' money: an order for more is taken and sells no more.
+    let (mut sim, f, nation, short) = one_short();
+    let money = 3 * share_price_of(&sim, f) - 1;
+    let towns = sim.world().get::<PurseState>().nation_nodes[nation as usize].clone();
+    let cores = nodes(&sim).core;
+    let own = |&&n: &&i32| cores[n as usize] == n;
+    let rich = *towns.iter().find(own).unwrap() as usize;
+    let offers = sim.context_mut().services.get_mut::<BondOffers>();
+    assert!(offers.houses[rich] > money);
+    towns.iter().for_each(|&n| offers.houses[n as usize] = 0);
+    offers.houses[rich] = money;
+    assert_eq!(short_shown(&sim).can_borrow, 2);
+    assert_eq!(sells(&mut sim, more(&short, 3)), 2);
+    // Away from the exchange.
+    let away = {
+        let (n, b) = (nodes(&sim), banks(&sim));
+        let far = |&x: &i32| n.continent[x as usize] != continent_of(&sim, nation);
+        let bare = |&x: &i32| b.branch_nation(&n, x) < 0;
+        (0..n.count() as i32).find(|x| far(x) || bare(x)).unwrap()
+    };
+    sim.context_mut().world.get_mut::<PlayerState>().node = away;
+    assert_eq!(short_shown(&sim).can_borrow, 0);
+}
+
 #[test]
 fn the_lender_is_paid_a_fee_each_week() {
     // Households offer twenty times the usual share of their spare cash, so the shorted shares are not thin.

@@ -20,7 +20,7 @@ fn lot(ctx: &SimContext, l: views::LotView) -> Value {
     value
 }
 
-pub fn view(ctx: &SimContext, include_road: bool) -> Value {
+pub fn view(ctx: &SimContext) -> Value {
     let board = views::requests(ctx);
     let requests: Vec<_> = board
         .requests
@@ -35,7 +35,11 @@ pub fn view(ctx: &SimContext, include_road: bool) -> Value {
         })
         .collect();
     let mut view = json!({"requests":requests, "lot":board.lot.map(|l| lot(ctx,l))});
-    if include_road {
+    if ctx
+        .services
+        .try_get::<fes_sim::scenario::ScenarioRules>()
+        .is_none()
+    {
         view["onTheRoad"] = json!(board.on_the_road);
     }
     view

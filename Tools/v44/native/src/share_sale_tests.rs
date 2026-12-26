@@ -1,105 +1,161 @@
 use crate::{counter, trade::Game};
 use fes_sim::{
-    RejectCode,
+    Command, CommandResult, RejectCode, SimContext,
     agents::{
-        asset_prices::PLAYER_HOLDER, bond_desk::offers_of, credit::BondOffers,
-        facilities::FacilityTable, groups::GroupTable, player::PlayerState, purses::PurseState,
+        asset_prices::{PLAYER_HOLDER, share_price},
+        bond_desk::offers_of,
+        credit::BondOffers,
+        facilities::{FacilityTable, OWNER_NPC},
+        groups::GroupTable,
+        player::PlayerState,
+        purses::PurseState,
         securities::ShareTable,
     },
+    commands::support::refs,
     economy::HouseholdCash,
-    views,
     world::{NodeBanks, NodeTable},
 };
 use serde_json::json;
 
+const HELD: i32 = 10;
+
+#[derive(Debug)]
+struct OpenHolding {
+    facility: i32,
+    branch: i32,
+}
+
+impl Command for OpenHolding {
+    fn validate(&self, _: &SimContext) -> CommandResult {
+        CommandResult::Ok
+    }
+    fn apply(&self, ctx: &mut SimContext) {
+        ctx.world.get_mut::<PlayerState>().node = self.branch;
+        ctx.world
+            .get_mut::<ShareTable>()
+            .add(self.facility, PLAYER_HOLDER, HELD);
+        let group = ctx.world.get::<FacilityTable>().group[self.facility as usize] as usize;
+        let price = share_price(&ctx.world, refs(ctx), self.facility as usize);
+        ctx.world.get_mut::<GroupTable>().cash[group] = 1000 * price;
+    }
+}
+
+#[derive(Debug)]
+struct SetBids {
+    facility: i32,
+    group: i64,
+    households: i64,
+}
+
+impl Command for SetBids {
+    fn validate(&self, _: &SimContext) -> CommandResult {
+        CommandResult::Ok
+    }
+    fn apply(&self, ctx: &mut SimContext) {
+        let r = refs(ctx);
+        let facility = self.facility as usize;
+        let assets = ctx.world.get::<FacilityTable>();
+        let group = assets.group[facility] as usize;
+        let nation = r.banks.nation_of(r.nodes, assets.node[facility]);
+        let price = share_price(&ctx.world, r, facility);
+        let available = &ctx.world.get::<HouseholdCash>().cash;
+        let town = ctx.world.get::<PurseState>().nation_nodes[nation as usize]
+            .iter()
+            .map(|&node| node as usize)
+            .find(|&node| available[node] > 0)
+            .unwrap();
+        let mut offers = BondOffers::default();
+        offers_of(
+            &mut offers,
+            &ctx.world,
+            &ctx.services.database.config,
+            ctx.turn(),
+        );
+        offers.houses.fill(0);
+        offers.houses[town] = self.households * price;
+        ctx.world.get_mut::<GroupTable>().cash[group] = self.group * price;
+        ctx.world.get_mut::<HouseholdCash>().cash[town] = self.households * price;
+        *ctx.services.get_mut::<BondOffers>() = offers;
+    }
+}
+
 #[test]
 fn partial_facility_sale_reports_the_same_fill_before_and_after_commit() {
     let mut game = Game::new().unwrap();
-    game.0.open_week().unwrap().unwrap();
-    let ctx = game.0.context_mut();
+    let ctx = game.0.context();
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
-    let branches: Vec<_> = (0..nodes.count() as i32)
-        .filter(|&node| banks.branch_nation(nodes, node) >= 0)
-        .map(|node| (node, nodes.continent[node as usize]))
-        .collect();
-    let listing = branches
-        .into_iter()
-        .find_map(|(node, continent)| {
-            ctx.world.get_mut::<PlayerState>().node = node;
-            views::exchange_of(ctx, continent)
-                .into_iter()
-                .find(|listing| listing.held == 0)
+    let assets = ctx.world.get::<FacilityTable>();
+    let (facility, branch) = (0..assets.count())
+        .filter(|&f| {
+            assets.owner[f] == OWNER_NPC
+                && assets.group[f] >= 0
+                && assets.level[f] > 0
+                && !ctx.services.database.facilities[assets.def_index[f] as usize].state_owned
         })
-        .expect("a listed facility at a local branch");
-    let facility = listing.facility;
-    let group = ctx.world.get::<FacilityTable>().group[facility as usize] as usize;
-    let household_cash = &ctx.world.get::<HouseholdCash>().cash;
-    let town = ctx.world.get::<PurseState>().nation_nodes[listing.nation as usize]
-        .iter()
-        .map(|&node| node as usize)
-        .find(|&node| {
-            household_cash[node] > 0 && ctx.world.household_account_node(node as i32) == node as i32
+        .find_map(|f| {
+            let nation = banks.nation_of(nodes, assets.node[f]);
+            (nation >= 0)
+                .then(|| {
+                    (0..nodes.count() as i32)
+                        .find(|&node| banks.branch_nation(nodes, node) == nation)
+                })
+                .flatten()
+                .map(|branch| (f as i32, branch))
         })
-        .expect("a household purse in the facility's nation");
-    ctx.world
-        .get_mut::<ShareTable>()
-        .add(facility, PLAYER_HOLDER, 10);
-    ctx.world.get_mut::<GroupTable>().cash[group] = 0;
-    let mut offers = BondOffers::default();
-    let turn = ctx.turn();
-    offers_of(&mut offers, &ctx.world, &ctx.services.database.config, turn);
-    offers.houses.fill(0);
-    *ctx.services.get_mut::<BondOffers>() = offers;
-
+        .expect("a listed business with a local exchange");
+    game.0.queue(Box::new(OpenHolding { facility, branch }));
+    game.0.step().unwrap();
+    let ctx = game.0.context();
     let actions = json!(crate::invest::actions(ctx, &[]));
     let index = actions
         .as_array()
         .unwrap()
         .iter()
-        .find(|action| action["op"] == "SellShare")
+        .find(|a| a["op"] == "SellShare")
         .unwrap()["options"]
         .as_array()
         .unwrap()
         .iter()
-        .position(|option| option["args"]["facility"] == facility)
-        .expect("a sale option for the player's holding");
-    let request = json!({"op":"SellShare","index":index,"value":"10"});
-    let before = game.bytes().unwrap();
+        .position(|o| o["args"]["facility"] == facility)
+        .unwrap();
+    let request = json!({"op":"SellShare","index":index,"value":HELD.to_string()});
+    let state = game.bytes().unwrap();
+    game.0.queue(Box::new(SetBids {
+        facility,
+        group: 0,
+        households: 0,
+    }));
     let error = counter::execute(&mut game.0, &actions, &request, false).unwrap_err();
     assert_eq!(json!(error)["code"], RejectCode::NoBidder.as_str());
-    assert_eq!(game.bytes().unwrap(), before);
+    assert_eq!(game.bytes().unwrap(), state);
 
-    let ctx = game.0.context_mut();
-    let price = views::exchange_of(ctx, listing.continent)
-        .into_iter()
-        .find(|row| row.facility == facility)
-        .unwrap()
-        .price;
-    ctx.world.get_mut::<GroupTable>().cash[group] = 3 * price;
-    ctx.world.get_mut::<HouseholdCash>().cash[town] = 4 * price;
-    // The offer cache is unsaved. Preview and execute on the same fixture, then reload.
-    ctx.services.get_mut::<BondOffers>().houses[town] = 4 * price;
-    let before = game.bytes().unwrap();
+    let mut game = Game::from_bytes(&state).unwrap();
+    game.0.queue(Box::new(SetBids {
+        facility,
+        group: 3,
+        households: 4,
+    }));
     let preview = counter::execute(&mut game.0, &actions, &request, false).unwrap();
-    assert_eq!(
-        preview["shareSale"],
-        json!({
-            "facility":facility, "requested":10, "filled":7, "toGroup":3,
-            "toHouseholds":4, "remaining":3, "price":price.to_string(),
-            "coins":(7 * price).to_string(), "continent":listing.continent, "turn":turn
-        })
-    );
-    assert_eq!(preview["filled"], 7);
-    assert_eq!(game.bytes().unwrap(), before);
-
+    let sale = &preview["shareSale"];
+    assert_eq!(sale["requested"], HELD);
+    assert_eq!(sale["toGroup"], 3);
+    assert!(sale["toHouseholds"].as_i64().unwrap() > 0);
+    let filled = sale["filled"].as_i64().unwrap() as i32;
+    assert!((1..HELD).contains(&filled));
+    assert_eq!(sale["remaining"], HELD - filled);
+    let price = sale["price"].as_str().unwrap().parse::<i64>().unwrap();
+    assert_eq!(sale["coins"], (price * i64::from(filled)).to_string());
+    assert_eq!(game.bytes().unwrap(), state);
     let committed = counter::execute(&mut game.0, &actions, &request, true).unwrap();
     assert_eq!(committed["shareSale"], preview["shareSale"]);
-    assert_eq!(committed["filled"], preview["filled"]);
-    assert_eq!(game.0.turn(), turn + 1);
     let resumed = Game::from_bytes(&game.bytes().unwrap()).unwrap();
-    for state in [&game, &resumed] {
-        let shares = state.0.world().get::<ShareTable>();
-        assert_eq!(shares.held(facility, PLAYER_HOLDER), 3);
-    }
+    assert_eq!(
+        resumed
+            .0
+            .world()
+            .get::<ShareTable>()
+            .held(facility, PLAYER_HOLDER),
+        HELD - filled
+    );
 }

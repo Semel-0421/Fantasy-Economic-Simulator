@@ -180,7 +180,7 @@ impl Game {
             "actions":actions,
             "holdings":crate::holdings::holdings(ctx, !self.0.is_scenario()),
             "knownQuotes":crate::journey::known_quotes(&self.0),"settlement":crate::journey::settlement(&self.0)?,
-            "journey":crate::journey::view(ctx),"board":crate::orders::view(ctx, !self.0.is_scenario()),
+            "journey":crate::journey::view(ctx),"board":crate::orders::view(ctx),
             "dataHash": self.0.data_hash().to_string()
         });
         if !self.0.is_scenario() {

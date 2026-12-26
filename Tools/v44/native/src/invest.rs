@@ -168,7 +168,9 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
             .iter()
             .find(|short| short.holding.venture == venture && short.holding.asset == asset)
         {
-            covers.push(json!({"label":format!("{label} · 미상환 {}주",h.count),"args":args}));
+            covers.push(
+                json!({"label":format!("{label} · 미상환 {}주",short.holding.count),"args":args}),
+            );
         }
     };
     for market in markets.iter().filter(|market| market.tradable != 0) {

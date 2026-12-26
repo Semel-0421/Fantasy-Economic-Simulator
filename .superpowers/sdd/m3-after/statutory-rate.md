@@ -1,4 +1,6 @@
-# Order W8: statutory interest on late debts
+# Orders W8 and W8b: statutory interest on late debts
+
+**W8b (small debts, open carriages, commissions) is at the end.** Where it differs from the W8 part, W8b holds: wages now bear interest, and the two debts under "Not covered" are covered.
 
 Built and measured on `348e7280` (rust-port after "Join W2"), without U and T. The two commits were then put on `claude/eager-planck-4wbhpn` after `c11154c2`; they applied without a conflict and need nothing from U or T. Design: `2026-12-26-overdue-interest-design.md`, sections 1 to 5. Model: Opus, no subagents.
 
@@ -75,7 +77,7 @@ Damages to shippers and consignors, tax refunds and severance tax were never lat
 
 The games differ from the first weeks on (flat from week 4), so with one seed these numbers do not show what the interest itself caused. How much of the interest was paid and how much written off was not measured.
 
-## Open questions for the lead
+## Open questions for the lead (both answered by W8b)
 
 1. **Wages:** leave them without interest in practice, or work out the interest on the sum a debtor owes of one kind to one creditor and add it to the oldest debt? The second needs no saved field either. I would do it: otherwise the share for wages has no effect at today's wage.
 2. Shall the two debts under "Not covered" bear interest? Both would need a saved week.
@@ -85,4 +87,102 @@ The games differ from the first weeks on (flat from week 4), so with one seed th
 - fmt, and clippy with `-D warnings`: clean.
 - 1,149 tests of `fes-data`, `agents::` and the neighbouring names, and 215 integration tests (exits, coins, saves, settlement, banks, finance, tax books, consignment): all passed.
 - Again on `claude/eager-planck-4wbhpn`, with U and T underneath: 1,170 tests of `fes-data`, `agents::` and the neighbouring integration tests passed; fmt and clippy clean. The five-year runs were not repeated there.
+- Not run: the full default suite, golden records, benches.
+
+---
+
+# Order W8b
+
+Commits after `f79fd3ad` on `claude/eager-planck-4wbhpn`: `f507364a` (point 1) and `12d458f1` (point 2). Each was cherry-picked alone on top of `e06a2d57`, on `348e7280` and on `origin/rust-port` (`a7185c1d`): no conflict. All three together also go onto `origin/rust-port`.
+
+## Read this first
+
+- **Nothing in the game ever collects an unpaid commission.** `commission_balance` is written at the sale and read by nobody but the save check; when the agency is cleared at a quarter's end, it is gone. The interest now runs on it as ordered, but it is never paid. A rule that collects the commission is a new rule, so I did not write one (question 1).
+- **One line is left for the join.** A company's debts count the open delay penalty of its carriages; the interest on that penalty is not in it yet. On rust-port that line was rewritten by the speed repairs, so a change here would have broken the cherry-pick. In `partnership/assets.rs`, `all_claims`, replace `let due = terms.penalty - ...penalties_paid;` with:
+
+  ```rust
+  let progress = table.carriage_progress.get(id)?;
+  let interest = progress.late_liability.map_or(0, |late| late.penalty_interest);
+  let due = terms.penalty - progress.penalties_paid + interest;
+  ```
+
+  The open damages themselves are not counted there either, before and after this order.
+- **Share 0 is still today's game:** all 260 week hashes and all event counts are equal to `c11154c2` (this branch before W8), flat and living. For this comparison the new part of the save section was left out of the hash.
+
+## Point 1: which kinds are summed
+
+The rule: a kind is summed when nothing else depends on which of its debts carries the interest. One sum per debtor, creditor and kind, and also per currency and per member the debt names, because a debt of a member is that member's cost. One rounding; the oldest debt takes the interest (of equal age: the first in the table).
+
+| Kind | Summed? | Why |
+|---|---|---|
+| Wages, upkeep (own, employer's), route fees (own, employer's), supply advances, insurance claims, severance tax, tax refunds, tolls in the debt table, damages a merchant took over as its own debts | yes | |
+| Tolls kept with a carriage | per dispatch | Their payment is booked on the dispatch |
+| Company tax | no | The ledger shares it out by period |
+| Custody claims (damages, penalties, storage costs) | no | Their contracts record what was paid |
+| Capital debts | no | Each has its own week of takeover |
+| Open carriages, commissions | no | One record per contract |
+
+Own and employer's upkeep are two kinds of debt with one share, so they are summed apart. A wage paid is also linked to the dispatches of the week it was earned; the interest follows the oldest wage there (statistics only).
+
+What still rounds to 0: a sum below about 515 coins at 10 %. In the runs that is 1.6 % (flat) and 0.9 % (living) of the late wages by value.
+
+## Point 2: the two debts
+
+**Open carriage.** New: `CarriageProgress::late_liability` (first week unpaid, interest on the damages, interest on the penalty). It is set when a settlement could not be paid in full and removed when all is paid. The interest runs at the share of damages, on what is open plus earlier interest. The delay penalty itself is worked out as before. Payment covers the damages first, then their interest, so interest never counts as damages made good. When the carrier fails, the claim takes the open rest and the interest, and the record is removed.
+
+**Commission.** New: `AgencyTerms::commission_since`. The interest is added to `commission_balance`. Its key is `statutory.commission_permille`, default 1000: none of the twelve kinds is the same thing.
+
+**Save.** `agents.contracts` goes from version 15 to 16. The new fields stand at the end of the section, so everything before them is unchanged. Version 15 loads; 14 and older are refused as before. In an older save an unpaid commission is late from the week of loading. An unpaid carriage gets its week from its first settlement after loading, which runs in that same week.
+
+## What I decided myself
+
+- The claim made from a late carriage keeps the week of closing as its date, not the first unpaid week. An older date would change the order of payment also at share 0.
+- Damages whose value at the deadline is not known yet bear nothing: there is no sum.
+- Amounts that cannot be paid because an exchange rate is missing do grow, as in W8.
+- `missing_units` moved from `custody/freight.rs` to `CarriageTerms`, so that the interest and the claim count the same units.
+
+## Tests
+
+- Point 1: four new tests. Three failed first (thirty debts of 150 owe 8 more after a week; payment; write-off). The one on debts that must not be summed passed before and after.
+- Point 2: seven new tests, all failed first: the open carriage with a save and load in the middle, part payment, the claim, an older save; the commission, its own share, its save and an older save.
+- Changed tests: the version number in `contracts_tests.rs` and `old_save.rs`.
+
+## Five years, small set, seed 1
+
+"Before" is `c11154c2`, "W8" is `e06a2d57`, both with U and T underneath; so the flat numbers differ from the table above. Each run took under a minute. The coin gap is 0 in all runs.
+
+| Interest added | Flat: W8 / W8b | Living: W8 / W8b |
+|---|---|---|
+| Wages | 0 / 5,987 | 0 / 18,255 |
+| Upkeep, employer | 114,061 / 151,481 | 76,175 / 119,004 |
+| Upkeep, own | 8,224 / 8,782 | 6,077 / 5,625 |
+| Route fees (own and employer) | 3,741 / 4,855 | 16,088 / 10,620 |
+| Tolls | 20,360 / 17,518 | 74,672 / 31,912 |
+| Company tax | 47,493 / 44,739 | 43,574 / 8,658 |
+| Supply advances | 234,696 / 96,476 | 351,890 / 405,349 |
+| Insurance claims | 81,413 / 72,453 | 394,577 / 395,026 |
+| Partners' capital | 0 / 0 | 0 / 237 |
+| **All** | **509,988 / 402,291** | **963,053 / 994,686** |
+
+Open carriages and commissions were never late in these runs: only the tests cover them.
+
+| Events | Flat: before / W8 / W8b | Living: before / W8 / W8b |
+|---|---|---|
+| Merchants bankrupt | 212 / 207 / 218 | 134 / 165 / 137 |
+| Loans written off | 80 / 73 / 79 | 59 / 70 / 62 |
+| NPC loans defaulted | 91 / 90 / 92 | 75 / 70 / 58 |
+| Supply contracts broken | 4 / 5 / 2 | 18 / 19 / 18 |
+| Company bonds defaulted | 27 / 27 / 27 | 21 / 23 / 24 |
+
+The games part in the first weeks, so with one seed these differences do not show an effect of the interest.
+
+## Open question for the lead
+
+1. Shall an unpaid commission be collected at all, for example at the next sale or as a debt of the consignor when the agency closes?
+
+## Checks
+
+- fmt, and clippy with `-D warnings`: clean.
+- 1,195 tests of `fes-data`, `agents::` and the neighbouring integration tests passed. After that, two small changes (a simpler sum in point 1, the date of the claim); 468 tests of the modules touched passed again.
+- On `origin/rust-port` with W8 and point 2: 76 tests of the two orders passed.
 - Not run: the full default suite, golden records, benches.

@@ -264,7 +264,10 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     if(units){
       const min=units.dataset?.moneyMinimum
       p.value=min==null?units.value:window.v44Money.parse(units.value,min)
-      if(p.value==null)throw Error('금액을 확인하세요.')
+      if(p.value==null){
+        units.ariaInvalid='true'
+        throw Error('금액을 확인하세요.')
+      }
     }
     return p
   }

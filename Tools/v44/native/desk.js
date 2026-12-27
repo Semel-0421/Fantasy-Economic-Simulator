@@ -625,7 +625,11 @@
       if(['preview','buy','sell'].includes(op))moments.refuse()
       cancel()
       notice(error?.message || '요청을 처리하지 못했습니다.')
-      byId(({previewTake:'qty',previewTravel:'depart',wait:'waitRoad',previewCounter:'previewCounter',counter:'previewCounter',preview:'qty',buy:'preview',sell:'preview'})[op] ?? op)?.focus()
+      const invalid=op==='previewCounter' && stage.querySelector('#units[aria-invalid="true"]')
+      if(invalid){
+        invalid.setAttribute('aria-errormessage','notice')
+        invalid.focus()
+      }else byId(({previewTake:'qty',previewTravel:'depart',wait:'waitRoad',previewCounter:'previewCounter',counter:'previewCounter',preview:'qty',buy:'preview',sell:'preview'})[op] ?? op)?.focus()
     } finally {
       loadingView.clear()
       busy = false
@@ -654,6 +658,17 @@
   }
   root.addEventListener('focusin',({target})=>{
     if(target.matches('.frontage [data-facility]'))target.scrollIntoView({block:'nearest',inline:'nearest'})
+  })
+  root.addEventListener('input',({target})=>{
+    if(screen!=='services')return
+    const units=byId('units')
+    if(units?.ariaInvalid!=='true')return
+    if(target===units){
+      if(window.v44Money.parse(units.value,units.dataset.moneyMinimum)==null)return
+    }else if(!['choice','bankOrder','group','privateBank'].includes(target.id))return
+    units.removeAttribute('aria-invalid')
+    units.removeAttribute('aria-errormessage')
+    notice('')
   })
   root.addEventListener('change',event=>{
     if(screen==='map' && ['guards','insurance'].includes(event.target.id)){

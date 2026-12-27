@@ -195,3 +195,18 @@ Built on the unrepaired lot book, since part 2 stopped. The world hash is the kn
 - Of the 697,634 lots in the largest row, 158,443 belong to facilities a bank holds.
 - So most of the growth is unsold stock. How much a balanced economy would remove cannot be read from this: a shelf that sells out in a quarter still holds one entry for each delivery of that quarter.
 - The ages are estimated from the arrival sequence, with the entries of year 3 cut into four equal parts. Pledged or reserved lots can make a shelf look older than its sales.
+
+## Follow-up of the review of part 3: tests of the kept best trips
+
+Tests only, on `origin/rust-port` `f4d9f310`. Four tests in `quotes/hiring_tests.rs` go through `ShelfQuotes::row_loads`, `Comparison::direct_row` and `Comparison::row_loads` on a small world. The unit tests of the crate build only with `testing`. So each fault was put in by hand **with the two comparisons of `testing` switched off** (in `Memo::get` and `assert_best_trips`), to see that the new test alone finds it:
+
+| Fault put in | Test that fails |
+|---|---|
+| (a) `row_loads.clear()` left out | `another_shelf_or_facility_looks_the_row_up_again` |
+| (b) `units` out of the key | `lots_of_different_size_on_one_shelf_get_their_own_trips` |
+| (b) `skips` out of the key | `a_row_taken_by_the_first_lot_is_compared_but_not_offered` |
+| (c) `None` first, then a price: price lost | `a_destination_left_to_outside_carriage_hides_no_priced_trip_of_the_same_load` |
+| (c) a price first, then `None`: price lost | the same |
+
+- Each test requires a case where a mix-up would show, and fails when the world has none. For (c) it looks from week 1 on, for at most a year.
+- `fmt` and `clippy -p fes-sim --all-targets --all-features` clean; tests of `remote_sale`: 28 run, 28 passed.

@@ -1,8 +1,15 @@
 //! An auction nobody won: who buys, and at which reserve (order S2-C part 3).
 use super::auction_title_tests::{map, Rig};
 use super::*;
+use crate::agents::asset_prices::{households_holder, share_price, short_required, PLAYER_HOLDER};
 use crate::agents::banks::pay_into_deposit;
 use crate::agents::groups::{KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
+use crate::agents::private_banks::deposits::deposit;
+use crate::agents::private_banks::fund::fund_holder;
+use crate::agents::private_banks::PrivateBanks;
+use crate::agents::share_capital::ShareCapital;
+use crate::agents::shorts::purse_of_bank;
+use crate::agents::{ShareTable, ShortTable};
 use crate::commands::bank::Bid;
 use crate::commands::{Command, CommandResult};
 use crate::SimClock;
@@ -124,7 +131,8 @@ fn the_reserve_falls_by_steps_to_its_floor() {
     assert_eq!(reserves(1, |_| {}, &weeks[2..5]), [1, 1, 1]);
     assert_eq!(reserves(0, |_| {}, &weeks[2..5]), [0, 0, 0]);
     let flat = |c: &mut SimulationConfig| c.auction_cut_permille = 0;
-    assert_eq!(reserves(1_000, flat, &[4, 10_000]), [1_000, 1_000]);
+    // A step of nothing ends the steps.
+    assert_eq!(reserves(1_000, flat, &[4, i32::MAX - 50]), [1_000, 1_000]);
     let whole = |c: &mut SimulationConfig| c.auction_cut_permille = 1_000;
     assert_eq!(reserves(1_000, whole, &[3, 4]), [1_000, 300]);
     let nothing = |c: &mut SimulationConfig| {
@@ -133,6 +141,17 @@ fn the_reserve_falls_by_steps_to_its_floor() {
     assert_eq!(reserves(1_000, nothing, &[4]), [1]);
     let fixed = |c: &mut SimulationConfig| c.auction_floor_permille = 1_000;
     assert_eq!(reserves(1_000, fixed, &[4, 400]), [1_000, 1_000]);
+}
+
+#[test]
+fn the_reserve_can_be_read_at_any_turn() {
+    let mut auctions = AuctionTable::default();
+    auctions.closes_turn.push(-10);
+    auctions.reserve_price.push(1_000);
+    let config = SimulationConfig::defaults();
+    let floor = auctions.reserve_at(0, &config, 1_000_000);
+    assert_eq!(auctions.reserve_at(0, &config, i32::MAX), floor);
+    assert_eq!(auctions.reserve_at(0, &config, i32::MIN), 1_000);
 }
 
 #[test]
@@ -294,6 +313,97 @@ fn a_bid_without_the_coins_for_the_arrears_does_not_win() {
     assert_eq!(rig.buyer(), family);
     let facilities = rig.sim.world().get::<FacilityTable>();
     assert_eq!(facilities.owner[rig.f], OWNER_NPC);
+}
+
+/// The facility has one share, sold short at the trade bank of its nation by `seller`; returns the
+/// bank.
+fn sell_the_share_short(rig: &mut Rig, seller: impl Fn(i32) -> i32) -> i32 {
+    let f = rig.f;
+    let ctx = rig.sim.context_mut();
+    let node = ctx.world.get::<FacilityTable>().node[f];
+    let nation = ctx
+        .services
+        .get::<NodeBanks>()
+        .nation_of(ctx.services.get::<NodeTable>(), node);
+    let config = &ctx.services.database.config;
+    let world = &mut ctx.world;
+    let rows = world.get::<FacilityTable>().count();
+    let capital = world.get_mut::<ShareCapital>();
+    capital.fit(rows, 0, config);
+    capital.facility_shares[f] = 1;
+    let [_, bank] = world.get::<PrivateBanks>().of_nation(nation);
+    let shares = world.get_mut::<ShareTable>();
+    shares.add(f as i32, households_holder(nation), 1);
+    let shorts = world.get_mut::<ShortTable>();
+    shorts.add(seller(bank), false, f as i32, bank, 1);
+    bank
+}
+
+/// The write-off pays the bid out of the deposit that covers the short's margin and the arrears.
+#[test]
+fn the_arrears_leave_the_players_hands_before_the_write_off_closes_their_short() {
+    for carried in [0, 25, -5] {
+        let mut rig = Rig::without_buyers();
+        let f = rig.f;
+        rig.sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = -40;
+        let bank = sell_the_share_short(&mut rig, |_| PLAYER_HOLDER);
+        let vault = Account::BankVault(bank);
+        let margin =
+            rig.with_bank(|b| short_required(b.world, b.r, bank, b.r.db.config.short_open_share));
+        let bid = margin + 10;
+        let world = &mut rig.sim.context_mut().world;
+        let purse = purse_of_bank(world, bank);
+        let held = margin + bid + 40 - carried;
+        world.get_mut::<PlayerState>().coins.fill(held);
+        assert_eq!(deposit(world, purse, bank, held), held);
+        world.get_mut::<PlayerState>().coins.fill(carried);
+        world.get_mut::<AuctionTable>().player_bid[0] = bid;
+        let coins = rig.coins();
+
+        rig.close_due();
+
+        assert_eq!(rig.coins(), coins);
+        let world = rig.sim.world();
+        let facilities = world.get::<FacilityTable>();
+        assert_eq!((facilities.owner[f], facilities.cash[f]), (OWNER_PLAYER, 0));
+        assert_eq!(player_deposit_in(world, vault), 0);
+        assert_eq!(purse.spendable(world), Some(0));
+        assert_eq!(world.get::<ShortTable>().count(), 0);
+    }
+}
+
+/// The fund that is short of the facility offers the buyer a share of another facility of theirs.
+#[test]
+fn a_familys_payment_leaves_its_hands_before_a_fund_offers_it_its_own_share() {
+    let mut rig = Rig::without_buyers();
+    let (f, family) = (rig.f, rig.family as i32);
+    let bank = sell_the_share_short(&mut rig, fund_holder);
+    let other = usize::from(f == 0);
+    let world = &mut rig.sim.context_mut().world;
+    let facilities = world.get_mut::<FacilityTable>();
+    (facilities.owner[other], facilities.group[other]) = (OWNER_NPC, family);
+    let shares = world.get_mut::<ShareTable>();
+    shares.add(other as i32, fund_holder(bank), 1);
+    let (price, start) = rig.with_bank(|b| {
+        let start = b.buyers_contribution(f, false) + b.world.get::<FacilityTable>().cash[f];
+        (share_price(b.world, b.r, other), start)
+    });
+    let world = &mut rig.sim.context_mut().world;
+    world.get_mut::<FacilityTable>().cash[f] = start - price;
+    let reserve = world.get::<AuctionTable>().reserve_price[0];
+    world.get_mut::<GroupTable>().cash[family as usize] = reserve + price;
+    let coins = rig.coins();
+
+    assert_eq!(rig.buyer(), family);
+
+    assert_eq!(rig.coins(), coins);
+    let world = rig.sim.world();
+    assert_eq!(world.get::<FacilityTable>().cash[f], start);
+    assert_eq!(rig.cash(family), 0);
+    let held = world
+        .get::<ShareTable>()
+        .held(other as i32, fund_holder(bank));
+    assert_eq!(held, 1);
 }
 
 #[test]

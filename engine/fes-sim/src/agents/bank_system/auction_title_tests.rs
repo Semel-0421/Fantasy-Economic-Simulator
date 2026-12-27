@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::credit::SecuredBill;
 use crate::agents::facilities::OWNER_BANK;
 use crate::agents::money_ledger::family_at;
+use crate::agents::private_banks::{deposits::CustodyTable, fund::FundTable};
 use crate::agents::requests::settle::land_flights;
 use crate::agents::requests::{NewRequest, Poster, Request};
 use crate::agents::BillRoom;
@@ -196,6 +197,8 @@ impl Rig {
             &bank.reserve,
             &bank.international_reserve,
             &bank.national_custody,
+            &world.get::<CustodyTable>().vault,
+            &world.get::<FundTable>().coins,
         ]
         .into_iter()
         .flatten()

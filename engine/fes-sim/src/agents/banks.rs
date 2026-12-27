@@ -479,13 +479,14 @@ impl AuctionTable {
         let first = self.reserve_price[a];
         let share = |of: i64, permille: i32| (i128::from(of) * i128::from(permille) / 1000) as i64;
         let floor = share(first, config.auction_floor_permille).max(1);
-        let cuts = (turn - self.closes_turn[a]).max(0) / config.auction_cut_weeks;
+        let late = turn.saturating_sub(self.closes_turn[a]).max(0);
         let mut reserve = first;
-        for _ in 0..cuts {
-            if reserve <= floor {
+        for _ in 0..late / config.auction_cut_weeks {
+            let next = share(reserve, 1000 - config.auction_cut_permille).max(floor);
+            if next >= reserve {
                 break;
             }
-            reserve = share(reserve, 1000 - config.auction_cut_permille).max(floor);
+            reserve = next;
         }
         reserve
     }

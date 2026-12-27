@@ -98,6 +98,20 @@ fn part1(c: &SimulationConfig, m: &mut Fields) {
     put(m, "VillageWageAwayShare", fx_str(c.village_wage_away_share));
 }
 
+/// The owner habits and aid policy keys (DEC-150), in declaration order.
+fn aid_fields(c: &SimulationConfig, m: &mut Fields) {
+    put(m, "AidHabitCalculating", fx_str(c.aid_habit_calculating));
+    put(m, "AidHabitCustomary", fx_str(c.aid_habit_customary));
+    put(m, "AidHabitFrugal", fx_str(c.aid_habit_frugal));
+    put(m, "AidSubsidyShare", fx_str(c.aid_subsidy_share));
+    put(m, "AidPolicyYears", json!(c.aid_policy_years));
+    put(
+        m,
+        "AidMandatePricePermille",
+        json!(c.aid_mandate_price_permille),
+    );
+}
+
 fn part2(c: &SimulationConfig, m: &mut Fields) {
     put(m, "MigrationMaxShare", fx_str(c.migration_max_share));
     put(
@@ -113,6 +127,8 @@ fn part2(c: &SimulationConfig, m: &mut Fields) {
         "FacilityUnaidedOutput",
         fx_str(c.facility_unaided_output),
     );
+    put(m, "FacilityAidedGradeUp", fx_str(c.facility_aided_grade_up));
+    aid_fields(c, m);
     put(
         m,
         "InvestmentPaybackYears",
@@ -185,8 +201,19 @@ fn part3(c: &SimulationConfig, m: &mut Fields) {
     put(m, "LaborLongRunResponse", fx_str(c.labor_long_run_response));
     put(m, "LaborMerchantWage", fx_str(c.labor_merchant_wage));
     put(m, "LaborMerchantBuffer", fx_str(c.labor_merchant_buffer));
+    put(m, "LaborWeeklyWage", long_str(c.labor_weekly_wage));
+    put(
+        m,
+        "LaborForcedDismissalWeeks",
+        c.labor_forced_dismissal_weeks.into(),
+    );
     put(m, "TaxHousehold", fx_str(c.tax_household));
     put(m, "TaxCompany", fx_str(c.tax_company));
+    put(
+        m,
+        "TaxStateAllotmentPermille",
+        json!(c.tax_state_allotment_permille),
+    );
     put(m, "DefenseShare", fx_str(c.defense_share));
     put(m, "DefenseMaintenance", fx_str(c.defense_maintenance));
     put(m, "DefenseIntervalWeeks", json!(c.defense_interval_weeks));
@@ -223,6 +250,11 @@ fn part4(c: &SimulationConfig, m: &mut Fields) {
     put(m, "StateHighwayBonus", fx_str(c.state_highway_bonus));
     put(m, "StateFacilityLevy", fx_str(c.state_facility_levy));
     put(m, "PolicyStep", fx_str(c.policy_step));
+    put(
+        m,
+        "PolicyCompanyTaxStepPermille",
+        json!(c.policy_company_tax_step_permille),
+    );
     put(m, "PolicyMaxSteps", json!(c.policy_max_steps));
     put(m, "PolicyMoveThreshold", fx_str(c.policy_move_threshold));
     put(m, "PolicyResistance", fx_str(c.policy_resistance));
@@ -236,7 +268,6 @@ fn part5(c: &SimulationConfig, m: &mut Fields) {
     put(m, "JobsPerMerchantGroup", json!(c.jobs_per_merchant_group));
     put(m, "NpcLobbyShare", fx_str(c.npc_lobby_share));
     put(m, "PolicyLossTilt", fx_str(c.policy_loss_tilt));
-    put(m, "InflationOpposition", fx_str(c.inflation_opposition));
     put(m, "MerchantsPerNode", json!(c.merchants_per_node));
     put(m, "MerchantClassCash", long_arr(&c.merchant_class_cash));
     put(
@@ -287,6 +318,28 @@ fn part6(c: &SimulationConfig, m: &mut Fields) {
         fx_str(c.contract_discount_per_unit),
     );
     put(m, "ContractMaxDiscount", fx_str(c.contract_max_discount));
+    put(
+        m,
+        "CarriageAllowancePermille",
+        json!(c.carriage_allowance_permille),
+    );
+    put(
+        m,
+        "CarriageReplacementWeeks",
+        json!(c.carriage_replacement_weeks),
+    );
+    put(
+        m,
+        "CarriageWeeklyPenaltyPermille",
+        json!(c.carriage_weekly_penalty_permille),
+    );
+    put(
+        m,
+        "CarriageDeadlineMarginWeeks",
+        json!(c.carriage_deadline_margin_weeks),
+    );
+    put(m, "AgencyContractWeeks", json!(c.agency_contract_weeks));
+    put(m, "AgencyPenaltyPermille", json!(c.agency_penalty_permille));
     put(
         m,
         "StrategicSubsidyShare",
@@ -426,6 +479,22 @@ fn part9(c: &SimulationConfig, m: &mut Fields) {
     put(m, "RoadBuildWeeks", json!(c.road_build_weeks));
     put(m, "GroupStartCash", long_arr(&c.group_start_cash));
     put(m, "CompaniesPerNation", json!(c.companies_per_nation));
+    put(m, "RelocationFixedCost", long_str(c.relocation_fixed_cost));
+    put(
+        m,
+        "RelocationMinimumWeeks",
+        json!(c.relocation_minimum_weeks),
+    );
+    put(
+        m,
+        "RelocationBandMaxRows",
+        json!(c.relocation_band_max_rows),
+    );
+    put(
+        m,
+        "RelocationWeeklyCaps",
+        long_arr(&c.relocation_weekly_caps),
+    );
     put(m, "GuildFee", long_str(c.guild_fee));
     put(
         m,
@@ -442,11 +511,6 @@ fn part10(c: &SimulationConfig, m: &mut Fields) {
         m,
         "BankInitialReserveShare",
         fx_str(c.bank_initial_reserve_share),
-    );
-    put(
-        m,
-        "DepositInterestPerYear",
-        fx_str(c.deposit_interest_per_year),
     );
     put(m, "ExchangeFee", fx_str(c.exchange_fee));
     put(m, "LoanInterestPerYear", fx_str(c.loan_interest_per_year));
@@ -468,7 +532,7 @@ fn part10(c: &SimulationConfig, m: &mut Fields) {
     put(
         m,
         "FacilityMaxListedShares",
-        json!(c.facility_max_listed_shares),
+        json!(c.facility_max_outside()),
     );
     put(m, "LandValue", long_arr(&c.land_value));
 }
@@ -509,8 +573,6 @@ fn part11(c: &SimulationConfig, m: &mut Fields) {
         "FinancialEventEndReserveRatio",
         fx_str(c.financial_event_end_reserve_ratio),
     );
-    put(m, "BankRunDrain", fx_str(c.bank_run_drain));
-    put(m, "BankRunWithdrawShare", fx_str(c.bank_run_withdraw_share));
     put(m, "MarketCreditShare", fx_str(c.market_credit_share));
     put(m, "MarketCreditWeight", fx_str(c.market_credit_weight));
     put(m, "MarketMomentum", fx_str(c.market_momentum));
@@ -526,11 +588,6 @@ fn part12(c: &SimulationConfig, m: &mut Fields) {
         m,
         "MarketPropertyIdleWeight",
         fx_str(c.market_property_idle_weight),
-    );
-    put(
-        m,
-        "MarketVentureIdleWeight",
-        fx_str(c.market_venture_idle_weight),
     );
     put(m, "MarketRepayShare", fx_str(c.market_repay_share));
     put(m, "MarketCrunchShare", fx_str(c.market_crunch_share));
@@ -561,7 +618,6 @@ fn part13(c: &SimulationConfig, m: &mut Fields) {
     put(m, "CrunchLiftsRates", json!(c.crunch_lifts_rates));
     put(m, "GroupListPremium", fx_str(c.group_list_premium));
     put(m, "GroupBuybackPremium", fx_str(c.group_buyback_premium));
-    put(m, "BankRunCover", fx_str(c.bank_run_cover));
     put(m, "RateSpikeMultiplier", fx_str(c.rate_spike_multiplier));
     put(
         m,
@@ -688,24 +744,10 @@ fn part16(c: &SimulationConfig, m: &mut Fields) {
     put(m, "PriceAnchorRate", fx_str(c.price_anchor_rate));
     put(m, "StockPressure", fx_str(c.stock_pressure));
     put(m, "MinPrice", json!(c.min_price));
-    put(m, "MintRatePerYear", fx_str(c.mint_rate_per_year));
-    put(m, "InitialGoldReserve", long_str(c.initial_gold_reserve));
-    put(
-        m,
-        "InitialSilverReserve",
-        long_str(c.initial_silver_reserve),
-    );
     put(m, "InitialCoinSupply", long_str(c.initial_coin_supply));
-    put(m, "CoinsPerGoldUnit", long_str(c.coins_per_gold_unit));
 }
 
 fn part17(c: &SimulationConfig, m: &mut Fields) {
-    put(m, "CoinsPerSilverUnit", long_str(c.coins_per_silver_unit));
-    put(
-        m,
-        "CurrencyEndowmentSpreadPermille",
-        json!(c.currency_endowment_spread_permille),
-    );
     put(m, "GuidanceDecayPerTurn", fx_str(c.guidance_decay_per_turn));
     put(
         m,

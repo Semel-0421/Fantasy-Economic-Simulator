@@ -1,0 +1,42 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 6.32s
+────────────
+ Nextest run ID d79922b7-d301-46ad-8a8e-bf95d8844a19 with nextest profile: default
+    Starting 1 test across 1 binary (7 tests skipped)
+        PASS [  19.010s] (1/1) fes-sim::living_start living_start_free_mode
+────────────
+     Summary [  19.010s] 1 test run: 1 passed, 7 skipped
+        PASS [  19.010s] (1/1) fes-sim::living_start living_start_free_mode
+  stdout ───
+
+    running 1 test
+    free seed 1: start in 2.0587254s
+    free seed 1: gaps above the trade band 46/140 (32.9%)
+    free seed 1: continent 0 short 13, surplus 14 (region, necessity)
+    free seed 1: continent 1 short 7, surplus 20 (region, necessity)
+    free seed 1: continent 0 hand tools 88 of need 69 (128%)
+    free seed 1: continent 1 hand tools 80 of need 65 (123%)
+    free seed 1: chronicle 4 lines, 4 planned
+    free seed 1: bankrupt count 0 / 348
+    free seed 1: bankrupt year 1 0.0%, worst later 0.0%
+    free seed 2: start in 1.9426439s
+    free seed 2: gaps above the trade band 50/140 (35.7%)
+    free seed 2: continent 0 short 12, surplus 14 (region, necessity)
+    free seed 2: continent 1 short 6, surplus 20 (region, necessity)
+    free seed 2: continent 0 hand tools 68 of need 63 (108%)
+    free seed 2: continent 1 hand tools 60 of need 61 (98%)
+    free seed 2: chronicle 4 lines, 4 planned
+    free seed 2: bankrupt count 0 / 335
+    free seed 2: bankrupt year 1 0.0%, worst later 0.0%
+    free seed 3: start in 2.0275866s
+    free seed 3: gaps above the trade band 48/140 (34.3%)
+    free seed 3: continent 0 short 13, surplus 13 (region, necessity)
+    free seed 3: continent 1 short 6, surplus 24 (region, necessity)
+    free seed 3: continent 0 hand tools 88 of need 67 (131%)
+    free seed 3: continent 1 hand tools 80 of need 60 (133%)
+    free seed 3: chronicle 4 lines, 4 planned
+    free seed 3: bankrupt count 0 / 339
+    free seed 3: bankrupt year 1 0.0%, worst later 0.0%
+    test living_start_free_mode ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 18.99s

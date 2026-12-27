@@ -1,18 +1,30 @@
 //! Spec 5.2a: a command's preview, made after other commands were queued the same week, equals the
 //! player's position once the next Commands phase applied them all (coins, cargo, stock).
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
+use crate::walk::{traveller, Traveller};
 
 use common::data_dir;
-use fes_data::FileDataSource;
+use common::land::EAST;
+use fes_core::QualityGrade;
+use fes_data::database::GameDatabase;
+use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::FacilityTable;
+use fes_sim::agents::player::PlayerState;
+use fes_sim::agents::GroupTable;
+use fes_sim::commands::journey::PlannedJourney;
+use fes_sim::commands::Command;
+use fes_sim::economy::pricing::fresh::FreshGroups;
+use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::{SimPhase, System};
 use fes_sim::preview::{position, CommandPreview};
 use fes_sim::scenario::ScenarioDef;
-use fes_sim::world::NodeTable;
+use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::world::{Criterion, NodeTable};
 use fes_sim::{
-    Module, PlayerCommand as P, SimBuilder, SimContext, SimError, SimEventRecord as E, Simulation,
-    SimulationBuilder,
+    Module, PlayerCommand as P, RejectReason, SimBuilder, SimContext, SimError,
+    SimEventRecord as E, Simulation, SimulationBuilder,
 };
 
 const VILLAGE: &str = "aur_n1_r1_c1_v1";
@@ -68,14 +80,34 @@ fn build(start: &str) -> Simulation {
     );
     let def = ScenarioDef::parse(&text).expect("scenario");
     let source = FileDataSource::new(data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
+    // Nothing spoils: a dealer takes the expected loss off its bid, for produce down to no bid.
+    let mut db = GameDatabase::load(&source).expect("database");
+    fes_sim::testing::stop_spoilage(&mut db);
+    let map = MapDef::load(&source).expect("map");
+    let mut sim = SimulationBuilder::new(db, map, 1)
+        .with_default_modules()
         .and_then(|b| b.add_module(Box::new(ProbeModule)))
         .expect("builder")
         .scenario(def)
         .build()
         .expect("build");
     sim.step().expect("first week");
+    stock_produce(&mut sim);
     sim
+}
+
+/// The fields of a flat start release nothing before their harvest: a dealer lists a crop at the
+/// player's market. The week's food shares are dropped, since they do not know the demand a test sets.
+fn stock_produce(sim: &mut Simulation) {
+    let market = sim.world().get::<PlayerState>().node;
+    let db = &sim.context().services.database;
+    let good = db.try_get_good("produce", QualityGrade::Mid).unwrap().0;
+    let world = &mut sim.context_mut().world;
+    *world.get_mut::<FreshGroups>() = FreshGroups::default();
+    let dealer = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(market));
+    let markets = world.get_mut::<MarketStore>();
+    let cell = markets.try_find_cell(market as usize, good).unwrap();
+    assert!(markets.consign_owned(cell, dealer, 80));
 }
 
 fn node(sim: &Simulation, key: &str) -> i32 {
@@ -88,6 +120,35 @@ fn node(sim: &Simulation, key: &str) -> i32 {
 fn check(start: &str, family: &str, commands: &[P]) -> bool {
     let mut sim = build(start);
     let (last, before) = commands.split_last().expect("a command");
+    if let P::SellGoods { good, .. } = last {
+        let market = node(&sim, start);
+        let continent = sim.context().services.get::<NodeTable>().continent[market as usize];
+        let world = &mut sim.context_mut().world;
+        let buyer = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(market));
+        let markets = world.get_mut::<MarketStore>();
+        let cell = markets.try_find_cell(market as usize, *good).unwrap();
+        markets.good_base_demand[*good as usize] = 30_000;
+        let budget = i64::from(markets.price[cell]) * 9;
+        assert_eq!(
+            transfer(
+                world,
+                Account::Player(continent),
+                buyer,
+                budget,
+                TransferKind::Transfer
+            ),
+            budget
+        );
+        // The scenario took the player's purse from this market's households: without coins
+        // they fund no retail purchase, and a sale has no room beside the shelf's own stock.
+        transfer(
+            world,
+            Account::Player(continent),
+            Account::Households(market),
+            20_000,
+            TransferKind::Transfer,
+        );
+    }
     for c in before {
         sim.queue(c.clone().into_command());
     }
@@ -111,14 +172,33 @@ fn check(start: &str, family: &str, commands: &[P]) -> bool {
         E::CommandRejected {
             command: Some(c),
             reason,
+            code,
+            args,
             ..
-        } if c == last => Some(reason.clone()),
+        } if c == last => Some(RejectReason {
+            code: *code,
+            args: args.clone(),
+            text: reason.clone(),
+        }),
         _ => None,
     });
     assert_eq!(preview.error, rejected, "{family}: answer");
     assert_eq!(preview.purse, applied.purse, "{family}: purse");
     assert_eq!(preview.cargo, applied.cargo, "{family}: cargo");
     assert_eq!(preview.stock, applied.stock, "{family}: stock");
+    assert_eq!(
+        preview.consignments, applied.consignments,
+        "{family}: consignments"
+    );
+    let trades: Vec<_> = report
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            E::GoodsTraded(trade) => Some(*trade),
+            _ => None,
+        })
+        .collect();
+    assert!(trades.ends_with(&preview.trades), "{family}: quoted fills");
     preview.error.is_none()
 }
 
@@ -160,6 +240,88 @@ fn trade_orders_on_the_same_stock() {
 }
 
 #[test]
+fn consign_and_withdraw_queued_goods_without_a_funded_bid() {
+    let good = buyable(VILLAGE);
+    let mut sim = build(VILLAGE);
+    let market = node(&sim, VILLAGE);
+    let buy = P::BuyGoods {
+        good,
+        quantity: 3,
+        pay_from_deposit: false,
+    };
+    let purchase = sim
+        .preview_queued(buy.clone().into_command().as_ref())
+        .trades[0];
+    assert_eq!(purchase.filled, 3);
+    sim.queue(buy.into_command());
+    let post = P::ConsignGoods { good, quantity: 5 };
+    let hash = sim.world_hash();
+    let listed = sim.preview_queued(post.clone().into_command().as_ref());
+    assert_eq!(listed.consignment_changes[0].change, 3);
+    assert!(listed.trades.is_empty());
+    assert_eq!(sim.world_hash(), hash);
+    sim.queue(post.into_command());
+    let withdraw = P::WithdrawConsignment { good, quantity: 2 };
+    let quote = sim.preview_queued(withdraw.clone().into_command().as_ref());
+    assert_eq!(quote.consignment_changes[0].change, -2);
+    assert_eq!(quote.consignment_changes[0].market, market);
+    assert_eq!(quote.consignment_changes[0].pending, 1);
+    assert_eq!(quote.purse, listed.purse);
+    sim.queue(withdraw.into_command());
+    let report = sim.step().unwrap();
+    assert!(report
+        .events
+        .contains(&E::ConsignmentChanged(quote.consignment_changes[0])));
+    let applied = sim.context().services.get::<Probe>().0.as_ref().unwrap();
+    assert_eq!(quote.consignments, applied.consignments);
+    assert_eq!(quote.cargo, applied.cargo);
+    let cart = sim.world().get::<CargoTable>();
+    let (units, cost) = cart
+        .basis_lots()
+        .filter(|&(holder, g, _)| holder == PLAYER_CART && g == good)
+        .fold((0, 0), |(units, cost), (_, _, lot)| {
+            (
+                units + lot.units,
+                cost + lot.basis.expect("paid acquisition basis").book,
+            )
+        });
+    assert_eq!((units, cost), (2, 2 * i64::from(purchase.price)));
+}
+
+#[test]
+fn withdrawal_preview_and_apply_leave_pledged_units_in_the_market() {
+    let good = buyable(VILLAGE);
+    let mut sim = build(VILLAGE);
+    let market = node(&sim, VILLAGE);
+    let continent = sim.context().services.get::<NodeTable>().continent[market as usize];
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    let cell = markets.try_find_cell(market as usize, good).unwrap();
+    let seller = Account::Player(continent);
+    assert!(markets.consign_owned(cell, seller, 3));
+    // Supply hypothetical collateral directly to test withdrawal's title checks.
+    assert!(markets.pledge(cell, seller, 2, 123));
+    let withdraw = P::WithdrawConsignment { good, quantity: 3 };
+    let cmd = withdraw.into_command();
+    let quote = sim.preview_queued(cmd.as_ref());
+    assert_eq!(quote.consignment_changes[0].change, -1);
+    assert_eq!(quote.consignment_changes[0].pending, 2);
+    assert_eq!(quote.consignments[0].pledged, 2);
+    assert_eq!(quote.consignments[0].available, 0);
+    assert_eq!(
+        sim.context()
+            .world
+            .get::<MarketStore>()
+            .owned_by(cell, seller),
+        1
+    );
+    cmd.apply(sim.context_mut());
+    assert_eq!(
+        fes_sim::views::consignments(sim.context()),
+        quote.consignments
+    );
+}
+
+#[test]
 fn travel_after_buying() {
     let good = buyable(VILLAGE);
     let sim = build(VILLAGE);
@@ -169,8 +331,10 @@ fn travel_after_buying() {
         quantity: 2,
         pay_from_deposit: false,
     };
-    let travel = |guards, insurance| P::Travel {
+    let travel = |guards, insurance| P::PlannedJourney {
         destination,
+        way: Criterion::Cost,
+        order: Criterion::ALL,
         guards,
         insurance,
     };
@@ -180,13 +344,32 @@ fn travel_after_buying() {
 
 #[test]
 fn bank_orders() {
+    let found = P::FoundCompany {
+        headquarters: node(&build(CITY), CITY),
+        focus: 0,
+        cost: 0,
+    };
     let deposit = P::BankTransfer { amount: 1_000 };
     let withdraw = P::BankTransfer { amount: -400 };
-    assert!(check(CITY, "deposit then withdraw", &[deposit, withdraw]));
+    assert!(check(
+        CITY,
+        "deposit then withdraw",
+        &[found.clone(), deposit, withdraw]
+    ));
     check(
         CITY,
         "loan and repay",
-        &[P::TakeLoan { amount: 2_000 }, P::RepayLoan { amount: 500 }],
+        &[
+            found,
+            P::TakeLoan {
+                lender: 0,
+                amount: 2_000,
+            },
+            P::RepayLoan {
+                lender: 0,
+                amount: 500,
+            },
+        ],
     );
     check(
         CITY,
@@ -324,4 +507,51 @@ fn custom_commands_restore_columns_not_written_by_player_commands() {
     let probe = P::BankTransfer { amount: 1 }.into_command();
     sim.preview_queued(probe.as_ref());
     assert_eq!(sim.world_hash(), hash, "queued custom command leaked state");
+}
+
+/// The player gone from the town of `traveller`: in transit on a planned trip, and on a bare tile
+/// after a walk.
+fn gone() -> [Traveller; 2] {
+    let (mut trip, mut walk) = (traveller(&[]), traveller(&[]));
+    let order = PlannedJourney {
+        destination: node(&trip.sim, EAST),
+        way: Criterion::Time,
+        order: Criterion::ALL,
+        guards: false,
+        insurance: false,
+    };
+    assert_eq!(order.validate(trip.sim.context()).reject(), None);
+    order.apply(trip.sim.context_mut());
+    let next = walk.row(1, [2]);
+    walk.go(&next);
+    [trip, walk]
+}
+
+#[test]
+fn the_town_behind_the_player_shows_no_stock() {
+    let mut town = traveller(&[]).sim;
+    let there = position(town.context(), None);
+    assert!(!there.purse.on_the_road && !there.stock.is_empty());
+    for mut away in gone() {
+        let seen = position(away.sim.context(), None);
+        assert!(seen.purse.on_the_road);
+        assert_eq!((seen.stock, seen.purse.node), (vec![], there.purse.node));
+        assert_eq!(seen.purse.deposits, there.purse.deposits);
+        let wait = P::RepayLoan {
+            amount: 1,
+            lender: 0,
+        }
+        .into_command();
+        assert_eq!(away.sim.preview_queued(wait.as_ref()).stock, []);
+    }
+    // The preview of the step itself already shows the road.
+    let step = traveller(&[]).row(1, [2]);
+    let walk = P::WalkTiles {
+        tiles: step,
+        guards: false,
+    }
+    .into_command();
+    let seen = town.preview_queued(walk.as_ref());
+    assert_eq!((seen.error, seen.stock), (None, vec![]));
+    assert!(seen.purse.on_the_road);
 }

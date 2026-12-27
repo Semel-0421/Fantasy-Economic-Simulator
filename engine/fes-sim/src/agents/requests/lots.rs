@@ -63,6 +63,11 @@ impl RequestBoard {
             .map(|i| &self.lots[i])
     }
 
+    /// Coins the board holds for someone until they can be credited.
+    pub fn owed(&self) -> &[Owed] {
+        &self.owed
+    }
+
     /// Coins the board holds as bonds and owed payments (the money ledger counts them).
     pub fn bond_coins(&self) -> i64 {
         self.lots.iter().map(|l| l.bond).sum::<i64>()

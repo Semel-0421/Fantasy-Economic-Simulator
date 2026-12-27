@@ -22,15 +22,25 @@ export function growthDuration(total: number, coinsBefore: number): number {
 
 const fmt = formatNumber;
 
+function paidSale(event: SimEventRecord, marketCurrency?: (market: number) => number) {
+  if (typeof event === 'string') return null;
+  if ('PlayerConsignmentSettled' in event) return event.PlayerConsignmentSettled;
+  if ('GoodsTraded' in event && !event.GoodsTraded.bought) {
+    const { good, filled, price, price_continent, market } = event.GoodsTraded;
+    return { good, filled, proceeds: filled * price, continent: price_continent ?? marketCurrency?.(market) };
+  }
+  return null;
+}
+
 /** The week's coin gains, in event order: filled sales and scripted payments. */
-export function gainsOf(report: TurnReport, goodName: (good: number) => string): Gain[] {
+export function gainsOf(report: TurnReport, goodName: (good: number) => string, local?: { continent: number; marketCurrency: (market: number) => number }): Gain[] {
   const out: Gain[] = [];
-  for (const e of report.events as SimEventRecord[]) {
-    if (typeof e !== 'object') continue;
-    if ('GoodsTraded' in e) {
-      const t = e.GoodsTraded;
-      if (!t.bought && t.filled > 0) out.push({ label: i18nText("growth.sold", { arg1: t.filled, arg2: goodName(t.good) }), coins: t.filled * t.price });
-    } else if ('ScenarioDialog' in e && e.ScenarioDialog.coins > 0) {
+  const matchesCurrency = (continent: number | undefined): boolean => !local || continent === local.continent;
+  for (const e of report.events) {
+    const sale = paidSale(e, local?.marketCurrency);
+    if (sale && sale.proceeds > 0 && matchesCurrency(sale.continent)) {
+      out.push({ label: i18nText('growth.sold', { arg1: sale.filled, arg2: goodName(sale.good) }), coins: sale.proceeds });
+    } else if (typeof e === 'object' && 'ScenarioDialog' in e && e.ScenarioDialog.coins > 0 && matchesCurrency(e.ScenarioDialog.continent)) {
       out.push({ label: displayText(translateScenario(e.ScenarioDialog.text)), coins: e.ScenarioDialog.coins });
     }
   }

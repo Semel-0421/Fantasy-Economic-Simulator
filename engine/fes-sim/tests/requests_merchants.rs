@@ -1,8 +1,8 @@
 //! Merchants take requests (economy-flow spec 6.4): weighing, the bond, the road hop by hop, the
 //! payment from escrow, the deadline, bankruptcy and saving mid-delivery.
-mod common;
+use crate::common;
 
-use common::{build_sample, continent_count, continent_money, sample_config};
+use common::{build_written_roads, continent_count, continent_money, written_roads_config};
 use fes_sim::agents::facilities::MODE_AUTOMATED;
 use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
 use fes_sim::agents::{AgentTable, CargoTable, FacilityTable, InputStore, LodState};
@@ -68,32 +68,33 @@ fn post(sim: &mut Simulation, f: usize, good: i32, reward: i64, deadline: i32) -
         }))
 }
 
+fn reachable_source(sim: &Simulation, node: i32, good: i32) -> i32 {
+    let roads = sim.context().services.get::<RoadDistances>();
+    let detailed = &sim.context().services.get::<LodState>().detail;
+    let continent = &sim.context().services.get::<NodeTable>().continent;
+    let markets = sim.world().get::<MarketStore>();
+    roads
+        .within(node, 3)
+        .iter()
+        .map(|&(n, _)| n)
+        .find(|&n| {
+            continent[n as usize] == continent[node as usize]
+                && markets.try_find_cell(n as usize, good).is_some()
+                && detailed[n as usize] == detailed[node as usize]
+        })
+        .expect("a market of the good within reach")
+}
+
 /// A world with a request at facility `f` and one group with no cargo at a market that stocks the
 /// good: the poster's own (`far` false) or another within road reach. No other market has stock.
 fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
     let mut config = vec![NO_DIVIDENDS];
     config.extend_from_slice(extra);
-    let mut sim = common::build(&sample_config(&config), 42);
+    let mut sim = common::build(&written_roads_config(&config), 42);
     let (f, good) = find_one_input_facility(&sim);
     let node = sim.world().get::<FacilityTable>().node[f];
-    let roads = sim.context().services.get::<RoadDistances>();
-    let detailed = sim.context().services.get::<LodState>().detail.clone();
-    let continent = sim.context().services.get::<NodeTable>().continent.clone();
     let source = if far {
-        roads
-            .within(node, 3)
-            .iter()
-            .map(|&(n, _)| n)
-            .find(|&n| {
-                continent[n as usize] == continent[node as usize]
-                    && sim
-                        .world()
-                        .get::<MarketStore>()
-                        .try_find_cell(n as usize, good)
-                        .is_some()
-                    && detailed[n as usize] == detailed[node as usize]
-            })
-            .expect("a market of the good within reach")
+        reachable_source(&sim, node, good)
     } else {
         node
     };
@@ -103,9 +104,12 @@ fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
         .try_find_cell(source as usize, good)
         .unwrap();
     {
+        let seller = fes_sim::stats::Account::Households(
+            fes_sim::stats::Account::Households(source).node(sim.world()),
+        );
         let markets = sim.context_mut().world.get_mut::<MarketStore>();
-        markets.stock.fill(0);
-        markets.stock[source_cell] = 5000;
+        clear_lots(markets);
+        assert!(markets.consign_owned(source_cell, seller, 5_000));
     }
     let price = i64::from(sim.world().get::<MarketStore>().price[source_cell]);
     {
@@ -151,6 +155,14 @@ fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
     }
 }
 
+fn clear_lots(markets: &mut MarketStore) {
+    for cell in 0..markets.cell_count() {
+        for lot in markets.quote_owned(cell, fes_sim::stats::Account::Genesis, i32::MAX) {
+            markets.withdraw_owned(cell, lot.owner, lot.units);
+        }
+    }
+}
+
 fn board(sim: &Simulation) -> &RequestBoard {
     sim.world().get::<RequestBoard>()
 }
@@ -183,9 +195,8 @@ fn merchant_takes_a_better_request_over_free_trade() {
 
 #[test]
 fn merchant_keeps_free_trade_when_it_pays_more() {
-    // A reward at the market price cannot beat the upkeep: the group takes no lot. Needs the wide
-    // trader spread (at 250 the free trade pays less than the lot).
-    let mut s = scene(&["markets.trader_spread_permille,600"], 500, true);
+    // A reward at the market price cannot beat the upkeep: the group takes no lot.
+    let mut s = scene(&[], 500, true);
     for _ in 0..3 {
         step(&mut s);
         assert!(board(&s.sim).lot_of(s.a as i32).is_none());
@@ -223,6 +234,33 @@ fn delivery_pays_escrow_and_returns_bond() {
     assert!(mine.is_none_or(|q| q.reserved == 0 && q.escrow < escrow0));
 }
 
+/// The tables may be built again while the group carries the lot: it goes on by the fastest way.
+#[test]
+fn a_lot_under_way_outlives_the_entry_it_was_chosen_by() {
+    let mut s = scene(&[], 4000, true);
+    let (group, source) = (s.a as i32, s.source);
+    let ctx = s.sim.context_mut();
+    let requests = ctx.world.get_mut::<RequestBoard>();
+    assert!(requests.take_lot(0, group, UNITS, 0, source));
+    requests.set_bought(group);
+    ctx.world.get_mut::<CargoTable>().add_with_basis(
+        MERCHANT_HOLDER_BASE + group,
+        s.good,
+        UNITS as i32,
+        None,
+    );
+    let none = RoadDistances::build(ctx.services.get(), ctx.services.get(), 0);
+    assert_eq!(none.turns(source, s.node), None);
+    *ctx.services.get_mut::<RoadDistances>() = none;
+    let mut weeks = 0;
+    while board(&s.sim).lot_of(group).is_some() {
+        step(&mut s);
+        weeks += 1;
+        assert!(weeks < 12, "the lot is delivered or ended");
+    }
+    assert_eq!(held(&s), UNITS, "the goods reached the poster");
+}
+
 #[test]
 fn late_delivery_forfeits_bond_to_poster() {
     let mut s = scene(&["request.bond_permille,1000"], 4000, true);
@@ -242,7 +280,8 @@ fn late_delivery_forfeits_bond_to_poster() {
         .arrival_turn[s.a] += 5;
     let cash0 = s.sim.world().get::<FacilityTable>().cash[s.f];
     let escrow = board(&s.sim).requests()[0].escrow;
-    step(&mut s);
+    let ctx = s.sim.context_mut();
+    fes_sim::agents::requests::settle::sweep(&mut ctx.world, &mut ctx.events, turn);
     assert!(
         board(&s.sim)
             .lot_of(s.a as i32)
@@ -251,9 +290,10 @@ fn late_delivery_forfeits_bond_to_poster() {
     );
     assert_eq!(board(&s.sim).bond_coins(), 0);
     let gain = s.sim.world().get::<FacilityTable>().cash[s.f] - cash0;
-    assert!(
-        gain > escrow + lot.bond / 2,
-        "escrow refunded and the bond forfeited: {gain}"
+    assert_eq!(
+        gain,
+        escrow + lot.bond,
+        "escrow refunded and bond forfeited"
     );
     assert_money(&s, "after the deadline");
 }
@@ -274,17 +314,17 @@ fn bankrupt_merchant_releases_its_lot() {
     {
         let agents = s.sim.context_mut().world.get_mut::<AgentTable>();
         agents.cash[s.a] = -1;
-        agents.negative_cash_weeks[s.a] = weeks;
         agents.arrival_turn[s.a] += 5;
     }
-    step(&mut s);
+    common::owe_upkeep(&mut s.sim, s.a, weeks, 1);
+    fes_sim::agents::MerchantSystem::default().run_detailed(s.sim.context_mut());
     assert!(board(&s.sim).lot_of(s.a as i32).is_none());
     let q = board(&s.sim).requests()[lot.request];
     assert_eq!(q.reserved, 0, "the units are back on the board");
     assert!(q.open >= lot.units);
     assert_eq!(board(&s.sim).bond_coins(), 0);
     let gain = s.sim.world().get::<FacilityTable>().cash[s.f] - cash0;
-    assert!(gain > lot.bond / 2, "the bond went to the poster: {gain}");
+    assert_eq!(gain, lot.bond, "the forfeited bond went to the poster");
 }
 
 #[test]
@@ -292,10 +332,14 @@ fn unstocked_good_is_never_taken_and_reward_stops_at_cap() {
     let mut s = scene(&[], 2000, true);
     let first = board(&s.sim).requests()[0].reward;
     let mut top = first;
+    let mut requests = fes_sim::agents::requests::post::RequestSystem::default();
+    let mut merchants = fes_sim::agents::MerchantSystem::default();
     for _ in 0..7 {
-        let markets = s.sim.context_mut().world.get_mut::<MarketStore>();
-        markets.stock.fill(0);
-        step(&mut s);
+        let ctx = s.sim.context_mut();
+        clear_lots(ctx.world.get_mut::<MarketStore>());
+        fes_sim::System::execute(&mut requests, ctx).unwrap();
+        merchants.run_detailed(ctx);
+        ctx.clock_mut().advance();
         assert!(board(&s.sim).lot_of(s.a as i32).is_none(), "nothing to buy");
         for q in board(&s.sim).requests() {
             if q.poster == Poster::Facility(s.f as i32) && q.good == s.good && !q.closed {
@@ -333,7 +377,7 @@ fn save_mid_delivery_resumes_identically() {
 
 #[test]
 fn next_hop_follows_the_shortest_path() {
-    let sim = build_sample(&[]);
+    let sim = build_written_roads(&[]);
     let routes = sim.context().services.get::<RouteTable>();
     let roads = sim.context().services.get::<RoadDistances>();
     let nodes = sim.context().services.get::<NodeTable>().count() as i32;
@@ -366,27 +410,4 @@ fn money(sim: &Simulation) -> Vec<i64> {
 /// The coins on every continent are what they were when the scene was set up.
 fn assert_money(s: &Scene, what: &str) {
     assert_eq!(s.money0, money(&s.sim), "{what}");
-}
-
-/// Rough full-scale turn time: `cargo test --release -p fes-sim --test requests_merchants -- --ignored --nocapture`.
-#[test]
-#[ignore = "timing printout"]
-fn fullscale_turn_time() {
-    let source = fes_data::FileDataSource::new(fes_core::testing::fullscale_data_dir());
-    let mut sim = fes_sim::SimulationBuilder::from_data(&source, 1)
-        .expect("builder")
-        .build()
-        .expect("build");
-    let started = std::time::Instant::now();
-    let mut worst = std::time::Duration::ZERO;
-    for _ in 0..30 {
-        let t = std::time::Instant::now();
-        sim.step().expect("step");
-        worst = worst.max(t.elapsed());
-    }
-    println!(
-        "full scale: 30 turns in {:?}, worst {:?}",
-        started.elapsed(),
-        worst
-    );
 }

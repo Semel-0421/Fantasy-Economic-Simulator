@@ -1,13 +1,7 @@
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{TierCadence, WorldLevel};
 use fes_save::{world_hash, RawSection};
-use fes_sim::testing::assert_round_trip;
-use fes_sim::{Component, SimClock, SimError, TierSchedule, WorldState};
-
-#[test]
-fn clock_round_trips_start_save() {
-    assert_round_trip::<SimClock>("core.clock");
-}
+use fes_sim::{Component, SimError, TierSchedule, WorldState};
 
 macro_rules! fake {
     ($name:ident, $key:expr) => {

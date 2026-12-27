@@ -1,0 +1,2 @@
+# Task 5 · d71c77e above a127e44
+engine/ cargo nextest run --all-features -p fes-sim --test input_grades --test living_start -j 3 filtered to fullscale_supply_covers_opening_balances, living_start_full_scale, vehicle_makers_are_placed. D:/FES-target/test-restructure/t5/before.txt 3/3 395.186s including same_future(0), after.txt 3/3 381.954s. Same 29 game output lines excluding start time and lock telemetry. No cross-run reuse. fmt and Copilot pass, capped Clippy 70 existing, typos Lod only. No push.

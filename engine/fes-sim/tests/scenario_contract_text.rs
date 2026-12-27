@@ -1,6 +1,6 @@
 //! Contract dialog values come from the contract and the actual payment, never a literal promise.
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
 
 use fes_data::FileDataSource;
 use fes_sim::agents::banks::BankState;
@@ -62,14 +62,16 @@ fn contract_placeholders_fill_offer_view_and_delivery() {
     let (mut sim, mut script) = setup(&scenario(offer, delivery, 1379));
     let mut events = Vec::new();
     script.tick(sim.context_mut(), 1, &mut events);
-    let expected = format!("0 {{grain}} to {START} by 5: 1379, again 1379.");
+    let expected =
+        format!("0 {{grain}} to {START} by 5: 13 gold 79 silver, again 13 gold 79 silver.");
     assert_eq!(dialog(&events, "offer"), (expected.as_str(), 0));
     assert_eq!(script.contracts[0].text, expected);
-    script.accept("c1").unwrap();
+    script.accept(sim.context_mut(), "c1").unwrap();
     events.clear();
     script.tick(sim.context_mut(), 2, &mut events);
     assert_eq!(dialog(&events, "c1").1, 1379);
-    let expected = format!("Promised 1379, paid 1379; 0 {{grain}} to {START} by 5.");
+    let expected =
+        format!("Promised 13 gold 79 silver, paid 13 gold 79 silver; 0 {{grain}} to {START} by 5.");
     assert_eq!(dialog(&events, "done"), (expected.as_str(), 0));
 }
 
@@ -103,8 +105,8 @@ fn unknown_malformed_and_out_of_context_placeholders_fail_validation() {
 }
 
 #[test]
-fn delivery_text_reports_partial_and_zero_payments() {
-    let reward = 1_000_000_000_000_000;
+fn accepted_rewards_remain_payable_after_the_buyer_spends_its_free_cash() {
+    let reward = 17;
     for empty in [false, true] {
         let (mut sim, mut script) = setup(&scenario(
             "Offer {reward}.",
@@ -113,7 +115,7 @@ fn delivery_text_reports_partial_and_zero_payments() {
         ));
         let mut events = Vec::new();
         script.tick(sim.context_mut(), 1, &mut events);
-        script.accept("c1").unwrap();
+        script.accept(sim.context_mut(), "c1").unwrap();
         if empty {
             let world = &mut sim.context_mut().world;
             world.get_mut::<HouseholdCash>().cash.fill(0);
@@ -122,9 +124,8 @@ fn delivery_text_reports_partial_and_zero_payments() {
         events.clear();
         script.tick(sim.context_mut(), 2, &mut events);
         let paid = dialog(&events, "c1").1;
-        assert!(paid < reward);
-        assert_eq!(paid == 0, empty);
-        let expected = format!("Promised {reward}, paid {paid}.");
+        assert_eq!(paid, reward);
+        let expected = format!("Promised {reward} silver, paid {paid} silver.");
         assert_eq!(dialog(&events, "done"), (expected.as_str(), 0));
         assert_eq!(
             script.contracts[0].reward, reward,
@@ -143,12 +144,15 @@ fn each_delivery_uses_its_own_contract_and_payment() {
     );
     let (mut sim, mut script) = setup(&text);
     script.tick(sim.context_mut(), 1, &mut Vec::new());
-    script.accept("c1").unwrap();
-    script.accept("c2").unwrap();
+    script.accept(sim.context_mut(), "c1").unwrap();
+    script.accept(sim.context_mut(), "c2").unwrap();
     let mut events = Vec::new();
     script.tick(sim.context_mut(), 2, &mut events);
-    assert_eq!(dialog(&events, "done"), ("{grain}: 17/17", 0));
-    assert_eq!(dialog(&events, "done2"), ("{flour}: 29/29", 0));
+    assert_eq!(dialog(&events, "done"), ("{grain}: 17 silver/17 silver", 0));
+    assert_eq!(
+        dialog(&events, "done2"),
+        ("{flour}: 29 silver/29 silver", 0)
+    );
 }
 
 #[test]
@@ -160,5 +164,8 @@ fn early_fallback_uses_declared_contract_and_no_payment() {
     let mut events = Vec::new();
     script.tick(sim.context_mut(), 1, &mut events);
     assert!(script.contracts.is_empty(), "not offered yet");
-    assert_eq!(dialog(&events, "done"), ("Promised 1379, paid 0.", 0));
+    assert_eq!(
+        dialog(&events, "done"),
+        ("Promised 13 gold 79 silver, paid 0 silver.", 0)
+    );
 }

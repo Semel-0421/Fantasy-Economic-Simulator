@@ -39,6 +39,10 @@ impl<W: Write> DotNetWriter<W> {
         self.inner
     }
 
+    pub fn get_ref(&self) -> &W {
+        &self.inner
+    }
+
     pub fn write_u8(&mut self, v: u8) -> io::Result<()> {
         self.inner.write_all(&[v])
     }

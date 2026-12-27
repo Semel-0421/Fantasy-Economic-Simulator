@@ -1,5 +1,4 @@
-//! Traders' floats (C# `Purses.cs`, section `agents.purses`, version 2): one purse per nation, then
-//! one per continent for nodes outside any nation. Turn-0 state; the spending systems come later.
+//! Trading jurisdictions. The version-two wallet column is read only to identify unsupported saves.
 use super::columns::{read_col, write_col};
 use crate::world::{Component, NodeBanks, NodeTable};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -9,9 +8,9 @@ use fes_core::WorldLevel;
 pub struct PurseState {
     pub nation_count: usize,
     pub continent_count: usize,
-    /// Per purse (nations first, then continents): the traders' coins.
+    /// Historical pooled balances. New games never issue or settle coins in this column.
     pub float: Vec<i64>,
-    /// Per node: the purse its trade goes through.
+    /// Per node: its nation, or a continent jurisdiction for places outside a nation.
     pub node_float: Vec<i32>,
     /// Per nation: its nodes, in node order.
     pub nation_nodes: Vec<Vec<i32>>,
@@ -54,7 +53,7 @@ impl PurseState {
 
     /// Number of purses.
     pub fn count(&self) -> usize {
-        self.float.len()
+        self.nation_count + self.continent_count
     }
 
     /// The continent a purse's coins belong to.
@@ -69,14 +68,27 @@ impl Component for PurseState {
     }
 
     fn version(&self) -> i32 {
-        2
+        if self.float.iter().any(|&cash| cash != 0) {
+            2
+        } else {
+            3
+        }
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
-        write_col(w, &self.float);
+        if self.version() == 2 {
+            write_col(w, &self.float);
+        }
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
-        read_col(r, &mut self.float)
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        match version {
+            1 | 2 => read_col(r, &mut self.float),
+            3 => {
+                self.float.fill(0);
+                Ok(())
+            }
+            _ => Err(IoError::InvalidLength),
+        }
     }
 }

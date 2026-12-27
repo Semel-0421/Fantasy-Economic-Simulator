@@ -8,6 +8,12 @@
     }
   },
   {
+    "FraudDetected": {
+      "group": 2,
+      "turn": 5
+    }
+  },
+  {
     "BondDefaulted": {
       "group": 2,
       "turn": 5
@@ -49,7 +55,8 @@
   {
     "CurrencyMinted": {
       "continent": 1,
-      "year": 2
+      "year": 2,
+      "coins": 4500
     }
   },
   {
@@ -112,6 +119,27 @@
       "requested": 7,
       "filled": 7,
       "price": 33,
+      "price_continent": null,
+      "turn": 3
+    }
+  },
+  {
+    "ConsignmentChanged": {
+      "market": 1,
+      "good": 2,
+      "requested": 7,
+      "change": 4,
+      "pending": 4
+    }
+  },
+  {
+    "PlayerConsignmentSettled": {
+      "market": 1,
+      "good": 2,
+      "filled": 3,
+      "proceeds": 99,
+      "operator_fee": 0,
+      "continent": 0,
       "turn": 3
     }
   },
@@ -220,9 +248,29 @@
     }
   },
   {
-    "MintingPolicyChanged": {
+    "MiningRightGranted": {
+      "facility": 3,
+      "nation": 1,
+      "metal": 0,
+      "expires_turn": 260,
+      "fee": 20800
+    }
+  },
+  {
+    "MiningRightLapsed": {
+      "facility": 3,
+      "nation": 1,
+      "metal": 0
+    }
+  },
+  {
+    "NationMinted": {
+      "nation": 1,
       "continent": 1,
-      "step": -1
+      "year": 2,
+      "coins": 4500,
+      "solith": 25,
+      "argen": 25
     }
   },
   {
@@ -245,6 +293,44 @@
       "from": 1,
       "to": 2,
       "people": 120
+    }
+  },
+  {
+    "ShareCountChanged": {
+      "issuer_kind": 1,
+      "issuer": 3,
+      "change": 3,
+      "count": -900,
+      "player_coins": 12,
+      "turn": 22
+    }
+  },
+  {
+    "BankRecapitalised": {
+      "bank": 104,
+      "nation": 1,
+      "anew": false,
+      "shares": 2500,
+      "coins": 40000,
+      "turn": 30
+    }
+  },
+  {
+    "LoanWrittenOff": {
+      "bearer": 2,
+      "nation": 1,
+      "bank": 103,
+      "amount": 900,
+      "turn": 30
+    }
+  },
+  {
+    "FundRedemptionShort": {
+      "bank": 103,
+      "households": true,
+      "units_asked": 5000,
+      "units_paid": 1200,
+      "turn": 30
     }
   },
   {
@@ -315,7 +401,10 @@
   {
     "SupplyContractBroken": {
       "seller": 1,
-      "buyer": 2
+      "buyer": 2,
+      "responsible": 2,
+      "undelivered": 3,
+      "unpaid": 12
     }
   },
   {
@@ -396,6 +485,48 @@
       "reward": 40,
       "deadline": 36,
       "turn": 28
+    }
+  },
+  {
+    "Debased": {
+      "nation": 1,
+      "old_fineness": 1000,
+      "new_fineness": 900,
+      "year": 12
+    }
+  },
+  {
+    "EmergencyStarted": {
+      "nation": 1,
+      "kind": 1,
+      "year": 12
+    }
+  },
+  {
+    "EmergencyEnded": {
+      "nation": 1,
+      "kind": 1,
+      "year": 12
+    }
+  },
+  {
+    "RecoinageStarted": {
+      "nation": 1,
+      "year": 12
+    }
+  },
+  {
+    "RecoinageCompleted": {
+      "nation": 1,
+      "year": 12
+    }
+  },
+  {
+    "StandardCoinChanged": {
+      "continent": 0,
+      "issuer": 1,
+      "fineness": 900,
+      "year": 12
     }
   },
   {

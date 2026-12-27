@@ -1,15 +1,17 @@
 //! All static definitions, immutable after load, matching C# `GameDatabase`.
 use crate::defs::{
-    EraScaleDef, FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits,
+    AidKind, EraScaleDef, FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits,
     MarketProfileRule, ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule,
     WorldEventDef,
 };
 use crate::era_scales;
+use crate::food_groups::{self, FoodGroupDef, FOOD_GROUPS_FILE};
 use crate::goods_tags;
+use crate::harvest::{self, HarvestDef, HARVEST_FILE};
 use crate::map::MapDef;
 use crate::{try_parse_enum_name, CsvTable, DataError, DataSource, SimulationConfig};
 use fes_core::det::det_hash::{combine, of};
-use fes_core::{Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
+use fes_core::{Climate, Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const GOODS_FILE: &str = "goods.csv";
@@ -52,6 +54,8 @@ pub struct GameDatabase {
     pub events: Vec<WorldEventDef>,
     pub history_events: Vec<crate::history_events::HistoryEffectDef>,
     pub market_profiles: Vec<MarketProfileRule>,
+    pub harvests: Vec<HarvestDef>,
+    pub food_groups: Vec<FoodGroupDef>,
     specialties: BTreeMap<String, SpecialtyRule>,
     era_scales: Vec<EraScaleDef>,
     era: u8,
@@ -118,6 +122,8 @@ impl GameDatabase {
             events: Vec::new(),
             history_events: Vec::new(),
             market_profiles: Vec::new(),
+            harvests: Vec::new(),
+            food_groups: Vec::new(),
             specialties: BTreeMap::new(),
             era_scales: Vec::new(),
             era,
@@ -149,6 +155,10 @@ impl GameDatabase {
         db.load_market_profiles(&profiles.expect("required file is present"))?;
         db.load_specialties(specialties.as_ref())?;
         db.check_exclusive_goods()?;
+        let harvests = reader.read(HARVEST_FILE, false, true)?;
+        db.harvests = harvest::load(harvests.as_ref(), &db)?;
+        let groups = reader.read(FOOD_GROUPS_FILE, false, true)?;
+        db.food_groups = food_groups::load(groups.as_ref(), &db)?;
         // Era 1 hashes as before, so saves and fixtures of the first era stay valid.
         db.content_hash = if era == 1 {
             reader.hash
@@ -240,6 +250,26 @@ impl GameDatabase {
             .map(|base| GoodId::from(*base, grade))
     }
 
+    /// A good a data file names: `None` for one of a later era, an error for an unknown one.
+    pub(crate) fn good_or_later(&self, file: &str, key: &str) -> Result<Option<GoodId>, DataError> {
+        let good = self.try_get_good(key, QualityGrade::Low);
+        if good.is_none() && !self.later_goods.contains(key) {
+            return Err(bad(format!("{file}: unknown good '{key}'.")));
+        }
+        Ok(good)
+    }
+
+    /// When `base_good` is harvested in `climate`; `None` for a good without a season.
+    pub fn harvest(&self, base_good: i32, climate: Climate) -> Option<&HarvestDef> {
+        self.harvests
+            .iter()
+            .find(|h| h.base_good == base_good && h.climate == climate)
+    }
+
+    pub fn is_seasonal(&self, base_good: i32) -> bool {
+        self.harvests.iter().any(|h| h.base_good == base_good)
+    }
+
     fn load_goods(&mut self, t: &CsvTable) -> Result<(), DataError> {
         for r in 0..t.row_count() {
             let key = t.get_string(r, "key")?;
@@ -297,7 +327,9 @@ impl GameDatabase {
         } else {
             self.config.grade_price_multiplier[grade]
         };
-        multiplier.mul_int(base_price).max(1)
+        multiplier
+            .mul_int(base_price)
+            .max(crate::money::LEAST_GOOD_PRICE)
     }
 
     fn grade_demand(&self, base_demand: i32, grade: usize, food: bool) -> i32 {
@@ -351,12 +383,18 @@ impl GameDatabase {
                 continue;
             }
             recipe_by_key.insert(key.clone(), self.recipes.len());
+            let aid_kind = match (rows.aids.first(), rows.outputs.first()) {
+                (None, _) => AidKind::None,
+                (Some(_), Some(out)) if self.good(out.good).traits.is_necessity => AidKind::Quality,
+                (Some(_), _) => AidKind::Quantity,
+            };
             self.recipes.push(RecipeDef {
                 index: self.recipes.len() as i32,
                 key,
                 inputs: rows.inputs,
                 outputs: rows.outputs,
                 aids: rows.aids,
+                aid_kind,
             });
         }
         Ok((recipe_by_key, later))
@@ -413,6 +451,11 @@ impl GameDatabase {
             return Err(bad(format!(
                 "recipes.csv row {}: '{good_key}' is listed twice as '{role}' in recipe '{key}'.",
                 r + 1
+            )));
+        }
+        if role == "aid" && !role_lines.is_empty() {
+            return Err(bad(format!(
+                "recipes.csv: recipe '{key}' has more than one aid."
             )));
         }
         role_lines.push(line);
@@ -609,7 +652,8 @@ impl GameDatabase {
         Ok(())
     }
 
-    /// An exclusive good may be an output only of facilities standing on exactly its tag.
+    /// A Primary facility may put out an exclusive good only on exactly its tag; a works of a
+    /// later tier needs no vein.
     fn check_exclusive_goods(&self) -> Result<(), DataError> {
         for rule in self.specialties.values() {
             let bit = self.tag_bit(&rule.tag).unwrap_or(0);
@@ -622,7 +666,8 @@ impl GameDatabase {
 
     fn check_exclusive_good(&self, good: i32, tag: &str, bit: u64) -> Result<(), DataError> {
         let wrong = self.facilities.iter().find(|def| {
-            def.terrain_mask != bit
+            def.tier == IndustryTier::Primary
+                && def.terrain_mask != bit
                 && self.recipes[def.recipe]
                     .outputs
                     .iter()
@@ -750,6 +795,8 @@ fn read_traits(
         )));
     }
     let mut good_class = t.get_string_or(r, "class", "necessity")?;
+    // An empty class reads as necessity for households, but only a written one is a necessity.
+    let is_necessity = !t.has_column("class") || t.get_string_or(r, "class", "")? == "necessity";
     if good_class.is_empty() {
         good_class = "necessity".to_string();
     }
@@ -764,15 +811,23 @@ fn read_traits(
             "goods.csv row {row}: home_output must not be negative."
         )));
     }
+    let spoil_permille = t.get_int_or(r, "spoil_permille", 0)?;
+    if !(0..=1000).contains(&spoil_permille) {
+        return Err(bad(format!(
+            "goods.csv row {row}: spoil_permille must be 0 to 1000."
+        )));
+    }
     let traits = GoodTraits {
         weight,
         size,
         requires_license: tags.has(GoodTags::LICENSED),
         is_luxury: good_class == "luxury",
         is_semi: good_class == "semi",
+        is_necessity,
         made_to_order: tags.has(GoodTags::MADE_TO_ORDER),
         home_output,
         is_preserved: tags.has(GoodTags::PRESERVED),
+        spoil_permille,
     };
     Ok((traits, stage, era, tags))
 }

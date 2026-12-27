@@ -231,6 +231,44 @@ impl NodeBanks {
     }
 }
 
+/// The danger factor of each region.
+pub struct RegionDanger {
+    by_node: Vec<Fx>,
+    default: Fx,
+}
+
+impl RegionDanger {
+    pub fn new(
+        map: &MapDef,
+        nodes: &NodeTable,
+        config: &SimulationConfig,
+    ) -> Result<Self, SimError> {
+        let default = config.region_danger;
+        let mut by_node = vec![default; nodes.count()];
+        for def in map.nodes.iter().filter(|d| d.danger_permille >= 0) {
+            if def.level != WorldLevel::Region {
+                return Err(invalid(format!(
+                    "map node '{}': danger_permille is set per region.",
+                    def.key
+                )));
+            }
+            by_node[node_of(nodes, &def.key)] = Fx::from_permille(i64::from(def.danger_permille));
+        }
+        Ok(Self { by_node, default })
+    }
+
+    /// The factor of a region node; the default for -1.
+    pub fn of(&self, region: i32) -> Fx {
+        let node = usize::try_from(region).ok();
+        node.map_or(self.default, |node| self.by_node[node])
+    }
+
+    /// Raw danger of a trip over a terrain into a region.
+    pub(super) fn on(&self, config: &SimulationConfig, terrain: usize, region: i32) -> i64 {
+        (config.terrain_danger[terrain] * self.of(region)).raw()
+    }
+}
+
 /// Danger of every route before cargo and countermeasures (DEC-026): the terrain's chance of an
 /// encounter per trip times the danger factor of the destination's region.
 #[derive(Clone, Debug)]
@@ -246,30 +284,24 @@ impl RouteHazards {
         routes: &RouteTable,
         config: &SimulationConfig,
     ) -> Result<Self, SimError> {
-        let mut region_danger = vec![config.region_danger.raw(); nodes.count()];
-        for def in map.nodes.iter().filter(|d| d.danger_permille >= 0) {
-            if def.level != WorldLevel::Region {
-                return Err(invalid(format!(
-                    "map node '{}': danger_permille is set per region.",
-                    def.key
-                )));
-            }
-            region_danger[node_of(nodes, &def.key)] =
-                Fx::from_permille(i64::from(def.danger_permille)).raw();
+        if routes.on_tiles() {
+            return Ok(Self::on_tiles(routes));
         }
+        let regions = RegionDanger::new(map, nodes, config)?;
         let base_danger = (0..routes.count())
             .map(|r| {
                 let region = nodes.ancestor_at(routes.to[r], WorldLevel::Region);
-                let factor = if region >= 0 {
-                    region_danger[region as usize]
-                } else {
-                    config.region_danger.raw()
-                };
-                let terrain = config.terrain_danger[routes.terrain[r] as usize].raw();
-                Fx::round_shift(terrain.wrapping_mul(factor))
+                regions.on(config, routes.terrain[r] as usize, region)
             })
             .collect();
         Ok(Self { base_danger })
+    }
+
+    /// The danger of the entries, which counts time, ground, regions and paving already.
+    pub(crate) fn on_tiles(routes: &RouteTable) -> Self {
+        Self {
+            base_danger: (0..routes.count()).map(|r| routes.danger(r)).collect(),
+        }
     }
 }
 

@@ -233,6 +233,7 @@ assets/
 | `facility-elixir_house` | `facilities/elixir_house.png` | 96x96 / 24x24 | PNG RGBA |
 | `facility-mythar_forge` | `facilities/mythar_forge.png` | 96x96 / 24x24 | PNG RGBA |
 | `facility-filament_works` | `facilities/filament_works.png` | 96x96 / 24x24 | PNG RGBA |
+| `facility-transmutation_works` | `facilities/transmutation_works.png` | 96x96 / 24x24 | PNG RGBA |
 | `badge-licensed` | `badges/licensed.png` | 64x64 / 16x16 | PNG RGBA |
 | `badge-made_to_order` | `badges/made_to_order.png` | 64x64 / 16x16 | PNG RGBA |
 | `badge-capital` | `badges/capital.png` | 64x64 / 16x16 | PNG RGBA |

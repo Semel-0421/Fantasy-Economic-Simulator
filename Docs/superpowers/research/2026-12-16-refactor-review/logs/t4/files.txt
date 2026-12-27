@@ -1,0 +1,13 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 1m 16s
+────────────
+ Nextest run ID d4f52014-ae92-431c-a73c-603b87a5bf97 with nextest profile: default
+    Starting 6 tests across 1 binary (7 tests skipped)
+        PASS [   0.035s] (1/6) fes-sim::scenario_restore files::a_deleted_folder_is_built_again
+        PASS [   0.053s] (2/6) fes-sim::scenario_restore files::an_unfinished_world_is_built_again
+        PASS [   0.061s] (3/6) fes-sim::scenario_restore files::a_killed_process_releases_the_lock
+        PASS [   0.061s] (4/6) fes-sim::scenario_restore files::a_second_run_does_not_reuse_the_world
+        PASS [   0.064s] (5/6) fes-sim::scenario_restore files::concurrent_callers_build_the_world_once
+        PASS [   0.072s] (6/6) fes-sim::scenario_restore files::a_different_world_is_not_published_over_the_first
+────────────
+     Summary [   0.073s] 6 tests run: 6 passed, 7 skipped

@@ -1,16 +1,21 @@
 //! The player's board (economy-flow spec 6.6): taking a lot with a bond, delivering at the
 //! poster's node, losing the bond when late, the opt-in command and the stable request id.
-mod common;
+use crate::common;
+use crate::walk::{traveller, Traveller};
 
+use common::land::{node, EAST};
 use common::{build_sample, continent_count, continent_money, quiet_merchants};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::player::PlayerState;
+use fes_sim::agents::requests::player::PLAYER_GROUP;
 use fes_sim::agents::requests::{request_id, NewRequest, Poster, Request, RequestBoard};
 use fes_sim::agents::InputStore;
+use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::requests::SetFacilityRequests;
-use fes_sim::economy::MarketStore;
-use fes_sim::world::NodeTable;
+use fes_sim::economy::{markets::InventoryBasis, MarketStore};
+use fes_sim::stats::{Account, PlayerSaleCost};
+use fes_sim::world::{Criterion, NodeTable};
 use fes_sim::{views, Command, CommandResult, PlayerCommand, Simulation};
 
 const UNITS: i64 = 12;
@@ -141,6 +146,20 @@ fn bond() -> i64 {
 #[test]
 fn player_takes_and_delivers_a_request() {
     let mut s = scene(UNITS as i32, false);
+    let continent = s.sim.context().services.get::<NodeTable>().continent[s.node as usize];
+    let cargo = s.sim.context_mut().world.get_mut::<CargoTable>();
+    cargo.clear(PLAYER_CART);
+    cargo.add_with_basis(
+        PLAYER_CART,
+        s.good,
+        3,
+        Some(InventoryBasis {
+            book: 17,
+            group: None,
+            tax: None,
+        }),
+    );
+    cargo.change(PLAYER_CART, s.good, UNITS as i32 - 3);
     let coins0 = coins(&s);
     take(&mut s, UNITS);
     s.sim.step().expect("step");
@@ -148,6 +167,27 @@ fn player_takes_and_delivers_a_request() {
     // goods, the escrow paid the player, the bond came back and the entry left the board.
     assert_eq!(s.sim.world().get::<InputStore>().held(s.f, s.good), UNITS);
     assert_eq!(coins(&s), coins0 + REWARD * UNITS);
+    let lots = s.sim.world().get::<InputStore>().lots(s.f, s.good);
+    assert_eq!(lots[0].basis.unwrap().book, REWARD * UNITS);
+    let journal = &s.sim.world().journal;
+    let sale_index = journal
+        .goods()
+        .iter()
+        .position(|sale| sale.seller == Account::Player(continent) && sale.good == s.good)
+        .unwrap();
+    assert_eq!(
+        journal.player_sale_costs()[&sale_index],
+        [
+            PlayerSaleCost {
+                units: 3,
+                valuation: None
+            },
+            PlayerSaleCost {
+                units: UNITS - 3,
+                valuation: None
+            },
+        ]
+    );
     let cart = s.sim.world().get::<CargoTable>();
     assert_eq!(cart.quantity_of(PLAYER_CART, s.good), 0);
     let board = s.sim.world().get::<RequestBoard>();
@@ -215,7 +255,7 @@ fn player_late_loses_bond() {
     take(&mut s, UNITS);
     s.sim.step().expect("step");
     assert_eq!(coins(&s), coins0 - bond());
-    let cash0 = s.sim.world().get::<FacilityTable>().cash[s.f];
+
     // The deadline comes with the player's goods still on the road.
     let turn = s.sim.context().turn();
     let r = s.sim.world().get::<RequestBoard>().find_id(id(&s)).unwrap();
@@ -226,11 +266,23 @@ fn player_late_loses_bond() {
     assert!(board.player_lot().is_none(), "the lot ended");
     assert_eq!(board.bond_coins(), 0);
     assert_eq!(coins(&s), coins0 - bond(), "the bond is lost");
-    let gain = s.sim.world().get::<FacilityTable>().cash[s.f] - cash0;
-    assert!(
-        gain >= REWARD * UNITS + bond(),
-        "escrow back and bond: {gain}"
-    );
+    // Other production purchases occur in the same week; isolate the board's two refund legs.
+    use fes_sim::stats::{Account, TransferKind};
+    let refunds: i64 = s
+        .sim
+        .world()
+        .journal
+        .records()
+        .iter()
+        .filter(|r| {
+            r.turn == turn
+                && matches!(r.payer, Account::RequestEscrow(_))
+                && r.payee == Account::Facility(s.f as i32)
+                && r.kind == TransferKind::Withdraw
+        })
+        .map(|r| r.amount)
+        .sum();
+    assert_eq!(refunds, REWARD * UNITS + bond());
     assert_money(&s, "after the deadline");
 }
 
@@ -257,6 +309,7 @@ fn take_rejections() {
         match cmd.validate(s.sim.context()) {
             CommandResult::Ok => None,
             CommandResult::Error(e) => Some(e),
+            CommandResult::Rejected(r) => Some(r.text),
         }
     };
     assert_eq!(check(&s, UNITS, id(&s)), None);
@@ -296,4 +349,53 @@ fn facility_opt_in_command() {
     s.sim.queue(set(false));
     s.sim.step().expect("step");
     assert!(!s.sim.world().get::<RequestBoard>().is_opted_in(f));
+}
+
+/// The player gone from the town of `traveller`: in transit on a planned trip, and on a bare tile
+/// after a walk.
+fn gone() -> [Traveller; 2] {
+    let (mut trip, mut walk) = (traveller(&[]), traveller(&[]));
+    let order = PlannedJourney {
+        destination: node(&trip.sim, EAST),
+        way: Criterion::Time,
+        order: Criterion::ALL,
+        guards: false,
+        insurance: false,
+    };
+    assert_eq!(order.validate(trip.sim.context()), CommandResult::Ok);
+    order.apply(trip.sim.context_mut());
+    let next = walk.row(1, [2]);
+    walk.go(&next);
+    [trip, walk]
+}
+
+#[test]
+fn the_town_behind_the_player_offers_no_request() {
+    // The town posts two requests; the player holds a lot of the first and owns a facility.
+    let post = |sim: &mut Simulation| {
+        let town = sim.world().get::<PlayerState>().node;
+        let world = &mut sim.context_mut().world;
+        let facilities = world.get_mut::<FacilityTable>();
+        let own = (0..facilities.count()).find(|&f| facilities.level[f] > 0);
+        facilities.owner[own.unwrap()] = OWNER_PLAYER;
+        let board = world.get_mut::<RequestBoard>();
+        let first = board.len();
+        for good in [2, 5] {
+            board.push(request(Poster::Town(town), town, good, UNITS, 6));
+        }
+        assert!(board.take_lot(first, PLAYER_GROUP, 5, 15, 0));
+        views::requests(sim.context())
+    };
+    let there = post(&mut traveller(&[]).sim);
+    assert!(!there.on_the_road && !there.requests.is_empty());
+    assert!(there.lot.is_some() && !there.facilities.is_empty());
+    for mut away in gone() {
+        let seen = post(&mut away.sim);
+        assert!(seen.on_the_road);
+        assert_eq!(seen.requests, []);
+        assert_eq!(
+            (seen.lot, seen.facilities),
+            (there.lot, there.facilities.clone())
+        );
+    }
 }

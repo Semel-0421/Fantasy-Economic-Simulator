@@ -7,8 +7,6 @@ import { decalTransform, edgeDistanceXY, edgeMidpoint, JOIN_PRECEDENCE, patternR
 import { wrapHex, type HexLayout, type HexTile } from './hex_layout';
 import { FINE_TEXELS_PER_UNIT, MACRO_PERIOD_Y, MACRO_TEXELS_PER_UNIT, FINE_SIZE, noiseTiles, sampleNoise, type NoiseTiles } from './hex_noise';
 
-export { SEED_MACRO, SEED_ROAD, SEED_WARP_X, SEED_WARP_Y, SEED_WATER } from './hex_noise';
-
 export interface Rgba { width: number; height: number; data: Uint8ClampedArray }
 /**
  * A terrain's art: a pattern at `res` px per logical px with period 112 x 96 logical (or a flat 0xRRGGBB) and an optional decal of 28 x 32 logical.

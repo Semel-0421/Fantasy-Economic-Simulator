@@ -4,11 +4,26 @@ edition.workspace = true
 version.workspace = true
 publish.workspace = true
 
+# No unit tests in src: skip building a test harness for the lib and the binary.
+[lib]
+test = false
+
+[[bin]]
+name = "fes-golden"
+path = "src/main.rs"
+test = false
+
 [dependencies]
 fes-data = { path = "../fes-data", features = ["parity"] }
 fes-save = { path = "../fes-save" }
 fes-sim = { path = "../fes-sim", features = ["testing"] }
 serde_json = { workspace = true }
+
+# Only an #[ignore] test: built on demand with `--test timing`.
+[[test]]
+name = "timing"
+path = "tests/timing.rs"
+test = false
 
 [dev-dependencies]
 fes-core = { path = "../fes-core", features = ["testing"] }

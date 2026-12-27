@@ -10,6 +10,11 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         "bank.international_reserve_permille",
         c.international_bank_reserve_share,
     )?;
+    if !(Fx::ZERO..=Fx::ONE).contains(&c.international_bank_reserve_share) {
+        return Err(bad(
+            "config.csv: bank.international_reserve_permille must be in 0..=1000.",
+        ));
+    }
     c.target_reserve_ratio = r.permille("bank.target_reserve_permille", c.target_reserve_ratio)?;
     c.max_loan_rate_multiplier = r.permille(
         "bank.max_rate_multiplier_permille",
@@ -41,12 +46,6 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         "finance.event_end_reserve_permille",
         c.financial_event_end_reserve_ratio,
     )?;
-    c.bank_run_drain = r.permille("finance.bank_run_drain_permille", c.bank_run_drain)?;
-    c.bank_run_withdraw_share = r.permille(
-        "finance.bank_run_withdraw_permille",
-        c.bank_run_withdraw_share,
-    )?;
     c.rate_spike_multiplier = r.permille("finance.rate_spike_permille", c.rate_spike_multiplier)?;
-    c.bank_run_cover = r.permille("finance.run_cover_permille", c.bank_run_cover)?;
     Ok(())
 }

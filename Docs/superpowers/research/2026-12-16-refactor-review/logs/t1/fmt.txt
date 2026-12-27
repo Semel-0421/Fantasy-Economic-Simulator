@@ -1,0 +1,9 @@
+Diff in \\?\%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim\src\agents\facilities\remote_sale\quotes.rs:67:
+ }
+
+ #[derive(Clone, Default)]
+-#[cfg_attr(test, derive(Debug,PartialEq,Eq))]
++#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+ struct MarketRows {
+     automated: Vec<i32>,
+     service: Vec<(i32, u8)>,

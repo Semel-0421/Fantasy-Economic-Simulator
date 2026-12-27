@@ -1,6 +1,6 @@
 //! C# `ApplyContractsAndAssociations`.
 
-use super::reader::Reader;
+use super::reader::{bad, Reader};
 use super::SimulationConfig;
 use crate::DataError;
 
@@ -22,6 +22,43 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     )?;
     c.contract_max_discount =
         r.permille("contract.max_discount_permille", c.contract_max_discount)?;
+    c.carriage_allowance_permille =
+        r.int("carriage.allowance_permille", c.carriage_allowance_permille)?;
+    c.carriage_replacement_weeks =
+        r.int("carriage.replacement_weeks", c.carriage_replacement_weeks)?;
+    c.carriage_weekly_penalty_permille = r.int(
+        "carriage.weekly_penalty_permille",
+        c.carriage_weekly_penalty_permille,
+    )?;
+    c.carriage_deadline_margin_weeks = r.int(
+        "carriage.deadline_margin_weeks",
+        c.carriage_deadline_margin_weeks,
+    )?;
+    if !(0..=1_000).contains(&c.carriage_allowance_permille) {
+        return Err(bad(
+            "config.csv: carriage.allowance_permille needs 0 to 1000 permille.",
+        ));
+    }
+    if c.carriage_replacement_weeks < 0
+        || c.carriage_weekly_penalty_permille < 0
+        || c.carriage_deadline_margin_weeks < 0
+    {
+        return Err(bad(
+            "config.csv: carriage replacement weeks, weekly penalty and deadline margin must be nonnegative.",
+        ));
+    }
+    c.agency_contract_weeks = r.int("agency.contract_weeks", c.agency_contract_weeks)?;
+    c.agency_penalty_permille = r.int("agency.penalty_permille", c.agency_penalty_permille)?;
+    if c.agency_contract_weeks < 0 {
+        return Err(bad(
+            "config.csv: agency.contract_weeks must be nonnegative.",
+        ));
+    }
+    if !(0..=1_000).contains(&c.agency_penalty_permille) {
+        return Err(bad(
+            "config.csv: agency.penalty_permille needs 0 to 1000 permille.",
+        ));
+    }
     c.strategic_subsidy_share = r.permille(
         "state.strategic_subsidy_permille",
         c.strategic_subsidy_share,

@@ -8,6 +8,7 @@ use common::metals::{
 };
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::{GoodId, QualityGrade};
+use fes_save::{read_save, write_save, RawSection};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::production::lines_of;
 use fes_sim::agents::requests::post::economics;
@@ -30,8 +31,10 @@ const YEAR: i32 = 52;
 const TERM: i32 = 5 * YEAR;
 /// 40 units x 1250 permille x 52 weeks.
 const CAPACITY: i64 = 2600;
-/// CAPACITY x 10_000 coins x 800 permille x 100 permille.
-const SOLITH_FEE: i64 = 2_080_000;
+/// 10_000 coins x 800 permille x 100 permille.
+const FEE_OF_A_UNIT: i64 = 800;
+/// Of a mine that dug all it can.
+const SOLITH_FEE: i64 = CAPACITY * FEE_OF_A_UNIT;
 
 fn world() -> Simulation {
     build_sample(&[])
@@ -106,11 +109,22 @@ fn halve_quotas(sim: &mut Simulation) {
     }
 }
 
-/// Ends the right at `turn` with no cash to renew it.
+/// Ends the right at `turn` with no cash to renew it. The mine dug all it can last year.
 fn end_right(sim: &mut Simulation, facility: usize, turn: i32) {
     let row = row(sim, facility);
     rights(sim).expires_turn[row] = turn;
+    set_dug_last_year(sim, facility, CAPACITY);
     set_facility_cash(sim, facility, 0);
+}
+
+fn set_dug_last_year(sim: &mut Simulation, facility: usize, units: i64) {
+    let row = row(sim, facility);
+    rights(sim).dug_last_year[row] = units;
+}
+
+fn buy(sim: &mut Simulation, facility: usize) -> Result<i64, RightRefused> {
+    let ctx = sim.context_mut();
+    grant(&mut ctx.world, &ctx.services, facility).map(|granted| granted.fee)
 }
 
 /// Units the facilities of this type listed as made this quarter, of one good.
@@ -418,75 +432,70 @@ fn dividends(sim: &Simulation, mine: usize) -> i64 {
 
 #[test]
 fn a_mine_keeps_all_that_the_renewal_asks_only_in_its_last_year() {
-    let week_with = |left: i32, short: i64| {
-        let mut sim = world();
-        let mine = mines(&sim, SOLITH)[0];
-        let (turn, buffer) = (sim.turn(), buffer_of(&sim, mine));
-        end_right(&mut sim, mine, turn + left);
-        set_facility_cash(&mut sim, mine, SOLITH_FEE + buffer - short);
-        idle_week(&mut sim, mine, turn);
-        let events = step(&mut sim);
-        (sim, mine, fee_paid(&events))
-    };
-    let (sim, mine, paid) = week_with(YEAR + 1, 1);
-    assert_eq!(paid, None);
-    assert!(
-        dividends(&sim, mine) > 0,
-        "before its last year the part that passed"
-    );
-    let (sim, mine, paid) = week_with(YEAR, 1);
-    assert_eq!((paid, dividends(&sim, mine)), (None, 0));
+    for units in [CAPACITY, CAPACITY / 6] {
+        let fee = units * FEE_OF_A_UNIT;
+        let week_with = |left: i32, short: i64| {
+            let mut sim = world();
+            let mine = mines(&sim, SOLITH)[0];
+            let (turn, buffer) = (sim.turn(), buffer_of(&sim, mine));
+            end_right(&mut sim, mine, turn + left);
+            set_dug_last_year(&mut sim, mine, units);
+            set_facility_cash(&mut sim, mine, fee + buffer - short);
+            idle_week(&mut sim, mine, turn);
+            let events = step(&mut sim);
+            (sim, mine, fee_paid(&events))
+        };
+        let (sim, mine, paid) = week_with(YEAR + 1, 1);
+        assert_eq!(paid, None);
+        assert!(
+            dividends(&sim, mine) > 0,
+            "before its last year the part that passed"
+        );
+        let (sim, mine, paid) = week_with(YEAR, 1);
+        assert_eq!((paid, dividends(&sim, mine)), (None, 0));
 
-    let (mut sim, mine, paid) = week_with(YEAR, 0);
-    assert_eq!(paid, Some(SOLITH_FEE));
-    let (turn, buffer) = (sim.turn(), buffer_of(&sim, mine));
-    let before = dividends(&sim, mine);
-    set_facility_cash(&mut sim, mine, buffer + 700);
-    idle_week(&mut sim, mine, turn);
-    step(&mut sim);
-    assert!(
-        dividends(&sim, mine) > before,
-        "the dividends go on after the renewal"
-    );
+        let (mut sim, mine, paid) = week_with(YEAR, 0);
+        assert_eq!(paid, Some(fee));
+        let (turn, buffer) = (sim.turn(), buffer_of(&sim, mine));
+        let before = dividends(&sim, mine);
+        set_facility_cash(&mut sim, mine, buffer + 700);
+        idle_week(&mut sim, mine, turn);
+        step(&mut sim);
+        assert!(
+            dividends(&sim, mine) > before,
+            "the dividends go on after the renewal"
+        );
+    }
 }
 
-/// The renewal of a year's first week asks the old year's fee, the dividend after it keeps the new
-/// one: no mine loses its right by it.
+/// The count of the year that ended is the fee from the new year's first week on, for the renewal
+/// and for the dividend of that week alike.
 #[test]
 fn a_mine_renews_across_a_year_that_changes_its_fee() {
-    for (price, permille) in [(7_500, 900), (11_000, 1_100)] {
+    let last = CAPACITY / 2;
+    for permille in [900, 1_100] {
         let mut sim = world();
-        halve_quotas(&mut sim);
         let mine = mines(&sim, SOLITH)[0];
-        let (key, end) = (key_of(&sim, mine), YEAR + 3);
+        let end = YEAR + 3;
         end_right(&mut sim, mine, end);
-        let r = rights(&mut sim);
-        (r.price_sum[key], r.price_weeks[key]) = (price * i64::from(YEAR), YEAR);
+        set_dug_last_year(&mut sim, mine, last);
+        let dug = last * permille / 1_000;
+        let of_mine = row(&sim, mine);
+        rights(&mut sim).dug[of_mine] = dug;
         set_turn(&mut sim, YEAR);
-        let (old, buffer) = (SOLITH_FEE / 2, buffer_of(&sim, mine));
-        let (new, held) = (old * permille / 1_000, old + buffer - 1);
+        let new = dug * FEE_OF_A_UNIT;
+        let held = last * FEE_OF_A_UNIT + buffer_of(&sim, mine) - 1;
         set_facility_cash(&mut sim, mine, held);
 
-        idle_week(&mut sim, mine, YEAR);
-        assert_eq!(fee_paid(&step(&mut sim)), None, "a coin short of it");
-        let above = (held - new - buffer).max(0);
-        let share = sim.context().services.database.config.dividend_share;
-        let of_mine = |r: &&Record| r.payer == Account::Facility(mine as i32) && r.turn == YEAR;
-        let records = sim.world().journal.records().iter().filter(of_mine);
-        let paid = records.filter(|r| r.kind == TransferKind::Dividend);
-        let paid: i64 = paid.map(|r| r.amount).sum();
-        assert_eq!(paid, share.mul_int(above), "at {price}");
-        assert_eq!(paid > 0, permille < 1_000);
-
         let mut renewed = None;
-        for turn in YEAR + 1..=end {
+        for turn in YEAR..=end {
             idle_week(&mut sim, mine, turn);
             let fee = fee_paid(&step(&mut sim));
             renewed = renewed.or(fee.map(|fee| (turn, fee)));
             assert!(renewed.is_some() || dividends(&sim, mine) == 0);
         }
-        let when = if permille < 1_000 { YEAR + 1 } else { end };
-        assert_eq!(renewed, Some((when, new)), "at {price}");
+        let when = if permille < 1_000 { YEAR } else { end };
+        assert_eq!(renewed, Some((when, new)), "at {permille}");
         assert_conserved(&sim, "a year with another fee");
     }
 }
@@ -495,14 +504,117 @@ fn a_mine_renews_across_a_year_that_changes_its_fee() {
 fn savings_for_the_largest_fee_stay_in_range() {
     let mut sim = world();
     let mine = mines(&sim, SOLITH)[0];
-    let key = key_of(&sim, mine);
     end_right(&mut sim, mine, TERM / 2);
-    rights(&mut sim).open_quota[key] = i64::MAX;
-    rights(&mut sim).open_capacity[key] = 1;
+    set_dug_last_year(&mut sim, mine, i64::MAX);
     let dividends = |sim: &Simulation| sim.world().get::<IncomeTaxState>().facility_dividends[mine];
     set_facility_cash(&mut sim, mine, SOLITH_FEE);
     step(&mut sim);
     assert_eq!(dividends(&sim), 0, "it saves for a fee it can never pay");
+}
+
+/// User rule 2026-12-27: a renewal is paid by what the mine dug in the last whole year.
+#[test]
+fn a_renewal_costs_what_the_mine_dug_last_year() {
+    for units in [1, 433, CAPACITY / 2, CAPACITY, 2 * CAPACITY] {
+        let mut sim = world();
+        halve_quotas(&mut sim);
+        let mine = mines(&sim, SOLITH)[0];
+        end_right(&mut sim, mine, 3);
+        set_dug_last_year(&mut sim, mine, units);
+        let this_year = row(&sim, mine);
+        rights(&mut sim).dug[this_year] = 77;
+        let fee = units * FEE_OF_A_UNIT;
+        set_facility_cash(&mut sim, mine, fee - 1);
+        assert_eq!(buy(&mut sim, mine), Err(RightRefused::NoFunds));
+        set_facility_cash(&mut sim, mine, fee);
+        let before = wallet(&sim, mine);
+        assert_eq!(buy(&mut sim, mine), Ok(fee), "{units} units");
+        assert_eq!(wallet(&sim, mine), before + fee);
+        assert_eq!(facility_cash(&sim, mine), 0);
+    }
+    let argen = |units| {
+        let mut sim = world();
+        let mine = mines(&sim, ARGEN)[0];
+        end_right(&mut sim, mine, 3);
+        set_dug_last_year(&mut sim, mine, units);
+        set_facility_cash(&mut sim, mine, SOLITH_FEE);
+        buy(&mut sim, mine)
+    };
+    assert_eq!(argen(100), Ok(100 * FEE_OF_A_UNIT * 80 / 100), "at its par");
+}
+
+#[test]
+fn a_right_that_ends_with_the_year_is_paid_by_that_year() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    end_right(&mut sim, mine, YEAR);
+    run_until(&mut sim, YEAR);
+    let before = read(&sim).dug.clone();
+    let units = dug(&sim, mine);
+    assert!(units > 0 && units != CAPACITY, "{units}");
+    set_facility_cash(&mut sim, mine, units * FEE_OF_A_UNIT);
+    let events = step(&mut sim);
+    let fees: Vec<(i32, i64)> = events
+        .iter()
+        .filter_map(|e| match e {
+            SimEventRecord::MiningRightGranted(g) => Some((g.facility, g.fee)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fees, vec![(mine as i32, units * FEE_OF_A_UNIT)]);
+    assert_eq!(read(&sim).dug_last_year, before);
+    let week = allowed(&sim, mine).expect("a mine");
+    assert!(dug(&sim, mine) <= week, "the new year counts from nothing");
+}
+
+#[test]
+fn a_mine_that_dug_nothing_renews_for_nothing() {
+    for coins in [0, 5_000] {
+        let mut sim = world();
+        let mine = mines(&sim, SOLITH)[0];
+        end_right(&mut sim, mine, 3);
+        set_dug_last_year(&mut sim, mine, 0);
+        set_facility_cash(&mut sim, mine, coins);
+        let before = wallet(&sim, mine);
+        run_rights(&mut sim, 3);
+        assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + TERM);
+        assert_eq!(facility_cash(&sim, mine), coins);
+        assert_eq!(wallet(&sim, mine), before);
+    }
+}
+
+#[test]
+fn a_lapsed_mine_comes_back_after_an_idle_year() {
+    let mut sim = world();
+    let mine = mines(&sim, SOLITH)[0];
+    end_right(&mut sim, mine, 20);
+    let of_mine = row(&sim, mine);
+    rights(&mut sim).dug[of_mine] = 500;
+    for turn in 20..2 * YEAR {
+        run_rights(&mut sim, turn);
+        assert_eq!(allowed(&sim, mine), Some(0), "week {turn}");
+    }
+    assert_eq!(read(&sim).dug_last_year[of_mine], 500);
+    run_rights(&mut sim, 2 * YEAR);
+    assert_eq!(read(&sim).expires_turn[of_mine], 2 * YEAR + TERM);
+    assert_eq!(facility_cash(&sim, mine), 0);
+
+    pin_production(&mut sim, mine);
+    set_facility_cash(&mut sim, mine, 100_000);
+    step(&mut sim);
+    assert!(dug(&sim, mine) > 0, "it digs again");
+}
+
+#[test]
+fn a_mine_with_no_right_before_pays_for_its_share() {
+    let mut sim = world();
+    halve_quotas(&mut sim);
+    let mine = mines(&sim, SOLITH)[0];
+    set_facility_cash(&mut sim, mine, SOLITH_FEE);
+    let held = row(&sim, mine);
+    rights(&mut sim).remove_row(held);
+    assert_eq!(buy(&mut sim, mine), Ok(SOLITH_FEE / 2));
+    assert_eq!(read(&sim).dug_last_year[row(&sim, mine)], 0);
 }
 
 #[test]
@@ -599,6 +711,29 @@ fn player_buys_and_renews_a_right() {
 }
 
 #[test]
+fn a_player_renews_by_what_the_mine_dug() {
+    for units in [0, 433] {
+        let mut sim = world();
+        let mine = mines(&sim, SOLITH)[0];
+        end_right(&mut sim, mine, 0);
+        set_dug_last_year(&mut sim, mine, units);
+        let fee = units * FEE_OF_A_UNIT;
+        if fee > 0 {
+            own_mine(&mut sim, mine, fee - 1);
+            assert_eq!(refusal(&sim, mine).as_deref(), Some("Not enough cash."));
+        }
+        own_mine(&mut sim, mine, fee);
+        assert_eq!(refusal(&sim, mine), None);
+        let buy = BuyMiningRight {
+            facility: mine as i32,
+        };
+        buy.apply(sim.context_mut());
+        assert_eq!(player_coins(&sim, mine), 0);
+        assert_eq!(read(&sim).expires_turn[row(&sim, mine)], TERM);
+    }
+}
+
+#[test]
 fn right_follows_the_mine_to_a_new_owner() {
     let mut sim = world();
     let mine = mines(&sim, SOLITH)[0];
@@ -651,9 +786,7 @@ fn two_rights_granted_in_one_year_get_the_same_ratio() {
             end_right(&mut sim, mine, 0);
             set_facility_cash(&mut sim, mine, SOLITH_FEE);
             set_turn(&mut sim, week);
-            let ctx = sim.context_mut();
-            let granted = grant(&mut ctx.world, &ctx.services, mine).expect("a right");
-            assert_eq!(granted.fee, SOLITH_FEE / 2);
+            assert_eq!(buy(&mut sim, mine), Ok(SOLITH_FEE), "by what it dug");
         }
         let share = |f: usize| read(&sim).share[row(&sim, f)];
         assert_eq!(share(first), CAPACITY / 2 * 39 / 52);
@@ -689,6 +822,8 @@ fn quota_is_clamped_when_capacity_fell_and_no_price_was_seen() {
     assert!(mines.len() >= 2, "the nation has two solith mines");
     rights(&mut sim).capital_cell[key] = -1;
     end_right(&mut sim, mines[0], 10);
+    let lapsed = row(&sim, mines[0]);
+    rights(&mut sim).dug[lapsed] = 1;
     for turn in 0..=YEAR {
         run_rights(&mut sim, turn);
     }
@@ -844,4 +979,66 @@ fn rights_are_saved_and_loaded_and_fees_conserve_coins() {
     assert!(granted);
     assert_conserved(&sim, "after a fee");
     assert_saved_and_loaded(&sim);
+}
+
+fn rights_section(sim: &Simulation) -> RawSection {
+    let sections = sim.world().sections();
+    let of_rights = |s: &RawSection| s.key == "economy.mining_rights";
+    sections.into_iter().find(of_rights).expect("the rights")
+}
+
+#[test]
+fn last_years_count_is_saved_and_loaded() {
+    let mut sim = world();
+    for (dug, nth) in rights(&mut sim).dug_last_year.iter_mut().zip(1..) {
+        *dug = 100 * nth;
+    }
+    assert_saved_and_loaded(&sim);
+    let mut other = world();
+    let section = rights_section(&sim);
+    other.context_mut().world.load_section(&section).unwrap();
+    assert_eq!(read(&other), read(&sim));
+
+    rights(&mut sim).dug_last_year[0] = -1;
+    let section = rights_section(&sim);
+    assert!(other.context_mut().world.load_section(&section).is_err());
+}
+
+/// Version 1 ends before the count of the last year.
+#[test]
+fn an_older_save_counts_its_fees_on_the_share_until_its_year_turns() {
+    let mut sim = world();
+    halve_quotas(&mut sim);
+    let mine = mines(&sim, SOLITH)[0];
+    let end = YEAR - 2;
+    end_right(&mut sim, mine, end);
+    let of_mine = row(&sim, mine);
+    rights(&mut sim).dug[of_mine] = 433;
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let column = 4 + 8 * read(&sim).facility.len();
+    let of_rights = |s: &RawSection| s.key == "economy.mining_rights";
+    let at = sections.iter().position(of_rights).expect("the rights");
+    let bytes = &mut sections[at].bytes;
+    bytes.truncate(bytes.len() - column);
+    sections[at].version = 1;
+
+    let load = |sections: &[RawSection]| {
+        let services = &sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        Simulation::load(db, map, &write_save(&header, sections))
+    };
+    let mut old = load(&sections).expect("an older save");
+    assert_eq!(read(&old).dug_last_year, read(&old).share);
+    set_turn(&mut old, end);
+    set_facility_cash(&mut old, mine, SOLITH_FEE);
+    assert_eq!(buy(&mut old, mine), Ok(SOLITH_FEE / 2));
+
+    let mut old = load(&sections).expect("an older save");
+    set_facility_cash(&mut old, mine, 0);
+    run_rights(&mut old, YEAR);
+    set_facility_cash(&mut old, mine, SOLITH_FEE);
+    assert_eq!(buy(&mut old, mine), Ok(433 * FEE_OF_A_UNIT));
+
+    sections[at].version = 2;
+    assert!(load(&sections).is_err(), "version 2 has the count");
 }

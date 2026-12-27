@@ -284,7 +284,10 @@ impl SalePass {
         self.shadow.after_sale(sold);
         self.fresh = 0;
         let rest = sold.then(|| lot.on_shelf(ctx)).flatten();
-        debug_assert!(rest.is_none_or(|rest| rest.fill.units < lot.fill.units));
+        let smaller = |rest: &FacilityLot| rest.fill.units < lot.fill.units;
+        debug_assert!(rest.as_ref().is_none_or(smaller));
+        // The bound of the pass: a lot comes again only with fewer units.
+        let rest = rest.filter(smaller);
         Ok(Some(rest.map_or(at + 1, |rest| {
             self.lots[at] = rest;
             at

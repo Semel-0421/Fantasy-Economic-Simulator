@@ -237,9 +237,9 @@ impl FacilityLot {
         Some(Self { fill, ..self })
     }
 
-    /// The lot after a load of `units` left it; `None` without a load or once nothing is left.
+    /// The lot after a load of `units` left it; `None` once nothing is left.
     fn after_load(self, units: i32) -> Option<Self> {
-        let fill = (units > 0).then(|| self.fill.without(units))??;
+        let fill = self.fill.without(units)?;
         Some(Self { fill, ..self })
     }
 

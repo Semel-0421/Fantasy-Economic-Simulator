@@ -721,7 +721,7 @@ Model: Opus. Order C5 on the user's word of 12-27 ("투자하게 함"; to my que
 ## In short
 
 - **Built as ordered.** Nothing in the documents or the code stood against any of the five points.
-- **It changes little in the first three years.** The families of the towns now take about 1,300 turns a year, and in three openings they carried out 8 changes of use and no extension. The turns are real; the rules for a project leave them almost nothing to do. See "Why so little".
+- **It changes little in the first three years.** The families of the towns now take about 1,350 turns a year, and in three openings they carried out 8 changes of use and no extension. The turns are real; the rules for a project leave them almost nothing to do. See "Why so little".
 - **Still without a turn: 26%, 20% and 20% of the NPC facilities**, all of companies and state enterprises.
 
 ## What was built
@@ -807,7 +807,7 @@ What stops an extension of the home families' facilities, asked at the opening a
 
 - **It is not the money.** Of the home families' turns that ended without a project, 97 to 99% would have found none with unlimited coins either (1,378 of 1,390; 1,322 of 1,350; 1,311 of 1,345).
 - About half of what they hold is primary and the other half tertiary, and only about 1% may change its use. Far families hold what they won at auctions, so nearly all of theirs may.
-- To see more home investment, those conditions would have to change (`investment.min_plan`, the stock limit, who may change a use, extension of primaries). They are approved rules, so I changed nothing.
+- To see more home investment, those conditions would have to change (`investment.min_plan_permille`, the stock limit, who may change a use, extension of primaries). They are approved rules, so I changed nothing.
 
 ## Documents
 
@@ -830,4 +830,4 @@ default suite (workspace, all features)
 - `rust-port` has moved on since the cut (the client's bid form); I did not merge it, and did not test against it.
 - The timing runs shared the machine with each other.
 - `claude/upbeat-brown-1057qd` holds the first two commits on the old base `6c78585d`, from before this order came. This branch replaces it; nothing there needs a review.
-- The remark of review 111 stands here too: `families_at` trusts the group index of a facility from above, so a forged save would still fail there. The other half of it is gone, as the seat is no longer read.
+- The remark of review 111 stands here too, in both halves: `families_at` does not check a group index that is too high, and `invest_for` reads the nation of the seat without checking a negative one. A forged save would still fail there. It stays with the save-hardening pass.

@@ -148,7 +148,7 @@ Built on the unrepaired lot book, since part 2 stopped. The world hash is the kn
 | | Year 1 | Year 2 | Year 3 |
 |---|---:|---:|---:|
 | trips asked in the survey, before | 446,359,227 | 1,122,890,182 | 2,048,505,966 |
-| of them with room (really worked out) | 4,940,283 | 8,270,178 | 28,120,109 |
+| of them with room (really worked out) | 4,940,283 | 8,270,179 | 28,120,109 |
 | trips asked, after | 2,284,407 | 1,632,365 | 2,460,848 |
 | `queue_facility_hires`, one worker, before | 15.4 s | 15.6 s | 22.7 s |
 | the same, after | 12.6 s | 14.3 s | 18.7 s |
@@ -169,3 +169,29 @@ Built on the unrepaired lot book, since part 2 stopped. The world hash is the kn
 | `cargo clippy -p fes-sim --all-targets --all-features -- -D warnings`, fmt | clean |
 
 **On the reviewer's note:** the measuring program calls `probe_statistics_parts` at each year end, so the rows `quarter_close/archive_*` of the next turn may carry that wait, in the runs before and after alike. No figure above uses them.
+
+### The whole default set on `cb38a4a7` (with `origin/rust-port` `8b87d3f6` merged, so with the fee check of the mining rights)
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | clean |
+| `cargo nextest run --workspace --all-features`, once | 3,444 run, **3,444 passed**, 96 skipped, 1,051.2 s |
+
+## The lead's question: do the lots lie in stock that piles up?
+
+**Yes. 81 % of the lots of year 3 lie on shelves whose stock grew in that year, and 1.7 % on shelves that sell out within a quarter.** Read from the two saves that are left (ends of years 2 and 3), without a new run. So "grew" means from year 2 to year 3, not over all three years. A shelf is one good and grade at one market. Under FIFO the age of its oldest lot is the time the shelf takes to sell out.
+
+| Oldest lot on the shelf | Stock in year 3 | Shelves | Lots | Units |
+|---|---|---:|---:|---:|
+| within a quarter | grew | 1,194 | 7,310 | 78,110 |
+| within a quarter | did not grow | 999 | 8,252 | 54,392 |
+| within a year | grew | 1,180 | 21,240 | 392,569 |
+| within a year | did not grow | 518 | 18,478 | 296,620 |
+| older than a year | grew | 2,476 | **697,634** | 7,175,025 |
+| older than a year | did not grow | 16,292 | 148,461 | 1,918,906 |
+
+- By good over all markets: 56 goods whose stock grew hold 760,501 lots (84 %), 110 goods whose stock did not grow hold 140,874.
+- Of the 697,634 lots in the largest row, 158,443 belong to facilities a bank holds.
+- So most of the growth is unsold stock. How much a balanced economy would remove cannot be read from this: a shelf that sells out in a quarter still holds one entry for each delivery of that quarter.
+- The ages are estimated from the arrival sequence, with the entries of year 3 cut into four equal parts. Pledged or reserved lots can make a shelf look older than its sales.

@@ -5,7 +5,8 @@ const {pathToFileURL} = require('node:url')
 const {chromium} = require('playwright-core')
 const dir = path.join(__dirname, 'dist')
 // Check each local scene separately from the shared artwork count.
-const localArt=['luneth-yard','varn-pasture','net-mending','stone-quay','shaded-pier','argen-yard','woodland-lane','parcel']
+const localArt=['luneth-yard','varn-pasture','net-mending','stone-quay','shaded-pier','argen-yard','woodland-lane',
+  'solith-hills','solith-pass','parcel']
   .map(name=>'assets/scenes/'+name+'.png')
 for(const file of localArt){
   const png=fs.readFileSync(path.join(dir,file))

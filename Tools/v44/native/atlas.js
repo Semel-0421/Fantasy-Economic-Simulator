@@ -625,6 +625,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     // Maps share display names. Only a matching port flag and sea route justify a boarding scene.
     stage.dataset.scenery=!view.large && node?.port===sea ? node.key??'' : ''
     stage.dataset.specialties=node?.specialties?.join(' ')??''
+    // A village's terrain label can differ from the tile where the player arrived.
+    const tiles=geography?.map_tiles, tile=view.journey?.place?.tile
+    stage.dataset.ground=tiles?.node[tile]===here.id ? tiles.terrain[tile] : ''
     stage.innerHTML=`<div class="townSign ${port?'coast':here.kind}">
       <img alt="" src="assets/map/towns/${here.kind}.png">
       <div><small>${kindLabel[here.kind]}${sea?' · 바닷길 연결':port?' · 항구':''}${(node?.international??here.internationalBank)?' · 국제은행':''}</small>

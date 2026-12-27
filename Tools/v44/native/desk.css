@@ -87,6 +87,11 @@
 #desk #stage[data-setting=meadow][data-scenery=aur_n1_r2_v9][data-specialties~=varn] {--square:url(assets/scenes/varn-pasture.png)}
 #desk #stage[data-setting=forest][data-scenery=aur_n1_r2_c1_v1][data-specialties~=argen] {--square:url(assets/scenes/argen-yard.png)}
 #desk #stage[data-setting=forest][data-scenery=aur_n1_r2_c1_v2] {--square:url(assets/scenes/woodland-lane.png)}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c1_v2][data-specialties~=solith] {--square:url(assets/scenes/solith-hills.png)}
+#desk #stage[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c1_v1][data-specialties~=solith] {
+  --square:url(assets/scenes/solith-pass.png);
+  --square-y:76%
+}
 #desk #stage[data-setting=coast][data-scenery=aur_n1_r2_c2] {--square:url(assets/scenes/net-mending.png)}
 #desk #stage[data-setting=port][data-scenery=aur_n1_r2_c1] {--square:url(assets/scenes/stone-quay.png)}
 #desk #stage[data-setting=port][data-scenery=bor_n1_r1_c2] {
@@ -146,6 +151,7 @@
   color:#fff4d4;background:none;font:22px pixel;padding:6px 12px 12px;border-right:2px solid #80503f;white-space:nowrap
 }
 #desk .frontage button:is(:hover,:focus-visible) {background:#11534d;outline:3px solid #ffdd75;outline-offset:-4px;filter:none}
+#desk .frontage [data-facility]:lang(en) {white-space:normal}
 #desk .frontage small {color:#ffdb89;font-size:20px}
 #desk .frontage img {width:86px;height:80px;object-fit:contain;image-rendering:pixelated}
 #desk .cityPanel,#desk #routeBook {position:absolute;inset:38px auto 38px 38px;width:485px;height:auto;color:#452435}

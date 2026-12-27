@@ -117,11 +117,11 @@ async function test(){
       const stage=document.getElementById('stage')
       stage.parentElement.id='desk'
       const atlas=createAtlas({stage,safe:String,button:()=>'',icon:()=>'',goodsIcon:()=>'',label:()=>''})
-      async function visit(key,terrain,{port=false,sea=port,specialties=[],large=false}={}){
-        const nodes=[{id:0,name:'Home',kind:terrain===5?'city':'village',key,port,specialties}]
+      async function visit(key,terrain,{port=false,sea=port,specialties=[],large=false,tile=1}={}){
+        const nodes=[{id:0,name:'Home',kind:terrain===5?'city':'village',key,port,specialties,terrain:'forest'}]
         const routes=sea?[{from:1,to:0,terrain:3}]:[]
-        const view={node:0,city:'Home',large,journey:{active:false},atlas:{nodes,routes,localListings:[]}}
-        const map_tiles={node:[0],terrain:[terrain],river:[false]}
+        const view={node:0,city:'Home',large,journey:{active:false,place:{tile}},atlas:{nodes,routes,localListings:[]}}
+        const map_tiles={node:[-1,0],terrain:[terrain,terrain],river:[false,false]}
         await atlas.prepare(view,{rpc:async()=>({nodes,map_tiles})})
         stage.dataset.view='city'
         atlas.city(view)
@@ -140,7 +140,13 @@ async function test(){
         await visit('aur_n1_r2_c1_v1',2,{specialties:['argen_plate']}),
         await visit('aur_n1_r1_v9',0),await visit('aur_n1_r2_v9',1),
         await visit('aur_n1_r1_v9',2,{specialties:['luneth']}),
-        await visit('aur_n1_r2_c2',5,{large:true}),await visit('k0n0r0c0v4',0)
+        await visit('aur_n1_r2_c2',5,{large:true}),await visit('k0n0r0c0v4',0),
+        await visit('aur_n1_r1_c1_v2',3,{specialties:['stone','solith']}),
+        await visit('bor_n1_r2_c1_v1',4,{specialties:['ore','solith']}),
+        await visit('aur_n1_r1_c1_v2',4,{specialties:['solith']}),
+        await visit('bor_n1_r2_c1_v1',3,{specialties:['solith']}),
+        await visit('aur_n1_r1_c1_v2',3,{specialties:['solith_jewellery']}),
+        await visit('bor_n1_r2_c1_v1',4,{specialties:['solith'],tile:0})
       ]
       stage.parentElement.removeAttribute('id')
       stage.replaceChildren()
@@ -150,7 +156,10 @@ async function test(){
       ['stone-quay.png',false],['shaded-pier.png',false],['town.png',false],
       ['argen-yard.png',false],['woodland-lane.png',false],['forest-pixel.png',false],
       ['meadow-pixel.png',false],['meadow-pixel.png',false],['forest-pixel.png',false],
-      ['coast-pixel.png',false],['meadow-pixel.png',false]
+      ['coast-pixel.png',false],['meadow-pixel.png',false],
+      ['solith-hills.png',false],['solith-pass.png',false],
+      ['highland-pixel.png',false],['highland-pixel.png',false],
+      ['highland-pixel.png',false],['highland-pixel.png',false]
     ])
     // Keep the exact suffix when today's three recommendations all bypass it.
     assert.deepEqual(await page.evaluate(async()=>{

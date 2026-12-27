@@ -2,11 +2,13 @@ use fes_sim::{
     SimContext,
     agents::{
         asset_prices::land_price,
+        balance_sheet::nation_continent,
         banks::AuctionTable,
         facilities::FacilityTable,
         groups::GroupTable,
         land::LandState,
         licenses::{TRADE_LICENSE_INTERCONTINENTAL, TRADE_LICENSE_INTERNATIONAL},
+        private_banks::deposits::{player_accounts, spendable_in},
         road_works::RoadPlan,
         ship::PlayerShip,
     },
@@ -15,7 +17,9 @@ use fes_sim::{
         facility::player_company,
         licenses::license_player_price,
         places::BuildRoad,
-        support::{needs_license, nodes, player, player_nation_node, port_check},
+        support::{
+            local_coins, needs_license, nodes, player, player_nation_node, port_check, refs,
+        },
     },
     world::{NodeBanks, RouteTable},
 };
@@ -29,6 +33,17 @@ fn single(enabled: bool, label: String) -> Vec<Value> {
         .then(|| option(label, json!({})))
         .into_iter()
         .collect()
+}
+
+// All local lots settle on this continent. spendable_in excludes holds and short margin.
+fn auction_funds(ctx: &SimContext) -> i64 {
+    let r = refs(ctx);
+    let continent = r.nodes.continent[player(ctx).node as usize];
+    (0..r.banks.nation_count(r.nodes))
+        .filter(|&nation| nation_continent(r, nation) == continent)
+        .flat_map(|nation| player_accounts(&ctx.world, nation))
+        .map(|account| spendable_in(&ctx.world, r, account))
+        .fold(local_coins(ctx).max(0), i64::saturating_add)
 }
 
 pub fn actions(ctx: &SimContext) -> Vec<Value> {
@@ -133,16 +148,27 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
     for i in 0..auctions.count() {
         let facility = auctions.facility[i];
         if sites.node[facility as usize] == here {
-            let minimum = auctions.reserve_price[i].max(auctions.player_bid[i].saturating_add(1));
-            bids.push(option(
-                format!(
-                    "시설 #{facility} · 최소 {minimum} 코인 · 내 입찰 {} 코인",
-                    auctions.player_bid[i].max(0)
-                ),
-                json!({"facility":facility}),
-            ));
+            let turn = ctx.turn();
+            let reserve = auctions.reserve_at(i, config, turn);
+            let own = auctions.player_bid[i].max(0);
+            let minimum = reserve.max(own.saturating_add(1));
+            let arrears = 0_i64.saturating_sub(sites.cash[facility as usize]).max(0);
+            let closes = i64::from(auctions.closes_turn[i]);
+            let interval = i64::from(config.auction_cut_weeks);
+            let cuts = (i64::from(turn) - closes).max(0) / interval;
+            let next_turn = closes + (cuts + 1) * interval;
+            let next = i32::try_from(next_turn).ok().and_then(|at| {
+                let price = auctions.reserve_at(i, config, at);
+                (price < reserve).then(|| json!({"weeks":at-turn,"reserve":price.to_string()}))
+            });
+            bids.push(json!({
+                "label":format!("시설 #{facility} · 최소 {minimum} 코인 · 내 입찰 {own} 코인"),
+                "args":{"facility":facility}, "minimum":minimum.to_string(),
+                "reserve":reserve.to_string(), "arrears":arrears.to_string(), "next":next
+            }));
         }
     }
+    let available = (!bids.is_empty()).then(|| auction_funds(ctx).to_string());
     let mut disclosure = Vec::new();
     if company >= 0 {
         for (method, label) in [
@@ -161,7 +187,7 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
         json!({"op":"SellShip","title":"선박 매각","note":"선박이 정박한 항구에서 매각합니다.","options":single(port&&ship.available_at(here),format!("선박 매각 · {resale} 코인"))}),
         json!({"op":"Lobby","title":"정책 로비","note":"회사 설립 후 현지 정부에 정책 변경을 요청합니다. 비용을 지불해도 변경이 보장되지 않습니다.","options":lobby,"input":{"key":"amount","label":"로비 비용","min":1}}),
         json!({"op":"BuildRoad","title":"도로 포장","note":format!("인접한 육로를 포장합니다. 공사 기간은 {}주입니다.",config.road_build_weeks),"options":roads}),
-        json!({"op":"Bid","title":"경매 입찰","note":"현지 압류 시설에 입찰합니다. 기존 입찰액보다 높은 금액을 입력하세요.","options":bids,"input":{"key":"amount","label":"입찰액","min":1}}),
+        json!({"op":"Bid","title":"경매 입찰","note":"낙찰되면 입찰액과 시설의 현금 부족분을 함께 냅니다. 부족분은 마감 전까지 바뀔 수 있습니다.","options":bids,"available":available,"input":{"key":"amount","label":"입찰액","min":1}}),
         json!({"op":"SetDisclosure","title":"공시 조정","note":"회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0 실버를 입력하면 해제합니다.","options":disclosure,"input":{"key":"amount","label":"조정액","min":0}}),
     ]
 }

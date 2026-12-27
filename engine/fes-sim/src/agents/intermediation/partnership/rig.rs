@@ -6,7 +6,7 @@ use crate::agents::contract_system::{of_merchant, ContractRoute, NewContract};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER};
 use crate::agents::intermediation::tax::{
-    PendingTaxQuarter, TaxAmount, TaxJurisdictionPeriod, TaxPeriodKey, TaxVehicleBook,
+    TaxAmount, TaxJurisdictionPeriod, TaxPeriodKey, TaxVehicleBook,
 };
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::merchant_vehicles::{vehicle_good, CART};
@@ -417,12 +417,8 @@ impl Firm {
     /// Tax of the closed quarter that its assessment will ask for.
     pub fn tax_due(&mut self, coins: i64) {
         let period = self.tax_period();
-        let profit = TaxAmount::from_coins(coins * 5).raw();
         let ledger = &mut self.table_mut().company_tax;
-        ledger.pending_quarter = Some(PendingTaxQuarter {
-            closing_week: OPENING - 1,
-            profits: [(period, profit * i128::from(Fx::ONE_RAW))].into(),
-        });
+        ledger.owe_quarter(OPENING - 1, period, coins);
         assert_eq!(self.figures().tax_due, coins);
     }
 

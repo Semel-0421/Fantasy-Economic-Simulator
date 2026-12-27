@@ -44,3 +44,154 @@ Everything else in the commit is under `#[cfg(feature = "probe")]`, item by item
 | `probe.rs`, `probe/census.rs` | the module `census` |
 
 These functions take `&self`; they read and count, and only the measuring program calls them.
+
+## Part 2: the shelf lots. Stopped at point 4: a conflict for the user
+
+**The design fixes the order of sale by arrival, and joining inside that order (R1, R2) leaves the growth.** Joined at the end of year 3 under R2, 796,237 lots are left of 901,375. The repair is therefore not in the engine. A tested draft of R2 is kept beside this report.
+
+### What the design says
+
+- `Docs/superpowers/specs/2026-12-09-wholesaler-design.md:17` **Decided**: "Household surplus has priority, followed by consignment order."
+- The same file, line 23, *Proposed*: "Use turn and a persisted sequence for ties. **Merge only adjacent compatible entries with the same owner, terms, priority and pledge state when FIFO is preserved.**"
+- The same file, line 27: "An uncollected reservation restores the original owner and priority."
+- `Docs/superpowers/plans/2026-12-09-wholesaler.md:23`: "Household priority, then persisted FIFO."
+
+### (c) What joining leaves
+
+Large set, seed 1, unrepaired engine, counted on the shelf at the year ends. "Price apart": equal owner, intake price, currency and kind of cost, the cost summed. "Owner only": price and cost summed too, the least any rule can leave.
+
+| Lots left | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| as they are | 445,567 | 683,189 | 901,375 |
+| R1, price apart | 400,336 | 603,720 | 796,712 |
+| R2, price apart | 400,060 | 603,409 | 796,237 |
+| R2, owner only | 354,471 | 560,436 | 751,120 |
+| arrival counted by quarter, price apart | – | 269,691 | 308,706 |
+| arrival counted by quarter, owner only | – | 117,449 | 149,316 |
+| R3, price apart | 220,289 | 210,448 | 221,516 |
+| R3, owner only | 36,952 | 36,330 | 36,626 |
+
+Without the lots of the facilities a bank holds (taken off the shelf before counting):
+
+| Lots left | Year 2 | Year 3 |
+|---|---:|---:|
+| as they are | 584,124 | 707,553 |
+| R2, price apart | 509,337 | 614,067 |
+| R2, owner only | 468,160 | 572,332 |
+| arrival counted by quarter, price apart | 231,080 | 246,572 |
+| arrival counted by quarter, owner only | 102,467 | 120,143 |
+| R3, price apart | 179,952 | 178,757 |
+| R3, owner only | 33,999 | 33,415 |
+
+- Strict likeness (equal cost for each unit) joins almost nothing: 856,484 left in year 3 under R2.
+- **Why R2 fails:** several producers of one good deliver to one shelf every week, so another owner's entry nearly always lies between. In year 3, 653,819 of the lots lie on 1,916 shelves with three or more owners; the fullest shelf has 13,533.
+- The banks' facilities make 43 % of the growth from year 2 to 3 (94,757 of 218,186, with the facilities seized in that year). The repair of the auctions helps, and the rest still grows.
+- "By quarter" is an estimate: the save holds no date for a lot, so the entries made in a year are cut into four equal parts.
+- **Year 10 is not measured.** The saves of B1 are deleted and this order allows no ten-year run. B1 counted 212,569 different (shelf, owner, price, currency) among 1,776,061 lots in year 10, which is near what R3 with the price apart would leave there.
+
+### (a) Where the entries come from
+
+| Entries made in the year | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| all | 591,035 | 563,856 | 550,081 |
+| production (`production/job/output.rs:614`, `:615`) | 562,795 | 549,689 | 538,842 |
+| every other path together | 28,240 | 14,167 | 11,239 |
+
+Production makes 95 % to 98 %. The others, largest first in year 3: estates of merchants, household purses, merchants' own sales, town requests (`exits/estate.rs:798`, `purses_systems.rs:296`, `job_sales.rs:252`, `:468`, `job_requests.rs:461`). A split by a reservation or a pledge makes no entry: both are maps by arrival sequence. No player acts in these runs. All rows: `stage2-a-lot-sites.csv`.
+
+### (b) A part that is restored
+
+It goes back into its own entry, or its entry returns at its own place (`LotBook::restore`, `lots.rs:1138`; test `restore_keeps_sequence`). No fault. The counter `shelf_lots_restored` has nothing to do with the lot book: it counts the scratch copy of the bid pass (`demand_forecast/bid_pass.rs`, `Ledger::shelf`), which is set back at each new round. In the three years `restore` was not called once.
+
+### (d) What joining does to the cost and tax basis
+
+- The sum of whole lots is exact, to the coin and to the raw Q16 unit of the tax cost.
+- `allocate` rounds a sold share down and leaves the remainder with the units that stay. So a later partial sale can carry up to one coin (book, group) or one raw unit (tax) less or more than from separate lots. The total over all sales is equal.
+- `InventoryBasis::joined` is **not** fit for this: it drops the group and tax lines of an earlier owner. The draft uses its own exact sum.
+- Joined lots also change roundings made for each lot: the largest remainder in spoilage, the exchange need of a foreign lot, and the lower of cost and price in the assets of a partnership (that one is a minimum for each lot, so summing prices would change it by more than a rounding).
+
+### (e) Who walks the lots
+
+| Need | Readers |
+|---|---|
+| a sum for each shelf and owner is enough | `cell_titles`, `shelf_offer`, `buyable_units` (`lots/cursor.rs`); `owned_by`, `available_to` (`lots/queries.rs`); `Ledger::shelf` and `allocate` (`bid_pass.rs:811`, `:871`); `assess_storage_week` (`storage.rs:119`, units × intake price); `finance_candidates_in` (`pledges.rs:36`); `market_inventory` (`stats/inventory.rs:132`); `foreign_sales_by_cell` (`succession.rs:162`) |
+| units before a place in the order | `pick` (`lots.rs`), `Cursor::step` (`cursor.rs:56`), `ahead` (`offer.rs:908`), `units_before` (`queries.rs:173`), `collateral_value`, `pledge` (`pledges.rs:68`, `:80`) |
+| each lot (cost, rounding or one decision for each) | `buy` (`reprice.rs:144`), settlement, merchants' `settle_fill`, production `buy_input`, `spoil_with_owners`, `survey_cell`, tax books `for_each_basis`, partnership `goods_value`, relocation quote, `stock_with` (`remote_sale.rs:409`), hiring survey |
+
+**A warning for any rule that joins.** Remote sale and the hiring survey take one decision for each lot in a quarter, limited to the room of one vehicle. One large lot would get one sale where its fragments got several. Such a rule has to offer the rest of a lot again.
+
+### The conflict, for the user
+
+FIFO between owners can only be kept by keeping every delivery that another owner's delivery follows. These are the ways out:
+
+| Choice | What changes in the game | Lots |
+|---|---|---|
+| **A. Arrival counts by quarter** (my recommendation) | Inside one quarter an owner's deliveries sell together, in the order of the first one; between quarters the order stays | about a third in year 3, and under a fifth of the yearly growth |
+| B. One entry for each owner (R3) | An owner whose stock never sells out keeps the first place for good, and owners behind it may never sell | flat |
+| C. One entry for each owner, sales shared out by stock | A new rule of sale; no first place at all | flat |
+| D. Order stays as it is | Nothing; only the readers of the first group above can be made cheaper | grows |
+
+### The draft of R2
+
+`stage2-a-join-draft.patch`, against `62d6847e`: a weekly join at the end of the turn. A lot that is reserved, pledged, in custody, tagged by a receipt or part of an estate neither joins nor lets others join across it. The save format stays. Its 7 unit tests, the test of an old save with separate lots, and the other tests of `markets::lots` and `owned_lots` pass. The five-year runs and the run of the large set were **not** made for it. Choices A and B need only another test of what may join.
+
+The auctions: `lot_owners()` and what `PendingTitles` reads are unchanged.
+
+## Part 3: the hiring survey, results unchanged
+
+Built on the unrepaired lot book, since part 2 stopped. The world hash is the known one at every year end, before and after, with one worker and with four; year 3 is `13388736785602858405`.
+
+**The premise needs a correction, and it is my fault in B1.** The 5.08 billion direct trips of year 10 were counted, not made. The code already left out a row without room before the work for each lot (`RowScreen`) and only added the skipped trips to the counter. The wrong sentence in `baseline-10y.md` is corrected. In year 3, 2.02 of 2.05 billion were such trips.
+
+**What the repair does.** For the rows that have room, each lot still tried every destination again. The receipt of a trip depends on the row and the load, not on which lot of the shelf it is. So the best trip for each row and load size is now looked up once for a shelf and kept while that shelf is surveyed; a lot only subtracts its own home sale. Equal gains still go to the earlier destination. Code: `remote_sale/quotes/hiring.rs`, `remote_sale/scratch.rs`.
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| trips asked in the survey, before | 446,359,227 | 1,122,890,182 | 2,048,505,966 |
+| of them with room (really worked out) | 4,940,283 | 8,270,179 | 28,120,109 |
+| trips asked, after | 2,284,407 | 1,632,365 | 2,460,848 |
+| `queue_facility_hires`, one worker, before | 15.4 s | 15.6 s | 22.7 s |
+| the same, after | 12.6 s | 14.3 s | 18.7 s |
+| its part for the rows (`rows_loop`), before | 6.4 s | 4.8 s | 9.0 s |
+| the same, after | 4.7 s | 3.8 s | 5.0 s |
+| `queue_facility_hires`, four workers, after | 6.8 s | 8.5 s | 12.2 s |
+
+- One run each on the same machine in the same session. **Year 2 of the run after was slow everywhere** (whole year 104 s against 91 s, also in parts the change does not touch, such as `agents.merchants`, 17.1 s against 14.3 s), so the gain of year 2 is understated.
+- The gain is modest: 18 % in year 3. The larger rest is `non_direct` (10.1 s in year 3), the other sales compared for each lot. That one grows with the number of lots and waits for the decision of part 2.
+- There is no four-worker time from before: that run carried the counting of part 2.
+- After the repair the numbers of B1 for `plan_direct.*zero*` are no longer comparable: skipped trips are not counted any more.
+
+**Checks.** Under `testing`, every lot compares the kept trips with the old walk over all destinations (`assert_best_trips`). The kept trips live inside one pass and are dropped with the shelf; they are never saved and hold nothing after a checkpoint, a load or a command. So there is no derived index whose way back could be tested.
+
+| Check | Result |
+|---|---|
+| 4 new unit tests (`hiring_tests.rs`) and the tests of remote sale, hiring, carriage, agency, workers, saves and rollback | 257 run, 257 passed |
+| `cargo clippy -p fes-sim --all-targets --all-features -- -D warnings`, fmt | clean |
+
+**On the reviewer's note:** the measuring program calls `probe_statistics_parts` at each year end, so the rows `quarter_close/archive_*` of the next turn may carry that wait, in the runs before and after alike. No figure above uses them.
+
+### The whole default set on `cb38a4a7` (with `origin/rust-port` `8b87d3f6` merged, so with the fee check of the mining rights)
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | clean |
+| `cargo nextest run --workspace --all-features`, once | 3,444 run, **3,444 passed**, 96 skipped, 1,051.2 s |
+
+## The lead's question: do the lots lie in stock that piles up?
+
+**Yes. 81 % of the lots of year 3 lie on shelves whose stock grew in that year, and 1.7 % on shelves that sell out within a quarter.** Read from the two saves that are left (ends of years 2 and 3), without a new run. So "grew" means from year 2 to year 3, not over all three years. A shelf is one good and grade at one market. Under FIFO the age of its oldest lot is the time the shelf takes to sell out.
+
+| Oldest lot on the shelf | Stock in year 3 | Shelves | Lots | Units |
+|---|---|---:|---:|---:|
+| within a quarter | grew | 1,194 | 7,310 | 78,110 |
+| within a quarter | did not grow | 999 | 8,252 | 54,392 |
+| within a year | grew | 1,180 | 21,240 | 392,569 |
+| within a year | did not grow | 518 | 18,478 | 296,620 |
+| older than a year | grew | 2,476 | **697,634** | 7,175,025 |
+| older than a year | did not grow | 16,292 | 148,461 | 1,918,906 |
+
+- By good over all markets: 56 goods whose stock grew hold 760,501 lots (84 %), 110 goods whose stock did not grow hold 140,874.
+- Of the 697,634 lots in the largest row, 158,443 belong to facilities a bank holds.
+- So most of the growth is unsold stock. How much a balanced economy would remove cannot be read from this: a shelf that sells out in a quarter still holds one entry for each delivery of that quarter.
+- The ages are estimated from the arrival sequence, with the entries of year 3 cut into four equal parts. Pledged or reserved lots can make a shelf look older than its sales.

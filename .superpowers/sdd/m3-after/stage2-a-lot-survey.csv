@@ -1,0 +1,219 @@
+year,name,number
+0,"R1 equal cost",189034
+0,"R1 equal cost in whole coins",186023
+0,"R1 owner only",150502
+0,"R1 pooled cost",184686
+0,"R2 equal cost",188985
+0,"R2 equal cost in whole coins",187077
+0,"R2 of one rank, equal cost",188985
+0,"R2 of one rank, equal cost in whole coins",187077
+0,"R2 of one rank, owner only",149766
+0,"R2 of one rank, pooled cost",184686
+0,"R2 owner only",150489
+0,"R2 pooled cost",184686
+0,"R3 equal cost",188904
+0,"R3 equal cost in whole coins",186990
+0,"R3 owner only",45901
+0,"R3 pooled cost",184598
+0,"lots",190733
+0,"lots of Facility",157870
+0,"lots of Group",25298
+0,"lots of Households",7318
+0,"lots of Merchant",247
+0,"lots older than 0 year ends",190733
+0,"lots on shelves with 1 owners",53009
+0,"lots on shelves with 2 owners",32087
+0,"lots on shelves with 3 or more owners",105637
+0,"lots with cost: book",1273
+0,"lots with cost: book, group",32097
+0,"lots with cost: book, group, tax",106900
+0,"lots with cost: book, tax",113
+0,"lots with cost: no cost",35425
+0,"lots with cost: tax only",14925
+0,"most lots on a shelf",1577
+0,"pairs of shelf and owner",45901
+0,"shelves with 1 owners",25588
+0,"shelves with 2 owners",3049
+0,"shelves with 3 or more owners",2398
+0,"units of Facility",5393839
+0,"units of Group",686008
+0,"units of Households",13178
+0,"units of Merchant",1517
+0,"units older than 0 year ends",6094542
+1,"R1 equal cost",432818
+1,"R1 equal cost in whole coins",421348
+1,"R1 owner only",355590
+1,"R1 pooled cost",400336
+1,"R2 equal cost",431143
+1,"R2 equal cost in whole coins",421873
+1,"R2 of one rank, equal cost",430908
+1,"R2 of one rank, equal cost in whole coins",421637
+1,"R2 of one rank, owner only",354471
+1,"R2 of one rank, pooled cost",400060
+1,"R2 owner only",355510
+1,"R2 pooled cost",400301
+1,"R3 equal cost",296895
+1,"R3 equal cost in whole coins",264559
+1,"R3 owner only",36952
+1,"R3 pooled cost",220289
+1,"lots",445567
+1,"lots of BankReserve",4
+1,"lots of Facility",407530
+1,"lots of Group",18304
+1,"lots of Households",19265
+1,"lots of Merchant",435
+1,"lots of Noble",29
+1,"lots older than 0 year ends",356410
+1,"lots older than 1 year ends",89157
+1,"lots on shelves with 1 owners",82568
+1,"lots on shelves with 2 owners",74558
+1,"lots on shelves with 3 or more owners",288441
+1,"lots with cost: book",2524
+1,"lots with cost: book, group",124259
+1,"lots with cost: book, group, tax",276544
+1,"lots with cost: book, tax",273
+1,"lots with cost: no cost",37051
+1,"lots with cost: tax only",4916
+1,"most lots on a shelf",5511
+1,"pairs of shelf and owner",36952
+1,"shelves with 1 owners",19195
+1,"shelves with 2 owners",2688
+1,"shelves with 3 or more owners",1914
+1,"units of BankReserve",270
+1,"units of Facility",7871136
+1,"units of Group",509804
+1,"units of Households",40062
+1,"units of Merchant",1506
+1,"units of Noble",71
+1,"units older than 0 year ends",5252854
+1,"units older than 1 year ends",3169995
+2,"R1 equal cost",653986
+2,"R1 equal cost in whole coins",637706
+2,"R1 owner only",561552
+2,"R1 pooled cost",603720
+2,"R2 equal cost",652433
+2,"R2 equal cost in whole coins",638101
+2,"R2 of one rank, equal cost",652178
+2,"R2 of one rank, equal cost in whole coins",637845
+2,"R2 of one rank, owner only",560436
+2,"R2 of one rank, pooled cost",603409
+2,"R2 owner only",561450
+2,"R2 pooled cost",603686
+2,"R3 equal cost",319193
+2,"R3 equal cost in whole coins",272961
+2,"R3 owner only",36330
+2,"R3 pooled cost",210448
+2,"lots",683189
+2,"lots of BankReserve",4
+2,"lots of Facility",643610
+2,"lots of Group",18499
+2,"lots of Households",20726
+2,"lots of Merchant",280
+2,"lots of Noble",70
+2,"lots older than 0 year ends",357945
+2,"lots older than 1 year ends",255121
+2,"lots older than 2 year ends",70123
+2,"lots on shelves with 1 owners",99738
+2,"lots on shelves with 2 owners",107148
+2,"lots on shelves with 3 or more owners",476303
+2,"lots with cost: book",3218
+2,"lots with cost: book, group",228500
+2,"lots with cost: book, group, tax",410532
+2,"lots with cost: book, tax",281
+2,"lots with cost: no cost",36831
+2,"lots with cost: tax only",3827
+2,"most lots on a shelf",9527
+2,"pairs of shelf and owner",36330
+2,"shelves with 1 owners",18389
+2,"shelves with 2 owners",2651
+2,"shelves with 3 or more owners",1863
+2,"units of BankReserve",140
+2,"units of Facility",8631212
+2,"units of Group",452032
+2,"units of Households",59592
+2,"units of Merchant",1733
+2,"units of Noble",138
+2,"units older than 0 year ends",3440787
+2,"units older than 1 year ends",3328252
+2,"units older than 2 year ends",2375808
+3,"R1 equal cost",858119
+3,"R1 equal cost in whole coins",837770
+3,"R1 owner only",752464
+3,"R1 pooled cost",796712
+3,"R2 equal cost",856804
+3,"R2 equal cost in whole coins",837971
+3,"R2 of one rank, equal cost",856484
+3,"R2 of one rank, equal cost in whole coins",837650
+3,"R2 of one rank, owner only",751120
+3,"R2 of one rank, pooled cost",796237
+3,"R2 owner only",752229
+3,"R2 pooled cost",796591
+3,"R3 equal cost",359273
+3,"R3 equal cost in whole coins",299612
+3,"R3 owner only",36626
+3,"R3 pooled cost",221516
+3,"lots",901375
+3,"lots of Facility",860387
+3,"lots of Group",19460
+3,"lots of Households",21106
+3,"lots of Merchant",322
+3,"lots of Noble",100
+3,"lots older than 0 year ends",351062
+3,"lots older than 1 year ends",274070
+3,"lots older than 2 year ends",217694
+3,"lots older than 3 year ends",58549
+3,"lots on shelves with 1 owners",112498
+3,"lots on shelves with 2 owners",135058
+3,"lots on shelves with 3 or more owners",653819
+3,"lots with cost: book",3985
+3,"lots with cost: book, group",364913
+3,"lots with cost: book, group, tax",492447
+3,"lots with cost: book, tax",768
+3,"lots with cost: no cost",36290
+3,"lots with cost: tax only",2972
+3,"most lots on a shelf",13533
+3,"pairs of shelf and owner",36626
+3,"shelves with 1 owners",18078
+3,"shelves with 2 owners",2665
+3,"shelves with 3 or more owners",1916
+3,"units of Facility",9422130
+3,"units of Group",414318
+3,"units of Households",77199
+3,"units of Merchant",1777
+3,"units of Noble",198
+3,"units older than 0 year ends",3136875
+3,"units older than 1 year ends",2252502
+3,"units older than 2 year ends",2700884
+3,"units older than 3 year ends",1825361
+2,"all: R2 of one rank, owner only",560436
+2,"all: R2 of one rank, pooled cost",603409
+2,"all: R3 owner only",36330
+2,"all: R3 pooled cost",210448
+2,"all: by quarter of arrival, owner only",117449
+2,"all: by quarter of arrival, pooled cost",269691
+2,"all: lots",683189
+2,"all: units",9144847
+2,"without the banks' facilities: R2 of one rank, owner only",468160
+2,"without the banks' facilities: R2 of one rank, pooled cost",509337
+2,"without the banks' facilities: R3 owner only",33999
+2,"without the banks' facilities: R3 pooled cost",179952
+2,"without the banks' facilities: by quarter of arrival, owner only",102467
+2,"without the banks' facilities: by quarter of arrival, pooled cost",231080
+2,"without the banks' facilities: lots",584124
+2,"without the banks' facilities: units",7653906
+3,"all: R2 of one rank, owner only",751120
+3,"all: R2 of one rank, pooled cost",796237
+3,"all: R3 owner only",36626
+3,"all: R3 pooled cost",221516
+3,"all: by quarter of arrival, owner only",149316
+3,"all: by quarter of arrival, pooled cost",308706
+3,"all: lots",901375
+3,"all: units",9915622
+3,"without the banks' facilities: R2 of one rank, owner only",572332
+3,"without the banks' facilities: R2 of one rank, pooled cost",614067
+3,"without the banks' facilities: R3 owner only",33415
+3,"without the banks' facilities: R3 pooled cost",178757
+3,"without the banks' facilities: by quarter of arrival, owner only",120143
+3,"without the banks' facilities: by quarter of arrival, pooled cost",246572
+3,"without the banks' facilities: lots",707553
+3,"without the banks' facilities: units",7636955

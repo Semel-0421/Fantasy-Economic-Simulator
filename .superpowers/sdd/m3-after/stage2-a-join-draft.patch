@@ -1,0 +1,417 @@
+diff --git a/engine/fes-sim/src/economy/markets.rs b/engine/fes-sim/src/economy/markets.rs
+index adc35da3..b32b0172 100644
+--- a/engine/fes-sim/src/economy/markets.rs
++++ b/engine/fes-sim/src/economy/markets.rs
+@@ -23,8 +23,8 @@ mod storage;
+ pub(crate) use bid_pass::WholesaleBidPass;
+ pub(crate) use lots::cursor::{CellTitles, ShelfOffer, ShelfWalk};
+ pub(crate) use lots::{
+-    admits_fill, lot_owner_currency, player_consign_room, KeptOwnerCurrencies, OwnerCells,
+-    ShelfView,
++    admits_fill, join_deliveries, lot_owner_currency, player_consign_room, KeptOwnerCurrencies,
++    OwnerCells, ShelfView,
+ };
+ pub use lots::{
+     consign_sovereign, is_sovereign, sovereign_seat, HeldLien, InventoryBasis, LotBook, LotFill,
+diff --git a/engine/fes-sim/src/economy/markets/lots.rs b/engine/fes-sim/src/economy/markets/lots.rs
+index 93e90837..39a0d340 100644
+--- a/engine/fes-sim/src/economy/markets/lots.rs
++++ b/engine/fes-sim/src/economy/markets/lots.rs
+@@ -53,6 +53,7 @@ pub(crate) fn lot_owner_currency(
+ mod basis;
+ pub(super) mod cursor;
+ mod intake;
++mod join;
+ mod pledges;
+ mod queries;
+ mod reservations;
+@@ -67,6 +68,7 @@ mod succession;
+ mod tests;
+ mod trader_shelves;
+ pub use basis::{InventoryBasis, LotTax};
++pub(crate) use join::join_deliveries;
+ pub use pledges::HeldLien;
+ use pledges::Pledge;
+ use queries::Holds;
+@@ -1153,11 +1155,7 @@ impl LotBook {
+                     return None;
+                 }
+                 lot.units += fill.units;
+-                lot.basis = match (lot.basis, fill.basis) {
+-                    (Some(left), Some(sold)) => Some(left.restored(sold)?),
+-                    (None, None) => None,
+-                    _ => return None,
+-                };
++                lot.basis = InventoryBasis::rejoined(lot.basis, fill.basis)?;
+             }
+             Err(index) => lots.entries.insert(
+                 index,
+diff --git a/engine/fes-sim/src/economy/markets/lots/basis.rs b/engine/fes-sim/src/economy/markets/lots/basis.rs
+index 9d4d4a41..ad003b1a 100644
+--- a/engine/fes-sim/src/economy/markets/lots/basis.rs
++++ b/engine/fes-sim/src/economy/markets/lots/basis.rs
+@@ -242,6 +242,15 @@ impl InventoryBasis {
+         Some(Self { book, group, tax })
+     }
+ 
++    /// `restored` for lots with or without a recorded cost. `None` when only one has a record.
++    pub(crate) fn rejoined(left: Option<Self>, part: Option<Self>) -> Option<Option<Self>> {
++        match (left, part) {
++            (Some(left), Some(part)) => left.restored(part).map(Some),
++            (None, None) => Some(None),
++            _ => None,
++        }
++    }
++
+     /// Tags 0–2 keep the legacy layout. Tags 3 and 4 add an explicit tax cost, which only a
+     /// company taxpayer's lot can carry. Tag 5 stores tax cost without book cost.
+     pub(crate) fn write(basis: Option<Self>, w: &mut DotNetWriter<Vec<u8>>) {
+diff --git a/engine/fes-sim/src/economy/markets/lots/join.rs b/engine/fes-sim/src/economy/markets/lots/join.rs
+new file mode 100644
+index 00000000..780e5634
+--- /dev/null
++++ b/engine/fes-sim/src/economy/markets/lots/join.rs
+@@ -0,0 +1,75 @@
++//! One lot for what an owner delivered in several parts. The shelf sells by arrival, so lots join
++//! only where that order stays: "Merge only adjacent compatible entries with the same owner,
++//! terms, priority and pledge state when FIFO is preserved" (wholesaler design, section 2).
++use super::sovereign::first_rank;
++use super::{InventoryBasis, LotBook, MarketStore, StoredLot};
++use crate::agents::merchants::exits::estate::estate_groups;
++use crate::context::SimContext;
++use crate::stats::Account;
++
++/// Joins the week's deliveries to the lots before them, when nothing names a lot any more but
++/// orders, bills, agencies, open purchases and estates, whose lots stay apart.
++pub(crate) fn join_deliveries(ctx: &mut SimContext) {
++    let estates = estate_groups(&ctx.world);
++    let of_estate = |owner| matches!(owner, Account::Group(group) if estates.contains(&group));
++    if let Some(markets) = ctx.world.try_get_mut::<MarketStore>() {
++        markets.lots.join_neighbours(of_estate);
++    }
++}
++
++impl StoredLot {
++    /// Takes in a later lot of equal terms with its whole cost; false, with nothing changed, when
++    /// the terms differ.
++    fn take_in(&mut self, later: &StoredLot) -> bool {
++        let terms = |lot: &StoredLot| (lot.owner, lot.intake_price, lot.basis_currency);
++        if terms(self) != terms(later) {
++            return false;
++        }
++        let units = self.units.checked_add(later.units);
++        let basis = InventoryBasis::rejoined(self.basis, later.basis);
++        let Some((units, basis)) = units.zip(basis) else {
++            return false;
++        };
++        (self.units, self.basis) = (units, basis);
++        true
++    }
++}
++
++impl LotBook {
++    /// Each lot joins the one sold just before it when both have the same owner and terms and
++    /// neither is held. Households and sovereign owners sell before all others, so a lot of the
++    /// other rank does not stand between two.
++    fn join_neighbours(&mut self, kept_apart: impl Fn(Account) -> bool) {
++        let mut cells = std::mem::take(&mut self.cells);
++        for (&cell, lots) in cells.iter_mut().filter(|(_, lots)| lots.entries.len() > 1) {
++            let custody = self.custody.get(&cell);
++            let holds = self.cell_holds(cell);
++            let joins = |lot: &StoredLot| {
++                !kept_apart(lot.owner)
++                    && !holds.names(lot.sequence)
++                    && !self.receipts.contains_key(&lot.sequence)
++                    && custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
++            };
++            // By rank: the place of the lot sold last so far, when others may join it.
++            let mut before = [None; 2];
++            for at in 0..lots.entries.len() {
++                let (earlier, rest) = lots.entries.split_at_mut(at);
++                let lot = &mut rest[0];
++                let before = &mut before[usize::from(first_rank(lot.owner))];
++                if !joins(lot) {
++                    *before = None;
++                } else if before.is_some_and(|place: usize| earlier[place].take_in(lot)) {
++                    lot.units = 0;
++                } else {
++                    *before = Some(at);
++                }
++            }
++            lots.entries.retain(|lot| lot.units > 0);
++        }
++        self.cells = cells;
++    }
++}
++
++#[cfg(test)]
++#[path = "join_tests.rs"]
++mod tests;
+diff --git a/engine/fes-sim/src/economy/markets/lots/join_tests.rs b/engine/fes-sim/src/economy/markets/lots/join_tests.rs
+new file mode 100644
+index 00000000..c1c4d043
+--- /dev/null
++++ b/engine/fes-sim/src/economy/markets/lots/join_tests.rs
+@@ -0,0 +1,161 @@
++use super::super::{InventoryBasis, LotFill, ShelfCustody};
++use super::*;
++
++const A: Account = Account::Group(0);
++const B: Account = Account::Facility(1);
++const HOUSE: Account = Account::Households(0);
++
++fn market(price: i32) -> MarketStore {
++    let mut market = MarketStore::new(1, 1, 1);
++    market.price[0] = price;
++    market
++}
++
++fn cost(book: i64, group: i64, tax: i128) -> InventoryBasis {
++    let basis = InventoryBasis {
++        group: Some((0, group)),
++        ..InventoryBasis::FREE
++    };
++    InventoryBasis { book, ..basis }.with_tax(0, tax)
++}
++
++fn join(market: &mut MarketStore) {
++    market.lots.join_neighbours(|_| false);
++}
++
++/// Owner, units and arrival of every lot on the shelf.
++fn shelf(market: &MarketStore) -> Vec<(Account, i32, u64)> {
++    let lots = market.titled_lots();
++    lots.map(|(_, lot)| (lot.owner, lot.units, lot.sequence))
++        .collect()
++}
++
++fn sold(market: &MarketStore, units: i32) -> Vec<(Account, i32)> {
++    let mut sold: Vec<(Account, i32)> = Vec::new();
++    for fill in market.quote_owned(0, Account::Player(0), units) {
++        match sold.last_mut() {
++            Some(last) if last.0 == fill.owner => last.1 += fill.units,
++            _ => sold.push((fill.owner, fill.units)),
++        }
++    }
++    sold
++}
++
++#[test]
++fn deliveries_of_one_owner_become_one_lot_with_their_whole_cost() {
++    let mut market = market(10);
++    for (units, basis) in [(3, cost(10, 11, 7)), (4, cost(9, 5, 1)), (1, cost(0, 0, 0))] {
++        assert!(market.consign_owned_with_basis(0, A, units, basis));
++    }
++    join(&mut market);
++    assert_eq!(shelf(&market), [(A, 8, 0)]);
++    let (_, lot) = market.titled_lots().next().unwrap();
++    assert_eq!(lot.basis, Some(cost(19, 16, 8)));
++    assert_eq!(market.lots.physical_units(0), 8);
++}
++
++#[test]
++fn a_lot_of_another_owner_between_two_keeps_them_apart_until_it_is_sold() {
++    let mut market = market(10);
++    for (owner, units) in [(A, 3), (B, 2), (A, 4), (B, 5), (B, 6)] {
++        assert!(market.consign_owned(0, owner, units));
++    }
++    let order: Vec<_> = (1..=20).map(|units| sold(&market, units)).collect();
++    join(&mut market);
++    assert_eq!(
++        shelf(&market),
++        [(A, 3, 0), (B, 2, 1), (A, 4, 2), (B, 11, 3)]
++    );
++    let joined: Vec<_> = (1..=20).map(|units| sold(&market, units)).collect();
++    assert_eq!(joined, order);
++
++    let first = market.quote_owned(0, A, 2);
++    assert!(market.consume_owned(0, &first));
++    join(&mut market);
++    assert_eq!(shelf(&market), [(A, 7, 0), (B, 11, 3)]);
++}
++
++#[test]
++fn a_household_lot_sells_first_and_so_does_not_stand_between_two_others() {
++    let mut market = market(10);
++    for (owner, units) in [(A, 3), (HOUSE, 2), (A, 4), (HOUSE, 1)] {
++        assert!(market.consign_owned(0, owner, units));
++    }
++    let order: Vec<_> = (1..=10).map(|units| sold(&market, units)).collect();
++    join(&mut market);
++    assert_eq!(shelf(&market), [(A, 7, 0), (HOUSE, 3, 1)]);
++    let joined: Vec<_> = (1..=10).map(|units| sold(&market, units)).collect();
++    assert_eq!(joined, order);
++}
++
++#[test]
++fn lots_of_other_terms_stay_apart() {
++    let mut market = market(10);
++    assert!(market.consign_owned(0, A, 1));
++    market.price[0] = 11;
++    assert!(market.consign_owned(0, A, 1));
++    assert!(market.consign_owned_with_basis(0, A, 1, InventoryBasis::FREE));
++    assert!(market.consign_owned_with_basis(0, A, 1, cost(1, 1, 1)));
++    assert!(market.consign_owned_at(0, A, 1, Some(cost(1, 1, 1)), Some(0)));
++    let before = shelf(&market);
++    join(&mut market);
++    assert_eq!(shelf(&market), before);
++}
++
++#[test]
++fn a_held_lot_neither_joins_nor_is_joined() {
++    let mut market = market(10);
++    let custody = ShelfCustody {
++        contract: 1,
++        custodian: B,
++    };
++    assert!(market.consign_owned(0, A, 3));
++    assert!(market.pledge(0, A, 2, 7));
++    assert!(market.consign_owned(0, A, 1));
++    assert!(market
++        .consign_agency(0, (A, 4, None, None), custody)
++        .is_some());
++    assert!(market.consign_owned(0, A, 5));
++    assert!(market.consign_owned(0, A, 6));
++    join(&mut market);
++    assert_eq!(
++        shelf(&market),
++        [(A, 3, 0), (A, 1, 1), (A, 4, 2), (A, 11, 3)]
++    );
++
++    let ordered: Vec<LotFill> = market.quote_owned(0, B, 4);
++    market.lots.reserve_order(0, 0, 0, ordered);
++    market.release_pledge(7);
++    assert!(market.consign_owned(0, A, 2));
++    join(&mut market);
++    assert_eq!(
++        shelf(&market),
++        [(A, 3, 0), (A, 1, 1), (A, 4, 2), (A, 13, 3)]
++    );
++}
++
++#[test]
++fn an_estate_keeps_the_lots_its_batches_name() {
++    let mut market = market(10);
++    for owner in [A, A, B, B] {
++        assert!(market.consign_owned(0, owner, 1));
++    }
++    market.lots.join_neighbours(|owner| owner == A);
++    assert_eq!(shelf(&market), [(A, 1, 0), (A, 1, 1), (B, 2, 2)]);
++}
++
++#[test]
++fn a_cancelled_purchase_goes_back_into_its_own_lots_before_they_join() {
++    let mut market = market(10);
++    for (units, basis) in [(3, cost(10, 11, 7)), (4, cost(9, 5, 1))] {
++        assert!(market.consign_owned_with_basis(0, A, units, basis));
++    }
++    let before: Vec<_> = market.titled_lots().collect();
++    let bought = market.quote_owned(0, B, 5);
++    let liens = market.hold_owned(0, &bought).unwrap();
++    market.restore_held(0, &bought, &liens);
++    assert_eq!(market.titled_lots().collect::<Vec<_>>(), before);
++    join(&mut market);
++    let (_, lot) = market.titled_lots().next().unwrap();
++    assert_eq!((lot.units, lot.basis), (7, Some(cost(19, 16, 8))));
++}
+diff --git a/engine/fes-sim/src/economy/markets/lots/queries.rs b/engine/fes-sim/src/economy/markets/lots/queries.rs
+index f35860cd..87c09a43 100644
+--- a/engine/fes-sim/src/economy/markets/lots/queries.rs
++++ b/engine/fes-sim/src/economy/markets/lots/queries.rs
+@@ -21,6 +21,12 @@ impl Holds {
+             .sum()
+     }
+ 
++    /// Whether an order or a bill holds units of the lot.
++    pub(super) fn names(&self, sequence: u64) -> bool {
++        let mut held = self.reserved.iter().chain(&self.pledged);
++        held.any(|&(at, _)| at == sequence)
++    }
++
+     /// The units of a lot a buyer may take.
+     pub(super) fn on_offer(&self, sequence: u64, units: i32) -> i32 {
+         units - Self::of(&self.reserved, sequence)
+diff --git a/engine/fes-sim/src/pipeline.rs b/engine/fes-sim/src/pipeline.rs
+index 1057eef7..91e899e2 100644
+--- a/engine/fes-sim/src/pipeline.rs
++++ b/engine/fes-sim/src/pipeline.rs
+@@ -365,6 +365,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
+     crate::agents::banks::sync_group_claims(&mut ctx.world);
+     debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
+     crate::turn_opening::reset(ctx);
++    ctx.timed("finish:join_lots", crate::economy::markets::join_deliveries);
+     ctx.clock_mut().advance();
+     Ok(())
+ }
+diff --git a/engine/fes-sim/tests/owned_lots.rs b/engine/fes-sim/tests/owned_lots.rs
+index 080c99f8..8bc6b0be 100644
+--- a/engine/fes-sim/tests/owned_lots.rs
++++ b/engine/fes-sim/tests/owned_lots.rs
+@@ -75,6 +75,67 @@ fn pledged_units_keep_their_owner_and_intake_price_through_loss_and_reload() {
+     assert_eq!(loaded.sold_owned[0], 3);
+ }
+ 
++/// Free lots that follow, in the order of sale, a lot of the same owner, price and cost kind.
++fn lots_left_apart(sim: &Simulation) -> usize {
++    let first = |owner: Account| match owner {
++        Account::Households(_)
++        | Account::Noble(_)
++        | Account::BankReserve(_)
++        | Account::CrownPurse(_) => 0,
++        _ => 1,
++    };
++    let mut last = [None; 2];
++    let mut apart = 0;
++    for (cell, lot) in sim.world().get::<MarketStore>().titled_lots() {
++        let kind = lot.basis.map(|b| {
++            (
++                b.book_cost().is_some(),
++                b.group.map(|g| g.0),
++                b.tax.map(|t| t.group),
++            )
++        });
++        let terms = Some((
++            cell,
++            lot.owner,
++            lot.intake_price,
++            lot.basis_currency,
++            lot.agency,
++            kind,
++        ));
++        let before = std::mem::replace(&mut last[first(lot.owner)], terms);
++        apart += usize::from(before == terms);
++    }
++    apart
++}
++
++#[test]
++fn a_save_with_deliveries_left_apart_loads_and_joins_them_within_the_week() {
++    let mut sim = common::build_sample(&["world.sized_start,1"]);
++    sim.step().unwrap();
++    let held = sim.world().get::<MarketStore>().pledges().count();
++    assert_eq!((held, lots_left_apart(&sim)), (0, 0));
++
++    let owner = Account::Facility(0);
++    let markets = sim.context_mut().world.get_mut::<MarketStore>();
++    let cell = markets.market_cell_start[0] as usize;
++    for units in [5, 6, 7] {
++        assert!(markets.consign_owned(cell, owner, units));
++    }
++    let apart = lots_left_apart(&sim);
++    assert!(apart >= 2);
++    let mut resumed = Simulation::load(
++        (*sim.context().services.database).clone(),
++        (*sim.context().services.map).clone(),
++        &sim.save(),
++    )
++    .unwrap();
++    assert_eq!(lots_left_apart(&resumed), apart);
++    resumed.step().unwrap();
++    sim.step().unwrap();
++    assert_eq!(lots_left_apart(&resumed), 0);
++    assert_eq!(resumed.world_hash(), sim.world_hash());
++}
++
+ fn round_trip_market(market: &MarketStore) -> MarketStore {
+     let mut writer = DotNetWriter::new(Vec::new());
+     market.write(&mut writer);

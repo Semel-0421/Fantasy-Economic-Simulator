@@ -1,6 +1,6 @@
 > **짓는 때:** 시간 증가 수리의 3단계가 닫히기 전에는 아무것도 짓지 않습니다. 묶음 A가 모든 시대를 한 번에 불러와, 그 단계의 관문이 재는 시간과 메모리를 움직이기 때문입니다. 그 뒤, N2 말고는 1시대 규칙을 바꾸지 않는 묶음 A와 B는 기다리는 네 계획(성향, 지역 길드, 위엄, 건축 경쟁)보다 먼저 짓는 것이 가장 좋고, 묶음 C부터 H까지는 그 계획들 다음, 밸런스 패치 바로 앞입니다. 날은 상위 세션이 정합니다. 그때까지는 문서일 뿐입니다. **[검토 3]**
 >
-> **상태:** 연구 체계가 들어간 설계를 사용자가 승인하고 상위 세션의 검토를 통과한 뒤, 2026-12-27에 새로 썼습니다. 이 계획에 대한 상위 세션의 검토(12-28)는 네 가지에서 막았습니다. 그 네 가지와 나머지 지적을 고쳐 넣었고, 고친 곳마다 **[검토 3]**을 붙였으며 끝에 목록이 있습니다. 상위 세션의 두 번째 확인에서 네 가지는 고쳐졌고, 고칠 곳 일곱이 더 나왔습니다. 그곳에는 **[검토 4]**를 붙였고 목록도 따로 있습니다. 다음: 상위 세션이 그 일곱 곳을 읽고, 그다음 반론 검토를 한 번 받습니다. 영어 원본: `2026-12-27-era-change.md`. 코드 블록은 원본과 같습니다.
+> **상태:** 연구 체계가 들어간 설계를 사용자가 승인하고 상위 세션의 검토를 통과한 뒤, 2026-12-27에 새로 썼습니다. 이 계획에 대한 상위 세션의 검토(12-28)는 네 가지에서 막았습니다. 그 네 가지와 나머지 지적을 고쳐 넣었고, 고친 곳마다 **[검토 3]**을 붙였으며 끝에 목록이 있습니다. 상위 세션의 두 번째 확인에서 네 가지는 고쳐졌고, 고칠 곳 일곱이 더 나왔습니다. 그곳에는 **[검토 4]**를 붙였고 목록도 따로 있습니다. 그 상태에 대한 반론 검토(12-28)는 돈에 관한 세 가지와 작은 두 가지를 찾았습니다. 그곳에는 **[검토 5]**를 붙였고 목록도 있습니다. 다음: 상위 세션이 그곳을 읽고, 같은 검토자에게 한 번 더 맡깁니다. 영어 원본: `2026-12-27-era-change.md`. 코드 블록은 원본과 같습니다.
 
 # 플레이 중 시대 변화: 구현 계획
 
@@ -80,11 +80,12 @@
 
 | 구조체 | 저장하는 것 | 과제 |
 |---|---|---|
-| `TradeState`, `agents.eras` | 기본 재화별 `in_trade`, `figure`(1시대 시작 때 1000). 시장 칸별 `wishes`(이번 분기에 찾았지만 없던 기계). 곡선 | 2, 11, 10, 23 |
-| `Research`, `agents.research` | 낸 사람과 `finished`가 있는 점수. 연구가 있는 연구소. 권리, 거저 쌓이는 점수, 다른 국가의 사용권. 국가가 고른 항목. 기술 수준 | 2, 13, 14, 17, 16, 18 |
+| `TradeState`, `agents.eras` | 기본 재화별 `in_trade`, `figure`(1시대 시작 때 1000). 시장 칸별 `wishes`(이번 분기에 찾았지만 없던 기계). 과제 23의 해마다 쌓이는 행 `curve`와 `royalties` **[검토 5]** | 2, 11, 10, 23 |
+| `Research`, `agents.research` | 낸 사람과 `finished`가 있는 점수. 연구가 있는 연구소. 권리, 거저 쌓이는 점수, 다른 국가의 사용권. 올해와 지난해의 로열티 `books` **[검토 5]**. 국가가 고른 항목. 기술 수준 | 2, 13, 14, 17, 16, 18 |
 | `FacilityTable`, 버전 6 | `method`, `method_turn`. `due`, `closed` **[검토 4]** | 4. 20 |
 | `StandingCrops`, 그대로 | `Closing`의 네 번째 값 `WhenFree` **[검토 3]** | 20 |
 | `LandState`, 버전 2. `world.works`, 다음 버전 | `closed: Vec<ClosedPlot>`. `Work.facility` | 21 |
+| 통계, `stats.history`, `STATS_VERSION`(12-27에 27): 두 과제에서 각각 다음 번호 **[검토 5]** | 새 `TransferKind`. `second_year` 대신 `PriceEvidence.baskets`, `reference` 대신 `StatsSeries.references` | 14. 23 |
 | `MarketStore`, 저장하지 않고 `TradeState`에서 채움 | `good_in_trade`, `good_usual_price`. 고정값 `good_full_demand`(모두 등급별 재화 번호) | 2, 11 |
 
 `config.csv`의 새 키:
@@ -143,14 +144,14 @@
 | 26 | **차례가 오기 전에 다 찬 항목** | R13은 아직 열리지 않은 항목에도 점수를 줍니다. 그런 항목은 열리는 주에 끝납니다. 그 전에는 아무도 연구할 수 없습니다 |
 | 27 | 연구소 | 제빵소, 공구 대장간과 같은 등급(`Tertiary`)의 건물값과 유지비(설정의 500,000닢과 주 5,000닢). 집단의 본거지에 서며, 회사의 본거지는 수도이고 수도에는 자기 땅이 있습니다(`land_plots`). 주인마다 많아야 둘이며, 이것은 플레이어에게만 뜻이 있습니다. 다른 주인은 진행 중인 것이 없을 때만 고릅니다(R8). 단계는 플레이어만 올리고(`expansion_cost`), 다른 주인은 1단계에 머뭅니다 |
 | 28 | 연구의 기간 | 돈을 낸 주를 셉니다. 집단은 한 주를 전부 내거나 아예 내지 않습니다. 내지 않은 주는 점수가 없고, 13주 이어지면 연구가 끝납니다 |
-| 29 | 점수와 돈 | 온전한 점수를 먼저, 그다음 그 값: `points = coins * 100 / 20,000`, `coins = points * 20,000 / 100`. 그래서 점수의 일부에 돈을 내는 일이 없습니다 |
+| 29 | 점수와 돈 | 온전한 점수를 먼저, 그다음 그 값: `points = coins * points_a_week / pay_a_week`, `coins = points * pay_a_week / points_a_week`(지금의 임시 값으로는 점수마다 200닢). 그래서 점수의 일부에 돈을 내는 일이 없습니다. `points_a_week`가 0이면 연구가 없습니다. 아무도 고르지 않고, 국가도 내지 않으며, 나누는 일도 없습니다 **[검토 5]** |
 | 30 | 민간 옆의 국가(R7) | 민간 주인이 국가의 항목을 연구하는 주에는, 국가가 그 가운데 가장 많이 낸 사람보다 적게 남도록만 냅니다. 그 전에 국가 혼자였던 항목도 같습니다 |
 | 31 | 연구소 두 곳 | 뺐습니다 **[검토 3]**. 승인된 R8은 진행 중인 것이 없는 집단이 한 해에 한 번 고르는 것입니다. 한 번에 여러 곳은 새 규칙이므로, 사용자의 허락이 필요한 과제 25의 조절 값으로 둡니다 |
 | 32 | R8과 R11의 이득 | 항목의 방식에 대한 지금의 `weekly_gain`에서, 주인이 지금 쓸 수 있는 가장 좋은 방식의 것을 뺀 값. 결정 10은 넣고, 재료가 손에 있는지는 보지 않으며, 아직 시장 가격이 없는 재화는 평소 가격으로. 다른 사람의 로열티: `MethodShares::value`에서 자기 것을 빼고 로열티를 곱한 값 |
 | 33 | "같은 시장에 나오는 것"(R11) | 첫 산출물의 시장 칸에서 생산 능력 |
 | 34 | 플레이어의 권리 | 혼자 쓰는 상태로 시작합니다. 언제든 팔 수 있고 되돌리지는 못합니다. 다른 주인은 바로 정하고 새해마다 다시 봅니다 |
-| 35 | 한 주 안의 로열티 | `Upkeep::run`에서: 산출 임금을 더하는 곳에서 같은 수량을 평소 가격으로 더하고, `settle_wages` 다음, 배당 전에, 남은 현금에서 냅니다. 완충금에 넣고, 밀린 몫으로 남기지 않습니다. 권리자의 `Account::Group` 또는 `state_account`로. 새 `TransferKind::Royalty`는 끝에 더합니다. 주화가 다르면 같은 자리에서 `pay_across`로 내며, 여기에는 `Services`가 필요 없습니다(과제 17) **[검토 3]** |
-| 36 | **로열티의 세금** | 지금 집단은 세금을 내지 않고 작업장과 상인만 냅니다. 그래서 새해마다 집단은 받은 로열티와 첫 값에서 연구와 첫 값으로 낸 돈을 뺀 것이 0보다 크면 회사세를 냅니다. 배당과 같은 비율이 주인들에게 갑니다(`pass_on_dividends`). 주가: 집단은 주식을 내지 않으므로, 로열티를 내는 작업장의 가치만 내려갑니다(과제 14) **[검토 3]** |
+| 35 | 한 주 안의 로열티 | `Upkeep::run`에서: 산출 임금을 더하는 곳에서 같은 수량을 평소 가격으로 더하고, `settle_wages` 다음, 배당 전에, 남은 현금에서 냅니다. 완충금에 넣고, 밀린 몫으로 남기지 않습니다. 권리자의 `Account::Group`으로, 국가의 권리면 그 권리가 있는 국가의 국고로. 다른 국가에서 산 사용권이면 파는 쪽의 국고이며, 작업장이 있는 국가의 국고가 아닙니다 **[검토 5]**. 새 `TransferKind::Royalty`는 끝에 더합니다. 주화가 다르면 같은 자리에서 `pay_across`로 내며, 여기에는 `Services`가 필요 없습니다(과제 17) **[검토 3]** |
+| 36 | **로열티의 세금** | 지금 집단은 세금을 내지 않고 작업장과 상인만 냅니다. 그래서 새해마다 집단은 받은 로열티와 첫 값에서 연구와 첫 값으로 낸 돈을 뺀 것이 0보다 크면 회사세를 냅니다. 모두 막 끝난 달력의 한 해(0~51주, 과제 14)의 것입니다 **[검토 5]**. 배당과 같은 비율이 주인들에게 갑니다(`pass_on_dividends`). 주가: 집단은 주식을 내지 않으므로, 로열티를 내는 작업장의 가치만 내려갑니다(과제 14) **[검토 3]** |
 | 37 | 다른 국가에서 산 사용권(R14) | 집단이 영원히 갖고, 작업장의 국가가 그 항목을 끝내지 못한 곳이면 어디서나 통합니다. 로열티는 산 권리를 따릅니다. 그 권리가 끝나면 더는 내지 않습니다 |
 | 38 | 품질 | 점수를 저장하고 수준은 거기서 나옵니다. 한도는 집단 자신의 장소가 속한 국가에 묻습니다 |
 | 39 | 첫 에테르 광산(A2) | "허락되는" 곳은 `site_on_land`에 이 종류만 물었을 때 받아 주는 곳입니다: 광맥, 땅, `state_max_per_node` 안의 자리. "낼 수 있다"는 `state_excess >= cost_of`이며 `start_next`에서 이 사업에만 묻습니다. 나머지는 지금의 `spendable` 그대로입니다 **[검토 3]** |
@@ -635,13 +636,18 @@ PlayerCommand::{FoundResearchHouse, RaiseResearchHouse { slot: u8 }, StartResear
 
 ```rust
 pub struct Right { pub holder: Giver, pub kept: bool, pub until: i32, pub free: Vec<Giver> }   // free: gave a tenth or more, the holder among them
-pub struct Rights { pub rows: BTreeMap<(i32, TechId), Right>, pub gifts: Vec<bool> /* by tech, R13 */, pub year: BTreeMap<Purse, RoyaltyYear>, /* abroad: Task 17 */ }
+pub struct Rights { pub rows: BTreeMap<(i32, TechId), Right>, pub gifts: Vec<bool> /* by tech, R13 */, pub books: RoyaltyBooks, /* abroad: Task 17 */ }
 pub enum Purse { Group(i32), Nation(i32) }
-pub struct RoyaltyYear { pub got: i64, pub paid: i64 }          // this year. Group: royalties and fees got, research and fees paid (S5). Nation: royalties got and paid by its people (T4)
+pub struct RoyaltyYear { pub got: i64, pub paid: i64 }          // one calendar year, weeks 0 to 51. Group: royalties and fees got, research and fees paid (S5). Nation: royalties got and paid by its people (T4)
+pub struct RoyaltyBooks { year: i32, this: BTreeMap<Purse, RoyaltyYear>, last: BTreeMap<Purse, RoyaltyYear> }
+impl RoyaltyBooks {
+    pub(crate) fn book(&mut self, year: i32, purse: Purse, entry: RoyaltyYear);   // the only writer; adds. The first entry of a new year moves `this` to `last`, or empties `last` if a year was left out
+    pub fn of(&self, year: i32, purse: Purse) -> RoyaltyYear;                     // `this` or `last`, whichever is that year; else zeros
+}
 impl Rights {
     pub(crate) fn begin(world: &mut WorldState, services: &Services, nation: i32, tech: TechId, turn: i32);   // R10; none where nobody gave a tenth
     pub fn over(&self, tree: &ResearchTree, nation: i32, tech: TechId) -> bool;      // finished and no right runs: M6
-    pub(crate) fn owed_to(&self, group: i32, nation: i32, tech: TechId) -> Option<Giver>;   // for a workshop that runs the method, kept or not
+    pub(crate) fn owed_to(&self, group: i32, nation: i32, tech: TechId) -> Option<(i32, Giver)>;   // for a workshop that runs the method, kept or not: the nation whose right it is, and its holder
     pub(crate) fn sell(&mut self, nation: i32, tech: TechId) -> bool;                // false when it is sold already
 }
 pub(crate) fn sells(royalties_a_week: i64, lost_alone_a_week: i64) -> bool;           // R11: the first is greater
@@ -654,7 +660,8 @@ PlayerCommand::SellRight { nation: i32, tech: TechId }
 - 플레이어가 아닌 주인의 R11: 권리가 시작될 때, 그리고 혼자 쓰는 동안 새해마다. 로열티: 업종 전체에 대한 결정 32. 잃는 것: 자기 작업장마다 그 항목의 이득에 (1 - 첫 산출물의 칸에서 자기 능력의 비율)을 곱한 것.
 - 끝: `ResearchSystem`의 처음에 `until <= turn`. 행이 사라지고, `gifts[tech]`가 켜지고, 그 항목의 낸 사람 목록이 지워집니다. 권리 없이 끝난 항목은 끝날 권리가 없으므로 `gifts`를 켜고 낸 사람 목록도 바로 지웁니다 **[검토 3]**. 권리가 없는 항목은 두 가지입니다 **[검토 4]**: 아무도 10분의 1을 내지 않은 채 다 찬 항목(R13의 선물로 찼으면 `gifts`는 이미 켜져 있고, 아니면 조금씩 낸 사람이 열보다 많은 경우), 그리고 시작 전 시대의 항목(과제 12). 뒤의 것은 모든 국가가 이미 끝냈으므로 선물할 일이 없습니다. 새해마다 그 항목을 끝내지 못한 모든 국가에 `points * gift / 1000`을 `ResearchTree::gift`로 줍니다. 누구의 이름도 아니고 R9도 곱하지 않으므로, 10분의 1은 그대로 10분의 1입니다 **[검토 3]**.
 - `group_ended`는 `mark_closed`에서 부릅니다. 지금은 연구할 수 있는 집단이 사라지는 일이 없으므로 시험이 손으로 끝냅니다.
-- 세금: 결정 36, `collect`에서 작업장 다음, 지금의 `pay`로. 국채 한도는 세금만 읽으므로 국고로 가는 로열티는 한도를 움직이지 않습니다.
+- 장부는 달력의 한 해를 담습니다 **[검토 5]**. 모든 것을 그 주의 `clock.year()`에 적습니다. 로열티는 `Upkeep::run`에서, 연구비는 `LATE + 4`에, 첫 값은 검토나 명령에서. 되돌리는 단계가 따로 없으므로 새해 첫 주 안의 순서는 상관없습니다. 가장 먼저 적는 쪽이 장을 넘깁니다. 그 주의 세금(`LATE + 15`)과 `ResearchYear`(과제 23)는 `of(year - 1)`을 읽으며, 지금의 세금이 가리키는 해와 같습니다(`income_tax` 161). 작업장 자신의 장부는 여전히 세금에서 세금까지입니다. 0주에 낸 것은 작업장의 지난해 이익을 줄이고, 권리자는 새해의 것으로 셉니다. 양쪽 모두 한 번씩만 셉니다.
+- 세금: 결정 36, `collect`에서 작업장 다음, 지금의 `pay`로, `of(year - 1)`에 대해. 국채 한도는 세금만 읽으므로 국고로 가는 로열티는 한도를 움직이지 않습니다.
 - 가치(S5) **[검토 3]**: `asset_prices::weekly_earnings`가 그 작업장이 한 주에 낼 로열티를 뺍니다. 그래서 부르는 값과 주가가 함께 내려가고, 권리가 끝나면 다시 오릅니다. 집단은 주식을 내지 않으므로, 집단이 받은 것은 결정 36의 배당으로만 주인들에게 갑니다.
 
 - [ ] **1단계: 실패하는 시험.** `research_rights.rs`:
@@ -676,6 +683,8 @@ PlayerCommand::SellRight { nation: i32, tech: TechId }
 #[test] fn after_the_end_the_others_get_a_tenth_a_year()          // another nation, all others have it: 2_500 a new year in nobody's name, not 5_000; finished free after ten
 #[test] fn a_royalty_is_income_and_no_tax()                       // the state's bond limit unchanged; the group's net of the year taxed once; its payout counts it
 #[test] fn a_royalty_lowers_the_worth_of_the_workshop_that_pays()  // weekly_earnings less the week's royalty, share_fundamental with it; the holder's workshops as before; the right ends: as before for both
+#[test] fn the_first_week_of_a_year_is_not_in_the_old_tax()        // a holder with 100_000 got in year 2; in week 0 of year 3 it pays 20_000 for research and gets 5_000: of(3) holds both, the tax of that week is the one on 100_000; the same tax if nothing is booked that week
+#[test] fn a_year_without_an_entry_is_not_taxed_twice()           // got in year 2, nothing in year 3: no tax in week 0 of year 4, with and without an entry in that week
 #[test] fn a_right_comes_back_from_a_save()                       // in the week before it ends; 1 and 8 workers equal
 ```
 
@@ -695,7 +704,7 @@ pub(crate) fn prospects(world: &WorldState, services: &Services, shares: &Method
 pub(crate) fn term(spare_coins: i64, weeks_missing: i64, rules: &ResearchRules) -> u8;   // 8, 4, 2 or 1: the longest it can pay whole; else 1
 ```
 
-- 연구 항목: `a_year = 52 * 자기 이득(결정 32) + from_others(..)`에 `right_years`를 곱해 `cost`와 견줍니다. 비용의 `least_return_permille / 1000`배 이상이면 나섭니다. 비용: R9를 적용한 모자란 점수에 점수마다 200닢, 노는 연구소가 없으면 `house_quote`도. 더 나은 것은 돈 한 닢당 더 버는 쪽입니다.
+- 연구 항목: `a_year = 52 * 자기 이득(결정 32) + from_others(..)`에 `right_years`를 곱해 `cost`와 견줍니다. 비용의 `least_return_permille / 1000`배 이상이면 나섭니다. 비용: R9를 적용한 모자란 점수를 결정 29의 값으로 **[검토 5]**, 노는 연구소가 없으면 `house_quote`도. 더 나은 것은 돈 한 닢당 더 버는 쪽입니다.
 - 열린 항목만, 그리고 자기 점수와 모자란 점수를 모두 더하면 가장 많이 낸 다른 쪽보다 많아지는 항목만 봅니다.
 - 돈: 그 종류의 `group_start_cash`를 넘는 집단의 돈. 채권은 쓰지 않습니다. 첫해: `min(52, 남은 주) * pay_a_week`와 연구소 값.
 - 습관: `HABIT_CALCULATING`은 모든 업종, `HABIT_CUSTOMARY`는 열린 작업장이 있는 업종, `HABIT_FRUGAL`은 품질만(과제 18까지는 없음). 연구는 한 해에 하나, 집단에 진행 중인 것이 없을 때만 고릅니다(R8) **[검토 3]**.
@@ -755,8 +764,8 @@ pub(crate) fn state_points(excess: i64, private_lead: Option<(i64, i64)>, rules:
 **인터페이스, 만드는 것:**
 
 ```rust
-pub struct Offer { pub nation: i32, pub tech: TechId, pub fee: i64 /* seller's coin */, pub royalties: i64 }
-pub(crate) fn best_offer(world: &WorldState, services: &Services, group: i32, tech: TechId, value_a_week: i64) -> Option<Offer>;   // R14: least fee + royalties in the buyer's coin, same coin, lower nation
+pub struct Offer { pub nation: i32, pub tech: TechId, pub fee: i64 /* seller's coin, what the seller gets */, pub cost: i64 /* buyer's coin: the fee changed, and the exchange's fee */, pub royalties: i64 /* buyer's coin */ }
+pub(crate) fn best_offer(world: &WorldState, services: &Services, group: i32, tech: TechId, value_a_week: i64) -> Option<Offer>;   // R14: least cost + royalties, same coin, lower nation; only sellers whose whole fee can be changed this week
 pub(crate) fn buy_use(ctx: &mut ResearchCtx, group: i32, offer: &Offer) -> bool;     // the whole fee or nothing
 /// Pays across coins as far as the exchange can this week. `Whole`: all or nothing. Returns the coins that left the payer.
 pub(crate) fn pay_across(world: &mut WorldState, (nodes, config): (&NodeTable, &SimulationConfig), payment: (Account, Account, i64, TransferKind), how: Exact) -> i64;
@@ -764,8 +773,10 @@ Rights.abroad: BTreeMap<(i32, TechId), i32>                                     
 PlayerCommand::BuyUse { nation: i32, tech: TechId }
 ```
 
-- 검토(과제 10)에서, 작업장의 국가가 끝내지 못한 항목의 방식도 `best_offer`가 있으면 후보가 됩니다. 첫 값은 비용에 들어가고 `carry_out`이 가장 먼저 냅니다. `MethodChange`에 `entry: Option<Offer>`를 더합니다. 집단이 없으면 제안도 없습니다.
-- 첫 값: `항목의 점수 * 200 * entry_fee / 1000`. `royalties`: 작업장의 주간 로열티에 권리가 남은 주를 곱한 것. 둘 다 그 주의 환율로 사는 쪽의 주화로 견줍니다.
+- 검토(과제 10)에서, 작업장의 국가가 끝내지 못한 항목의 방식도 `best_offer`가 있으면 후보가 됩니다. 첫 값은 `carry_out`이 가장 먼저 냅니다. `MethodChange`에 `entry: Option<Offer>`를 더하고 `total()`이 `entry.cost`를 셉니다. 그래서 회수 기간, 돈의 확인, 채권이 모두 사는 쪽의 주화로 봅니다. 집단이 없으면 제안도 없습니다.
+- 돈의 확인은 `Plot::cost()`처럼 환전까지 봅니다 **[검토 5]**. `best_offer`는 첫 값 전부가 `ExchangeBudget::available_in_world`나 파는 쪽 주화의 준비금보다 크면 그 파는 쪽을 건너뛰며, 아무것도 옮기지 않습니다. 남는 쪽이 없으면 `None`입니다. 그래서 낼 수 없는 사용권 때문에 채권을 내는 일이 없고, 같은 순간에 물어본 뒤의 `carry_out`은 여전히 실패하지 않습니다. 채권은 국가 안에서 팔리며(`bond_desk::raise`) 환전을 쓰지 않습니다.
+- 첫 값: `항목의 점수 * pay_a_week / points_a_week * entry_fee / 1000`, 곱하기를 먼저 하고 나눕니다 **[검토 5]**. `royalties`: 작업장의 주간 로열티에 권리가 남은 주를 곱한 것. `cost`와 `royalties`를 그 주의 환율로 사는 쪽의 주화로 견줍니다.
+- 누가 받는가 **[검토 5]**: `owed_to`는 그 권리가 있는 국가를 함께 알려 줍니다. 자기 국가의 권리면 작업장의 국가, 다른 국가에서 산 것이면 파는 쪽의 국가입니다(`Rights.abroad`). `Giver::Group`은 자기 계정으로, `Giver::State`는 그 국가의 국고(`Account::BankReserve`)로 받습니다. 작업장이 있는 곳의 `state_account`로 내지 않습니다. `buy_use`도 첫 값을 같은 계정에 냅니다.
 - `pay_across`는 세계, `NodeTable`, 설정만 받고 `Services`는 받지 않습니다. 예산(`ExchangeBudget::take`, `put_back`)과 환율은 세계에, 수수료는 설정에 있고, 나머지 둘은 `Upkeep`이 갖고 있습니다. 그래서 주화가 다른 로열티도 결정 35의 자리, 곧 `Upkeep::run`에서 배당 전에 냅니다 **[검토 3]**. `pay_exactly`나 `convert_and_pay`는 있는 그대로 쓰고, 주화가 같으면 `transfer`입니다. 환전 수수료는 사는 쪽이 냅니다.
 - 국가가 항목을 끝내지 못한 곳의 `may_use`: 샀고 그 권리가 아직 있으면 `Royalty { nation }`, 샀고 끝났으면 `Free`, 아니면 `None`. 국가가 끝낸 곳에서는 산 것을 더는 보지 않습니다. 이것이 R14의 마지막 문장("사는 쪽의 국가가 그 항목을 끝내면 다른 국가에 내던 로열티는 끝나고, 그날부터 그곳의 권리를 따릅니다")이며, 사는 쪽이 자기 국가에 둔 작업장을 말합니다. 같은 주인이 제삼국에 둔 작업장은 사용권을 그대로 갖고, 파는 쪽의 권리가 끝날 때까지 냅니다(결정 37) **[검토 4]**.
 - `abroad`는 끝없이 늘지 않습니다 **[검토 3]**: 집단이 끝나면 그 줄이 사라지고, 모든 국가가 그 항목을 끝낸 다음 새해에도 사라집니다(`finished(-1, tech)`). 그때는 아무도 그것을 물을 수 없습니다. 사는 쪽의 국가가 끝낸 것만으로는 모자랍니다. 결정 37에 따라 그 사용권은 제삼국의 작업장에 여전히 쓰입니다.
@@ -779,6 +790,8 @@ PlayerCommand::BuyUse { nation: i32, tech: TechId }
 #[test] fn a_kept_right_is_not_for_sale_abroad()
 #[test] fn between_two_coins_the_exchange_pays()                  // fee + the exchange's fee left the buyer; assert_conserved per coin
 #[test] fn no_exchange_no_use()                                   // the exchange can change one coin less than the fee: nothing paid, no change; its next look asks again
+#[test] fn no_bond_is_raised_for_a_use_that_cannot_be_paid()       // own coins short, room for bonds, the exchange one coin short: no bond, no offer, coins as before; the exchange whole: bonds for total() less its own coins, fee paid, method changed
+#[test] fn the_treasury_of_the_seller_gets_the_royalty()          // a bakery in A on a use bought from the state of B: B's treasury has fee and royalty, A's has none
 #[test] fn a_royalty_the_exchange_cannot_carry_is_not_owed()      // 200 due, 120 can be changed: 120
 #[test] fn the_use_outlives_the_right()                           // after the end: no royalty, a second bakery of the owner may change too
 #[test] fn at_home_the_right_of_the_place_counts()                // own nation finishes the node, a rival holds and sells: royalty to the rival, none abroad; the rival keeps: the owner's bakery on the method goes on; its bakery in a third nation without the node pays the seller abroad as before
@@ -877,6 +890,7 @@ pub(crate) fn is_leaving(world: &WorldState, f: usize) -> bool;   // closing.rs:
 | 같은 종류, 다 거뒀지만 아직 걸린 것이 있음 | `AtYearEnd` | 씨를 뿌리지 않습니다. `close_due`가 매주 묻습니다 |
 | 작물이 없는 종류 | `WhenFree` | 일은 계속하고 새로 맡는 것은 없습니다. `close_due`가 매주 묻습니다 |
 
+- 빈 밭도 같은 길을 갑니다 **[검토 5]**: 표시한 다음 주에, 서 있는 것이 없으므로 `harvested()`가 그 행을 내놓고, `close_harvested`가 닫거나, 대출에 묶여 있으면 `AtYearEnd`로 바꿉니다. `AfterHarvest`에 머물지 않습니다.
 - 그래서 "닫을 차례가 된 작업장도 일은 계속한다"는 말은 작물이 없는 곳에만 맞습니다(상위 세션의 판정, DEC-120). 지금의 `AtYearEnd` 농장과 다른 점은 하나입니다. X2가 정리되는 첫 주라고 하므로, 연말에만이 아니라 매주 묻습니다. 닫을 차례가 아닌 농장(`due` -1)은 지금처럼 해마다 묻습니다.
 - 그러면 `StandingCrops::is_closing`은 `AfterHarvest`나 `AtYearEnd`, 곧 아무것도 만들지 않는다는 뜻입니다. `production/job` 524, `demand_forecast` 319, `close_after_losses`에 그대로 둡니다. `is_leaving`은 `NotDue`가 아닌 모든 상태입니다.
 - 누가 상태를 지우나 **[검토 3]**: 집단이 바뀔 때의 `hand_over`, 압류, `close_facility`는 지금도 지웁니다. `set_facility_title`은 주인의 종류만 바뀌는 경우를 더합니다. 그래서 닫혀 있는 파일은 건드리지 않고, `due`의 주는 남습니다.
@@ -903,7 +917,7 @@ pub(crate) fn is_leaving(world: &WorldState, f: usize) -> bool;   // closing.rs:
 #[test] fn what_it_earned_since_the_new_year_is_taxed()           // due with a loan, profit 100_000, free in week 20: closed that week, company tax on 100_000 paid, the rest to its holders
 #[test] fn a_farm_brings_its_crop_in_first()
 #[test] fn a_farm_with_crop_and_loan_sows_no_more()               // crop in: AtYearEnd, nothing sown; the loan gone in week 30: closed that week, not at the year's end
-#[test] fn a_farm_between_two_crops_with_a_loan_does_not_sow()    // marked with an empty field: planned output 0 through the sowing season
+#[test] fn a_farm_between_two_crops_with_a_loan_does_not_sow()    // marked with an empty field in week 0: AtYearEnd in week 1, planned output 0 through the sowing season; the loan paid in week 30: closed that week
 #[test] fn a_closed_workshop_is_no_producer_to_subsidise()
 #[test] fn the_states_and_the_players_stay()                      // both count in the shares
 #[test] fn at_era_one_alone_nobody_is_left_behind()
@@ -1080,16 +1094,18 @@ row_table_tests!(ROW_TABLES);                                     // one test a 
 ```rust
 pub struct EraYear { pub year: i32, pub nation: i32, pub method: u8, pub workshops_permille: i32, pub output_permille: i32 }
 pub struct ResearchYear { pub year: i32, pub nation: i32, pub royalties_got: i64, pub royalties_paid: i64 }
+TradeState { /* + */ pub curve: Vec<EraYear>, pub royalties: Vec<ResearchYear> }                      // kept for the whole game
 pub struct BasketYear { pub year: i32, pub period: PricePeriod, pub link: BTreeMap<Scope, i64> }     // the old index of that year, base 10,000
-PriceEvidence.baskets: Vec<BasketYear>                                                              // instead of second_year
+PriceEvidence.baskets: Vec<BasketYear>                                                              // instead of second_year; year 2 is the first
 pub struct ReferencePrices { pub year: i32, /* today's */ pub link: BTreeMap<Scope, (i64, i64)> }    // old over new real output of that year
-StatsSeries.references: Vec<ReferencePrices>
+StatsSeries.references: Vec<ReferencePrices>                                                        // instead of reference; year 2 is the first
 pub struct ResearchView { pub techs: Vec<TechLine>, pub levels: Vec<LevelLine>, pub houses: Vec<HouseLine>, pub nations: Vec<NationQuality> }   // S/views/research.rs
 pub struct TechLine { pub tech: TechId, pub open: bool, pub points: i64, pub of: i64, pub givers: Vec<(Giver, i64)>, pub right: Option<Right>, pub opens: Vec<i32>, pub worth_a_year: i64 }
 ```
 
 - 첫 국가가 어떤 시대에 들어간 뒤 `era.basket_years`가 되는 해를 마감할 때 새 바구니와 새 기준 가격을 만듭니다. 잇는 해까지는 옛것을, 그 뒤는 가장 새것을 씁니다. 지수 = 자기 지수 * 잇는 값 / 10,000. 잇는 해에 옛 값이 없는 범위는 10,000에서 다시 시작합니다.
-- `EraYear`와 `ResearchYear` 행은 새해마다, `last_era() > 1`일 때만 더합니다. `ResearchYear`는 `Rights.year`를 되돌리기 전에 가져갑니다.
+- `EraYear`와 `ResearchYear` 행은 새해마다, `last_era() > 1`일 때만 더합니다. `ResearchYear`는 자기 국가의 `RoyaltyBooks::of(year - 1)`을 가져갑니다(과제 14) **[검토 5]**.
+- 저장하는 곳 **[검토 5]**: 두 행 모두 `TradeState`(`agents.eras`, 그 안의 모든 것처럼 버전 1)에, 국가와 해마다 한 행, 곡선은 방식마다도 한 행. 바구니와 기준 가격은 지금 `second_year`와 `reference`가 있는 통계 구역(`stats.history`)에. `STATS_VERSION`은 다음 번호가 되고, `PriceEvidence`와 `StatsSeries`의 `valid_for`가 새 목록을 확인하며(해가 늘어나는 순서, 처음은 2년), `rollback.rs`의 시험이 그것을 채웁니다. 옛 저장은 바꾸어 읽지 않습니다. 데이터 해시에서 거절되고, 버전이 다른 구역은 지금의 메시지로 거절됩니다(`read_section`).
 - `NationQuality`: 업종별 평균 수준, 결정 17의 기준 가격 산출로 가중. `worth_a_year`와 `opens`는 플레이어의 집단을 위한 것이며 `prospects`에서 나옵니다.
 
 - [ ] **1단계: 실패하는 시험:** `the_curve_counts_workshops_and_output`(제빵소 넷 중 셋이 방식 2: 750), `a_new_basket_joins_without_a_step`(잇는 해의 지수가 양쪽에서 같음), `a_new_good_counts_after_the_link`(비누가 반값이 됨: 잇는 해 뒤에는 지수가 움직이고 전에는 아님), `real_output_joins_too`, `without_an_era_entered_year_two_stays`(지수가 지금 공식과 같음), `royalties_got_equal_royalties_paid`(같은 주화의 모든 국가를 더해서. 주화가 다르면 받은 것 = 낸 것에서 환전소의 몫을 그 환율로 뺀 것), `the_view_shows_bar_givers_and_right`, `average_quality_is_weighted_by_output`.
@@ -1189,3 +1205,17 @@ pub struct TechLine { pub tech: TechId, pub open: bool, pub points: i64, pub of:
 | 권리 없는 항목 | 과제 14 | 밝혀 적음 |
 
 **상위 세션이 말하지 않았지만 함께 바뀐 셋:** (가) F1: 계획된 농장은 문을 열 때까지 땅을 잡아 두고, 닫은 농장의 타일에는 농지만 섭니다. 그러지 않으면 결국 단계가 오르거나 땅 하나를 두 번 셉니다. (나) F2: 압류되어 팔린 작업장은 닫은 것이 아니므로 더는 그 장소를 막지 않습니다. 판정에서 나오는 결과이며, 앞의 시험을 뒤집습니다. (다) F6: 열 `opened`를 읽는 곳이 달리 없어서 뺐습니다.
+
+## 반론 검토 뒤에 바뀐 것
+
+검토자는 `a101835a`의 계획을 읽고 세 가지에서 막았고, 작은 두 가지를 덧붙였습니다. 상위 세션이 계획과 코드에서 하나씩 확인했고 이 세션도 확인했습니다. 다섯 가지 모두 맞습니다.
+
+| 지적 | 곳 | 한 일 |
+|---|---|---|
+| A1 | 과제 14, 결정 36, 과제 23 | `RoyaltyBooks`가 달력의 두 해를 담음. 그해의 첫 기록이 장을 넘기고, 세금과 `ResearchYear`는 앞의 해를 읽음 |
+| A2 | 과제 17 | 환전 수수료를 넣은 사는 쪽 주화의 `Offer.cost`를 `total()`에. 환전이 다 바꿀 수 없는 제안은 없고, 그래서 채권도 내지 않음 |
+| A3 | 과제 14, 17, 결정 35 | `owed_to`가 권리자와 함께 국가를 알려 줌. 로열티와 첫 값은 파는 쪽의 국고로 |
+| A4 | 과제 15, 17, 결정 29 | 점수의 값은 데이터의 두 값에서. 한 주 0점이 뜻하는 것 |
+| A5 | 과제 23, 저장하는 것의 표 | 구역, 버전, 옛 저장이 어떻게 되는지 |
+
+**맞지 않지만 이제 적어 둔 것:** 빈 밭에 대출이 있는 닫을 농장이 `AfterHarvest`에 갇힌다는 지적. `harvested()`는 `AfterHarvest`이면서 서 있는 것이 없는 모든 행을 내놓고(`crops.rs` 162-166), `close_harvested`는 새해가 아닌 모든 주에 돕니다(`income_tax` 157-160). 과제 20에 적었고, 그 시험이 닫는 주를 묻습니다.

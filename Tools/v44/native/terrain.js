@@ -127,7 +127,7 @@ function paintRoads(ctx,layout,land,pixel){
   for(const pass of ['edge','earth','paving']){
     for(const tile of layout.hexes.values()){
       const grade=land.road[tile.index]
-      const paving=grade>=2?land.paving[tile.index]:0
+      const paving=grade>=2?land.paving?.[tile.index]:0
       if(!tile.edges.road && (land.road_joins || !grade))continue
       if(tile.terrain==='water' || (pass==='paving' && !paving))continue
       const {x,y}=pixel(tile)

@@ -131,6 +131,70 @@ impl<'a> Taxpayers<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::facilities::{NewFacility, OWNER_BANK};
+    use crate::agents::intermediation::tax_books::tests::{self, rig, CARRIER, TRADER};
+    use crate::stats::{set_facility_title, Accrual, GoodsRecord, TransferKind};
+    use fes_core::Fx;
+
+    /// One posting in each lane; its index in each.
+    fn post(world: &mut WorldState, facility: Account) -> usize {
+        let (payer, payee, turn) = (Account::Households(0), facility, 0);
+        let kind = TransferKind::Transfer;
+        tests::post(world, payer, payee, 1, kind);
+        world.journal.accrue(Accrual {
+            payer,
+            payee,
+            amount: 1,
+            kind,
+            week: turn,
+        });
+        world.journal.record_goods(GoodsRecord {
+            seller: facility,
+            buyer: payer,
+            good: 0,
+            qty: 1,
+            value: 1,
+            turn,
+        });
+        world.journal.goods().len() - 1
+    }
+
+    #[test]
+    fn each_posting_of_a_facility_sold_twice_in_a_turn_goes_to_its_holder_then() {
+        let (mut world, ..) = rig();
+        let mut facilities = FacilityTable::default();
+        let f = facilities.add(NewFacility {
+            node: world.get::<GroupTable>().node[TRADER as usize],
+            def_index: 0,
+            owner: OWNER_NPC,
+            mode: 0,
+            level: 1,
+            efficiency: Fx::ONE,
+            cash: 0,
+        });
+        facilities.group[f] = TRADER;
+        world.add(facilities).unwrap();
+        let account = Account::Facility(f as i32);
+        let mut at = vec![post(&mut world, account)];
+        for (owner, group) in [(OWNER_BANK, TRADER), (OWNER_NPC, CARRIER)] {
+            set_facility_title(&mut world, f, owner, group);
+            at.push(post(&mut world, account));
+        }
+        let holders = [
+            Some(Account::Group(TRADER)),
+            None,
+            Some(Account::Group(CARRIER)),
+        ];
+        for taxpayers in [
+            Taxpayers::resolving(&world, 0),
+            Taxpayers::memoised(&world, 0),
+        ] {
+            for lane in [Lane::Cash, Lane::Accrual, Lane::Goods] {
+                let held = at.iter().map(|&index| taxpayers.at(account, (lane, index)));
+                assert_eq!(held.collect::<Vec<_>>(), holders);
+            }
+        }
+    }
 
     #[test]
     fn a_row_is_resolved_once_and_rows_outside_the_memo_every_time() {

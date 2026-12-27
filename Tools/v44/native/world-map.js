@@ -178,7 +178,8 @@ function paintWorks(ctx,tiles,pixel,layout){
   if(layout)paintRoads(ctx,layout,tiles.land,pixel)
   else for(const [tile,grade] of road.entries()){
     const {x,y}=at(tile)
-    const wear=grade>=2?(4-paving[tile])/4:0
+    const quarters=paving?.[tile]
+    const wear=grade>=2 && quarters!=null?(4-quarters)/4:0
     if(road_joins){
       const mask=road_joins[tile]
       if(!mask)continue

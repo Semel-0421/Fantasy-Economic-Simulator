@@ -19,7 +19,7 @@ impl Cursor {
     pub(super) fn new(world: &WorldState) -> Self {
         let turn = world.get::<SimClock>().turn;
         Self {
-            journal: JournalCursor::new(&world.journal),
+            journal: JournalCursor::new(&world.journal, turn),
             capitalized: capitalized(world, turn).collect(),
             turn,
         }

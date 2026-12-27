@@ -241,6 +241,22 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${[row.detail,row.position].filter(Boolean).map(line=>'<p>'+text(line)+'</p>').join('')}
       <p>정산 후 잔액에는 이번 주의 다른 수입과 지출도 포함됩니다.</p>`
   }
+  function bidTerms(lot,available){
+    const units=byId('units'), total=byId('bidTotal')
+    units.dataset.moneyMinimum=lot.minimum
+    units.value=window.v44Money.format(lot.minimum)
+    const cut=lot.next?' · 유찰 시 '+number(lot.next.weeks)+'주 후 '+money(lot.next.reserve):''
+    byId('selection').innerHTML=`${text(lot.label,'Bid')}<br>현재 최저가 ${money(lot.reserve)}${cut}<br>현재 현금 부족분 ${money(lot.arrears)}
+      <br>이 대륙의 소지금과 인출 가능 예금 ${money(available)}`
+    units.oninput=()=>{
+      const bid=window.v44Money.parse(units.value,lot.minimum)
+      if(bid==null){total.textContent='';return}
+      const due=BigInt(bid)+BigInt(lot.arrears)
+      total.textContent='마감 시 필요액 '+money(due)+(due>BigInt(available)?
+        ' · 지금은 자금이 부족하지만 입찰할 수 있습니다. 마감 시 자금을 확인합니다.':'')
+    }
+    units.oninput()
+  }
   function payload(){
     const order=byId('bankOrder')
     const p=order?{bank:Number(order.dataset.bank),index:Number(order.value)}:{op,index:Number(byId('choice').value)}
@@ -467,14 +483,14 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       input?`inputmode="numeric" maxlength="19" pattern="${input.min===0?'0|':''}[1-9][0-9]*" value="${input.min||1}"`:''
     const form=!a?'':restricted(op)?`<p role="status">${reason('needs_company')}</p>`:a.locked?'<p role="status">현재 게임에서는 공시 조정을 사용할 수 없습니다. 자료실에서 공개된 기업 공시를 열람할 수 있습니다.</p>':!rows.length?
       '<p role="status">현재 선택할 대상이 없습니다.</p><p>'+text(conditions[op]??a.note,op)+'</p>':`<form>
-      <label>대상 선택<select id="choice">${rows.map((x,i)=>`<option value="${start+i}" ${start+i===choice?'selected':''}>${text(x.label,op)}</option>`).join('')}</select></label>
+      <label>대상 선택<select id="choice">${rows.map((x,i)=>`<option value="${start+i}" ${start+i===choice?'selected':''}>${text(op==='Bid'?'시설 #'+x.args.facility:x.label,op)}</option>`).join('')}</select></label>
       <div id="selection"></div>
       ${input?`<label>${fieldName(input.label)}${minimum}<input required id="units" ${attrs}></label>`:''}
-      ${input?.key==='amount'?amountHelp:''}${button('previewCounter','미리보기')}</form>${pages}`
+      ${input?.key==='amount'?amountHelp:''}${op==='Bid'?'<div id="bidTotal" role="status"></div>':''}${button('previewCounter','미리보기')}</form>${pages}`
     stage.innerHTML=`<section class="paper counterList" tabindex="0">${menu}
       ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}
       ${banking?.shareSearch(a)??''}${shortDesk?shortMarkets(v):''}</section>
-      <section class="paper counterForm" tabindex="0">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&!hoardOp(op)&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>
+      <section class="paper counterForm${op==='Bid'?' bankDetails':''}" tabindex="0">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&!hoardOp(op)&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>
       ${hoardOp(op)&&hoardCounter?`<p>무역은행 #${number(hoardCounter.bank)} · ${nation(hoardCounter.nation)} · 이번 주 판매 한도 ${money(hoardCounter.saleLimit)} · 판매 완료 ${money(hoardCounter.sold)} · 매수 가능 ${money(hoardCounter.left)}</p>`:''}
       ${hoardOp(op)&&v.money?`<p>수수료율 ${number(v.money.feePermille)}‰ · 위험 가산율 ${number(v.money.standard?.risk?v.money.riskPermille:0)}‰</p>`:''}${form}${shortDesk?shortPositions(v):''}`:
       `<h2>상단 자금</h2><dl><dt>현지 현금</dt><dd>${cash(v.money?.cash??v.balance)}</dd>
@@ -489,6 +505,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       const update=()=>{
         choice=Number(byId('choice').value)
         const option=a.options[choice]
+        if(op==='Bid')return bidTerms(option,a.available)
         byId('selection').innerHTML=text(option.label,op)+(option.max==null?'':' · 최대 '+shares(option.max))
         if(op==='SellShort'&&byId('units'))byId('units').max=option.max??''
       }

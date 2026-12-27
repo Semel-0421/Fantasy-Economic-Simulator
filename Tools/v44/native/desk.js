@@ -24,11 +24,12 @@
   const number = value=>typeof value==='string' && /^-?\d+$/.test(value)?BigInt(value).toLocaleString('ko-KR'):value.toLocaleString('ko-KR')
   const {format:money,cash} = window.v44Money
   const safe = value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;')
-  function label(item){
+  function labelText(item){
     const [key,grade] = item.name.split('@')
     const suffix = {low:'하급',mid:'중급',high:'상급',best:'최상급'}[grade]
-    return safe(window.names43?.goodName(key) ?? key)+(suffix?' · '+suffix:'')
+    return (window.names43?.goodName(key) ?? key)+(suffix?' · '+suffix:'')
   }
+  const label = item=>safe(labelText(item))
   function goodsIcon(item){
     const key='assets/goods/'+item.name.split('@')[0]+'.png'
     return window.files?.[key]?'<img alt="" class="goodsMark" src="'+key+'">':''
@@ -122,9 +123,9 @@
   const counter=createCounter({stage,button,byId,safe,number,label,atlas})
   const bankOrder=row=>row.kind==='SendMoneyOrder'?'우편환':'은행 주문'
   const soldOut=r=>side==='buy' && Number(r.stock)===0
-  const market=createListing({button,key:'good',rowId:'item',pageIds:['prev','next'],hint:'상품 이름 검색',text:label,
+  const market=createListing({button,key:'good',rowId:'item',pageIds:['prev','next'],hint:'상품 이름 검색',text:labelText,
     inStock:r=>!soldOut(r),empty:()=>side==='sell'?'수레에 보유한 상품이 없습니다.':'거래할 상품이 없습니다.',
-    columns:[['상품',r=>label(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
+    columns:[['상품',r=>labelText(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
     row:(r,on)=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${on}" class="columns${soldOut(r)?' noTarget':''}">
       <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${window.v44Money.columns(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
@@ -436,11 +437,11 @@
   }
 
   function traded(r){
-    if(!(r.qty>0))return label(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
+    if(!(r.qty>0))return labelText(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
     const short=window.v44Places?.partial(r,number)
     const amount=r.side==='sell'?'+'+money(r.total):money(-BigInt(r.total))
-    if(short)return label(r)+' · '+short+' · '+amount
-    return label(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 ':'사서 ')+amount
+    if(short)return labelText(r)+' · '+short+' · '+amount
+    return labelText(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 ':'사서 ')+amount
   }
 
   async function request(op,args){

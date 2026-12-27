@@ -130,7 +130,33 @@ async function test(){
           }
           for(const value of ['1','2']) if(byId('privateBank')){byId('privateBank').value=value;byId('privateBank').onchange({target:byId('privateBank')});await look(name+' bank '+value)}
         }
+        Object.assign(s.actions.find(a=>a.op==='Bid'),{title:'경매 입찰',available:'550',
+          note:'낙찰되면 입찰액과 시설의 현금 부족분을 함께 냅니다. 부족분은 마감 전까지 바뀔 수 있습니다.',
+          input:{key:'amount',label:'입찰액',min:1},options:[
+            {label:'시설 #3 · 최소 501 코인 · 내 입찰 500 코인',args:{facility:3},reserve:'500',minimum:'501',arrears:'50',next:{weeks:1,reserve:'450'}},
+            {label:'시설 #4 · 최소 400 코인 · 내 입찰 0 코인',args:{facility:4},reserve:'400',minimum:'400',arrears:'0',next:null}
+          ]})
         await services('open',s)
+        counter.reset(4);counter.render(s);await look('auction shortfall')
+        if(!byId('selection').innerText.includes('at least 5 gold 1 silver · your bid 5 gold'))
+          throw Error('Keep the minimum and previous bid visible outside the select')
+        expectText('Reserve now 5 gold','4 gold 50 silver in 1 week','Cash shortfall today 50 silver',
+          'can change before closing','Available on this continent','5 gold 50 silver','Due at closing 5 gold 51 silver','You can still bid')
+        if(byId('units').value!=='5 gold 1 silver'||byId('previewCounter').disabled||counter.payload().value!=='501')
+          throw Error('An unfunded bid at the minimum must be allowed')
+        byId('choice').value='1';byId('choice').onchange();await look('auction at floor')
+        expectText('Reserve now 4 gold','Cash shortfall today 0 silver','Due at closing 4 gold')
+        if(/You can still bid|in 1 week/.test(stage.innerText)||counter.payload().value!=='400')
+          throw Error('Previous auction terms survived the selection change')
+        byId('units').value='6 gold';byId('units').dispatchEvent(new Event('input'));await look('higher bid')
+        expectText('Due at closing 6 gold','You can still bid')
+        byId('choice').value='0';byId('choice').onchange()
+        byId('units').value='90,071,992,547,409 gold 93 silver'
+        byId('units').dispatchEvent(new Event('input'));await look('large bid')
+        const pane=byId('units').closest('.counterForm')
+        if(pane.getBoundingClientRect().bottom>stage.getBoundingClientRect().bottom ||
+          (pane.scrollHeight>pane.clientHeight&&getComputedStyle(pane).overflowY!=='auto'))
+          throw Error('The bid preview must be reachable within the services panel')
         await services('no choices',{...s,actions:actions([])})
         await services('locked',{...s,actions:actions([],{locked:true}),holdings:{...holdings,company:1,companyCash:'5'}})
         await services('road',{...s,settlement:null,journey:{active:true}})

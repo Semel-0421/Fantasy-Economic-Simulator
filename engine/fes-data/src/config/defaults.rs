@@ -333,6 +333,9 @@ fn part10(c: &mut SimulationConfig) {
     c.margin_call_weeks = 2;
     c.auction_weeks = 2;
     c.auction_reserve_share = Fx::from_permille(800);
+    c.auction_cut_weeks = 4;
+    c.auction_cut_permille = 100;
+    c.auction_floor_permille = 300;
     c.facility_value = [300_000, 800_000, 500_000];
     c.facility_repurpose_share = Fx::from_permille(500);
     c.land_plots = [10, 10, 10, 40, 12];

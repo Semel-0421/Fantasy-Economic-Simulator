@@ -22,12 +22,13 @@ function pavedLength(grade,quarters){
   const ink=[]
   const ctx={beginPath(){},moveTo(){},quadraticCurveTo(){},setLineDash(dash){this.dash=dash},
     stroke(){ink.push(this.dash?.[0]??54)}}
-  paintRoads(ctx,{hexes:[tile]},{road:[grade],paving:[quarters]},()=>({x:0,y:0}))
+  paintRoads(ctx,{hexes:[tile]},{road:[grade],paving:quarters==null?undefined:[quarters]},()=>({x:0,y:0}))
   assert.deepEqual(Array.from(ctx.dash),[])
   return ink[2]??0
 }
 for(const grade of [2,3])for(let left=0;left<=4;left++)assert.equal(pavedLength(grade,left),54*left/4)
 for(const grade of [0,1])assert.equal(pavedLength(grade,4),0)
+assert.equal(pavedLength(3),0)
 
 function grid(cols,rows,wrap){
   const empty=n=>Array(cols*rows).fill(n)

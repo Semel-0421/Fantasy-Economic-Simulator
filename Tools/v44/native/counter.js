@@ -254,7 +254,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       const bid=window.v44Money.parse(units.value,lot.minimum)
       if(bid==null){total.textContent='';return}
       const due=BigInt(bid)+(arrears??0n)
-      total.textContent='마감 시 필요액 '+money(due)+(funds!=null&&due>funds?
+      total.textContent='마감 시 필요액 '+money(due)+(arrears==null?' · 부족분 미포함':'')+(funds!=null&&due>funds?
         ' · 지금은 자금이 부족하지만 입찰할 수 있습니다. 마감 시 자금을 확인합니다.':'')
     }
     units.oninput()

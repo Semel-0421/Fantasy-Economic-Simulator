@@ -43,6 +43,21 @@ impl StoredLot {
     }
 }
 
+/// Leaves one lot for each kind of cost among the lots of equal terms at `places`; the others
+/// are empty.
+fn join_run(entries: &mut [StoredLot], places: &[usize]) {
+    let mut open: Vec<usize> = Vec::new();
+    for &at in places {
+        let (earlier, later) = entries.split_at_mut(at);
+        let lot = &mut later[0];
+        if open.iter().any(|&place| earlier[place].take_in(lot)) {
+            lot.units = 0;
+        } else {
+            open.push(at);
+        }
+    }
+}
+
 impl LotBook {
     pub(in crate::economy::markets) fn write_quarter(&self, w: &mut DotNetWriter<Vec<u8>>) {
         w.write_u64(self.quarter_start).unwrap();
@@ -78,20 +93,9 @@ impl LotBook {
                     && custody.is_none_or(|entries| !entries.contains_key(&lot.sequence))
             };
             for run in runs {
-                // One place for each kind of cost.
-                let mut open: Vec<usize> = Vec::new();
-                for &at in run {
-                    let (earlier, later) = entries.split_at_mut(at);
-                    let lot = &mut later[0];
-                    if !joins(lot) {
-                        continue;
-                    }
-                    if open.iter().any(|&place| earlier[place].take_in(lot)) {
-                        lot.units = 0;
-                    } else {
-                        open.push(at);
-                    }
-                }
+                let free = run.iter().copied().filter(|&at| joins(&entries[at]));
+                let free: Vec<_> = free.collect();
+                join_run(entries, &free);
             }
             entries.retain(|lot| lot.units > 0);
         }

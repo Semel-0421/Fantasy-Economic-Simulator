@@ -108,9 +108,7 @@ impl SalePass {
             if free == 0 {
                 since += 1;
                 let sale = self.staged(ctx, next)?;
-                if sale.is_some() {
-                    window = std::mem::take(&mut since).clamp(least, most);
-                }
+                window = sale.map_or(window, |_| std::mem::take(&mut since).clamp(least, most));
                 next = sale.unwrap_or(next + 1);
                 continue;
             }

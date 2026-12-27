@@ -213,19 +213,16 @@ impl HirePass {
         for batch in self.lots.chunks(self.batch) {
             let surveys = self.survey(ctx, &mut evaluators, batch, &applied.assigned);
             let mark = ctx.world.probe().timer();
-            for (&lot, survey) in batch.iter().zip(surveys) {
-                let mut offered = Some((lot, survey));
-                while let Some((lot, survey)) = offered {
-                    let candidate = survey.map(|survey| applied.decide(ctx, survey));
-                    #[cfg(feature = "testing")]
-                    shadow.check(ctx, rows, lot, &applied.assigned, candidate.as_ref());
-                    let rest = applied.apply(ctx, lot, candidate)?;
-                    offered = rest.map(|rest| {
-                        ctx.world.probe().count(Counter::HireLotsSurveyed, 1);
-                        let taken = &applied.assigned;
-                        (rest, evaluators[0].survey(ctx, rows, rest, taken))
-                    });
-                }
+            let mut lots = batch.iter().copied().zip(surveys);
+            // The rest of a lot comes before the next lot.
+            let mut rest = None;
+            while let Some((lot, survey)) = rest.take().or_else(|| lots.next()) {
+                let candidate = survey.map(|survey| applied.decide(ctx, survey));
+                #[cfg(feature = "testing")]
+                shadow.check(ctx, rows, lot, &applied.assigned, candidate.as_ref());
+                let left = applied.apply(ctx, lot, candidate)?;
+                let taken = &applied.assigned;
+                rest = left.map(|lot| (lot, evaluators[0].survey(ctx, rows, lot, taken)));
             }
             ctx.world
                 .probe()

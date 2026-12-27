@@ -36,6 +36,7 @@ fn database_inputs(db: &GameDatabase) -> impl Iterator<Item = i64> + '_ {
         .facilities
         .iter()
         .flat_map(|d| [d.recipe as i64, i64::from(d.tier == IndustryTier::Primary)]);
+    let aids = db.recipes.iter().map(|r| r.aid_kind as i64);
     let recipes = db
         .recipes
         .iter()
@@ -51,6 +52,7 @@ fn database_inputs(db: &GameDatabase) -> impl Iterator<Item = i64> + '_ {
     let crops = db.categories.iter().map(|c| i64::from(c.key == "crops"));
     head.into_iter()
         .chain(facilities)
+        .chain(aids)
         .chain(recipes)
         .chain(goods)
         .chain(crops)
@@ -232,4 +234,57 @@ pub(crate) fn shared_lines(ctx: &mut SimContext) -> Arc<Lines> {
     cache.key = key;
     cache.lines = Arc::clone(&lines);
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fes_core::testing::free_data_dir;
+    use fes_core::Fx;
+    use fes_data::defs::AidKind;
+    use fes_data::FileDataSource;
+
+    #[test]
+    fn every_definition_the_build_reads_is_in_the_key() {
+        let db = GameDatabase::load(&FileDataSource::new(free_data_dir())).unwrap();
+        let key = |db: &GameDatabase| database_inputs(db).collect::<Vec<_>>();
+        type Change = fn(&mut GameDatabase);
+        let changes: [(&str, Change); 9] = [
+            ("specialty multiplier", |db| {
+                db.config.specialty_output_multiplier = Fx::from_permille(7);
+            }),
+            ("land bonus", |db| {
+                db.config.state_land_bonus = Fx::from_permille(7);
+            }),
+            ("facility recipe", |db| db.facilities[0].recipe += 1),
+            ("facility tier", |db| {
+                let primary = db.facilities[0].tier == IndustryTier::Primary;
+                db.facilities[0].tier = match primary {
+                    true => IndustryTier::Secondary,
+                    false => IndustryTier::Primary,
+                };
+            }),
+            ("recipe line", |db| db.recipes[0].outputs[0].quantity += 1),
+            ("aid kind", |db| {
+                let recipe = &mut db.recipes[0];
+                recipe.aid_kind = match recipe.aid_kind {
+                    AidKind::Quality => AidKind::Quantity,
+                    _ => AidKind::Quality,
+                };
+            }),
+            ("good category", |db| db.goods[0].category_index += 1),
+            ("crops category", |db| {
+                let crops = db.categories.iter().position(|c| c.key == "crops");
+                db.categories[crops.unwrap()].key.push('x');
+            }),
+            ("recipe count", |db| {
+                db.recipes.pop();
+            }),
+        ];
+        for (name, change) in changes {
+            let mut changed = db.clone();
+            change(&mut changed);
+            assert_ne!(key(&db), key(&changed), "{name}");
+        }
+    }
 }

@@ -125,7 +125,7 @@ Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`.
 | `economy.currency` | 4 | Currency state without a mint multiplier |
 | `agents.policy` | 2 | No mint step. Lobby kind 3 is unused and other kinds retain their numbers |
 | `economy.markets` | 14 | Lots can belong to nobles and nations. A bullion offer represents the same units as its lot |
-| `economy.mining_rights` | 2 | Rights by mine, with the units dug this year and last year, and quotas by nation and metal. Version 1 lacks last year's units and is read with each mine's share in their place |
+| `economy.mining_rights` | 2 | Rights by mine, with the units dug this year and last year, and quotas by nation and metal. Version 1 lacks last year's units: a save from between two years (week 0 after the first year) still holds the ended year as this year's units, which become last year's on loading; every other version 1 save is read with each mine's share in their place |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
 | `stats.history` | 27 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 27 loads. All other versions are refused without conversion. |

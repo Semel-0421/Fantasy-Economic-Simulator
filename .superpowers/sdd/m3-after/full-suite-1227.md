@@ -59,3 +59,9 @@ Both passed. No other test took over 60 s.
 ## Not run
 
 The long profile, the ignored tests, the 10-year run and the 5-year health run.
+
+## Afterwards: the two tests repaired (user, 12-27)
+
+After the run above the user ordered the two tests repaired: commit `cd93b82b`, tests only, no engine code. Each now expects the debt with one week of statutory interest, worked out from the config by the same rate function as the engine. The second one's "a quarter to the fund" is compared exactly, with the odd permille the fund carries to the next week.
+
+Checked: fmt and clippy clean; 141 of 141 in `credibility_state`, the fiscal tests and the interest tests. The full suite was not run again.

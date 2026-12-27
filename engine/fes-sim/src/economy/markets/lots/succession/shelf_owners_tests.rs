@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
 use crate::agents::{AgentTable, GroupTable};
+use crate::economy::markets::InventoryBasis;
 use crate::world::node_currency;
 
 fn full_refresh(ctx: &SimContext) -> BTreeSet<(usize, Account)> {
@@ -122,11 +123,11 @@ fn a_shelf_diff_names_added_removed_and_changed_cells() {
     assert_eq!(changed, BTreeSet::from([2, 3, 5]));
 }
 
-/// The shelf cells of each merchant and company, read from every lot.
+/// The shelf cells of each merchant, company and facility, read from every lot.
 fn trader_cells(market: &MarketStore) -> BTreeMap<Account, BTreeSet<usize>> {
     let mut cells = BTreeMap::<_, BTreeSet<_>>::new();
     for (cell, lot) in market.titled_lots() {
-        if matches!(lot.owner, Account::Merchant(_) | Account::Group(_)) {
+        if !matches!(lot.owner, Account::Households(_)) {
             cells.entry(lot.owner).or_default().insert(cell);
         }
     }
@@ -144,7 +145,15 @@ fn the_trader_shelves_follow_every_change_of_the_lots() {
     let check = |market: &MarketStore, step: &str| {
         assert_eq!(market.lots.traders.cells, trader_cells(market), "{step}");
     };
-    for (cell, owner) in [(0, row), (1, row), (3, firm), (2, maker), (0, row)] {
+    let house = Account::Households(0);
+    for (cell, owner) in [
+        (0, row),
+        (1, row),
+        (3, firm),
+        (2, maker),
+        (0, row),
+        (3, house),
+    ] {
         assert!(market.consign_owned(cell, owner, 4));
     }
     check(&market, "consigned");
@@ -166,5 +175,32 @@ fn the_trader_shelves_follow_every_change_of_the_lots() {
     market.lots.move_lot(1, sequence, 1, (row, firm, None));
     market.lots.move_lot(1, sequence, 3, (row, firm, None));
     check(&market, "moved in two parts");
-    assert_eq!(market.lots.traders.cells.len(), 2);
+    assert_eq!(market.lots.traders.cells.len(), 3);
+    for owner in [row, firm, maker, house, Account::Facility(9)] {
+        let held = market.titled_lots().any(|(_, lot)| lot.owner == owner);
+        assert_eq!(market.has_title(owner), held, "{owner:?}");
+    }
+}
+
+#[test]
+fn a_handover_reaches_every_lot_of_the_facility_and_no_other() {
+    let (maker, other) = (Account::Facility(0), Account::Facility(1));
+    let paid = InventoryBasis {
+        book: 9,
+        group: Some((2, 7)),
+        tax: None,
+    };
+    let mut market = MarketStore::new(1, 4, 1);
+    for (cell, owner) in [(0, maker), (0, other), (2, maker), (3, other), (2, maker)] {
+        assert!(market.consign_owned_with_basis(cell, owner, 4, paid.with_tax(2, 5)));
+    }
+    let mut walked = market.clone();
+    walked.for_each_basis(|holder, _, basis| {
+        if holder == maker {
+            *basis = basis.handed_over();
+        }
+    });
+    assert_ne!(walked, market);
+    market.hand_over(maker);
+    assert_eq!(market, walked);
 }

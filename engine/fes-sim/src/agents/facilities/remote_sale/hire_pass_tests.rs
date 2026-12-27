@@ -1,6 +1,6 @@
 use super::super::{definitions, WEEKS_PER_QUARTER};
 use super::*;
-use crate::agents::facilities::remote_sale::stock;
+use crate::agents::facilities::remote_sale::{delivered, opening, shelves, stock};
 use crate::event_record::SimEventRecord;
 use crate::{Simulation, SimulationBuilder};
 
@@ -44,11 +44,7 @@ fn decisions(
 #[test]
 #[ignore = "long gate: same result for any worker count over a quarter"]
 fn surveyed_lots_decide_as_staged_lots_for_any_worker_count() {
-    let mut sim = world(1);
-    while sim.turn() < WEEKS_PER_QUARTER {
-        sim.step().unwrap();
-    }
-    let bytes = sim.save();
+    let bytes = opening().save();
     let (staged, _) = decisions(&bytes, 1, None);
     assert!(
         staged.iter().flatten().any(|choice| choice.hire.is_some()),
@@ -105,4 +101,69 @@ fn saves_are_the_same_for_any_worker_count_through_a_quarter_opening() {
     if cfg!(feature = "probe") {
         assert!(surveyed > 0, "the hiring pass surveyed no lot");
     }
+}
+
+#[test]
+fn the_rest_of_a_lot_takes_further_rows() {
+    // Units on the rows the lots took, and how many rows.
+    let hired = |(mut sim, lots): (Simulation, Vec<FacilityLot>)| {
+        let ctx = sim.context_mut();
+        let pass = HirePass::new(ctx, lots.clone(), QuoteInputs::for_lots(ctx, &lots));
+        let mut applied = Applied::default();
+        pass.surveyed(ctx, &mut applied).unwrap();
+        let hires = applied.trace.iter().flatten();
+        let units = hires.filter(|choice| choice.hire.is_some());
+        (
+            units.map(|choice| choice.units).sum::<i32>(),
+            applied.assigned.len(),
+        )
+    };
+    let opening = opening();
+    let bytes = opening.save();
+    for lot in shelves(opening.context()) {
+        let [(parts, _), (joined, rows)] = delivered(&bytes, lot).map(hired);
+        assert!(
+            joined >= parts,
+            "{joined} units of one lot, {parts} of its parts"
+        );
+        if rows > 1 {
+            return;
+        }
+    }
+    panic!("no lot took more than one row");
+}
+
+#[test]
+fn every_unit_of_a_lot_belongs_to_one_compared_load() {
+    let opening = opening();
+    let bytes = opening.save();
+    let mut several = false;
+    for lot in shelves(opening.context()) {
+        let [_, (mut sim, lots)] = delivered(&bytes, lot);
+        let ctx = sim.context_mut();
+        let pass = HirePass::new(ctx, lots.clone(), QuoteInputs::for_lots(ctx, &lots));
+        let traces = [false, true].map(|staged| {
+            let mut applied = Applied::default();
+            if staged {
+                pass.staged(ctx, &mut applied).unwrap();
+            } else {
+                pass.surveyed(ctx, &mut applied).unwrap();
+            }
+            applied.trace
+        });
+        assert_eq!(traces[0], traces[1]);
+        let loads: Vec<_> = traces[0].iter().flatten().map(|load| load.units).collect();
+        let Some((&last, before)) = loads.split_last() else {
+            continue;
+        };
+        assert!(before.iter().all(|&units| units > 0));
+        let units: i32 = loads.iter().sum();
+        let offered: i32 = lots.iter().map(|lot| lot.fill.units).sum();
+        assert!(units == offered || last == 0 && units < offered);
+        several |= before.len() > 1;
+        if several {
+            return;
+        }
+    }
+    panic!("no lot was compared in several loads");
 }

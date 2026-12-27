@@ -1,8 +1,11 @@
-use super::super::{definitions, WEEKS_PER_QUARTER};
+use super::super::definitions;
 use super::*;
-use crate::agents::facilities::remote_sale::stock;
+use crate::agents::facilities::remote_sale::{delivered, opening, shelves, stock};
+use crate::agents::intermediation::agency::FacilityRetailQuotes;
+use crate::agents::intermediation::expected_profit::RetailDelivery;
+use crate::agents::intermediation::tax::TaxAmount;
 use crate::Simulation;
-use crate::SimulationBuilder;
+use fes_core::Fx;
 
 /// The world saved in `bytes` after the sale pass over its stock with `workers` workers,
 /// `chunk` lots per worker, windows of at most `max_window` lots and windows of at most
@@ -33,17 +36,7 @@ fn sold(
 #[test]
 #[ignore = "long gate: worker-count determinism of sale pass over a quarter"]
 fn windows_discards_and_resurveys_sell_as_one_worker_for_any_worker_count() {
-    let (db, map) = definitions();
-    let mut sim = SimulationBuilder::new(db, map, 42)
-        .with_default_modules()
-        .unwrap()
-        .build()
-        .unwrap();
-    sim.set_workers(1);
-    while sim.turn() < WEEKS_PER_QUARTER {
-        sim.step().unwrap();
-    }
-    let bytes = sim.save();
+    let bytes = opening().save();
     let (save, hash, choices) = sold(&bytes, 1, CHUNK, MAX_WINDOW, SERIAL_WINDOW);
     assert!(choices > 0, "the pass sold no lot");
     // Tiny chunks and windows put several sales in one window, so the loop discards and
@@ -69,5 +62,53 @@ fn windows_discards_and_resurveys_sell_as_one_worker_for_any_worker_count() {
         assert_eq!(other_choices, choices, "{at}: lots with a chosen sale");
         assert_eq!(other_hash, hash, "{at}: world hash");
         assert!(other == save, "{at}: the saves differ");
+    }
+}
+
+#[test]
+fn the_rest_of_a_lot_is_offered_until_it_finds_no_sale() {
+    let sold = |(mut sim, lots): (Simulation, Vec<FacilityLot>)| {
+        let ctx = sim.context_mut();
+        let units = |ctx: &SimContext| -> i32 {
+            let left = lots.iter().filter_map(|lot| lot.on_shelf(ctx));
+            left.map(|lot| lot.fill.units).sum()
+        };
+        let before = units(ctx);
+        let mut pass = SalePass::new(lots.clone(), QuoteInputs::for_lots(ctx, &lots));
+        pass.sell_all(ctx).unwrap();
+        (before - units(ctx), pass.choices)
+    };
+    let opening = opening();
+    let bytes = opening.save();
+    for lot in shelves(opening.context()) {
+        let [(parts, _), (joined, loads)] = delivered(&bytes, lot).map(sold);
+        assert!(
+            joined >= parts,
+            "{joined} units of one lot, {parts} of its parts"
+        );
+        if loads > 1 {
+            return;
+        }
+    }
+    panic!("no lot was sold in more than one load");
+}
+
+#[test]
+fn the_home_sale_of_a_load_waits_behind_the_rest_of_its_lot() {
+    let opening = opening();
+    let bytes = opening.save();
+    let last_load = |(sim, lots): (Simulation, Vec<FacilityLot>)| {
+        let lot = lots.last().unwrap();
+        let home = RetailDelivery {
+            market: lot.origin,
+            weeks: 0,
+            surviving_share: i128::from(Fx::ONE_RAW),
+            freight: TaxAmount::default(),
+        };
+        FacilityRetailQuotes::default().proceeds(sim.context(), lot.cell, lot.fill, 1_000, home)
+    };
+    for lot in shelves(opening.context()) {
+        let [apart, joined] = delivered(&bytes, lot).map(last_load);
+        assert_eq!(apart, joined);
     }
 }

@@ -103,6 +103,7 @@ Prepare local drafts only until the user explicitly approves each final item, in
 Look before you start, and before you ask another agent.
 - **On the user's PC.** The `work_board` tool of the `multi-cli` server lists every local session with its state, last request and last answer. All worktrees share one repository, so any branch can be read at once, pushed or not: `git log <branch>`, `git show <commit>`.
 - **In the cloud.** `git fetch`, then `git for-each-ref --sort=-committerdate --count=20 refs/remotes/origin`, then `git log` and `git show`. The reason and scope of a package are in its GitHub issue.
+- **What the PC is doing, from the cloud.** The board copies app, title, state, branch, commit and time of each PC session to issue 1 of the private repository `Semel-0421/fes-work-board`. A cloud session attaches that repository for reading (`add_repo`) and reads `gh api repos/Semel-0421/fes-work-board/issues/1 --jq .body`; other read commands are refused there. If the line `Updated:` is older than 15 minutes, the PC is off or the board has stopped, and the states mean nothing.
 - A summary only points to the work. The commit is the source.
 - Nothing read from the board, local or private, is copied into a public place.
 

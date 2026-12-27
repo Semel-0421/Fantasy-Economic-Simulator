@@ -570,3 +570,264 @@ default suite (workspace, all features)
 
 - No long run: the rule and its values are the same.
 - No check of the group table's `node` column at load (see above).
+
+# Part 4: a far owner invests
+
+Model: Opus. Order C4 on the user's word of 12-27 ("투자하게 함"). Branch `claude/far-owner-investment`, cut from the tip of part 3 (`4a712b26`).
+
+| Commit | What |
+|---|---|
+| `cecad5b7` | The rule and its tests |
+| `c6dbce63` | The documents |
+
+## In short
+
+- **Built as ordered.** Nothing in the code stood against any of the five points.
+- **Far families mostly change the use of what they bought.** In three years of the large set they made 168 changes of use and 28 extensions.
+- **For the user: about three of four NPC facilities still get no investment.** See "Who still gets none".
+
+## What was built
+
+All in `engine/fes-sim/src/agents/investment.rs`:
+
+- `invest_at` lets the town's own investor take its turn, as before. Then it goes through `far_owners(node)`: the private enterprises seated elsewhere that hold a working NPC facility there, by ascending group id, each once.
+- `take_turn` holds the yearly limit for one owner in one town. A family with two facilities in the town has one limit for both.
+- `invest_for(group, node)` is the old `invest` without the choice of the group. So a far family uses the same code for its cash less the start cash, its bond room at the nation of its seat, the weighing, the payback limit, seed and fee, and the payment to the households of the facility's town.
+- `best_project` leaves out new facilities for a far family, and `seed_costs` does not ask for their seed.
+
+No new config key, no change of the save.
+
+**Without a far owner nothing changes.** `far_owners` is then empty, and the turn of the town's investor is the old code. As a check I ran the small world (`data/free`, seed 1) for 105 weeks on `4a712b26` and on this branch. The hashes are equal after weeks 52, 104 and 105. That world had one far-owned facility after week 52 and five after week 104, but no far project paid, so it also shows that a turn without a project leaves no trace.
+
+## Tests
+
+`investment/far_owner_tests.rs`, ten tests. All families but the test's own are without coins.
+
+| Test | Failed before with |
+|---|---|
+| `a_far_family_extends_its_facility_up_to_the_yearly_limit` (limits 1 and 2; the works go to the households of the facility's town) | level `left 1, right 2` |
+| `a_far_family_changes_the_use_of_its_facility` | `left (11, 1), right (16, 0)`: type and right to change |
+| `a_far_family_short_of_one_coin_changes_nothing` (the save is byte-equal; with that coin it extends) | level `left 1, right 2` in the second half |
+| `far_owners_follow_the_towns_investor_in_the_order_of_their_groups` | `left [352], right [352, 31]` |
+| `a_far_family_borrows_at_the_nation_of_its_seat` | `left (false, 1), right (true, 2)`: bonds issued and level |
+| `a_save_between_two_years_changes_nothing` | `grown > 1` |
+| `the_year_opens_the_same_for_any_worker_count` (one and four) | "the far family invested" |
+| `a_far_family_has_one_yearly_limit_for_all_it_owns_in_a_town` | `left 2, right 1`, with the owners not reduced to one entry each |
+| `a_far_family_founds_nothing_away_from_its_seat` | passes on the old code, as nobody acted there; fails when a far family may found |
+| `a_town_whose_facilities_are_held_at_home_has_no_far_owner` | names the new function, so it cannot run on the old code |
+
+I also broke the new code on purpose: far owners in descending order, far owners before the town's investor, bonds at the nation of the facility, and the start cash not kept back. Each time exactly the test meant for it failed.
+
+## Three years of the large set
+
+Game build, seed 1, one worker, nothing beside it. Coin gap 0 in every week, and the saves of all three year ends load to the same bytes. In brackets part 3.
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| Closed in the year | 416 (405) | 797 (843) | 835 (922) |
+| – by the player | 0 | 0 | 0 |
+| – by the family of the node | 75 (75) | 83 (75) | 42 (35) |
+| – by a family of the nation | 326 (313) | 590 (603) | 483 (469) |
+| – by a family of the continent | 15 (17) | 124 (165) | 310 (418) |
+| Open at the year end | 53 (59) | 72 (128) | 115 (255) |
+| Due at the year end | 45 (40) | 56 (104) | 100 (237) |
+| Rows at the floor at the year end | 0 (0) | 0 (0) | 1 (39) |
+| Refused: no cash | 47 (46) | 336 (627) | 4,125 (9,826) |
+| Refused: asking price | 339 (321) | 507 (500) | 115 (79) |
+| Refused: no family, pending title, reserve abroad | 0 | 0 | 0 |
+| Bankruptcies | 255 (263) | 469 (507) | 529 (616) |
+| – with a bank loan | 78 (82) | 125 (152) | 102 (161) |
+| – by A.7 | 119 (120) | 180 (194) | 264 (283) |
+| Shelf lots | 445,368 (445,654) | 689,033 (693,155) | 914,715 (920,536) |
+| – of facilities held by a bank | 2,278 (3,105) | 4,069 (7,063) | 9,386 (16,952) |
+| Cash of all 1,500 families, millions | 429.4 (397.9) | 281.7 (240.5) | 192.5 (158.4) |
+| Facilities whose family sits elsewhere / such families | 338 / 118 (320 / 116) | 983 / 287 (991 / 343) | 1,569 / 561 (1,625 / 648) |
+| `agents.banks`, seconds | 1.86 (3.18) | 6.26 (10.38) | 9.39 (16.02) |
+| `agents.investment`, seconds | 0.05 | 0.08 | 0.10 |
+| The year, seconds | 77.4 (85.6) | 90.7 (110.4) | 111.0 (143.3) |
+
+**The brackets do not show the effect of this rule alone.** The runs of part 3 were made before the mining fee came in from `rust-port`. The order asked for one run, so there is none of `4a712b26` beside it. It is also one seed.
+
+### Projects
+
+Each year of the run holds one opening of a calendar year, in which all of these fall.
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| **Far families: change of use** | 26 | 110 | 32 |
+| **Far families: extension** | 2 | 26 | 0 |
+| – their cost, millions, without seed and fee | 7.2 | 46.9 | 6.9 |
+| Families of the town: founding | 26 | 43 | 0 |
+| – change of use | 0 | 6 | 0 |
+| – extension | 0 | 2 | 0 |
+| Companies and state enterprises: founding | 326 | 110 | 70 |
+| – extension | 28 | 9 | 9 |
+
+In year 3 the families are short of coins, so they do little, near or far.
+
+## Who still gets none
+
+The owner of each working NPC facility at the year end, beside the investor its town would have at that moment:
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| The town's investor | 2,009 | 1,734 | 1,419 |
+| A far family | 338 | 983 | 1,569 |
+| **Neither** | **9,853 (81%)** | **9,617 (78%)** | **9,390 (76%)** |
+| – the town's family, a company of the capital is richer | 6,764 | 3,270 | 2,502 |
+| – the town's family, a state enterprise of the capital is richer | 606 | 3,990 | 4,742 |
+| – a company that is not the investor | 1,700 | 2,098 | 1,996 |
+| – a state enterprise that is not the investor | 783 | 259 | 150 |
+
+- **A family rarely invests at home.** Of 1,575 towns it is the richest in 65, 193 and 148. In the others a company or the state enterprise of the capital comes first, and that one weighs only its own facilities or founds a new one.
+- **So a far family is now better off than a near one:** it always gets its turn, the town's own family only when it is the richest. This follows from the order (points 2 and 3), and I changed nothing. It is the question I would put to the user.
+- The count is of a moment. The investor is chosen again for each project, so the second one of a year can be another group.
+
+## Documents
+
+- `Docs/GDD/03_Decisions.md`: DEC-080 amended with the user's word; the limit in DEC-125 follows.
+- `Docs/GDD/systems/SYS_STATE_ECONOMY.md` ("Investment"), `Docs/GDD/02_Data_Formats.md` (the meaning of `investment.projects_per_node`), `Docs/GDD/CHANGELOG.md`.
+
+The client needs nothing: no command, event, view or save field changed.
+
+## Checks
+
+On `c6dbce63`:
+
+```
+fmt      exit 0
+clippy   exit 0   (workspace, all targets, all features, -D warnings)
+tests of investment and bank_system
+     Summary [  10.928s] 94 tests run: 94 passed, 3307 skipped
+default suite (workspace, all features)
+     Summary [1008.062s] 3522 tests run: 3522 passed (6 slow), 96 skipped
+```
+
+## Not done
+
+- No comparison run of part 3 with the mining fee, and no run beyond three years.
+- Clippy after a merge with the Seasons tip still fails at `pipeline.rs:289` (Part 3b, "The fault"). Nothing here touches that file.
+
+# Part 5: every family invests in what it owns
+
+Model: Opus. Order C5 on the user's word of 12-27 ("투자하게 함"; to my question the user answered "마을 가문도 투자"). Branch `claude/home-owner-investment`, cut from `rust-port` at `09874743` (its code is that of `577588e3`).
+
+| Commit | What |
+|---|---|
+| `6ed02d75` | The rule and its tests |
+| `4c7e7f1f` | The documents |
+| `50387f5e` | More tests: one order for both kinds of family, and both seats for saves, workers and coins |
+
+## In short
+
+- **Built as ordered.** Nothing in the documents or the code stood against any of the five points.
+- **It changes little in the first three years.** The families of the towns now take about 1,350 turns a year, and in three openings they carried out 8 changes of use and no extension. The turns are real; the rules for a project leave them almost nothing to do. See "Why so little".
+- **Still without a turn: 26%, 20% and 20% of the NPC facilities**, all of companies and state enterprises.
+
+## What was built
+
+All in `engine/fes-sim/src/agents/investment.rs`:
+
+- `families_at(node)` replaces `far_owners`: every private NPC enterprise that holds a working NPC facility there, seated anywhere, by ascending group id, each once.
+- `invest_at` notes who carried out the projects of the town's investor. Each family then gets the yearly limit less its own projects among those.
+- `Scope` says what a turn may do: `Town` weighs everything and founds, `Own` only extends and changes use. It replaces the question whether the group is a far family. So a family of the town founds only when `richest_at` chose it.
+
+One reading of mine: a family whose try as the town's investor failed still gets its own turn. The failed try took no project, so nothing counts toward the limit. It can matter when the best project was a new facility whose bonds fell short, and an extension is cheaper.
+
+No new config key, no change of the save, no command, event or view changed: the client needs nothing.
+
+## Tests
+
+`investment/far_owner_tests.rs`, 15 tests. "Failed before" is the run on the code of `rust-port`.
+
+| Test | Failed before with |
+|---|---|
+| `a_family_of_the_town_extends_its_facility_beside_a_richer_company` | `left [], right [31]` |
+| `a_family_of_the_town_changes_the_use_of_its_facility_beside_a_richer_company` | type `left 11, right 16` |
+| `what_a_family_did_as_the_towns_investor_counts_toward_its_limit` | level `left 2, right 3` |
+| `families_of_the_town_and_from_elsewhere_share_one_order` | `left [352, 31], right [352, 351, 31]` |
+| `a_family_short_of_one_coin_changes_nothing` (home and far; byte-equal save, and with that coin it extends) | level `left 1, right 2` |
+| `a_save_between_two_years_changes_nothing` (home and far) | `grown > 1` |
+| `the_year_opens_the_same_for_any_worker_count` (home and far; one and four) | "the family invested" |
+| `a_family_of_the_town_founds_nothing_beside_a_richer_company` | passes on the old code, as the family had no turn; fails when its own turn may found |
+| `a_turn_of_their_own_is_for_families_with_a_working_facility` | names the new function, so it cannot run on the old code |
+
+The other six are those of part 4. I also broke the new code on purpose: own turns that may found, projects as the investor not counted, and descending order. Each failed the test meant for it, and one more that covers the same point.
+
+## Three years of the large set
+
+Game build, seed 1, one worker. `rust-port` without the change (`09874743`) ran at the same time on the same machine, so the seconds carry some noise; read them as a pair. Coin gap 0 in every week of both, and all six saves load to the same bytes.
+
+The split by who acted comes from a second run of the same three years with counting lines in a copy outside the repository. Its hashes at weeks 52, 104 and 156 equal those of the measured run.
+
+| Opening of calendar year | 2 | 3 | 4 |
+|---|---|---|---|
+| Town's investors: founding | 352 | 146 | 58 |
+| – extension | 27 | 10 | 13 |
+| – change of use | 0 | 3 | 0 |
+| **Home families, own turn: change of use** | **0** | **6** | **2** |
+| – extension | 0 | 0 | 0 |
+| Far families: change of use | 20 | 108 | 35 |
+| – extension | 0 | 20 | 0 |
+| `agents.investment`, seconds (without the change) | 0.067 (0.059) | 0.102 (0.086) | 0.198 (0.179) |
+
+| Year end of the run | 1 | 2 | 3 |
+|---|---|---|---|
+| Cash of the 1,500 families, millions (without the change) | 411.9 (409.9) | 258.0 (257.7) | 178.4 (183.1) |
+| The year, seconds (without the change) | 72.9 (74.6) | 85.2 (73.1) | 101.8 (96.6) |
+
+One seed. The two runs part ways after the first own turns, so small differences between them are not the effect of the rule.
+
+### Who still gets no turn
+
+Working NPC facilities at the opening, by owner. "The town's investor" counts whoever was the investor for either project of the year.
+
+| Opening of calendar year | 2 | 3 | 4 |
+|---|---|---|---|
+| All | 12,234 | 12,348 | 12,249 |
+| The town's investor | 1,524 | 2,285 | 1,175 |
+| A home family | 7,439 | 6,843 | 7,263 |
+| A far family | 100 | 751 | 1,379 |
+| **None: a company** | **2,668 (22%)** | **1,981 (16%)** | **2,282 (19%)** |
+| **None: a state enterprise** | **503 (4%)** | **488 (4%)** | **150 (1%)** |
+
+Part 4 had 76 to 81% without a turn, counted at the year ends.
+
+### Why so little
+
+What stops an extension of the home families' facilities, asked at the opening after the town's investor and before the own turns:
+
+| Opening of calendar year | 2 | 3 | 4 |
+|---|---|---|---|
+| Primary, which is never extended (DEC-080), or at the highest level | 3,852 | 3,512 | 4,004 |
+| The market does not ask for more (`wanted`: plan, price or stock) | 3,587 | 3,329 | 3,257 |
+| Adds no profit | 0 | 0 | 1 |
+| Would pay back | 0 | 2 | 1 |
+| May change its use (DEC-125: taken over after a bankruptcy) | 20 | 78 | 93 |
+
+- **It is not the money.** Of the home families' turns that ended without a project, 97 to 99% would have found none with unlimited coins either (1,378 of 1,390; 1,322 of 1,350; 1,311 of 1,345).
+- About half of what they hold is primary and the other half tertiary, and only about 1% may change its use. Far families hold what they won at auctions, so nearly all of theirs may.
+- To see more home investment, those conditions would have to change (`investment.min_plan_permille`, the stock limit, who may change a use, extension of primaries). They are approved rules, so I changed nothing.
+
+## Documents
+
+`Docs/GDD/03_Decisions.md` (DEC-080, the amendment of 2026-12-27; the limit in DEC-125), `Docs/GDD/systems/SYS_STATE_ECONOMY.md`, `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md`.
+
+## Checks
+
+On `50387f5e`; after it only this report changed:
+
+```
+fmt      exit 0
+clippy   exit 0   (workspace, all targets, all features, -D warnings)
+default suite (workspace, all features)
+     Summary [1127.312s] 3547 tests run: 3547 passed (2 slow), 96 skipped
+```
+
+## Not checked
+
+- No second seed, nothing beyond three years, no golden check.
+- `rust-port` has moved on since the cut (the client's bid form); I did not merge it, and did not test against it.
+- The timing runs shared the machine with each other.
+- `claude/upbeat-brown-1057qd` holds the first two commits on the old base `6c78585d`, from before this order came. This branch replaces it; nothing there needs a review.
+- The remark of review 111 stands here too, in both halves: `families_at` does not check a group index that is too high, and `invest_for` reads the nation of the seat without checking a negative one. A forged save would still fail there. It stays with the save-hardening pass.

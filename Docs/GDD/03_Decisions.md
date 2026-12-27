@@ -738,7 +738,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-11-03
 - Decision: [Confirmed] A facility that another owner took over after a bankruptcy may change its use. [Draft] Taken over means won at the bank's auction, by the player or a local family, or passed to a family from a ruined player; an NPC group that keeps its facility under a new manager has taken nothing over. The use changes once, to any type a group could found there (DEC-096, DEC-104; primary producers only in villages), at level one, for half the new type's value (`facility.repurpose_cost_permille`), paid to the builders of the node. The player does it with a command; an NPC owner weighs it at the year's investment against growing and founding, for what the new use earns over the old.
 - Reason: the owner's instruction. A bankrupt facility otherwise goes on making what ruined it.
-- Limits: the warehouse, cash and books stay as they were. A change of use is weighed only by the group that owns the facility, at its node.
+- Limits: the warehouse, cash and books stay as they were. A change of use is weighed only by the group that owns the facility, at its node; since 2026-12-27 by every family that holds one there, seated in the town or elsewhere (DEC-080).
 - Impact: SYS-PRODUCTION, SYS-BANKING, 02_Data_Formats
 
 ### DEC-124 Merchants sell necessities to households first
@@ -1082,6 +1082,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Reason: the user's decision; measured finished goods capacity was about 20-30% of demand, close to the supply rate
 - [Draft] Details by Claude, numbers placeholders. Secondary and tertiary to level 5 for tier value times level, paid to the node's households. Output is level times (1 + 0.25 per level above one), so 1, 2.5, 4.5, 7, 10; upkeep is the level. Yearly on every node, up to 2 projects by the richest of the node's private enterprise, the nation's companies and its state enterprise: payback within 8 years, output at or above its anchor price, under 26 weeks of stock, 4 weeks of inputs at hand, 24 facilities a node, primary only in villages. This widens DEC-076, which kept villages from tertiary work, for investment only. Groups now pass on 25% of dividends rather than 80% so they have capital. Player command: `ExpandFacilityCommand`.
 - Emancipation (DEC-079) now waits 5 years and 30% open jobs; it was enacted in year 2.
+- Amended 2026-12-27 (user, "투자하게 함" for families from other towns, then "마을 가문도 투자"): every family invests in the facilities it holds, not only the richest group of a town. In each town, after the town's own investor, every private enterprise that holds a facility there takes its turn, seated in the town or elsewhere, the lowest group first: expansions and changes of use (DEC-125) of its own facilities, by the same rules, from its own cash and its bonds at the nation of its seat, up to the same number of projects for each family in each town. What a family did as the town's investor counts toward that number. The works are paid to the households of the facility's town. New facilities stay with the town's investor. A company or state enterprise that is not the investor still waits.
 - Impact: SYS-PRODUCTION, SYS-STATE-ECONOMY, SYS-INTEREST-GROUPS, 02_Data_Formats
 
 ### DEC-079 Free people and rural-urban migration

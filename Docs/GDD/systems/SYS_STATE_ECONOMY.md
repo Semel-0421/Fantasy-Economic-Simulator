@@ -81,6 +81,7 @@ flowchart LR
 
 ## Investment
 - [Confirmed] Factories expand for money, and NPCs found facilities on every node and keep their income (DEC-080). Primary producers buy tools and seed (DEC-081).
+- [Confirmed] After the town's own investor every family expands its facilities in the town or changes their use, seated there or elsewhere; only the town's investor founds new ones (DEC-080, amended 2026-12-27).
 - [Draft] Rules and numbers are in DEC-080 and DEC-081. `InvestmentSystem` and `FacilityExpansion` hold them; off unless `investment.payback_years` is set.
 
 ## Implementation

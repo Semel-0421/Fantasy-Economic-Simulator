@@ -119,10 +119,10 @@ Households buy only a little more bread when it is cheaper (necessity elasticity
 | 15 | Journal of goods | by good (`S/stats/journal.rs:134`, `:144`) | convert | stays | – |
 | 16 | Mining rights, yearly amounts, capital cells | the yearly amount comes from the recipe (`S/economy/mining_rights.rs:276-300`); the cell is saved (`:57`) | convert | stays; amounts must read the facility's recipe | A solith or argen mine digs 40 a week in era 1 and 60, 100, 160 later (`data/recipes.csv:964-979`): more coin metal, see 4.4 |
 | 17 | Treasure and coin metals | metal per piece fixed by the era-1 recipe (`S/economy/treasure.rs:127-145`) | convert the numbers | stays | – |
-| 18 | Households: wanted and met necessities | `S/economy/households.rs:16`; growth of population reads them (`S/agents/household_growth.rs:62-75`) | – | the gate must keep unknown goods out | Soap that nobody can make counts as hunger: less growth, and more state farm projects (`S/agents/state_projects.rs:256-267`) |
+| 18 | Households: wanted and met necessities | `S/economy/households.rs:16`; growth of population reads them (`S/agents/household_growth.rs:62-75`) | – | nothing | *Corrected 12-27:* a good that was never on sale does not count as hunger (`S/economy/pricing/consumption.rs:412-425`, `S/economy/household_cash.rs:13`). Only its price climbs, since households want it and nobody sells it |
 | 19 | Replay steps | a full save plus changes (`S/replay.rs:19-20`) | end at the switch | stays | The recorded sets are gone anyway since 12-25 |
 
-**The same words, shorter.** With a reload, rows 1, 2, 3, 5, 7 to 11, 13 and 15 to 17 all need a translation, and one mistake is a silent one: the number still exists but means something else. With all eras loaded, only rows 5, 6, 7, 13, 14 and 18 need work (and row 12, if later categories are to have guilds), and none is a conversion of old numbers.
+**The same words, shorter.** With a reload, rows 1, 2, 3, 5, 7 to 11, 13 and 15 to 17 all need a translation, and one mistake is a silent one: the number still exists but means something else. With all eras loaded, only rows 5, 6, 7, 13 and 14 need work (and row 12, if later categories are to have guilds), and none is a conversion of old numbers.
 
 ### 3.1 A plan per cell and recipe
 
@@ -256,7 +256,7 @@ As way 2 for the data and the gates. A facility carries its own recipe. Once a y
 
 1. **Loading.** All eras at once, with a hash of its own. Each good and each type keeps its first era as a number; each type keeps its up to four recipes.
 2. **Knowledge.** An era opens for the whole world at a year's end when both hold: a minimum year has passed, and a set share of the world's workshops runs the methods of the era before. The minimum prevents a rush, the measure prevents an era that nobody can supply.
-3. **Unknown means absent.** No demand, no founding, no placement at the start, no entry in lists. When an era opens, a household wants a new good only after it was on sale in its market once, so that no one goes hungry for soap that does not exist.
+3. **Unknown means absent.** No demand, no founding, no placement at the start, no entry in lists. When an era opens, a household wants a new good only after it was on sale in its market once, so that its price does not climb while nobody makes it. *(Corrected 12-27: hunger is not the reason, see row 18.)*
 4. **The owner's decision.** Yearly, in facility order: the extra gain over the present recipe, with fuel and tools at market prices, must pay back the cost of the change. Inputs that cannot be bought in that market rule the recipe out. Habits: calculating owners go first, customary owners when enough neighbours have changed, frugal owners only from their own cash.
 5. **The cost.** A share of the workshop's value, paid by the owner to the households of the place, as for a change of use today. Private credit is allowed.
 6. **The old way stays allowed.** Workshops that lose money for years close, once that rule is switched on again.
@@ -332,7 +332,7 @@ The same outdated numbers ("15 of the 17") stand in `plans/2026-12-14-plan4-exec
 
 - **Time and memory of 79% more cells** in the large world. Nothing was measured; this is the first thing step (a) has to show.
 - **Every effect on prices, profits, population and bankruptcies.** No run was made. The bread table is arithmetic on recipes; the third in 4.4 is an upper bound.
-- **Whether owners would really change** at today's prices, and how fast.
+- **How fast owners would really change.** *Added 12-27:* the tables show that at base prices each of the 183 changes pays for itself within seven months, so profit alone would not make the change slow. The design draws the consequence (`../specs/2026-12-27-era-change-design.md`, 5.2).
 - **Whether a mine of era 3 is ever founded** in a run: only the rules were read.
 - **How many places outside the 32 found** depend on "one recipe per type" in another form. The search looked for one spelling.
 - **The history sources in full.** Not found: a count of coke and charcoal furnaces by year, and the numbers of jennies in Britain and France. The figure of 1,120 shops is from the city of Mainz, not from a paper.

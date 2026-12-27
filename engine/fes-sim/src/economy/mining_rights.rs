@@ -1,5 +1,5 @@
 //! Mining rights and quotas (Plan 4m Task 1, spec G2 to G6; section `economy.mining_rights`,
-//! version 1). A mine of solith or argen digs only under a right of the nation its node lies in,
+//! version 2). A mine of solith or argen digs only under a right of the nation its node lies in,
 //! and never more than its weekly part of the nation's yearly quota.
 use super::coinage::CoinageRules;
 use super::markets::MarketStore;
@@ -44,8 +44,10 @@ pub struct MiningRights {
     /// The weeks the share covers and the week of the year it starts in.
     pub share_weeks: Vec<i32>,
     pub share_from_week: Vec<i32>,
-    /// Units dug so far this year.
+    /// Units dug so far this year; nothing from the end of a year's last week on.
     pub dug: Vec<i64>,
+    /// Units dug in the last whole year; a renewal is paid by them.
+    pub dug_last_year: Vec<i64>,
     // per nation and metal, index nation * 2 + metal
     pub quota: Vec<i64>,
     /// The quota and the capacity as fixed at the new year; every grant of the year uses them.
@@ -161,6 +163,7 @@ impl MiningRights {
                 self.share_weeks.insert(row, 0);
                 self.share_from_week.insert(row, 0);
                 self.dug.insert(row, 0);
+                self.dug_last_year.insert(row, 0);
                 row
             }
         };
@@ -192,6 +195,7 @@ impl MiningRights {
         self.share_weeks.remove(row);
         self.share_from_week.remove(row);
         self.dug.remove(row);
+        self.dug_last_year.remove(row);
     }
 
     /// Whether every capital's price is read from one of the markets' cells.
@@ -216,6 +220,7 @@ impl MiningRights {
             && [
                 &self.share,
                 &self.dug,
+                &self.dug_last_year,
                 &self.quota,
                 &self.open_quota,
                 &self.open_capacity,
@@ -328,7 +333,6 @@ fn open_year(world: &mut WorldState, services: &Services) {
     let par = CoinageRules::of(config).par;
     let turn = world.get::<SimClock>().turn;
     let mut rights = std::mem::take(world.get_mut::<MiningRights>());
-    rights.dug.fill(0);
     rights.share.fill(0);
     rights.share_weeks.fill(WEEKS_PER_YEAR);
     rights.share_from_week.fill(0);
@@ -395,11 +399,11 @@ pub(crate) fn weekly_allowances(world: &WorldState, services: &Services) -> BTre
         .collect()
 }
 
-/// Adds to what the mine dug this year; every grade counts.
+/// Adds to what the mine dug this year; every grade counts, a count below nothing is none.
 pub fn record_dug(world: &mut WorldState, facility: usize, units: i64) {
     let rights = world.get_mut::<MiningRights>();
     if let Some(row) = rights.row(facility) {
-        rights.dug[row] += units;
+        rights.dug[row] += units.max(0);
     }
 }
 
@@ -413,9 +417,23 @@ fn owner_account(world: &WorldState, services: &Services, facility: usize) -> Ac
     }
 }
 
-/// The mine's right at this week's fee, counted on the share of a whole year at this year's ratio
-/// of quota to capacity.
+/// The mine's next right: a renewal at the fee of what it dug in the last whole year (user rule
+/// 2026-12-27), a mine that never held a right for this metal at the fee of a first one.
 fn quote(
+    world: &WorldState,
+    services: &Services,
+    facility: usize,
+) -> Result<RightOffer, RightRefused> {
+    let mut offer = quote_first(world, services, facility)?;
+    let rights = world.get::<MiningRights>();
+    if let Some(row) = rights.row_for(facility, offer.metal) {
+        offer.fee = fee_of(services, offer.metal, rights.dug_last_year[row]);
+    }
+    Ok(offer)
+}
+
+/// The first right of a mine that stands.
+fn quote_first(
     world: &WorldState,
     services: &Services,
     facility: usize,
@@ -424,12 +442,24 @@ fn quote(
     quote_site(world, services, SeedSite::standing(world, facility))
 }
 
+/// G3: the fee for a year in which `units` of the metal are dug.
+fn fee_of(services: &Services, metal: usize, units: i64) -> i64 {
+    let config = &services.database.config;
+    right_fee(
+        units,
+        CoinageRules::of(config).par[metal],
+        config.mint_preempt_permille,
+        config.mining_right_fee_permille,
+    )
+}
+
+/// The first right of a mine at `site`: its fee is counted on the share of a whole year at this
+/// year's ratio of quota to capacity.
 fn quote_site(
     world: &WorldState,
     services: &Services,
     site: SeedSite,
 ) -> Result<RightOffer, RightRefused> {
-    let config = &services.database.config;
     let metal = mined_metal(&services.database, site.def).ok_or(RightRefused::NotAMine)?;
     let nation = nation_at(services, site.node).ok_or(RightRefused::NoNation)?;
     let rights = world.get::<MiningRights>();
@@ -441,16 +471,10 @@ fn quote_site(
         rights.open_capacity[key],
         i64::from(WEEKS_PER_YEAR),
     );
-    let fee = right_fee(
-        share,
-        CoinageRules::of(config).par[metal],
-        config.mint_preempt_permille,
-        config.mining_right_fee_permille,
-    );
     Ok(RightOffer {
         nation,
         metal,
-        fee,
+        fee: fee_of(services, metal, share),
         capacity,
         share,
     })
@@ -510,8 +534,8 @@ pub(crate) struct FeeSaving {
 
 /// What each mine that holds or held a right keeps of its next fee: the part that the passed
 /// weeks of the running term make. After a lapse that is the whole fee; a right renewed ahead
-/// saves nothing until its new term starts. In a year's first week this is already the new year's
-/// fee, which the renewal asks from the next week on.
+/// saves nothing until its new term starts. The fee is the larger of the last year's and of this
+/// year's so far, its last week included: the renewal may fall in either year.
 pub(crate) fn fee_savings(ctx: &mut SimContext) -> BTreeMap<usize, FeeSaving> {
     let term = ctx.services.database.config.mining_right_years * WEEKS_PER_YEAR;
     let turn = ctx.turn();
@@ -526,9 +550,13 @@ pub(crate) fn fee_savings(ctx: &mut SimContext) -> BTreeMap<usize, FeeSaving> {
     let mut lines = None;
     let mut savings = BTreeMap::new();
     for (facility, left) in held {
-        let Ok(RightOffer { fee, .. }) = quote(&ctx.world, &ctx.services, facility) else {
+        let Ok(RightOffer { metal, fee, .. }) = quote(&ctx.world, &ctx.services, facility) else {
             continue;
         };
+        let rights = ctx.world.get::<MiningRights>();
+        let row = rights.row_for(facility, metal);
+        let this_year = row.map_or(0, |row| rights.dug[row]);
+        let fee = fee.max(fee_of(&ctx.services, metal, this_year));
         let passed = (term - left).clamp(0, term);
         let part = (i128::from(fee) * i128::from(passed) / i128::from(term)) as i64;
         let floor = if (1..=WEEKS_PER_YEAR).contains(&left) {
@@ -561,7 +589,7 @@ pub(crate) fn grant_first(
     opens: i32,
     founder: Founder,
 ) -> Result<MiningRightGranted, RightRefused> {
-    let mut offer = quote(world, services, facility)?;
+    let mut offer = quote_first(world, services, facility)?;
     offer.fee = founder.pays(offer.fee);
     let offer = offer.if_affordable(world, services, facility)?;
     let rights = world.get_mut::<MiningRights>();
@@ -621,6 +649,31 @@ fn sell(
 }
 
 impl MiningRights {
+    /// The mine's row while it is one for `metal`: the counts of another metal are not its own.
+    fn row_for(&self, facility: usize, metal: usize) -> Option<usize> {
+        let row = self.row(facility)?;
+        (usize::from(self.metal[row]) == metal).then_some(row)
+    }
+
+    /// What was dug in the year that ended is last year's count; the new year starts at nothing.
+    fn close_year(&mut self) {
+        self.dug_last_year.clone_from(&self.dug);
+        self.dug.fill(0);
+    }
+
+    /// A version 1 section has no count of the last year. Its mines pay on their share, as they did,
+    /// until its year turns; a save from between two years still holds the ended year's count.
+    pub(crate) fn count_older_year(&mut self, clock: &SimClock) {
+        if self.dug_last_year.len() == self.facility.len() {
+            return;
+        }
+        if clock.is_new_year() && clock.turn > 0 {
+            self.close_year();
+        } else {
+            self.dug_last_year.clone_from(&self.share);
+        }
+    }
+
     /// G5: the share of a right granted in `week`, spread over the weeks left. It takes the place of
     /// the share that a right lapsed this year had in the quota.
     fn start_part_year(&mut self, row: usize, capacity: i64, week: i32) {
@@ -650,6 +703,17 @@ impl MiningRights {
                 self.price_weeks[key] += 1;
             }
         }
+    }
+}
+
+/// The end of a year's last week, after its statistics have read what was dug: whoever asks from now
+/// on, a command or a preview before the new year's first week too, is asked by the year that ended.
+pub fn close_year(ctx: &mut SimContext) {
+    if ctx.clock().week() != WEEKS_PER_YEAR - 1 {
+        return;
+    }
+    if let Some(rights) = ctx.world.try_get_mut::<MiningRights>() {
+        rights.close_year();
     }
 }
 
@@ -775,7 +839,11 @@ impl Component for MiningRights {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        (1..=2).contains(&version)
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -793,10 +861,11 @@ impl Component for MiningRights {
         write_i32s(w, &self.capital_cell);
         write_i64s(w, &self.price_sum);
         write_i32s(w, &self.price_weeks);
+        write_col(w, &self.dug_last_year);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 1 {
+        if !self.reads_version(version) {
             return Err(IoError::InvalidLength);
         }
         read_list(r, &mut self.facility)?;
@@ -825,7 +894,14 @@ impl Component for MiningRights {
         read_i32s(r, &mut self.capital_cell)?;
         read_i64s(r, &mut self.price_sum)?;
         read_i32s(r, &mut self.price_weeks)?;
-        if self.valid_rows() {
+        if version >= 2 {
+            read_list(r, &mut self.dug_last_year)?;
+        } else {
+            // `count_older_year` fills it once the clock is read.
+            self.dug_last_year.clear();
+        }
+        let counted = version < 2 || self.dug_last_year.len() == self.facility.len();
+        if counted && self.valid_rows() {
             Ok(())
         } else {
             Err(IoError::InvalidLength)

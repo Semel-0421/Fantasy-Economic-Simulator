@@ -4,7 +4,18 @@ const path = require('node:path')
 const {pathToFileURL} = require('node:url')
 const {chromium} = require('playwright-core')
 const dir = path.join(__dirname, 'dist')
-const files = fs.readdirSync(dir, {recursive:true}).map(f => f.replaceAll('\\','/'))
+// Check each local scene separately from the shared artwork count.
+const localArt=['luneth-yard','varn-pasture','net-mending','stone-quay','shaded-pier','argen-yard','woodland-lane','parcel']
+  .map(name=>'assets/scenes/'+name+'.png')
+for(const file of localArt){
+  const png=fs.readFileSync(path.join(dir,file))
+  if(file.endsWith('/parcel.png'))assert.equal(png[25],6,'RGBA shop overlay')
+  else{
+    const width=png.readUInt32BE(16),height=png.readUInt32BE(20)
+    assert.ok(width>=1600 && height>=900 && Math.abs(width/height-16/9)<0.01,file)
+  }
+}
+const files = fs.readdirSync(dir, {recursive:true}).map(f => f.replaceAll('\\','/')).filter(f=>!localArt.includes(f))
 assert(!files.some(f=>/\.wasm$|engine43|legacy|\.csv$|\.ron$|\.cjs$/.test(f)))
 assert.equal(files.filter(f=>f.endsWith('.png')&&!f.startsWith('advisors/')&&!f.startsWith('locals/')&&!f.startsWith('film/')).length,378)
 if(files.includes('film/opening.webm'))assert.deepEqual(files.filter(f=>f.startsWith('film/')&&f.endsWith('.png')).sort(),

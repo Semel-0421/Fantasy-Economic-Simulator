@@ -314,7 +314,13 @@ async function test(){
     await page.close()
   }
   try {
-    await Promise.all([trades(),scenario(),journeys(),voyage(),still({saved:{motion:false}}),still({options:{reducedMotion:'reduce'},saved:{motion:true}})])
+    // Each page measures animation frames and input timing. Run one at a time.
+    await trades()
+    await scenario()
+    await journeys()
+    await voyage()
+    await still({saved:{motion:false}})
+    await still({options:{reducedMotion:'reduce'},saved:{motion:true}})
     assert.deepEqual(errors,[])
   } finally {await browser.close()}
 }

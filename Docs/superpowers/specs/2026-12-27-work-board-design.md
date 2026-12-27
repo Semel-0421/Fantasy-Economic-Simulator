@@ -19,7 +19,7 @@ Anti-goals: agents having to report by hand; private client code or personal dat
 
 - Recent `engine` and `pr-review` runs all come from pull requests. The review bot also reacts to pull requests only. A push to a branch without a pull request started neither.
 - The agent rules require a review and the user's yes before every push, and forbid Codex to push. The user already dropped the yes on 2026-12-22, but the files were not changed.
-- `codex/v44-m3-fit` and `codex/v44-m3-design` have 70 and 75 unpushed commits and contain the native client (`Tools/v44/`). `origin` is public and holds none of it. The private client repository exists but is not a remote of this checkout.
+- `codex/v44-m3-fit` and `codex/v44-m3-design` have 70 and 75 unpushed commits and contain the native client (`Tools/v44/`). `origin` is public. The private client repository exists but is not a remote of this checkout.
 - `git status` took up to 7 s per folder, so it cannot run every 2 s.
 
 ## Approaches
@@ -62,7 +62,7 @@ An extension of the existing `multi-cli-mcp` program: Python standard library, n
 | git | branch, last commit, unpushed count, uncommitted file names, pull request |
 | GitHub | branches moved in the last 48 h that no local session has checked out, open pull requests, recent issues |
 
-- **Refresh.** App state every 2 s, git every 30 s, `git fetch` and GitHub every 2 min. The page and the tool read one stored snapshot.
+- **Refresh.** App state every 2 s; git, Orca and WSL every 30 s (each needs a program to be started; Orca alone takes 3.6 s); `git fetch` and GitHub every 2 min. WSL is read only while it is already running. The page and the tool read one stored snapshot.
 - **Page.** Served on `127.0.0.1` only and opened from a desktop icon in its own window. It answers only requests whose Host is the local address, and escapes all text. Cards are sorted: working, waiting, idle, GitHub. A card opens to the last request and last answer, the branch and commit, changed files, and the location of the conversation record.
 - **Warnings.** Two sessions working in one folder; commits not pushed for over an hour.
 - **Tool.** `work_board` in the hub: the same snapshot as compact JSON, with repository, branch and commit so the reader can go to git. If the board is not running, the tool collects once by itself.

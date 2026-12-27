@@ -316,7 +316,7 @@
     if(screen==='city') return atlas.city(view,focus)
     if(screen==='ledger') {
       const cancelled=new Set(history.filter(r=>r.action==='cancelPurchase').map(r=>r.cancelledReceipt))
-      const open=trades.filter(r=>r.side==='buy' && r.week===view.week && Number.isSafeInteger(r.receipt) && !cancelled.has(r.receipt))
+      const open=moving?[]:trades.filter(r=>r.side==='buy' && r.week===view.week && Number.isSafeInteger(r.receipt) && !cancelled.has(r.receipt))
       stage.innerHTML = `<section class="paper bookDesk"><h2>거래 장부</h2>
         ${open.map(r=>button('undoBuy'+r.receipt,'#'+r.receipt+' '+label(r)+' '+number(r.qty)+'개 매입 취소')).join('')}
         <table><thead><tr>${['주문 주','결과 주','구분','상품','주문량','체결량','단가','수수료','세금','거래액','잔액','보유량','영수증'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead>

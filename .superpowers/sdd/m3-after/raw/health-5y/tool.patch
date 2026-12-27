@@ -1,0 +1,957 @@
+diff --git a/engine/fes-sim/src/agents/intermediation/hiring/succession.rs b/engine/fes-sim/src/agents/intermediation/hiring/succession.rs
+index 96969fe..291acd3 100644
+--- a/engine/fes-sim/src/agents/intermediation/hiring/succession.rs
++++ b/engine/fes-sim/src/agents/intermediation/hiring/succession.rs
+@@ -708,6 +708,10 @@ pub(super) fn close_with_member(
+         if !paid && book.raw() > 0 {
+             super::settle_severance(ctx, row, group, receiver, book);
+         }
++        crate::health::note(match heir {
++            Some(_) => "closing/last_member_heir",
++            None => "closing/no_heir",
++        });
+         mark_closed(ctx, group);
+         Ok(())
+     })
+@@ -750,6 +754,11 @@ pub(super) fn retry_estate(ctx: &mut SimContext, group: i32) -> Result<(), SimEr
+             Some(Heir::Estate(row)) => inherit_goods(ctx, group, row),
+             _ => transfer_company_title(ctx, group, estate.row),
+         }
++        crate::health::note(match heir {
++            Some(Heir::Row(_)) => "closing/retained_heir",
++            Some(Heir::Estate(_)) => "closing/retained_estate_heir",
++            None => "closing/retained_no_heir",
++        });
+         mark_closed(ctx, group);
+         Ok(())
+     })?;
+diff --git a/engine/fes-sim/src/agents/intermediation/relocation/saved.rs b/engine/fes-sim/src/agents/intermediation/relocation/saved.rs
+index a1a939e..05c624b 100644
+--- a/engine/fes-sim/src/agents/intermediation/relocation/saved.rs
++++ b/engine/fes-sim/src/agents/intermediation/relocation/saved.rs
+@@ -156,6 +156,24 @@ impl Relocations {
+             });
+     }
+ 
++    /// Moves of a seat decided and completed in `turn`.
++    pub(crate) fn seat_counts(&self, turn: i32) -> (i64, i64) {
++        let decided = self.moves.values().filter(|m| m.decided == turn).count();
++        let groups = self
++            .history
++            .iter()
++            .filter(|(a, _)| crate::health::is_group(a));
++        let moved = groups
++            .flat_map(|(_, h)| h)
++            .filter(|e| e.turn == turn)
++            .count();
++        (decided as i64, moved as i64)
++    }
++
++    pub(crate) fn under_way(&self) -> i64 {
++        self.moves.len() as i64
++    }
++
+     pub(crate) fn node_after_period(&self, account: Account, closing_turn: i32) -> Option<i32> {
+         let history = self.history.get(&account)?;
+         history
+diff --git a/engine/fes-sim/src/agents/intermediation/relocation/schedule.rs b/engine/fes-sim/src/agents/intermediation/relocation/schedule.rs
+index 18318c7..154268e 100644
+--- a/engine/fes-sim/src/agents/intermediation/relocation/schedule.rs
++++ b/engine/fes-sim/src/agents/intermediation/relocation/schedule.rs
+@@ -51,6 +51,7 @@ pub(super) fn advance(ctx: &mut SimContext) {
+             assert!(assets::release(ctx, group, &movement, false, &delivered));
+             finish(ctx, group, movement);
+         } else if cancelled_and_returned(&movement) {
++            crate::health::note("seat_move_cancelled");
+             relocations_mut(&mut ctx.world).moves.remove(&group);
+         } else {
+             relocations_mut(&mut ctx.world)
+diff --git a/engine/fes-sim/src/agents/merchants/aggregate/carriage.rs b/engine/fes-sim/src/agents/merchants/aggregate/carriage.rs
+index 5316b81..24f29eb 100644
+--- a/engine/fes-sim/src/agents/merchants/aggregate/carriage.rs
++++ b/engine/fes-sim/src/agents/merchants/aggregate/carriage.rs
+@@ -187,6 +187,7 @@ impl DetailedJob<'_> {
+             return;
+         }
+         let origin = self.aggregate_replacement_location(id);
++        self.note_refused_purchase(row, id, origin);
+         let Some(quote) = self.select_replacement(row, id, origin) else {
+             return;
+         };
+diff --git a/engine/fes-sim/src/agents/merchants/job_freight/replacement.rs b/engine/fes-sim/src/agents/merchants/job_freight/replacement.rs
+index dbcbef2..1771ec0 100644
+--- a/engine/fes-sim/src/agents/merchants/job_freight/replacement.rs
++++ b/engine/fes-sim/src/agents/merchants/job_freight/replacement.rs
+@@ -34,6 +34,7 @@ impl DetailedJob<'_> {
+     }
+ 
+     fn plan_replacement(&mut self, row: usize, id: i32, node: i32) -> Option<i32> {
++        self.note_refused_purchase(row, id, node);
+         let (cause, units) = self.replacement_request(id)?;
+         let quote = self.select_replacement(row, id, node)?;
+         if quote.node != node {
+@@ -61,7 +62,42 @@ impl DetailedJob<'_> {
+         id: i32,
+         node: i32,
+     ) -> Option<ReplacementQuote> {
+-        let (cause, units) = self.replacement_request(id)?;
++        let request = self.replacement_request(id)?;
++        self.select_for(row, id, node, request)
++    }
++
++    /// Counts a carriage whose refused replacement had a market and coins for it.
++    pub(in crate::agents::merchants) fn note_refused_purchase(
++        &self,
++        row: usize,
++        id: i32,
++        node: i32,
++    ) {
++        let terms = &self.s.carriage_terms[&id];
++        if !self.progress(id).charged()
++            || self.own_leg(id)
++            || self.s.supply_legs.contains_key(&id)
++            || terms.replacement.is_some()
++            || self.r.turn < terms.deadline_turn
++            || self.original_held(id) > 0
++        {
++            return;
++        }
++        let quote = self
++            .missing_request(id)
++            .and_then(|r| self.select_for(row, id, node, r));
++        if quote.is_some() {
++            crate::health::note_carriage("replacement_refused_with_a_quote", id);
++        }
++    }
++
++    fn select_for(
++        &self,
++        row: usize,
++        id: i32,
++        node: i32,
++        (cause, units): (LossCause, i32),
++    ) -> Option<ReplacementQuote> {
+         let order = self.replacement_terms(id, cause, units)?;
+         if order.deadline < self.r.turn {
+             return None;
+@@ -281,6 +317,7 @@ impl DetailedJob<'_> {
+             status: SettlementStatus::Replacement,
+         });
+         debug_assert_eq!(good, self.p.cell_good[quote.cell]);
++        crate::health::note_carriage("replacement_bought", id);
+         true
+     }
+ 
+diff --git a/engine/fes-sim/src/agents/merchants/job_freight/settle.rs b/engine/fes-sim/src/agents/merchants/job_freight/settle.rs
+index 0774a5b..b96d931 100644
+--- a/engine/fes-sim/src/agents/merchants/job_freight/settle.rs
++++ b/engine/fes-sim/src/agents/merchants/job_freight/settle.rs
+@@ -44,12 +44,26 @@ impl DetailedJob<'_> {
+         if self.own_leg(id)
+             || self.s.supply_legs.contains_key(&id)
+             || terms.replacement.is_some()
+-            || self.progress(id).charged()
+             || self.r.turn < terms.deadline_turn
+             || self.original_held(id) > 0
+         {
+             return None;
+         }
++        if self.progress(id).charged() {
++            if self.missing_request(id).is_some() {
++                crate::health::note_carriage("replacement_refused", id);
++            }
++            return None;
++        }
++        self.missing_request(id)
++    }
++
++    /// The request without the guard on charged units.
++    pub(in crate::agents::merchants) fn missing_request(
++        &self,
++        id: i32,
++    ) -> Option<(LossCause, i32)> {
++        let terms = &self.s.carriage_terms[&id];
+         let fault = self.required_fault_replacement(id);
+         if fault > 0 {
+             return Some((LossCause::Spoilage, fault));
+@@ -271,6 +285,12 @@ impl DetailedJob<'_> {
+             progress.damages_paid += damages_principal;
+             progress.penalties_paid += penalty_principal;
+             progress.late_liability = (!settled).then_some(late);
++            if progress.charged() {
++                crate::health::note_carriage("carriage_charged", id);
++            }
++            if !settled {
++                crate::health::note_carriage("carriage_liability_unpaid", id);
++            }
+         }
+         self.s.carriage_terms.get_mut(&id).unwrap().penalty = penalty;
+         self.record_cash_relief(id, claim_units);
+diff --git a/engine/fes-sim/src/health.rs b/engine/fes-sim/src/health.rs
+new file mode 100644
+index 0000000..6b96f62
+--- /dev/null
++++ b/engine/fes-sim/src/health.rs
+@@ -0,0 +1,194 @@
++//! What a health run counts beside the events. It reads the world and keeps its counts outside it.
++use crate::agents::facilities::OWNER_PLAYER;
++use crate::agents::groups::{
++    KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_COMPANY_ESTATE, KIND_TRADING_COMPANY,
++};
++use crate::agents::intermediation::Debt;
++use crate::agents::{ContractTable, FacilityTable, GroupTable};
++use crate::economy::mining_rights::{mined_metal, MiningRights};
++use crate::stats::merchant_exits::{exit_snapshot, MerchantExitStats};
++use crate::stats::Account;
++use crate::{SimClock, SimContext};
++use std::collections::{BTreeMap, BTreeSet};
++use std::sync::{Mutex, PoisonError};
++
++static NOTES: Mutex<BTreeMap<String, i64>> = Mutex::new(BTreeMap::new());
++static DEBTS: Mutex<BTreeSet<(String, i32)>> = Mutex::new(BTreeSet::new());
++static SEEN: Mutex<BTreeSet<(&'static str, i32)>> = Mutex::new(BTreeSet::new());
++
++pub(crate) fn note(what: &str) {
++    let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
++    *notes.entry(what.into()).or_default() += 1;
++}
++
++/// Counts a carriage once in all, and each time it is asked for.
++pub(crate) fn note_carriage(what: &'static str, id: i32) {
++    note(&format!("{what}/calls"));
++    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
++    if seen.insert((what, id)) {
++        note(&format!("{what}/carriages"));
++    }
++}
++
++#[derive(Default)]
++struct Open {
++    count: i64,
++    sum: i64,
++    new: i64,
++    new_sum: i64,
++}
++
++/// `kind,name,values` of everything that stands at the end of a week.
++pub fn rows(ctx: &SimContext) -> Vec<String> {
++    let world = &ctx.world;
++    let turn = world.get::<SimClock>().turn;
++    let table = world.get::<ContractTable>();
++    let mut debts: BTreeMap<String, Open> = BTreeMap::new();
++    let mut seen = DEBTS.lock().unwrap_or_else(PoisonError::into_inner);
++    let mut same: BTreeMap<String, i32> = BTreeMap::new();
++    // A debt is new in the first week it stands under its parties, currency, week and row.
++    let mut open = |name: String, key: String, coins: i64| {
++        let key = format!("{name}/{key}");
++        let nth = same.entry(key.clone()).or_default();
++        *nth += 1;
++        let sum = debts.entry(name).or_default();
++        sum.count += 1;
++        sum.sum += coins;
++        if seen.insert((key, *nth)) {
++            sum.new += 1;
++            sum.new_sum += coins;
++        }
++    };
++    let key = |debt: &Debt| {
++        let parties = (debt.debtor, debt.creditor, debt.currency);
++        format!("{parties:?}/{}/{:?}", debt.accrual_turn, debt.row)
++    };
++    let state = &table.intermediation;
++    for debt in &state.debts {
++        open(format!("{:?}", debt.kind), key(debt), debt.outstanding);
++    }
++    for claim in table
++        .custody
++        .claims
++        .iter()
++        .filter(|claim| claim.remaining() > 0)
++    {
++        open(
++            format!("Custody{:?}", claim.debt.kind),
++            key(&claim.debt),
++            claim.remaining(),
++        );
++    }
++    for debt in &table.partnership.capital_debts {
++        let parties = (debt.debtor, debt.creditor, debt.currency);
++        open(
++            "PartnerCapital".into(),
++            format!("{parties:?}/{}", debt.made),
++            debt.outstanding,
++        );
++    }
++    for (id, progress) in &table.carriage_progress {
++        for toll in &progress.toll_arrears {
++            open(
++                "CarriageToll".into(),
++                format!("{id}/{}", key(&toll.debt)),
++                toll.debt.outstanding,
++            );
++        }
++        let Some(late) = progress.late_liability else {
++            continue;
++        };
++        let value = table.detailed_carriage[id].deadline_value.as_ref();
++        let (damages, penalty) = state.carriage[id].unpaid_liability(value, progress);
++        let owed = damages + penalty + late.damages_interest + late.penalty_interest;
++        open(
++            "CarriageLiability".into(),
++            format!("{id}/{}", late.since),
++            owed,
++        );
++    }
++    let mut rows: Vec<String> = debts
++        .iter()
++        .map(|(name, o)| format!("debt,{name},{},{},{},{}", o.count, o.sum, o.new, o.new_sum))
++        .collect();
++    let mut row = |name: &str, value: i64| rows.push(format!("count,{name},{value}"));
++
++    let stats = world.get::<MerchantExitStats>();
++    for (cause, n) in ["own_debt", "loan", "bill"].iter().zip(stats.bankruptcies) {
++        row(&format!("bankruptcy/{cause}"), n);
++    }
++    for (cause, n) in ["wage", "loss", "stall", "idle", "loan", "bill"]
++        .iter()
++        .zip(stats.dismissals)
++    {
++        row(&format!("dismissal/{cause}"), n);
++    }
++    for ((rank, bearer), coins) in &stats.written_off {
++        row(&format!("written_off/{rank:?}/{bearer:?}"), *coins);
++    }
++    let now = exit_snapshot(world);
++    row("standing/dormant_rows", i64::from(now.dormant));
++    row("standing/merchant_estates", i64::from(now.estates));
++    let (started, moved) = table.relocations.seat_counts(turn - 1);
++    row("week/seat_moves_decided", started);
++    row("week/seat_moves_completed", moved);
++    row(
++        "standing/seat_moves_under_way",
++        table.relocations.under_way(),
++    );
++    let groups = world.get::<GroupTable>();
++    let of = |kinds: &[u8]| {
++        groups
++            .kind
++            .iter()
++            .filter(|kind| kinds.contains(kind))
++            .count() as i64
++    };
++    row(
++        "standing/companies",
++        of(&[KIND_CARRIER, KIND_TRADING_COMPANY]),
++    );
++    row("standing/companies_retained", of(&[KIND_COMPANY_ESTATE]));
++    row("total/companies_closed", of(&[KIND_CLOSED_COMPANY]));
++
++    let facilities = world.get::<FacilityTable>();
++    let rights = world.get::<MiningRights>();
++    let db = &ctx.services.database;
++    let mut idle = Vec::new();
++    let mut mines = BTreeMap::from([
++        ("mines/with_right", 0),
++        ("mines/without_right", 0),
++        ("mines/player", 0),
++    ]);
++    for f in 0..facilities.count() {
++        if facilities.level[f] == 0 || mined_metal(db, facilities.def_index[f]).is_none() {
++            continue;
++        }
++        let held = rights.row(f).is_some_and(|r| rights.is_valid(r, turn));
++        if !held && turn % 13 == 0 {
++            let nation = rights.row(f).map(|r| rights.nation[r]);
++            let (def, cash) = (facilities.def_index[f], facilities.cash[f]);
++            idle.push(format!("count,quarter/mine_without_right/{f}/type_{def}/node_{}/last_nation_{nation:?},{cash}", facilities.node[f]));
++        }
++        *mines
++            .get_mut(if held {
++                "mines/with_right"
++            } else {
++                "mines/without_right"
++            })
++            .unwrap() += 1;
++        *mines.get_mut("mines/player").unwrap() += i64::from(facilities.owner[f] == OWNER_PLAYER);
++    }
++    mines
++        .iter()
++        .for_each(|(name, n)| row(&format!("standing/{name}"), *n));
++    for (what, n) in NOTES.lock().unwrap_or_else(PoisonError::into_inner).iter() {
++        row(&format!("note/{what}"), *n);
++    }
++    rows.extend(idle);
++    rows
++}
++
++pub(crate) fn is_group(account: &Account) -> bool {
++    matches!(account, Account::Group(_))
++}
+diff --git a/engine/fes-sim/src/lib.rs b/engine/fes-sim/src/lib.rs
+index ce9ed93..7d818fb 100644
+--- a/engine/fes-sim/src/lib.rs
++++ b/engine/fes-sim/src/lib.rs
+@@ -10,6 +10,7 @@ pub mod event_record;
+ pub mod events;
+ #[cfg(feature = "testing")]
+ pub mod full_run;
++pub mod health;
+ pub mod module;
+ pub mod money_text;
+ pub mod parallel;
+diff --git a/engine/fes-sim/tests/long_run_report.rs b/engine/fes-sim/tests/long_run_report.rs
+new file mode 100644
+index 0000000..b1490a4
+--- /dev/null
++++ b/engine/fes-sim/tests/long_run_report.rs
+@@ -0,0 +1,538 @@
++//! Technical health of a long run: one tagged CSV line for each thing watched, written as the run
++//! goes, so that a run that stops still shows how far it came.
++//!
++//! - `W`: the wall time of a week, in milliseconds.
++//! - `C`: a continent at the end of a quarter, `N`: a nation, `R`: roads and works.
++//! - `S`: units and value of the quarter's sales by kind of seller, `E`: its events by kind.
++//! - `G`: the goods whose price is furthest from the base price, once a year.
++//! - `T`: the slowest systems of a quarter's opening week and of a plain week, in milliseconds.
++//! - `B`: the largest sections of a save, in bytes, once a year.
++//! - `X`: a check that failed (its first week and message), `L`: a save read back.
++//!
++//! The feature `testing` checks the engine's shortcuts against full searches, so `W` and `T` say how
++//! the time grows but not how fast the game is: a plain build is several times faster.
++//!
++//! `LONG_RUN` names the data set, the seed and the years. With `LONG_RUN_SAVE` the world is written
++//! to that file each year, and a run whose file exists goes on from there.
++//!
++//! ```text
++//! LONG_RUN=fullscale,1,30 cargo test --release -p fes-sim --features testing,scenario \
++//!     --test integration long_run_report:: -- --ignored --nocapture
++//! ```
++use crate::common;
++
++use fes_data::database::GameDatabase;
++use fes_data::defs::GoodDef;
++use fes_data::tiles::RoadGrade;
++use fes_data::{FileDataSource, MapDef};
++use fes_sim::agents::credit_system::state_debt;
++use fes_sim::agents::{AgentTable, BankState, FacilityTable, PurseState};
++use fes_sim::context::SimContext;
++use fes_sim::economy::{CurrencyState, HouseholdState, MarketStore};
++use fes_sim::error::SimError;
++use fes_sim::module::{Module, SimBuilder};
++use fes_sim::pipeline::{sim_order, SimPhase, System};
++use fes_sim::seasons::sold_out::WeekDemand;
++use fes_sim::world::{NodeTable, StartMark, TileRoads, TileWorks, WorkHolder};
++use fes_sim::{views, SimEventRecord, Simulation, SimulationBuilder};
++use std::collections::BTreeMap;
++use std::panic::{catch_unwind, AssertUnwindSafe};
++use std::path::PathBuf;
++use std::sync::{Arc, Mutex};
++use std::time::Instant;
++
++const QUARTER: i32 = 13;
++const YEAR: i32 = 52;
++/// `turn % QUARTER` after a quarter's opening week.
++const OPENING: i32 = 1;
++const STAPLES: [&str; 4] = ["grain", "flour", "bread", "porridge"];
++
++type Check = (&'static str, i32, fn(&Simulation, &str));
++
++/// Each check, and every how many weeks it runs.
++const CHECKS: [Check; 7] = [
++    ("conserved", 1, common::assert_conserved),
++    ("ledger", 1, common::coinage::assert_ledger_matches_supply),
++    ("hoards", 1, common::credibility::assert_hoard_identity),
++    ("full_reserve", 1, common::banks::assert_full_reserve),
++    (
++        "supply",
++        QUARTER,
++        common::credibility::assert_supply_accounts,
++    ),
++    ("metal", QUARTER, common::coinage::assert_metal_identity),
++    ("physical", YEAR, common::metals::assert_physical_balance),
++];
++
++/// Units and value sold, by the kind of the seller's account.
++type Sales = BTreeMap<String, (i64, i64)>;
++
++/// The name of an enum's variant from its debug text.
++fn variant(value: &impl std::fmt::Debug) -> String {
++    let text = format!("{value:?}");
++    let end = text.find(|c: char| !c.is_alphanumeric());
++    text[..end.unwrap_or(text.len())].to_string()
++}
++
++/// Reads the week's sales before a quarter's close clears the journal.
++struct WeeklySales(Arc<Mutex<Sales>>);
++
++impl System for WeeklySales {
++    fn id(&self) -> &'static str {
++        "report.weekly_sales"
++    }
++
++    fn phase(&self) -> SimPhase {
++        SimPhase::Cleanup
++    }
++
++    fn order(&self) -> i32 {
++        sim_order::LATE
++    }
++
++    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
++        let turn = ctx.turn();
++        let goods = ctx.world.journal.goods().iter().rev();
++        let mut sales = self.0.lock().unwrap();
++        for sale in goods.take_while(|sale| sale.turn == turn) {
++            let sum = sales.entry(variant(&sale.seller)).or_default();
++            sum.0 += sale.qty;
++            sum.1 += sale.value;
++        }
++        Ok(())
++    }
++}
++
++struct ReportModule(Arc<Mutex<Sales>>);
++
++impl Module for ReportModule {
++    fn id(&self) -> &'static str {
++        "report.sales"
++    }
++
++    fn requires(&self) -> &[&'static str] {
++        &["world", "economy", "agents"]
++    }
++
++    fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
++        b.add_system(Box::new(WeeklySales(Arc::clone(&self.0))))
++    }
++}
++
++/// What a continent's markets look like at the end of a week.
++#[derive(Default)]
++struct Shelves {
++    markets: usize,
++    empty: usize,
++    staples: usize,
++    sold_out: usize,
++    /// Sums of the logarithm of price over base price, and the cells in them.
++    all: (f64, usize),
++    staple: (f64, usize),
++    /// Cells at ten times the base price or more, and at a tenth or less.
++    dear: usize,
++    cheap: usize,
++}
++
++struct Report {
++    sales: Arc<Mutex<Sales>>,
++    events: BTreeMap<String, usize>,
++    /// The failures of each check.
++    failed: BTreeMap<&'static str, usize>,
++    /// Weekly sums over the quarter, by continent: merchants on the road, staples sold out.
++    on_road: Vec<usize>,
++    sold_out: Vec<usize>,
++}
++
++fn index(sum: (f64, usize)) -> f64 {
++    (sum.0 / sum.1.max(1) as f64).exp()
++}
++
++fn base_of(good: i32) -> i32 {
++    good / fes_core::QualityGrade::COUNT as i32
++}
++
++fn shelves(sim: &Simulation) -> Vec<Shelves> {
++    let ctx = sim.context();
++    let db = &ctx.services.database;
++    let nodes = ctx.services.get::<NodeTable>();
++    let markets = sim.world().get::<MarketStore>();
++    let demand = sim.world().get::<WeekDemand>();
++    let staples = STAPLES.map(|key| {
++        let good = db.try_get_good(key, fes_core::QualityGrade::Low);
++        good.map(|good| base_of(good.0))
++    });
++    let mut all: Vec<Shelves> = Vec::new();
++    all.resize_with(common::continent_count(sim), Shelves::default);
++    for market in 0..markets.market_count() {
++        let first = markets.market_cell_start[market] as usize;
++        let cells = first..first + markets.market_cell_count[market] as usize;
++        if cells.is_empty() {
++            continue;
++        }
++        let shelf = &mut all[nodes.continent[market] as usize];
++        shelf.markets += 1;
++        shelf.empty += usize::from(cells.clone().all(|c| markets.shelf_units(c) == 0));
++        for &staple in staples.iter().flatten() {
++            let grades = cells
++                .clone()
++                .filter(|&c| base_of(markets.cell_good[c]) == staple);
++            let grades: Vec<usize> = grades.collect();
++            shelf.staples += usize::from(!grades.is_empty());
++            shelf.sold_out += usize::from(demand.sold_out(markets, &grades));
++        }
++        for cell in cells {
++            let good = markets.cell_good[cell];
++            let ratio = price_ratio(markets, cell);
++            shelf.all = (shelf.all.0 + ratio.ln(), shelf.all.1 + 1);
++            if staples.contains(&Some(base_of(good))) {
++                shelf.staple = (shelf.staple.0 + ratio.ln(), shelf.staple.1 + 1);
++            }
++            shelf.dear += usize::from(ratio >= 10.0);
++            shelf.cheap += usize::from(ratio <= 0.1);
++        }
++    }
++    all
++}
++
++fn price_ratio(markets: &MarketStore, cell: usize) -> f64 {
++    let base = markets.good_base_price[markets.cell_good[cell] as usize];
++    f64::from(markets.price[cell].max(1)) / f64::from(base.max(1))
++}
++
++/// Sums `value` of the rows by the continent of their node.
++fn by_continent(sim: &Simulation, nodes_of: &[i32], value: impl Fn(usize) -> i64) -> Vec<i64> {
++    let nodes = sim.context().services.get::<NodeTable>();
++    let mut sums = vec![0; common::continent_count(sim)];
++    for (row, &node) in nodes_of.iter().enumerate().filter(|(_, &node)| node >= 0) {
++        sums[nodes.continent[node as usize] as usize] += value(row);
++    }
++    sums
++}
++
++impl Report {
++    fn new(sales: Arc<Mutex<Sales>>, continents: usize) -> Self {
++        Self {
++            sales,
++            events: BTreeMap::new(),
++            failed: BTreeMap::new(),
++            on_road: vec![0; continents],
++            sold_out: vec![0; continents],
++        }
++    }
++
++    fn check(&mut self, sim: &Simulation, week: i32) {
++        for (name, every, check) in CHECKS {
++            if week % every != 0 {
++                continue;
++            }
++            let what = format!("week {week}");
++            let Err(error) = catch_unwind(AssertUnwindSafe(|| check(sim, &what))) else {
++                continue;
++            };
++            let count = self.failed.entry(name).or_default();
++            *count += 1;
++            if *count == 1 {
++                let text = error.downcast_ref::<String>().cloned().unwrap_or_default();
++                let text: String = text.replace('\n', " ").chars().take(400).collect();
++                println!("X,{week},{name},{text}");
++            }
++        }
++    }
++
++    fn week(&mut self, sim: &Simulation, events: &[SimEventRecord]) {
++        for event in events {
++            *self.events.entry(variant(event)).or_default() += 1;
++        }
++        let agents = sim.world().get::<AgentTable>();
++        let away = |row: usize| {
++            let to = agents.destination[row];
++            i64::from(to >= 0 && to != agents.node[row])
++        };
++        let away = by_continent(sim, &agents.node, away);
++        for (sum, now) in self.on_road.iter_mut().zip(away) {
++            *sum += now as usize;
++        }
++        for (sum, shelf) in self.sold_out.iter_mut().zip(shelves(sim)) {
++            *sum += shelf.sold_out;
++        }
++    }
++
++    fn quarter(&mut self, sim: &Simulation, week: i32) {
++        self.continents(sim, week);
++        nations(sim, week);
++        roads(sim, week);
++        for (seller, (units, value)) in std::mem::take(&mut *self.sales.lock().unwrap()) {
++            println!("S,{week},{seller},{units},{value}");
++        }
++        for (kind, count) in std::mem::take(&mut self.events) {
++            println!("E,{week},{kind},{count}");
++        }
++        self.on_road.fill(0);
++        self.sold_out.fill(0);
++    }
++
++    fn continents(&self, sim: &Simulation, week: i32) {
++        let world = sim.world();
++        let homes = world.get::<HouseholdState>();
++        let places: Vec<i32> = (0..homes.population.len() as i32).collect();
++        let of_homes = |column: &[i64]| by_continent(sim, &places, |n| column[n]);
++        let people = of_homes(&homes.population);
++        let (wanted, met) = (
++            of_homes(&homes.necessity_wanted),
++            of_homes(&homes.necessity_met),
++        );
++        let agents = world.get::<AgentTable>();
++        let merchants = by_continent(sim, &agents.node, |_| 1);
++        let merchant_cash = by_continent(sim, &agents.node, |row| agents.cash[row]);
++        let table = world.get::<FacilityTable>();
++        let open = by_continent(sim, &table.node, |f| i64::from(table.level[f] > 0));
++        let short = by_continent(sim, &table.node, |f| {
++            i64::from(table.level[f] > 0 && table.cash[f] <= 0)
++        });
++        let supply = &world.get::<CurrencyState>().coin_supply;
++        for (c, shelf) in shelves(sim).iter().enumerate() {
++            println!(
++                "C,{week},{c},{},{},{},{},{},{},{},{},{},{},{:.1},{:.1},{:.3},{:.3},{},{},{},{}",
++                supply[c],
++                common::continent_money(sim, c) - supply[c],
++                people[c],
++                wanted[c],
++                met[c],
++                merchants[c],
++                merchant_cash[c],
++                open[c],
++                short[c],
++                shelf.markets,
++                self.on_road[c] as f64 / f64::from(QUARTER),
++                self.sold_out[c] as f64 / f64::from(QUARTER),
++                index(shelf.all),
++                index(shelf.staple),
++                shelf.staples,
++                shelf.empty,
++                shelf.dear,
++                shelf.cheap,
++            );
++        }
++    }
++}
++
++fn nations(sim: &Simulation, week: i32) {
++    let world = sim.world();
++    let bank = world.get::<BankState>();
++    let purses = world.get::<PurseState>();
++    let money = views::credibility(sim.context());
++    for (n, credit) in money.nations.iter().enumerate() {
++        println!(
++            "N,{week},{n},{},{},{},{},{},{},{},{}",
++            purses.continent_of(n),
++            bank.reserve[n],
++            bank.national_custody[n],
++            state_debt(world, n as i32),
++            u8::from(bank.debt_hold[n]),
++            credit.coin.mul_int(1000),
++            credit.fiscal.mul_int(1000),
++            credit.fineness,
++        );
++    }
++}
++
++fn roads(sim: &Simulation, week: i32) {
++    let Some(roads) = sim.world().try_get::<TileRoads>() else {
++        return;
++    };
++    let graded = |grade| roads.now().iter().filter(|r| r.grade == grade).count();
++    let grades = [RoadGrade::Road, RoadGrade::Paved, RoadGrade::Highway].map(graded);
++    let mut works: BTreeMap<String, usize> = BTreeMap::new();
++    for work in sim.world().get::<TileWorks>().iter() {
++        let state = if work.finished { "done" } else { "building" };
++        let lost = work.finished && work.condition == 0;
++        let state = if lost { "gone" } else { state };
++        let holder = match work.holder {
++            WorkHolder::Nation(_) => "nation",
++            WorkHolder::Player => "player",
++            WorkHolder::Nobody => "nobody",
++        };
++        let name = format!("{:?}/{holder}/{state}", work.kind);
++        *works.entry(name).or_default() += 1;
++    }
++    let works: Vec<String> = works.iter().map(|(k, n)| format!("{k}={n}")).collect();
++    println!(
++        "R,{week},{},{},{},{}",
++        grades[0],
++        grades[1],
++        grades[2],
++        works.join(" ")
++    );
++}
++
++/// The ten goods whose mean price is furthest above the base price, and the ten furthest below.
++fn furthest_goods(sim: &Simulation, week: i32) {
++    let db = &sim.context().services.database;
++    let markets = sim.world().get::<MarketStore>();
++    let mut sums = vec![(0.0, 0usize); db.good_count()];
++    for cell in 0..markets.cell_count() {
++        let sum = &mut sums[markets.cell_good[cell] as usize];
++        *sum = (sum.0 + price_ratio(markets, cell).ln(), sum.1 + 1);
++    }
++    let mut goods: Vec<(f64, usize)> = sums
++        .into_iter()
++        .enumerate()
++        .filter(|(_, sum)| sum.1 > 0)
++        .map(|(good, sum)| (index(sum), good))
++        .collect();
++    goods.sort_by(|a, b| a.0.total_cmp(&b.0));
++    let count = goods.len();
++    let ends = goods
++        .iter()
++        .take(10)
++        .chain(&goods[count.saturating_sub(10)..]);
++    for &(ratio, good) in ends {
++        let def: &GoodDef = &db.goods[good];
++        println!("G,{week},{},{ratio:.3}", def.key());
++    }
++}
++
++/// Writes the year's save, tells its largest sections and, each ten years, reads it back.
++fn save(sim: &Simulation, week: i32, file: Option<&PathBuf>) {
++    let bytes = sim.save();
++    let (_, mut sections) = fes_save::read_save_borrowed(&bytes).expect("own save");
++    sections.sort_by_key(|section| std::cmp::Reverse(section.bytes.len()));
++    for section in sections.iter().take(8) {
++        println!("B,{week},{},{}", section.key, section.bytes.len());
++    }
++    if let Some(file) = file {
++        let part = file.with_extension("part");
++        std::fs::write(&part, &bytes).expect("write the save");
++        std::fs::rename(part, file).expect("keep the save");
++    }
++    if week % YEAR != 0 {
++        return;
++    }
++    let services = &sim.context().services;
++    let (db, map) = ((*services.database).clone(), (*services.map).clone());
++    let same = match Simulation::load(db, map, &bytes) {
++        Ok(loaded) => format!("same={}", loaded.world_hash() == sim.world_hash()),
++        Err(error) => format!("error={error}"),
++    };
++    println!("L,{week},{},{same}", bytes.len());
++}
++
++/// One week with its events and the time of each system.
++fn step(sim: &mut Simulation, week: i32) -> Result<Vec<SimEventRecord>, SimError> {
++    let began = Instant::now();
++    let mut times = sim.step_timed()?;
++    println!("W,{week},{}", began.elapsed().as_millis());
++    if [0, OPENING].contains(&(sim.turn() % QUARTER)) {
++        times.sort_by_key(|&(_, time)| std::cmp::Reverse(time));
++        for (system, time) in times.iter().take(8) {
++            println!("T,{week},{system},{}", time.as_millis());
++        }
++    }
++    let log = sim.context().events.turn_log();
++    Ok(log.iter().map(|e| SimEventRecord::of(e.as_ref())).collect())
++}
++
++/// `V`: the week's events by kind, `D`: late debts, `K`: other counts, `O`: coins lent and lost by
++/// bearer, `Z`: the coin gap, `H`: hashes of the events and, each quarter, of the world.
++fn health(sim: &Simulation, week: i32, events: &[SimEventRecord]) {
++    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
++    let mut hash = std::hash::DefaultHasher::new();
++    for event in events {
++        *kinds.entry(event.name()).or_default() += 1;
++        std::hash::Hash::hash(&format!("{event:?}"), &mut hash);
++        if let SimEventRecord::LoanWrittenOff(loss) = event {
++            println!("O,{week},{},{},{}", loss.bearer, loss.nation, loss.amount);
++        }
++    }
++    for (kind, count) in kinds {
++        println!("V,{week},{kind},{count}");
++    }
++    for row in fes_sim::health::rows(sim.context()) {
++        let (tag, rest) = row.split_once(',').expect("a tag");
++        println!("{},{week},{rest}", if tag == "debt" { "D" } else { "K" });
++    }
++    let gap: Vec<String> = common::coin_gap(sim).iter().map(i64::to_string).collect();
++    println!("Z,{week},{}", gap.join(","));
++    print!("H,{week},{:x}", std::hash::Hasher::finish(&hash));
++    match week % QUARTER {
++        0 => println!(",{:x}", sim.world_hash()),
++        _ => println!(),
++    }
++}
++
++fn start(
++    data: PathBuf,
++    seed: u64,
++    module: ReportModule,
++    file: Option<&PathBuf>,
++) -> Result<Simulation, SimError> {
++    let source = FileDataSource::new(data);
++    let Some(bytes) = file.and_then(|file| std::fs::read(file).ok()) else {
++        let builder = SimulationBuilder::from_data(&source, seed)?;
++        return builder.add_module(Box::new(module))?.build();
++    };
++    let db = GameDatabase::load(&source).expect("database");
++    let map = MapDef::load(&source).expect("map");
++    Simulation::load_with(db, map, &bytes, |builder| {
++        let builder = builder.add_module(Box::new(module));
++        builder.expect("the sales module")
++    })
++}
++
++/// The most memory the process has held, as the system tells it.
++fn peak_memory() -> String {
++    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
++    let line = status.lines().find(|line| line.starts_with("VmHWM"));
++    line.map_or(String::new(), |line| line.replace(['\t', ' '], ""))
++}
++
++fn run(data: PathBuf, seed: u64, years: i32, file: Option<&PathBuf>) -> Result<(), SimError> {
++    let sales = Arc::default();
++    let began = Instant::now();
++    let mut sim = start(data, seed, ReportModule(Arc::clone(&sales)), file)?;
++    let first = sim.turn() - sim.world().get::<StartMark>().turn;
++    println!(
++        "# ready in {:.1} s, turn {}",
++        began.elapsed().as_secs_f64(),
++        sim.turn()
++    );
++    sales.lock().unwrap().clear();
++    let mut report = Report::new(sales, common::continent_count(&sim));
++    report.check(&sim, 0);
++    if first == 0 {
++        report.quarter(&sim, 0);
++        health(&sim, 0, &[]);
++    }
++    for week in first + 1..=years * YEAR {
++        let events = step(&mut sim, week)?;
++        report.week(&sim, &events);
++        report.check(&sim, week);
++        health(&sim, week, &events);
++        if week % QUARTER == 0 {
++            report.quarter(&sim, week);
++        }
++        if week % YEAR == 0 {
++            furthest_goods(&sim, week);
++            save(&sim, week, file);
++            println!("# {} at week {week}", peak_memory());
++        }
++    }
++    println!("# failed checks: {:?}", report.failed);
++    println!("# finished in {:.0} s", began.elapsed().as_secs_f64());
++    Ok(())
++}
++
++#[test]
++#[ignore = "manual study: runs for hours"]
++fn long_run() {
++    let wanted = std::env::var("LONG_RUN").unwrap_or_else(|_| "fullscale,1,10".into());
++    let parts: Vec<&str> = wanted.split(',').collect();
++    let [set, seed, years] = parts[..] else {
++        panic!("LONG_RUN is set,seed,years");
++    };
++    let data = PathBuf::from("../../data").join(set);
++    let (seed, years) = (seed.parse().expect("seed"), years.parse().expect("years"));
++    let file = std::env::var_os("LONG_RUN_SAVE").map(PathBuf::from);
++    run(data, seed, years, file.as_ref()).expect("the run stopped");
++}
+diff --git a/engine/fes-sim/tests/main.rs b/engine/fes-sim/tests/main.rs
+index 45abc93..efa2335 100644
+--- a/engine/fes-sim/tests/main.rs
++++ b/engine/fes-sim/tests/main.rs
+@@ -63,6 +63,7 @@ mod js_safe_integers;
+ mod known_quotes;
+ mod lien_sales;
+ mod living_start;
++mod long_run_report;
+ mod map_view_tags;
+ mod market_reach;
+ mod merchant_exits;

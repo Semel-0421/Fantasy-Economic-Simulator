@@ -4,7 +4,7 @@ Date: 2026-12-27. Status: **approved by the user on 2026-12-27, the research sys
 
 It carries out what the industry structure design of 2026-11-14 left to a later design (`2026-11-14-industry-structure-design.md`, lines 38-41: research, an advantage for the first developer, the era setting of free mode, the quality track of the upgrades).
 
-Marks: **[User date]** the user said it. **[Rec]** my recommended answer to a question of the research (section 9 there), confirmed by the approval. **[Draft]** a rule proposed here. **[Call]** a technical or small choice of the planner. **[Review]** changed after the first review of 12-27, **[Review 2]** after the lead's review of the same day. Every number is a placeholder in a data file, set in the balancing. Code was read at `0a4e7868`; nothing was run. Code paths are under `engine/fes-sim/src/` unless another folder is named. Figures in 5.2 were worked out from the data tables at base prices.
+Marks: **[User date]** the user said it. **[Rec]** my recommended answer to a question of the research (section 9 there), confirmed by the approval. **[Draft]** a rule proposed here. **[Call]** a technical or small choice of the planner. **[Review]** changed after the first review of 12-27, **[Review 2]** after the lead's review of the same day, **[Review 3]** a word made clear after the lead's review of the plan (12-28). Every number is a placeholder in a data file, set in the balancing. Code was read at `0a4e7868`; nothing was run. Code paths are under `engine/fes-sim/src/` unless another folder is named. Figures in 5.2 were worked out from the data tables at base prices.
 
 ## 1. Intent and why
 
@@ -254,7 +254,7 @@ The research recommended switching the old closing rule on again. Its own record
 - **S2 [Call]** Licence fees and similar charges keep the data's base price.
 - **S3 [Call]** A bank values a workshop by the method it runs.
 - **S4 [Call]** No new guild is founded for new kinds of goods here; that belongs to the guild design. Guilds and banks do not research.
-- **S5 [Call]** Royalties are ordinary income: of the treasury, or of a group, where they count for tax, dividends and share price. For the workshop they are a cost. What the treasury gets is income of its own and not tax: it does not raise the bond limit, which follows expected tax **[User 12-22, Review 2]**.
+- **S5 [Call]** Royalties are ordinary income: of the treasury, or of a group, where they count for tax, dividends and share price. For the workshop they are a cost, so its worth and its share price fall by what it pays. A group issues no shares of its own: what it gets reaches its owners through its payout, not through a share price **[Review 3]**. What the treasury gets is income of its own and not tax: it does not raise the bond limit, which follows expected tax **[User 12-22, Review 2]**.
 
 ### 7.10 Statistics
 

@@ -24,7 +24,7 @@ Korean copy: `2026-12-27-participant-dispositions.ko.md`.
 - A row the player controls has no disposition (C5).
 - Limits of `engine/clippy.toml` (cognitive complexity 15, 80 lines a function, 7 arguments, nesting 4) and 1,000 lines a file.
 - Each behaviour starts with a failing test. Tests check rules and technical faults, never recorded numbers of the economy. Every test here is short; no multi-year run without the user's word.
-- The three new sections stay version 1 until this plan is joined. A save made between two tasks need not load; a save from before the plan must.
+- The three new sections stay version 1 until this plan is joined. A save made between two tasks need not load, nor does one from before the plan: the engine already refuses those with a message (`tests/old_save.rs`: a missing section, an older contract section, another data hash). No converter is written.
 - Stage by path, one commit a task, the agent's own co-author trailer. One pull request a package, pushed when the package is finished.
 
 **Gate of every task**, from `engine/`: the task's own tests, then `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings`. **Gate of every package:** `cargo nextest run --workspace --all-features`.
@@ -40,10 +40,10 @@ Integration tests go into new files under `engine/fes-sim/tests/`, each added as
 | P3 King, treasury, voice | 5, 6 | 7.4 G8-G15 | 1-3 |
 | P4 Toll, relief, works | 7-10 | 7.4 G1-G7 | 1-3, 6 |
 | P5 Banks, lobbying | 11 | 7.6, 7.8 | 1 |
-| P6 Insurance, carriers | 12, 13 | 7.7, 7.9 | 1 |
+| P6 Insurance, carriers | 12, 13 | 7.7, 7.9 | 1; Task 12 also package A of `2026-12-27-regional-guilds-opinion-hedge.md` |
 | P7 Whole world and texts | 14 | 8, 9 | all built |
 
-P1 to P4 carry what the user asked for by name. P2, P5 and P6 touch different files and may run beside P3 and P4. P5 and P6 may be dropped without harm to the others. Builder and reviewer are picked per package when the time comes; the opposite side reviews.
+P1 to P4 carry what the user asked for by name. P2, P5 and P6 touch different files and may run beside P3 and P4, but Task 12 waits for package A of the regional guilds plan (user, 2026-12-27: guilds belong to a region). The order is: Tasks 1-11, that package A, Tasks 12-14, the rest of that plan. P5 and P6 may be dropped without harm to the others. Builder and reviewer are picked per package when the time comes; the opposite side reviews.
 
 ## New files and shared state
 
@@ -82,12 +82,12 @@ The spec left these to the builder, or they came up while reading the code. None
 
 | # | Point | Decision |
 |---|---|---|
-| P-a | Holder id of a house in the bond and share tables | one id for both: `house_holder(node) = -(1 << 30) + node`. Free of groups, nations, funds (near `i32::MIN`) and the player. Every branch on `holder < 0` must ask for a house first |
+| P-a | Holder id of a house in the bond and share tables | one id for both: `house_holder(node) = -(1 << 30) + node`. Free of groups, nations, funds (near `i32::MIN`) and the player. Every branch on `holder < 0` must ask for a house first. The crown purse, for company bonds only: `crown_holder(nation) = -(1 << 30) - 1 - nation` |
 | P-b | How a loan of the king shows in the journal | a new `TransferKind::CrownLoan` for the principal, both ways, class `ReceiptClass::Debt`, so that statistics do not call it a gift. Interest is `Interest`. A transfer stays `CrownGrant` |
 | P-c | How a territory's toll is counted | by the place in the payment: `ancestor_at(place, Region)`. Toll and specialty surcharge both count. A toll paid late counts for no territory and stays with the treasury whole |
 | P-d | How the lord gets his part | one weekly transfer from the treasury, new `TransferKind::TollPart`; `is_tax_outflow` names it, so that net tax and the bond limit lose it (A2) |
-| P-e | Which journal kinds are income of a house | tax, aid from a vassal, toll part, dividend, interest. Not: fund units sold, bonds redeemed, loans repaid, treasure sold |
-| P-f | What a house wants on its market | base goods of class `luxury`, then `semi`, then `necessity` when N3 allows; an equal part of the budget for each; the best grade first |
+| P-e | Which journal kinds are income of a house | tax (also `CompanyTaxDistribution`, off in today's data), every `Transfer` from a vassal or from households (aid, and what villagers pay for their freedom, `emancipate`), toll part, dividend, interest. Not: fund units sold, bonds redeemed, loans repaid, treasure sold |
+| P-f | What a house wants on its market | base goods of class `luxury`, then `semi`, then `necessity` when N3 allows; an equal part of the budget for each; the best grade first. A part too small for one unit goes on to the next base good; coins that meet an empty shelf do not, they leave a bid |
 | P-g | Which road a house paves | the first route by row that starts at its place, leads to a town and still has an unpaved tile in the land of its place; of it, the first 3 such tiles |
 | P-h | When a road pays for an extractor | cost and 8 years of upkeep are at most 8 times (last year's toll part x the share of the route's travel weeks that the paving saves) |
 | P-i | A bank's own policy | the existing column `PrivateBanks.policy` holds the type's policy of a bank run by an NPC. No new state; a player who takes the bank over starts from it |
@@ -95,15 +95,18 @@ The spec left these to the builder, or they came up while reading the code. None
 | P-k | Personality of a firm's founder | `personality_*` order is cautious, normal, aggressive; "bold" in the spec is aggressive. The style byte of a firm is that index |
 | P-l | Where a firm's record enters | `CarriageFaultForecast` raises the least freight that a faulty firm can offer; the customer still takes the lowest freight |
 | P-m | What the treasure tenth of a house reads | `treasure::noble_outflow` sums every payment out of the purse. With this plan that would buy treasure for a tenth of each investment. It leaves out: units and bonds bought, loans and gifts to the state, the price of works. Goods, wages, upkeep and aid stay in |
-| P-n | When a year is closed | The national review runs in the first week of the new year. A house's income and the guilds' and firms' year close at the end of the last week. Toll and gate income move from `year` to `last` one week later, after the review has compared two whole years and before that week is added. `placed_sum` and `gifts_year` are cleared then too |
+| P-n | When a year is closed | The national review runs in the first week of the new year. The guilds' and firms' year closes at the end of the last week. A house's income closes at the end of the first week of the new year, after that week is added: household tax is paid once a year, in that week and before the review, so an earlier close would leave the first year with no income at all. Toll and gate income move from `year` to `last` one week later, after the review has compared two whole years and before that week is added. `placed_sum` and `gifts_year` are cleared then too |
 | P-o | Relief where the data split the tax by allotment | `tax_state_allotment_permille` is set in no data file today. Where it is set, companies pay through `collect_allotted_tax`, which knows no share of the place's house; relief then reaches households only |
+| P-p | The player's tolls | the player pays tolls as `Tax` today (`commands/travel.rs` 454, `commands/walk.rs` 204), so nothing can tell them from other tax. They become `RoadToll`, the kind of a merchant's own tolls. Territory (Task 7) and gate income (Task 6) then count them like any other |
+| P-q | When a house is short | `needs = keep * (52 - week of the year) / 52`: what it still has to last for until the next tax. It buys above `keep` and gives back only under `needs`. With `keep` as both lines, a purse filled once a year would buy units in spring and sell most of them back in autumn, every year |
+| P-r | A house's income before its first year is over | 52 weeks of its tax shares, worked out as `opening_purses` does, whatever `start.noble_purse_weeks` says. The full map starts houses with an empty purse (0 weeks), which would make their first keep 0 |
 
 ## Review focus
 
 Inputs the spec implies and that would hurt a player most. Each has its test in the task named.
 
 1. A place that lost all its people: last year's income 0, purse 0. No division by zero, keep 0, no toll or relief change out of nothing (Task 2, 7).
-2. A save from before this plan, loaded in the middle of a quarter: types equal those of a new world of the same seed, steps 0, and the next week runs (Task 1, 14).
+2. A save made in the middle of a quarter: types and steps come back as they were, and the next week equals that of the world that went on (Task 1, 14).
 3. The player buys control of a bank, or loses it, in the middle of a quarter: the player's setting holds at once and the type returns at the next quarter (Task 11).
 4. The lord's farm fails, is auctioned or closes while the house holds its row: the row goes with it, no share is left without a facility (Task 10).
 5. A nation held or in arrears that owes its king: nothing is repaid, nothing is counted as late, service of bonds is untouched (Task 5).
@@ -138,9 +141,9 @@ impl Dispositions {
 }
 ```
 
-- Style by kind: wholesaler 0 thin, 1 stock; trade bank 0 expander, 1 prudent, 2 matcher; guild 0 undercutter, 1 cartel; trading company and carrier 0 cautious, 1 normal, 2 aggressive (P-k), drawn 333/334/333 at the start of the world, taken from the founder in `form_company`. Every other kind, and any row with `is_player`, has `NO_TYPE`.
+- Style by kind: wholesaler 0 thin, 1 stock; trade bank 0 expander, 1 prudent, 2 matcher; guild 0 undercutter, 1 cartel (from the regional guilds plan on, merchant guilds only); trading company and carrier 0 cautious, 1 normal, 2 aggressive (P-k), drawn 333/334/333 at the start of the world, taken from the founder in `form_company`. Every other kind, and any row with `is_player`, has `NO_TYPE`.
 - Streams: `agents.dispositions.` + `households`, `house`, `ruling`, `wholesaler`, `bank`, `guild`, `firm`. `fit` draws rows added since the last call, as `draw_habits` does; `set_style` may write a row before `fit` has seen it, and marks the rows it skips as `UNDRAWN` (254), which `fit` then draws.
-- Keys of 7.6: `bank.<type>_loan_offset_permille`, `bank.<type>_term_margin_permille`, `bank.<type>_invest_share_permille`; the matcher has no offset key. Refuse shares that do not sum to 1000, a negative share, and a bank value outside `POLICY_MIN..=POLICY_MAX`. Defaults stay out of the data hash (`omit_defaults`, as in `aid.rs`).
+- Keys of 7.6: `bank.<type>_loan_offset_permille`, `bank.<type>_term_margin_permille`, `bank.<type>_invest_share_permille`; the matcher has no offset key. Refuse shares that do not sum to 1000, a negative share, and a bank value outside `POLICY_MIN..=POLICY_MAX`.
 - The view starts with `DispositionsView { houses: Vec<HouseLine>, groups: Vec<GroupLine> }`: node or group, and the type as `Option<u8>`. Later tasks add their step. Owners' habits, founders' styles and merchants' types are never in it (V2): the line of a firm has `None`.
 
 - [ ] **Step 1: failing tests.** In `dispositions.rs` (unit) and `dispositions_types.rs`:
@@ -154,19 +157,19 @@ impl Dispositions {
 }
 #[test] fn a_draw_hangs_on_seed_stream_and_row_only()       // same call twice equal; another order of rows equal
 #[test] fn shares_that_do_not_sum_to_1000_are_refused()     // rule.improver_permille,500 -> load error names the key
-#[test] fn an_old_save_draws_what_a_new_world_draws()       // tests/data/before_aid_habits.save
+#[test] fn types_come_back_from_a_save_and_are_not_drawn_again()  // set_style on one row, save in week 6, load: same bytes
 #[test] fn the_view_hides_styles_of_firms()                 // carrier and trading company: type None; bank, guild, wholesaler: Some
 #[test] fn a_firm_keeps_its_founders_style_when_rows_are_drawn_later()  // set_style, then fit: unchanged
 ```
 
 - [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features dispositions` fails to compile.
-- [ ] **Step 3:** implement the interfaces above. The section is absent in an old save: `on_loaded` calls `fit` for all rows.
+- [ ] **Step 3:** implement the interfaces above. `fit` runs when the world is built and each week after rows were added.
 - [ ] **Step 4:** the same command passes; `cargo nextest run -p fes-data` passes.
 - [ ] **Step 5:** commit "Dispositions: types, draws and keys".
 
 ### Task 2: Houses as consumers (N1-N4)
 
-**Files:** create `economy/house_demand.rs`, `agents/local_rule.rs`, `tests/houses_consume.rs`; modify `agents/nobles.rs` (`NobleSystem::execute`), `pipeline.rs` (line 341, after `fiscal::close_week`), `agents/module.rs`.
+**Files:** create `economy/house_demand.rs`, `agents/local_rule.rs`, `tests/houses_consume.rs`; modify `agents/nobles.rs` (`NobleSystem::execute`; `opening_purses` takes the weeks), `agents/start/balances.rs` (its caller), `pipeline.rs` (line 341, after `fiscal::close_week`), `agents/module.rs`.
 
 **Interfaces, produced:**
 
@@ -175,9 +178,10 @@ pub fn buy_for_house(world: &mut WorldState, services: &Services, house: i32, bu
 pub(crate) fn close_week(ctx: &mut SimContext);            // local_rule: adds the week's income; closes the year as P-n says
 pub fn keep(world: &WorldState, config: &SimulationConfig, house: i32) -> i64;
 // keep = income_last * house.keep_weeks / 52, in i128, at least 0
+pub fn needs(world: &WorldState, config: &SimulationConfig, house: i32) -> i64;  // P-q
 ```
 
-- `income_last` starts as the opening purse. `income_year` adds the week's journal records of the kinds in P-e whose payee is the house.
+- `income_last` starts as P-r says. `income_year` adds the week's journal records of the kinds in P-e whose payee is the house.
 - Of the week's `spent`, `budget = spent * goods_permille / 1000`; wages are `spent - budget`; what `buy_for_house` does not pay stays in the purse. The treasure tenth still reads goods and wages together (P-m).
 - Market and account come from `treasure::location(world, Holder::Noble(house))`; buying follows `treasure_demand::buy` (`quote_open_where`, `consume_owned`, `settle_market_purchase`). Order and split: P-f. Within a grade the cheaper good first, then the lower id.
 - N3 at the house's place: necessities only when `necessity_met[place] >= necessity_wanted[place]`.
@@ -190,14 +194,18 @@ pub fn keep(world: &WorldState, config: &SimulationConfig, house: i32) -> i64;
     // purse 10_000 at 2%: outflow 200; goods budget 120; wages exactly 80; purse falls by 80 + paid
 #[test] fn it_takes_no_necessity_while_the_place_lacks_them()   // met 899 of 1000: no necessity bought; met == wanted: allowed
 #[test] fn it_buys_the_better_grade_first()
+#[test] fn a_small_part_goes_on_to_the_next_good()             // 600 for two goods at 700 and 550: one of the second
 #[test] fn an_empty_market_leaves_a_bid_and_the_coins()         // input_bid rises, purse falls by wages only
 #[test] fn the_royal_house_buys_in_the_capital()
 #[test] fn a_place_without_people_keeps_nothing_and_does_not_panic()  // income_last 0: keep == 0
 #[test] fn coins_are_conserved_over_a_quarter()                 // assert_conserved each week
+#[test] fn an_empty_opening_purse_still_has_a_keep()            // start.noble_purse_weeks 0: income_last == 52 weeks of its tax shares
+#[test] fn the_year_closes_with_its_tax_in_it()                 // tax 1_000 in week 52: income_last 1_000 at the end of that week
+#[test] fn what_is_needed_falls_to_the_next_tax()               // keep 780: needs 780 in week 0, 390 in week 26, 15 in week 51
 ```
 
 - [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features houses_consume` fails.
-- [ ] **Step 3:** implement. **Step 4:** passes. **Step 5:** commit "Houses buy goods on their own market".
+- [ ] **Step 3:** implement. **Step 4:** passes, with `scenario` (a house's purse backs the opening bid of a chapter, `scenario/rules.rs`). **Step 5:** commit "Houses buy goods on their own market".
 
 ### Task 3: Investing (I1-I7)
 
@@ -211,14 +219,14 @@ pub fn fund_move(kind: Investing, expectation: Fx, premium: Fx, rules: &Disposit
 pub fn house_holder(node: i32) -> i32;                 // P-a
 pub fn holder_house(holder: i32) -> Option<i32>;
 pub(crate) fn step(ctx: &mut SimContext);              // houses and crown purses of the week; called after fund::step
-// Buyer gains House(i32); BondOffers gains nobles: Vec<i64>; AssetMarkets gains invest_flow: Vec<i64>
+// Buyer gains House(i32) and Crown(i32); BondOffers gains nobles: Vec<i64> by node and crown: Vec<i64> by nation; AssetMarkets gains invest_flow: Vec<i64>
 ```
 
 - `expectation` and `premium` are `AssetMarkets.expectation` and `quarter_premium` of the continent's stock market: both are written at the quarter's close (C3).
 - Trend: buy above 0, sell below 0, hold at 0. Value: buy at or under 1000, sell at or over 1200. Safe: always sell.
 - Households: `fund::step` subscribes only on `Buy`. In week `turn % 13 == node % 13`, `Sell` redeems `sell_permille` of the units, rounded up. Redemption when short stays as it is, whatever the type.
-- Houses, in the same week: under the keep, redeem for the gap whatever the type; else `invest_permille` of what is above keep, `set_aside` (Task 9; 0 until then) and the state's help (Task 6) goes by `fund_move`. A safe noble house puts that amount into `BondOffers.nobles` for this week, for state and company bonds, and offers its bonds for resale when it is under its keep. `offers_of` leaves `nobles` 0 for a royal house (I7). No house appears in `bond_desk::depositors`.
-- Crown purse, in week `nation % 13`: keep is the treasury's target; half of what is above goes by the king's investing type; safe holds. Under its keep it redeems.
+- Houses, in the same week: under `needs` (P-q), redeem for the gap whatever the type; above `keep`, `invest_permille` of what is above keep, `set_aside` (Task 9; 0 until then) and the state's help (Task 6) goes by `fund_move`. A safe house puts that amount into `BondOffers.nobles` for this week, and offers its bonds for resale when it is under `needs`. A noble house buys state and company bonds. A royal house and the crown purse buy company bonds only: `bond_buyers` lets them in when `issuer >= 0`, at an issue and at a resale (I7). No house appears in `bond_desk::depositors`.
+- Crown purse, in week `nation % 13`: keep is the treasury's target; half of what is above goes by the king's investing type; safe puts it into `BondOffers.crown`. It gives units back, and offers its bonds for resale, only when the treasury needs the coins (Task 5). It does not sell to refill itself: it spends 5% a week on treasure (`crown_purchases`), so that would turn units into treasure quarter by quarter.
 - The bid of a nation's households for shares that a player sells (order U, `HouseholdBid`, if it is in by then) is not filtered by type.
 - `noble_outflow` leaves out what this task buys (P-m); Tasks 5, 6, 9 and 10 add their payments to the same test.
 - I4: coins put in less coins taken out by these rules, times `flow_weight_permille`, add to `invest_flow`; `week` adds it to `net` and clears it, as it does with `short_flow`.
@@ -237,7 +245,10 @@ pub(crate) fn step(ctx: &mut SimContext);              // houses and crown purse
 #[test] fn a_quarter_of_the_units_goes_in_one_week_of_the_quarter()   // 100 units: 25 in week node % 13, 0 in the other 12
 #[test] fn a_short_house_redeems_whatever_its_type()
 #[test] fn a_safe_house_is_paid_interest_on_its_bonds()               // coins reach Account::Noble(node), not a nation's households
-#[test] fn no_royal_purse_offers_for_bonds_and_no_house_holds_a_term_deposit()
+#[test] fn a_yearly_tax_is_placed_once_and_not_sold_back()            // tax in week 0 only, 3 years, trend type: no redemption in the third
+#[test] fn no_royal_purse_buys_its_states_bonds_and_no_house_holds_a_term_deposit()
+#[test] fn a_safe_kings_purses_buy_company_bonds()                    // both holders on the bond table; interest reaches Noble(nation node) and CrownPurse
+#[test] fn the_crown_sells_for_the_treasury_and_not_for_treasure()    // purse under its keep, treasury at target: no unit moves
 #[test] fn buying_lifts_and_selling_presses_the_next_price()
 #[test] fn an_investment_buys_no_treasure()                            // same week with and without 1_000 into units: same treasure budget
 #[test] fn the_unit_index_equals_a_scan()                              // after 200 random subscribe/redeem calls
@@ -303,7 +314,7 @@ pub(crate) fn repay(world: &mut WorldState, nation: i32, coins: i64) -> i64;
 pub fn owed(world: &WorldState, nation: i32) -> (i64, i64);                             // (to the crown's two purses, to nobles)
 ```
 
-- One row per nation, lender and `bears_interest`. Form by the king's ruling type: improver `CrownGrant`, matcher free loan, extractor loan. The crown purse first; before it falls short it gives fund units back (Task 3); then the royal house, only above its keep (G13), as its own lender.
+- One row per nation, lender and `bears_interest`. Form by the king's ruling type: improver `CrownGrant`, matcher free loan, extractor loan. The crown purse first; before it falls short it gives fund units back and resells its company bonds (Task 3); then the royal house, only above its keep (G13), as its own lender.
 - Interest: each week `BondRate::of(world, config, !nation).weekly(principal)` is added to `interest`. It is owed, never late.
 - `crown_granted` counts the coins of every form, as it does now. The matcher's free loan and the extractor's loan leave `Fiscal` otherwise alone.
 - Stable: `raw_state_excess >= 0`, arrears 0 and the nation not held: `stable_weeks + 1`, else 0. From 13 on, `repay(excess * 500 / 1000)` each week, after the week's grants.
@@ -345,7 +356,7 @@ pub struct VoteFacts { pub treasury_at_target: bool, pub gate_income: (i64, i64)
 ```
 
 - G14 runs when `short_after_king > 0`: at most `lend_permille` of what is above keep and `set_aside`. Extractor: `nobles_state`. Matcher: free loan if `NobleState.contract_holds[house]`. Improver: free loan if Task 9 has nothing to build; until Task 9 is in, always.
-- Asking back: in its week a house under its keep and without fund units sets `asked` on its rows; above its keep it clears it.
+- Asking back: in its week a house under `needs` (P-q) and without fund units or bonds sets `asked` on its rows; otherwise it clears it.
 - `gate_income_year[nation]`: `ShipperToll`, `RoadToll` and the licence `Fee` paid to the treasury, summed from the week's journal. `vote_dir[nation]` is one direction for every extractor of the nation, king or noble, since they read the same figures; it starts at +1.
 - `stance`: improver -1/-1 at target, else +1/+1. Extractor `last_dir` while this year's toll and licence income is over last year's, else the other way; the first is +1; both policies. Matcher: the sign of the mean step of the continent's other nations less its own, tolls only; no other nation: 0.
 - In `weigh`, after groups and lobbying: a house's voice is its year's average of `owed` principal and state bonds, plus gifts of the year, times `influence_lobby_weight`, added to `total`, `tolls` and `prices` and `all_goods` by its stance. Then the king: `total * weight_permille / 1000`, added the same way. Neither votes on the company tax or on single goods.
@@ -373,7 +384,7 @@ pub struct VoteFacts { pub treasury_at_target: bool, pub gate_income: (i64, i64)
 
 ### Task 7: The lord's toll (G1, G2)
 
-**Files:** create `agents/local_rule/toll.rs`, `tests/lord_toll.rs`; modify `world/extras.rs` (`NodeTolls::apply_steps`, `scale_nation`), `agents/policy_system.rs`, and the five places a toll is paid: `agents/merchants/job_trip.rs` (`pay_trip_tolls`), `job_freight/payments.rs` (257, 299, 340), `flow_job.rs` (`pay_toll`), `flow_requests.rs` (470).
+**Files:** create `agents/local_rule/toll.rs`, `tests/lord_toll.rs`; modify `world/extras.rs` (`NodeTolls::apply_steps`, `scale_nation`), `agents/policy_system.rs`, the two callers that rebuild the tolls after a load (`agents/merchants/system.rs` `refresh_tolls`, `replay_services.rs` `tolls_differ`), and the places a toll is paid: `agents/merchants/job_trip.rs` (`pay_trip_tolls`), `job_freight/payments.rs` (257, 299, 340), `flow_job.rs` (`pay_toll`), `flow_requests.rs` (470), and the player's two, `commands/travel.rs` (454) and `commands/walk.rs` (204, P-p).
 
 **Interfaces, produced:**
 
@@ -399,7 +410,8 @@ impl NodeTolls { pub fn apply(&mut self, nodes: &NodeTable, banks: &NodeBanks, n
 #[test] fn the_rate_is_map_times_nation_times_lord()   // base 40 permille, nation +1 (its scale), lord +2: x 1.2
 #[test] fn three_tenths_go_to_the_house_and_none_to_the_king()   // week's toll 1_000: 300 / 700; king's land 0 / 1_000
 #[test] fn the_lords_part_is_no_tax_of_the_state()     // week_receipts.net_tax falls by 300
-#[test] fn every_toll_path_is_counted()                // sum of toll_week == sum of RoadToll and ShipperToll records less late ones
+#[test] fn every_toll_path_is_counted()                // sum of toll_week == sum of RoadToll and ShipperToll records less late ones; with a trip and a walk of the player
+#[test] fn a_loaded_world_charges_the_lords_tolls()    // lord step 2, save, load: same tariff and surcharge, `tolls_differ` finds nothing
 #[test] fn a_territory_without_people_or_roads_stands_still()
 #[test] fn one_and_eight_workers_count_the_same()
 ```
@@ -431,12 +443,12 @@ pub fn choose(world: &WorldState, s: &Services, house: i32) -> Option<(LocalWork
 pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or begins; after toll and relief
 ```
 
-- Set aside once a year: the type's share (800/400/500) of what is above the keep, added to `set_aside` up to the price; `choose` returning `None` frees the sum. When `set_aside` covers the price and the house has no work under way, the work begins: paid as the state pays its works (`TransferKind::Purchase`), from the purse to the households of the place; due after the state's building time.
+- Set aside once a year: the type's share (800/400/500) of what is above the keep, added to `set_aside` up to the price; `choose` returning `None` frees the sum. A town's request may still take the whole purse, as today; so the year begins with `set_aside = min(set_aside, max(0, purse - keep))`. When `set_aside` covers the price and the house has no work under way, the work begins: paid as the state pays its works (`TransferKind::Purchase`), from the purse to the households of the place; due after the state's building time.
 - Improver: farm when supply is under `lord.relief_need_permille` (900) and a tile is free, else road. Extractor: farm or road by payback, the shorter one (P-h). Matcher: the kind of the latest work a neighbour finished within the last 52 weeks; two in one week: the lower node.
 - Without tile roads (`TileGround::of` is `None`) a house builds nothing.
 - Until Task 10 `choose` returns no farm.
 
-- [ ] **Step 1: failing tests** on `common::on_tiles::build`: `a_house_saves_until_it_can_pay_and_then_builds`, `three_tiles_at_most_all_in_its_own_land`, `the_house_pays_the_upkeep_to_the_place`, `an_unpaid_road_decays_and_is_lost`, `the_state_plans_first_and_only_a_road_may_cross_a_farm_tile`, `an_extractor_paves_only_where_it_takes_the_toll`, `no_work_frees_the_sum`, `a_version_1_works_section_loads`, `without_tiles_nothing_is_built`.
+- [ ] **Step 1: failing tests** on `common::on_tiles::build`: `a_house_saves_until_it_can_pay_and_then_builds`, `a_request_that_took_the_coins_puts_the_work_off`, `three_tiles_at_most_all_in_its_own_land`, `the_house_pays_the_upkeep_to_the_place`, `an_unpaid_road_decays_and_is_lost`, `the_state_plans_first_and_only_a_road_may_cross_a_farm_tile`, `an_extractor_paves_only_where_it_takes_the_toll`, `no_work_frees_the_sum`, `a_version_1_works_section_loads`, `without_tiles_nothing_is_built`.
 - [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features lord_works` fails. **Step 3:** implement. **Step 4:** passes, with `works` and `roads_tile`. **Step 5:** commit "Houses pave their own roads".
 
 ### Task 10: Farms of a house (G6)
@@ -458,7 +470,7 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 ### Task 11: Bank policy, fund, lobbying (B1-B3, O1)
 
-**Files:** create `tests/bank_types.rs`; modify `agents/private_banks/shares.rs` (`policy`, `rate_offset`), `agents/private_banks/system.rs`, `agents/private_banks/invest.rs`, the fund's purchase of new shares, `agents/policy_system.rs` (`gather_groups`), `agents/policy.rs` (section version + 1: `last_group_influence: Vec<i64>`, 0 in an old save).
+**Files:** create `tests/bank_types.rs`; modify `agents/private_banks/shares.rs` (`policy`, `rate_offset`), `agents/private_banks/system.rs`, `agents/private_banks/invest.rs`, the fund's purchase of new shares, `agents/policy_system.rs` (`gather_groups`), `agents/policy.rs` (section version + 1: `last_group_influence: Vec<i64>`).
 
 **Interfaces, produced:** `pub fn type_policy(style: u8, own_rate: Fx, postal_rate: Fx, config: &SimulationConfig) -> BankPolicy; pub(crate) fn set_type_policies(world: &mut WorldState, config: &SimulationConfig); // at the start of each quarter`
 
@@ -474,25 +486,28 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 ## P6. Insurance and carriers
 
-### Task 12: Guilds compete for insurance (U1-U3)
+### Task 12: Merchant guilds compete for insurance (U1-U3, MG3)
 
-**Files:** create `tests/guild_insurance.rs`; modify `agents/groups.rs` (`insurance_guild`), `agents/merchants/system.rs` (`refresh_insurers`), `agents/merchants/job.rs` (`JobPlaces`), `agents/merchants/job_trip.rs` (`buy_protection`, `roll_encounter`, `insurer`), `agents/trade_books.rs`.
+Built after package A of the regional guilds plan: one merchant guild stands in every region (`GuildIndex::merchants`). The rivals of a trip are the guild of the region where it starts, that of the region where it ends, and the merchant's own.
+
+**Files:** create `tests/guild_insurance.rs`; modify `agents/groups.rs` (`insurance_guild`), `agents/merchants/system.rs` (`refresh_insurers`), `agents/merchants/job.rs` (`JobPlaces`), `agents/merchants/job_trip.rs` (`buy_protection`, `roll_encounter`, `insurer`), `agents/trade_books.rs`, and for the player `commands/travel.rs` (`premium`, `pay_premium`, `TripRisk`, `settle_trip_claim`), `commands/journey.rs`, `commands/walk.rs`.
 
 **Interfaces, produced:**
 
 ```rust
 pub struct Insurer { pub account: Account, pub premium_permille: i64 }
-pub fn city_insurer(world: &WorldState, config: &SimulationConfig, city: i32) -> Option<Insurer>;  // lowest rate, then lower row
+pub fn trip_insurer(world: &WorldState, services: &Services, from: i32, to: i32, own: Option<i32>) -> Option<Insurer>;  // lowest rate, then own, then lower row
 pub fn premium_move(style: u8, step: i8, covered: bool, undercut_by: Option<i8>) -> i8;
 ```
 
-- A guild is able when its cash is at least `claims_last`. Rate: `insurance_premium` times (1000 - 100 x step) / 1000. The member discount applies on top in the merchant's own guild, if that guild is able and in the trip's city. The merchant takes the lower; on a tie its own guild.
+- A guild is able when its cash is at least `claims_last`. Rate: `insurance_premium` times (1000 - 100 x step) / 1000. The member discount applies on top in the merchant's own guild, wherever the trip goes. The merchant takes the lowest; on a tie its own guild. Where none is able, the households of the start insure, as today.
 - `trade_books::close_week` sums `Premium` and `Claim` records by guild and, in the last week of the year, works out all moves first, then writes them, sets `claims_last` and clears the year.
-- Undercutter: step + 1 up to 3 while the year's premiums are at least its claims, else - 1 down to 0. Cartel: 0; when a guild of the city stood under it last year, that guild's step; back to 0 after a year in which nobody did.
-- The table per node is made once a week, before the merchants act. `buy_protection` returns the insurer it paid and `roll_encounter` takes it (P-j).
+- Undercutter: step + 1 up to 3 while the year's premiums are at least its claims, else - 1 down to 0. Cartel: 0; when a merchant guild of a region that its own region's roads lead into stood under it last year, the lowest such step; back to 0 after a year in which nobody did.
+- Rate and ability of every merchant guild are worked out once a week, before the merchants act; a trip then compares at most three. `buy_protection` returns the insurer it paid and `roll_encounter` takes it (P-j).
+- The player buys by the same rule, discount included: the quote names the insurer, `pay_premium` pays that one, and `TripRisk` carries it to `settle_trip_claim` in place of its `insurance` flag. Today each of the two looks the guild up for itself, so with several guilds one could take the premium and another owe the claim. For the player the own guild is a membership of a merchant guild.
 
-- [ ] **Step 1: failing tests:** `the_cheapest_able_guild_insures`, `a_member_stays_on_a_tie`, `a_poor_guild_is_passed_over`, `without_a_guild_the_households_insure`, `the_guild_that_took_the_premium_pays_the_claim`, `undercutter_and_cartel_move_by_the_year` (eight rows of `premium_move`), `one_and_eight_workers_insure_the_same`.
-- [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features guild_insurance` fails. **Step 3:** implement. **Step 4:** passes, with `merchants`. **Step 5:** commit "Every able guild of a city insures".
+- [ ] **Step 1: failing tests:** `the_cheapest_of_start_end_and_own_insures`, `a_guild_of_neither_end_does_not`, `a_member_stays_on_a_tie`, `a_poor_guild_is_passed_over`, `without_an_able_guild_the_households_insure`, `the_guild_that_took_the_premium_pays_the_claim`, `so_it_is_for_the_player_by_road_and_on_foot`, `undercutter_and_cartel_move_by_the_year` (eight rows of `premium_move`), `one_and_eight_workers_insure_the_same`.
+- [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features guild_insurance` fails. **Step 3:** implement. **Step 4:** passes, with `merchants`. **Step 5:** commit "Merchant guilds of both ends compete for a trip".
 
 ### Task 13: Carriers' markup and record (T1, T2)
 
@@ -528,19 +543,18 @@ pub fn fault_forecast(books: &TradeBooks, carrier: i32, cargo_value: i64) -> Car
 #[test] fn a_year_with_all_rules_conserves_every_coin()        // sample map, 52 weeks, assert_conserved each week
 #[test] fn one_and_eight_workers_give_the_same_world()         // 26 weeks, equal save bytes
 #[test] fn save_load_and_go_on_gives_the_same_week()           // at weeks 6, 13 and 51
-#[test] fn an_old_save_goes_on()                               // before_aid_habits.save and old_start.save, 14 weeks
 #[test] fn swapping_the_kings_type_moves_no_money_rule()       // the comparison of Task 5, on this world after 26 weeks
 #[test] fn every_type_is_shown_and_no_hidden_one()
 ```
 
 - [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features dispositions_world` passes; a failure is repaired in the task that owns the rule. If one test takes over a minute, shorten its weeks and say so in the report.
 - [ ] **Step 3:** the package gate over the whole workspace.
-- [ ] **Step 4:** the lead enters the DEC numbers; the texts of section 8 are changed to the built rule; one log entry lists the rules, the placeholders and this plan's P-a to P-o.
+- [ ] **Step 4:** the lead enters the DEC numbers; the texts of section 8 are changed to the built rule; one log entry lists the rules, the placeholders and this plan's P-a to P-r.
 - [ ] **Step 5:** commit "Dispositions: whole-world checks and texts".
 
 ## Handed to the balancing
 
-Not part of this plan; long runs need the user's word first. The lines to watch are in section 9 of the spec. Three questions come up there again: how many markets have no dealer, how large the first payout of the dealers' hoards is, and whether a house can afford a road or a farm.
+Not part of this plan; long runs need the user's word first. The lines to watch are in section 9 of the spec. Four questions come up there again: how many markets have no dealer, how large the first payout of the dealers' hoards is, whether a house can afford a road or a farm, and whether coins pile up in the funds. A fund offers all its coins for bonds and new shares every week, but with houses and kings among its customers there may be less to buy than there are coins.
 
 **Known and left as it is:** a fund buys state bonds, so coins that a king puts into a fund can reach his own state's bonds indirectly. The bond limit and the spread do not change by it: the limit follows expected tax, the spread follows the state's own record. It only makes a sale within the limit more likely to find buyers.
 

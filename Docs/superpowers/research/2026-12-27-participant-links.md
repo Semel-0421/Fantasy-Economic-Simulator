@@ -178,3 +178,27 @@ F8 and F9 are *checked* by search except `place_shelf` (*reported*).
 - The web and native clients were not read; a "screen only" reading comes from `views/`.
 - The cells of the table in section 4 were not each traced by me.
 - Work still outside `rust-port` (orders H, M, R, S, T, U, W2, W8) may move lines and close some findings.
+
+## 8. Checked again on `208abbc6` (12-27, later the same day)
+
+The user asked for the links to be checked once more. Two questions: do the findings above hold on the newest `rust-port`, and does any participant or payment stay cut off once the design and the plan are built. Read in the code, not run; the figures of the first row are a hand calculation with one tax payment a year and 2% spending a week.
+
+**Still true:** L1 to L5, and R3, S5 and F5. The commits since then (interest on late debts, a player's shares sold to households, mining rights) add no participant.
+
+**Connected, now read in the code:** companies and private enterprises pass 80% of their dividends to the households of their place (`production/upkeep.rs`, `pass_on_dividends`), state enterprises pay the crown, merchants pay households a weekly levy on coins above a buffer (`labor_market.rs`, `levy_surplus`), guilds spend on claims, members and lobbying and put spare coins into bonds and deposits.
+
+**Gaps in the design and the plan, all corrected in both:**
+
+| # | Gap | Corrected in |
+|---|---|---|
+| K1 | A house gets its household tax once a year, in the first week (`income_tax.rs`, `is_new_year`). With one line for buying and selling it would place about 41% of a year's tax in units and sell 31% back in the same year, every year. With the falling line it places about 25% and sells nothing | plan P-q, design I2 |
+| K2 | The full map starts houses with an empty purse (`start.noble_purse_weeks` 0), and the year was to close just before the first tax. The keep would have been 0 for the first two years | plan P-n, P-r, Task 2 |
+| K3 | A safe king (3 in 10) would have left both his purses out of every market | plan Task 3, design I6: company bonds |
+| K4 | The crown purse would have sold units to refill itself while it spends 5% a week on treasure, so units would have turned into treasure | plan Task 3 |
+| K5 | The player's tolls are booked as `Tax` (`commands/travel.rs`, `commands/walk.rs`), so no territory and no lord would have seen them | plan P-p, Task 7 |
+| K6 | The player's premium and claim each look the guild up; with competing guilds they could be two different ones | plan Task 12 |
+| K7 | After a load two places rebuild the tolls from the nation's step alone; the lord's step would have been lost | plan Task 7 |
+| K8 | A town's request may spend the coins a house has set aside for a work | plan Task 9 |
+| K9 | What villagers pay for their freedom, and the houses' part of the quarterly company tax (off in today's data), were missing from a house's income | plan P-e |
+
+**Open, left as it is:** a hungry town posts no request when no house up its chain has coins; households have no say in policy; guilds have no tie to the makers of their trade (DEC-143); merchants hold working money only, no deposits, bonds or units. **For the balancing:** whether coins pile up in the funds, and how many markets have no dealer.

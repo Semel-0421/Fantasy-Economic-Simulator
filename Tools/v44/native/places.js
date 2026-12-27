@@ -54,7 +54,7 @@ window.v44Places=(()=>{
     return words('부분 체결 · '+filled+' / '+ordered+'개','Partial fill · '+filled+' of '+ordered)
   }
 
-  function recent(view,row,label,number){
+  function recent(view,row,label,number,atlas){
     if(!row)return ''
     const slip=Number.isSafeInteger(row.receipt) && !view.story
     const reversed=slip && view.ledger.some(r=>r.action==='cancelPurchase' && r.cancelledReceipt===row.receipt)
@@ -63,7 +63,14 @@ window.v44Places=(()=>{
     const filled=Number(row.qty)>0
     const status=reversed?'취소됨':!filled?'미체결':(row.side==='sell'?'매도':'매입')+' · '+(partial(row,number)||number(row.qty)+'개')
     const line=reversed || !filled?'':('<bdi>'+paid+'</bdi> · 직후 보유 '+number(row.holding)+'개')
-    return '<div class="lastTrade"><div><strong>'+label(row)+' · '+status+'</strong>'+line+'</div>'+
+    const week=row.orderWeek??row.week
+    const node=view.atlas?.nodes.find(n=>n.id===row.from)
+    const origin=['최근 주문']
+    if(Number.isSafeInteger(week))origin.push(week+'주차')
+    if(node)origin.push(atlas.place(node.name))
+    origin.push(typeof node?.continent==='number'?atlas.wallet(view,node.continent):
+      node?.continent?atlas.place(node.continent):'통화 미상')
+    return '<div class="lastTrade"><div>'+origin.join(' · ')+'<strong>'+label(row)+' · '+status+'</strong>'+line+'</div>'+
       (slip?'<button id="receiptRow'+row.receipt+'">영수증 #'+row.receipt+'</button>':'')+'</div>'
   }
 

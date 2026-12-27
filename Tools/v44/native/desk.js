@@ -345,7 +345,7 @@
       ${view.story?'':'<div id="tradeBoard" role="status">거래 조건 확인 중…</div>'}<form><label for="qty">수량</label>
       <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1">
       ${button('preview','미리보기',!view.story)}</form>`:'거래할 상품이 없습니다.'}
-      ${window.v44Places?.recent(view,latest,label,number)??''}`
+      ${window.v44Places?.recent(view,latest,label,number,atlas)??''}`
     const local=side==='buy'?window.v44Places?.specialties(view.goods,atlas.products(view.node))??[]:[]
     const rows=side==='sell'?view.goods.filter(g=>g.holding>0):localOnly && local.length?local:view.goods
     const goods=market.html(rows,side==='buy')
@@ -463,16 +463,14 @@
         render('',focus)
       } else if(op==='previewPlannedJourney'){
         const {destination}=atlas.repriceOptions()
-        const payload={destination,guards:byId('guards').checked,insurance:byId('insurance').checked}
+        const payload={destination,order:extras.routeOrder(),guards:byId('guards').checked,insurance:byId('insurance').checked}
         const plan=await port.rpc(op,payload)
         quote=payload
         const names={cost:'최저 비용',time:'최단 시간',safety:'가장 안전'}
         notice('')
         root.inert=false
-        const order=plan.order??['cost','time','safety']
-        const priority='<label>먼저 비교할 기준 '+
-          '<select id="routePriority">'+order.map(key=>'<option value="'+key+'">'+names[key]+'</option>').join('')+'</select></label>'
-        const ways=plan.ways.map(row=>{
+        const rows=payload.order.map(key=>plan.ways.find(row=>row.way===key))
+        const ways=rows.map(row=>{
           const enabled=row.affordable && (!payload.insurance || row.insurable)
           const {paid,tolls}=trips.charges(view,row)
           const fees=[['기본 요금',row.baseFee],['운송',row.carriage],
@@ -482,7 +480,7 @@
           return '<section class="wayQuote" data-way="'+row.way+'">'+
             '<canvas hidden width="340" height="190" aria-hidden="true"></canvas>'+
             '<p><b>'+names[row.way]+'</b> · <strong><span>지불 합계</span> '+paid+'</strong>'+
-            (row.way===plan.recommended?' · 추천':'')+'<br>'+row.weeks+'주 · '+trips.timing(row.arrivalWeek)+
+            (row.way===plan.recommended?' · <strong>추천</strong>':'')+'<br>'+row.weeks+'주 · '+trips.timing(row.arrivalWeek)+
             (row.encounterChance==null?'':' · <span>조우 확률 '+trips.chance(row.encounterChance)+'</span>')+
             '<br>'+atlas.wallet(view,row.currency)+' · '+fees+(tolls?'<br>통행료 '+tolls:'')+
             (!row.affordable?'<br>잔액 부족':'')+
@@ -490,18 +488,18 @@
             '</p>'+button('journey-'+row.way,'이 경로로 출발',!enabled)+'</section>'
         }).join('')
         const route='<span>육로 전체 견적</span> <small><b>●</b> '+trips.site(view,view.node)+' → <b>◆</b> '+trips.site(view,destination)+'</small>'
-        confirmAction(route,priority+'<div id="ways">'+ways+'</div>','','previewPlannedJourney')
+        const note=plan.recommended===payload.order[0]?'':' <small>비용이나 위험의 차이가 작으면 동점으로 봅니다.</small>'
+        confirmAction(route,extras.priorityField()+note+'<div id="ways">'+ways+'</div>','','previewPlannedJourney')
         const list=byId('ways')
-        for(const [i,row] of plan.ways.entries()){
+        for(const [i,row] of rows.entries()){
           if(row.tiles?.length)atlas.drawWalk(list.children[i].querySelector('canvas'),row.tiles)
         }
-        const prioritize=()=>{
-          const key=byId('routePriority').value
-          const choice=[...list.children].find(row=>row.dataset.way===key)
-          if(choice)list.prepend(choice)
+        byId('routePriority').onchange=e=>{
+          extras.setPriority(e.target.value)
+          cancel()
+          request(op,{reprice:true})
         }
-        byId('routePriority').onchange=prioritize
-        prioritize()
+        if(args?.reprice)byId('routePriority').focus()
       } else if(op==='tilesInReach'){
         const rows=await port.rpc(op,{guards:args?.guards??false})
         const guards=args?.guards??false

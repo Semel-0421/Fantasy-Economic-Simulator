@@ -259,13 +259,24 @@ pub fn planned(
     }
     let options: Options = serde_json::from_value(payload.clone())
         .map_err(|_| "목적지와 호위·보험 선택을 확인해 주세요.")?;
-    let order = Criterion::ALL;
-    if commit {
-        let way = order
+    let criterion = |key: &Value| {
+        Criterion::ALL
             .into_iter()
-            .find(|&way| payload["way"] == criterion_name(way))
-            .ok_or("이동 경로를 선택해 주세요.")?;
-        return travel_by_plan(sim, options, true, Some(way));
+            .find(|&way| key == criterion_name(way))
+            .ok_or("이동 경로를 선택해 주세요.")
+    };
+    let order = match payload.get("order") {
+        None => Criterion::ALL,
+        Some(keys) => {
+            let Some([a, b, c]) = keys.as_array().map(Vec::as_slice) else {
+                return Err("이동 경로를 선택해 주세요.".into());
+            };
+            [criterion(a)?, criterion(b)?, criterion(c)?]
+        }
+    };
+    if commit {
+        let way = criterion(&payload["way"])?;
+        return travel_by_plan(sim, options, true, Some(way), order);
     }
     let ctx = sim.context();
     let quote = views::journey_quote(
@@ -283,7 +294,7 @@ pub fn planned(
         "insurable":w.insurable,"licences":w.licences,"affordable":w.affordable
     })).collect();
     Ok(
-        json!({"recommended":criterion_name(quote.recommended),"order":["cost","time","safety"],"ways":ways}),
+        json!({"recommended":criterion_name(quote.recommended),"order":order.map(criterion_name),"ways":ways}),
     )
 }
 
@@ -306,13 +317,13 @@ fn travel_by_plan(
     options: Options,
     commit: bool,
     criterion: Option<Criterion>,
+    order: [Criterion; 3],
 ) -> Result<Value, crate::session::Refusal> {
     let Options {
         destination,
         guards,
         insurance,
     } = options;
-    let order = Criterion::ALL;
     let plan = views::journey_quote(sim.context(), destination, order, guards, insurance)?;
     let way = plan
         .ways
@@ -398,7 +409,7 @@ pub fn travel(
     let options = serde_json::from_value(payload.clone())
         .map_err(|_| "목적지와 호위·보험 선택을 확인해 주세요.")?;
     if sim.is_scenario() && sim.context().services.get::<RouteTable>().on_tiles() {
-        return travel_by_plan(sim, options, commit, None);
+        return travel_by_plan(sim, options, commit, None, Criterion::ALL);
     }
     let Options {
         destination,

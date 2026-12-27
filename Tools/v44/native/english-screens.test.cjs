@@ -11,7 +11,7 @@ async function test(){
       const shell=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8')
       const body=shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7)
       await page.route('**/*',route=>route.fulfill({contentType:'text/html; charset=utf-8',body}))
-      await page.addInitScript(()=>localStorage.setItem('v44-plan4-options','{"language":"en"}'))
+      await page.addInitScript(()=>localStorage.setItem('v44-plan4-options','{"language":"en","routePriority":"cost,time,time"}'))
       await page.goto('http://v44.test/',{waitUntil:'domcontentloaded',timeout:90000})
       for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g)) await page.addStyleTag({path:path.join(__dirname,'..',file)})
       for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css']) await page.addStyleTag({path:path.join(__dirname,file)})
@@ -85,6 +85,8 @@ async function test(){
               firm.reset(tab,row?.id);firm.render(state,'');await look(name+' '+tab)
               for(const kind of [...byId('operation')?.options??[]].map(o=>o.value)){
                 byId('operation').value=kind;byId('operation').onchange({target:byId('operation')});await look(name+' '+kind)
+                if(kind==='BuyMiningRight' && !/last year.*previous year's output.*0 silver.*local cash/i.test(stage.innerText))
+                  throw Error('Missing mining fee basis: '+stage.innerText)
                 if(byId('direction')){byId('direction').value='out';byId('direction').onchange({target:byId('direction')});await look(name+' out')}
               }
             }
@@ -321,7 +323,7 @@ async function test(){
         window.names43.facilityName=x=>x
         window.gamePort={
           connect:async()=>true,
-          async rpc(op){
+          async rpc(op,payload){
             if(['readSlot','readLarge','readStory'].includes(op))return false
             if(op==='start')return routeView
             if(op==='storyStart')return {...routeView,story:chapter(1,true),ledger:[{action:'contract',orderWeek:27,balance:'99984976'}]}
@@ -329,8 +331,13 @@ async function test(){
             if(op==='mapRoutes')return [{edges:[0],cost:'6020',nextCost:'5030'}]
             const quote={weeks:2,arrivalWeek:29,guards:0,insurance:0,affordable:true}
             if(op==='previewTravel')return {...quote,to:1,baseWeeks:2,fee:5030,passage:0,feeCurrency:0,toll:0,tollCurrency:0}
-            if(op==='previewPlannedJourney')return {recommended:'cost',ways:['cost','time','safety'].map(way=>({
-              ...quote,way,baseFee:200,carriage:0,currency:0,tolls:[],encounterChance:531,insurable:true}))}
+            if(op==='previewPlannedJourney'){
+              window.planRequest=payload
+              // A tie can put the recommendation on a different card from the leading criterion.
+              const safety=payload.order?.[0]==='safety'
+              return {recommended:safety?'time':'cost',ways:['cost','time','safety'].map(way=>({
+                ...quote,way,baseFee:safety?300:200,carriage:0,currency:0,tolls:[],encounterChance:531,insurable:true}))}
+            }
             throw Error('Unexpected desk RPC: '+op)
           }
         }
@@ -360,6 +367,16 @@ async function test(){
           assert.match(await page.innerText('#question'),/Aurelia.*Ashford/)
           assert.match(await page.locator('.wayQuote').first().innerText(),/Total due.*Aurelia 2 gold/)
           assert.equal(await page.locator('.wayQuote canvas:visible').count(),0,'no invented route without tiles')
+          assert.deepEqual(await page.evaluate(()=>window.planRequest.order),['cost','time','safety'])
+          assert.equal(await page.locator('#routePriority option').count(),6)
+          await page.selectOption('#routePriority','safety,time,cost')
+          await page.locator('#routePriority:focus').waitFor()
+          assert.deepEqual(await page.evaluate(()=>window.planRequest.order),['safety','time','cost'])
+          assert.deepEqual(await page.locator('.wayQuote').evaluateAll(rows=>rows.map(r=>r.dataset.way)),['safety','time','cost'])
+          assert.match(await page.innerText('[data-way="time"]'),/3 gold.*Recommended/)
+          assert.doesNotMatch(await page.innerText('[data-way="safety"]'),/Recommended/)
+          assert.match(await page.innerText('dialog'),/Small differences in cost or risk count as ties\./)
+          await page.evaluate(()=>window.checkEnglishDesk('revised quote'))
         }
         const size=await page.locator(panel).evaluate(el=>[el.scrollHeight,el.clientHeight])
         assert(size[0]<=size[1]+1,action+' clipped at '+viewport.width+'px: '+size)
@@ -367,6 +384,19 @@ async function test(){
           el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1)),'Travel button text overflows')
         await page.click('#cancel')
       }
+      await page.keyboard.press('F10')
+      assert.equal(await page.inputValue('#routePriority'),'safety,time,cost')
+      await page.selectOption('#display','1280')
+      const dialog=page.locator('dialog.extras')
+      assert(await dialog.evaluate(el=>el.scrollHeight<=el.clientHeight+1),'Keep Close visible with settings feedback at '+viewport.width)
+      assert.equal(await page.locator('#routePriority option').first().innerText(),'Cost → Time → Safety')
+      await page.selectOption('#routePriority','time,safety,cost')
+      await page.click('#dismiss')
+      await page.click('#previewPlannedJourney')
+      await page.locator('#ways').waitFor()
+      assert.deepEqual(await page.evaluate(()=>window.planRequest.order),['time','safety','cost'])
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('v44-plan4-options')).routePriority),'time,safety,cost')
+      await page.click('#cancel')
       await page.click('#city')
       await page.evaluate(()=>window.checkEnglishDesk('desk town'))
       await page.focus('#door5')

@@ -258,6 +258,7 @@
 
 #desk .urgent {color:#962e32;font-weight:bold}
 #desk dialog p {margin-block:12px;word-break:keep-all;overflow-wrap:anywhere;text-wrap:pretty}
+#desk dialog:has(#business) h3 {word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
 #desk dialog:has(#travel) {width:min(720px,94vw)}
 html[lang=en] #desk dialog:has(#travel) {width:min(820px,94vw)}
 #desk dialog:has(#travel) dl {grid-template-columns:auto 1fr;font-size:20px;margin-bottom:8px}

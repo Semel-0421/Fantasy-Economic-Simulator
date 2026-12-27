@@ -13,13 +13,16 @@ function createPreferences({stage,button,byId}){
   }
   const advisorIds={beatrice:'090',jena:'093',rina:'026',monica:'084',betty:'080',bonnie:'052',greta:'105',noah:'056',karin:'081',chloe:'075'}
   const cast=createPortraits()
-  const state={music:0,effects:20,language:'ko',motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
+  const priorities=['cost,time,safety','cost,safety,time','time,cost,safety',
+    'time,safety,cost','safety,cost,time','safety,time,cost']
+  const state={music:0,effects:20,language:'ko',routePriority:priorities[0],motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
   try{
     const saved=JSON.parse(localStorage.getItem('v44-plan4-options')||'{}')
     for(const key of ['effects','music']){
       if(Number.isFinite(saved[key]))state[key]=Math.max(0,Math.min(100,saved[key]))
     }
     if(saved.language==='en')state.language='en'
+    if(priorities.includes(saved.routePriority))state.routePriority=saved.routePriority
     if(typeof saved.motion==='boolean')state.motion=saved.motion
     cast.migrate(saved.species)
   }catch{}
@@ -127,11 +130,22 @@ function createPreferences({stage,button,byId}){
     draw()
     byId('guideNext').focus()
   }
+  function priorityField(){
+    const names={cost:'비용',time:'시간',safety:'안전'}
+    return '<label>육로 추천 순서 <select id="routePriority">'+priorities.map(order=>
+      '<option value="'+order+'"'+(order===state.routePriority?' selected':'')+'>'+
+      order.split(',').map(key=>names[key]).join(' → ')+'</option>').join('')+'</select></label>'
+  }
+  function setPriority(value){
+    if(!priorities.includes(value))return
+    state.routePriority=value
+    persist()
+  }
   function settings(){
     const slider=(key,title)=>`<label>${title}<input type="range" min="0" max="100" value="${Number(state[key])}" id="${key}"><output>${Number(state[key])}%</output></label>`
     const d=popup(`<h2 id="extraTitle">환경 설정</h2>${slider('music','배경 음악')}${slider('effects','효과음')}
       <label>화면 전환 효과<input id="animation" type="checkbox" ${state.motion?'checked':''}></label>
-      ${cast.field('species')}
+      ${cast.field('species')}${priorityField()}
       <label>언어<select id="language"><option value="ko">한국어</option><option value="en">English</option></select></label>
       <label>화면 크기<select id="display"><option value="">선택하세요</option><option value="1280">1280 × 720</option>
       <option value="1600">1600 × 900</option><option value="1920">1920 × 1080</option><option value="0">전체 화면</option></select></label>
@@ -144,6 +158,7 @@ function createPreferences({stage,button,byId}){
       else tone(440,.14,state.effects)
     }
     cast.bind(stage,'species')
+    byId('routePriority').onchange=e=>setPriority(e.target.value)
     byId('language').value=state.language
     byId('language').onchange=e=>{
       state.language=e.target.value
@@ -161,7 +176,7 @@ function createPreferences({stage,button,byId}){
       }catch{d.querySelector('small').textContent='화면 크기를 적용하지 못했습니다.'}
     }
   }
-  return {settings,advice,guide,portrait,cast,
+  return {settings,advice,guide,portrait,cast,priorityField,setPriority,routeOrder:()=>state.routePriority.split(','),
     // [pitch, length, wait] in Hz and seconds; follows the sound effects setting.
     chime(notes){for(const [hz,length,wait] of notes)tone(hz,length,state.effects,wait)}}
 }

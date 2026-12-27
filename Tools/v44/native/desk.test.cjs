@@ -24,7 +24,9 @@ async function test(){
       })) if(/[가-힣]/.test(text)) drawn.add(text)
       const clipped = await page.evaluate(()=>[...document.querySelectorAll('main button,main input,main section,main dialog')].filter(el=>{
         const box = el.getBoundingClientRect()
-        return box.top<0 || box.left<0 || box.bottom>innerHeight || box.right>innerWidth ||
+        const strip=el.matches('.frontage [data-facility]') && getComputedStyle(el.parentElement).overflowX==='auto'
+        const bounds=strip?el.parentElement.getBoundingClientRect():box
+        return box.top<0 || bounds.left<0 || box.bottom>innerHeight || bounds.right>innerWidth ||
           el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1
       }).map(el=>[el.id||el.className,el.scrollHeight,el.clientHeight,el.scrollWidth,el.clientWidth]))
       assert.deepEqual(clipped,[])
@@ -94,6 +96,8 @@ async function test(){
           goods[good].holding=row.holding
           row.side=selling?'sell':'buy'
           row.receipt=selling?18:17
+          row.from=0
+          row.orderWeek=1
           row.tax=selling?'3':'0'
           row.fee=selling?'4':'1'
           view.ledger.push(row)
@@ -102,7 +106,7 @@ async function test(){
         throw Error(op)
       }}
     },boards)
-    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js','places.js']) await page.addScriptTag({path:path.join(__dirname,file)})
     await page.addScriptTag({path:path.join(__dirname,'company.js')})
     await page.addScriptTag({path:path.join(__dirname,'journey.js')})
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
@@ -228,10 +232,15 @@ async function test(){
     assert.equal(await page.locator('#routeBook').count(),0)
     await search.dispatchEvent('compositionend')
     assert.equal(await page.locator('#siteResults button').count(),1)
+    await page.click('#toggleIndex')
+    await search.press('ArrowDown')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'result1')
+    await page.click('#toggleIndex')
     await search.press('Enter')
     assert(await page.isVisible('#routeBook'),await page.evaluate(()=>[document.activeElement.id,document.querySelector('#siteResults')?.innerText,document.querySelector('#stage').innerText.slice(-150)].join(' / ')))
     await page.keyboard.press('Escape')
     assert(await search.isVisible())
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'result1')
     await page.evaluate(()=>{
       window.mapFixture.nodes.splice(2)
       window.testView.journey.place={tile:0}
@@ -305,6 +314,21 @@ async function test(){
       await page.click('#previewBusiness')
       await page.waitForSelector('#business')
       assert.deepEqual(await page.evaluate(()=>window.draft),expected)
+      if(expected.kind==='BuyMiningRight'){
+        assert(await page.locator('dialog h3').evaluate(heading=>{
+          const line=heading.firstChild, amount=line.textContent.indexOf('0 실버')
+          if(amount<0)return false
+          // Put the wrap point inside the unit even with the test browser's fallback font.
+          heading.style.width='max-content'
+          heading.style.width=(heading.offsetWidth-2)+'px'
+          const range=document.createRange()
+          range.setStart(line,amount)
+          range.setEnd(line,amount+'0 실버'.length)
+          const intact=range.getClientRects().length===1
+          heading.style.width=''
+          return intact
+        }), 'Keep the mining fee and its unit on one line')
+      }
       await checkLayout()
       await page.keyboard.press('Escape')
     }
@@ -461,6 +485,11 @@ async function test(){
     await page.click('#city')
     await checkLayout()
     assert.match(await page.innerText('.cityPanel'),/주식 상장 시설 없음/)
+    await page.focus('.frontage [data-facility]:last-child')
+    assert(await page.evaluate(()=>{
+      const el=document.activeElement,box=el.getBoundingClientRect(),strip=el.parentElement.getBoundingClientRect()
+      return box.left>=strip.left-1 && box.right<=strip.right+1
+    }),'The last facility must scroll into view on focus')
     await page.click('#map')
     await page.evaluate(()=>{
       window.mapFixture.localListings=Array.from({length:6},(_,i)=>({name:'mill',facility:10+i}))
@@ -619,6 +648,8 @@ async function test(){
     assert.deepEqual(await page.evaluate(()=>window.orders),[])
     await page.click('#preview')
     await page.evaluate(()=>{const buy=document.querySelector('#buy');buy.click();buy.click()})
+    await page.waitForSelector('#receiptRow17')
+    assert.match(await page.innerText('.lastTrade'),/최근 주문 · 1주차 · 수도 · 통화 미상/)
     await checkLayout()
     await page.click('#ledger')
     await page.waitForFunction(()=>document.querySelector('#cash')?.textContent.includes('현금 0골드 79실버'))

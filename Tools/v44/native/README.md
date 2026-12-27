@@ -26,7 +26,7 @@ To export the sources, choose a new folder outside the repository. For example, 
 
 ## Scope
 
-The small free map at seed 1 had 28 settlements and 150 directed links in the design audit. Both free modes and the chapters read the engine's hex tiles, road connections and route geometry. A link without tile geometry stays in the list without a guessed line on the map. Select a destination to see base times before departure. The inset on the overland quote shows the selected path and stays with the confirmed journey. Zoom out for the whole world, drag or use Tab. Select the current site to see local exchange listings and enter the market.
+The small free map at seed 1 had 28 settlements and 150 directed links in the design audit. Both free modes and the chapters read the engine's hex tiles, road connections and route geometry. A link without tile geometry stays in the list without a guessed line on the map. Select a destination to see base times before departure. In free play, rank cost, time and safety in Settings (F10) or on the overland quote. Changing the order refreshes the estimate and recommendation and saves your choice for next time. You can depart by any available route. The inset follows the confirmed path. Zoom out for the whole world, drag or use Tab. Select the current site to see local exchange listings and enter the market.
 
 Free-mode purchases, sales, consignments, withdrawals and cargo transfers settle immediately without advancing the week. Open a ledger receipt for fills, fees, tax, net amount and status. Only a whole open purchase from the current week can be cancelled. Scenario trades still settle weekly.
 
@@ -62,7 +62,7 @@ Choose one of three chapters. Objectives show contracts, dialogue, time and acco
 
 Open How net profit is calculated in the final accounts to check share and bond valuations, starting funds and the sign of other costs.
 
-Save one chapter manually in `story-p4-v2.slot`, separate from free play. Resume rebuilds the world and replays successful commands. A checksum mismatch on the resulting view blocks loading. Compatibility across versions is unverified.
+Save one chapter manually in `story-p4-v2.slot`, separate from free play. Resume rebuilds the world and replays successful commands. If the replayed state differs from the saved one, the game explains why it cannot resume and leaves the file intact. Different versions can produce different outcomes even with the same save format. Cancel the overwrite prompt when saving a new chapter to keep the previous file.
 
 ## Phase 6 reports
 

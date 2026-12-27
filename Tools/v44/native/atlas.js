@@ -546,6 +546,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
             if(imeComposing || e.isComposing || e.keyCode===229)return
             if(e.key==='Enter' || e.key==='ArrowDown'){
               e.preventDefault()
+              if(compact)toggle.click()
               const first=stage.querySelector('#siteResults button')
               if(e.key==='ArrowDown')first?.focus()
               else if(!e.repeat) first?.click()

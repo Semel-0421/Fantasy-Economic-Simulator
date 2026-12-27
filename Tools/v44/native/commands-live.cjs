@@ -560,6 +560,8 @@ const staged = {
     const effect = id=>(a,b,row)=>{
       const pair = [a,b].map(v=>facility(v,id).rightThrough??null)
       assert.notDeepEqual(pair[0],pair[1])
+      assert.equal(pair[1],row.validThrough)
+      assert.equal(BigInt(a.balance)-BigInt(b.balance),BigInt(row.cost))
       return {right:pair,fee:row.cost,validThrough:row.validThrough,renewal:row.renewal,balance:[a.balance,b.balance]}
     }
     let site = await owned(null)
@@ -575,8 +577,16 @@ const staged = {
       site = await owned(left)
       await t.company('BuyMiningRight',{id:site.id,effect:(a,b,row)=>({left,...effect(site.id)(a,b,row)})})
     }
-    await owned(10,[{do:'fund',coins:0}])
-    site = (await t.desk.view()).holdings.facilities.find(f=>f.owned)
+    for(const {effect,quote,result,ledger} of t.rows){
+      const {fee,left,renewal}=effect
+      // This mine has no output in the preceding year. Only the first right has a fee.
+      if(left==null)assert(BigInt(fee)>0n)
+      else assert.equal(fee,'0')
+      assert.equal(renewal,left!=null && left>=0)
+      const line=(renewal?'갱신':'취득')+' · 수수료 '+money(fee,false)
+      for(const text of [quote,result,ledger])assert(text.includes(line),text)
+    }
+    site = await owned(null,[{do:'fund',coins:0}])
     const poor = await t.desk.refusal('previewBusiness',mine(site.id))
     assert.match(poor,/부족/)
     t.rows.at(-1).checks.push('no funds: '+poor)

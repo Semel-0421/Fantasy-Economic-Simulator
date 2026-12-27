@@ -57,6 +57,16 @@ const result=()=>recent(local,row,()=>'Fruit',String)
 assert.match(result(),/id="receiptRow7"/)
 assert.match(result(),/-1 골드 23 실버/)
 assert.match(result(),/3개/)
+const names={place:s=>s.replaceAll('&','&amp;'),wallet:(_,n)=>'Currency '+n}
+function abroad(continent){
+  const atlas={nodes:[{id:5,name:'Here',continent:1},{id:0,name:'Far & Away',continent}]}
+  return recent({...local,atlas},{...row,from:0,orderWeek:2,week:3},()=>'Fruit',String,names)
+}
+assert.match(abroad(0),/최근 주문 · 2주차 · Far &amp; Away · Currency 0/)
+assert.match(abroad('Aurelia'),/Far &amp; Away · Aurelia/)
+assert.match(abroad(undefined),/Far &amp; Away · 통화 미상/)
+assert.doesNotMatch(abroad(0),/Here|Currency 1|3주차/)
+assert.doesNotMatch(result(),/undefined|null/)
 const short={...row,requested:8,qty:6}
 const partial=()=>recent(local,short,()=>'Fruit',String)
 assert.match(partial(),/매입 · 부분 체결 · 6 \/ 8개/)

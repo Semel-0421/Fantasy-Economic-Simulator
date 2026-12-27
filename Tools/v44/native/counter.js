@@ -420,7 +420,10 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       stage.innerHTML='<section class="paper counterList">'+menu+left+'</section>'+
         '<section class="paper counterForm officeInfo" tabindex="0">'+right+'</section>'
       byId('group').onchange=changeGroup
-      ;(byId('office-'+visit.key)??byId('bankDirectory')??byId('accountList')).focus()
+      const origin=byId(visit.origin)
+      visit.origin=null
+      const active=byId('office-'+visit.key)??byId('bankDirectory')??byId('accountList')
+      ;(origin && !origin.disabled?origin:active).focus()
       return
     }
     if(group===groups.length && v.privateBanks?.length){
@@ -509,9 +512,11 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       const selected=item?.bank??v.privateBanks?.find(b=>b.local&&b.main)
       choice=Math.max(0,v.privateBanks?.indexOf(selected)??0)
       page=0;op=groups[group]?.[1];visit.list=false
+      visit.origin=target.id
       visit.post=!directory&&item.key==='post'
     }else if(visit?.list && target.id==='accountList'){
       group=groups.length-2;op=undefined;page=0;visit.list=false
+      visit.origin=target.id
     }else if(target.id==='accounts')reset(groups.length-2)
     else if(target.id==='town'||target.dataset.place){reset(groups.length-1);placeKey=target.dataset.place}
     else if(target.dataset.task){

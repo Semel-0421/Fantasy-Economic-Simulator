@@ -815,7 +815,10 @@ impl Progress {
             .finalize()[..]
             != expected
         {
-            return Err(BAD_STORY.into());
+            return Err(
+                "시나리오 진행 상태가 저장 당시와 달라 불러올 수 없습니다. 파일은 그대로입니다."
+                    .into(),
+            );
         }
         Ok((log, game, snap))
     }

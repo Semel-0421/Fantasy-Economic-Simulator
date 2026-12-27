@@ -40,6 +40,10 @@
 #desk .extras label input[type=checkbox]{width:32px}
 #desk .extras label output {width:70px;text-align:right}
 #desk .extras .pagination {margin-top:18px;justify-content:flex-end}
+@media (max-height:840px) {
+  #desk dialog.extras:has(#routePriority) {max-height:94vh;padding-block:20px}
+  #desk .extras:has(#routePriority) label {margin-block:8px}
+}
 #desk .advice {display:grid;grid-template-columns:224px 1fr;align-items:center;gap:26px;line-height:1.45;word-break:keep-all}
 #desk .advice img {width:224px;height:280px;object-fit:cover;border:3px solid #915838;background:#ae8962}
 #desk .advice small {font-size:19px;color:#175953}

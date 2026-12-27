@@ -20,8 +20,30 @@ async function main(){
     await desk.click('#siteResults [data-node="'+destination+'"]')
     await desk.click('#previewPlannedJourney')
     assert.equal(await desk.dialog().locator('[id^="journey-"]').count(),3)
+    const order=['safety','time','cost']
+    await page.selectOption('#routePriority',order.join(','))
+    await desk.idle()
+    const payload=bridge.log.findLast(r=>r.op==='previewPlannedJourney').payload
+    assert.deepEqual(payload.order,order)
+    const quote=await rpc('previewPlannedJourney',payload)
+    assert.deepEqual(quote.order,order)
+    assert.match(await page.innerText('[data-way="'+quote.recommended+'"]'),/추천/)
     await desk.click('#cancel')
+    for(const invalid of [null,['cost'],['cost','cost','time'],['cost','time','other']]){
+      assert(await desk.refusal('previewPlannedJourney',{...payload,order:invalid}))
+      assert(await desk.refusal('plannedJourney',{...payload,order:invalid,way:'cost'}))
+    }
+    assert.deepEqual(await desk.view(),start)
+    await desk.click('#previewPlannedJourney')
+    await desk.click('#journey-safety')
+    const confirmed=bridge.log.findLast(r=>r.op==='plannedJourney')
+    assert(confirmed.ok)
+    assert.deepEqual(confirmed.payload,{...payload,way:'safety'})
+    assert.deepEqual((await desk.view()).journey.place.way,quote.ways.find(w=>w.way==='safety').tiles)
 
+    await desk.title()
+    await desk.begin('load')
+    assert.deepEqual(await desk.view(),start)
     const available=(await rpc('tilesInReach',{guards:false})).filter(r=>r.affordable)
     const index=available.findIndex(r=>geo.map_tiles.node[r.tile]===-1)
     assert(index>=0)

@@ -64,9 +64,10 @@ assert.equal(fill({kind:'SellShort',value:'5',filled:6},false),'')
 console.log('PASS separate estimated and actual fills without inferred quantities')
 
 const stage={dataset:{}},fields=new Map()
+let focused
 const byId=id=>{
   if(!stage.innerHTML.includes('id="'+id+'"'))return null
-  if(!fields.has(id))fields.set(id,{focus(){},value:'0',dataset:{}})
+  if(!fields.has(id))fields.set(id,{focus(){focused=id},value:'0',dataset:{}})
   return fields.get(id)
 }
 const api=vm.runInContext(fs.readFileSync(__dirname+'/counter.js','utf8')+'\ncreateCounter',context)({
@@ -97,6 +98,7 @@ assert.match(fields.get('bankInput').innerHTML,/aria-describedby="amountHelp".*i
 assert.deepEqual({...api.payload()},{bank:0,index:1})
 assert(api.back())
 assert.match(show(),/id="office-post"[^>]+aria-pressed="true"/)
+assert.equal(focused,'openOffice')
 const directory=click('bankDirectory')
 assert.match(directory,/value="0">PrivateBankTransfer/)
 assert.match(directory,/<summary>현지 금융 정보<\/summary>/)
@@ -104,6 +106,9 @@ Object.assign(banks[0],{loanRoom:'0',terms:[],rights:[],units:0,shares:0,feePerm
 fields.get('privateBank').onchange({target:{value:'0'}})
 assert(api.back())
 assert.match(show(),/id="office-post"[^>]+aria-pressed="true"/)
+assert.equal(focused,'bankDirectory')
+click('office-trade',{office:'trade'})
+assert.equal(focused,'office-trade')
 assert(api.back())
 assert.doesNotMatch(show(),/id="office-post"/)
 assert.equal(api.back(),false)
@@ -159,6 +164,7 @@ assert.match(click('localBanks'),/id="accountList"/)
 assert.match(click('accountList'),/자산·부채 및 보유 내역/)
 assert(api.back())
 assert.match(show(),/이곳에는 금융 창구가 없습니다/)
+assert.equal(focused,'accountList')
 assert(api.back())
 local.bankHere.onTheRoad=true
 assert.equal(offices(local).length,0)

@@ -98,7 +98,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       hint='납부할 세금을 제외한 금액만 인출할 수 있습니다.'
     } else if(kind==='SetFacilityControl') fields=select('mode','변경할 방식',Object.entries(modes))
     else if(kind==='SetFacilityRequests') fields=select('posting','게시 여부',[[1,'허용'],[0,'중단']])
-    else if(kind==='BuyMiningRight') hint='유효 기간이 1년 이하로 남으면 갱신할 수 있습니다. 수수료는 현지 개인 지갑에서 지불합니다.'
+    else if(kind==='BuyMiningRight') hint='마지막 1년에 갱신할 수 있습니다. 같은 광산에서 같은 금속의 광업권을 다시 받으면 전년도 채굴량으로 수수료를 정합니다. 채굴량이 없으면 0실버입니다. 현지 개인 지갑에서 냅니다.'
     else if(kind==='ExpandFacility') hint='한 단계 확장합니다. 필요한 비용을 확인하세요.'
     else if(kind==='RepurposeFacility'){
       fields=select('use','새 업종',h.uses.map((key,i)=>[i,facilityName(key)]))
@@ -157,7 +157,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
         }
         case 'SetFacilityControl': return modes[r.mode]
         case 'SetFacilityRequests': return r.on?'허용':'중단'
-        case 'BuyMiningRight': return (r.renewal?'갱신':'신규')+' · 수수료 '+money(r.cost)+(r.validThrough!=null?' · '+number(r.validThrough)+'주차까지 유효':'')
+        case 'BuyMiningRight': return (r.renewal?'갱신':'취득')+' · 수수료 '+money(r.cost)+(r.validThrough!=null?' · '+number(r.validThrough)+'주차까지 유효':'')
         case 'RepurposeFacility': return facilityName(r.def_key)
         case 'MoveCargo': return (r.to_warehouse?'입고 ':'출고 ')+(r.name?label(r):'상품 #'+r.good)+' · 요청 '+number(r.quantity)+'개'+(r.moved==null?'':' · 실제 '+number(r.moved)+'개')
         default: return money(r.cost)

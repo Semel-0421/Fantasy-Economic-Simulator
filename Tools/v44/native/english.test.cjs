@@ -12,6 +12,7 @@ assert.equal(load(undefined).english,false)
 const t=load('en').translateEnglish
 for(const [korean,english] of [
   ['27주차','Week 27'],
+  ['시나리오 진행 상태가 저장 당시와 달라 불러올 수 없습니다. 파일은 그대로입니다.','This chapter no longer matches the saved state. Your save is unchanged.'],
   ['우편환 확인','Confirm money order'],
   ['우편환 처리 결과','Money order result'],
   ['우편환 처리 결과를 장부에 기록했습니다.','The money order result is in the ledger.'],
@@ -46,6 +47,7 @@ for(const [korean,english] of [
   ['시설 매입 #12 · 교역 · 6,841 코인','Buy business #12 · Trade · 6,841 coins'],
   ['창고 입출고 #12 · 입고 Cheese · 하급 · 요청 3개 · 실제 1개','Move cargo #12 · Stored Cheese · Low · 3 units requested · 1 unit moved'],
   ['운영 자금 #12 · 인출 50 코인','Business cash #12 · took out 50 coins'],
+  ['광업권 구매·갱신 #4 · 취득 · 수수료 0 실버 · 79주차까지 유효','Buy or renew mining right #4 · purchase · fee 0 silver · valid up to week 79'],
   ['광업권 구매·갱신 #4 · 신규 · 수수료 90 코인 · 79주차까지 유효','Buy or renew mining right #4 · new · Fee 90 coins · valid up to week 79'],
   ['입금 · 현금 500','Deposit · Cash 500'],
   ['시설 #3 · 주당 12 · 보유 3주','Business #3 · 12 a share · 3 shares held'],

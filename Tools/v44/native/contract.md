@@ -247,9 +247,10 @@ On `load` (free slot) or `storyResume` (story slot) of an older format: `{"ok": 
 - Free-mode territory views add journey.place with tile, region, road status, and automatic
   journey destination, route and elapsed weeks when active. An open tile has no arrival
   week. Journey.roadCargo lists discardable cart contents there.
-- previewPlannedJourney returns ways and a recommended criterion from destination,
-  guards, and insurance. plannedJourney takes those options and a way of cost, time, or
-  safety. The criterion priority is cost, time, safety. Legacy water uses travel.
+- previewPlannedJourney takes destination, guards, insurance and an optional order.
+  The order must list cost, time and safety once each. Older callers default to that
+  order. The reply includes the order, the three ways and the engine recommendation.
+  plannedJourney takes the same options and the selected way. Legacy water uses travel.
 - tilesInReach takes guards and returns paths, prices, and time used and left in permille.
   walkTiles takes tiles and guards, and leaveGoods takes good and quantity. Both advance
   the week after validation. There is no separate public remaining allowance or a

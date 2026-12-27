@@ -8,7 +8,8 @@ use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::columns::{read_list, write_col};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::capacity_output;
-use crate::agents::production::lines_of;
+use crate::agents::production::lines::Lines;
+use crate::agents::production::lines_cache::shared_lines;
 use crate::agents::production::seed::SeedSite;
 use crate::agents::production::upkeep::dividend_buffer;
 use crate::agents::requests::post::economics;
@@ -24,6 +25,7 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade};
 use fes_data::database::GameDatabase;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The base goods of the coin metals, by metal index.
 pub const METAL_KEYS: [&str; 2] = ["solith", "argen"];
@@ -645,8 +647,14 @@ impl System for MiningRightsSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         drop_gone_mines(ctx);
+        let mut lines = None;
         for (facility, _) in mines(&ctx.world, &ctx.services.database) {
-            renew_or_lapse(ctx, facility);
+            renew_or_lapse(ctx, facility, &mut lines);
+        }
+        #[cfg(feature = "testing")]
+        if let Some(lines) = lines {
+            let fresh = crate::agents::production::lines_of(ctx);
+            assert_eq!(*lines, fresh, "a sale of rights changes no line");
         }
         let SimContext {
             world, services, ..
@@ -679,27 +687,30 @@ fn drop_gone_mines(ctx: &mut SimContext) {
 }
 
 /// Whether the mine keeps its dividend buffer, at the costs of a full week, after it pays the fee.
-fn can_spare_fee(ctx: &SimContext, facility: usize) -> bool {
-    let (world, db) = (&ctx.world, &ctx.services.database);
-    let Ok(offer) = offer(world, &ctx.services, facility) else {
+/// `lines` is filled by the first mine that asks: a sale moves only coins and rights, so it holds
+/// for the whole pass.
+fn can_spare_fee(ctx: &mut SimContext, facility: usize, lines: &mut Option<Arc<Lines>>) -> bool {
+    let Ok(offer) = offer(&ctx.world, &ctx.services, facility) else {
         return false;
     };
+    let lines = lines.get_or_insert_with(|| shared_lines(ctx));
+    let (world, db) = (&ctx.world, &ctx.services.database);
     let (facilities, markets) = (world.get::<FacilityTable>(), world.get::<MarketStore>());
-    let week = economics(db, facilities, markets, &lines_of(ctx), facility);
+    let week = economics(db, facilities, markets, lines, facility);
     let buffer = dividend_buffer(&db.config, week.upkeep + week.inputs);
     facilities.cash[facility] - offer.fee >= buffer
 }
 
 /// An NPC mine buys the next right in the last year of the one it has when it can spare the fee,
 /// and at its end, or without one, when it can pay; the player uses `BuyMiningRight`.
-fn renew_or_lapse(ctx: &mut SimContext, facility: usize) {
+fn renew_or_lapse(ctx: &mut SimContext, facility: usize, lines: &mut Option<Arc<Lines>>) {
     let npc = ctx.world.get::<FacilityTable>().owner[facility] != OWNER_PLAYER;
     let turn = ctx.world.get::<SimClock>().turn;
     let rights = ctx.world.get::<MiningRights>();
     let left = rights
         .row(facility)
         .map_or(0, |row| rights.expires_turn[row] - turn);
-    if left > WEEKS_PER_YEAR || left > 0 && !(npc && can_spare_fee(ctx, facility)) {
+    if left > WEEKS_PER_YEAR || left > 0 && !(npc && can_spare_fee(ctx, facility, lines)) {
         return;
     }
     let SimContext {

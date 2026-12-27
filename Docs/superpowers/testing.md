@@ -6,7 +6,7 @@ How the engine test suite is laid out and run (2026-12-19, branch `claude/build-
 
 Run from `engine/`. A full run is heavy on memory and CPU, so tell the user before you start one.
 
-**Where tests run (user, 2026-12-19).** On the user's PC, run only the checks a push needs, after asking. Any other test work on pushed code goes to a cloud session started from the pushed branch. That covers investigating failures, long-gate runs, bisecting and repeated full runs.
+**Where tests run (user, 2026-12-19).** On the user's PC, run only the checks a merge needs, after asking. Any other test work on pushed code goes to a cloud session started from the pushed branch. That covers investigating failures, long-gate runs, bisecting and repeated full runs.
 
 | What | Command | Size |
 |---|---|---|

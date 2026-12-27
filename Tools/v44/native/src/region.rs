@@ -43,7 +43,7 @@ fn auction_funds(ctx: &SimContext) -> i64 {
         .filter(|&nation| nation_continent(r, nation) == continent)
         .flat_map(|nation| player_accounts(&ctx.world, nation))
         .map(|account| spendable_in(&ctx.world, r, account))
-        .fold(local_coins(ctx).max(0), i64::saturating_add)
+        .fold(local_coins(ctx), i64::saturating_add)
 }
 
 pub fn actions(ctx: &SimContext) -> Vec<Value> {

@@ -37,8 +37,8 @@ Both are in `fes-sim::integration`, `tests/credibility_state.rs`, and have one c
 
 **Cause: the statutory interest of W8.** Both tests write a debt with `accrual_turn: 50` and settle it in week 51. Since W8 (`e06a2d57`) such a debt is a week late and first grows by one week of the base rate (`grow_late_debts`, `agents/intermediation/interest.rs`). The surplus is that one week:
 
-- Test 2: 1,923 on 1,000,000, which is 1/520, one week at 10 % a year.
-- Test 1: 330,121 on a refund of 171,652,858 by the state, the same share, rounded up.
+- Test 2: 1,923 on 1,000,000, about 1/520, one week at 10 % a year.
+- Test 1: 330,121 on a refund of 171,652,858 by the state, 0.19232 %, the same share as the 65,495 below.
 
 Evidence, from runs apart from the full one:
 

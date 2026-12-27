@@ -1,8 +1,10 @@
 name: engine
 on:
+  # Work branches are pushed after every commit, so only rust-port, pull requests and manual runs start the full gate.
   push:
-    tags-ignore: ['**']
+    branches: [rust-port]
   pull_request:
+  workflow_dispatch:
   workflow_call:
     outputs:
       assets_only:

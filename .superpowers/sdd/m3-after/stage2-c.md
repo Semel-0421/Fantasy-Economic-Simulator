@@ -248,3 +248,325 @@ fmt and clippy (`-D warnings`, workspace, all targets and features) clean. Wasm 
 
 - Nothing for an auction without a buyer, for a bankrupt facility with a poor group, for the mining fee, or for the player's arrears at a winning bid. All four wait for a rule.
 - One seed.
+
+---
+
+# Part 3: who buys an auction nobody wins
+
+Model: Opus. Order of 12-27 with its corrections: B.1 went to the Seasons session, and A.6 to A.9 were added.
+
+| Commit | What |
+|---|---|
+| `169a42f8` | A.1 to A.6: buyers, falling reserve, the player's arrears; the test of B.2 |
+| `2653ecf2`, `e4882b08` | GDD: rule, config keys, DEC-039, changelog |
+| `7bfff135` | A.7: a bankrupt NPC facility whose group cannot fill its cash |
+| `a46c346a` | A.8: the shelf lots of a lost facility, with DEC-052 |
+| `34328faa` | A.9: the group is counted after the share consolidation |
+| `a202a77b` | Replay (a test tool): a turn's changes of title; see "Found on the way" |
+
+**In short**
+
+1. The large set closes 405 / 843 / 922 auctions a year. Before it was 25 / 76 / 104. Open at the end of year 3: 255, before 1,641.
+2. The list starts to grow again in year 3 (59, 128, 255 open): 39 rows stand at the floor, and nearly every refusal is "no cash". No family has the coins any more; see "What I read from it".
+3. A.7 meets 120 / 194 / 283 bankruptcies a year in the large set. No facility waits below zero without end any more (before A.7: 36 / 90 / 116 at the year ends).
+4. `agents.banks` takes 16.0 s of 143.3 s in year 3; in part 1b it took 1.5 of 101.2. See "Time".
+5. The client was joined into `rust-port` meanwhile. One line of it must follow the falling reserve; see "What the client needs".
+
+## What was built
+
+- **Reserve.** `AuctionTable::reserve_at(row, config, turn)`. The close, `Bid::validate` and `pending_auctions` use it. The stored `reserve_price` stays the first reserve; nothing new is saved. A first reserve under 1 stays what it is.
+- **Buyers.** `bank_system/auction_buyers.rs` reads the three tiers once for a pass and again after each sale. Under `testing` every use is compared with a fresh reading.
+- **The richest that cannot pay ends its tier**, since the others of the tier have less.
+- **The player's arrears (A.6).** Bid and arrears are checked together before a coin moves. The arrears go in as a transfer from the player to the facility, after the change of title and before the tax year starts. DEC-109's "its sale settles any arrears" now holds for the player; SYS-BANKING says so.
+- **A.7.** `take_over` has one way to the auction, `auction_off`, for a player's facility, a borrower's and one nobody refills. The proceeds follow K9: `write_off_facility` pays the residual to all holders by share, the old group's own part to the group, and cancels the shares. So outside holders get their part and the group does not get everything. Without a group the part stays with the bank.
+- **A.8.** `return_shelf` in `bankruptcy.rs`, called at the player's bankruptcy and in `hand_over` before the title changes, so the lots keep the player's cost. The cargo table has no limit but `i32`; nothing was refused or dropped.
+- **A.9.** `Desk::refill_as_paid_issue` regroups, then looks at the group's coins, then pays the whole sum or nothing, and says which. `take_over` asks it first and auctions the facility when it says no. The assert is gone. There is one regrouping for each bankruptcy, and none for a facility with a loan, as before. A group that was too poor from the start now also carries out a consolidation that is due before the facility goes, since the rule says the regrouping comes first.
+
+Three things to know on A.8:
+
+- A facility seized for the player's loan keeps producing while the bank holds it. What it made then and did not sell goes back to the player too, because the rule names all free lots of the facility.
+- The debt is written off only when the facility has no lot on **any** shelf, as `has_title` asks. With a far lot left, the debt at home stays as well.
+- Two older tests asked for the rule before A.8 and now ask for the new one, for the player's case only: `a_storage_debt_stays_with_the_lots_at_a_bankruptcy`, and `owned_lots::a_facility_with_unsold_output_goes_bankrupt` (it had "and keeps its lots" in its name).
+
+## Found on the way: replay lost the changes of title
+
+The full suite failed once, in `credibility_custody::a_turn_that_adds_a_group_beside_a_claim_replays`. The weekly company tax charges each posting to who held the facility then, and reads that from the changes of title in the turn's journal. The replay of a recorded turn did not carry them, so it charged another holder. The game was right; the test tool was not. It showed now because facilities change hands more often. The step record now carries them (`stats/save/replay.rs`), with a test of its own. Step files written before cannot be read any more; none is in the repository.
+
+## B.3: what assumes that a group sits where its facility stands
+
+Nothing breaks. A nation lies within one continent, so the currency is always the same, and state enterprises and companies already own facilities away from their seat. What follows from it:
+
+1. **Dividends go to the seat.** What a family passes on goes to the households of its own node, not to those of the facility (`upkeep.rs`).
+2. **Nobody invests in a facility bought from afar.** Investment looks only at families seated at the node and at their own facilities there (`investment.rs`). The new owner does not extend it or change its use, and the local family cannot. **This is the one consequence I would put to the user.**
+3. **Company tax differs from the lead's detail (f).** The yearly tax goes by the nation of the *facility* (`income_tax.rs`). Only a group in the quarterly regime pays at its seat (`tax/scope.rs`). I changed nothing.
+4. Company bonds and credit rooms use the nation of the seat.
+5. `bank_npc.set_off_claim` compares the nation where the group keeps its deposit with the lender's, so there is no set-off for a family from another nation.
+6. Hiring and `fund_group_cash_from` compare currencies only.
+
+A state enterprise's facility goes to the auction under A.7 like any other. I did not count how many did.
+
+## Tests
+
+`bank_system/auction_rule_tests.rs`, `handover_tests.rs`, `lost_shelf_tests.rs`, `tax_books/taxpayers.rs`, `tests/share_capital.rs`. "Failed before" was seen with the piece taken out again.
+
+| Test | Failed before |
+|---|---|
+| Reserve by turn: before the cut, each step, floor, never below 1, first reserve 1 and 0, cut 0 and 1000, floor 0 and 1000 | yes |
+| A family buys once the reserve has fallen to its cash | yes |
+| A bid must reach the lowered reserve, and wins with it | yes |
+| A player's loan counts on the lowered reserve (`pending_auctions`) | yes |
+| A save between two cuts gives the same reserve | yes |
+| Node before nation before continent | yes |
+| The richest of a tier; a tie goes to the lowest id | yes |
+| A tier that cannot pay passes to the next | yes |
+| No able family: the world stays byte-equal (also with a rich guild, a family abroad and the player's group) | no, it guards |
+| A family from the nation or the continent pays reserve and start cash, coins equal | yes |
+| The player's arrears: cash 900, 0, -40; from coins, then deposits | yes |
+| The bid without the arrears does not win; then a family buys | yes |
+| A.7: poor group and no group: seized, coins equal, save and load, proceeds to the old group or the bank | yes |
+| A.8: free lots at home go back at their cost, reserved and far lots stay, taken out inside the period and not after, save and load | yes |
+| A.8: a lot under an agent stays | yes |
+| A.8: seized for the player's loan and sold to another | yes |
+| A.8: an NPC facility keeps its lots; the player wins its facility back | no, they guard |
+| A.9: the consolidation takes the refill: nothing is paid in, no panic, coins equal | yes (the assert) |
+| A.9: one coin more or less after the consolidation: restarted or auctioned; one consolidation | yes (the assert) |
+| Replay: each change of title after the cursor; one past the postings is refused | yes |
+| B.2: a facility sold twice in one turn, each posting to its holder then, in all three lists | no, as today |
+| Config: five values out of range | new keys |
+
+`credibility_debasement::no_debasement_below_the_floor_and_supply_passes_the_path_only_by_extra_pieces` passes on this branch with the joined mining fee (`415a4159`, merged from `d7d4520a`; one conflict in the changelog, both sides kept).
+
+The free map has one nation on each continent, so the rule tests split one of them in the test.
+
+## Runs
+
+The runs are of the code with A.9. They give the same world hashes at every year end as the runs before A.8 and A.9: the runs have no facility of the player, and no consolidation fell due at a bankruptcy.
+
+Two small runs, 265 weeks, `testing` on, seed 1: coin gap 0 in every week, every self-check passed, every year-end save loads to the same bytes.
+
+| Year | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Flat: closed (node / nation / continent) | 2 / 18 / 0 | 2 / 11 / 0 | 2 / 8 / 0 | 0 / 12 / 0 | 0 / 9 / 0 |
+| – open at the year end | 6 | 0 | 6 | 2 | 1 |
+| – refused: no cash / asking price | 383 / 0 | 168 / 0 | 149 / 4 | 86 / 7 | 8 / 10 |
+| – bankruptcies, of them by A.7 | 14, 3 | 4, 0 | 4, 3 | 0, 0 | 1, 1 |
+| Living: closed (node / nation / continent) | 5 / 1 / 0 | 2 / 2 / 0 | 0 / 13 / 0 | 5 / 15 / 0 | 4 / 8 / 0 |
+| – open at the year end | 0 | 3 | 0 | 0 | 0 |
+| – refused: no cash / asking price | 0 / 13 | 0 / 2 | 0 / 10 | 0 / 20 | 0 / 12 |
+| – bankruptcies, of them by A.7 | 0, 0 | 2, 1 | 3, 2 | 3, 1 | 0, 0 |
+
+No row stood at the floor in either run. Neither map can show the third tier: each continent has one nation.
+
+Three years of the large set, game build, one worker: coin gap 0, the saves load to the same bytes. "Without A.7" is a run of the same code before A.7; "part 1b" is the table above.
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| Closed in the year | 405 | 843 | 922 |
+| – by the player | 0 | 0 | 0 |
+| – by the family of the node | 75 | 75 | 35 |
+| – by a family of the nation | 313 | 603 | 469 |
+| – by a family of the continent | 17 | 165 | 418 |
+| – without A.7 | 327 | 658 | 728 |
+| – part 1b | 25 | 76 | 104 |
+| Open / due at the year end | 59 / 40 | 128 / 104 | 255 / 237 |
+| – without A.7, open | 64 | 64 | 116 |
+| – part 1b, open | 427 | 1,080 | 1,641 |
+| Rows at the floor at the year end | 0 | 0 | 39 |
+| – without A.7 | 0 | 0 | 6 |
+| Refused: no family | 0 | 0 | 0 |
+| Refused: no cash | 46 | 627 | 9,826 |
+| Refused: asking price | 321 | 500 | 79 |
+| Refused: pending title, reserve abroad | 0 | 0 | 0 |
+| Bankruptcies | 263 | 507 | 616 |
+| – with a bank loan | 82 | 152 | 161 |
+| – by A.7 | 120 | 194 | 283 |
+| – part 1b, all | 181 | 257 | 276 |
+| At the bankruptcy limit and not handled, year end | 0 | 0 | 0 |
+| – without A.7 | 36 | 90 | 116 |
+| Shelf lots | 445,654 | 693,155 | 920,536 |
+| – of facilities held by a bank | 3,105 | 7,063 | 16,952 |
+| – part 1b, held by a bank | 24,656 | 91,917 | 192,681 |
+| `agents.banks`, seconds, of the year's | 3.18 of 85.6 | 10.38 of 110.4 | 16.02 of 143.3 |
+| – part 1b | 0.37 of 80.9 | 1.09 of 95.0 | 1.53 of 101.2 |
+| Cash of all 1,500 families, millions | 397.9 | 240.5 | 158.4 |
+| – without A.7 | 404.3 | 281.8 | 187.7 |
+| – part 1b | 529.0 | 490.2 | 344.4 |
+| Facilities whose family sits elsewhere / such families | 320 / 116 | 991 / 343 | 1,625 / 648 |
+
+**What I read from it.** The three tiers work while families have coins. After year 3 the richest family of a continent has 0.27 to 0.44 million, and the middle one of the due facilities asks 0.42 to 0.68 million there (reserve and start cash). So from there on only a cheap facility finds a buyer, whatever the tier. The purchases themselves take part of the coins: the families hold 186 million less than in part 1b. But they also fell there, from 529 to 344 million in two years, with hardly a purchase. The purchases are spread over many families, not on a few. Whether the list goes on growing needs a longer run and is for the balancing. More bankruptcies than in part 1b are partly A.7, which counts facilities that stood below zero uncounted before.
+
+**Time.** `agents.banks` takes about 17 ms for each close in year 3. Part 1b put 7 ms of a close down to the walk over all shelf lots, and a close now also reads titles and buyers again. I did not measure the parts. The index of the Seasons session removes the walks. The rest of the turn is slower as well, by 28 s in year 3. I did not look for the cause; the two runs were made at different times on a shared machine, so part of it can be the machine.
+
+## Documents
+
+SYS-BANKING (rule, placeholders, close), SYS-PRODUCTION, SYS-INVENTORY, SYS-INTEREST-GROUPS, 02_Data_Formats (three keys, [Draft] 4 / 100 / 300), DEC-039 and DEC-052 amended with the date, CHANGELOG.
+
+## What the client needs
+
+I changed nothing under `Tools/v44`.
+
+- **`native/src/region.rs:136`** gives the least bid from `auctions.reserve_price[i]`, which is only the first reserve. It must read `auctions.reserve_at(i, &config, turn)`. Until then the form shows too high a least bid once the reserve has fallen; the engine itself accepts the lower one.
+- **The arrears.** A bid wins only when the player can pay the bid and `max(0, -cash)` of the facility at the close, from coins and free deposits of its continent. The form shows neither. The arrears can still change until the close, so it is a figure "as of today".
+- **`Desk::refill_as_paid_issue`** returns a bool now; the client does not call it.
+- For A.8 nothing: `holdings.rs` already lists what a lost warehouse holds.
+
+## Checks
+
+- Full default suite once over everything of this order, on `bf40e8c6`: 3,492 passed, 96 skipped by their own marks, 982 s. A run before it had the one failure told in "Found on the way".
+- After that only `415a4159` came, the mining fee from `rust-port`. On it 359 tests passed: auctions, bankruptcy, shares, owned lots, replay, custody, metals and mining rights, and the test above. The full suite did not run again.
+- The client was not built here; the container lacks its system libraries.
+
+fmt and clippy (`-D warnings`, workspace, all targets and features) clean. Wasm leftovers met: none.
+
+## Not done
+
+- B.1, the index by owner: with the Seasons session. I had written it but not committed it, and took it out again.
+- The bank ending an auction, the mining fee: no rule, not in this order.
+- One seed, three years.
+
+---
+
+# Part 3b: with the joined shelf lots
+
+Model: Opus. Part 3 (`678e7e05`) and part 2 of the Seasons session (`c8394f9c`, `origin/claude/eager-planck-4wbhpn`) in one local scratch merge. The merge is not pushed, and no code of either package changed.
+
+## In short
+
+- **The two join without a conflict.** The default suite passes and the coins stay whole.
+- **A close no longer takes long.** `agents.banks` takes 0.31 s of year 3 instead of 16.02 s.
+- **One fault, before the merge into `rust-port`:** the Seasons tip should fail clippy. See "The fault".
+
+## 1. Conflicts
+
+None. Git joined the three files both sides change by itself: `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md` and `engine/fes-sim/tests/owned_lots.rs`. The second package to join has nothing to resolve by hand, as long as neither changes again.
+
+I also read the shared ground for a conflict git cannot see, and found none. `return_shelf` takes only free lots off the shelf, and lots are joined at the end of the week, after every close. The change of title and `has_title` go through the index by owner.
+
+## 2. The default suite
+
+3,527 passed, 96 skipped by their own marks, 832 s, on the merge without any other change. fmt clean.
+
+### The fault
+
+`cargo clippy --workspace --all-targets --all-features -- -D warnings` stops at `engine/fes-sim/src/pipeline.rs:289`: `finish_turn` has 81 lines of code, the limit is 80 (`too_many_lines`). The mining fee (`d7d4520a`) and the joined lots (`finish:join_lots`) each added a line. The file is the same at `c8394f9c`, so part 3 has no share in it. I ran clippy on the merge only, not on `c8394f9c` itself. I fixed nothing.
+
+## 3. Three years of the large set
+
+Game build, seed 1, one worker, timers on. Coin gap 0 in every week, and the saves of all three year ends load to the same bytes.
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| Closed in the year (part 3) | 415 (405) | 895 (843) | 922 (922) |
+| – by the family of the node | 68 (75) | 94 (75) | 21 (35) |
+| – by a family of the nation | 324 (313) | 649 (603) | 503 (469) |
+| – by a family of the continent | 23 (17) | 152 (165) | 398 (418) |
+| Open at the year end | 54 (59) | 86 (128) | 139 (255) |
+| Due at the year end | 40 (40) | 71 (104) | 123 (237) |
+| Rows at the floor at the year end | 0 (0) | 0 (0) | 4 (39) |
+| Refused: no cash | 12 (46) | 384 (627) | 5,617 (9,826) |
+| Refused: asking price | 311 (321) | 644 (500) | 132 (79) |
+| Refused: no family, pending title, reserve abroad | 0 | 0 | 0 |
+| Bankruptcies | 244 (263) | 406 (507) | 554 (616) |
+| – with a bank loan | 125 (82) | 189 (152) | 203 (161) |
+| – by A.7 | 69 (120) | 97 (194) | 175 (283) |
+| Shelf lots | 246,970 (445,654) | 279,007 (693,155) | 324,878 (920,536) |
+| – of facilities held by a bank | 1,587 (3,105) | 1,870 (7,063) | 3,514 (16,952) |
+| Cash of all 1,500 families, millions | 410.8 (397.9) | 253.3 (240.5) | 175.1 (158.4) |
+| Facilities whose family sits elsewhere / such families | 328 / 117 (320 / 116) | 1,040 / 308 (991 / 343) | 1,670 / 610 (1,625 / 648) |
+| `agents.banks`, seconds | 0.22 (3.18) | 0.28 (10.38) | 0.31 (16.02) |
+| The year, seconds | 59.9 (85.6) | 64.4 (110.4) | 73.2 (143.3) |
+
+The economy differs from part 3 for two reasons I did not separate: joined lots round differently, and the runs of part 3 were made before the mining fee came in from `rust-port`. It is one seed.
+
+The seconds were not taken side by side: part 3 ran earlier on this shared machine. The drop of `agents.banks` is far too large to come from that. The drop of a whole year can partly.
+
+## 4. Where the time of a close goes
+
+The timers are in the scratch merge only. Seconds of the year:
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| All auctions (`bank/auctions`) | 0.017 | 0.038 | 0.046 |
+| – titles read again | 0.000 | 0.000 | 0.000 |
+| – buyers read again | 0.007 | 0.015 | 0.017 |
+| – refused rows | 0.000 | 0.001 | 0.002 |
+| – the closes | 0.009 | 0.022 | 0.026 |
+| – – proceeds | 0.006 | 0.014 | 0.016 |
+| – – – of it the write-off of the shares | 0.004 | 0.011 | 0.012 |
+| – – change of title | 0.002 | 0.005 | 0.008 |
+| – – – of it the shelf lots | 0.002 | 0.005 | 0.007 |
+| Joining the lots at the end of the week (`finish:join_lots`) | 0.418 | 0.388 | 0.450 |
+
+A close with everything read again takes 0.05 ms in year 3; part 3 had about 17 ms. Nearly all of the 17 ms was the walk over all shelf lots, as part 1b supposed. The largest single part left is reading the buyers again, 0.02 ms a close. There is nothing here worth optimising.
+
+The rest of `agents.banks` is lending (0.18 s) and serving loans (0.08 s).
+
+# Part 3c: after the review
+
+Model: Opus. The repair of the three findings on part 3. Commits after `678e7e05`: `f06bdf75` (F1, F2), `0ca29108` (F3), `4f4e812d` (the rest of F1). No rule, value, document or save version changed.
+
+## In short
+
+- **F1 is repaired,** and the same fault existed for families: **a family's cash can fall between its check and the payment.** The old code stopped the game there too. See F1.
+- **F2 and F3 are repaired** as ordered.
+- The client needs nothing new.
+
+## F1: the arrears leave the buyer's hands first
+
+`agents/bank_system.rs`, `close`. Bid and arrears are now taken together, before `distribute_auction_proceeds`:
+
+1. The arrears are read (`buyers_contribution`), and `gather` brings bid plus arrears from the player's deposits into their purse. It has no assert.
+2. The bid is paid. Then `reserve_order_cash` takes the arrears out of the buyer's hands. They wait there, outside every balance the write-off can draw on.
+3. After the change of title, `hand_over` pays the arrears from what was held and gives back what is not needed. The posting is still made after the change of title, so it falls into the same books and the same tax week as before.
+
+The two asserts left in `close` (`paid == price`, `held || contribution == 0`) read a balance checked just before, and no coin moves in between.
+
+**Why a family needs the same hold.** The order asked for one line on why a family's cash cannot fall. It can. A bank's fund that is short of the facility must buy the share back at the write-off. For the coins it sells its other holdings (`share_capital/companies.rs`, `pay_for_short` → `private_banks/fund.rs:492` → `private_banks/invest.rs:49`). If it holds shares of another facility of the buying family, the family buys them back from its own cash (`asset_prices.rs:438`). The old code then failed with `left 0, right 28321`. This holds for every family, the old group buying back included, so all of them go through the same hold.
+
+**A purse below zero.** `player_means` counted it as nothing, but a payment nets it. The deposits then gave too little. Both now read the purse as it is.
+
+## F2: the reserve
+
+`agents/banks.rs`, `reserve_at`: the steps end when one does not lower the reserve, and `closes_turn` is subtracted saturating.
+
+## F3: titles in a step record
+
+`stats/save/replay.rs`: `valid_title` adds with `checked_add`. A step record is refused when a change of title is not of the record's turn, or when a posting index falls from one change to the next. Equal indexes are allowed: two facilities can change hands with no posting between them.
+
+## What the reviewer could not read
+
+- **`GroupTable` holds no removed group.** Rows are never removed (`agents/groups.rs:107`). A group changes its kind only as a company (`agents/intermediation/hiring/succession.rs:234, 717, 954`), and `AuctionBuyers::build` takes only private enterprises that are not the player's (`agents/bank_system/auction_buyers.rs:33`).
+- **No private enterprise gets a negative `node` in the game.** Each one is founded at a real node: `agents/groups.rs:367, 382`, `agents/money_ledger.rs:204`, `agents/state_projects.rs:615`, `agents/subsidies.rs:376`, `agents/intermediation/hiring/lifecycle.rs:960`. Loading a save does not check the column, as far as I found, so a forged save could hold one. That is older than part 3, and I left it.
+- **An NPC family is never a short seller.** A short is opened in two places only: for the player (`commands/securities.rs:658`) and for a bank's fund (`agents/private_banks/fund_shorts.rs:219`). Everything else lowers, rescales or removes a row.
+
+## Tests
+
+| Test | Failed before with |
+|---|---|
+| `the_arrears_leave_the_players_hands_before_the_write_off_closes_their_short` (nothing carried, 25 coins carried) | `left 10, right 0: the means were read before` |
+| – the same, with a purse of −5 | `held \|\| contribution == 0` (checked by putting the old reading back) |
+| `a_familys_payment_leaves_its_hands_before_a_fund_offers_it_its_own_share` | `left 0, right 28321` |
+| `the_reserve_can_be_read_at_any_turn` | `attempt to subtract with overflow` |
+| `the_reserve_falls_by_steps_to_its_floor` (a cut of 0) | passed, after 3.9 s of empty steps |
+| `a_change_of_title_is_never_past_the_end_of_the_index_range` | `attempt to add with overflow` |
+| `replay_refuses_changes_of_title_of_another_turn_or_out_of_order` | not refused, for the turn and for the order apart |
+
+In the first test the deposit is the player's only means: it covers the margin, the bid and the arrears to the coin. Coins are equal before and after, and the player ends with 0.
+
+## Checks
+
+On `4f4e812d`:
+
+```
+fmt      exit 0
+clippy   exit 0   (workspace, all targets, all features, -D warnings)
+tests of bank_system
+     Summary [   5.506s] 46 tests run: 46 passed, 1486 skipped
+default suite (workspace, all features)
+     Summary [ 814.838s] 3512 tests run: 3512 passed (3 slow), 96 skipped
+```
+
+## Not done
+
+- No long run: the rule and its values are the same.
+- No check of the group table's `node` column at load (see above).

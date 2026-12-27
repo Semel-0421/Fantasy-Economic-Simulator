@@ -296,14 +296,15 @@ fn save_validates_the_actual_merchant_and_currency_of_its_lot() {
     }
 }
 
-/// A facility that produces always has output on the shelf: it fails with it (DEC-051), and the
-/// lots stay in its name.
+/// A facility that produces always has output on the shelf: it fails with it (DEC-051). An NPC's
+/// lots stay in its name, a player's go back into the warehouse (DEC-052).
 #[test]
-fn a_facility_with_unsold_output_goes_bankrupt_and_keeps_its_lots() {
+fn a_facility_with_unsold_output_goes_bankrupt() {
     use fes_sim::agents::{
+        cargo::warehouse_holder,
         facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER},
         production::bankruptcy::go_bankrupt,
-        AuctionTable, FacilityTable, GroupTable,
+        AuctionTable, CargoTable, FacilityTable, GroupTable,
     };
     for (owner, successor) in [(OWNER_PLAYER, OWNER_BANK), (OWNER_NPC, OWNER_NPC)] {
         let mut sim = common::build_sample(&[]);
@@ -329,7 +330,15 @@ fn a_facility_with_unsold_output_goes_bankrupt_and_keeps_its_lots() {
         let auctioned = usize::from(owner == OWNER_PLAYER);
         assert_eq!(world.get::<AuctionTable>().count(), auctioned);
         let kept: Vec<_> = world.get::<MarketStore>().titled_lots().collect();
-        assert_eq!(kept, lots);
+        let returned = world
+            .get::<CargoTable>()
+            .collect(warehouse_holder(f as i32));
+        let units: i32 = returned.iter().map(|&(_, units)| units).sum();
+        if owner == OWNER_NPC {
+            assert_eq!((kept, units), (lots, 0));
+        } else {
+            assert_eq!((kept, units), (Vec::new(), 2));
+        }
         assert_eq!(common::coin_gap(&sim), gap);
     }
 }

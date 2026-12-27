@@ -202,14 +202,15 @@ pub(super) struct OwnerChange {
 }
 
 /// Who held a facility before it changed hands in `turn`, and the first posting after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TitleChange {
     pub turn: i32,
     pub facility: i32,
     pub owner: i32,
     pub group: i32,
-    cash: usize,
-    accruals: usize,
-    goods: usize,
+    pub(super) cash: usize,
+    pub(super) accruals: usize,
+    pub(super) goods: usize,
 }
 
 impl TitleChange {
@@ -466,6 +467,12 @@ impl Journal {
         self.titles.iter().filter(move |change| change.turn == turn)
     }
 
+    /// Only the changes of the latest turn are kept.
+    pub(super) fn change_title(&mut self, change: TitleChange) {
+        self.titles.retain(|earlier| earlier.turn == change.turn);
+        self.titles.push(change);
+    }
+
     /// Earned freight in posting order, including original currency and dispatch evidence.
     pub fn freight_services(&self) -> impl Iterator<Item = (usize, &Accrual, &FreightDelivery)> {
         self.freight_services
@@ -678,8 +685,7 @@ pub(crate) fn set_facility_title(world: &mut WorldState, facility: usize, owner:
     let held_by = facilities.group[facility];
     if (previous, held_by) != (owner, group) {
         let journal = &mut world.journal;
-        journal.titles.retain(|change| change.turn == turn);
-        journal.titles.push(TitleChange {
+        journal.change_title(TitleChange {
             turn,
             facility: facility as i32,
             owner: previous,

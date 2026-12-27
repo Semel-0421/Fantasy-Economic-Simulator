@@ -21,6 +21,12 @@ impl Holds {
             .sum()
     }
 
+    /// Whether an order or a bill holds units of the lot.
+    pub(super) fn names(&self, sequence: u64) -> bool {
+        let mut held = self.reserved.iter().chain(&self.pledged);
+        held.any(|&(at, _)| at == sequence)
+    }
+
     /// The units of a lot a buyer may take.
     pub(super) fn on_offer(&self, sequence: u64, units: i32) -> i32 {
         units - Self::of(&self.reserved, sequence)

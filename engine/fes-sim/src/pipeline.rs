@@ -308,8 +308,6 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     if contracts {
         let finish_week = crate::agents::intermediation::agency::finish_week;
         ctx.timed("finish:agency_finish_week", finish_week);
-    }
-    if contracts {
         let retained = crate::agents::intermediation::partnership::closing::pay_retained;
         ctx.timed("finish:retained_companies", retained);
     }
@@ -369,6 +367,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     crate::agents::banks::sync_group_claims(&mut ctx.world);
     debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
     crate::turn_opening::reset(ctx);
+    ctx.timed("finish:join_lots", crate::economy::markets::join_deliveries);
     ctx.clock_mut().advance();
     Ok(())
 }

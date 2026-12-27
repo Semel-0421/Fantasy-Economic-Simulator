@@ -2,6 +2,7 @@
 
 ## 2026-12-27
 - DEC-147 amended: the renewal of a mining right is paid by what the mine dug in the last whole year, no longer by its share of the quota.
+- An owner's deliveries to a shelf join by quarter of arrival and sell in the place of the first one (user; SYS_MARKETS, wholesaler design section 2). `economy.markets` version 15.
 
 ## 2026-12-25
 - Tile territory and tile movement approved by the user (design `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md`): tolls per territory, free and planned travel, roads on tiles. DEC-014, DEC-016, DEC-017, DEC-025, DEC-026, DEC-027, DEC-054, DEC-072, DEC-075 and DEC-151 amended, with the matching system documents, roadmap P18, the hex trails design and the catalogue. It holds from the tile map on; the engine is not changed yet.

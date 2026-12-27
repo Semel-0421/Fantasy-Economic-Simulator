@@ -301,7 +301,7 @@ impl MarketStore {
     }
 
     /// `titled_lots` of one owner in the same order, read without copying the other lots.
-    /// The cells of a merchant or company are known; for another owner `cells`, a superset of
+    /// The cells of a merchant, company or facility are known; for another owner `cells`, a superset of
     /// its cells, spares the walk of all.
     pub(crate) fn lots_owned_by<'a>(
         &'a self,

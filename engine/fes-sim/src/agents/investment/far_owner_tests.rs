@@ -271,17 +271,22 @@ fn a_far_family_changes_the_use_of_its_facility() {
 }
 
 #[test]
-fn a_far_family_short_of_one_coin_changes_nothing() {
-    let mut far = Far::new();
-    far.db.config.investment_projects_per_node = 1;
-    far.endow(far.family, far.cost() - 1);
-    let before = far.sim.save();
-    far.invest();
-    assert!(far.sim.save() == before);
-    far.endow(far.family, far.cost());
-    far.invest();
-    assert_eq!(far.level(far.f), 2);
-    assert_eq!(far.cash(far.family), far.start_cash());
+fn a_family_short_of_one_coin_changes_nothing() {
+    for at_home in [false, true] {
+        let mut far = Far::new();
+        far.db.config.investment_projects_per_node = 1;
+        if at_home {
+            far.at_home_beside_a_company(100 * far.cost());
+        }
+        far.endow(far.family, far.cost() - 1);
+        let before = far.sim.save();
+        far.invest();
+        assert!(far.sim.save() == before);
+        far.endow(far.family, far.cost());
+        far.invest();
+        assert_eq!(far.level(far.f), 2);
+        assert_eq!(far.cash(far.family), far.start_cash());
+    }
 }
 
 /// Its facility is at the highest level and may not change its use; a family of the town would
@@ -342,6 +347,33 @@ fn families_follow_the_towns_investor_in_the_order_of_their_groups() {
     );
 }
 
+/// A company of the capital is the investor: the family of the town waits among the others.
+#[test]
+fn families_of_the_town_and_from_elsewhere_share_one_order() {
+    let mut far = Far::new();
+    far.db.config.investment_projects_per_node = 1;
+    let (node, seat, coins) = (far.node, far.seat(true), 100 * far.cost());
+    let low = far.family;
+    let home = far.found_family(node, 0);
+    let high = far.found_family(seat, 0);
+    for group in [low, home, high] {
+        far.endow(group, 0);
+    }
+    // The lowest id holds the last facility.
+    let of_high = far.f;
+    far.facilities().group[of_high] = high;
+    let (of_home, of_low) = (far.another_of(home), far.another_of(low));
+    let capital = far.nation_node;
+    let groups = far.world().get_mut::<GroupTable>();
+    let company = groups.add(KIND_COMPANY, capital, -1, 0, false);
+    for group in [low, home, high] {
+        far.endow(group, coins);
+    }
+    far.endow(company, 2 * coins);
+    far.invest();
+    assert_eq!(far.grown(), [of_low, of_home, of_high].map(|f| f as i32));
+}
+
 /// Bonds go to the buyers of the nation where the family sits.
 #[test]
 fn a_far_family_borrows_at_the_nation_of_its_seat() {
@@ -384,9 +416,12 @@ fn a_far_family_borrows_at_the_nation_of_its_seat() {
 
 #[test]
 fn a_save_between_two_years_changes_nothing() {
-    let run = |saved: bool| {
+    let run = |saved: bool, at_home: bool| {
         let mut far = Far::new();
         far.endow(far.family, 1_000 * far.cost());
+        if at_home {
+            far.at_home_beside_a_company(1_000 * far.cost());
+        }
         far.open_year(1);
         let grown = far.level(far.f);
         assert!(grown > 1);
@@ -402,24 +437,31 @@ fn a_save_between_two_years_changes_nothing() {
         assert!(far.level(far.f) > grown);
         far.sim.save()
     };
-    assert!(run(true) == run(false));
+    for at_home in [false, true] {
+        assert!(run(true, at_home) == run(false, at_home));
+    }
 }
 
 #[test]
 fn the_year_opens_the_same_for_any_worker_count() {
-    let run = |workers| {
+    let run = |workers, at_home: bool| {
         let mut far = Far::new();
         far.sim.set_workers(workers);
         far.sim.context_mut().clock_mut().turn = WEEKS_PER_YEAR - 1;
         far.endow(far.family, 1_000 * far.cost());
+        if at_home {
+            far.at_home_beside_a_company(1_000 * far.cost());
+        }
         for _ in 0..2 {
             far.open();
             far.sim.step().unwrap();
         }
-        assert!(far.level(far.f) > 1, "the far family invested");
+        assert!(far.level(far.f) > 1, "the family invested");
         far.sim.save()
     };
-    assert!(run(1) == run(4));
+    for at_home in [false, true] {
+        assert!(run(1, at_home) == run(4, at_home));
+    }
 }
 
 #[test]

@@ -15,7 +15,7 @@ use super::private_banks::deposits::{
 };
 use super::private_banks::lender::{reduce_loan, take_repayment, LenderId, Owed};
 use super::production::bankruptcy::{restart_facility, return_shelf};
-use super::requests::settle::leave_board;
+use super::requests::settle::{leave_board, pay_detached};
 use super::requests::RequestBoard;
 use super::share_capital::Desk;
 use super::IncomeTaxState;
@@ -26,7 +26,7 @@ use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
-use crate::stats::{transfer, Account, TransferKind};
+use crate::stats::{release_order_cash, reserve_order_cash, transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use std::sync::Arc;
@@ -437,9 +437,6 @@ impl Bank<'_> {
             && clears(bid, self)
             && self.player_means(facility_continent)
                 >= bid.saturating_add(self.buyers_contribution(f, true));
-        if won {
-            self.pay(facility_continent, payee, bid, TransferKind::Seizure);
-        }
         let price = if won { bid } else { reserve };
         let found = if won {
             Ok((self.players_group(), Counter::AuctionToPlayer))
@@ -454,11 +451,18 @@ impl Bank<'_> {
             }
         };
         self.world.probe().count(tier, 1);
-        if !won {
-            let payer = Account::Group(buyer);
-            let paid = transfer(self.world, payer, payee, price, TransferKind::Seizure);
-            assert_eq!(paid, price);
-        }
+        let contribution = self.buyers_contribution(f, won);
+        let payer = if won {
+            self.gather(facility_continent, price + contribution)
+        } else {
+            Account::Group(buyer)
+        };
+        let paid = transfer(self.world, payer, payee, price, TransferKind::Seizure);
+        assert_eq!(paid, price);
+        // Out of the buyer's hands until the title has changed: the write-off draws on the player's
+        // deposits for a short and can sell a family the shares of another facility of its own.
+        let held = reserve_order_cash(self.world, payer, contribution);
+        assert!(held || contribution == 0);
         self.world.get_mut::<AuctionTable>().remove_row_swap_back(a);
         self.world.probe().count(Counter::AuctionClosed, 1);
         let value = self.convert(price, facility_continent, continent);
@@ -476,7 +480,7 @@ impl Bank<'_> {
                 .link_foreign(facility_continent, continent, first);
         }
         self.distribute_auction_proceeds(f, lender, claim, value);
-        self.hand_over(f, buyer, won, for_player_loan);
+        self.hand_over(f, buyer, for_player_loan, (payer, contribution));
         self.events.publish(AuctionClosed {
             facility: f as i32,
             won_by_player: won,
@@ -596,7 +600,15 @@ impl Bank<'_> {
         desk.write_off_facility(f, reserve_account, (value, repaid), own);
     }
 
-    fn hand_over(&mut self, f: usize, group: i32, won: bool, for_player_loan: bool) {
+    /// `held` is what the buyer set aside for the facility's cash.
+    fn hand_over(
+        &mut self,
+        f: usize,
+        group: i32,
+        for_player_loan: bool,
+        (payer, held): (Account, i64),
+    ) {
+        let won = matches!(payer, Account::Player(_));
         let config = &self.r.db.config;
         leave_board(self.world, self.events, self.turn, f);
         if !won && for_player_loan {
@@ -613,15 +625,11 @@ impl Bank<'_> {
         } else if for_player_loan {
             facilities.warehouse_claim_until[f] = self.turn + config.lost_warehouse_weeks;
         }
-        let continent = self.r.nodes.continent[facilities.node[f] as usize];
-        let (need, kind) = (self.buyers_contribution(f, won), TransferKind::Transfer);
+        // The coins of its open requests came back to the facility with the board.
+        let need = self.buyers_contribution(f, won).min(held);
         let payee = Account::Facility(f as i32);
-        if won {
-            self.pay(continent, payee, need, kind);
-        } else {
-            let paid = transfer(self.world, Account::Group(group), payee, need, kind);
-            assert_eq!(paid, need);
-        }
+        pay_detached(self.world, payer, payee, need, TransferKind::Transfer);
+        release_order_cash(self.world, payer, held - need);
         let money = self.world.get::<FacilityTable>().cash[f]
             + self.world.get::<RequestBoard>().escrow_of(f as i32);
         restart_facility(self.world.get_mut::<IncomeTaxState>(), f, money);
@@ -644,15 +652,17 @@ impl Bank<'_> {
         coins.max(0).saturating_add(deposits)
     }
 
-    /// Pays `amount` of the player's `player_means`, the coins carried first.
-    fn pay(&mut self, continent: i32, payee: Account, amount: i64, kind: TransferKind) {
+    /// Brings `amount` of the player's `player_means` into the returned purse: the deposits give
+    /// what the coins carried lack.
+    fn gather(&mut self, continent: i32, amount: i64) -> Account {
         let purse = Account::Player(continent);
-        let mut rest = amount - transfer(self.world, purse, payee, amount, kind);
+        let carried = self.world.get::<PlayerState>().coins[continent as usize];
+        let mut rest = (amount - carried.max(0)).max(0);
         for account in self.player_deposits(continent) {
             let draw = rest.min(spendable_in(self.world, self.r, account));
-            rest -= pay_from(self.world, account, payee, draw, kind);
+            rest -= pay_from(self.world, account, purse, draw, TransferKind::Withdraw);
         }
-        assert_eq!(rest, 0, "the means were read before");
+        purse
     }
 }
 

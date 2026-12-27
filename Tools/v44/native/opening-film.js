@@ -66,7 +66,7 @@ window.v44Opening=async function(root,stage){
     function finish(event){
       if(keys.signal.aborted)return
       if(event?.type==='keydown'){
-        if(['Alt','AltGraph','Control','Shift','Meta'].includes(event.key))return
+        if(!['Escape','Enter',' '].includes(event.key))return
         const repeat=e=>{if(e.repeat)swallow(e)}
         window.addEventListener('keydown',repeat,true)
         window.addEventListener('keyup',()=>window.removeEventListener('keydown',repeat,true),{capture:true,once:true})
@@ -102,6 +102,9 @@ window.v44Opening=async function(root,stage){
       video.src='film/opening.webm'
       tick()
       video.play().catch(()=>finish())
-    }catch{finish()}
+    }catch(error){
+      console.error(error)
+      finish()
+    }
   })
 }

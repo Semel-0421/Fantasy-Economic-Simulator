@@ -80,9 +80,19 @@ async function checkFilm(page){
         await page.keyboard.press(key)
         assert(await film.isVisible(),key+' must not skip')
       }
+      // Dispatch in the page so F5 and media keys cannot reload the app or change system volume.
+      for(const key of ['Tab','a','F5','AudioVolumeDown','MediaPlayPause','PrintScreen']){
+        const passed=await film.evaluate((el,key)=>{
+          let reached=false
+          el.addEventListener('keydown',()=>{reached=true},{once:true})
+          return el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))&&reached
+        },key)
+        assert(passed,key+' must pass through')
+        assert(await film.isVisible(),key+' must not skip')
+      }
       await skipByKey('Enter')
       assert(!(await events()).includes('ended'))
-      console.log('PASS Korean autoplay with sound before input, boxes, modifiers and held Enter')
+      console.log('PASS Korean autoplay with sound before input, boxes, key passthrough and held Enter')
     }else{
       assert.equal(await film.locator('[data-line=end] img').getAttribute('src'),'film/end-en.png')
       assert.equal(await film.locator('.title43 img').getAttribute('src'),'film/logo.png')
@@ -111,9 +121,12 @@ async function checkFilm(page){
   await playing()
   await skipByKey('Space')
   await restart('en')
+  await playing()
+  await skipByKey('Escape')
+  await restart('en')
   await page.locator('#openingFilm').click()
   await atMenu()
-  console.log('PASS same profile, motion off then on, held Space and click skip')
+  console.log('PASS same profile, motion off then on, held Space, Escape and click skip')
 
   await page.addInitScript(()=>{
     HTMLVideoElement.prototype.play=()=>{
@@ -125,6 +138,8 @@ async function checkFilm(page){
   await atMenu()
   assert.deepEqual(await events(),['refused'])
   assert.equal(await flag(),null)
+  const setupErrors=[]
+  page.on('console',m=>{if(m.type()==='error')setupErrors.push(m.text())})
   await page.addInitScript(()=>{
     Object.defineProperty(document,'fonts',{get(){
       window.filmEvents.push('caption failure')
@@ -134,8 +149,9 @@ async function checkFilm(page){
   await restart('ko')
   await atMenu()
   assert.deepEqual(await events(),['caption failure'])
+  assert.match(setupErrors.join('\n'),/Font API unavailable/)
   assert.equal(await flag(),null)
-  console.log('PASS refused playback and caption failure return to a usable menu without marking the film seen')
+  console.log('PASS refused playback and logged caption failure return to a usable menu without marking the film seen')
 }
 
 module.exports={checkFilm}

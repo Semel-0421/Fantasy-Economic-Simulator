@@ -24,7 +24,7 @@ Korean copy: `2026-12-27-participant-dispositions.ko.md`.
 - A row the player controls has no disposition (C5).
 - Limits of `engine/clippy.toml` (cognitive complexity 15, 80 lines a function, 7 arguments, nesting 4) and 1,000 lines a file.
 - Each behaviour starts with a failing test. Tests check rules and technical faults, never recorded numbers of the economy. Every test here is short; no multi-year run without the user's word.
-- The three new sections stay version 1 until this plan is joined. A save made between two tasks need not load; a save from before the plan must.
+- The three new sections stay version 1 until this plan is joined. A save made between two tasks need not load, nor does one from before the plan: the engine already refuses those with a message (`tests/old_save.rs`: a missing section, an older contract section, another data hash). No converter is written.
 - Stage by path, one commit a task, the agent's own co-author trailer. One pull request a package, pushed when the package is finished.
 
 **Gate of every task**, from `engine/`: the task's own tests, then `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings`. **Gate of every package:** `cargo nextest run --workspace --all-features`.
@@ -40,10 +40,10 @@ Integration tests go into new files under `engine/fes-sim/tests/`, each added as
 | P3 King, treasury, voice | 5, 6 | 7.4 G8-G15 | 1-3 |
 | P4 Toll, relief, works | 7-10 | 7.4 G1-G7 | 1-3, 6 |
 | P5 Banks, lobbying | 11 | 7.6, 7.8 | 1 |
-| P6 Insurance, carriers | 12, 13 | 7.7, 7.9 | 1 |
+| P6 Insurance, carriers | 12, 13 | 7.7, 7.9 | 1; Task 12 also package A of `2026-12-27-regional-guilds-opinion-hedge.md` |
 | P7 Whole world and texts | 14 | 8, 9 | all built |
 
-P1 to P4 carry what the user asked for by name. P2, P5 and P6 touch different files and may run beside P3 and P4. P5 and P6 may be dropped without harm to the others. Builder and reviewer are picked per package when the time comes; the opposite side reviews.
+P1 to P4 carry what the user asked for by name. P2, P5 and P6 touch different files and may run beside P3 and P4, but Task 12 waits for package A of the regional guilds plan (user, 2026-12-27: guilds belong to a region). The order is: Tasks 1-11, that package A, Tasks 12-14, the rest of that plan. P5 and P6 may be dropped without harm to the others. Builder and reviewer are picked per package when the time comes; the opposite side reviews.
 
 ## New files and shared state
 
@@ -99,14 +99,14 @@ The spec left these to the builder, or they came up while reading the code. None
 | P-o | Relief where the data split the tax by allotment | `tax_state_allotment_permille` is set in no data file today. Where it is set, companies pay through `collect_allotted_tax`, which knows no share of the place's house; relief then reaches households only |
 | P-p | The player's tolls | the player pays tolls as `Tax` today (`commands/travel.rs` 454, `commands/walk.rs` 204), so nothing can tell them from other tax. They become `RoadToll`, the kind of a merchant's own tolls. Territory (Task 7) and gate income (Task 6) then count them like any other |
 | P-q | When a house is short | `needs = keep * (52 - week of the year) / 52`: what it still has to last for until the next tax. It buys above `keep` and gives back only under `needs`. With `keep` as both lines, a purse filled once a year would buy units in spring and sell most of them back in autumn, every year |
-| P-r | A house's income before its first year is over | 52 weeks of its tax shares, worked out as `opening_purses` does, whatever `start.noble_purse_weeks` says. The full map starts houses with an empty purse (0 weeks), which would make their first keep 0. An old save starts the same way |
+| P-r | A house's income before its first year is over | 52 weeks of its tax shares, worked out as `opening_purses` does, whatever `start.noble_purse_weeks` says. The full map starts houses with an empty purse (0 weeks), which would make their first keep 0 |
 
 ## Review focus
 
 Inputs the spec implies and that would hurt a player most. Each has its test in the task named.
 
 1. A place that lost all its people: last year's income 0, purse 0. No division by zero, keep 0, no toll or relief change out of nothing (Task 2, 7).
-2. A save from before this plan, loaded in the middle of a quarter: types equal those of a new world of the same seed, steps 0, and the next week runs (Task 1, 14).
+2. A save made in the middle of a quarter: types and steps come back as they were, and the next week equals that of the world that went on (Task 1, 14).
 3. The player buys control of a bank, or loses it, in the middle of a quarter: the player's setting holds at once and the type returns at the next quarter (Task 11).
 4. The lord's farm fails, is auctioned or closes while the house holds its row: the row goes with it, no share is left without a facility (Task 10).
 5. A nation held or in arrears that owes its king: nothing is repaid, nothing is counted as late, service of bonds is untouched (Task 5).
@@ -141,9 +141,9 @@ impl Dispositions {
 }
 ```
 
-- Style by kind: wholesaler 0 thin, 1 stock; trade bank 0 expander, 1 prudent, 2 matcher; guild 0 undercutter, 1 cartel; trading company and carrier 0 cautious, 1 normal, 2 aggressive (P-k), drawn 333/334/333 at the start of the world, taken from the founder in `form_company`. Every other kind, and any row with `is_player`, has `NO_TYPE`.
+- Style by kind: wholesaler 0 thin, 1 stock; trade bank 0 expander, 1 prudent, 2 matcher; guild 0 undercutter, 1 cartel (from the regional guilds plan on, merchant guilds only); trading company and carrier 0 cautious, 1 normal, 2 aggressive (P-k), drawn 333/334/333 at the start of the world, taken from the founder in `form_company`. Every other kind, and any row with `is_player`, has `NO_TYPE`.
 - Streams: `agents.dispositions.` + `households`, `house`, `ruling`, `wholesaler`, `bank`, `guild`, `firm`. `fit` draws rows added since the last call, as `draw_habits` does; `set_style` may write a row before `fit` has seen it, and marks the rows it skips as `UNDRAWN` (254), which `fit` then draws.
-- Keys of 7.6: `bank.<type>_loan_offset_permille`, `bank.<type>_term_margin_permille`, `bank.<type>_invest_share_permille`; the matcher has no offset key. Refuse shares that do not sum to 1000, a negative share, and a bank value outside `POLICY_MIN..=POLICY_MAX`. Defaults stay out of the data hash (`omit_defaults`, as in `aid.rs`).
+- Keys of 7.6: `bank.<type>_loan_offset_permille`, `bank.<type>_term_margin_permille`, `bank.<type>_invest_share_permille`; the matcher has no offset key. Refuse shares that do not sum to 1000, a negative share, and a bank value outside `POLICY_MIN..=POLICY_MAX`.
 - The view starts with `DispositionsView { houses: Vec<HouseLine>, groups: Vec<GroupLine> }`: node or group, and the type as `Option<u8>`. Later tasks add their step. Owners' habits, founders' styles and merchants' types are never in it (V2): the line of a firm has `None`.
 
 - [ ] **Step 1: failing tests.** In `dispositions.rs` (unit) and `dispositions_types.rs`:
@@ -157,13 +157,13 @@ impl Dispositions {
 }
 #[test] fn a_draw_hangs_on_seed_stream_and_row_only()       // same call twice equal; another order of rows equal
 #[test] fn shares_that_do_not_sum_to_1000_are_refused()     // rule.improver_permille,500 -> load error names the key
-#[test] fn an_old_save_draws_what_a_new_world_draws()       // tests/data/before_aid_habits.save
+#[test] fn types_come_back_from_a_save_and_are_not_drawn_again()  // set_style on one row, save in week 6, load: same bytes
 #[test] fn the_view_hides_styles_of_firms()                 // carrier and trading company: type None; bank, guild, wholesaler: Some
 #[test] fn a_firm_keeps_its_founders_style_when_rows_are_drawn_later()  // set_style, then fit: unchanged
 ```
 
 - [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features dispositions` fails to compile.
-- [ ] **Step 3:** implement the interfaces above. The section is absent in an old save: `on_loaded` calls `fit` for all rows.
+- [ ] **Step 3:** implement the interfaces above. `fit` runs when the world is built and each week after rows were added.
 - [ ] **Step 4:** the same command passes; `cargo nextest run -p fes-data` passes.
 - [ ] **Step 5:** commit "Dispositions: types, draws and keys".
 
@@ -469,7 +469,7 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 ### Task 11: Bank policy, fund, lobbying (B1-B3, O1)
 
-**Files:** create `tests/bank_types.rs`; modify `agents/private_banks/shares.rs` (`policy`, `rate_offset`), `agents/private_banks/system.rs`, `agents/private_banks/invest.rs`, the fund's purchase of new shares, `agents/policy_system.rs` (`gather_groups`), `agents/policy.rs` (section version + 1: `last_group_influence: Vec<i64>`, 0 in an old save).
+**Files:** create `tests/bank_types.rs`; modify `agents/private_banks/shares.rs` (`policy`, `rate_offset`), `agents/private_banks/system.rs`, `agents/private_banks/invest.rs`, the fund's purchase of new shares, `agents/policy_system.rs` (`gather_groups`), `agents/policy.rs` (section version + 1: `last_group_influence: Vec<i64>`).
 
 **Interfaces, produced:** `pub fn type_policy(style: u8, own_rate: Fx, postal_rate: Fx, config: &SimulationConfig) -> BankPolicy; pub(crate) fn set_type_policies(world: &mut WorldState, config: &SimulationConfig); // at the start of each quarter`
 
@@ -485,7 +485,9 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 ## P6. Insurance and carriers
 
-### Task 12: Guilds compete for insurance (U1-U3)
+### Task 12: Merchant guilds compete for insurance (U1-U3, MG3)
+
+Built after package A of the regional guilds plan: one merchant guild stands in every region (`GuildIndex::merchants`). The rivals of a trip are the guild of the region where it starts, that of the region where it ends, and the merchant's own.
 
 **Files:** create `tests/guild_insurance.rs`; modify `agents/groups.rs` (`insurance_guild`), `agents/merchants/system.rs` (`refresh_insurers`), `agents/merchants/job.rs` (`JobPlaces`), `agents/merchants/job_trip.rs` (`buy_protection`, `roll_encounter`, `insurer`), `agents/trade_books.rs`, and for the player `commands/travel.rs` (`premium`, `pay_premium`, `TripRisk`, `settle_trip_claim`), `commands/journey.rs`, `commands/walk.rs`.
 
@@ -493,18 +495,18 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 ```rust
 pub struct Insurer { pub account: Account, pub premium_permille: i64 }
-pub fn city_insurer(world: &WorldState, config: &SimulationConfig, city: i32) -> Option<Insurer>;  // lowest rate, then lower row
+pub fn trip_insurer(world: &WorldState, services: &Services, from: i32, to: i32, own: Option<i32>) -> Option<Insurer>;  // lowest rate, then own, then lower row
 pub fn premium_move(style: u8, step: i8, covered: bool, undercut_by: Option<i8>) -> i8;
 ```
 
-- A guild is able when its cash is at least `claims_last`. Rate: `insurance_premium` times (1000 - 100 x step) / 1000. The member discount applies on top in the merchant's own guild, if that guild is able and in the trip's city. The merchant takes the lower; on a tie its own guild.
+- A guild is able when its cash is at least `claims_last`. Rate: `insurance_premium` times (1000 - 100 x step) / 1000. The member discount applies on top in the merchant's own guild, wherever the trip goes. The merchant takes the lowest; on a tie its own guild. Where none is able, the households of the start insure, as today.
 - `trade_books::close_week` sums `Premium` and `Claim` records by guild and, in the last week of the year, works out all moves first, then writes them, sets `claims_last` and clears the year.
-- Undercutter: step + 1 up to 3 while the year's premiums are at least its claims, else - 1 down to 0. Cartel: 0; when a guild of the city stood under it last year, that guild's step; back to 0 after a year in which nobody did.
-- The table per node is made once a week, before the merchants act. `buy_protection` returns the insurer it paid and `roll_encounter` takes it (P-j).
-- The player buys by the same rule, discount included: the quote names the insurer, `pay_premium` pays that one, and `TripRisk` carries it to `settle_trip_claim` in place of its `insurance` flag. Today each of the two looks the guild up for itself, so with several guilds one could take the premium and another owe the claim.
+- Undercutter: step + 1 up to 3 while the year's premiums are at least its claims, else - 1 down to 0. Cartel: 0; when a merchant guild of a region that its own region's roads lead into stood under it last year, the lowest such step; back to 0 after a year in which nobody did.
+- Rate and ability of every merchant guild are worked out once a week, before the merchants act; a trip then compares at most three. `buy_protection` returns the insurer it paid and `roll_encounter` takes it (P-j).
+- The player buys by the same rule, discount included: the quote names the insurer, `pay_premium` pays that one, and `TripRisk` carries it to `settle_trip_claim` in place of its `insurance` flag. Today each of the two looks the guild up for itself, so with several guilds one could take the premium and another owe the claim. For the player the own guild is a membership of a merchant guild.
 
-- [ ] **Step 1: failing tests:** `the_cheapest_able_guild_insures`, `a_member_stays_on_a_tie`, `a_poor_guild_is_passed_over`, `without_a_guild_the_households_insure`, `the_guild_that_took_the_premium_pays_the_claim`, `so_it_is_for_the_player_by_road_and_on_foot`, `undercutter_and_cartel_move_by_the_year` (eight rows of `premium_move`), `one_and_eight_workers_insure_the_same`.
-- [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features guild_insurance` fails. **Step 3:** implement. **Step 4:** passes, with `merchants`. **Step 5:** commit "Every able guild of a city insures".
+- [ ] **Step 1: failing tests:** `the_cheapest_of_start_end_and_own_insures`, `a_guild_of_neither_end_does_not`, `a_member_stays_on_a_tie`, `a_poor_guild_is_passed_over`, `without_an_able_guild_the_households_insure`, `the_guild_that_took_the_premium_pays_the_claim`, `so_it_is_for_the_player_by_road_and_on_foot`, `undercutter_and_cartel_move_by_the_year` (eight rows of `premium_move`), `one_and_eight_workers_insure_the_same`.
+- [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features guild_insurance` fails. **Step 3:** implement. **Step 4:** passes, with `merchants`. **Step 5:** commit "Merchant guilds of both ends compete for a trip".
 
 ### Task 13: Carriers' markup and record (T1, T2)
 
@@ -540,7 +542,6 @@ pub fn fault_forecast(books: &TradeBooks, carrier: i32, cargo_value: i64) -> Car
 #[test] fn a_year_with_all_rules_conserves_every_coin()        // sample map, 52 weeks, assert_conserved each week
 #[test] fn one_and_eight_workers_give_the_same_world()         // 26 weeks, equal save bytes
 #[test] fn save_load_and_go_on_gives_the_same_week()           // at weeks 6, 13 and 51
-#[test] fn an_old_save_goes_on()                               // before_aid_habits.save and old_start.save, 14 weeks
 #[test] fn swapping_the_kings_type_moves_no_money_rule()       // the comparison of Task 5, on this world after 26 weeks
 #[test] fn every_type_is_shown_and_no_hidden_one()
 ```

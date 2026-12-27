@@ -1,6 +1,6 @@
 # Regional craft guilds, one public request board, discontent of cities, and hedging merchants (design)
 
-Date: 2026-12-27. Status: **draft, second version, waits for the user's approval.** The first version had notices without a reward; the user removed them (D19). Korean copy: `2026-12-27-regional-guilds-opinion-hedge-design.ko.md`.
+Date: 2026-12-27. Status: **approved by the user on 2026-12-27** (second version; the first had notices without a reward, which the user removed, D19). Plan: `../plans/2026-12-27-regional-guilds-opinion-hedge.md`. Korean copy: `2026-12-27-regional-guilds-opinion-hedge-design.ko.md`.
 
 It adds to the approved `2026-12-27-participant-dispositions-design.md` (here: "the dispositions design") and is built in the same stage, right before the balance patch. Documents only until then.
 
@@ -218,7 +218,7 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 ### 8.10 Saves, cost, sameness
 
 - **Save [Call].** New section `agents.regional_guilds` (member dues, orders of the year, names, export of two years) and `agents.discontent` (figure per place, swing per nation and good). Requests get the receiving guild and "members first until"; lots get an optional name.
-- **Old saves [Call].** Guild rows of one region and trade are merged when loading: the first takes coins, papers and debts of the others, the rest stay as empty rows. The sum of coins is checked.
+- **Old saves [Call, corrected while the plan was written].** Nothing is merged. The engine refuses saves from before such a change already today, with a message, and this stage adds sections and data keys. The game is not released, so no converter is written.
 - **Cost [Call].** No more craft guilds than guild rows today, plus one merchant guild a region. The board is capped by RB3: 1,500 places x 4 would be 6,000 entries, under the 9,600 that slowed the first weeks of an earlier trial (DEC-139). At most 100 names. The least reward takes one price look per road of the place, for each entry each week. The vault table is searched row by row and needs an index before thousands of merchants use it.
 - **Same everywhere [Call].** Ordered maps, no hash order, no dependence on the number of workers. Every payment is a `transfer`.
 
@@ -256,7 +256,7 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 
 ## 10. How it is checked
 
-**Mechanical tests, short.** One guild per region and trade, one merchant guild per region; the opening sum is unchanged; a merged old save has the same coins. An order's account always equals reward times units, also when its guild is out of cash. An entry without paid-in coins can be neither made nor loaded. Each week every entry that is not taken pays more than any market price at the place and its road neighbours, with the vectors 14, 16, 18 (19.8) and 100 at 20 without coins (80 at 25). Goods bought at the wanting place, or at a neighbour that has the same good on order, are refused; two hungry neighbours with goods only in their own markets lose no coins to carriers. A necessity is open to all in its first week under both types. An entry is visible on the continent the next week, and cannot be taken from 5 turns away. Vectors for the figure (the example above: 410 and 310), for collection (795 and 845), premium (225), pace and cover chance (60). Collected plus kept equals due. With the same books, money growth, minting and the base rate do not change with the figure. A named necessity in a short town sells at the ordinary price. Same result with 1 and 8 workers; save and load give the same week.
+**Mechanical tests, short.** One guild per region and trade, one merchant guild per region; the opening sum is unchanged. An order's account always equals reward times units, also when its guild is out of cash. An entry without paid-in coins can be neither made nor loaded. Each week every entry that is not taken pays more than any market price at the place and its road neighbours, with the vectors 14, 16, 18 (19.8) and 100 at 20 without coins (80 at 25). Goods bought at the wanting place, or at a neighbour that has the same good on order, are refused; two hungry neighbours with goods only in their own markets lose no coins to carriers. A necessity is open to all in its first week under both types. An entry is visible on the continent the next week, and cannot be taken from 5 turns away. Vectors for the figure (the example above: 410 and 310), for collection (795 and 845), premium (225), pace and cover chance (60). Collected plus kept equals due. With the same books, money growth, minting and the base rate do not change with the figure. A named necessity in a short town sells at the ordinary price. Same result with 1 and 8 workers; save and load give the same week.
 
 **For the balancing (long runs, asked for first).** Orders filled within the deadline. How often the ceiling gives way, and what facilities lose by the higher least reward. The mean figure of cities settles and does not climb year after year. Tax lost to discontent. Debasements are not more frequent than before. Share of named goods in household spending. Coins that merchants keep in vaults.
 
@@ -264,7 +264,7 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 
 After Task 11 of the dispositions plan. Each stage can stand alone; a later one may be dropped.
 
-1. Regional craft guilds and merchant guilds, all present users of guild rows, old saves.
+1. Regional craft guilds and merchant guilds, all present users of guild rows.
 2. Insurance between merchant guilds (Task 12 in its new form), then Tasks 13 and 14.
 3. Orders of households and the one board.
 4. Types of craft guilds, dues.
@@ -275,6 +275,8 @@ After Task 11 of the dispositions plan. Each stage can stand alone; a later one 
 Names come last: they change the most code (lots and markets) and nothing else waits for them.
 
 ## 12. Left to the builder
+
+Settled in the plan (its table Q-a to Q-t):
 
 - Where in `demand_forecast.rs` or `production/job.rs` an order lifts the plan (`market_output` reads one share per market cell).
 - How a named unit keeps its owner on the shelf, and what aggregate flows do with names (proposed: the same share as in the stock they take from).

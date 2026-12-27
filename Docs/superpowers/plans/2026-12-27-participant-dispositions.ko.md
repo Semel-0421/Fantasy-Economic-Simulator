@@ -24,7 +24,7 @@
 - 플레이어가 지배하는 행에는 성향이 없습니다(C5).
 - `engine/clippy.toml`의 한도(인지 복잡도 15, 함수 80줄, 인자 7개, 중첩 4)와 파일 1,000줄을 지킵니다.
 - 동작마다 실패하는 시험에서 시작합니다. 시험은 규칙과 기술 오류를 보고, 기록해 둔 경제 숫자는 보지 않습니다. 여기 있는 시험은 모두 짧습니다. 여러 해를 돌리는 실행은 사용자의 말이 있어야 합니다.
-- 새 구역 세 곳은 이 계획이 합쳐질 때까지 버전 1입니다. 과제 사이에 만든 저장 파일은 열리지 않아도 되지만, 계획 이전의 저장 파일은 열려야 합니다.
+- 새 구역 세 곳은 이 계획이 합쳐질 때까지 버전 1입니다. 과제 사이에 만든 저장 파일도, 계획 이전의 저장 파일도 열리지 않아도 됩니다. 엔진은 지금도 그런 파일을 안내와 함께 거절합니다(`tests/old_save.rs`: 빠진 구역, 옛 계약 구역, 다른 데이터 해시). 변환기는 만들지 않습니다.
 - 경로를 적어 스테이징하고, 과제마다 커밋 하나, 에이전트 자신의 공동 저자 줄을 답니다. 묶음마다 풀 리퀘스트 하나를, 묶음이 끝났을 때 올립니다.
 
 **과제마다의 관문**(`engine/`에서): 과제 자신의 시험, 이어서 `cargo fmt --check`와 `cargo clippy --all-targets --all-features -- -D warnings`. **묶음마다의 관문:** `cargo nextest run --workspace --all-features`.
@@ -40,10 +40,10 @@
 | P3 왕, 국고, 발언권 | 5, 6 | 7.4 G8-G15 | 1-3 |
 | P4 통행세, 감세, 공사 | 7-10 | 7.4 G1-G7 | 1-3, 6 |
 | P5 은행, 로비 | 11 | 7.6, 7.8 | 1 |
-| P6 보험, 운송업자 | 12, 13 | 7.7, 7.9 | 1 |
+| P6 보험, 운송업자 | 12, 13 | 7.7, 7.9 | 1. 과제 12는 `2026-12-27-regional-guilds-opinion-hedge.ko.md`의 묶음 A도 필요합니다 |
 | P7 세계 전체와 문서 | 14 | 8, 9 | 지은 것 전부 |
 
-P1~P4가 사용자가 직접 말한 것입니다. P2, P5, P6은 다른 파일을 건드리므로 P3, P4와 나란히 할 수 있습니다. P5와 P6은 빼도 나머지에 해가 없습니다. 구현자와 검토자는 때가 되면 묶음마다 고르며, 반대쪽이 검토합니다.
+P1~P4가 사용자가 직접 말한 것입니다. P2, P5, P6은 다른 파일을 건드리므로 P3, P4와 나란히 할 수 있습니다. 다만 과제 12는 지역 길드 계획의 묶음 A를 기다립니다(사용자, 2026-12-27: 길드는 지역 범위). 순서는 과제 1~11, 그 묶음 A, 과제 12~14, 그 계획의 나머지입니다. P5와 P6은 빼도 나머지에 해가 없습니다. 구현자와 검토자는 때가 되면 묶음마다 고르며, 반대쪽이 검토합니다.
 
 ## 새 파일과 함께 쓰는 상태
 
@@ -99,14 +99,14 @@ P1~P4가 사용자가 직접 말한 것입니다. P2, P5, P6은 다른 파일을
 | P-o | 데이터가 세금을 배분율로 나눌 때의 감세 | 지금 `tax_state_allotment_permille`를 둔 데이터 파일은 없습니다. 이 값이 있으면 회사는 `collect_allotted_tax`로 내고, 거기에는 그 장소 가문의 몫이 따로 없습니다. 그때 감세는 가계에만 닿습니다 |
 | P-p | 플레이어의 통행세 | 플레이어는 지금 통행세를 `Tax`로 냅니다(`commands/travel.rs` 454, `commands/walk.rs` 204). 그래서 다른 세금과 구별되지 않습니다. 상인 자신의 통행세와 같은 `RoadToll`로 바꿉니다. 그러면 영토(과제 7)와 관문 수입(과제 6)이 다른 통행세와 똑같이 셉니다 |
 | P-q | 가문의 돈이 모자란 때 | `needs = keep * (52 - 그 해의 주) / 52`, 곧 다음 세금까지 버텨야 할 돈입니다. `keep` 위에서 사고, `needs` 아래에서만 돌려줍니다. 두 선이 모두 `keep`이면, 한 해에 한 번 차는 지갑은 해마다 봄에 지분을 사고 가을에 대부분 되팝니다 |
-| P-r | 첫해가 끝나기 전 가문의 수입 | 그 가문 세금 몫의 52주치. `start.noble_purse_weeks`가 얼마든 `opening_purses`의 방법으로 계산합니다. 전체 지도는 가문을 빈 지갑(0주)으로 시작하므로, 그대로 두면 처음의 남겨 둘 돈이 0이 됩니다. 옛 저장 파일도 똑같이 시작합니다 |
+| P-r | 첫해가 끝나기 전 가문의 수입 | 그 가문 세금 몫의 52주치. `start.noble_purse_weeks`가 얼마든 `opening_purses`의 방법으로 계산합니다. 전체 지도는 가문을 빈 지갑(0주)으로 시작하므로, 그대로 두면 처음의 남겨 둘 돈이 0이 됩니다. |
 
 ## 검토 초점
 
 설계서가 암시하고 플레이어를 가장 아프게 할 입력입니다. 저마다 적힌 과제에 시험이 있습니다.
 
 1. 사람이 모두 떠난 장소: 지난해 수입 0, 지갑 0. 0으로 나누지 않고, 남겨 둘 돈은 0이며, 까닭 없이 통행세나 감세가 바뀌지 않습니다(과제 2, 7).
-2. 이 계획 이전의 저장 파일을 분기 중간에 열 때: 유형은 같은 시드의 새 세계와 같고, 단계는 0이며, 다음 주가 돌아갑니다(과제 1, 14).
+2. 분기 중간에 만든 저장 파일: 유형과 단계가 그대로 돌아오고, 다음 주가 저장하지 않고 이어 간 세계와 같습니다(과제 1, 14).
 3. 플레이어가 분기 중간에 은행 지배권을 사거나 잃을 때: 플레이어의 설정이 바로 듣고, 유형은 다음 분기에 돌아옵니다(과제 11).
 4. 가문이 지분을 쥔 채 영주의 농지가 망하거나 경매되거나 닫힐 때: 지분 행도 함께 사라지고, 시설 없는 지분이 남지 않습니다(과제 10).
 5. 왕에게 빚진 나라의 지급이 정지되거나 밀릴 때: 아무것도 갚지 않고, 연체로 세지 않으며, 국채 상환은 그대로입니다(과제 5).
@@ -141,9 +141,9 @@ impl Dispositions {
 }
 ```
 
-- 종류별 스타일: 도매상 0 박리다매형, 1 비축형. 무역은행 0 확장형, 1 보수형, 2 맞대응형. 길드 0 할인형, 1 담합형. 무역상사와 운송업자 0 cautious, 1 normal, 2 aggressive(P-k). 세계가 시작할 때는 333/334/333으로 뽑고, `form_company`에서는 창업자에게서 가져옵니다. 다른 종류와 `is_player` 행은 모두 `NO_TYPE`입니다.
+- 종류별 스타일: 도매상 0 박리다매형, 1 비축형. 무역은행 0 확장형, 1 보수형, 2 맞대응형. 길드 0 할인형, 1 담합형(지역 길드 계획부터는 상인 길드만). 무역상사와 운송업자 0 cautious, 1 normal, 2 aggressive(P-k). 세계가 시작할 때는 333/334/333으로 뽑고, `form_company`에서는 창업자에게서 가져옵니다. 다른 종류와 `is_player` 행은 모두 `NO_TYPE`입니다.
 - 스트림: `agents.dispositions.` + `households`, `house`, `ruling`, `wholesaler`, `bank`, `guild`, `firm`. `fit`은 `draw_habits`처럼 지난 호출 뒤에 생긴 행을 뽑습니다. `set_style`은 `fit`이 보기 전의 행에 쓸 수 있고, 건너뛴 행을 `UNDRAWN`(254)으로 표시하며, `fit`이 나중에 그것을 뽑습니다.
-- 7.6절의 키: `bank.<type>_loan_offset_permille`, `bank.<type>_term_margin_permille`, `bank.<type>_invest_share_permille`. 맞대응형에는 offset 키가 없습니다. 합이 1000이 아닌 몫, 음수 몫, `POLICY_MIN..=POLICY_MAX`를 벗어난 은행 값은 거절합니다. 기본값은 데이터 해시에 넣지 않습니다(`omit_defaults`, `aid.rs`처럼).
+- 7.6절의 키: `bank.<type>_loan_offset_permille`, `bank.<type>_term_margin_permille`, `bank.<type>_invest_share_permille`. 맞대응형에는 offset 키가 없습니다. 합이 1000이 아닌 몫, 음수 몫, `POLICY_MIN..=POLICY_MAX`를 벗어난 은행 값은 거절합니다.
 - 보여 줄 값은 `DispositionsView { houses: Vec<HouseLine>, groups: Vec<GroupLine> }`로 시작합니다. 노드나 집단, 그리고 유형을 `Option<u8>`로 담습니다. 뒤의 과제가 자기 단계를 더합니다. 소유주의 습관, 창업자의 스타일, 상인의 유형은 절대 담지 않습니다(V2). 업체의 줄은 `None`입니다.
 
 - [ ] **1단계: 실패하는 시험.** `dispositions.rs`(단위 시험)와 `dispositions_types.rs`:
@@ -157,13 +157,13 @@ impl Dispositions {
 }
 #[test] fn a_draw_hangs_on_seed_stream_and_row_only()       // same call twice equal; another order of rows equal
 #[test] fn shares_that_do_not_sum_to_1000_are_refused()     // rule.improver_permille,500 -> load error names the key
-#[test] fn an_old_save_draws_what_a_new_world_draws()       // tests/data/before_aid_habits.save
+#[test] fn types_come_back_from_a_save_and_are_not_drawn_again()  // set_style on one row, save in week 6, load: same bytes
 #[test] fn the_view_hides_styles_of_firms()                 // carrier and trading company: type None; bank, guild, wholesaler: Some
 #[test] fn a_firm_keeps_its_founders_style_when_rows_are_drawn_later()  // set_style, then fit: unchanged
 ```
 
 - [ ] **2단계:** `cargo nextest run -p fes-sim --all-features dispositions`가 컴파일되지 않습니다.
-- [ ] **3단계:** 위 인터페이스를 구현합니다. 옛 저장 파일에는 구역이 없으므로 `on_loaded`가 모든 행에 `fit`을 부릅니다.
+- [ ] **3단계:** 위 인터페이스를 구현합니다. `fit`은 세계를 만들 때, 그리고 행이 더해진 주마다 돕니다.
 - [ ] **4단계:** 같은 명령이 통과하고 `cargo nextest run -p fes-data`도 통과합니다.
 - [ ] **5단계:** 커밋 "Dispositions: types, draws and keys".
 
@@ -469,7 +469,7 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 ### 과제 11: 은행 방침, 펀드, 로비 (B1-B3, O1)
 
-**파일:** 새로 만들기 `tests/bank_types.rs`. 고치기 `agents/private_banks/shares.rs`(`policy`, `rate_offset`), `agents/private_banks/system.rs`, `agents/private_banks/invest.rs`, 펀드가 새 주식을 사는 곳, `agents/policy_system.rs`(`gather_groups`), `agents/policy.rs`(구역 버전 + 1: `last_group_influence: Vec<i64>`, 옛 저장 파일에서는 0).
+**파일:** 새로 만들기 `tests/bank_types.rs`. 고치기 `agents/private_banks/shares.rs`(`policy`, `rate_offset`), `agents/private_banks/system.rs`, `agents/private_banks/invest.rs`, 펀드가 새 주식을 사는 곳, `agents/policy_system.rs`(`gather_groups`), `agents/policy.rs`(구역 버전 + 1: `last_group_influence: Vec<i64>`).
 
 **인터페이스, 만드는 것:** `pub fn type_policy(style: u8, own_rate: Fx, postal_rate: Fx, config: &SimulationConfig) -> BankPolicy; pub(crate) fn set_type_policies(world: &mut WorldState, config: &SimulationConfig); // at the start of each quarter`
 
@@ -485,7 +485,9 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 ## P6. 보험과 운송업자
 
-### 과제 12: 길드의 보험 경쟁 (U1-U3)
+### 과제 12: 상인 길드의 보험 경쟁 (U1-U3, MG3)
+
+지역 길드 계획의 묶음 A 다음에 짓습니다. 지역마다 상인 길드가 하나 있습니다(`GuildIndex::merchants`). 한 여행의 경쟁자는 출발 지역의 길드, 도착 지역의 길드, 상인 자신의 길드입니다.
 
 **파일:** 새로 만들기 `tests/guild_insurance.rs`. 고치기 `agents/groups.rs`(`insurance_guild`), `agents/merchants/system.rs`(`refresh_insurers`), `agents/merchants/job.rs`(`JobPlaces`), `agents/merchants/job_trip.rs`(`buy_protection`, `roll_encounter`, `insurer`), `agents/trade_books.rs`, 그리고 플레이어 쪽의 `commands/travel.rs`(`premium`, `pay_premium`, `TripRisk`, `settle_trip_claim`), `commands/journey.rs`, `commands/walk.rs`.
 
@@ -493,18 +495,18 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 ```rust
 pub struct Insurer { pub account: Account, pub premium_permille: i64 }
-pub fn city_insurer(world: &WorldState, config: &SimulationConfig, city: i32) -> Option<Insurer>;  // lowest rate, then lower row
+pub fn trip_insurer(world: &WorldState, services: &Services, from: i32, to: i32, own: Option<i32>) -> Option<Insurer>;  // lowest rate, then own, then lower row
 pub fn premium_move(style: u8, step: i8, covered: bool, undercut_by: Option<i8>) -> i8;
 ```
 
-- 돈이 `claims_last` 이상인 길드가 보험을 맡을 수 있습니다. 요율: `insurance_premium` 곱하기 (1000 - 100 x 단계) / 1000. 상인 자신의 길드가 맡을 수 있고 여행의 도시에 있으면 조합원 할인을 그 위에 더합니다. 상인은 싼 쪽을 고르고, 같으면 자기 길드입니다.
+- 돈이 `claims_last` 이상인 길드가 보험을 맡을 수 있습니다. 요율: `insurance_premium` 곱하기 (1000 - 100 x 단계) / 1000. 상인 자신의 길드에서는 여행이 어디로 가든 조합원 할인을 그 위에 더합니다. 상인은 가장 싼 곳을 고르고, 같으면 자기 길드입니다. 맡을 수 있는 길드가 없으면 지금처럼 출발지의 가계가 보험을 맡습니다.
 - `trade_books::close_week`가 길드별로 `Premium`과 `Claim` 기록을 더합니다. 한 해의 마지막 주에는 모든 움직임을 먼저 계산하고 나서 적고, `claims_last`를 넣고, 한 해를 비웁니다.
-- 할인형: 한 해의 보험료가 보험금 이상이면 단계 + 1, 3까지. 아니면 - 1, 0까지. 담합형: 0. 지난해 그 도시의 길드 하나가 그 아래에 있었으면 그 길드의 단계로 갑니다. 아무도 그러지 않은 해가 지나면 0으로 돌아옵니다.
-- 노드별 표는 한 주에 한 번, 상인이 움직이기 전에 만듭니다. `buy_protection`이 돈을 낸 보험사를 돌려주고 `roll_encounter`가 그것을 받습니다(P-j).
-- 플레이어도 할인까지 같은 규칙으로 삽니다. 견적이 보험사를 정하고, `pay_premium`이 그곳에 내고, `TripRisk`가 `insurance` 표시 대신 그 보험사를 `settle_trip_claim`까지 가져갑니다. 지금은 둘이 따로 길드를 찾으므로, 길드가 여럿이면 보험료를 받은 곳과 보험금을 줄 곳이 달라질 수 있습니다.
+- 할인형: 한 해의 보험료가 보험금 이상이면 단계 + 1, 3까지. 아니면 - 1, 0까지. 담합형: 0. 지난해 자기 지역의 도로가 이어지는 지역의 상인 길드가 그 아래에 있었으면 그 가운데 가장 낮은 단계로 갑니다. 아무도 그러지 않은 해가 지나면 0으로 돌아옵니다.
+- 모든 상인 길드의 요율과 능력은 한 주에 한 번, 상인이 움직이기 전에 계산합니다. 여행은 그 가운데 많아야 셋을 비교합니다. `buy_protection`이 돈을 낸 보험사를 돌려주고 `roll_encounter`가 그것을 받습니다(P-j).
+- 플레이어도 할인까지 같은 규칙으로 삽니다. 견적이 보험사를 정하고, `pay_premium`이 그곳에 내고, `TripRisk`가 `insurance` 표시 대신 그 보험사를 `settle_trip_claim`까지 가져갑니다. 지금은 둘이 따로 길드를 찾으므로, 길드가 여럿이면 보험료를 받은 곳과 보험금을 줄 곳이 달라질 수 있습니다. 플레이어에게 자기 길드란 상인 길드의 조합원 자격입니다.
 
-- [ ] **1단계: 실패하는 시험:** `the_cheapest_able_guild_insures`, `a_member_stays_on_a_tie`, `a_poor_guild_is_passed_over`, `without_a_guild_the_households_insure`, `the_guild_that_took_the_premium_pays_the_claim`, `so_it_is_for_the_player_by_road_and_on_foot`, `undercutter_and_cartel_move_by_the_year`(`premium_move` 여덟 줄), `one_and_eight_workers_insure_the_same`.
-- [ ] **2단계:** `cargo nextest run -p fes-sim --all-features guild_insurance`가 실패합니다. **3단계:** 구현합니다. **4단계:** `merchants`와 함께 통과합니다. **5단계:** 커밋 "Every able guild of a city insures".
+- [ ] **1단계: 실패하는 시험:** `the_cheapest_of_start_end_and_own_insures`, `a_guild_of_neither_end_does_not`, `a_member_stays_on_a_tie`, `a_poor_guild_is_passed_over`, `without_an_able_guild_the_households_insure`, `the_guild_that_took_the_premium_pays_the_claim`, `so_it_is_for_the_player_by_road_and_on_foot`, `undercutter_and_cartel_move_by_the_year`(`premium_move` 여덟 줄), `one_and_eight_workers_insure_the_same`.
+- [ ] **2단계:** `cargo nextest run -p fes-sim --all-features guild_insurance`가 실패합니다. **3단계:** 구현합니다. **4단계:** `merchants`와 함께 통과합니다. **5단계:** 커밋 "Merchant guilds of both ends compete for a trip".
 
 ### 과제 13: 운송업자의 이윤과 기록 (T1, T2)
 
@@ -540,7 +542,6 @@ pub fn fault_forecast(books: &TradeBooks, carrier: i32, cargo_value: i64) -> Car
 #[test] fn a_year_with_all_rules_conserves_every_coin()        // sample map, 52 weeks, assert_conserved each week
 #[test] fn one_and_eight_workers_give_the_same_world()         // 26 weeks, equal save bytes
 #[test] fn save_load_and_go_on_gives_the_same_week()           // at weeks 6, 13 and 51
-#[test] fn an_old_save_goes_on()                               // before_aid_habits.save and old_start.save, 14 weeks
 #[test] fn swapping_the_kings_type_moves_no_money_rule()       // the comparison of Task 5, on this world after 26 weeks
 #[test] fn every_type_is_shown_and_no_hidden_one()
 ```

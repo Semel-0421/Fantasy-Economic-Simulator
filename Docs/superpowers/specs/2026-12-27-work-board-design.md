@@ -18,7 +18,7 @@ Anti-goals: agents having to report by hand; secrets or personal data reaching t
 
 ## Facts checked (2026-12-27)
 
-- Recent `engine` and `pr-review` runs all come from pull requests. The review bot also reacts to pull requests only. A push to a branch without a pull request started neither.
+- `pr-review` and the review bot react to pull requests only. `engine` ran on every branch push as well; Part 1 changes that.
 - The agent rules require a review and the user's yes before every push, and forbid Codex to push. The user already dropped the yes on 2026-12-22, but the files were not changed.
 - `codex/v44-m3-fit` and `codex/v44-m3-design` have 70 and 75 unpushed commits with the newest native client (`Tools/v44/`). A search of them found no key, mail address or personal path. Cloud sessions cannot see this work until it is pushed.
 - `git status` took up to 7 s per folder, so it cannot run every 2 s.
@@ -36,7 +36,8 @@ Anti-goals: agents having to report by hand; secrets or personal data reaching t
 1. **Work branches.** Every agent, Codex included, pushes its own work branch after each commit. No review, no approval, no pull request. Half-finished work is allowed; the commit subject then starts with `WIP:`.
 2. **Commit body.** One or two lines: why, and what is left. This is what makes a search useful.
 3. **Unchanged.** Code is reviewed before it is merged into `rust-port`. A branch with an open pull request is pushed once per finished unit, because each push spends the Gemini quota. A builder therefore works on its work branch and moves the `review/*` branch only when a unit is ready. No force-push. No secrets, personal data or personal paths.
-4. Files to change: `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md` and its Korean copy.
+4. **CI.** `engine.yml` ran the full checks (about 30 minutes) on every branch push. It now runs on pull requests, on pushes to `rust-port` and on demand, so pushing often costs nothing.
+5. Files to change: `.github/workflows/engine.yml`, `delivery.md`, `testing.md`, `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md` and its Korean copy.
 
 First use: push the existing unpushed branches after a check of each range for secrets and personal data. The two client branches are included.
 

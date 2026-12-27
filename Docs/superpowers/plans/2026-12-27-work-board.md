@@ -49,7 +49,7 @@ A **card** is a dict: `id, app, title, title_is_request: bool, state, cwd, updat
 
 ### Task 1: Rules
 
-**Files:** `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md`, `Docs/superpowers/agent-rules.ko.md`, on a new branch `claude/open-pushes` cut from `origin/rust-port`.
+**Files:** `.github/workflows/engine.yml` (push trigger: `rust-port` only, plus manual runs), `Docs/superpowers/delivery.md`, `Docs/superpowers/testing.md`, `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md`, `Docs/superpowers/agent-rules.ko.md`, on a new branch `claude/open-pushes` cut from `origin/rust-port`.
 
 - [ ] **Step 1:** Replace the push rules with this text (rule 12 of `agent-rules.md`; short forms elsewhere):
 

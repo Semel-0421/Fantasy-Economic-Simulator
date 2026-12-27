@@ -2,6 +2,15 @@ const assert=require('node:assert/strict')
 const test=require('node:test')
 const {format,cash,parse,marked}=require('./money.js')
 
+test('invalid amounts stay unavailable instead of throwing or displaying zero',()=>{
+  for(const value of [null,undefined,'',' \t ',1.5,'1.5',NaN,Infinity,-Infinity,'invalid',false]){
+    assert.equal(format(value,false),'—')
+    assert.equal(cash(value,true),'—')
+  }
+  assert.equal(format('+150',true,100n),'1.5 silver')
+  assert.equal(cash(0n,false),'0골드 0실버')
+})
+
 test('gold and silver formatting is exact in both languages',()=>{
   for(const [amount,ko,en] of [
     [0,'0 실버','0 silver'],

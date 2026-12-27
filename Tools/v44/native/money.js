@@ -8,7 +8,9 @@
 
   // Fixed-point share quotes can contain fractions of a silver piece.
   function format(value,english=inEnglish(),scale=1,full=false){
-    if(value==null || value==='')return '—'
+    if(typeof value==='string'){
+      if(!/^[+-]?\d+$/.test(value.trim()))return '—'
+    }else if(typeof value!=='bigint' && !Number.isSafeInteger(value))return '—'
     const amount=BigInt(value)
     const absolute=amount<0n?-amount:amount
     const divisor=BigInt(scale)

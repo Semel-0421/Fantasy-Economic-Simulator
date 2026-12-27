@@ -154,6 +154,7 @@ function paintWorks(ctx,tiles,pixel){
   const at=index=>pixel(axialTile(index,tiles.cols))
   for(const [tile,grade] of road.entries()){
     const {x,y}=at(tile)
+    const wear=grade>=2?(4-paving[tile])/4:0
     if(road_joins){
       const mask=road_joins[tile]
       if(!mask)continue
@@ -170,9 +171,9 @@ function paintWorks(ctx,tiles,pixel){
       ctx.strokeStyle=['#b7804b','#b7804b','#dfc69b','#f5e0bf'][grade]
       ctx.lineWidth=6+grade*2
       ctx.stroke()
-      if(paving[tile]){
+      if(wear){
         ctx.strokeStyle='#725746'
-        ctx.lineWidth=2
+        ctx.lineWidth*=wear
         ctx.stroke()
       }
       continue
@@ -183,9 +184,9 @@ function paintWorks(ctx,tiles,pixel){
     ctx.fillRect(x-width/2-2,y-5,width+4,10)
     ctx.fillStyle=['','#b7804b','#dfc69b','#f5e0bf'][grade]
     ctx.fillRect(x-width/2,y-3,width,6)
-    if(paving[tile]){
+    if(wear){
       ctx.fillStyle='#725746'
-      ctx.fillRect(x-width/2,y-3,width*(4-paving[tile])/4,6)
+      ctx.fillRect(x-width/2,y-3,width*wear,6)
     }
   }
   for(const work of works){

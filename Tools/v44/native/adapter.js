@@ -69,7 +69,7 @@ function desktopAdapter(invoke, timeout = 600000) {
 
   function reasonText(error, op, payload) {
     const {code, args, text} = typeof error === 'string' ? {code:error} : error ?? {}
-    const travel = ['previewTravel','travel','previewPlannedJourney','plannedJourney'].includes(op)
+    const travel = ['previewTravel','travel','previewPlannedJourney','plannedJourney','walkTiles'].includes(op)
     if (travel && code === 'scenario_unsupported' && typeof text === 'string') {
       const stop = /^Stop at (\w+) first and ask about the road ahead\.$/.exec(text)
       if (stop) {

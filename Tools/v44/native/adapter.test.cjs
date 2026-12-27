@@ -29,6 +29,10 @@ test('disabled actions and refusals share Korean and English reasons for every M
   assert.equal(reasonText({code:'other',text:'오류 Internal detail'}),fallback)
   assert.equal(reasonText('constructor'),fallback)
   assert.equal(translateEnglish(fallback),'The request was refused.')
+  const walking=reasonText({code:'no_licence',text:'Carrying cargo out of this nation needs its trade license.'},'walkTiles')
+  assert.equal(walking,'이 화물을 운송하려면 경로에 필요한 무역 면허를 갖춰야 합니다.')
+  assert.equal(translateEnglish(walking),'You need the trade licences required to carry these goods on this route.')
+  assert.equal(reasonText('no_licence','sell'),'이 나라에서 해당 상품을 판매하려면 허가가 필요합니다.')
   const stopText='Stop at k0n1r1c1 first and ask about the road ahead.'
   const settlementText='A journey is planned in a settlement.'
   for(const op of ['previewTravel','travel']){

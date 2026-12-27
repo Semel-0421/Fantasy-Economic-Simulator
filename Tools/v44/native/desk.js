@@ -158,7 +158,8 @@
     ${extras.cast.field('newSpecies')}
     <small id="notice" role="status">저장 기록 확인 중…</small></section><button class="btn" id="guide">F3 · 상단 길잡이</button></div>`
   extras.cast.bind(stage,'newSpecies')
-  enterTitle()
+  if(window.v44Opening)await window.v44Opening(root,stage)
+  else enterTitle()
   await quiet
   try {
     hasSlot = await port.rpc('readSlot')

@@ -77,7 +77,11 @@ async function test(){
       return fs.existsSync(file)?route.fulfill({path:file}):route.fulfill({status:404,body:''})
     })
     await page.addInitScript(engine)
-    await page.addInitScript(([saved,story])=>{sim.story=story;localStorage.setItem('v44-plan4-options',JSON.stringify(saved))},[saved,story])
+    await page.addInitScript(([saved,story])=>{
+      sim.story=story
+      localStorage.setItem('v44-plan4-options',JSON.stringify(saved))
+      localStorage.setItem('v44-plan4-opening-seen','1')
+    },[saved,story])
     await page.goto('http://v44.test/')
     await page.waitForSelector('#start:enabled')
     await page.keyboard.press('Shift')

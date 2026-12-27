@@ -1,6 +1,6 @@
 # The building race: temples, walls and castles, and works that buy their stone (design)
 
-Date: 2026-12-27. Status: **draft, second version (the temple by D25 and D26), waits for the user's approval.** Korean copy: `2026-12-27-building-race-design.ko.md`.
+Date: 2026-12-27. Status: **approved by the user on 2026-12-27** (second version, the temple by D25 and D26). Implementation plan: `../plans/2026-12-27-building-race.md`. Korean copy: `2026-12-27-building-race-design.ko.md`.
 
 It extends `2026-12-27-splendour-and-voice-design.md` ("the splendour design", rules SP, SR, SV, SB) and leans on `2026-12-27-participant-dispositions-design.md` ("the dispositions design", rules I, N, G) and `2026-12-27-regional-guilds-opinion-hedge-design.md` ("the guild design", rules RB, DC, VF). All three are approved. Documents only until the balance patch stage.
 
@@ -218,7 +218,7 @@ The wall collects more, the temple heals. In a quiet town neither is worth its s
 
 ### 8.8 Saves, cost, sameness
 
-- **Save [Call].** `world.works` gets the five kinds and, for an open site, what is delivered and paid (version 3; the dispositions plan takes 2). A place with a temple has its chest. Untolled cargo by watched-tile candidate is counted for the year. Old saves stay refused, as in the other designs.
+- **Save [Call].** `world.works` gets the five kinds and, for an open site, what is delivered and paid (version 2, once for the whole stage: K-m of the plan). A place with a temple has its chest. Untolled cargo by watched-tile candidate is counted for the year. Old saves stay refused, as in the other designs.
 - **Cost [Call].** At most one site for each house and nation, each reading at most three goods a week. Checkpoints change the table of ways only when one is finished or lost, on the path that new roads use.
 - **Same everywhere [Call].** Ties go to the cheaper, then to the lower id. Every payment is a `transfer`.
 

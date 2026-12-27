@@ -43,7 +43,7 @@ Integration tests go into new files under `engine/fes-sim/tests/`, each added as
 | P6 Insurance, carriers | 12, 13 | 7.7, 7.9 | 1; Task 12 also package A of `2026-12-27-regional-guilds-opinion-hedge.md` |
 | P7 Whole world and texts | 14 | 8, 9 | all built |
 
-P1 to P4 carry what the user asked for by name. P2, P5 and P6 touch different files and may run beside P3 and P4, but Task 12 waits for package A of the regional guilds plan (user, 2026-12-27: guilds belong to a region). The order is: Tasks 1-11, that package A, Tasks 12-14, the rest of that plan. P5 and P6 may be dropped without harm to the others. Builder and reviewer are picked per package when the time comes; the opposite side reviews.
+P1 to P4 carry what the user asked for by name. P2, P5 and P6 touch different files and may run beside P3 and P4, but Task 12 waits for package A of the regional guilds plan (user, 2026-12-27: guilds belong to a region). The order is: Tasks 1-8, package A of `2026-12-27-building-race.md` (works buy their material week by week), Tasks 9-11, package A of the regional guilds plan, Tasks 12-14, the rest of that plan. P5 and P6 may be dropped without harm to the others. Builder and reviewer are picked per package when the time comes; the opposite side reviews.
 
 ## New files and shared state
 
@@ -433,7 +433,7 @@ impl NodeTolls { pub fn apply(&mut self, nodes: &NodeTable, banks: &NodeBanks, n
 
 ### Task 9: Roads of a house (G4, G5, G7)
 
-**Files:** create `agents/local_rule/works.rs`, `tests/lord_works.rs`; modify `world/works.rs` (`WorkHolder::House(i32)`), `world/works/save.rs` (version 2, reads 1; code `-1000 - node`), `agents/roads.rs` (`pay_upkeep` from the purse), `agents/road_works.rs`, `views/trails.rs`, `agents/state_projects/on_tiles.rs` (`free_land`, `plan_on` made usable by both).
+**Files:** create `agents/local_rule/works.rs`, `tests/lord_works.rs`; modify `world/works.rs` (`WorkHolder::House(i32)`), `world/works/save.rs` (code `-1000 - node`), `agents/roads.rs` (`pay_upkeep` from the purse), `agents/road_works.rs`, `views/trails.rs`, `agents/state_projects/on_tiles.rs` (`free_land`, `plan_on` made usable by both).
 
 **Interfaces, produced:**
 
@@ -447,9 +447,10 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 - Improver: farm when supply is under `lord.relief_need_permille` (900) and a tile is free, else road. Extractor: farm or road by payback, the shorter one (P-h). Matcher: the kind of the latest work a neighbour finished within the last 52 weeks; two in one week: the lower node.
 - Without tile roads (`TileGround::of` is `None`) a house builds nothing.
 - Until Task 10 `choose` returns no farm.
+- **Changed by `2026-12-27-building-race.md`, whose Tasks K1 and K2 come first:** the work begins with `sites::open_site` and is paid week by week out of `set_aside` (K-h there), not whole at the start; `world.works` is at version 2 already, so the holder's code is added to it and no version 1 is read here.
 
-- [ ] **Step 1: failing tests** on `common::on_tiles::build`: `a_house_saves_until_it_can_pay_and_then_builds`, `a_request_that_took_the_coins_puts_the_work_off`, `three_tiles_at_most_all_in_its_own_land`, `the_house_pays_the_upkeep_to_the_place`, `an_unpaid_road_decays_and_is_lost`, `the_state_plans_first_and_only_a_road_may_cross_a_farm_tile`, `an_extractor_paves_only_where_it_takes_the_toll`, `no_work_frees_the_sum`, `a_version_1_works_section_loads`, `without_tiles_nothing_is_built`.
-- [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features lord_works` fails. **Step 3:** implement. **Step 4:** passes, with `works` and `roads_tile`. **Step 5:** commit "Houses pave their own roads".
+- [ ] **Step 1: failing tests** on `common::on_tiles::build`: `a_house_saves_until_it_can_pay_and_then_builds`, `a_request_that_took_the_coins_puts_the_work_off`, `three_tiles_at_most_all_in_its_own_land`, `the_house_pays_the_upkeep_to_the_place`, `an_unpaid_road_decays_and_is_lost`, `the_state_plans_first_and_only_a_road_may_cross_a_farm_tile`, `an_extractor_paves_only_where_it_takes_the_toll`, `no_work_frees_the_sum`, `a_work_of_a_house_loads_again`, `without_tiles_nothing_is_built`.
+- [ ] **Step 2:** `cargo nextest run -p fes-sim --all-features lord_works` fails. **Step 3:** implement. **Step 4:** passes, with `works` and `roads::tile_tests`. **Step 5:** commit "Houses pave their own roads".
 
 ### Task 10: Farms of a house (G6)
 
@@ -457,7 +458,7 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 **Interfaces, produced:** `pub(crate) fn open_farm(ctx: &mut SimContext, house: i32, tile: u32, def: i32) -> i32; pub fn is_lords_farm(world: &WorldState, f: usize) -> bool; // a share row held by a house`
 
-- The house pays, from `set_aside`: the building price, opening cash, seed and, where `family_at_node` finds none, the opening stake of a new private enterprise. Owner of the facility: that enterprise, `OWNER_NPC`. One share row: `house_holder(house)`, 400 permille of the outstanding shares.
+- The building price goes through the site as in Task 9 (`2026-12-27-building-race.md`); the rest is paid when the farm opens. The house pays, from `set_aside`: the building price, opening cash, seed and, where `family_at_node` finds none, the opening stake of a new private enterprise. Owner of the facility: that enterprise, `OWNER_NPC`. One share row: `house_holder(house)`, 400 permille of the outstanding shares.
 - `listing_room` is 0 and `buy_back` skips the house's row while `is_lords_farm`. The house never sells the row. When the facility closes or goes to a new owner by auction, the row is removed; what is left for shareholders is paid by `pay_share_holder` as to any holder.
 - Payback of a farm (extractor): price at most 8 times 400 permille of the yearly profit that `agents/investment.rs` expects of the same type at the same place.
 

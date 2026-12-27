@@ -206,7 +206,7 @@ Each stage can stand alone; stage 1 alone already shows whether there is enough 
 
 ## 13. Open points
 
-- **A building race** (temples, walls, castles) is drafted in `2026-12-27-building-race-design.md`. It changes nothing here until the user approves it.
+- **A building race** (temples, walls, castles) was approved on 2026-12-27 (`2026-12-27-building-race-design.md`). It adds buildings as the fourth part of the figure in SP2 and is built after the plan of this design.
 - **Nothing was simulated.** Whether the race moves enough coins, or too many, only the balancing can say.
 - **300 permille for the pot** is a guess at "strong, but not decisive".
 - **The fund loses money to the race.** If workshops are missing afterwards, the pace is the number to lower.

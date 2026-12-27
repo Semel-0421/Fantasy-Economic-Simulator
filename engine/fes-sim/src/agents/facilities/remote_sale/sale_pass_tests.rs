@@ -1,4 +1,4 @@
-use super::super::definitions;
+use super::super::{definitions, WEEKS_PER_QUARTER};
 use super::*;
 use crate::agents::facilities::remote_sale::{delivered, opening, shelves, stock};
 use crate::agents::intermediation::agency::FacilityRetailQuotes;
@@ -95,20 +95,40 @@ fn the_rest_of_a_lot_is_offered_until_it_finds_no_sale() {
 
 #[test]
 fn the_home_sale_of_a_load_waits_behind_the_rest_of_its_lot() {
+    const LOAD: i32 = 1_000;
     let opening = opening();
     let bytes = opening.save();
-    let last_load = |(sim, lots): (Simulation, Vec<FacilityLot>)| {
-        let lot = lots.last().unwrap();
+    let value = |sim: &Simulation, lot: FacilityLot, fill, weeks| {
         let home = RetailDelivery {
             market: lot.origin,
             weeks: 0,
             surviving_share: i128::from(Fx::ONE_RAW),
             freight: TaxAmount::default(),
         };
-        FacilityRetailQuotes::default().proceeds(sim.context(), lot.cell, lot.fill, 1_000, home)
+        let retail = FacilityRetailQuotes::default();
+        retail.proceeds_before(sim.context(), lot.cell, fill, LOAD, home, weeks)
     };
+    let mut gained = false;
     for lot in shelves(opening.context()) {
-        let [apart, joined] = delivered(&bytes, lot).map(last_load);
-        assert_eq!(apart, joined);
+        let [(apart, parts), (joined, lots)] = delivered(&bytes, lot);
+        for weeks in [1, 5, WEEKS_PER_QUARTER] {
+            let mut rest = Some(lots[0].fill);
+            let mut values = Vec::new();
+            // Loads leave the joined lot from its end, as the parts would from the last one.
+            for part in parts.iter().rev() {
+                let fill = rest.unwrap();
+                let load = value(&joined, lots[0], fill, weeks);
+                assert_eq!(load, value(&apart, *part, part.fill, weeks));
+                values.push(load);
+                rest = fill.without(LOAD);
+            }
+            assert!(rest.is_none());
+            assert!(
+                values.is_sorted(),
+                "a load gains when fewer units wait before it"
+            );
+            gained |= values.first() < values.last();
+        }
     }
+    assert!(gained, "no load was worth more with fewer units before it");
 }

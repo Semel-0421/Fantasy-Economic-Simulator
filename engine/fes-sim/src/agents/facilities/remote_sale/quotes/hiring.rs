@@ -41,13 +41,6 @@ struct RowBest {
     hire: HireLoad,
 }
 
-/// The load compared for a lot that takes no row.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct OtherLoad {
-    weeks: Option<i32>,
-    units: i32,
-}
-
 /// The first trip of the greatest gain among the rows nobody took; an employed row goes first.
 struct Chosen<'a> {
     assigned: &'a BTreeSet<i32>,
@@ -64,17 +57,15 @@ impl<'a> Chosen<'a> {
         }
     }
 
-    /// `otherwise` is the load of a lot that takes no row.
-    fn finish(self, otherwise: OtherLoad) -> HiringComparison {
+    /// `otherwise` is the travel time recorded for a lot that takes no row.
+    fn finish(self, otherwise: Option<i32>) -> HiringComparison {
         let choice = self.employed.or(self.new);
         HiringComparison {
-            units: choice
-                .as_ref()
-                .map_or(otherwise.units, |best| best.hire.load.units),
+            units: choice.as_ref().map_or(0, |best| best.hire.load.units),
             travel_weeks: choice
                 .as_ref()
                 .map(|best| best.hire.weeks - 1)
-                .or(otherwise.weeks),
+                .or(otherwise),
             hire: choice.map(|best| (best.row, (!best.employed).then_some(best.hire))),
         }
     }
@@ -127,7 +118,7 @@ impl DirectOffers for RowBests<'_> {
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::agents::facilities::remote_sale) struct DirectSurvey {
     rows: Vec<RowBest>,
-    otherwise: OtherLoad,
+    otherwise: Option<i32>,
 }
 
 impl DirectSurvey {
@@ -174,8 +165,8 @@ impl Bar {
     }
 }
 
-/// The best market gain of any direct trip, with its travel weeks and units.
-type Compared = Option<(ExpectedProfit, (i32, i32))>;
+/// The best market gain of any direct trip, with its travel weeks.
+type Compared = Option<(ExpectedProfit, i32)>;
 
 /// One load size a row can carry for the lots of a shelf, with its best trips. The lot's place in
 /// the queue moves the home sale of a load, equally for every trip of that size, so which trip of
@@ -183,8 +174,7 @@ type Compared = Option<(ExpectedProfit, (i32, i32))>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::agents::facilities::remote_sale) struct LoadTrips {
     units: i32,
-    /// Its travel weeks and units.
-    market: BestTrip<(i32, i32)>,
+    market: BestTrip<i32>,
     /// The best trip priced for a hire; `None` for a row that takes no offer.
     direct: Option<BestTrip<HireLoad>>,
 }
@@ -237,16 +227,16 @@ impl Comparison<'_> {
             });
         let local = |units| self.local(units);
         let market = loads.iter().map(|load| (load.units, &load.market));
-        let market = BestTrip::first_of(market, local).map(|(gain, &trip)| (gain, trip));
+        let market = BestTrip::first_of(market, local).map(|(gain, &weeks)| (gain, weeks));
         let direct = loads
             .iter()
             .filter_map(|load| Some((load.units, load.direct.as_ref()?)));
         let direct = BestTrip::first_of(direct, local);
         #[cfg(feature = "testing")]
         self.assert_best_trips((row, employed, skips), market, direct);
-        if let Some((gain, trip)) = market {
+        if let Some((gain, weeks)) = market {
             if gain > ExpectedProfit::ZERO && compared.is_none_or(|(best, _)| gain > best) {
-                *compared = Some((gain, trip));
+                *compared = Some((gain, weeks));
             }
         }
         if let Some((gain, hire)) = direct.filter(|&(gain, _)| bar.passes(gain)) {
@@ -274,7 +264,7 @@ impl Comparison<'_> {
             let market = BestTrip {
                 receipt: self.trip_market(row, load, trip),
                 at,
-                trip: (trip.delivery.weeks - 1, units),
+                trip: trip.delivery.weeks - 1,
             };
             let direct = (!skips)
                 .then(|| self.priced_direct(row, load, trip))
@@ -321,7 +311,7 @@ impl Comparison<'_> {
             let local = self.local(load.units);
             let gain = self.trip_market(row, load, trip).net_of(local);
             if best_market.is_none_or(|(best, _)| gain > best) {
-                best_market = Some((gain, (trip.delivery.weeks - 1, load.units)));
+                best_market = Some((gain, trip.delivery.weeks - 1));
             }
             if skips {
                 continue;
@@ -526,7 +516,7 @@ impl RowScreen {
 }
 
 /// Compares the lot's direct trips with its other sales. `None` when the lot has no owner
-/// currency; otherwise the load to record if the lot takes no row.
+/// currency; otherwise the travel time to record if the lot takes no row.
 fn scan(
     ctx: &SimContext,
     lot: FacilityLot,
@@ -535,7 +525,7 @@ fn scan(
     scratch: Option<&QuoteScratch>,
     screen: Option<&mut RowScreen>,
     offers: &mut impl DirectOffers,
-) -> Option<OtherLoad> {
+) -> Option<Option<i32>> {
     let probe = ctx.world.probe();
     probe.count(Counter::PlanDirectLots, 1);
     let mark = probe.timer();
@@ -566,17 +556,13 @@ fn scan(
         Counter::PlanDirectLotDestinations,
         comparison.scanned_destinations() as u64,
     );
-    let trip = compared.map(|(_, trip)| trip);
-    let units = incumbent.as_ref().map(|choice| choice.units);
-    let units = units.or(trip.map(|(_, units)| units)).unwrap_or(0);
-    let weeks = match incumbent.map(|choice| choice.method) {
+    Some(match incumbent.map(|choice| choice.method) {
         Some(Method::Outside(quote)) => ctx
             .services
             .get::<RoadDistances>()
             .turns(lot.origin, quote.order().destination),
-        _ => trip.map(|(weeks, _)| weeks),
-    };
-    Some(OtherLoad { weeks, units })
+        _ => compared.map(|(_, weeks)| weeks),
+    })
 }
 
 /// The hiring comparison of a lot staged in the cargo table, the rows in `assigned` being taken.

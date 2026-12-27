@@ -15,13 +15,11 @@ fn world(workers: usize) -> Simulation {
     sim
 }
 
+type Offered = (crate::economy::markets::LotFill, Option<HiringComparison>);
+
 /// Every lot's decision at the quarter opening saved in `bytes`, and how many lots lost a
 /// surveyed row to an earlier lot. Without `batch` the lots are compared staged.
-fn decisions(
-    bytes: &[u8],
-    workers: usize,
-    batch: Option<usize>,
-) -> (Vec<Option<HiringComparison>>, usize) {
+fn decisions(bytes: &[u8], workers: usize, batch: Option<usize>) -> (Vec<Offered>, usize) {
     let (db, map) = definitions();
     let mut sim = Simulation::load(db, map, bytes).unwrap();
     sim.set_workers(workers);
@@ -47,7 +45,9 @@ fn surveyed_lots_decide_as_staged_lots_for_any_worker_count() {
     let bytes = opening().save();
     let (staged, _) = decisions(&bytes, 1, None);
     assert!(
-        staged.iter().flatten().any(|choice| choice.hire.is_some()),
+        staged
+            .iter()
+            .any(|(_, choice)| choice.as_ref().is_some_and(|choice| choice.hire.is_some())),
         "no lot took a row"
     );
     let mut lost = 0;
@@ -111,10 +111,12 @@ fn the_rest_of_a_lot_takes_further_rows() {
         let pass = HirePass::new(ctx, lots.clone(), QuoteInputs::for_lots(ctx, &lots));
         let mut applied = Applied::default();
         pass.surveyed(ctx, &mut applied).unwrap();
-        let hires = applied.trace.iter().flatten();
-        let units = hires.filter(|choice| choice.hire.is_some());
+        let hires = applied
+            .trace
+            .iter()
+            .filter_map(|(_, choice)| choice.as_ref());
         (
-            units.map(|choice| choice.units).sum::<i32>(),
+            hires.map(|choice| choice.units).sum::<i32>(),
             applied.assigned.len(),
         )
     };
@@ -134,36 +136,51 @@ fn the_rest_of_a_lot_takes_further_rows() {
 }
 
 #[test]
-fn every_unit_of_a_lot_belongs_to_one_compared_load() {
+fn a_lot_whose_load_takes_no_row_is_surveyed_once() {
     let opening = opening();
     let bytes = opening.save();
-    let mut several = false;
-    for lot in shelves(opening.context()) {
-        let [_, (mut sim, lots)] = delivered(&bytes, lot);
+    // The pass over `lots` in the world saved in `bytes`, one lot a chunk.
+    let trace = |bytes: &[u8], lots: &[FacilityLot], workers: Option<usize>| {
+        let (db, map) = definitions();
+        let mut sim = Simulation::load(db, map, bytes).unwrap();
+        sim.set_workers(workers.unwrap_or(1));
         let ctx = sim.context_mut();
-        let pass = HirePass::new(ctx, lots.clone(), QuoteInputs::for_lots(ctx, &lots));
-        let traces = [false, true].map(|staged| {
-            let mut applied = Applied::default();
-            if staged {
-                pass.staged(ctx, &mut applied).unwrap();
-            } else {
-                pass.surveyed(ctx, &mut applied).unwrap();
-            }
-            applied.trace
-        });
-        assert_eq!(traces[0], traces[1]);
-        let loads: Vec<_> = traces[0].iter().flatten().map(|load| load.units).collect();
-        let Some((&last, before)) = loads.split_last() else {
-            continue;
-        };
-        assert!(before.iter().all(|&units| units > 0));
-        let units: i32 = loads.iter().sum();
-        let offered: i32 = lots.iter().map(|lot| lot.fill.units).sum();
-        assert!(units == offered || last == 0 && units < offered);
-        several |= before.len() > 1;
-        if several {
-            return;
+        let mut pass = HirePass::new(ctx, lots.to_vec(), QuoteInputs::for_lots(ctx, lots));
+        pass.chunk = 1;
+        let mut applied = Applied::default();
+        match workers {
+            Some(_) => pass.surveyed(ctx, &mut applied).unwrap(),
+            None => pass.staged(ctx, &mut applied).unwrap(),
         }
+        applied.trace
+    };
+    for lot in shelves(opening.context()) {
+        let [_, (joined, large)] = delivered(&bytes, lot);
+        let world = joined.save();
+        // A trip was compared and no row was worth it.
+        let refused = |load: &HiringComparison| load.hire.is_none() && load.travel_weeks.is_some();
+        if !trace(&world, &large, None)[0]
+            .1
+            .as_ref()
+            .is_some_and(refused)
+        {
+            continue;
+        }
+        let all = stock(joined.context());
+        let staged = trace(&world, &all, None);
+        let offers = staged.iter().map(|(fill, _)| fill.sequence);
+        assert_eq!(offers.filter(|&at| at == large[0].fill.sequence).count(), 1);
+        for pair in staged.windows(2) {
+            let took = pair[0].1.as_ref().is_some_and(|load| load.hire.is_some());
+            assert!(took || pair[0].0.sequence != pair[1].0.sequence);
+        }
+        for workers in [1, 4] {
+            assert!(
+                trace(&world, &all, Some(workers)) == staged,
+                "{workers} workers"
+            );
+        }
+        return;
     }
-    panic!("no lot was compared in several loads");
+    panic!("no trip of a large lot was refused");
 }

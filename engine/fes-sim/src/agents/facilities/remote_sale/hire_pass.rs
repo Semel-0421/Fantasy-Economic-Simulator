@@ -6,8 +6,9 @@
 //! order, leaving out the rows taken meanwhile. The queued hires and the recorded weeks are
 //! those of the staged pass for any worker count and batch size.
 //!
-//! A comparison names one load. The rest of the lot is compared again before the next lot, until
-//! nothing is left or the lot has no load.
+//! A comparison names one load. While loads of a lot take rows, its rest is compared again before
+//! the next lot, so a lot is surveyed at most once more than it takes rows. A load without a row
+//! ends its lot: the rest sells at home sooner than that load would, so a trip gains it less.
 //!
 //! The rows under `queue_facility_hires/lot_loop/plan_direct` are CPU time over all workers;
 //! `queue_facility_hires/lot_loop/parallel_wall` is the elapsed time of the same surveys.
@@ -36,8 +37,9 @@ pub(super) struct HirePass {
 struct Applied {
     /// Rows a lot took; no later lot may take them.
     assigned: BTreeSet<i32>,
+    /// Every offered lot with its decision.
     #[cfg(test)]
-    trace: Vec<Option<HiringComparison>>,
+    trace: Vec<(crate::economy::markets::LotFill, Option<HiringComparison>)>,
     /// Lots surveyed with a row that an earlier lot of their batch then took.
     #[cfg(test)]
     redecided: usize,
@@ -57,7 +59,7 @@ impl Applied {
         survey.decide(&self.assigned)
     }
 
-    /// Queues what the lot chose and returns the rest of the lot.
+    /// Queues what the lot chose. Returns the rest of a lot whose load took a row.
     fn apply(
         &mut self,
         ctx: &mut SimContext,
@@ -65,11 +67,10 @@ impl Applied {
         candidate: Option<HiringComparison>,
     ) -> Result<Option<FacilityLot>, SimError> {
         #[cfg(test)]
-        self.trace.push(candidate.clone());
+        self.trace.push((lot.fill, candidate.clone()));
         let Some(candidate) = candidate else {
             return Ok(None);
         };
-        let rest = lot.after_load(candidate.units);
         if ctx.turn() > 0 {
             if let Some(weeks) = candidate.travel_weeks {
                 let home = ctx.world.get::<FacilityTable>().node[lot.facility as usize];
@@ -81,9 +82,10 @@ impl Applied {
             }
         }
         let Some((row, hire)) = candidate.hire else {
-            return Ok(rest);
+            return Ok(None);
         };
         self.assigned.insert(row);
+        let rest = lot.after_load(candidate.units);
         let Some(load) = hire else {
             return Ok(rest);
         };

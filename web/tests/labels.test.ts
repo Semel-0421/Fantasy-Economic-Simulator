@@ -17,7 +17,7 @@ const state = { player, selected: -1, targets: new Set<number>(), neighbours: ne
 
 describe('map label placement', () => {
   it('reads scenario target nodes from the shipped RON', () => {
-    expect(scenarioNodeKeys(readFileSync('../data/scenarios/s1_first_venture.ron', 'utf8'))).toContain('k0n0r0c1');
+    expect(scenarioNodeKeys(readFileSync('../data/scenarios/s1_first_venture.ron', 'utf8'))).toContain('k0n0r1c1');
   });
   it('fits the full-scale map with at most 40 nonoverlapping labels and keeps the player', () => {
     expect(map.nodes.length).toBeGreaterThan(1000);

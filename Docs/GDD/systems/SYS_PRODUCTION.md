@@ -48,11 +48,13 @@ raw materials propagate to finished goods, and each node's specialties give ever
 - [Confirmed] Unpaid debt leads to seizure of collateral facilities after a grace period (DEC-033,
   DEC-037).
 - [Confirmed] A seized facility is auctioned (the player may bid); with no winning bid it goes to a new NPC
-  operator (DEC-039).
+  operator (DEC-039), a family of its node, its nation or its continent, in this order (SYS-BANKING).
 - [Confirmed] Facilities pay a weekly upkeep (wages), which can push cash below zero (DEC-051).
 - [Confirmed] A facility whose cash stays below zero for 5 consecutive weeks goes bankrupt (DEC-051).
 - [Confirmed] When the player loses a facility, they can still empty its warehouse for a period; what is
-  left afterwards is gone (DEC-052).
+  left afterwards is gone (DEC-052). Its unsold goods on its own town's shelf go back into the warehouse, at the
+  bankruptcy or when a facility seized for the player's loan is sold to another (user, 2026-12-27); goods that are
+  reserved, under an agent or on another town's shelf go with the facility.
 - [Draft] Upkeep per level-1 facility: primary 50, secondary 100, tertiary 50, times the facility level
   (`facility.<tier>.upkeep`).
 - [Confirmed] Upkeep is paid as wages to the households of the facility's node (DEC-061; built in P13a
@@ -91,9 +93,10 @@ SYS-BANKING) are implemented.
   `FacilityTableV1Migration` writes an unset cash that `ProductionSystem.OnLoaded` replaces with the tier's
   starting cash). After the production job and the warehouse overflow sale, `FacilityUpkeepJob` (Burst)
   charges upkeep and lists bankrupt facilities. Bankruptcy resets the row (NPC owner, automated, starting
-  cash), sets the warehouse claim for a player facility and publishes `FacilityBankrupt`; an expired claim
-  clears the warehouse and publishes `LostWarehouseCleared`.
-  Unsold shelf lots, reserved and agency lots too, do not hold a bankruptcy: they stay in the facility's name. A
+  cash) when the group can pay for it, else the bank takes the facility and auctions it (SYS-BANKING); it sets the
+  warehouse claim for a player facility and publishes `FacilityBankrupt`; an expired claim clears the warehouse and publishes `LostWarehouseCleared`.
+  Unsold shelf lots, reserved and agency lots too, do not hold a bankruptcy: they stay in the facility's name,
+  but for the free ones a player loses at home (`return_shelf`). The warehouse's room does not refuse those. A
   secured bill or a request in flight does. A storage debt is a charge on the lots and stays with them; a facility
   without a lot on a shelf has its debt written off against the market's operator.
 - The job emits player-owned output into a buffer; the system then stores it in

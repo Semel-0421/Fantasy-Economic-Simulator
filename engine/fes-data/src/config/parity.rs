@@ -521,6 +521,9 @@ fn part10(c: &SimulationConfig, m: &mut Fields) {
     put(m, "MarginCallWeeks", json!(c.margin_call_weeks));
     put(m, "AuctionWeeks", json!(c.auction_weeks));
     put(m, "AuctionReserveShare", fx_str(c.auction_reserve_share));
+    put(m, "AuctionCutWeeks", json!(c.auction_cut_weeks));
+    put(m, "AuctionCutPermille", json!(c.auction_cut_permille));
+    put(m, "AuctionFloorPermille", json!(c.auction_floor_permille));
     put(m, "FacilityValue", long_arr(&c.facility_value));
     put(
         m,

@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2026-12-27
+- DEC-039 amended by the user: an auction nobody wins goes to wider buyers (node, nation, continent) at a reserve that falls while nobody buys; the player's winning bid settles the facility's cash below zero; a bankrupt NPC facility whose group cannot fill its cash is auctioned. New config keys `bank.auction_cut_weeks`, `bank.auction_cut_permille`, `bank.auction_floor_permille`. Values are placeholders.
+- DEC-052 amended by the user: the unsold goods of a facility the player loses go from its own town's shelf back into its warehouse, where the player can still take them out during the claim period.
 - DEC-147 amended: the renewal of a mining right is paid by what the mine dug in the last whole year, no longer by its share of the quota.
 
 ## 2026-12-25

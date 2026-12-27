@@ -97,8 +97,9 @@ policy review) are built; P12c (shares, privatization) is not.
   - Owners: facility types marked `state_owned` in `facilities.csv` (sample: mines) belong to the
     nation's state enterprise; workshops (secondary tier) and merchant groups based at region level and
     above to the nation's companies in turn; everything else to the private enterprise of its node.
-  - A bankrupt NPC facility stays with its group under a new manager; a player facility lost to
-    bankruptcy, or a seized one no bid wins, goes to the private enterprise of its node.
+  - A bankrupt NPC facility stays with its group under a new manager while the group can pay for one; else, like
+    a player facility lost to bankruptcy or a seized one, it is auctioned, and without a winning bid it goes to a
+    private enterprise of its node, its nation or its continent (SYS-BANKING).
   - Guild fee 200 a year (to the guild's cash). Insurance is 30% cheaper on trips starting in a city (or
     its village) where the player belongs to any guild; licenses are 30% cheaper with membership of a
     guild of the good's trade anywhere in the nation. Guild hall: 1,000 weight / 800 size per guild;

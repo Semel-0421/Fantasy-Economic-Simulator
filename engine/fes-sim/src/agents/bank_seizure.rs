@@ -402,7 +402,7 @@ impl Bank<'_> {
         }
     }
 
-    fn pending_auctions(&self, lender: i32, continent: i32) -> i64 {
+    pub(super) fn pending_auctions(&self, lender: i32, continent: i32) -> i64 {
         let auctions = self.world.get::<AuctionTable>();
         let facilities = self.world.get::<FacilityTable>();
         (0..auctions.count())
@@ -410,7 +410,8 @@ impl Bank<'_> {
             .map(|a| {
                 let node = facilities.node[auctions.facility[a] as usize];
                 let from = self.r.nodes.continent[node as usize];
-                self.convert(auctions.reserve_price[a], from, continent)
+                let reserve = auctions.reserve_at(a, &self.r.db.config, self.turn);
+                self.convert(reserve, from, continent)
             })
             .sum()
     }

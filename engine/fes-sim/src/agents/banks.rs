@@ -7,6 +7,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use fes_data::SimulationConfig;
 
 /// Money held by the state banks (C# `BankState`, section `agents.banks`): versions 4, 5 and 6
 /// are the old 1 (columns), 2 (seized ships) and 3 (coins in custody) without the distributed
@@ -462,10 +463,30 @@ native_table! {
         lender: i32,
         /// The auction closes at the end of this turn.
         closes_turn: i32,
+        /// The first reserve; readers ask `reserve_at`.
         reserve_price: i64,
         /// The player's bid, or 0.
         player_bid: i64,
         /// 1 when the sale repays the player's loan.
         for_player_loan: u8,
+    }
+}
+
+impl AuctionTable {
+    /// The reserve of row `a` at `turn`: it falls every `auction_cut_weeks` past the closing turn,
+    /// down to the floor.
+    pub fn reserve_at(&self, a: usize, config: &SimulationConfig, turn: i32) -> i64 {
+        let first = self.reserve_price[a];
+        let share = |of: i64, permille: i32| (i128::from(of) * i128::from(permille) / 1000) as i64;
+        let floor = share(first, config.auction_floor_permille).max(1);
+        let cuts = (turn - self.closes_turn[a]).max(0) / config.auction_cut_weeks;
+        let mut reserve = first;
+        for _ in 0..cuts {
+            if reserve <= floor {
+                break;
+            }
+            reserve = share(reserve, 1000 - config.auction_cut_permille).max(floor);
+        }
+        reserve
     }
 }

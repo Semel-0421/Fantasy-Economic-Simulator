@@ -88,7 +88,7 @@ impl MineSite {
     /// The year's first project of the village's richest family.
     pub fn invest(&mut self) -> bool {
         let node = self.node;
-        with_investor(&mut self.sim, &self.db, |i| i.invest(node, node))
+        with_investor(&mut self.sim, &self.db, |i| i.invest(node, node)).is_some()
     }
 
     /// A facility of the group at the village that may change its use, with no plot left there.

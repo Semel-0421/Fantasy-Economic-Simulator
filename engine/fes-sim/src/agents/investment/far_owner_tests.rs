@@ -1,5 +1,5 @@
-//! A family seated in another town invests in its own facilities of a town, after the town's own
-//! investor (order C4, the user's word of 2026-12-27).
+//! After the town's own investor every family invests in its own facilities of the town, seated
+//! there or elsewhere (the user's words of 2026-12-27).
 use super::aid_tests::open_markets;
 use super::cap_tests::with_investor;
 use super::*;
@@ -133,6 +133,16 @@ impl Far {
         groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, cash, false)
     }
 
+    /// The family sits in the facility's town, and a company of the capital holds `coins` more.
+    fn at_home_beside_a_company(&mut self, coins: i64) -> i32 {
+        let (node, family) = (self.node, self.family as usize);
+        let capital = self.nation_node;
+        let groups = self.world().get_mut::<GroupTable>();
+        groups.node[family] = node;
+        let cash = groups.cash[family] + coins;
+        groups.add(KIND_COMPANY, capital, -1, cash, false)
+    }
+
     /// Another facility of the same type at the node, of `group`.
     fn another_of(&mut self, group: i32) -> usize {
         let node = self.node;
@@ -143,6 +153,16 @@ impl Far {
         };
         with_investor(&mut self.sim, &self.db, |i| i.found(node, group, &project));
         self.facilities().count() - 1
+    }
+
+    /// The facility is of another type and may become one of `def`.
+    fn make_other_use(&mut self) {
+        let (f, node, dear) = (self.f, self.node, self.def.index);
+        let nodes = self.sim.context().services.get::<NodeTable>();
+        let other = |def: &&FacilityDef| def.index != dear && may_stand(def, nodes, node);
+        let other = self.db.facilities.iter().find(other).unwrap().index;
+        let facilities = self.facilities();
+        (facilities.def_index[f], facilities.repurposable[f]) = (other, 1);
     }
 
     fn start_cash(&self) -> i64 {
@@ -236,13 +256,7 @@ fn a_far_family_has_one_yearly_limit_for_all_it_owns_in_a_town() {
 fn a_far_family_changes_the_use_of_its_facility() {
     let mut far = Far::new();
     let (f, node, dear) = (far.f, far.node, far.def.index);
-    let other = {
-        let nodes = far.sim.context().services.get::<NodeTable>();
-        let other = |def: &&FacilityDef| def.index != dear && may_stand(def, nodes, node);
-        far.db.facilities.iter().find(other).unwrap().index
-    };
-    let facilities = far.facilities();
-    (facilities.def_index[f], facilities.repurposable[f]) = (other, 1);
+    far.make_other_use();
     far.db.config.investment_projects_per_node = 1;
     far.endow(far.family, 100 * far.cost());
 
@@ -295,10 +309,10 @@ fn a_far_family_founds_nothing_away_from_its_seat() {
     assert!((rows..facilities.count()).all(|f| facilities.group[f] == local));
 }
 
-/// The town's own investor comes first, then the far owners by group, whatever the order of
+/// The town's own investor comes first, then the families by group, whatever the order of
 /// their facilities; none touches a facility that is not its own.
 #[test]
-fn far_owners_follow_the_towns_investor_in_the_order_of_their_groups() {
+fn families_follow_the_towns_investor_in_the_order_of_their_groups() {
     let mut far = Far::new();
     far.db.config.investment_projects_per_node = 1;
     far.db.config.investment_max_per_node = 0;
@@ -407,21 +421,76 @@ fn the_year_opens_the_same_for_any_worker_count() {
     };
     assert!(run(1) == run(4));
 }
-/// Without a far owner the pass has nobody to call: the town's investor is all there is.
+
 #[test]
-fn a_town_whose_facilities_are_held_at_home_has_no_far_owner() {
+fn a_family_of_the_town_extends_its_facility_beside_a_richer_company() {
+    for limit in [1, 2] {
+        let mut far = Far::new();
+        far.db.config.investment_projects_per_node = limit;
+        far.endow(far.family, 100 * far.cost());
+        far.at_home_beside_a_company(1);
+        far.invest();
+        assert_eq!(far.grown(), vec![far.f as i32; limit as usize]);
+    }
+}
+
+#[test]
+fn a_family_of_the_town_changes_the_use_of_its_facility_beside_a_richer_company() {
+    let mut far = Far::new();
+    let (f, dear) = (far.f, far.def.index);
+    far.make_other_use();
+    far.db.config.investment_projects_per_node = 1;
+    far.endow(far.family, 100 * far.cost());
+    far.at_home_beside_a_company(1);
+    far.invest();
+    assert_eq!(far.facilities().def_index[f], dear);
+}
+
+/// New facilities stay with the town's investor.
+#[test]
+fn a_family_of_the_town_founds_nothing_beside_a_richer_company() {
+    let mut far = Far::new();
+    let (f, node) = (far.f, far.node);
+    let top = far.db.config.facility_max_level;
+    far.db.config.investment_max_per_node = 1_000;
+    let facilities = far.facilities();
+    (facilities.level[f], facilities.repurposable[f]) = (top, 0);
+    let rows = facilities.count();
+    far.world().get_mut::<LandState>().plots[node as usize] += 10;
+    far.endow(far.family, 1_000 * far.cost());
+    let company = far.at_home_beside_a_company(1_000 * far.cost());
+    far.invest();
+    let founders = &far.facilities().group[rows..];
+    assert!(!founders.is_empty(), "worth founding here");
+    assert!(founders.iter().all(|&group| group == company));
+}
+
+/// The family is the richest for the first project of the year and not for the second.
+#[test]
+fn what_a_family_did_as_the_towns_investor_counts_toward_its_limit() {
+    let mut far = Far::new();
+    far.db.config.investment_projects_per_node = 2;
+    far.endow(far.family, 100 * far.cost());
+    far.at_home_beside_a_company(-1);
+    far.invest();
+    assert_eq!(far.level(far.f), 3);
+}
+
+#[test]
+fn a_turn_of_their_own_is_for_families_with_a_working_facility() {
     let mut far = Far::new();
     let (node, family, f) = (far.node, far.family, far.f);
-    let owners = |far: &mut Far| with_investor(&mut far.sim, &far.db, |i| i.far_owners(node));
-    assert_eq!(owners(&mut far), [family]);
-    far.facilities().level[f] = 0;
-    assert!(owners(&mut far).is_empty(), "closed");
-    far.facilities().level[f] = 1;
+    let has_turn = |far: &mut Far| {
+        let families = with_investor(&mut far.sim, &far.db, |i| i.families_at(node));
+        assert!(families.is_sorted_by(|a, b| a < b), "each once, by id");
+        families.contains(&family)
+    };
+    assert!(has_turn(&mut far), "seated elsewhere");
     far.world().get_mut::<GroupTable>().node[family as usize] = node;
-    assert!(owners(&mut far).is_empty(), "seated here");
-    let elsewhere = far.seat(true);
-    let groups = far.world().get_mut::<GroupTable>();
-    groups.node[family as usize] = elsewhere;
-    groups.kind[family as usize] = KIND_STATE_ENTERPRISE;
-    assert!(owners(&mut far).is_empty(), "no private enterprise");
+    assert!(has_turn(&mut far), "seated here");
+    far.facilities().level[f] = 0;
+    assert!(!has_turn(&mut far), "closed");
+    far.facilities().level[f] = 1;
+    far.world().get_mut::<GroupTable>().kind[family as usize] = KIND_STATE_ENTERPRISE;
+    assert!(!has_turn(&mut far), "no private enterprise");
 }

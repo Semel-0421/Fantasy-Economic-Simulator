@@ -393,7 +393,7 @@ fn invest_founds_the_seeded_farm_or_falls_back() {
         ctx.world.get_mut::<GroupTable>().cash[group as usize] = start + farm.cost - short;
         let rows = ctx.world.get::<FacilityTable>().count();
         let (coins_before, goods_before) = (coins(ctx), goods(ctx, good));
-        let invested = with_investor(&mut sim, &db, |i| i.invest(node, nation_node));
+        let invested = with_investor(&mut sim, &db, |i| i.invest(node, nation_node)).is_some();
         let ctx = sim.context();
         let facilities = ctx.world.get::<FacilityTable>();
         assert_eq!(coins(ctx), coins_before, "coins");
@@ -462,7 +462,7 @@ fn invest_raises_the_seed_in_bonds() {
         let farm = pick(i, node, i64::MAX / 4, &seeds);
         assert_eq!((farm.def, farm.seed), (def, need * price));
         i.world.get_mut::<GroupTable>().cash[group as usize] = start + farm.cost - 500;
-        (i.invest(node, nation_node), i.raised, farm.cost)
+        (i.invest(node, nation_node).is_some(), i.raised, farm.cost)
     });
     assert!(invested, "the bonds cover what its own cash lacks");
     assert!(raised >= 500 && raised < cost, "raised {raised}");

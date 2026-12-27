@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-27
+- DEC-147 amended: the renewal of a mining right is paid by what the mine dug in the last whole year, no longer by its share of the quota.
 - An owner's deliveries to a shelf join by quarter of arrival and sell in the place of the first one (user; SYS_MARKETS, wholesaler design section 2). `economy.markets` version 15.
 
 ## 2026-12-25

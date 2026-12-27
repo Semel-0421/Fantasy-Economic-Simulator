@@ -362,6 +362,10 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         "finish:fiscal_year_end",
         crate::economy::fiscal_year::snapshot_year_end,
     );
+    ctx.timed(
+        "finish:mining_year",
+        crate::economy::mining_rights::close_year,
+    );
     crate::agents::banks::sync_group_claims(&mut ctx.world);
     debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
     crate::turn_opening::reset(ctx);

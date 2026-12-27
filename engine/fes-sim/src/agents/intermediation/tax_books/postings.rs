@@ -6,7 +6,7 @@ use crate::agents::ContractTable;
 use crate::clock::SimClock;
 use crate::parallel::ForkJoin;
 use crate::probe::{Counter, Probe};
-use crate::stats::{Account, TransferKind, WeekStart};
+use crate::stats::{Account, Lane, TransferKind, WeekStart};
 use crate::world::{NodeTable, WorldState};
 use std::collections::BTreeSet;
 use std::iter::Peekable;
@@ -111,7 +111,7 @@ pub(crate) fn accrue_week_on(world: &mut WorldState, nodes: &NodeTable, fork: Fo
         #[cfg(feature = "testing")]
         assert_eq!(
             entry.booking,
-            super::booking(world, entry.actor, turn, entry.currency),
+            super::booking(world, entry.taxpayer, turn, entry.currency),
             "stale period or rate of {:?}",
             entry.actor
         );
@@ -130,6 +130,8 @@ pub(crate) fn accrue_week_on(world: &mut WorldState, nodes: &NodeTable, fork: Fo
 #[derive(Debug, PartialEq)]
 struct Entry {
     actor: Account,
+    /// The company that answered for the actor when the event was posted.
+    taxpayer: Account,
     kind: TaxEntryKind,
     currency: i32,
     amount: TaxAmount,
@@ -166,6 +168,9 @@ impl<V, I: Iterator<Item = (usize, V)>> Ascending<I> {
             .map(|(_, value)| value)
     }
 }
+
+/// A posting's list and its index there.
+type Posting = (Lane, usize);
 
 /// This week's entries, collected from the journal of one world.
 struct Week<'a> {
@@ -224,41 +229,50 @@ impl<'a> Week<'a> {
         self.taxpayers.is_memoised().then(|| self.world.probe())
     }
 
-    fn push(&mut self, account: Account, kind: TaxEntryKind, amount: i64, links: &[(i32, i32)]) {
+    fn push(
+        &mut self,
+        account: Account,
+        posting: Posting,
+        kind: TaxEntryKind,
+        amount: i64,
+        links: &[(i32, i32)],
+    ) {
         let currency = account_currency(self.world, self.nodes, account);
-        self.push_in_currency(account, kind, amount, links, currency);
+        self.push_in_currency(account, posting, kind, amount, links, currency);
     }
 
     fn push_in_currency(
         &mut self,
         account: Account,
+        posting: Posting,
         kind: TaxEntryKind,
         amount: i64,
         links: &[(i32, i32)],
         currency: Option<i32>,
     ) {
-        let Some(actor) = self.taxpayer(account) else {
+        let Some(party) = self.party(account, posting) else {
             return;
         };
         let Some(currency) = currency else {
             return;
         };
-        self.book(actor, kind, currency, TaxAmount::from_coins(amount), links);
+        self.book(party, kind, currency, TaxAmount::from_coins(amount), links);
     }
 
     fn book(
         &mut self,
-        actor: Account,
+        (actor, taxpayer): (Account, Account),
         kind: TaxEntryKind,
         currency: i32,
         amount: TaxAmount,
         links: &[(i32, i32)],
     ) {
-        let jurisdiction = self.taxpayers.jurisdiction(actor);
+        let jurisdiction = self.taxpayers.jurisdiction(taxpayer);
         let booking = jurisdiction
             .and_then(|(period, target)| Some((period, rate_raw(self.world, currency, target)?)));
         self.out.push(Entry {
             actor,
+            taxpayer,
             kind,
             currency,
             amount,
@@ -273,13 +287,15 @@ impl<'a> Week<'a> {
         if let Some(probe) = self.probe() {
             probe.count_with(Counter::TaxWeekFreight, || services().count() as u64);
         }
-        for (entry, delivery) in services() {
-            if entry.week != self.turn || self.same_taxpayer(entry.payer, entry.payee) {
+        for (index, entry, delivery) in services() {
+            let posting = (Lane::Accrual, index);
+            if entry.week != self.turn || self.same_taxpayer(entry.payer, entry.payee, posting) {
                 continue;
             }
             let links = [(delivery.contract, delivery.dispatch)];
             self.push_in_currency(
                 entry.payee,
+                posting,
                 TaxEntryKind::FreightRevenue,
                 entry.amount,
                 &links,
@@ -288,6 +304,7 @@ impl<'a> Week<'a> {
             if delivery.unallocated_fee > 0 {
                 self.push_in_currency(
                     entry.payer,
+                    posting,
                     TaxEntryKind::Fee,
                     delivery.unallocated_fee,
                     &links,
@@ -368,24 +385,25 @@ impl<'a> Week<'a> {
                 true => linked.at(index),
                 false => links.get(&index),
             };
+            let posting = (Lane::Cash, index);
             if record.turn != turn
                 || record.amount <= 0
                 // Storage is deducted when the market assesses it. A cash leg pays that claim.
                 || record.kind == TransferKind::StorageFee
                 || marks.turn == turn && capitalized
-                || self.same_taxpayer(record.payer, record.payee)
+                || self.same_taxpayer(record.payer, record.payee, posting)
             {
                 continue;
             }
             let links = tags.map_or(&[][..], Vec::as_slice);
             let replacement = record.kind == TransferKind::Purchase
-                && self.funds_replacement(record.payer, links);
+                && self.funds_replacement(record.payer, posting, links);
             let cost = deduction(record.kind).or(replacement.then_some(TaxEntryKind::Replacement));
             if let Some(kind) = cost {
-                self.push(record.payer, kind, record.amount, links);
+                self.push(record.payer, posting, kind, record.amount, links);
             }
             if let Some(kind) = income(record.kind) {
-                self.push(record.payee, kind, record.amount, links);
+                self.push(record.payee, posting, kind, record.amount, links);
             }
         }
     }
@@ -401,11 +419,12 @@ impl<'a> Week<'a> {
                 this_week(rows.rows(accruals), |accrual| accrual.week == turn)
             });
         }
-        for (_, accrual) in rows.rows(accruals) {
+        for (index, accrual) in rows.rows(accruals) {
+            let posting = (Lane::Accrual, index);
             if accrual.week != self.turn
                 || accrual.amount <= 0
                 || matches!(accrual.kind, TransferKind::Wage | TransferKind::WeeklyWage)
-                || self.same_taxpayer(accrual.payer, accrual.payee)
+                || self.same_taxpayer(accrual.payer, accrual.payee, posting)
             {
                 continue;
             }
@@ -417,7 +436,7 @@ impl<'a> Week<'a> {
                 _ => accrual.payer,
             };
             let currency = account_currency(world, self.nodes, denominating_account);
-            self.push_in_currency(accrual.payer, kind, accrual.amount, &[], currency);
+            self.push_in_currency(accrual.payer, posting, kind, accrual.amount, &[], currency);
         }
     }
 
@@ -437,21 +456,24 @@ impl<'a> Week<'a> {
         let first = rows.rows(goods).next().map_or(goods.len(), |(at, _)| at);
         self.read_rows(first..goods.len(), Week::goods_rows);
         for note in notes {
+            let (posting, taxpayer) = ((Lane::Goods, note.goods_index), Account::Group(note.group));
             let sold = goods.get(note.goods_index).filter(|sale| {
                 sale.turn == turn
-                    && !self.same_taxpayer(sale.seller, sale.buyer)
-                    && self.taxpayers.active(sale.seller) == Some(Account::Group(note.group))
+                    && !self.same_taxpayer(sale.seller, sale.buyer, posting)
+                    && self.taxpayers.at(sale.seller, posting) == Some(taxpayer)
             });
             if let (Some(sale), Some(basis)) = (sold, note.basis) {
                 let cost = TaxAmount::from_raw(basis.tax_cost_raw(note.group));
                 let kind = TaxEntryKind::CostOfGoodsSold;
-                self.book(sale.seller, kind, note.continent, cost, &[]);
+                self.book((sale.seller, taxpayer), kind, note.continent, cost, &[]);
             }
         }
-        for (sale, currency, commission) in world.journal.foreign_household_commissions() {
+        for (index, currency, commission) in world.journal.foreign_household_commissions() {
+            let sale = &goods[index];
             if sale.turn == turn {
                 self.push_in_currency(
                     sale.seller,
+                    (Lane::Goods, index),
                     TaxEntryKind::Fee,
                     commission,
                     &[],
@@ -468,13 +490,18 @@ impl Week<'_> {
         let (world, turn) = (self.world, self.turn);
         let goods = &world.journal.goods()[rows.clone()];
         for (index, sale) in rows.zip(goods) {
-            if sale.turn == turn && sale.value > 0 && !self.same_taxpayer(sale.seller, sale.buyer) {
+            let posting = (Lane::Goods, index);
+            if sale.turn == turn
+                && sale.value > 0
+                && !self.same_taxpayer(sale.seller, sale.buyer, posting)
+            {
                 let currency = world
                     .journal
                     .goods_currency(index)
                     .or_else(|| account_currency(world, self.nodes, sale.seller));
                 self.push_in_currency(
                     sale.seller,
+                    posting,
                     TaxEntryKind::GoodsRevenue,
                     sale.value,
                     &[],
@@ -533,30 +560,30 @@ fn income(kind: TransferKind) -> Option<TaxEntryKind> {
 }
 
 impl Week<'_> {
-    /// The taxable account behind a posting party: a carriage escrow stands for its principal.
-    fn taxpayer(&self, account: Account) -> Option<Account> {
+    /// The account behind a party of a posting and its taxpayer then: a carriage escrow stands
+    /// for its principal.
+    fn party(&self, account: Account, posting: Posting) -> Option<(Account, Account)> {
         let account = principal(self.world, account)?;
-        self.taxpayers.active(account).map(|_| account)
+        Some((account, self.taxpayers.at(account, posting)?))
     }
 
     /// Both parties belong to one taxpayer group: an internal movement, not a taxable event.
-    fn same_taxpayer(&self, payer: Account, payee: Account) -> bool {
-        let taxpayer =
-            |account| principal(self.world, account).and_then(|a| self.taxpayers.active(a));
-        matches!((taxpayer(payer), taxpayer(payee)), (Some(a), Some(b)) if a == b)
+    fn same_taxpayer(&self, payer: Account, payee: Account, posting: Posting) -> bool {
+        let parties = (self.party(payer, posting), self.party(payee, posting));
+        matches!(parties, (Some((_, a)), Some((_, b))) if a == b)
     }
 
     /// A carriage-linked purchase by a party outside the shipper's group buys replacement
     /// goods at the carrier's expense (V49).
-    fn funds_replacement(&self, payer: Account, links: &[(i32, i32)]) -> bool {
-        let Some(taxpayer) = self.taxpayers.active(payer) else {
+    fn funds_replacement(&self, payer: Account, posting: Posting, links: &[(i32, i32)]) -> bool {
+        let Some(taxpayer) = self.taxpayers.at(payer, posting) else {
             return false;
         };
         let escrows = &self.world.get::<ContractTable>().intermediation.escrows;
         links.iter().any(|(contract, _)| {
-            escrows
-                .get(contract)
-                .is_some_and(|escrow| self.taxpayers.active(escrow.principal) != Some(taxpayer))
+            escrows.get(contract).is_some_and(|escrow| {
+                self.taxpayers.at(escrow.principal, posting) != Some(taxpayer)
+            })
         })
     }
 }

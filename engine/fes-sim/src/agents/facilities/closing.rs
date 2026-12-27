@@ -9,7 +9,7 @@ use crate::agents::intermediation::CarriageIntake;
 use crate::agents::investment::has_crop;
 use crate::agents::loans::find_npc_loan;
 use crate::agents::merchants::exits::estate::pass_estate_rights;
-use crate::agents::production::bankruptcy::has_other_claims;
+use crate::agents::production::bankruptcy::has_open_commitments;
 use crate::agents::production::upkeep::{pay_facility_holders, pay_owner};
 use crate::agents::requests::settle::leave_board;
 use crate::agents::share_capital::{with_desk, Desk};
@@ -45,7 +45,7 @@ pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool
         && facilities.warehouse_claim_until[f] < 0
         && !has_crop(world, f)
         && find_npc_loan(world, f as i32).is_none()
-        && !has_other_claims(world, f as i32)
+        && !has_open_commitments(world, f as i32)
         && !has_open_contract(world, f as i32)
         && lot_owner_currency(world, nodes, heir) == lot_owner_currency(world, nodes, row)
         && shortfall(world, f) <= heir.spendable(world).unwrap_or(0).max(0)

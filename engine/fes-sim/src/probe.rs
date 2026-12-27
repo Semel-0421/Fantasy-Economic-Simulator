@@ -13,6 +13,9 @@
 //! Labels: top-level rows are `begin:*` and `finish:*`; sub-timers contain a `/` and are nested
 //! inside a top-level row or a system row, so a profiler sums only labels without `/`. The
 //! opening assignment (`SimulationBuilder::pause_before_prehistory`) is probed too: `opening:*`.
+#[cfg(feature = "probe")]
+pub(crate) mod census;
+
 use crate::context::SimContext;
 use crate::world::WorldState;
 #[cfg(feature = "probe")]
@@ -56,7 +59,6 @@ counters! {
     DirectTripOpeningZero => "direct_trip.opening.zero_capacity",
     HireLotsWithoutGroup => "queue_facility_hires.lots_without_group",
     PlanDirectRowsZero => "plan_direct.rows_all_zero_capacity",
-    PlanDirectZeroRowDestinations => "plan_direct.destinations_in_zero_rows",
     PlanDirectLotDestinations => "plan_direct.lot_distinct_destinations",
     HireLotKeys => "queue_facility_hires.distinct_origin_good",
     SaleLotKeys => "facility_remote_sale.distinct_origin_good",
@@ -145,10 +147,8 @@ counters! {
     AuctionFailBuyer => "auctions.fail_no_family_or_cash",
     AuctionFailAsking => "auctions.fail_asking_price",
     PendingTitleCalls => "auctions.pending_title.calls",
-    PendingTitleLotHits => "auctions.pending_title.lot_hits",
     PendingTitleBillHits => "auctions.pending_title.bill_hits",
     PendingTitleFlightHits => "auctions.pending_title.flight_hits",
-    PendingTitleLotRows => "auctions.pending_title.lot_rows",
     PendingTitleBillRows => "auctions.pending_title.bill_rows",
     PendingTitleFlightRows => "auctions.pending_title.flight_rows",
     CheckpointArchiveBytes => "open_quarter.checkpoint_archive_bytes",
@@ -306,7 +306,6 @@ counters! {
     ProductionPlans => "production_job.facilities_surveyed_in_parallel",
     ProductionLinesReused => "production_job.lines_reused",
     ProductionLinesReread => "production_job.lines_reread_after_a_change",
-    BankruptTitleScans => "production.bankrupt.title_scans",
     OpeningScanSerial => "opening_scans.serial",
     OpeningScanParallel => "opening_scans.parallel",
     OpeningScanRows => "opening_scans.rows",
@@ -325,6 +324,7 @@ counters! {
     PricingStepSerial => "pricing.step.serial_passes",
     NonDirectCalls => "facility_quotes.non_direct.calls",
     SaleEmployedRowListsBuilt => "facility_remote_sale.employed_row_lists_built",
+    HireRowLoadsBuilt => "queue_facility_hires.row_loads_built",
     HireRowPlansBuilt => "queue_facility_hires.row_plans_built",
     HireRowPlansReused => "queue_facility_hires.row_plans_reused",
     FacilityStockSharedLines => "facility_stock.shared_lines",

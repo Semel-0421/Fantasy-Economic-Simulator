@@ -159,7 +159,7 @@ def coin(cx, cy, r=6, thick=3):
 
 def ribbon(cx, top, high, pad=9, wing=13):
     img = np.zeros((H, W, 4), np.uint8)
-    ls, end = letters(SUBTITLE, 16, 0, top + high - 3, .5, 700)
+    ls, end = letters(SUBTITLE, 16, 0, top + high - 5, .5, 700)
     left = int(cx - int(end) / 2)
     text = moved(np.any([m for _, m in ls], 0), left, 0)
     a, b = left - pad, left + int(end) + pad
@@ -205,7 +205,7 @@ def words():
     gold = add([*tailed(buy, low, 6, 6, 4), moved(mark & (y < low - 12), 0, -1)], at, (slice(0, 6),), 5, GOLD, 'bronze', 'wood')
     last = coin(*dot)
     last[deep(gold, 5) & (last[..., :3] == C['ink']).all(-1)] = 0  # its outline lies behind the mark's hook
-    return out, ribbon(MIDDLE, low + 15, 14), last, dot, gold
+    return out, ribbon(MIDDLE, low + 13, 18), last, dot, gold
 
 
 def over(img, part, dx=0, dy=0, seen=1.):

@@ -24,6 +24,8 @@ for(const [korean,english] of [
   ['예상 잔액 0골드 30실버','Leaves 0 gold 30 silver'],
   ['현지 매입 수요 · 1 gold 76 silver × 1개','Local buyers · 1 unit at 1 gold 76 silver'],
   ['순이익 -50 골드 30 실버','Net profit -50 gold 30 silver'],
+  ['Cheese 1개를 사서 0 silver','Bought Cheese ×1: 0 silver'],
+  ['Cheese 2개를 사서 -1 gold 5 silver','Bought Cheese ×2: -1 gold 5 silver'],
   ['현지 매입 수요 · 176코인 × 7개','Local buyers · 7 units at 176 coins'],
   ['현지 매입 수요 · 176코인 × 1개','Local buyers · 1 unit at 176 coins'],
   ['Cheese · 하급','Cheese · Low'],

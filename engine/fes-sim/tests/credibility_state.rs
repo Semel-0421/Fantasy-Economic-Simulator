@@ -4,7 +4,7 @@ use crate::common;
 
 use common::credibility::served_interest;
 use common::{build_sample, fiscal, sample_config};
-use fes_data::LateDebt;
+use fes_data::{LateDebt, SimulationConfig};
 use fes_sim::agents::credit_system::{state_debt, BondRate, BOND_PLAYER_HOLDER};
 use fes_sim::agents::finance_system::base_rate;
 use fes_sim::agents::intermediation::{Debt, DebtKind};
@@ -12,7 +12,7 @@ use fes_sim::agents::money_ledger::state_excess;
 use fes_sim::agents::{BankState, BondTable, ContractTable, GroupTable};
 use fes_sim::economy::coinage::{coin_value, Coinage};
 use fes_sim::economy::credibility::{update_credibility, Credibility};
-use fes_sim::economy::credibility_math::step_coin_base;
+use fes_sim::economy::credibility_math::{bond_spread, step_coin_base, weekly_spread};
 use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::CurrencyState;
 use fes_sim::economy::HouseholdCash;
@@ -27,6 +27,10 @@ fn cred(sim: &Simulation) -> &Credibility {
 
 fn cred_mut(sim: &mut Simulation) -> &mut Credibility {
     sim.context_mut().world.get_mut::<Credibility>()
+}
+
+fn config(sim: &Simulation) -> &SimulationConfig {
+    &sim.context().services.database.config
 }
 
 fn excess(sim: &Simulation, nation: i32) -> i64 {
@@ -147,7 +151,7 @@ fn year_end_with(
 
 /// What a debt of the week before is settled for: it opens the week with one week's interest.
 fn a_week_late(sim: &Simulation, kind: LateDebt, owed: i64) -> i64 {
-    let config = &sim.context().services.database.config;
+    let config = config(sim);
     let rate = base_rate(config) * config.statutory_shares[kind];
     let interest = BondRate::agreed(rate).weekly(owed);
     assert!(interest > 0, "a late debt bears interest");
@@ -302,11 +306,9 @@ fn week_51_arrears_of_an_indebted_nation_are_split_with_its_fund() {
     assert_eq!(to_wallet + to_fund, paid);
     let carried = |sim: &Simulation| fiscal::fiscal(sim).remainder[0];
     let pledged = to_fund * 1000 + carried(&sim) - carried(&plain);
-    assert_eq!(
-        pledged,
-        paid * 250,
-        "a quarter is pledged, its odd permille carried"
-    );
+    let pledge = config(&sim).fiscal.pledge_permille;
+    assert!(pledge > 0);
+    assert_eq!(pledged, paid * pledge, "the odd permille is carried");
 }
 
 #[test]
@@ -327,9 +329,11 @@ fn deficit_run_resets_on_a_sound_year() {
 fn clean_years_earn_the_bonus_up_to_a_tenth() {
     let mut sim = build_sample(&[]);
     sound_snapshot(&mut sim);
+    let step = config(&sim).credibility.bonus_step_permille;
+    assert!(step > 0);
     for year in 1..=30 {
         new_year(&mut sim);
-        assert_eq!(cred(&sim).bonus[0], (year * 5).min(100), "year {year}");
+        assert_eq!(cred(&sim).bonus[0], (year * step).min(100), "year {year}");
     }
     assert_eq!(cred(&sim).clean_years[0], 30);
 }
@@ -348,12 +352,12 @@ fn coin_value_is_its_metal_with_the_clean_bonus() {
 fn bond_interest_carries_the_spread() {
     let mut sim = build_sample(&[]);
     cred_mut(&mut sim).fiscal[0] = 500;
-    let rate = sim.context().services.database.config.state_bond_interest;
+    let rate = config(&sim).state_bond_interest;
     let plain = rate.mul_int(5200) / 52;
     let accrued = one_week_of_interest(&mut sim, !0, 5200);
-    // 4% + 5 points: the plain part as the credit system computes it, and weekly_spread(5200, 50).
-    assert_eq!(accrued, plain + 5);
-    assert_eq!(accrued, 9);
+    let spread = bond_spread(500, config(&sim).credibility.bond_spread_permille);
+    assert_eq!(accrued, plain + weekly_spread(5200, spread));
+    assert!(accrued > plain, "half the fiscal score costs a spread");
 }
 
 #[test]
@@ -365,7 +369,7 @@ fn company_bonds_carry_no_spread() {
         .filter(|&g| groups.is_player[g] == 0)
         .max_by_key(|&g| groups.cash[g])
         .expect("a group") as i32;
-    let rate = sim.context().services.database.config.company_bond_interest;
+    let rate = config(&sim).company_bond_interest;
     let accrued = one_week_of_interest(&mut sim, g, 5200);
     assert_eq!(accrued, rate.mul_int(5200) / 52);
 }
@@ -411,10 +415,11 @@ fn missed_payment_zeroes_the_fiscal_score() {
     cred_mut(&mut sim).bonus[0] = 50;
     cred_mut(&mut sim).behind_at_year_end[0] = 1;
     new_year(&mut sim);
-    let c = cred(&sim);
-    assert_eq!(c.fiscal[0], 800);
+    let (c, k) = (cred(&sim), &config(&sim).credibility);
+    assert!(k.fall_permille > 0 && k.bonus_step_permille > 0);
+    assert_eq!(c.fiscal[0], 1000 - k.fall_permille);
     assert_eq!(c.base[0], 1000);
-    assert_eq!(c.bonus[0], 55);
+    assert_eq!(c.bonus[0], (50 + k.bonus_step_permille).min(100));
 }
 
 #[test]
@@ -438,7 +443,9 @@ fn coin_base_does_not_rise_in_a_year_that_began_with_a_debasement() {
     assert_eq!(cred(&sim).base[0], 800);
     assert_eq!(cred(&sim).debased_this_year[0], 0);
     new_year(&mut sim);
-    assert_eq!(cred(&sim).base[0], 820);
+    let rise = config(&sim).credibility.rise_permille;
+    assert!(rise > 0);
+    assert_eq!(cred(&sim).base[0], (800 + rise).min(1000));
 }
 
 #[test]
@@ -459,7 +466,7 @@ fn coin_base_never_goes_under_its_floor() {
         // applies the fall is Task 3; C1 reads the keys).
         let line = format!("credibility.coin_floor_permille,{floor}");
         let sim = build_sample(&[line.as_str(), "credibility.debase_fall_permille,200"]);
-        let k = &sim.context().services.database.config.credibility;
+        let k = &config(&sim).credibility;
         assert_eq!(k.coin_floor_permille, floor);
         let mut base = 1000;
         let seen: Vec<i64> = (0..5)
@@ -501,10 +508,9 @@ fn debasement_alone_leaves_the_spread_at_zero() {
     cred_mut(&mut sim).fineness[0] = 900;
     new_year(&mut sim);
     assert_eq!(cred(&sim).fiscal[0], 1000);
-    let rate = sim.context().services.database.config.state_bond_interest;
+    let rate = config(&sim).state_bond_interest;
     let accrued = one_week_of_interest(&mut sim, !0, 5200);
     assert_eq!(accrued, rate.mul_int(5200) / 52);
-    assert_eq!(accrued, 4);
 }
 
 #[test]

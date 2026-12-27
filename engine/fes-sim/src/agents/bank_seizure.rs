@@ -20,7 +20,8 @@ use super::ship::PlayerShip;
 use crate::economy::settlement::exchange::source_to_cover;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::{
-    distribute_sale_proceeds, record_goods, transfer, Account, GoodsRecord, TransferKind,
+    distribute_sale_proceeds, record_goods, set_facility_title, transfer, Account, GoodsRecord,
+    TransferKind,
 };
 use fes_core::Fx;
 
@@ -385,9 +386,10 @@ impl Bank<'_> {
             let reserve = config
                 .auction_reserve_share
                 .mul_int(facility_value(self.r.db, facilities, f));
-            facilities.owner[f] = OWNER_BANK;
             facilities.mode[f] = MODE_AUTOMATED;
             let from = self.r.nodes.continent[facilities.node[f] as usize];
+            let group = facilities.group[f];
+            set_facility_title(self.world, f, OWNER_BANK, group);
             let auctions = self.world.get_mut::<AuctionTable>();
             auctions.facility.push(f as i32);
             auctions.lender.push(lender);

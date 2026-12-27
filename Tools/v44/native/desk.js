@@ -314,7 +314,7 @@
         view.journey.waitLimit==='carrying_goods'
           ?'<p>화물이 있으면 대기할 수 없습니다.</p>':'',
         cargo.length?`<label for="roadCargo">버릴 화물</label>
-          <select id="roadCargo">${cargo.map(row=>`<option value="${row.good}">${safe(label(row))} · ${row.quantity}개</option>`).join('')}</select>
+          <select id="roadCargo">${cargo.map(row=>`<option value="${row.good}">${label(row)} · ${row.quantity}개</option>`).join('')}</select>
           <label for="roadQty">수량</label><input id="roadQty" type="number" min="1" step="1" value="1">
           ${button('discardRoad','화물 버리기')}`:''
       ].join(''))
@@ -683,7 +683,7 @@
         return
       }
       quote={good,quantity}
-      confirmAction('화물을 버릴까요?','<p>'+safe(label(row))+' '+quantity+
+      confirmAction('화물을 버릴까요?','<p>'+label(row)+' '+quantity+
         '개를 되찾을 수 없습니다. 확정하면 한 주가 진행됩니다.</p>',button('leaveGoods','버리기 확정'),id)
       return
     }

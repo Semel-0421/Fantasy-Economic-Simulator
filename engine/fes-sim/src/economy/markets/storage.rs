@@ -89,6 +89,13 @@ pub(super) struct StorageBook {
     balances: BTreeMap<StorageKey, StorageBalance>,
 }
 
+#[cfg(feature = "probe")]
+impl StorageBook {
+    pub(super) fn census(&self, census: &mut crate::probe::census::Census) {
+        census.count("markets.storage_balances", self.balances.len());
+    }
+}
+
 impl MarketStore {
     pub(crate) fn storage_enabled(&self) -> bool {
         self.storage_permille_per_week > 0

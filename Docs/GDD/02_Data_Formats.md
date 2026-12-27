@@ -125,7 +125,7 @@ Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`.
 | `economy.currency` | 4 | Currency state without a mint multiplier |
 | `agents.policy` | 2 | No mint step. Lobby kind 3 is unused and other kinds retain their numbers |
 | `economy.markets` | 14 | Lots can belong to nobles and nations. A bullion offer represents the same units as its lot |
-| `economy.mining_rights` | 1 | Rights by mine and quotas by nation and metal |
+| `economy.mining_rights` | 2 | Rights by mine, with the units dug this year and last year, and quotas by nation and metal. Version 1 lacks last year's units: a save from between two years (week 0 after the first year) still holds the ended year as this year's units, which become last year's on loading; every other version 1 save is read with each mine's share in their place |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
 | `stats.history` | 27 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 27 loads. All other versions are refused without conversion. |
@@ -335,7 +335,7 @@ changing a default in code does.
 | price.adjust_permille, price.max_step_permille, price.anchor_permille, price.stock_pressure_permille, price.min | 250, 150, 20, 250, 1 | pricing |
 | currency.coin_supply, currency.standard_fineness_permille | 5000000, 1000 | starting supply setting and standard fineness |
 | currency.k_permille, coinage.coins_per_solith, coinage.coins_per_argen, mint.bullion_years_permille | 30, 100, 80, 1500 | [Draft] annual path growth, pars per fine unit and years of bullion in thousandths |
-| mining.right_fee_permille, mining.right_years | 100, 5 | [Draft] fee share and term |
+| mining.right_fee_permille, mining.right_years | 100, 5 | [Draft] fee of a right, as a part of the pre-emption value of the mine's share of a year's quota (first right) or of what it dug in the last whole year (renewal), and term |
 | mining.quota_step_permille, mining.quota_low_permille, mining.quota_min_permille | 100, 800, 300 | [Draft] quota step, low price relative to par and minimum share of capacity |
 | mint.preempt_permille, mint.wallet_floor_permille, mint.market_bid_permille | 800, 500, 950 | [Draft] first refusal relative to par, wallet floor relative to target and market bid relative to par |
 | treasure.melt_permille, treasure.noble_permille, treasure.crown_permille, treasure.noble_keep_weeks | 900, 100, 50, 8 | [Draft] recovery, noble and crown spending shares and weeks of cash a noble keeps |

@@ -65,3 +65,29 @@ The long profile, the ignored tests, the 10-year run and the 5-year health run.
 After the run above the user ordered the two tests repaired: commit `cd93b82b`, tests only, no engine code. Each now expects the debt with one week of statutory interest, worked out from the config by the same rate function as the engine. The second one's "a quarter to the fund" is compared exactly, with the odd permille the fund carries to the next week.
 
 Checked: fmt and clippy clean; 141 of 141 in `credibility_state`, the fiscal tests and the interest tests. The full suite was not run again.
+
+## Order B3b: no copied balancing values (12-27)
+
+Commit `36d3df75`, on top of `1f0ebeac`; `tests/credibility_state.rs` only, no engine code.
+
+`week_51_arrears_of_an_indebted_nation_are_split_with_its_fund` reads `fiscal.pledge_permille` from the sim's config in place of 250. Five more tests copied a default and now read it:
+
+| Test | Copied | Now |
+|---|---|---|
+| `clean_years_earn_the_bonus_up_to_a_tenth` | 5 a year | `credibility.bonus_step_permille` |
+| `bond_interest_carries_the_spread` | spread 5, interest 9 | `credibility.bond_spread_permille` through the engine's own spread functions; the spread must be over 0 |
+| `missed_payment_zeroes_the_fiscal_score` | 800 and 55 | `credibility.fall_permille`, `credibility.bonus_step_permille` |
+| `coin_base_does_not_rise_in_a_year_that_began_with_a_debasement` | 820 | `credibility.rise_permille` |
+| `debasement_alone_leaves_the_spread_at_zero` | interest 4 | removed; the line before it compares with the config's rate |
+
+A small `config(sim)` helper serves them all.
+
+Left as they are, because they copy no config value:
+
+- Fixed rules of the engine: the cap of 100 on the bonus and the scale of 1000.
+- Numbers a test sets itself: the floors and falls of `coin_base_never_goes_under_its_floor`.
+- Amounts that size a scene: 4,000,000 under the target, 10,000,000 over the excess, the bond of 10,400,000. They depend on the size of the sample economy, so a large change of the mint or the crown's grants can still break the first two.
+
+One limit: on its face of 5,200, `bond_interest_carries_the_spread` rounds a spread under 20 permille down to 0 and would then fail.
+
+Checked: fmt and clippy clean, `credibility_state` and the fiscal tests pass. By a temporary edit, now undone, the 21 tests of `credibility_state` also passed under two other sets of values: pledge 333 and 100, bonus step 7 and 2, spread 180 and 60, fall 130 and 300, rise 35 and 10, and in the second set the statutory shares of tolls (500) and refunds (1500). No full run.

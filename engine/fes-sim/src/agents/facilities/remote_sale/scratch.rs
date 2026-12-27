@@ -1,5 +1,5 @@
 //! Values one worker fills while it compares lots; never shared or saved.
-use super::quotes::HireLoad;
+use super::quotes::{hiring::LoadTrips, HireLoad};
 use crate::agents::intermediation::carriage::{
     CarriageLoad, CarriageQuote, CarriageQuoteInputs, FacilityRoomMemo, FacilityTrip,
 };
@@ -42,6 +42,9 @@ impl<K: Copy + Debug + Eq + Hash, V: Clone + Debug + PartialEq> Memo<K, V> {
     }
 }
 
+/// A row's best direct trips for each load size it can carry.
+pub(super) type RowLoads = Arc<[LoadTrips]>;
+
 /// The row, destination and units of a direct trip.
 type TripKey = (i32, i32, i32);
 
@@ -58,6 +61,8 @@ pub(super) struct ShelfQuotes {
     /// The return of a trip before the quarter's payroll, and the priced trip.
     trip_markets: Memo<TripKey, ExpectedProfit>,
     direct: Memo<TripKey, Option<(HireLoad, ExpectedProfit)>>,
+    /// The best of those trips by (row, units of the lot, whether the row takes no offer).
+    row_loads: Memo<(i32, i32, bool), RowLoads>,
 }
 
 impl ShelfQuotes {
@@ -74,6 +79,7 @@ impl ShelfQuotes {
         self.trips.clear();
         self.trip_markets.clear();
         self.direct.clear();
+        self.row_loads.clear();
     }
 
     pub(super) fn outside(
@@ -114,6 +120,14 @@ impl ShelfQuotes {
         fresh: impl Fn() -> Option<(HireLoad, ExpectedProfit)>,
     ) -> Option<(HireLoad, ExpectedProfit)> {
         self.direct.get(key, fresh)
+    }
+
+    pub(super) fn row_loads(
+        &self,
+        key: (i32, i32, bool),
+        fresh: impl Fn() -> RowLoads,
+    ) -> RowLoads {
+        self.row_loads.get(key, fresh)
     }
 }
 

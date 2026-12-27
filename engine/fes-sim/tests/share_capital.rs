@@ -682,7 +682,7 @@ fn groups_refill_is_a_paid_issue_to_the_group() {
     let g = group_of(&sim, f);
     group_cash(&mut sim, g, 100_000_000);
     let coins = 50 * fundamental(&sim, f);
-    desk(&mut sim, |d| d.refill_as_paid_issue(f, g, coins));
+    assert!(desk(&mut sim, |d| d.refill_as_paid_issue(f, g, coins)));
     assert!(count(&sim, fac(f)) > 100);
     assert_eq!(held(&sim, f, households()), 30);
     assert!(own(&sim, f) > 70);
@@ -690,6 +690,54 @@ fn groups_refill_is_a_paid_issue_to_the_group() {
     assert_eq!(last.change, ShareChange::PaidIssue as u8);
     assert_eq!(last.coins, coins);
     settled(&sim, "after the refill");
+}
+
+/// A company due for a consolidation whose households get five shares paid: their coins.
+fn due_for_consolidation(sim: &mut Simulation) -> (usize, i32, i64) {
+    let f = company(sim);
+    hand(sim, f, households(), 25);
+    facility_cash(sim, f, 0);
+    let price = fundamental(sim, f);
+    let capital = sim.context_mut().world.get_mut::<ShareCapital>();
+    capital.facility_reference[f] = price * 10;
+    (f, group_of(sim, f), 5 * price)
+}
+
+#[test]
+fn a_consolidation_that_takes_the_refill_leaves_none() {
+    let mut sim = world();
+    let (f, g, remainders) = due_for_consolidation(&mut sim);
+    group_cash(&mut sim, g, remainders);
+    assert!(!desk(&mut sim, |d| d.refill_as_paid_issue(f, g, remainders)));
+    assert_eq!(sim.world().get::<GroupTable>().cash[g as usize], 0);
+    assert_eq!(sim.world().get::<FacilityTable>().cash[f], 0);
+    assert_eq!((count(&sim, fac(f)), held(&sim, f, households())), (9, 2));
+    settled(&sim, "after the refused refill");
+}
+
+#[test]
+fn a_bankruptcy_counts_the_group_after_the_consolidation() {
+    for (short, owner) in [(0, OWNER_NPC), (1, OWNER_BANK)] {
+        let mut sim = world();
+        let (f, g, remainders) = due_for_consolidation(&mut sim);
+        let config = &sim.context().services.database;
+        let tier = config.facilities[sim.world().get::<FacilityTable>().def_index[f] as usize].tier;
+        let start = config.config.facility_start_cash[tier as usize];
+        group_cash(&mut sim, g, start + remainders - short);
+        changes(&mut sim);
+        go_bankrupt(sim.context_mut(), f);
+        let facilities = sim.world().get::<FacilityTable>();
+        let refill = if short == 0 { start } else { 0 };
+        assert_eq!((facilities.owner[f], facilities.cash[f]), (owner, refill));
+        let left = sim.world().get::<GroupTable>().cash[g as usize];
+        assert_eq!(left, start - short - refill);
+        let auctioned = sim.world().get::<AuctionTable>().facility == [f as i32];
+        assert_eq!(auctioned, short > 0);
+        let done = changes(&mut sim);
+        let merged = |e: &&ShareCountChanged| e.change == ShareChange::Consolidation as u8;
+        assert_eq!(done.iter().filter(merged).count(), 1, "{done:?}");
+        settled(&sim, "after the bankruptcy");
+    }
 }
 
 /// A residual of 12 a share on 100 shares, the price before 80, 10 shares sold short for `sold`.

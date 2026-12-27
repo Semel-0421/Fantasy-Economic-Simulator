@@ -75,6 +75,52 @@ fn pledged_units_keep_their_owner_and_intake_price_through_loss_and_reload() {
     assert_eq!(loaded.sold_owned[0], 3);
 }
 
+/// Free lots beside another one of the same shelf, owner, price and kind of cost.
+fn lots_left_apart(sim: &Simulation) -> usize {
+    let mut known = Vec::new();
+    let lots = sim.world().get::<MarketStore>().titled_lots();
+    for (cell, lot) in lots.filter(|(_, lot)| lot.agency.is_none()) {
+        let kind = lot.basis.map(|b| {
+            let (group, tax) = (b.group.map(|g| g.0), b.tax.map(|t| t.group));
+            (b.book_cost().is_some(), group, tax)
+        });
+        let terms = (lot.owner, lot.intake_price, lot.basis_currency, kind);
+        known.push((cell, terms));
+    }
+    let lots = known.len();
+    known.sort_unstable();
+    known.dedup();
+    lots - known.len()
+}
+
+#[test]
+fn deliveries_left_apart_in_a_save_join_as_in_the_world_that_went_on() {
+    let mut sim = common::build_sample(&["world.sized_start,1"]);
+    sim.step().unwrap();
+    let held = sim.world().get::<MarketStore>().pledges().count();
+    assert_eq!((held, lots_left_apart(&sim)), (0, 0));
+
+    let owner = Account::Facility(0);
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    let cell = markets.market_cell_start[0] as usize;
+    for units in [5, 6, 7] {
+        assert!(markets.consign_owned(cell, owner, units));
+    }
+    let apart = lots_left_apart(&sim);
+    assert!(apart >= 2);
+    let mut resumed = Simulation::load(
+        (*sim.context().services.database).clone(),
+        (*sim.context().services.map).clone(),
+        &sim.save(),
+    )
+    .unwrap();
+    assert_eq!(lots_left_apart(&resumed), apart);
+    resumed.step().unwrap();
+    sim.step().unwrap();
+    assert_eq!(lots_left_apart(&resumed), 0);
+    assert!(resumed.save() == sim.save(), "the saves differ");
+}
+
 fn round_trip_market(market: &MarketStore) -> MarketStore {
     let mut writer = DotNetWriter::new(Vec::new());
     market.write(&mut writer);
@@ -168,7 +214,7 @@ fn rejects_corrupt_lots_and_loads_old_stock_without_inventing_owners() {
     let mut writer = DotNetWriter::new(Vec::new());
     market.write(&mut writer);
     let original = writer.into_inner();
-    let end = original.len() - 19; // The intake price, unknown basis tag, no agency, no receipt tag and empty holds, pledges and sovereign fills follow the original lot fields.
+    let end = original.len() - 27; // The intake price, unknown basis tag, no agency, no receipt tag, empty holds, pledges and sovereign fills, and the quarter's first arrival follow the original lot fields.
     for (offset, bytes) in [
         (end - 17, u64::MAX.to_le_bytes().to_vec()),
         (end - 9, vec![8]),
@@ -250,14 +296,15 @@ fn save_validates_the_actual_merchant_and_currency_of_its_lot() {
     }
 }
 
-/// A facility that produces always has output on the shelf: it fails with it (DEC-051), and the
-/// lots stay in its name.
+/// A facility that produces always has output on the shelf: it fails with it (DEC-051). An NPC's
+/// lots stay in its name, a player's go back into the warehouse (DEC-052).
 #[test]
-fn a_facility_with_unsold_output_goes_bankrupt_and_keeps_its_lots() {
+fn a_facility_with_unsold_output_goes_bankrupt() {
     use fes_sim::agents::{
+        cargo::warehouse_holder,
         facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER},
         production::bankruptcy::go_bankrupt,
-        AuctionTable, FacilityTable, GroupTable,
+        AuctionTable, CargoTable, FacilityTable, GroupTable,
     };
     for (owner, successor) in [(OWNER_PLAYER, OWNER_BANK), (OWNER_NPC, OWNER_NPC)] {
         let mut sim = common::build_sample(&[]);
@@ -283,7 +330,15 @@ fn a_facility_with_unsold_output_goes_bankrupt_and_keeps_its_lots() {
         let auctioned = usize::from(owner == OWNER_PLAYER);
         assert_eq!(world.get::<AuctionTable>().count(), auctioned);
         let kept: Vec<_> = world.get::<MarketStore>().titled_lots().collect();
-        assert_eq!(kept, lots);
+        let returned = world
+            .get::<CargoTable>()
+            .collect(warehouse_holder(f as i32));
+        let units: i32 = returned.iter().map(|&(_, units)| units).sum();
+        if owner == OWNER_NPC {
+            assert_eq!((kept, units), (lots, 0));
+        } else {
+            assert_eq!((kept, units), (Vec::new(), 2));
+        }
         assert_eq!(common::coin_gap(&sim), gap);
     }
 }

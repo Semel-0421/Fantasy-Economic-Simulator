@@ -45,7 +45,210 @@ Everything else in the commit is under `#[cfg(feature = "probe")]`, item by item
 
 These functions take `&self`; they read and count, and only the measuring program calls them.
 
-## Part 2: the shelf lots. Stopped at point 4: a conflict for the user
+## Part 2: the shelf lots, joined by quarter of arrival
+
+The user chose A on 2026-12-27. Built on `origin/rust-port` `eb70228b`, with `2ad0f906` merged before this report. The analysis that led to the choice follows below, unchanged.
+
+**At the end of year 3 the large set holds 321,767 lots; it held 904,494. The estimate was 308,706.** One point of the rule does not hold in every case: see "For the lead", point 1.
+
+### What was built
+
+| Point | Where | What |
+|---|---|---|
+| A1–A3 | `lots/join.rs`, called in `pipeline.rs` at the end of each week (`finish:join_lots`) | The lots that arrived in the current quarter join per shelf by owner, intake price, currency and kind of cost, in the place of the first. Costs are summed exactly by `InventoryBasis::rejoined`. A reserved, pledged, custody, receipt or estate lot is passed over; others join past it |
+| A4 | `LotBook::quarter_start`, section `economy.markets` version 15 | The book saves the first arrival number of the quarter. An older save starts with the next number, so none of its lots joins |
+| A5 | `remote_sale.rs`, `sale_pass.rs`, `hire_pass.rs` | After each load the rest of the lot is offered again, before the next lot |
+| A5 | `FacilityRetailQuotes::proceeds_before` (`agency/offer.rs`) | The home sale of a load is valued at the end of its lot: the rest of the lot sells before it. Before, it was valued at the front, so a large lot looked too good at home |
+| B1 | `lots/trader_shelves.rs` (`kept_cells`), `MarketStore::has_title`, `MarketStore::hand_over` | The index of `lots.traders` also holds facilities. Both functions read only the owner's cells. Under `testing` the answer is compared with the walk of every lot |
+| B2 | `quotes/hiring_tests.rs` | `answers_stay_apart` picks the pair by the room and the kept loads of the rows |
+
+Docs: wholesaler design lines 17 and 23 (English and Korean), `SYS_MARKETS.md`, `02_Data_Formats.md`, the changelog.
+
+### Tests
+
+| Test | Failed before |
+|---|---|
+| `join::tests`, 14 tests: whole cost; place of the first; order between quarters; households first; other price, currency or kind of cost; reserved, pledged, custody, receipt, estate; restored part; equal sums for each shelf and owner over 600 deliveries; same bytes after a save; an older save | yes, all 14 with the join left out |
+| `owned_lots::deliveries_left_apart_in_a_save_join_as_in_the_world_that_went_on` | yes |
+| `sale_pass::the_rest_of_a_lot_is_offered_until_it_finds_no_sale` | yes, with one offer for each lot |
+| `sale_pass::the_home_sale_of_a_load_waits_behind_the_rest_of_its_lot` | yes, with the value at the front |
+| `hire_pass::the_rest_of_a_lot_takes_further_rows`, `every_unit_of_a_lot_belongs_to_one_compared_load` (gone since Part 2b) | yes, with one offer for each lot |
+| `succession::the_trader_shelves_follow_every_change_of_the_lots`, with facilities | yes, with facilities left out of the index |
+| `succession::a_handover_reaches_every_lot_of_the_facility_and_no_other` | no: the index gives the same result as the walk did |
+| B2: `another_shelf_or_facility_looks_the_row_up_again`, `row_loads.clear()` left out and the comparisons of `testing` off | yes |
+
+"Failed before" was seen by taking each piece out by hand.
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings` | clean, also after the last merge |
+| `cargo nextest run --workspace --all-features`, once | 3,488 run, 3,481 passed, **7 failed**, 96 skipped |
+| `facility_closing` after the repair of its scene | 22 run, 22 passed |
+| After the last merge: `probe`, `remote_sale`, `markets::lots`, `owned_lots` | 98 run, 98 passed |
+| Three ignored tests of `sale_pass` and `hire_pass` for any worker count | passed |
+
+The 7 failures were one scene of `facility_closing`: it looked for a farm with a crop, unsold goods **and** a stock of inputs, and the changed world has none that also passes its other conditions. No farm test needs the inputs, so only the scene without a crop still asks for them. The full suite was not run a second time.
+
+### Runs
+
+**Small, 265 weeks under `testing`, flat and living:** coin gap 0 in every week, no self-check failed. Every 13 weeks the save was loaded, had the same hash and wrote the same bytes, year ends included. Lots at the end of year 5: 8,992 and 10,843.
+
+**Large set, seed 1, three years:** one and four workers give the same hash at every year's end. A large save made by the older engine (year 3) loads.
+
+| Lots at the year's end | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| all, before | 445,504 | 684,168 | 904,494 |
+| all, now | 247,475 | 278,663 | **321,767** |
+| estimate | – | 269,691 | 308,706 |
+| of banks' facilities, before | 24,656 | 91,917 | 192,681 |
+| of banks' facilities, now | 18,139 | 41,263 | 68,310 |
+| entries made in the year, now | 589,696 | 561,520 | 552,075 |
+
+The book still grows, by 31,188 lots in year 2 and 43,104 in year 3; before, by 238,664 and 220,326.
+
+| Seconds in the year, one worker | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| whole year | 74.5 → 62.6 | 84.1 → 61.8 | 101.1 → **80.2** |
+| `economy.pricing` | 10.0 → 7.6 | 10.4 → 7.1 | 12.0 → 8.1 |
+| `agents.production` | 3.7 → 2.9 | 5.0 → 3.2 | 6.9 → 3.7 |
+| `agents.merchants` | 14.1 → 11.9 | 12.9 → 11.3 | 14.7 → 12.6 |
+| `agents.facility_remote_sale` | 8.2 → 5.5 | 8.6 → 5.2 | 12.3 → 10.3 |
+| `begin:queue_facility_hires` | 9.8 → 9.9 | 11.6 → 7.5 | 14.0 → 13.3 |
+| `agents.banks` | 0.33 → 0.23 | 0.90 → 0.41 | 1.35 → 0.59 |
+| `finish:join_lots` (new) | 0.45 | 0.41 | 0.47 |
+
+All rows of 0.05 s or more: `stage2-a-joined-seconds.csv`. The two worlds differ, so a row is no pure comparison of code. Remote sale and hiring gain little in year 3: a third of the lots is compared, but the part "sales other than own trips" costs as much as before (6.6 → 7.4 s and 7.5 → 8.7 s). Why: Part 2b.
+
+### For the lead
+
+1. **"A joined lot sells no less than its fragments" holds for fragments of at least a vehicle's load, not for smaller ones.** A load is compared as a whole. Ten small deliveries can each find a buyer where one full load does not, because a small load sells sooner at its destination. Counted once for each facility lot of the small world, with ten more deliveries to its shelf, sold apart and joined:
+
+   | Units in each delivery | Sold apart | Sold joined | Cases where the joined lot sold less |
+   |---|---:|---:|---:|
+   | 10 | 1,200 | 13,448 | 15 |
+   | 100 | 26,348 | 46,095 | 19 |
+   | 1,000 | 46,095 | 46,095 | 0 |
+
+   The same for hires: less in 8, 12 and 0 cases. In the large set the facilities sold **more** units away from home: 27,298 before and 32,820 now over the three years, in fewer sales (1,648 and 1,040). A guarantee for small fragments would need a second, smaller offer for every load that finds no sale, and most lots find none. I left it.
+2. **The value at the end of the lot also changes lots that never joined**, when they are larger than a load. Without it the joined lot sold less in 10 cases even with deliveries of 1,000 units.
+3. **Joining waits for the end of the week.** Inside a week, purchases, hires and bids name a lot by its arrival number. So a new delivery stands in its own place until its week ends.
+4. A lot that is held until its quarter ends stays apart for good.
+5. The hiring survey records one compared load for each vehicle load, where it recorded one for each fragment. (Changed in Part 2b: one for each row taken and one for the load that takes none.)
+6. `BankruptTitles` (`merchants/bankrupt/titles.rs`) may no longer be needed now that `has_title` is indexed. I left it.
+
+### Roundings that changed (accepted in A6)
+
+- Spoilage: the largest remainder is given out among fewer lots.
+- The exchange need of a foreign lot is rounded once for the joined lot.
+- A partnership's assets: the lower of cost and price is taken for the joined lot.
+- A partial sale rounds its share of the cost down once for the joined lot; the remainder stays with the units left. The total over all sales is equal.
+
+### What is left
+
+- The large set was run for three years only; nothing is measured after that.
+- The review (Antigravity).
+
+## Part 2b: after the review
+
+Both findings are repaired in `a8d1938a`. The whole default suite on `c8394f9c`, before the repair: **3,505 run, 3,505 passed**, 96 skipped, 851.9 s.
+
+### F1: a lot whose load takes no row is surveyed once
+
+`Applied::apply` (`hire_pass.rs`) returns the rest of a lot only when its load took a row. A lot is surveyed at most once more than it takes rows, on the staged and on the surveyed path. The units of a load without a row are no longer needed, so `OtherLoad` is gone and `quotes/hiring.rs` is back to what it was, plus the units of the row's load.
+
+**Your reading holds for loads of equal size.** With fewer units ahead a load sells sooner at home, with less rent and less spoilage. Its value at home rises and a trip's gain over it falls; the rows taken only grow. It does not hold strictly in two cases:
+
+1. The last, smaller load of a lot can be worth a trip where a full load was not, because a small load sells sooner at its destination. This is point 1 of Part 2, which you accepted.
+2. When the best other sale is larger than a vehicle's load (a wholesale of the whole lot), its value at home rises by more than that of the load, so a direct trip could overtake it. No such case was seen.
+
+Counted on `c8394f9c` in the large set, turns 0 to 176:
+
+| Year | Surveys of a rest after a load without a row | Rows taken by them | Units |
+|---|---:|---:|---:|
+| before year 1 (turns 0–19) | 7,062 | 0 | 0 |
+| 1 | 1,318 | 8 | 143 |
+| 2 | 858 | 0 | 0 |
+| 3 | 659 | 1 | 20 |
+
+All nine are the first case: the last, small load of a lot. Eight of the rows already worked for the group, so nothing was hired. One was a new hire of 20 units (turn 156); now a later lot takes that row with 37 units. One lot was surveyed up to 83 times.
+
+### Why year 3 gained little
+
+**F1 is not the reason.** The repeated surveys took 0.75, 0.44 and 0.51 s of the three years; they take 0.06, 0.07 and 0.08 s now.
+
+The time goes into the sales through outside carriers (`outside_sales`, `quotes.rs:592`). For every destination and every room of a carrier it prices one load, and it keeps the price for the other lots of the shelf. Lots that lay apart often met a kept price. So joining them removes many cheap look-ups and fewer prices:
+
+| Counted in the large set | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| loads asked, before the joining (`eb70228b`) | 9.9 M | 19.4 M | 40.5 M |
+| loads asked, now | 8.0 M | 6.6 M | 28.9 M |
+| loads **priced**, before the joining | 4.7 M | 6.2 M | 10.1 M |
+| loads **priced**, now | 3.6 M | 3.2 M | **12.2 M** |
+| seconds of other sales in both passes, now | 9.1 | 8.1 | 24.3 |
+
+In year 3 the loads asked for each lot rise from 6 to 18 between two quarters (turns 117 and 130), while the number of lots stays the same. So more pairs of a destination and a carrier's room are open to the same lots. I did not follow why. To make these two passes faster, this is the place, not the number of lots.
+
+### F2: the sale pass
+
+`SalePass::apply` keeps the assert and now drops a rest that is not smaller, so the pass goes on to the next lot. I found no way to reach it: a sale returns true only after units left the lot (first row of "What the reviewer could not read"). So no test covers it.
+
+### Clippy after the merge
+
+`finish_turn` had 81 lines on `c8394f9c`, one over the limit: rust-port and this branch each added a step. Two neighbouring `if contracts` blocks are one now; the order of the steps is the same. I had not run clippy on the merge.
+
+### Tests
+
+| Test | Failed before |
+|---|---|
+| `hire_pass::a_lot_whose_load_takes_no_row_is_surveyed_once`: a lot of 10,000 units among all lots of the world; staged, surveyed with one and with four workers, one lot a chunk; the decisions are equal on all three | yes: 40 surveys instead of 1 |
+| `sale_pass::the_home_sale_of_a_load_waits_behind_the_rest_of_its_lot`, now on `proceeds_before`: every rest of the lot, load by load, over 1, 5 and 13 weeks, equals the lots that lie apart, and the value rises as loads leave | yes, with the rest of the lot left out of the queue |
+
+`every_unit_of_a_lot_belongs_to_one_compared_load` checked the old behaviour and is gone.
+
+### Checks and runs on the repaired code
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings` | clean on `a8d1938a`; the later commits change only this report |
+| `cargo nextest run --workspace --all-features`, whole default set, once, on the same code | **3,505 run, 3,505 passed**, 96 skipped, 970.1 s |
+| Three ignored tests of `sale_pass` and `hire_pass` for any worker count | passed |
+| Small runs, 265 weeks under `testing`, flat and living | coin gap 0 in every week, no self-check failed; every 13 weeks the save was loaded, had the same hash and wrote the same bytes |
+
+**Large set, seed 1, three years.** One and four workers give the same hash at every year's end. The hashes differ from those of `c8394f9c`, because the recorded travel weeks are saved. `c8394f9c` and the repaired code ran one after the other with one worker. The builds print the counts of this section and change nothing else.
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| lots at the year's end, `c8394f9c` and now | 247,879 | 277,616 | 320,919 |
+| of banks' facilities, both | 17,557 | 40,870 | 65,588 |
+| seconds, remote sale | 6.9 → 7.5 | 7.4 → 7.4 | 17.9 → 17.3 |
+| seconds, hiring | 11.7 → 10.0 | 11.2 → 8.8 | 18.2 → 15.7 |
+| seconds, whole year | 71.8 → 76.5 | 76.9 → 80.9 | 102.3 → 100.2 |
+| units sold away from home, both | 13,707 | 13,735 | 9,524 |
+| sales, both | 574 | 1,086 | 214 |
+| the same units before the joining (`eb70228b`) | 12,660 | 6,900 | 7,738 |
+| new hires (units), `c8394f9c` | 10 (119) | 32 (826) | 29 (696) |
+| new hires (units), now | 10 (119) | 32 (826) | 29 (713) |
+
+The clock of this machine was uneven: `economy.pricing`, whose code is the same, took 8.3 and 9.2 s in year 1. So differences below about a tenth say nothing. Year 3 is slower here than in the table of Part 2, which was taken before rust-port was merged; the world is another one since.
+
+### What the reviewer could not read
+
+| Question | What the code does |
+|---|---|
+| `accept_facility_wholesale` and `FacilityLot::ship`: true without lowering the free units? | **No.** Wholesale returns true only after `replace_named_lot` (`lots.rs:572`) took the quoted units, at least 1, off the seller's lot (`:559`, `:546`) and laid them down as a new lot of the buyer (`economy/settlement.rs:121`). `ship` ends in an assert that `withdraw_named_lot` took the units (`remote_sale.rs:344`); every failure before it leaves by `?` |
+| Can `sell_choice` answer true without lowering the free units, so that the `debug_assert` of `sale_pass.rs` fires? | **No.** Its two ways to true are the row above. `quote_named_lot` (`lots.rs:545`) names only units that are neither reserved nor pledged, so taking them releases no hold: the free units fall by exactly the units sold |
+| Can a load that takes a row carry 0 units? | **No.** `direct_trip` gives no trip when `lot.fill.units.min(cap)` is 0 or less (`quotes.rs:731`, `:736`), and every load of a row comes from it. So `after_load` always shortens the lot |
+| Callers of `restore_held`: does one cross a week's end? | **No.** The one caller is `cancel_receipt` (`receipts/window.rs:159`), used only by `CancelPurchase` (`commands/trade/cancel.rs:86`), which needs the open input window (`:39`). The window's purchases are paid and closed before the week's first system (`turn_opening.rs:132`); lots join at the end of that week (`pipeline.rs:370`) |
+| When does the lot under an estate's `Lien` change owner? | **Only once, to the estate, and before any join.** `Liquidation::run` frees the pledge (`liquidation.rs:97`) and passes the lot on (`:117`, `estate.rs:530`) in one step, with its arrival number kept. Goods the estate lays on a shelf later are its own from the start. Nothing retitles a lot of an estate: its units leave by sale, and the buyer gets a lot of its own. The estate exists while a lot of it is on a shelf (`estate.rs:821`, `payout.rs:316`), and lots of an estate that exists do not join (`join.rs:14`) |
+| Does a `ConsumptionSale` outlive its turn? | **No.** It is pushed in `economy.pricing` (`pricing/reprice.rs:167`) and taken out by `settle_spending` (`purses_systems.rs:62`) at the end of the same system (`pricing/mod.rs:138`). It is not saved (`household_cash.rs:140`) |
+| How do `preview.rs` and `shelf_view.rs` copy the lot book? | `preview.rs:98` clones the whole book, quarter mark and arrival numbers included, and swaps it back (`:115`). `shelf_view.rs:87` builds a book of the touched cells to read from; its quarter mark stays 0, but it is never joined, saved or put back |
+| Other paths that change `entries` directly | In `lots.rs`: `deposit` (`:941`), `remove` (`:1123`, `:1139`), `restore` (`:1166`, `:1174`), loading (`:828`). `join.rs:76`. The cost only: `basis.rs:376`, `:388`, `:403`. The owner only: `succession.rs:473`, `:506`. The copy of `shelf_view.rs:125`. `merchants/state.rs:101` and `aggregate.rs:256` lend the whole book to a job and put it back |
+
+### For the lead
+
+1. **The hiring survey records less demand for carriage than before.** `record_compared_load` counts the travel weeks of each compared load. Lots that lay apart recorded one load each, Part 2 one for each vehicle load, and now a joined lot that takes no row records one. In travel weeks for years 1, 2 and 3: 62,716, 38,697 and 27,708 at `eb70228b`; 50,054, 13,941 and 13,751 at `c8394f9c`; 44,701, 12,495 and 11,357 now. The figure is only an estimate for a carrier without a quarter of its own behind it (`utilisation.rs:198`). In the three years of the large set it was read 0 times. If it matters later, the record can be multiplied by the number of vehicle loads without a further survey. I left it.
+
+## Part 2, the analysis before the decision
 
 **The design fixes the order of sale by arrival, and joining inside that order (R1, R2) leaves the growth.** Joined at the end of year 3 under R2, 796,237 lots are left of 901,375. The repair is therefore not in the engine. A tested draft of R2 is kept beside this report.
 
@@ -131,7 +334,7 @@ FIFO between owners can only be kept by keeping every delivery that another owne
 | C. One entry for each owner, sales shared out by stock | A new rule of sale; no first place at all | flat |
 | D. Order stays as it is | Nothing; only the readers of the first group above can be made cheaper | grows |
 
-### The draft of R2
+### The draft of R2 (superseded by what was built)
 
 `stage2-a-join-draft.patch`, against `62d6847e`: a weekly join at the end of the turn. A lot that is reserved, pledged, in custody, tagged by a receipt or part of an estate neither joins nor lets others join across it. The save format stays. Its 7 unit tests, the test of an old save with separate lots, and the other tests of `markets::lots` and `owned_lots` pass. The five-year runs and the run of the large set were **not** made for it. Choices A and B need only another test of what may join.
 

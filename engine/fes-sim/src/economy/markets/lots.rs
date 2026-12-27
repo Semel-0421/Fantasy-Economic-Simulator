@@ -53,6 +53,7 @@ pub(crate) fn lot_owner_currency(
 mod basis;
 pub(super) mod cursor;
 mod intake;
+mod join;
 mod pledges;
 mod queries;
 mod reservations;
@@ -67,6 +68,7 @@ mod succession;
 mod tests;
 mod trader_shelves;
 pub use basis::{InventoryBasis, LotTax};
+pub(crate) use join::join_deliveries;
 pub use pledges::HeldLien;
 use pledges::Pledge;
 use queries::Holds;
@@ -135,6 +137,18 @@ impl LotFill {
             .zip(self.basis.and_then(InventoryBasis::book_cost))
     }
 
+    /// What is left once `units` went off, with their share of the cost; `None` when nothing is.
+    pub(crate) fn without(self, units: i32) -> Option<Self> {
+        let mut left = Self {
+            units: self.units - units,
+            ..self
+        };
+        if let (Some(basis), Some(gone)) = (&mut left.basis, self.allocate(units).basis) {
+            basis.subtract(gone);
+        }
+        (left.units > 0).then_some(left)
+    }
+
     pub(crate) fn allocate(self, units: i32) -> Self {
         Self {
             units,
@@ -201,6 +215,8 @@ pub struct LotBook {
     // Legacy funding paths pay in shelf currency. Only household FX quotes may reach these lots.
     foreign_sales: BTreeSet<(usize, Account)>,
     next_sequence: u64,
+    /// The first sequence of the current quarter of arrival.
+    quarter_start: u64,
     pledges: BTreeMap<u64, Pledge>,
     pledges_by_cell: BTreeMap<usize, BTreeSet<u64>>,
     reservations: BTreeMap<(usize, usize), Reservation>,
@@ -440,10 +456,10 @@ impl MarketStore {
     }
 
     pub(crate) fn has_title(&self, account: Account) -> bool {
-        self.lots
-            .cells
-            .values()
-            .any(|cell| cell.entries.iter().any(|lot| lot.owner == account))
+        match self.lots.kept_cells(account) {
+            Some(cells) => !cells.is_empty(),
+            None => self.owner_walk(account, None).next().is_some(),
+        }
     }
 
     pub(crate) fn validate_lot_owners(&self, ctx: &SimContext) -> Result<(), SimError> {
@@ -1153,11 +1169,7 @@ impl LotBook {
                     return None;
                 }
                 lot.units += fill.units;
-                lot.basis = match (lot.basis, fill.basis) {
-                    (Some(left), Some(sold)) => Some(left.restored(sold)?),
-                    (None, None) => None,
-                    _ => return None,
-                };
+                lot.basis = InventoryBasis::rejoined(lot.basis, fill.basis)?;
             }
             Err(index) => lots.entries.insert(
                 index,
@@ -1241,6 +1253,8 @@ impl LotBook {
             pending_intake: Default::default(),
             foreign_sales: BTreeSet::new(),
             next_sequence,
+            // The lots of an older save stay as they are.
+            quarter_start: next_sequence,
             reservations: BTreeMap::new(),
             pledges: BTreeMap::new(),
             pledges_by_cell: BTreeMap::new(),
@@ -1256,6 +1270,12 @@ impl LotBook {
         }
         if version >= 14 {
             book.read_sovereign_fills(r, cell_count)?;
+        }
+        if version >= 15 {
+            book.quarter_start = r.read_u64()?;
+            if book.quarter_start > next_sequence {
+                return Err(IoError::InvalidLength);
+            }
         }
         book.derive_sovereign_cells();
         book.traders = book.derived_traders();

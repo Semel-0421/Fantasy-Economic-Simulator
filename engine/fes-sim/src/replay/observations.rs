@@ -19,7 +19,7 @@ impl Cursor {
     pub(super) fn new(world: &WorldState) -> Self {
         let turn = world.get::<SimClock>().turn;
         Self {
-            journal: JournalCursor::new(&world.journal),
+            journal: JournalCursor::new(&world.journal, turn),
             capitalized: capitalized(world, turn).collect(),
             turn,
         }
@@ -76,7 +76,8 @@ pub(super) fn verify<'a>(encoded: &'a [u8], label: &str) -> Result<&'a [u8], Sim
 pub(super) fn apply(world: &mut WorldState, payload: &[u8]) -> Result<(), SimError> {
     let mut reader = DotNetReader::new(payload);
     let size = reader.read_u32()? as usize;
-    apply_journal_observations(reader.read_bytes(size)?, &mut world.journal)?;
+    let turn = world.get::<SimClock>().turn;
+    apply_journal_observations(reader.read_bytes(size)?, &mut world.journal, turn)?;
     let mut marks = Vec::new();
     while reader.remaining() != 0 {
         let index = reader.read_u32()? as usize;
@@ -87,7 +88,6 @@ pub(super) fn apply(world: &mut WorldState, payload: &[u8]) -> Result<(), SimErr
         marks.push(index);
     }
     if !marks.is_empty() {
-        let turn = world.get::<SimClock>().turn;
         world
             .get_mut::<ContractTable>()
             .company_tax

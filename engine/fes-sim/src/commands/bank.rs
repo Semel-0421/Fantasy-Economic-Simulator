@@ -380,7 +380,8 @@ impl Command for Bid {
         ) {
             return fail("The player is not at the facility.");
         }
-        if self.amount < auctions.reserve_price[a] {
+        let config = &ctx.services.database.config;
+        if self.amount < auctions.reserve_at(a, config, ctx.turn()) {
             return fail("The bid is below the reserve price.");
         }
         if self.amount > auctions.player_bid[a] {

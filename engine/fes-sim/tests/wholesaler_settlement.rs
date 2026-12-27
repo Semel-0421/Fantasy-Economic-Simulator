@@ -266,9 +266,9 @@ fn foreign_trade_requires_local_reserves_and_separately_pays_exchange_fee() {
 
 #[test]
 fn a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin() {
-    // With no observations, the anchor of 10 yields bids of 9 + 9 for
-    // two units. The dealer with 8 coins can fund one unit at 8.
-    for (opening, units, purchase) in [(20, 2, 18), (8, 1, 8)] {
+    // With no observations, the anchor of 1,000 yields bids of 900 + 900 for
+    // two units. The dealer with 800 coins can fund one unit at 800.
+    for (opening, units, purchase) in [(2_000, 2, 1_800), (800, 1, 800)] {
         let mut sim = build_sample(&["markets.trader_spread_permille,200"]);
         let node = sim
             .context()
@@ -293,7 +293,7 @@ fn a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin() {
             unreachable!()
         };
         ctx.world.get_mut::<GroupTable>().cash[g as usize] = opening;
-        ctx.world.get_mut::<HouseholdCash>().cash[h as usize] = 100;
+        ctx.world.get_mut::<HouseholdCash>().cash[h as usize] = 10_000;
         ctx.world.get_mut::<PlayerState>().node = node;
         ctx.world
             .get_mut::<CargoTable>()
@@ -301,8 +301,8 @@ fn a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin() {
         let markets = ctx.world.get_mut::<MarketStore>();
         let cell = markets.try_find_cell(node as usize, good).unwrap();
         clear_market_cell(markets, cell);
-        markets.price[cell] = 9;
-        markets.good_base_price[good as usize] = 10;
+        markets.price[cell] = 900;
+        markets.good_base_price[good as usize] = 1_000;
         markets.good_base_demand[good as usize] = 100;
         SellGoods { good, quantity: 2 }.apply(ctx);
         assert_eq!(cash(&sim, dealer), opening - purchase);
@@ -317,29 +317,29 @@ fn a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin() {
             units
         );
         let ctx = sim.context_mut();
-        ctx.world.get_mut::<MarketStore>().price[cell] = 11;
+        ctx.world.get_mut::<MarketStore>().price[cell] = 1_100;
         let resale = clear_market_order(
             ctx,
             MarketOrder {
                 buyer: household,
                 cell,
                 units,
-                limit: 11,
+                limit: 1_100,
             },
         )
         .unwrap();
-        assert_eq!(resale.gross, 11 * i64::from(units));
+        assert_eq!(resale.gross, 1_100 * i64::from(units));
         assert_eq!(
             transfer(
                 &mut ctx.world,
                 dealer,
                 Account::Facility(0),
-                i64::from(units),
+                100 * i64::from(units),
                 TransferKind::Fee
             ),
-            i64::from(units)
+            100 * i64::from(units)
         );
-        let net_margin = resale.gross - purchase - i64::from(units);
+        let net_margin = resale.gross - purchase - 100 * i64::from(units);
         assert!(net_margin > 0);
         assert_eq!(cash(&sim, dealer), opening + net_margin);
         assert_eq!(sim.world().get::<MarketStore>().owned_by(cell, dealer), 0);

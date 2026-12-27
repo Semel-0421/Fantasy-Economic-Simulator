@@ -6,12 +6,12 @@
 
 `engine/`에서 실행합니다. 전체 실행은 메모리와 CPU를 많이 쓰므로 시작하기 전에 사용자에게 알립니다.
 
-**테스트 실행 위치(사용자, 2026-12-19).** 사용자 PC에서는 푸시 전에 필요한 검사만, 먼저 물어본 뒤 실행합니다. 푸시된 코드의 나머지 테스트 작업은 푸시된 브랜치에서 시작한 클라우드 세션에서 합니다. 실패 원인 조사, long 게이트 실행, bisect, 반복 전체 실행이 여기에 해당합니다.
+**테스트 실행 위치(사용자, 2026-12-19).** 사용자 PC에서는 병합에 필요한 검사만, 먼저 물어본 뒤 실행합니다. 푸시된 코드의 나머지 테스트 작업은 푸시된 브랜치에서 시작한 클라우드 세션에서 합니다. 실패 원인 조사, long 게이트 실행, bisect, 반복 전체 실행이 여기에 해당합니다.
 
 | 종류 | 명령 | 규모 |
 |---|---|---|
 | 기본 | `cargo nextest run --workspace --all-features` | 약 1,160개, 약 20분 |
-| long 게이트 | `cargo nextest run --workspace --all-features --profile long --run-ignored only` | 74개, 몇 시간. 사용자가 요청할 때만 |
+| long 게이트 | `cargo nextest run --workspace --all-features --profile long --run-ignored all` | ignore된 테스트와 ignore되지 않은 long 프로필 테스트, 몇 시간. 사용자가 요청할 때만; `web/tests/fixtures`를 다시 씀 |
 | 빌드 확인 | `cargo check --tests --workspace --all-features` | 테스트는 실행하지 않음 |
 
 ## 설정
@@ -31,3 +31,12 @@
 
 - `scenario_contract_text`: 3개. 이 브랜치 이전부터 실패.
 - `tax::weekly::tests::arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close`, `rollback_tests::a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo`: `0ca4d35`부터 실패한 것으로 보임. 그 커밋에서 직접 확인하지는 않음.
+
+## M3 병합 전까지 기록 없음 (2026-12-25)
+
+기록된 숫자와 비교하는 테스트와 CI 단계는 없습니다. 기록된 실행, step 파일, 시스템 목록, 데이터 해시는 그것을 읽던 테스트와 함께 제거했습니다. 병합된 트리에서 다시 만듭니다.
+
+- `fes-golden record --all`이 `engine/fixtures`에 기록합니다. 파일과 명령은 그 폴더의 `README.md`에 있습니다.
+- 그때 `fes-golden check` 단계를 `.github/workflows/engine.yml`에 되돌립니다.
+
+`engine/fixtures/primitives.json`은 남깁니다. 산술과 해시 벡터라서 게임 데이터와 무관합니다.

@@ -1,7 +1,10 @@
 //! Moves the columns the detailed job writes out of the world and back (O(1) per column), so the
 //! job can hold them all mutably while it reads the rest of the world.
+use super::exits::own_debts::debt_ages;
 use super::job::JobState;
 use super::AgentTable;
+use crate::agents::credit::{Liens, PaidLot};
+use crate::agents::intermediation::carriage::carriages_by_row;
 use crate::agents::requests::RequestBoard;
 use crate::agents::{BankState, CargoTable, DevelopmentState, GroupTable, InputStore};
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -84,15 +87,16 @@ impl JobState {
                 (holder_node(world, load.source_holder) == Some(load.origin)).then_some(id)
             })
             .collect();
+        s.debt_age = debt_ages(world);
         let agents = world.get_mut::<AgentTable>();
         s.memory = take(&mut agents.memory);
         s.node = take(&mut agents.node);
         s.destination = take(&mut agents.destination);
         s.arrival_turn = take(&mut agents.arrival_turn);
-        s.negative_weeks = take(&mut agents.negative_cash_weeks);
         s.cash = take(&mut agents.cash);
         s.load_cost = take(&mut agents.load_cost);
         s.hedge = take(&mut agents.hedge_floor);
+        s.hedge_bank = take(&mut agents.hedge_bank);
         let markets = world.get_mut::<MarketStore>();
         s.lots = take(&mut markets.lots);
         s.sold_owned = take(&mut markets.sold_owned);
@@ -115,7 +119,9 @@ impl JobState {
         s.carriage_terms = take(&mut contracts.intermediation.carriage);
         s.carriage_assignments = take(&mut contracts.detailed_carriage);
         s.carriage_progress = take(&mut contracts.carriage_progress);
+        s.row_carriages = carriages_by_row(&s.carriage_progress, &s.carriage_assignments);
         s.earned_freight_unpaid = take(&mut contracts.earned_freight_unpaid);
+        s.partnership = take(&mut contracts.partnership);
         s.aggregate_carriage = take(&mut contracts.aggregate_carriage);
         s.shipments = take(&mut contracts.intermediation.shipments);
         s.agency_terms = take(&mut contracts.intermediation.agencies);
@@ -133,6 +139,7 @@ impl JobState {
             .collect();
         s.board = take(world.get_mut::<RequestBoard>());
         s.input_store = take(world.get_mut::<InputStore>());
+        s.liens = Liens::take(world);
         s
     }
 
@@ -143,10 +150,10 @@ impl JobState {
         agents.node = s.node;
         agents.destination = s.destination;
         agents.arrival_turn = s.arrival_turn;
-        agents.negative_cash_weeks = s.negative_weeks;
         agents.cash = s.cash;
         agents.load_cost = s.load_cost;
         agents.hedge_floor = s.hedge;
+        agents.hedge_bank = s.hedge_bank;
         let markets = world.get_mut::<MarketStore>();
         markets.lots = s.lots;
         markets.sold_owned = s.sold_owned;
@@ -172,6 +179,7 @@ impl JobState {
         contracts.detailed_carriage = s.carriage_assignments;
         contracts.carriage_progress = s.carriage_progress;
         contracts.earned_freight_unpaid = s.earned_freight_unpaid;
+        contracts.partnership = s.partnership;
         contracts.aggregate_carriage = s.aggregate_carriage;
         contracts.intermediation.shipments = s.shipments;
         contracts.intermediation.agencies = s.agency_terms;
@@ -197,6 +205,9 @@ impl JobState {
                 .merchant_freight
                 .record(turn, source, destination, good, units);
         }
+        for (cell, old, put) in s.town_deliveries {
+            world.loss_evidence.consign_bought(cell, old, put);
+        }
         for (key, lot) in s.cargo_losses {
             // V37, V48: a stolen lot releases its company-tax cost in the week of loss.
             crate::agents::intermediation::tax_books::record_carrying_loss(
@@ -208,6 +219,7 @@ impl JobState {
         }
         *world.get_mut::<RequestBoard>() = s.board;
         *world.get_mut::<InputStore>() = s.input_store;
+        s.liens.restore(world);
     }
 
     fn cash_slot(&mut self, account: Account) -> &mut i64 {
@@ -225,6 +237,23 @@ impl JobState {
                 .expect("contract escrow account"),
             _ => unreachable!("merchant job does not own this account"),
         }
+    }
+
+    /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
+    pub(super) fn settle_liens(&mut self, seller: Account, lot: PaidLot, turn: i32) {
+        self.liens.note(seller, lot);
+        let cash = match seller {
+            Account::Merchant(id) => &mut self.cash[id as usize],
+            Account::Facility(id) => &mut self.facility_cash[id as usize],
+            _ => return,
+        };
+        self.liens.settle(
+            &mut self.lots,
+            lot,
+            &mut self.journal,
+            (seller, turn),
+            (cash, &mut self.group_cash),
+        );
     }
 
     pub(super) fn transfer(&mut self, entry: Record) -> i64 {

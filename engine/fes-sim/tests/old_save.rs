@@ -1,5 +1,5 @@
 //! Legacy format and mismatched definitions are rejected at their respective boundaries.
-use fes_core::testing::free_data_dir;
+use fes_core::testing::{free_data_dir, written_roads_data_dir};
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use fes_save::{read_save, write_save, SaveError};
@@ -60,5 +60,189 @@ fn unassignable_legacy_cash_or_stock_cannot_resume_play() {
         assert!(matches!(Simulation::load(db.clone(),map.clone(),&original),
             Err(SimError::Invalid(message)) if message.contains(reason)));
         assert_eq!(original, copy);
+    }
+}
+
+/// A bank section of version 3 or older held the last dividend as coins per share or as a total
+/// in the same column: it is refused, not converted (pre-release rule, as for statistics).
+#[test]
+fn a_private_banks_section_before_the_dividend_total_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, sections) = read_save(&sim.save()).unwrap();
+    let at = sections
+        .iter()
+        .position(|s| s.key == "agents.private_banks")
+        .expect("the section");
+    assert_eq!(sections[at].version, 4, "the dividend is saved as a total");
+    for version in [2, 3] {
+        let mut old = sections.clone();
+        old[at].version = version;
+        match Simulation::load(db.clone(), map.clone(), &write_save(&header, &old)) {
+            Err(SimError::Invalid(message)) => {
+                assert!(
+                    message.contains(&format!("agents.private_banks section version {version}")),
+                    "{message}"
+                );
+            }
+            Err(other) => panic!("refused for another reason: {other:?}"),
+            Ok(_) => panic!("a version-{version} bank section loaded with the new layout"),
+        }
+    }
+}
+
+/// `agents.bonds` version 1 has no overdue principal (package C1b): refused, not filled with 0.
+#[test]
+fn a_bond_section_before_overdue_principal_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let section = sections
+        .iter_mut()
+        .find(|s| s.key == "agents.bonds")
+        .expect("the section");
+    assert_eq!(section.version, 2, "bond rows carry overdue principal");
+    section.version = 1;
+    match Simulation::load(db, map, &write_save(&header, &sections)) {
+        Err(SimError::Invalid(message)) => {
+            assert!(
+                message.contains("agents.bonds section version 1"),
+                "{message}"
+            );
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("a version-1 bond section loaded with the new layout"),
+    }
+}
+
+#[test]
+fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, mut sections) = read_save(&sim.save()).unwrap();
+    let section = sections
+        .iter_mut()
+        .find(|s| s.key == fes_save::STATISTICS_SECTION_KEY)
+        .expect("the section");
+    assert_eq!(section.version, 27, "the statistics series");
+    section.version = 22;
+    let old = write_save(&header, &sections);
+    match Simulation::load(db, map, &old) {
+        Err(SimError::Invalid(message)) => {
+            assert!(message.contains("section version 22"), "{message}");
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("an older statistics section loaded with the new layout"),
+    }
+}
+
+/// The shipped data with the run fixture's config rows appended (a repeated key takes the last).
+struct RunConfig(FileDataSource);
+
+impl fes_data::DataSource for RunConfig {
+    fn exists(&self, name: &str) -> bool {
+        self.0.exists(name)
+    }
+
+    fn read_text(&self, name: &str) -> Result<String, fes_data::DataError> {
+        let text = self.0.read_text(name)?;
+        if name != fes_data::database::CONFIG_FILE {
+            return Ok(text);
+        }
+        Ok(format!(
+            "{}\nworld.sized_start,0\nworld.prehistory_weeks,0\n",
+            text.trim_end()
+        ))
+    }
+}
+
+/// A real save from before the aid habits (outer format 2, `agents.groups` and
+/// `agents.development` at version 1): the groups, read on their own, are all customary; the states'
+/// projects are of a version that names routes. The whole save is refused since the stock market
+/// package (`agents.asset_markets` below version 4, no converter).
+#[test]
+fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
+    use fes_core::io::DotNetReader;
+    use fes_sim::agents::groups::HABIT_CUSTOMARY;
+    use fes_sim::agents::{DevelopmentState, GroupTable};
+    use fes_sim::Component;
+    let bytes = include_bytes!("data/before_aid_habits.save");
+    let (mut header, sections) = read_save(bytes).unwrap();
+    let section = |key: &str| {
+        let section = sections.iter().find(|s| s.key == key).expect("section");
+        assert_eq!(section.version, 1, "{key} is from before the aid habits");
+        section
+    };
+    let old = section("agents.groups");
+    let mut groups = GroupTable::default();
+    groups
+        .read(&mut DotNetReader::new(&old.bytes), old.version)
+        .expect("version 1 groups read");
+    assert!(groups.count() > 0);
+    assert!(groups.aid_habit.iter().all(|&h| h == HABIT_CUSTOMARY));
+    // A project of an older section names a route.
+    let development = DevelopmentState::new(0, 0, 0, 0, 0);
+    let read = |version| development.reads_version(version);
+    assert!(read(4) && !read(section("agents.development").version) && !read(3));
+    let source = RunConfig(FileDataSource::new(written_roads_data_dir()));
+    let db = GameDatabase::load(&source).expect("database");
+    let map = MapDef::load(&source).expect("map");
+    // The definitions changed since the save was recorded: it takes their hash, so the section
+    // versions are what refuses it.
+    let current = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    header.data_hash = read_save(&current.save()).unwrap().0.data_hash;
+    match Simulation::load(db, map, &write_save(&header, &sections)) {
+        Err(SimError::Invalid(message)) => assert!(
+            message.contains("unsupported agents.asset_markets section version"),
+            "{message}"
+        ),
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("a save from before the stock market loaded"),
+    }
+}
+
+/// `agents.contracts` before version 14 has no partnership or exit books, and 14 none of the shares
+/// owed to partners: refused, not converted.
+#[test]
+fn a_contracts_section_before_the_books_is_refused() {
+    let (db, map) = definitions();
+    let sim = SimulationBuilder::new(db.clone(), map.clone(), 1)
+        .with_default_modules()
+        .unwrap()
+        .build()
+        .unwrap();
+    let (header, sections) = read_save(&sim.save()).unwrap();
+    let at = sections
+        .iter()
+        .position(|s| s.key == "agents.contracts")
+        .expect("the section");
+    assert_eq!(sections[at].version, 16);
+    for version in 11..=14 {
+        let mut old = sections.clone();
+        old[at].version = version;
+        match Simulation::load(db.clone(), map.clone(), &write_save(&header, &old)) {
+            Err(SimError::Invalid(message)) => assert!(
+                message.contains(&format!("agents.contracts section version {version}")),
+                "{message}"
+            ),
+            Err(other) => panic!("refused for another reason: {other:?}"),
+            Ok(_) => panic!("a version-{version} contracts section loaded with the new layout"),
+        }
     }
 }

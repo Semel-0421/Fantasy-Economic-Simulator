@@ -139,7 +139,7 @@ fn heavy_lobbying_tips_the_review() {
     let mut calm = build();
     let mut lobbied = build();
     let (nation, index) = nation_of(&lobbied, CITY);
-    place_at(&mut lobbied, CITY, 100_000_000);
+    place_at(&mut lobbied, CITY, 10_000_000_000);
     let found = found_company(&lobbied);
     turn(&mut lobbied, vec![found]);
     calm.step().expect("step");
@@ -150,12 +150,12 @@ fn heavy_lobbying_tips_the_review() {
         .try_get_good("grain", QualityGrade::Mid)
         .expect("grain");
     for cmd in [
-        lobby(nation, POLICY_TOLLS, 1, 10_000_000, -1),
+        lobby(nation, POLICY_TOLLS, 1, 1_000_000_000, -1),
         lobby(
             nation,
             POLICY_LICENSED_GOODS,
             1,
-            10_000_000,
+            1_000_000_000,
             grain.base_index(),
         ),
     ] {
@@ -175,7 +175,7 @@ fn heavy_lobbying_tips_the_review() {
     assert!(policy.lobbying.is_empty(), "spent for the year");
 
     // Wheat now needs a license in that nation only; the player can buy one there.
-    place_at(&mut lobbied, CITY, 10_000);
+    place_at(&mut lobbied, CITY, 1_000_000);
     let may_sell = |sim: &Simulation| {
         player_may_sell(
             sim.context(),
@@ -184,10 +184,10 @@ fn heavy_lobbying_tips_the_review() {
         )
     };
     assert!(!may_sell(&lobbied));
-    place_at(&mut lobbied, OTHER_NATION_CITY, 10_000);
+    place_at(&mut lobbied, OTHER_NATION_CITY, 1_000_000);
     let other = nation_of(&lobbied, OTHER_NATION_CITY).1;
     assert_eq!(licensed(&lobbied, other), !may_sell(&lobbied));
-    place_at(&mut lobbied, CITY, 10_000);
+    place_at(&mut lobbied, CITY, 1_000_000);
     let report = turn(&mut lobbied, vec![Box::new(BuyLicense { good: grain.0 })]);
     assert_eq!(0, count(&report, "CommandRejected"));
     assert!(may_sell(&lobbied));

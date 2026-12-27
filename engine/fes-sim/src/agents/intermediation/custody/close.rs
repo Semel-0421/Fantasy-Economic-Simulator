@@ -1,8 +1,8 @@
-use super::freight::{begin_return, return_legs, settle_escrow};
-use super::payment::{settle_claims, settle_debts, settle_operating_costs, RowPayer};
+use super::freight::{begin_return, return_legs, settle_escrow, take_rest};
+use super::payment::{settle_claims, settle_debts, settle_rest, Rank, RowPayer};
 use super::{Debt, DebtKind};
-use crate::agents::intermediation::arrears::operating_cost_kind;
 use crate::agents::intermediation::{agency, SettlementStatus};
+use crate::agents::merchants::exits::{estate::ClientGoods, PayRank};
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::probe::Counter;
@@ -17,6 +17,24 @@ pub(crate) fn close(ctx: &mut SimContext, row: i32) -> bool {
         settle_estate_with(ctx, Some(row), None, due)
     });
     clear
+}
+
+/// Pays what custody and the row's group owe for a bankrupt row at one rank. Returns the client
+/// claims it wrote off: creditor, currency and amount.
+pub(crate) fn settle_rank(
+    ctx: &mut SimContext,
+    budget: &mut ExchangeBudget,
+    row: i32,
+    rank: PayRank,
+) -> Vec<(Account, i32, i64)> {
+    match rank {
+        PayRank::Wage => settle_debts(ctx, budget, Some(row), DebtKind::Wage, None),
+        PayRank::Client => return settle_claims(ctx, budget, Some(row), None),
+        PayRank::Tax => settle_debts(ctx, budget, Some(row), DebtKind::Tax, None),
+        PayRank::Operating => settle_rest(ctx, budget, Some(row), None, Rank::Operating),
+        PayRank::Credit | PayRank::Capital => {}
+    }
+    Vec::new()
 }
 
 /// Complete client returns and rank ① without consuming funds for later ranks.
@@ -37,7 +55,7 @@ fn prepare_estate(ctx: &mut SimContext, row: i32) -> (bool, Option<DueRanks>) {
             (terms.agent_row == row && terms.closed_turn.is_none()).then_some(id)
         })
         .collect();
-    let transports = closing_transports(table, row);
+    let transports = closing_transports(ctx, row);
     let direct_in_transit = table
         .intermediation
         .shipments
@@ -67,7 +85,7 @@ fn prepare_estate(ctx: &mut SimContext, row: i32) -> (bool, Option<DueRanks>) {
     let mut budget = ExchangeBudget::take(&mut ctx.world);
     let mut escrow_clear = true;
     for id in transports {
-        escrow_clear &= settle_escrow(ctx, &mut budget, id);
+        escrow_clear &= settle_escrow(ctx, &mut budget, id) || !escrow_waits(ctx, id);
     }
     budget.put_back(&mut ctx.world);
     (returned && escrow_clear && !direct_in_transit, None)
@@ -86,7 +104,7 @@ pub(crate) fn settle_memberless_estate(ctx: &mut SimContext, group: i32) {
 
 pub(crate) fn company_estate_blocked(ctx: &SimContext, row: i32) -> bool {
     let table = ctx.world.get::<ContractTable>();
-    !closing_transports(table, row).is_empty()
+    !closing_transports(ctx, row).is_empty()
         || table
             .intermediation
             .agencies
@@ -134,6 +152,12 @@ fn settle_estate_with(
         DueRanks::assert_skipped(ctx, row, company, Rank::Wage);
     }
     settle_claims(ctx, &mut budget, row, company);
+    if run_rank(ctx, due.client || paid_off) {
+        settle_rest(ctx, &mut budget, row, company, Rank::Client);
+        paid_off = false;
+    } else {
+        DueRanks::assert_skipped(ctx, row, company, Rank::Client);
+    }
     if run_rank(ctx, due.tax || paid_off) {
         settle_debts(ctx, &mut budget, row, DebtKind::Tax, company);
         paid_off = false;
@@ -141,7 +165,7 @@ fn settle_estate_with(
         DueRanks::assert_skipped(ctx, row, company, Rank::Tax);
     }
     if run_rank(ctx, due.operating || paid_off) {
-        settle_operating_costs(ctx, &mut budget, row, company);
+        settle_rest(ctx, &mut budget, row, company, Rank::Operating);
     } else {
         DueRanks::assert_skipped(ctx, row, company, Rank::Operating);
     }
@@ -158,11 +182,14 @@ fn run_rank(ctx: &SimContext, run: bool) -> bool {
     run
 }
 
-#[derive(Clone, Copy)]
-enum Rank {
-    Wage,
-    Tax,
-    Operating,
+/// The debts an estate pays by rank; the tolls of carriages only for a company.
+fn ledger(ctx: &SimContext, company: Option<i32>) -> impl Iterator<Item = &Debt> {
+    let table = ctx.world.get::<ContractTable>();
+    let carriages = company.map(|_| table.carriage_progress.values());
+    let carriages = carriages.into_iter().flatten();
+    let tolls = carriages.flat_map(|progress| &progress.toll_arrears);
+    let debts = table.intermediation.debts.iter();
+    debts.chain(tolls.map(|arrear| &arrear.debt))
 }
 
 /// Which debt ranks of an estate select a debt, and whether a paid-off debt is listed, from one
@@ -170,6 +197,7 @@ enum Rank {
 #[derive(Default, Debug, PartialEq, Eq)]
 struct DueRanks {
     wage: bool,
+    client: bool,
     tax: bool,
     operating: bool,
     paid_off: bool,
@@ -177,11 +205,10 @@ struct DueRanks {
 
 impl DueRanks {
     fn of(ctx: &SimContext, row: Option<i32>, company: Option<i32>) -> Self {
-        let debts = &ctx.world.get::<ContractTable>().intermediation.debts;
         let payer = row.map(|row| RowPayer::of(ctx, row));
         let mut due = Self::default();
         let company_debtor = company.map(Account::Group);
-        for debt in debts {
+        for debt in ledger(ctx, company) {
             due.paid_off |= debt.outstanding <= 0;
             // Only a debt of the row, its group or the company can be selected by a rank.
             if company_debtor != Some(debt.debtor)
@@ -191,6 +218,7 @@ impl DueRanks {
                 continue;
             }
             due.wage |= selects(ctx, payer, company, Rank::Wage, debt);
+            due.client |= selects(ctx, payer, company, Rank::Client, debt);
             due.tax |= selects(ctx, payer, company, Rank::Tax, debt);
             due.operating |= selects(ctx, payer, company, Rank::Operating, debt);
         }
@@ -205,7 +233,7 @@ impl DueRanks {
         company: Option<i32>,
         debt: &Debt,
     ) {
-        for rank in [Rank::Wage, Rank::Tax, Rank::Operating] {
+        for rank in [Rank::Wage, Rank::Client, Rank::Tax, Rank::Operating] {
             assert!(!selects(ctx, payer, company, rank, debt));
         }
     }
@@ -215,17 +243,15 @@ impl DueRanks {
     fn assert_unselectable(_: &SimContext, _: Option<RowPayer>, _: Option<i32>, _: &Debt) {}
 
     fn selects_any(&self) -> bool {
-        self.wage || self.tax || self.operating
+        self.wage || self.client || self.tax || self.operating
     }
 
     /// The skipped rank would have selected nothing and dropped nothing.
     #[cfg(feature = "testing")]
     fn assert_skipped(ctx: &SimContext, row: Option<i32>, company: Option<i32>, rank: Rank) {
-        let debts = &ctx.world.get::<ContractTable>().intermediation.debts;
         let payer = row.map(|row| RowPayer::of(ctx, row));
         assert!(
-            debts
-                .iter()
+            ledger(ctx, company)
                 .all(|debt| { debt.outstanding > 0 && !selects(ctx, payer, company, rank, debt) }),
             "a skipped estate debt rank must have nothing to pay or drop"
         );
@@ -236,62 +262,84 @@ impl DueRanks {
     fn assert_skipped(_: &SimContext, _: Option<i32>, _: Option<i32>, _: Rank) {}
 }
 
-/// The selection of `settle_debts` (wage and tax ranks) and `settle_operating_costs`.
-fn selects(
+/// Whether the row or the company owes the debt at the rank.
+pub(super) fn selects(
     ctx: &SimContext,
     payer: Option<RowPayer>,
     company: Option<i32>,
     rank: Rank,
     debt: &Debt,
 ) -> bool {
-    let company_owes = company.map(Account::Group) == Some(debt.debtor);
-    let kind = match rank {
-        Rank::Wage => DebtKind::Wage,
-        Rank::Tax => DebtKind::Tax,
-        Rank::Operating => {
-            return if company_owes {
-                operating_cost_kind(debt.kind).is_some()
-            } else {
-                payer.is_some_and(|payer| {
-                    payer.check(ctx, debt);
-                    payer.operating_cost(debt).is_some()
-                })
-            };
-        }
-    };
-    payer.is_some_and(|payer| {
+    let by_row = payer.is_some_and(|payer| {
         payer.check(ctx, debt);
-        payer.owes(kind, debt)
-    }) || (debt.kind == kind && company_owes)
+        match rank {
+            Rank::Wage => payer.owes(DebtKind::Wage, debt),
+            Rank::Client => false,
+            Rank::Tax => payer.owes(DebtKind::Tax, debt),
+            Rank::Operating => payer.operating_cost(debt).is_some(),
+        }
+    });
+    by_row || rank.of_company(debt.kind) && company.map(Account::Group) == Some(debt.debtor)
 }
 
 /// Retry only physical returns while a mandatory release waits for the next opening.
 pub(crate) fn retry_returns(ctx: &mut SimContext, row: i32) {
-    let transports = closing_transports(ctx.world.get::<ContractTable>(), row);
+    let transports = closing_transports(ctx, row);
     return_transports(ctx, &transports);
 }
 
-fn closing_transports(table: &ContractTable, row: i32) -> Vec<i32> {
-    table
+/// The goods of the row's closed carriages that found no room, as goods of their owners.
+pub(crate) fn take_unreturned(ctx: &mut SimContext, row: i32) -> Vec<ClientGoods> {
+    let closing = closing_transports(ctx, row).into_iter();
+    closing.flat_map(|id| take_rest(ctx, id)).collect()
+}
+
+/// Settles what the escrows of closed carriages still hold once no row waits for them.
+pub(crate) fn retry_escrows(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
+    let table = ctx.world.get::<ContractTable>();
+    let open: Vec<i32> = table
+        .custody
+        .returns
+        .keys()
+        .copied()
+        .filter(|id| table.intermediation.escrows[id].balance > 0 && !escrow_waits(ctx, *id))
+        .collect();
+    for id in open {
+        settle_escrow(ctx, budget, id);
+    }
+}
+
+/// Whether the row still waits for the settlement of a closed carriage's escrow.
+fn escrow_waits(ctx: &SimContext, id: i32) -> bool {
+    let table = ctx.world.get::<ContractTable>();
+    let limit = ctx.services.database.config.merchant_exits.exit_wait_weeks;
+    let closed = table.custody.returns.get(&id);
+    closed.is_none_or(|record| ctx.turn() - record.close_turn < limit)
+}
+
+fn closing_transports(ctx: &SimContext, row: i32) -> Vec<i32> {
+    ctx.world
+        .get::<ContractTable>()
         .detailed_carriage
         .iter()
         .filter_map(|(&id, assignment)| {
-            is_closing_transport(table, id, assignment.row, row).then_some(id)
+            is_closing_transport(ctx, id, assignment.row, row).then_some(id)
         })
         .collect()
 }
 
-fn is_closing_transport(table: &ContractTable, id: i32, assigned_row: i32, failed: i32) -> bool {
+fn is_closing_transport(ctx: &SimContext, id: i32, assigned_row: i32, failed: i32) -> bool {
     if assigned_row != failed {
         return false;
     }
+    let table = ctx.world.get::<ContractTable>();
     if table.intermediation.carriage[&id].status != SettlementStatus::Closed {
         return true;
     }
     table.custody.returns.get(&id).is_some_and(|record| {
         record.original_held > record.original_returned
             || record.replacement_held > record.replacement_returned
-            || table.intermediation.escrows[&id].balance > 0
+            || table.intermediation.escrows[&id].balance > 0 && escrow_waits(ctx, id)
     })
 }
 

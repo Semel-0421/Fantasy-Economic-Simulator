@@ -2,7 +2,11 @@ use super::cash::{self, relocations_mut};
 use super::saved::{CourierReturn, ManifestItem, Move, Portion, Trip};
 use super::{assets, relocations};
 use crate::agents::intermediation::carriage::{hire_row_upkeep, CarriageMode};
-use crate::agents::intermediation::hiring::{pay_from_unit, row_ready_for_relocation, Conversion};
+use crate::agents::intermediation::hiring::{
+    pay_from_unit_with, row_ready_for_relocation, Conversion,
+};
+use crate::agents::intermediation::partnership::call::Funding;
+use crate::agents::intermediation::partnership::purse::tagged_debt_paid;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::{AgentTable, ContractTable};
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -38,7 +42,11 @@ pub(super) fn advance(ctx: &mut SimContext) {
                 .moves
                 .insert(group, movement.clone());
         }
-        if ready_to_complete(ctx, group, &movement) && cash::complete(ctx, group, &movement) {
+        let ready = ready_to_complete(ctx, group, &movement);
+        if ready && changes_currency(ctx, &movement) {
+            cash::pack_late_coins(&mut ctx.world, &mut movement);
+        }
+        if ready && cash::complete(ctx, group, &movement) {
             let delivered = manifest_portions(&movement, |item| item.arrived);
             assert!(assets::release(ctx, group, &movement, false, &delivered));
             finish(ctx, group, movement);
@@ -89,6 +97,11 @@ fn receive_return(ctx: &mut SimContext, group: i32, movement: &mut Move, portion
     for part in stock {
         movement.manifest[part.item as usize].waiting += part.units;
     }
+}
+
+fn changes_currency(ctx: &SimContext, movement: &Move) -> bool {
+    let (from, to) = super::currencies(ctx, movement.origin, movement.destination);
+    from != to
 }
 
 fn ready_to_complete(ctx: &SimContext, group: i32, movement: &Move) -> bool {
@@ -401,13 +414,16 @@ fn bill_upkeep(ctx: &mut SimContext, group: i32, row: i32, node: i32, due: i64) 
         budget: &mut budget,
         fee_rate: ctx.services.database.config.exchange_fee,
     };
-    debt.outstanding -= pay_from_unit(
+    let paid = pay_from_unit_with(
         &mut ctx.world,
         nodes,
         Some(&mut conversion),
         &debt,
         TransferKind::Upkeep,
+        Funding::with_taken(std::slice::from_ref(&debt)),
     );
+    tagged_debt_paid(&mut ctx.world, &debt, paid);
+    debt.outstanding -= paid;
     budget.put_back(&mut ctx.world);
     if debt.outstanding > 0 {
         ctx.world.journal.accrue(Accrual {

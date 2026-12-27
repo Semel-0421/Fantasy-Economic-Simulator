@@ -1,6 +1,6 @@
 //! Weekly price evidence. Neither choice of basket nor a missing-price imputation
 //! is fixed here. Outlet/grade pairs follow the immutable market layout in the save.
-use super::aggregate::{QUARTER_HISTORY, YEAR_HISTORY};
+use super::aggregate::QUARTER_HISTORY;
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::parallel::ForkJoin;
@@ -250,10 +250,7 @@ impl PriceEvidence {
             {
                 self.second_year = Some(annual.clone());
             }
-            self.yearly.push_back(annual);
-            if self.yearly.len() > YEAR_HISTORY {
-                self.yearly.pop_front();
-            }
+            super::aggregate::push_year(&mut self.yearly, annual);
         }
     }
 
@@ -317,12 +314,7 @@ impl PriceEvidence {
                     .quarters
                     .back()
                     .is_none_or(|last| key(last) < key(&self.current))))
-            && self.quarters.len() <= QUARTER_HISTORY
-            && self.quarters.iter().all(|p| valid(p, false))
-            && self.quarters.iter().map(key).is_sorted_by(|a, b| a < b)
-            && self.yearly.len() <= YEAR_HISTORY
-            && self.yearly.iter().all(|p| valid(p, true))
-            && self.yearly.iter().map(key).is_sorted_by(|a, b| a < b)
+            && super::aggregate::valid_history(&self.quarters, &self.yearly, valid, key)
             && self.first_quarter.as_ref().is_none_or(|p| {
                 valid(p, false) && key(p) == (1, 1) && p.weeks == WEEKS_PER_QUARTER as u32
             })

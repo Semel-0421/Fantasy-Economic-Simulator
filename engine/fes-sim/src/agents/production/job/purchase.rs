@@ -1,6 +1,7 @@
 //! Taking a recipe's inputs: the facility's store first, then its own lots and the sellers in reach.
 use super::survey::CellMarks;
 use super::{clamp, Observation, Observe, ProductionClass, ProductionCost, ProductionJob};
+use crate::agents::credit::PaidLot;
 use crate::agents::production::lines::{input_grades, AID_LINE};
 use crate::economy::markets::LotFill;
 use crate::economy::settlement::inventory_sale_cost;
@@ -15,6 +16,7 @@ impl ProductionJob<'_> {
         quantity: i64,
         observe: &mut Observe,
         basis: &mut ProductionCost,
+        used: &mut [i64; 2],
     ) -> (i64, QualityGrade) {
         let mut lowest = QualityGrade::Best;
         let mut left = quantity;
@@ -44,6 +46,9 @@ impl ProductionJob<'_> {
                 ));
             }
             lowest = lowest.min(GoodId(good).grade());
+            if let Some(raw) = self.metal.goods.get(&good) {
+                used[raw.metal] += taken * raw.grade;
+            }
             left -= taken;
         }
         (left, lowest)
@@ -58,10 +63,11 @@ impl ProductionJob<'_> {
         quantity: i64,
         observe: &mut Observe,
         basis: &mut ProductionCost,
+        used: &mut [i64; 2],
         in_company_tax: &dyn Fn(Account, i32) -> bool,
         marks: &mut CellMarks,
     ) -> QualityGrade {
-        let (mut left, mut lowest) = self.use_stored_input(f, k, quantity, observe, basis);
+        let (mut left, mut lowest) = self.use_stored_input(f, k, quantity, observe, basis, used);
         let lines = self.lines;
         for (good, c, haul) in lines.inputs(k) {
             if left == 0 {
@@ -96,6 +102,9 @@ impl ProductionJob<'_> {
             }
             let fills = self.owned_inputs(f, c, clamp(left));
             let units: i64 = fills.iter().map(|fill| i64::from(fill.units)).sum();
+            if let Some(raw) = self.metal.goods.get(&good) {
+                used[raw.metal] += (own + units) * raw.grade;
+            }
             if units == 0 {
                 continue;
             }
@@ -131,7 +140,7 @@ impl ProductionJob<'_> {
         lowest
     }
 
-    fn input_basis(
+    pub(super) fn input_basis(
         &self,
         f: usize,
         fill: LotFill,
@@ -157,20 +166,9 @@ impl ProductionJob<'_> {
         cost
     }
 
-    fn buy_input(
-        &mut self,
-        f: usize,
-        cell: usize,
-        lot: LotFill,
-        good: i32,
-        price: i64,
-        in_company_tax: &dyn Fn(Account, i32) -> bool,
-    ) {
-        let seller = lot.owner;
-        let qty = i64::from(lot.units);
-        let buyer = Account::Facility(f as i32);
-        let turn = self.p.turn;
-        let (payer, payee) = match seller {
+    /// Moves a purchase's coins from the facility to an eligible seller; what was paid.
+    fn pay_seller(&mut self, f: usize, record: Record) -> i64 {
+        let (payer, payee) = match record.payee {
             Account::Facility(id) => {
                 let id = id as usize;
                 let (low, high) = self.facility_cash.split_at_mut(f.max(id));
@@ -196,9 +194,49 @@ impl ProductionJob<'_> {
                 &mut self.facility_cash[f],
                 &mut self.player_cash[coin as usize],
             ),
+            Account::Noble(id) => (&mut self.facility_cash[f], self.sovereign.noble_cash(id)),
+            Account::CrownPurse(id) => (&mut self.facility_cash[f], self.sovereign.crown_cash(id)),
+            Account::BankReserve(nation) => (
+                &mut self.facility_cash[f],
+                &mut self.bank_reserve[nation as usize],
+            ),
             _ => unreachable!("eligible input seller"),
         };
-        let value = self.journal.transfer_buffered(
+        self.journal.transfer_buffered(record, payer, payee)
+    }
+
+    /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
+    fn settle_liens(&mut self, lot: PaidLot, seller: Account) {
+        self.liens.note(seller, lot);
+        let cash = match seller {
+            Account::Facility(id) => &mut self.facility_cash[id as usize],
+            Account::Merchant(id) => &mut self.merchant_cash[id as usize],
+            _ => return,
+        };
+        self.liens.settle(
+            &mut self.markets.lots,
+            lot,
+            self.journal,
+            (seller, self.p.turn),
+            (cash, self.group_cash),
+        );
+    }
+
+    pub(super) fn buy_input(
+        &mut self,
+        f: usize,
+        cell: usize,
+        lot: LotFill,
+        good: i32,
+        price: i64,
+        in_company_tax: &dyn Fn(Account, i32) -> bool,
+    ) {
+        let seller = lot.owner;
+        let qty = i64::from(lot.units);
+        let buyer = Account::Facility(f as i32);
+        let turn = self.p.turn;
+        let value = self.pay_seller(
+            f,
             Record {
                 payer: buyer,
                 payee: seller,
@@ -206,14 +244,14 @@ impl ProductionJob<'_> {
                 kind: TransferKind::Purchase,
                 turn,
             },
-            payer,
-            payee,
         );
         assert_eq!(
             value,
             qty * price,
             "facility input purchase was fully funded"
         );
+        self.sovereign.paid(seller, value);
+        self.settle_liens(PaidLot::whole(cell, &lot, value), seller);
         let goods = GoodsRecord {
             seller,
             buyer,

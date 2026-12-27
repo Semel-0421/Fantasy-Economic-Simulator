@@ -42,7 +42,7 @@ fn only_dispatched_cargo_contributes_to_freight_when_unloaded() {
     rig.with_job(PACK, 0, false, |job, a| {
         job.x.first_row[a] = 0;
         job.x.next_row = vec![-1];
-        job.s.cash[a] = 100_000;
+        job.s.cash[a] = 10_000_000;
         assert!(job.buy_load(a, source, cell as i32, 4));
         job.s.group_cash[local] = 8;
         job.x.resale_room.insert(cell, 4);
@@ -87,7 +87,7 @@ mod raids {
     use fes_core::DetRandom;
 
     /// The §6 domestic insurance case: own cargo 600, customer cargo 400 at price 10.
-    const PRICE: i32 = 10;
+    const PRICE: i32 = 1_000;
 
     pub(super) struct Trip {
         pub route: i32,
@@ -254,11 +254,11 @@ mod raids {
             s: &mut state,
             x,
         };
-        job.s.cash[a] = 100_000;
+        job.s.cash[a] = 10_000_000;
         let insurer = job.insurer(trip.node);
         match insurer {
-            Account::Group(id) => job.s.group_cash[id as usize] = 100_000,
-            Account::Households(id) => job.s.household_cash[id as usize] = 100_000,
+            Account::Group(id) => job.s.group_cash[id as usize] = 10_000_000,
+            Account::Households(id) => job.s.household_cash[id as usize] = 10_000_000,
             other => unreachable!("insurer {other:?}"),
         }
         let result = f(&mut job, a);
@@ -294,7 +294,7 @@ mod raids {
                 let lot =
                     CargoLot::loaded(40, None, node).with_carriage_title(customer, contract, false);
                 job.add_cargo(a, good, lot);
-                job.s.group_cash[trip.group as usize] = 1_000;
+                job.s.group_cash[trip.group as usize] = 100_000;
                 job.depart(a, node, route);
                 let vehicle = usize::from(job.g.vehicle[a]);
                 (
@@ -306,7 +306,7 @@ mod raids {
         let records = rig.sim.context().world.journal.records().to_vec();
         // §6: the premium is on own cargo only; group cargo is funded under P7.
         let premium = Fx::mul_int_raw(
-            Fx::mul_int_raw(600, rules.insurance_premium_raw),
+            Fx::mul_int_raw(60_000, rules.insurance_premium_raw),
             vehicle_premium,
         );
         assert!(premium > 0);
@@ -318,7 +318,7 @@ mod raids {
                 && r.payer == group
                 && r.payee == row));
         // The group receives the claim on its lost cargo; the customer receives nothing.
-        let lost_value = Fx::mul_int_raw(600, rules.cargo_loss_raw);
+        let lost_value = Fx::mul_int_raw(60_000, rules.cargo_loss_raw);
         let claim = Fx::mul_int_raw(lost_value, rules.insurance_refund_raw);
         assert_eq!(paid(&records, TransferKind::Claim, group), claim);
         assert_eq!(paid(&records, TransferKind::Claim, customer), 0);
@@ -391,7 +391,7 @@ mod raids {
             );
         let rules = |rules: &mut JobRules, a| {
             raid_rules(rules, a);
-            rules.guard_base_cost = 5;
+            rules.guard_base_cost = 500;
             rules.guard_cost_share_raw = 0;
             rules.guard_reduction_raw = Fx::from_permille(400).raw();
             rules.seed = (0..)
@@ -410,19 +410,19 @@ mod raids {
                 good,
                 CargoLot::loaded(40, None, node).with_carriage_title(customer, contract, false),
             );
-            job.s.group_cash[trip.group as usize] = 1_000;
+            job.s.group_cash[trip.group as usize] = 100_000;
             job.s.cash[a] = 0;
             job.depart(a, node, trip.route);
             assert_eq!(job.s.cash[a], 0);
             let factor = job.g.vehicle_premium[usize::from(job.g.vehicle[a])];
             let premium =
-                Fx::mul_int_raw(Fx::mul_int_raw(600, job.r.insurance_premium_raw), factor);
+                Fx::mul_int_raw(Fx::mul_int_raw(60_000, job.r.insurance_premium_raw), factor);
             (job.insurer(node), job.household(node), premium)
         });
         let records = rig.sim.world().journal.records();
         for (kind, payee, amount) in [
             (TransferKind::Premium, insurer, premium),
-            (TransferKind::EscortFee, household, 5),
+            (TransferKind::EscortFee, household, 500),
         ] {
             let index = records
                 .iter()
@@ -457,8 +457,8 @@ mod raids {
         rates[foreign as usize] = Fx::ONE;
         rig.system.caches.prepare_coins(ctx);
         let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
-        reserves[home as usize] = 1_000_000;
-        reserves[foreign as usize] = 1_000_000;
+        reserves[home as usize] = 100_000_000;
+        reserves[foreign as usize] = 100_000_000;
         let contract = sign(&mut rig, &trip, 40);
         let (group, customer) = (Account::Group(trip.group), Account::Group(trip.customer));
         let row = Account::Merchant(rig.group as i32);
@@ -472,7 +472,7 @@ mod raids {
             let lot =
                 CargoLot::loaded(40, None, node).with_carriage_title(customer, contract, false);
             job.add_cargo(a, good, lot);
-            job.s.group_cash[trip.group as usize] = 1_000;
+            job.s.group_cash[trip.group as usize] = 100_000;
             let before = job.x.trip_stats[13];
             job.depart(a, node, route);
             (
@@ -491,7 +491,7 @@ mod raids {
             && r.kind == TransferKind::FxFee));
         // The insurer's claim debit, its fee and any unpaid part make up the whole claim.
         let claim = Fx::mul_int_raw(
-            Fx::mul_int_raw(600, rules.cargo_loss_raw),
+            Fx::mul_int_raw(60_000, rules.cargo_loss_raw),
             rules.insurance_refund_raw,
         );
         let debit: i64 = records
@@ -515,6 +515,123 @@ mod raids {
     }
 
     #[test]
+    fn what_the_insurer_cannot_pay_is_its_debt_to_the_owner() {
+        use crate::agents::intermediation::{Debt, DebtKind};
+        let mut rig = Rig::new();
+        let trip = prepare(&mut rig);
+        let group = Account::Group(trip.group);
+        let (route, good, node) = (trip.route, trip.good, trip.node);
+        let (insurer, currency, turn) = with_raid_job(&mut rig, &trip, raid_rules, |job, a| {
+            job.add_cargo(a, good, own_lot(60, group, node));
+            job.s.group_cash[trip.group as usize] = 100_000;
+            let insurer = job.insurer(node);
+            // The premium alone does not cover the claim.
+            match insurer {
+                Account::Group(guild) => job.s.group_cash[guild as usize] = 0,
+                Account::Households(home) => job.s.household_cash[home as usize] = 0,
+                _ => unreachable!("an insurer is a guild or the households"),
+            }
+            job.depart(a, node, route);
+            (insurer, job.p.continent[node as usize], job.r.turn)
+        });
+        let world = rig.sim.world();
+        let accruals = world.journal.accruals().iter();
+        let mut unpaid = accruals.filter(|entry| entry.kind == TransferKind::Claim);
+        let outstanding = unpaid.next().expect("an unpaid part").amount;
+        assert!(outstanding > 0 && unpaid.next().is_none());
+        assert_eq!(
+            world.get::<ContractTable>().intermediation.debts,
+            [Debt {
+                debtor: insurer,
+                creditor: group,
+                currency,
+                kind: DebtKind::Claim,
+                accrual_turn: turn,
+                row: Some(rig.group as i32),
+                outstanding,
+            }]
+        );
+    }
+
+    /// The coins an owner abroad nets from a claim and those the insurer pays, when the insurer
+    /// has its coins at once or only a week later.
+    fn claim_abroad(late: bool) -> (i64, i64) {
+        use crate::agents::intermediation::arrears::claim_tests::close_week;
+        const RICH: i64 = 10_000_000;
+        let fee_rate = Fx::from_permille(50);
+        let mut rig = Rig::new();
+        let trip = prepare(&mut rig);
+        let ctx = rig.sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let home = nodes.continent[trip.node as usize];
+        let abroad = (0..nodes.count())
+            .find(|&n| nodes.continent[n] != home)
+            .expect("a second currency area");
+        let foreign = nodes.continent[abroad];
+        ctx.world.get_mut::<GroupTable>().node[trip.group as usize] = abroad as i32;
+        let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+        rates[home as usize] = Fx::from_permille(700);
+        rates[foreign as usize] = Fx::ONE;
+        rig.system.caches.prepare_coins(ctx);
+        let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
+        reserves[home as usize] = 100_000_000;
+        reserves[foreign as usize] = 100_000_000;
+        let group = Account::Group(trip.group);
+        let (route, good, node) = (trip.route, trip.good, trip.node);
+        let fee_rules = |r: &mut JobRules, a| {
+            raid_rules(r, a);
+            r.exchange_fee_raw = fee_rate.raw();
+        };
+        let insurer = with_raid_job(&mut rig, &trip, fee_rules, |job, a| {
+            job.add_cargo(a, good, own_lot(60, group, node));
+            job.s.group_cash[trip.group as usize] = 100_000;
+            let insurer = job.insurer(node);
+            // Too deep in debt for the premium to pay any of the claim.
+            let coins = if late { -RICH } else { RICH };
+            match insurer {
+                Account::Group(guild) => job.s.group_cash[guild as usize] = coins,
+                Account::Households(home) => job.s.household_cash[home as usize] = coins,
+                _ => unreachable!("an insurer is a guild or the households"),
+            }
+            job.depart(a, node, route);
+            insurer
+        });
+        let ctx = rig.sim.context_mut();
+        if late {
+            assert_eq!(
+                paid(ctx.world.journal.records(), TransferKind::Claim, group),
+                0
+            );
+            match insurer {
+                Account::Group(guild) => {
+                    ctx.world.get_mut::<GroupTable>().cash[guild as usize] = RICH;
+                }
+                Account::Households(home) => {
+                    ctx.world.get_mut::<crate::economy::HouseholdCash>().cash[home as usize] = RICH;
+                }
+                _ => unreachable!("an insurer is a guild or the households"),
+            }
+            ctx.world.get_mut::<crate::SimClock>().turn += 1;
+            close_week(ctx, fee_rate);
+        }
+        let records = ctx.world.journal.records();
+        let spent = |payer, kind| -> i64 {
+            let own = records
+                .iter()
+                .filter(|r| r.payer == payer && r.kind == kind);
+            own.map(|r| r.amount).sum()
+        };
+        let net = paid(records, TransferKind::Claim, group) - spent(group, TransferKind::FxFee);
+        let debit = spent(insurer, TransferKind::Claim) + spent(insurer, TransferKind::FxFee);
+        (net, debit)
+    }
+
+    #[test]
+    fn a_claim_abroad_costs_and_brings_the_same_a_week_later() {
+        assert_eq!(claim_abroad(true), claim_abroad(false));
+    }
+
+    #[test]
     fn an_unaffordable_premium_leaves_the_group_and_reserves_untouched() {
         let mut rig = Rig::new();
         let trip = prepare(&mut rig);
@@ -534,8 +651,8 @@ mod raids {
         rates[foreign] = Fx::ONE;
         rig.system.caches.prepare_coins(ctx);
         let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
-        reserves[home] = 500;
-        reserves[foreign] = 500;
+        reserves[home] = 50_000;
+        reserves[foreign] = 50_000;
         let opening = reserves.clone();
         let fee_rules = |r: &mut JobRules, a| {
             raid_rules(r, a);
@@ -544,7 +661,7 @@ mod raids {
         let (insured, group_cash) = with_raid_job(&mut rig, &trip, fee_rules, |job, a| {
             job.add_cargo(a, good, own_lot(60, group, node));
             job.s.cash[a] = 0;
-            job.s.group_cash[trip.group as usize] = 5;
+            job.s.group_cash[trip.group as usize] = 500;
             let before = job.x.trip_stats[2];
             job.depart(a, node, route);
             (
@@ -552,9 +669,9 @@ mod raids {
                 job.s.group_cash[trip.group as usize],
             )
         });
-        // The premium (18 at vehicle factor 1) exceeds the 5 the group can earmark.
+        // The premium (1,800 at vehicle factor 1) exceeds the 500 the group can earmark.
         assert_eq!(insured, 0);
-        assert_eq!(group_cash, 5);
+        assert_eq!(group_cash, 500);
         let world = rig.sim.world();
         assert_eq!(world.get::<BankState>().international_reserve, opening);
         let records = world.journal.records();
@@ -641,8 +758,8 @@ mod raids {
     fn guards_weigh_own_cargo_and_pay_on_the_whole_load() {
         // Customer cargo alone: nothing of the row's is at risk, so no guards.
         assert_eq!(guards(&mut Rig::new(), 0), (0, 0));
-        // With own stock the guard is bought and priced on the full load of 1000.
-        let guard = Fx::mul_int_raw(1000, Fx::from_permille(10).raw());
+        // With own stock the guard is bought and priced on the full load of 100,000.
+        let guard = Fx::mul_int_raw(100_000, Fx::from_permille(10).raw());
         assert_eq!(guards(&mut Rig::new(), 60), (1, guard));
     }
 
@@ -653,9 +770,9 @@ mod raids {
         let contract = sign(&mut rig, &trip, 40);
         let customer = Account::Group(trip.customer);
         let row = Account::Merchant(rig.group as i32);
-        let (route, good, node, destination) = (trip.route, trip.good, trip.node, trip.destination);
+        let (route, good, node) = (trip.route, trip.good, trip.node);
         let fee_raw = Fx::from_permille(10).raw();
-        let purse = with_raid_job(
+        let (bank, floor) = with_raid_job(
             &mut rig,
             &trip,
             |r, a| {
@@ -674,22 +791,20 @@ mod raids {
                 job.add_cargo(a, good, lot);
                 job.s.load_cost[a] = 0;
                 job.s.hedge[a] = 0;
-                let purse = job.p.node_float[destination as usize];
-                job.x.hedge_room[purse as usize] = 1_000_000;
+                let nation = job.p.node_float[job.g.home[a] as usize];
+                job.x.hedge_room[nation as usize] = [0, 1_000_000];
                 job.depart(a, node, route);
-                (purse, job.s.hedge[a])
+                let [_, trade] = job.p.banks.of_nation(nation);
+                assert_eq!(job.s.hedge_bank[a], trade, "the postal bank has no room");
+                (trade, job.s.hedge[a])
             },
         );
         let records = rig.sim.context().world.journal.records().to_vec();
         assert_eq!(
-            paid(
-                &records,
-                TransferKind::Premium,
-                Account::BankReserve(purse.0)
-            ),
-            Fx::mul_int_raw(600, fee_raw)
+            paid(&records, TransferKind::Premium, Account::Group(bank)),
+            Fx::mul_int_raw(60_000, fee_raw)
         );
-        assert_eq!(purse.1, Fx::mul_int_raw(600, Fx::from_permille(900).raw()));
+        assert_eq!(floor, Fx::mul_int_raw(60_000, Fx::from_permille(900).raw()));
     }
 
     #[test]

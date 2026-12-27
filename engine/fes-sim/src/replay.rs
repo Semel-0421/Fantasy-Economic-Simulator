@@ -372,7 +372,7 @@ fn execute_record(
             return timed(|| sim.pipeline.run_system(id, &mut sim.ctx)).map(|took| (true, took));
         }
         Some(("system", _)) => return Ok((false, None)),
-        Some(("dispatch", _)) => sim.ctx.dispatch_events()?,
+        Some(("dispatch", _)) => crate::pipeline::dispatch_phase(&mut sim.ctx)?,
         _ if label == "opening" => crate::turn_opening::start_systems(&mut sim.ctx)?,
         _ if label == "clock" => crate::pipeline::finish_turn(&mut sim.ctx)?,
         _ => return Err(invalid(format!("unknown record label '{label}'"))),

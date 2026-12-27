@@ -1,5 +1,5 @@
 use super::{
-    balance_mut, post_transfer, Account, ContractTable, Journal, TransferKind, WorldState,
+    balance_mut, post_transfer, Account, ContractTable, Journal, Lane, TransferKind, WorldState,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +32,20 @@ impl Journal {
                 goods: self.goods.len(),
                 accruals: self.accruals.len(),
             });
+    }
+
+    /// Where the account stood at the posting, when it moved after it.
+    pub(crate) fn recorded_node(&self, account: Account, lane: Lane, index: usize) -> Option<i32> {
+        let changes = self.relocation_locations.get(&account)?;
+        let boundary = changes.partition_point(|change| {
+            let cut = match lane {
+                Lane::Cash => change.cash,
+                Lane::Goods => change.goods,
+                Lane::Accrual => change.accruals,
+            };
+            cut <= index
+        });
+        changes.get(boundary).map(|change| change.previous_node)
     }
 
     pub(in crate::stats) fn has_relocation_evidence(&self) -> bool {

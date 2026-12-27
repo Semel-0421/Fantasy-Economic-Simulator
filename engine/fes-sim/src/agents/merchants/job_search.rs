@@ -4,6 +4,7 @@ use super::job::{may_buy_for_own_trade, u, DetailedJob};
 use super::job_beyond::NodeValues;
 use super::job_coins::GroupReach;
 use crate::agents::cargo::CargoLot;
+use crate::agents::credit::PaidLot;
 use crate::economy::markets::{InventoryBasis, LotFill};
 use crate::probe::{Counter, Sampled};
 use crate::stats::{Account, TransferKind};
@@ -50,6 +51,7 @@ pub(super) struct UnitOnRoute {
 
 /// The running state of paying for the fills of one purchase.
 struct PurchaseRun {
+    cell: usize,
     merchant: Account,
     payer: Account,
     price: i64,
@@ -144,7 +146,7 @@ impl DetailedJob<'_> {
         sampled.stop(LOAD, mark);
     }
 
-    fn weigh_stocked_cells(
+    pub(super) fn weigh_stocked_cells(
         &mut self,
         a: usize,
         node: i32,
@@ -173,7 +175,7 @@ impl DetailedJob<'_> {
         slots.clear();
         let first = u(self.p.out_start[u(node)]);
         for k in first..first + u(self.p.out_count[u(node)]) {
-            if self.may_go_slot(&mut memo, a, k, node, &search.reach) {
+            if self.may_go_slot(&mut memo, a, k, &search.reach) {
                 slots.push(k);
             }
         }
@@ -235,7 +237,7 @@ impl DetailedJob<'_> {
             budget: if spend_raw == Fx::ONE_RAW {
                 cash
             } else {
-                Fx::mul_int_raw(cash, spend_raw)
+                Fx::mul_int_clamped(cash, spend_raw)
             },
             room_weight: self.capacity(a, level.max_weight) - load_weight,
             room_size: self.capacity(a, level.max_size) - load_size,
@@ -352,7 +354,7 @@ impl DetailedJob<'_> {
         let to = self.p.route_to[u(r)];
         #[cfg(feature = "testing")]
         assert!(
-            self.may_go(a, search.node, to, &search.reach),
+            self.may_go(a, r, &search.reach),
             "slot {k} kept for group {a} that may not go to {to}"
         );
         let to_cell = self.find_cell(to, offer.good);
@@ -360,27 +362,34 @@ impl DetailedJob<'_> {
             return;
         }
         let stop = self.stop_value(memo, a, to, to_cell);
-        let mut direct = stop.sale;
+        let (mut direct, mut plain_cap) = (stop.sale, i64::MAX);
         if self.r.rumors && !search.memory.knows(to) && self.p.core_strength[u(to)] == 0 {
             let base = i64::from(self.p.good_base_price[u(offer.good)]);
-            direct = direct.min(Fx::round_shift(base.wrapping_mul(search.index_raw)));
+            plain_cap = Fx::round_shift(base.wrapping_mul(search.index_raw));
+            direct = direct.min(plain_cap);
         }
         let there = self.earn(a, to, direct.max(stop.bid));
         let there = if stop.pays { there } else { 0 };
         let Some(unit) = self.weigh_unit(a, r, to_cell, there, offer, search, memo) else {
             return;
         };
-        let affordable = (search.budget - unit.base_fee) / unit.unit_cost;
+        // A load valued by what facilities lack is no larger than the lack.
+        let lacked = if unit.sell == there {
+            self.units_worth_there(a, to, to_cell, there, plain_cap)
+        } else {
+            i64::MAX
+        };
+        let affordable = ((search.budget - unit.base_fee) / unit.unit_cost).min(lacked);
         let quantity = offer.cap.min(affordable);
         if quantity <= 0 {
             return;
         }
-        let mut profit = Fx::mul_int_raw(quantity, unit.margin_raw) - unit.base_fee;
+        let mut profit = Fx::mul_int_clamped(quantity, unit.margin_raw) - unit.base_fee;
         let turns = self.p.route_turns[u(r)];
         if self.r.count_trip_costs {
             let worth = quantity * unit.sell;
-            let loss = Fx::mul_int_raw(
-                Fx::mul_int_raw(worth, self.r.cargo_loss_raw),
+            let loss = Fx::mul_int_clamped(
+                Fx::mul_int_clamped(worth, self.r.cargo_loss_raw),
                 self.encounter_chance(a, r, worth),
             ) / 2;
             profit -= i64::from(turns) * self.upkeep(a) + loss;
@@ -418,11 +427,7 @@ impl DetailedJob<'_> {
         let per_unit_raw =
             Fx::round_shift(self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)));
         let price = i64::from(self.p.price[u(to_cell)]);
-        let toll = self.spend(
-            a,
-            to,
-            Fx::mul_int_raw(price, self.toll_rate(to, offer.good)),
-        );
+        let toll = self.spend(a, to, self.toll_on(r, offer.good, price, |price| price));
 
         let beyond = self.beyond_with(
             memo,
@@ -448,9 +453,9 @@ impl DetailedJob<'_> {
             offer.good
         );
         let sell = there.max(beyond);
-        let base_fee = Fx::mul_int_raw(i64::from(self.p.route_base_fee[u(r)]), vehicle);
+        let base_fee = Fx::mul_int_clamped(i64::from(self.p.route_base_fee[u(r)]), vehicle);
         let margin_raw = ((sell - offer.buy - toll) << Fx::FRACTION_BITS) - per_unit_raw;
-        let unit_cost = (offer.buy + toll + Fx::mul_int_raw(1, per_unit_raw)).max(1);
+        let unit_cost = (offer.buy + toll + Fx::mul_int_clamped(1, per_unit_raw)).max(1);
         let enough = margin_raw > 0 && margin_raw >= search.min_margin_raw * offer.buy;
         enough.then_some(UnitOnRoute {
             sell,
@@ -514,6 +519,7 @@ impl DetailedJob<'_> {
             payer,
             price,
             good: self.p.cell_good[c],
+            cell: c,
             here,
             home,
             remaining_units: quantity,
@@ -566,6 +572,7 @@ impl DetailedJob<'_> {
             good,
             here,
             home,
+            cell,
             ..
         } = *run;
         let units = i64::from(fill.units);
@@ -575,6 +582,9 @@ impl DetailedJob<'_> {
             self.pay(payer, seller, value, TransferKind::Purchase),
             value
         );
+        let turn = self.r.turn;
+        self.s
+            .settle_liens(seller, PaidLot::whole(cell, &fill, value), turn);
         let goods = crate::stats::GoodsRecord {
             seller,
             buyer: merchant,
@@ -638,6 +648,19 @@ impl DetailedJob<'_> {
         Some(InventoryBasis { book, group, tax })
     }
 
+    pub(super) fn onward_routes(
+        &self,
+        at: i32,
+        from: i32,
+    ) -> impl Iterator<Item = (usize, i32, i32)> + '_ {
+        let first = u(self.p.out_start[u(at)]);
+        (first..first + u(self.p.out_count[u(at)])).filter_map(move |k| {
+            let route = self.p.route_index[k];
+            let next = self.p.route_to[u(route)];
+            (next != from).then_some((k, route, next))
+        })
+    }
+
     /// What a unit brings past a node within the hops left, after each hop's charge and toll
     /// (DEC-095). It may pass through a market that does not trade the good.
     pub(super) fn beyond(
@@ -653,16 +676,13 @@ impl DetailedJob<'_> {
             return 0;
         }
         let mut best = 0i64;
-        let first = u(self.p.out_start[u(at)]);
-        for k in first..first + u(self.p.out_count[u(at)]) {
-            let r = self.p.route_index[k];
-            let next = self.p.route_to[u(r)];
-            if next == from || !self.may_go(a, at, next, reach) {
+        for (_, r, next) in self.onward_routes(at, from) {
+            if !self.may_go(a, r, reach) {
                 continue;
             }
             let cell = self.find_cell(next, good);
             let here = if cell >= 0 {
-                self.earn(a, next, self.sale_unit_price(a, next, cell))
+                self.earn(a, next, self.plain_unit_price(a, next, cell))
             } else {
                 0
             };
@@ -678,11 +698,9 @@ impl DetailedJob<'_> {
             let carriage = Fx::round_shift(
                 self.p.route_cost_raw[u(r)].wrapping_mul(self.vehicle_unit_cost(a)),
             );
-            let toll = Fx::mul_int_raw(
-                if cell >= 0 { here } else { worth },
-                self.toll_rate(next, good),
-            );
-            best = best.max(worth - toll - Fx::mul_int_raw(1, carriage));
+            let at_end = if cell >= 0 { here } else { worth };
+            let toll = self.toll_on(r, good, at_end, |price| self.earn(a, next, price));
+            best = best.max(worth - toll - Fx::mul_int_clamped(1, carriage));
         }
         best
     }
@@ -698,7 +716,7 @@ impl DetailedJob<'_> {
     ) -> i64 {
         let sells = cell >= 0
             && (reach.licensed || !self.needs_license(node, good))
-            && self.traders_pay(a, node, cell, i64::from(self.p.price[u(cell)]));
+            && self.buyers_pay(a, node, cell, i64::from(self.p.price[u(cell)]));
         if sells {
             worth
         } else {

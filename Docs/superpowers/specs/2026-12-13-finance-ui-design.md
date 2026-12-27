@@ -98,7 +98,7 @@ Sections are the game's folding cards. A section the counter does not sell is ab
 - R3 Controls are at least 44 px high on phones, reachable by keyboard, and labelled for screen readers; the folding cards are the game's `details`.
 - R4 Colour never carries meaning alone: a warning figure also has a word or a mark.
 - R5 The screens use the existing tokens. One known shortfall is recorded, not fixed here: dark text on the gold primary button measures 4.1:1 against the 4.5:1 guideline.
-- R6 The screens read only the views the engine plans define (`PrivateBanksView`, `CoinageView`, `CredibilityView`, the purse, the shares view) and send only their commands. A figure a screen needs and a view lacks is added to the view on the engine side, not worked out in the screen. Each stage begins by carrying its view across to the web: the view's name in the wasm layer, its schema in `web/src/sim/types.ts`, and a sample written by `engine/fes-sim/tests/web_fixtures.rs`.
+- R6 The screens read only the views the engine plans define (`PrivateBanksView`, `CoinageView`, `CredibilityView`, the purse, the shares view) and send only their commands. A figure a screen needs and a view lacks is added to the view on the engine side, not worked out in the screen. Each stage begins by carrying its view across to the web: its schema in `web/src/sim/types.ts` and a sample written by `engine/fes-sim/tests/web_fixtures.rs`.
 
 ## 6. Stages
 

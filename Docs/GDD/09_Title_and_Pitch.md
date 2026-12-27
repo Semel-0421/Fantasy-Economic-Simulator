@@ -2,7 +2,7 @@
 
 **A Fantasy Economic Sandbox**
 
-DEC-152 · Confirmed by the user on 2026-12-22 · [한국어판](09_Title_and_Pitch.ko.md)
+DEC-157 · Confirmed by the user on 2026-12-22 · [한국어판](09_Title_and_Pitch.ko.md)
 
 ## Approved English introduction
 

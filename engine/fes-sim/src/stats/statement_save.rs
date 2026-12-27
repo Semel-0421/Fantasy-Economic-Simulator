@@ -1,16 +1,6 @@
 use super::*;
 use crate::stats::facility_basis::FacilityBasis;
 
-impl Wire for (i32, i64) {
-    const MIN_BYTES: usize = i32::MIN_BYTES + i64::MIN_BYTES;
-    fn write(&self, w: &mut Writer) -> io::Result<()> {
-        self.0.write(w)?;
-        self.1.write(w)
-    }
-    fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Ok((i32::read(r)?, i64::read(r)?))
-    }
-}
 wire_struct!(FacilityBasis {vintages:BTreeMap<usize,Vec<(i32,i64)>>});
 
 pub(super) fn valid_basis(basis: &FacilityBasis, world: &WorldState) -> bool {
@@ -63,7 +53,7 @@ impl<T: Wire> Wire for Option<T> {
         }
     }
 }
-wire_struct!(Balance { cash:i64, inputs:Option<i64>, receivables:i64, ventures:Option<i64>, facilities:Option<i64>, bonds:i64, loans:i64, claims_due:i64, equity:Option<i64>, contract_advances:i64, advances_received:i64, bond_holdings:i64 });
+wire_struct!(Balance { cash:i64, inputs:Option<i64>, receivables:i64, ventures:Option<i64>, facilities:Option<i64>, bonds:i64, loans:i64, claims_due:i64, equity:Option<i64>, contract_advances:i64, advances_received:i64, bond_holdings:i64, outside_equity:Option<i64> });
 wire_struct!(CashFlow {
     operating: i64,
     investing: i64,
@@ -97,13 +87,9 @@ wire_struct!(FraudState { rows:BTreeMap<usize,FraudGroup> });
 
 pub(super) fn read_fraud(
     r: &mut Reader,
-    version: i32,
     world: &WorldState,
     statements: &mut GroupStatements,
 ) -> Result<FraudState, SimError> {
-    if version < 4 {
-        return Ok(FraudState::default());
-    }
     let fraud = FraudState::read(r)?;
     statements.reported = BTreeMap::read(r)?;
     if !valid_fraud(&fraud, statements, world) {

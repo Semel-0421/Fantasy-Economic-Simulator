@@ -144,8 +144,17 @@ impl OwnerCells {
         Some(cells)
     }
 
-    fn retitle(&mut self, seller: Account, recipient: Account, moved: &BTreeSet<usize>) {
-        self.cells.remove(&seller);
+    /// The seller keeps the cells where it still has a lot.
+    fn retitle(
+        &mut self,
+        book: &LotBook,
+        (seller, recipient): (Account, Account),
+        moved: &BTreeSet<usize>,
+    ) {
+        if let Some(cells) = self.cells.get_mut(&seller) {
+            let keeps = |lots: &super::CellLots| lots.entries.iter().any(|lot| lot.owner == seller);
+            cells.retain(|cell| book.cells.get(cell).is_some_and(keeps));
+        }
         self.cells.entry(recipient).or_default().extend(moved);
     }
 }
@@ -334,9 +343,10 @@ impl MarketStore {
         recipient: Account,
         moved: &BTreeSet<usize>,
     ) {
+        let book = &ctx.world.get::<Self>().lots;
         let shelf = ctx.services.try_get_mut::<ShelfOwners>();
         if let Some(index) = shelf.and_then(|shelf| shelf.index.as_mut()) {
-            index.retitle(seller, recipient, moved);
+            index.retitle(book, (seller, recipient), moved);
         }
     }
 

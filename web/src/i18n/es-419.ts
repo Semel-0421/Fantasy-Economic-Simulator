@@ -42,6 +42,7 @@ export const es_419 = {
   "reports.claims_due": "Indemnizaciones por pagar",
   "reports.advances_received": "Anticipos recibidos",
   "reports.equity": "Patrimonio neto",
+  "reports.outside_equity": "Participación de accionistas externos",
   "reports.income": "Operaciones del período",
   "reports.cash_received": "Efectivo recibido",
   "reports.cash_paid": "Efectivo pagado",

@@ -4,7 +4,7 @@
 //! (legs) made while it settled. Ids are monotonic per save slot; previews never issue one.
 use crate::commands::RejectReason;
 use crate::context::SimContext;
-use crate::economy::markets::LotFill;
+use crate::economy::markets::{HeldLien, LotFill};
 use crate::economy::{MarketOrder, MarketOrderQuote};
 use crate::event_record::SimEventRecord;
 use crate::stats::{Account, TransferKind};
@@ -13,19 +13,56 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
 mod codec;
+#[cfg(test)]
+mod lien_tests;
 mod requests;
+mod validation;
+#[cfg(test)]
+mod validation_tests;
+mod window;
+#[cfg(test)]
+mod window_tests;
+pub(crate) use validation::validate;
+pub(crate) use window::{cancel_receipt, escrowed_coins, park, reserved_deposit, settle_open};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReceiptId(pub u64);
 
+/// The open-window purchase a lot came from, and the lot's number within that receipt.
+pub type ReceiptTag = (ReceiptId, u16);
+
+/// Writes a lot's tag if the section's format has one (`saved`).
+pub(crate) fn write_tag(saved: bool, tag: Option<ReceiptTag>, w: &mut DotNetWriter<Vec<u8>>) {
+    if !saved {
+        return;
+    }
+    w.write_bool(tag.is_some()).unwrap();
+    if let Some((id, lot)) = tag {
+        w.write_u64(id.0).unwrap();
+        w.write_i32(i32::from(lot)).unwrap();
+    }
+}
+
+pub(crate) fn read_tag(r: &mut DotNetReader) -> Result<Option<ReceiptTag>, IoError> {
+    if !r.read_bool()? {
+        return Ok(None);
+    }
+    let id = ReceiptId(r.read_u64()?);
+    let lot = u16::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
+    Ok(Some((id, lot)))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Side {
     Buy,
     Sell,
 }
 
-/// `Open`: the counterparty settlement is still pending (immediate purchases, Task 5).
+/// `Open`: the counterparty settlement is still pending (immediate purchases).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ReceiptStatus {
     Open,
     Cancelled,
@@ -52,13 +89,16 @@ pub struct ReceiptFill {
     pub currency: i32,
 }
 
-/// The player's parked funds of an immediate purchase. Defined and saved here; filled in Task 5.
+/// The player's parked funds of an immediate purchase until the window closes. The deposit part
+/// (the custody account that holds it, amount) is reserved, not drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Escrow {
     pub order: MarketOrder,
     pub quote: MarketOrderQuote,
     pub coins: Vec<(i32, i64)>,
-    pub deposit: Option<(i32, i64)>,
+    pub deposit: Option<(Account, i64)>,
+    /// The bills' claims on the pledged units it took.
+    pub liens: Vec<HeldLien>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,14 +138,36 @@ impl ReceiptBook {
         self.receipts.get(&id.0)
     }
 
+    /// Only purchases of the last receipt's turn can be open: `step` closes them all, and the
+    /// receipts, which are kept for good, follow the turns (`validate`).
     pub fn open(&self) -> impl Iterator<Item = &TradeReceipt> {
-        self.receipts
-            .values()
-            .filter(|r| r.status == ReceiptStatus::Open)
+        let last = self.receipts.last_key_value().map(|(_, r)| r.turn);
+        let latest = self.receipts.iter().rev();
+        let first = latest
+            .take_while(|(_, r)| Some(r.turn) == last)
+            .last()
+            .map_or(self.next, |(&id, _)| id);
+        let window = self.receipts.range(first..).map(|(_, r)| r);
+        window.filter(|r| r.status == ReceiptStatus::Open)
+    }
+
+    /// The liens on the pledged units open purchases took.
+    pub(crate) fn held_liens(&self) -> impl Iterator<Item = HeldLien> + '_ {
+        let escrows = self.open().filter_map(|receipt| receipt.escrow.as_ref());
+        escrows.flat_map(|escrow| escrow.liens.iter().copied())
     }
 
     pub fn all(&self) -> impl Iterator<Item = &TradeReceipt> {
         self.receipts.values()
+    }
+
+    /// Whether a purchase was made in `turn`: only then can a lot carry a receipt tag.
+    pub(crate) fn bought_in(&self, turn: i32) -> bool {
+        self.receipts
+            .values()
+            .rev()
+            .take_while(|r| r.turn == turn)
+            .any(|r| r.side == Side::Buy)
     }
 
     pub(crate) fn issue(&mut self) -> ReceiptId {
@@ -120,7 +182,7 @@ impl ReceiptBook {
     }
 
     /// Replaces a stored receipt, for save-format tests.
-    #[cfg(feature = "testing")]
+    #[cfg(any(test, feature = "testing"))]
     pub fn replace_for_tests(&mut self, receipt: TradeReceipt) {
         assert!(receipt.id.0 < self.next);
         self.receipts.insert(receipt.id.0, receipt);
@@ -146,10 +208,11 @@ impl ReceiptBook {
         self.requests.insert(id, record);
     }
 
-    /// Open → Closed; drops the events of requests made before `turn`. Escrow settles here from Task 5.
+    /// Open → Closed; drops the events of requests made before `turn`. `settle_open` runs first.
     pub(crate) fn close_window(&mut self, turn: i32) {
         for receipt in self.receipts.values_mut() {
             if receipt.status == ReceiptStatus::Open {
+                debug_assert!(receipt.escrow.is_none(), "parked funds are paid first");
                 receipt.status = ReceiptStatus::Closed;
             }
         }
@@ -167,15 +230,15 @@ impl Component for ReceiptBook {
     }
 
     fn version(&self) -> i32 {
-        1
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         codec::write_book(self, w);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
-        *self = codec::read_book(r)?;
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        *self = codec::read_book(r, version)?;
         Ok(())
     }
 }
@@ -218,7 +281,7 @@ fn leg_currency(ctx: &SimContext, nodes: &NodeTable, from: Account, to: Account)
     own(from).or_else(|| own(to))
 }
 
-/// Issues an id and stores a settled (`Closed`) receipt; returns its id.
+/// Issues an id and stores the receipt; returns its id.
 pub(crate) fn record_receipt(ctx: &mut SimContext, mut receipt: TradeReceipt) -> ReceiptId {
     let book = ctx.world.get_mut::<ReceiptBook>();
     receipt.id = book.issue();

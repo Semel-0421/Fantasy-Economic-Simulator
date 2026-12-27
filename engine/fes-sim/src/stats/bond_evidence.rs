@@ -2,9 +2,13 @@
 use super::aggregate::{QuarterStats, Scope, QUARTER_HISTORY, YEAR_HISTORY};
 use super::office::TableView;
 use super::Account;
+use crate::agents::private_banks::fund::FundTable;
+use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::{BankState, BondTable, LoanTable, NpcLoanTable, PurseState};
+use crate::agents::{BillRoom, CustodyTable, PrivateBanks};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::CurrencyState;
+use crate::views::guaranteed_face;
 use crate::world::{NodeTable, WorldState};
 use crate::SimContext;
 use fes_core::{Fx, WorldLevel};
@@ -55,7 +59,7 @@ pub(crate) enum Change {
     WriteOff,
 }
 
-fn seat(world: &WorldState, issuer: i32) -> i32 {
+pub(super) fn seat(world: &WorldState, issuer: i32) -> i32 {
     if issuer < 0 {
         Account::BankReserve(!issuer)
     } else {
@@ -86,15 +90,20 @@ const BONDS: i32 = 0;
 const DEPOSITS: i32 = 1;
 const NPC_LOANS: i32 = 2;
 const PLAYER_LOANS: i32 = 3;
+/// The series of the private banks (Plan 4a Task 11) are observed at each lender's node when a
+/// period opens and closes; their flows are not recorded, so their tables show balances only.
+const TERM_DEPOSITS: i32 = 4;
+const FUND_UNITS: i32 = 5;
+const CUSTODY: i32 = 6;
+const LOANS_BY_LENDER: i32 = 7;
+const GUARANTEES: i32 = 8;
 
-pub(crate) fn record_deposit(world: &mut WorldState, nation: i32, delta: i64, interest: bool) {
+pub(crate) fn record_deposit(world: &mut WorldState, nation: i32, delta: i64) {
     if delta == 0 || world.bond_evidence.current.year == 0 {
         return;
     }
     let node = Account::BankReserve(nation).node(world);
-    let flows = if interest {
-        [0, delta, 0, 0]
-    } else if delta > 0 {
+    let flows = if delta > 0 {
         [delta, 0, 0, 0]
     } else {
         [0, 0, -delta, 0]
@@ -233,26 +242,50 @@ fn observe(world: &WorldState, period: &mut BondPeriod, opening: bool) {
         add(seat(world, issuer), BONDS, face);
     }
     if let Some(bank) = world.try_get::<BankState>() {
-        for (nation, &balance) in bank.player_deposit.iter().enumerate() {
-            add(
-                Account::BankReserve(nation as i32).node(world),
-                DEPOSITS,
-                balance,
-            );
+        for (nation, &deposit) in bank.player_deposit.iter().enumerate() {
+            // 5.1b: the group claims held at the nation are deposits in custody too.
+            let claims = bank.claims_at(nation).expect("claims fit: checked at load");
+            let balance = deposit + claims;
+            let node = Account::BankReserve(nation as i32).node(world);
+            add(node, DEPOSITS, balance);
+            add(node, CUSTODY, balance);
+        }
+    }
+    if let Some(custody) = world.try_get::<CustodyTable>() {
+        for (bank, &coins) in custody.vault.iter().enumerate() {
+            add(Account::BankVault(bank as i32).node(world), DEPOSITS, coins);
         }
     }
     if let Some(loans) = world.try_get::<NpcLoanTable>() {
-        for (&nation, &balance) in loans.nation.iter().zip(&loans.balance) {
-            add(Account::BankReserve(nation).node(world), NPC_LOANS, balance);
+        for owed in (0..loans.count()).map(|row| loans.owed(row)) {
+            let node = owed.lender.capital_account().node(world);
+            add(node, NPC_LOANS, owed.balance);
+            add(node, LOANS_BY_LENDER, owed.balance);
         }
     }
     if let Some(loans) = world.try_get::<LoanTable>() {
-        for (&nation, &balance) in loans.nation.iter().zip(&loans.balance) {
-            add(
-                Account::BankReserve(nation).node(world),
-                PLAYER_LOANS,
-                balance,
-            );
+        for owed in (0..loans.count()).map(|row| loans.owed(row)) {
+            let node = owed.lender.capital_account().node(world);
+            add(node, PLAYER_LOANS, owed.balance);
+            add(node, LOANS_BY_LENDER, owed.balance);
+        }
+    }
+    let Some(banks) = world.try_get::<PrivateBanks>() else {
+        return;
+    };
+    for &bank in banks.postal.iter().chain(&banks.trade) {
+        let node = Account::Group(bank).node(world);
+        if let Some(buckets) = world.try_get::<TermBuckets>() {
+            let of_bank = (0..buckets.count()).filter(|&b| buckets.bank[b] == bank);
+            let owed: i64 = of_bank.map(|b| buckets.idle[b] + buckets.lent[b]).sum();
+            add(node, TERM_DEPOSITS, owed);
+        }
+        if let Some(funds) = world.try_get::<FundTable>() {
+            let units = funds.of_bank(bank).map_or(0, |fund| funds.units[fund]);
+            add(node, FUND_UNITS, units);
+        }
+        if world.try_get::<BillRoom>().is_some() {
+            add(node, GUARANTEES, guaranteed_face(world, bank));
         }
     }
 }
@@ -357,6 +390,11 @@ pub(super) fn table(
             "신규 대출",
             "상환·회수",
         ),
+        Table::TermDeposits => (TERM_DEPOSITS, "정기예금·은행 소재지(Q16 주화)", "", ""),
+        Table::FundUnits => (FUND_UNITS, "펀드 좌수·은행 소재지(Q16 좌)", "", ""),
+        Table::CustodyDeposits => (CUSTODY, "국가 보관 예금·은행 소재지(Q16 주화)", "", ""),
+        Table::LoansByLender => (LOANS_BY_LENDER, "대출·대주 소재지(Q16 주화)", "", ""),
+        Table::Guarantees => (GUARANTEES, "보증 어음 액면·은행 소재지(Q16 주화)", "", ""),
         _ => return None,
     };
     let evidence = &ctx.world.bond_evidence;
@@ -368,7 +406,11 @@ pub(super) fn table(
     let p = periods
         .iter()
         .find(|p| (p.year, p.quarter) == (observation.year, observation.quarter))?;
-    let values = scoped_totals(p, nodes, scope, kind);
+    let mut values = scoped_totals(p, nodes, scope, kind);
+    if kind >= TERM_DEPOSITS {
+        // Balances only: the flows between them are not recorded, so nothing is left to reconcile.
+        values[7] = 0;
+    }
     let labels = [
         "기초 잔액",
         received,
@@ -450,7 +492,7 @@ impl BondEvidence {
                     (1..=4).contains(&p.quarter)
                 })
                 && p.nodes.iter().all(|(&(n, kind), r)| {
-                    (BONDS..=PLAYER_LOANS).contains(&kind)
+                    (BONDS..=GUARANTEES).contains(&kind)
                         && (0..node_count).contains(&(n as usize))
                         && [
                             r.opening,
@@ -482,10 +524,12 @@ impl BondEvidence {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::asset_prices::Refs;
     use crate::agents::bank_npc::{close_npc_loan, lend};
     use crate::agents::bank_system::interest;
     use crate::agents::credit_system::BOND_PLAYER_HOLDER;
-    use crate::agents::{FinanceState, PlayerState};
+    use crate::agents::groups::KIND_COMPANY;
+    use crate::agents::{FinanceState, GroupTable, PlayerState};
     use crate::commands::bank::{BankTransfer, RepayLoan, TakeLoan};
     use crate::stats::journal_tests::fixture;
     use crate::stats::office::{office_table, Period, Table};
@@ -515,6 +559,49 @@ mod tests {
         ctx.world.stats_history.quarters.push_back(q);
     }
 
+    /// The player pays 1,000,000 in and takes 10,000 out, borrows 50,000 and pays 10,000 back.
+    fn bank_with_player(ctx: &mut SimContext) {
+        for command in [
+            &BankTransfer { amount: 1_000_000 } as &dyn Command,
+            &BankTransfer { amount: -10_000 },
+            &TakeLoan {
+                lender: 0,
+                amount: 50_000,
+            },
+            &RepayLoan {
+                lender: 0,
+                amount: 10_000,
+            },
+        ] {
+            assert_eq!(command.validate(ctx), CommandResult::Ok);
+            command.apply(ctx);
+        }
+    }
+
+    /// The rows of each table of the office, in its own order.
+    fn expected_balances(player_interest: i128, npc_interest: i128) -> [(Table, [i128; 8]); 4] {
+        let owed = 40_000 + player_interest;
+        let lost = 30_000 + npc_interest;
+        [
+            (
+                Table::BondPrincipal,
+                [0, 10_000, 0, 1_500, 500, 0, 8_000, 0],
+            ),
+            (
+                Table::PlayerDeposits,
+                [0, 1_000_000, 0, 10_000, 0, 0, 990_000, 0],
+            ),
+            (
+                Table::PlayerBankLoans,
+                [0, 50_000, player_interest, 10_000, 0, 0, owed, 0],
+            ),
+            (
+                Table::NpcBankLoans,
+                [0, 30_000, npc_interest, 0, lost, 0, 0, 0],
+            ),
+        ]
+    }
+
     #[test]
     fn bond_principal_reconciles_independent_register_and_survives_reload() {
         let mut sim = fixture();
@@ -527,34 +614,38 @@ mod tests {
         let continent = nodes.continent[branch as usize] as usize;
         let player = ctx.world.get_mut::<PlayerState>();
         player.node = branch;
-        player.coins[continent] = 20_000;
-        ctx.world.get_mut::<BankState>().reserve[0] = 50_000;
+        player.coins[continent] = 2_000_000;
+        let groups = ctx.world.get_mut::<GroupTable>();
+        groups.add(KIND_COMPANY, branch, -1, 0, true);
+        ctx.world.get_mut::<BankState>().reserve[0] = 5_000_000_000;
         let rate = Fx::from_permille(500);
-        ctx.world.get_mut::<FinanceState>().loan_rate[0] = rate.raw();
+        ctx.world
+            .get_mut::<FinanceState>()
+            .lender_rate
+            .fill(rate.raw());
         begin(ctx);
         let issuer = !0;
         ctx.world
             .get_mut::<BondTable>()
-            .add(issuer, BOND_PLAYER_HOLDER, 80);
-        record(&mut ctx.world, issuer, Change::Issue, 100);
-        record(&mut ctx.world, issuer, Change::Redemption, 15);
-        record(&mut ctx.world, issuer, Change::WriteOff, 5);
-        for command in [
-            &BankTransfer { amount: 10_000 } as &dyn Command,
-            &BankTransfer { amount: -100 },
-            &TakeLoan { amount: 500 },
-            &RepayLoan { amount: 100 },
-        ] {
-            assert_eq!(command.validate(ctx), CommandResult::Ok);
-            command.apply(ctx);
-        }
-        let mut config = ctx.services.database.config.clone();
-        config.npc_loan_max_reserve_share = Fx::from_permille(500);
-        let player_interest = i128::from(interest(rate, 500, config.loan_term_weeks));
-        let npc_interest = i128::from(interest(rate, 300, config.npc_loan_term_weeks));
-        assert_eq!(lend(&mut ctx.world, &config, 0, 0, 300), 300);
+            .add(issuer, BOND_PLAYER_HOLDER, 8_000);
+        record(&mut ctx.world, issuer, Change::Issue, 10_000);
+        record(&mut ctx.world, issuer, Change::Redemption, 1_500);
+        record(&mut ctx.world, issuer, Change::WriteOff, 500);
+        bank_with_player(ctx);
+        let mut db = (*ctx.services.database).clone();
+        db.config.npc_loan_max_reserve_share = Fx::from_permille(500);
+        let config = &db.config;
+        let player_interest = i128::from(interest(rate, 50_000, config.loan_term_weeks));
+        let npc_interest = i128::from(interest(rate, 30_000, config.npc_loan_term_weeks));
+        let r = Refs {
+            db: &db,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
+        assert_eq!(lend(&mut ctx.world, r, 0, 0, 30_000), 30_000);
         let row = ctx.world.get::<NpcLoanTable>().find(0).unwrap();
-        close_npc_loan(&mut ctx.world, row, 0);
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        close_npc_loan(&mut ctx.world, &db.config, row, 0);
         reload_and_close_quarter(ctx);
         let node = Account::BankReserve(0).node(&ctx.world);
         let actor = EconomicActor::Bank(0);
@@ -570,18 +661,7 @@ mod tests {
         assert!(get(ctx, Table::BondPrincipal).is_none());
         ctx.clock_mut().turn =
             13 + ctx.services.database.config.statistics_publish_lag_weeks as i32;
-        for (table, expected) in [
-            (Table::BondPrincipal, [0, 100, 0, 15, 5, 0, 80, 0]),
-            (Table::PlayerDeposits, [0, 10_000, 0, 100, 0, 0, 9_900, 0]),
-            (
-                Table::PlayerBankLoans,
-                [0, 500, player_interest, 100, 0, 0, 400 + player_interest, 0],
-            ),
-            (
-                Table::NpcBankLoans,
-                [0, 300, npc_interest, 0, 300 + npc_interest, 0, 0, 0],
-            ),
-        ] {
+        for (table, expected) in expected_balances(player_interest, npc_interest) {
             let values: Vec<_> = get(ctx, table)
                 .unwrap()
                 .rows

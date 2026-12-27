@@ -472,7 +472,7 @@ fn necessities_count_only_deliveries_from_the_shared_ancestor() {
     use fes_sim::stats::Account;
 
     for due in [true, false] {
-        let mut sim = build_sample(&["market.decay_permille,0"]);
+        let mut sim = common::build_unspoiled(&[]);
         let s = setup(&sim);
         let ctx = sim.context_mut();
         let nodes = ctx.services.get::<NodeTable>();

@@ -1,16 +1,21 @@
 //! Loans of NPC facilities and merchant groups (C# `BankSystem.ServiceNpc`, `LendToNpcs`,
 //! `NpcLending.Lend`, `NpcBorrowers`; DEC-037, DEC-038, DEC-044, DEC-046, DEC-061).
-use super::asset_prices::{facility_upkeep, facility_value};
+use super::asset_prices::{facility_upkeep, facility_value, Refs};
 use super::balance_sheet::cargo_value;
 use super::bank_system::{interest, Bank};
-use super::banks::BankState;
 use super::cargo::{merchant_holder, CargoLot, CargoTable};
 use super::facilities::{FacilityTable, OWNER_NPC};
-use super::finance::{FinanceState, IncomeTaxState};
+use super::finance::IncomeTaxState;
 use super::loans::NpcLoanTable;
 use super::merchants::AgentTable;
 use super::money_ledger::merchant_settles_at;
+use super::private_banks::lender::{
+    book_loss, cheapest, loan_rate, open_lenders, pay_out_loan, reduce_loan, take_repayment,
+    LenderId,
+};
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
+use crate::agents::merchants::exits::credit::{note_credit_loss, Refusals};
+use crate::agents::merchants::exits::dealer_sale::DealerSale;
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::bond_evidence::{record_npc_loan, NpcRepaid};
 use crate::stats::{
@@ -20,8 +25,6 @@ use crate::world::WorldState;
 use fes_core::Fx;
 use fes_data::SimulationConfig;
 
-/// C# `FinancialEventKind.CreditCrunch`.
-const CREDIT_CRUNCH: u8 = 2;
 const MERCHANT_BASE: i32 = 1 << 28;
 
 fn borrower_account(borrower: i32) -> Account {
@@ -30,6 +33,11 @@ fn borrower_account(borrower: i32) -> Account {
     } else {
         Account::Facility(borrower)
     }
+}
+
+/// The merchant row behind a borrower.
+pub(crate) fn merchant_of(borrower: i32) -> Option<i32> {
+    (borrower >= MERCHANT_BASE).then(|| borrower - MERCHANT_BASE)
 }
 
 /// C# `NpcBorrowers.Merchant`.
@@ -54,65 +62,106 @@ impl IncomeTaxState {
 }
 
 impl NpcLoanTable {
-    /// C# `Add`.
-    pub fn add(&mut self, borrower: i32, nation: i32, balance: i64, weekly: i64) {
+    /// A new loan of the lender's own money, no instalment due yet.
+    pub fn add(&mut self, borrower: i32, lender: i32, balance: i64, weekly: i64) {
         self.borrower.push(borrower);
-        self.nation.push(nation);
+        self.lender.push(lender);
         self.balance.push(balance);
+        self.capital_part.push(balance);
+        self.interest.push(0);
         self.weekly_payment.push(weekly);
         self.due.push(0);
         self.overdue_weeks.push(0);
+        self.rate.push(Fx::ZERO);
     }
 }
 
-/// C# `NpcLending.Lend`: up to `amount` from the nation's bank, unless a credit crunch stops new
-/// loans, and no more than the config share of the reserve. Returns what was lent.
-pub fn lend(
-    world: &mut WorldState,
-    config: &SimulationConfig,
-    borrower: i32,
-    nation: i32,
-    amount: i64,
-) -> i64 {
-    let n = nation as usize;
-    let finance = world.get::<FinanceState>();
-    if finance.event[n] == CREDIT_CRUNCH {
-        return 0;
+/// C# `NpcLending.Lend`: up to `amount` from the cheapest of the nation's lenders. No loan is over
+/// the config share of what its lender has to lend; when none can lend the whole amount, the one
+/// with the most lends what it can. Returns what was lent.
+pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount: i64) -> i64 {
+    let config = &r.db.config;
+    let term = config.npc_loan_term_weeks;
+    let last_week = Some(world.get::<crate::clock::SimClock>().turn + term);
+    let mut lenders = open_lenders(world, r, nation, true, last_week);
+    for (_, room) in &mut lenders {
+        *room = config.npc_loan_max_reserve_share.mul_int(*room);
     }
-    let rate = Fx::from_raw(finance.loan_rate[n]);
-    let bank = world.get::<BankState>();
-    let amount = amount.min(bank.spendable(n)).min(
-        config
-            .npc_loan_max_reserve_share
-            .mul_int(bank.reserve[n].max(0)),
-    );
+    let most = lenders.iter().map(|&(_, room)| room).max().unwrap_or(0);
+    let amount = amount.min(most);
     if amount <= 0 {
         return 0;
     }
-    let amount = transfer(
+    let Some(lender) = cheapest(world, config, &lenders, last_week, amount) else {
+        return 0;
+    };
+    let rate = loan_rate(world, lender);
+    let interest = interest(rate, amount, term);
+    let account = borrower_account(borrower);
+    let owed = pay_out_loan(
         world,
-        Account::BankReserve(nation),
-        borrower_account(borrower),
-        amount,
-        TransferKind::Loan,
+        config,
+        lender,
+        account,
+        (amount, interest),
+        last_week,
     );
-    let term = config.npc_loan_term_weeks;
-    let balance = amount + interest(rate, amount, term);
-    let weekly = (balance + i64::from(term) - 1) / i64::from(term);
-    world
-        .get_mut::<NpcLoanTable>()
-        .add(borrower, nation, balance, weekly);
-    record_npc_loan(world, nation, amount, balance - amount, 0, 0);
+    let weekly = (owed.balance + i64::from(term) - 1) / i64::from(term);
+    let loans = world.get_mut::<NpcLoanTable>();
+    loans.add(borrower, lender.0, owed.balance, weekly);
+    *loans.interest.last_mut().expect("the new loan") = interest;
+    *loans.rate.last_mut().expect("the new loan") = rate;
+    *loans.capital_part.last_mut().expect("the new loan") = owed.capital_part;
+    record_npc_loan(world, nation, amount, interest, 0, 0);
     amount
 }
 
-/// Retire the outstanding claim; collateral proceeds can exceed the debt.
-pub(crate) fn close_npc_loan(world: &mut WorldState, row: usize, proceeds: i64) {
+/// Takes up to `amount` of a merchant's coins for its loan: a repayment, or the price of cargo the
+/// lender has the first claim on.
+pub(crate) fn take_from_merchant(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    row: usize,
+    (amount, kind): (i64, TransferKind),
+) {
+    let loans = world.get::<NpcLoanTable>();
+    let (borrower, owed) = (loans.borrower[row], loans.owed(row));
+    let payer = borrower_account(borrower);
+    let paid = if kind == TransferKind::CollateralSeizure {
+        let capital = owed.lender.capital_account();
+        let taken = transfer(world, payer, capital, amount.min(owed.balance), kind);
+        owed.part(world, taken)
+    } else {
+        take_repayment(world, owed, payer, amount)
+    };
+    let merchant = (borrower - MERCHANT_BASE) as usize;
+    let taxes = world.get_mut::<IncomeTaxState>();
+    taxes.move_merchant_capital(merchant, -paid.balance);
+    reduce_loan::<NpcLoanTable>(world, config, row, paid);
+    let nation = owed.lender.nation(world);
+    record_npc_loan(world, nation, 0, 0, paid.balance, 0);
+}
+
+/// Retire the outstanding claim: the lender bears what the proceeds do not cover. Collateral
+/// proceeds can exceed the debt. Returns who bore the loss, together the whole of it.
+pub(crate) fn close_npc_loan(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    row: usize,
+    proceeds: i64,
+) -> Vec<(Account, i64)> {
+    let owed = world.get::<NpcLoanTable>().owed(row);
+    let recovered = proceeds.min(owed.balance);
+    reduce_loan::<NpcLoanTable>(world, config, row, owed.part(world, recovered));
     let loans = world.get_mut::<NpcLoanTable>();
-    let (nation, balance) = (loans.nation[row], loans.balance[row]);
+    let (borrower, lost) = (loans.borrower[row], loans.owed(row));
     loans.remove_row_swap_back(row);
-    let recovered = proceeds.min(balance);
-    record_npc_loan(world, nation, 0, 0, recovered, balance - recovered);
+    let nation = owed.lender.nation(world);
+    record_npc_loan(world, nation, 0, 0, recovered, lost.balance);
+    if let Some(row) = merchant_of(borrower).filter(|_| lost.balance > 0) {
+        note_credit_loss(world, row);
+    }
+    book_loss(world, lost, borrower_account(borrower))
 }
 
 pub(crate) fn internal_sale_basis(prior: InventoryBasis, group: i32, book: i64) -> InventoryBasis {
@@ -157,8 +206,13 @@ impl Bank<'_> {
     /// `service_npc` with the repayment's bond evidence summed into `repaid`; the caller posts it.
     pub(crate) fn service_npc_into(&mut self, l: usize, repaid: &mut NpcRepaid) {
         let loans = self.world.get::<NpcLoanTable>();
-        let (borrower, nation) = (loans.borrower[l], loans.nation[l]);
+        let (borrower, lender) = (loans.borrower[l], LenderId(loans.lender[l]));
+        let nation = lender.nation(self.world);
         let merchant = borrower >= MERCHANT_BASE;
+        let late = self.world.get_mut::<NpcLoanTable>().grow_overdue(l);
+        if late > 0 {
+            record_npc_loan(self.world, nation, 0, late, 0, 0);
+        }
         if !merchant
             && self.world.get::<FacilityTable>().owner[borrower as usize]
                 == super::facilities::OWNER_BANK
@@ -168,14 +222,9 @@ impl Bank<'_> {
         let a = (borrower.wrapping_sub(MERCHANT_BASE)) as usize;
         let loans = self.world.get_mut::<NpcLoanTable>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
-        let due = loans.due[l];
-        let paid = transfer(
-            self.world,
-            borrower_account(borrower),
-            Account::BankReserve(nation),
-            due,
-            TransferKind::Repay,
-        );
+        let (due, owed) = (loans.due[l], loans.owed(l));
+        let payment = take_repayment(self.world, owed, borrower_account(borrower), due);
+        let paid = payment.balance;
         repaid.add(self.world, nation, paid);
         if merchant {
             self.world
@@ -188,9 +237,8 @@ impl Bank<'_> {
                 .get_mut::<IncomeTaxState>()
                 .move_facility_capital(f, -paid);
         }
+        reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, payment);
         let loans = self.world.get_mut::<NpcLoanTable>();
-        loans.balance[l] -= paid;
-        loans.due[l] -= paid;
         if loans.balance[l] == 0 {
             loans.remove_row_swap_back(l);
             return;
@@ -203,8 +251,11 @@ impl Bank<'_> {
         if loans.overdue_weeks[l] <= self.r.db.config.loan_grace_weeks {
             return;
         }
+        if lender.group().is_none() && self.set_off_claim(l, borrower, nation, repaid) {
+            return;
+        }
         if merchant {
-            self.seize_merchant_cargo(l, a, nation);
+            self.seize_merchant_cargo(l, a, lender);
         } else {
             seize_facility_in(
                 self.world,
@@ -216,19 +267,63 @@ impl Bank<'_> {
         }
     }
 
+    /// 5.1b E8a: a national bank's overdue loan first takes the borrowing group's custody claim held
+    /// at that bank, booked as a payment of the week. True when that pays the loan off.
+    fn set_off_claim(
+        &mut self,
+        l: usize,
+        borrower: i32,
+        nation: i32,
+        repaid: &mut NpcRepaid,
+    ) -> bool {
+        let group = if borrower >= MERCHANT_BASE {
+            let a = (borrower - MERCHANT_BASE) as usize;
+            self.world.get::<AgentTable>().group[a]
+        } else {
+            self.world.get::<FacilityTable>().group[borrower as usize]
+        };
+        let bank = self.world.get::<super::BankState>();
+        if group < 0 || bank.group_custody_nation.get(group as usize) != Some(&nation) {
+            return false;
+        }
+        let claim = bank.group_custody[group as usize];
+        let owed = self.world.get::<NpcLoanTable>().owed(l);
+        let take = claim.min(owed.balance);
+        let part = owed.part(self.world, take);
+        let moved = crate::stats::transfer(
+            self.world,
+            Account::NationalCustody(nation),
+            Account::BankReserve(nation),
+            part.balance,
+            TransferKind::CollateralSeizure,
+        );
+        assert_eq!(moved, part.balance, "custody holds the claim");
+        super::banks::change_group_claim(self.world, group as usize, nation, -moved);
+        repaid.add(self.world, nation, moved);
+        reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, part);
+        let loans = self.world.get_mut::<NpcLoanTable>();
+        if loans.balance[l] == 0 {
+            loans.remove_row_swap_back(l);
+            return true;
+        }
+        false
+    }
+
     /// The merchant keeps unsold goods and the bank keeps its corresponding claim.
-    fn seize_merchant_cargo(&mut self, l: usize, a: usize, nation: i32) {
+    fn seize_merchant_cargo(&mut self, l: usize, a: usize, lender: LenderId) {
         let holder = merchant_holder(a as i32);
         let agents = self.world.get::<AgentTable>();
         let (node, home) = (agents.node[a], agents.home[a]);
         let continent = self.r.nodes.continent[home as usize];
-        if self.r.nodes.continent[node as usize] != continent {
-            return;
-        }
         if agents.destination[a] >= 0 {
             return;
         }
-        let committed = self.committed_cargo(a);
+        let sale = DealerSale::of(self.world, self.services, a as i32);
+        if sale.is_abroad() {
+            let recovered = self.seize_abroad(l, sale, a, lender);
+            let nation = lender.nation(self.world);
+            return self.record_merchant_foreclosure(l, a, nation, recovered);
+        }
         let cargo = self.world.get::<CargoTable>().probed(self.world.probe());
         let cargo = cargo.collect_owned(holder);
         let mut carried: i64 = cargo.iter().map(|&(_, qty)| i64::from(qty)).sum();
@@ -236,10 +331,7 @@ impl Bank<'_> {
         let seller_group = (agents.group[a] >= 0).then_some(agents.group[a]);
         let mut balance = opening;
         for (good, quantity) in cargo {
-            let reserved = committed
-                .filter(|(pledged, _)| *pledged == good)
-                .map_or(0, |(_, units)| units);
-            let quantity = (i64::from(quantity) - reserved).max(0) as i32;
+            let quantity = self.uncommitted(a, good, quantity);
             if balance == 0 {
                 break;
             }
@@ -266,7 +358,7 @@ impl Bank<'_> {
                 self.world,
                 sale,
                 &[(
-                    Account::BankReserve(nation),
+                    lender.capital_account(),
                     payment,
                     TransferKind::CollateralSeizure,
                 )],
@@ -291,21 +383,56 @@ impl Bank<'_> {
             for lot in lots {
                 self.settle_seized_lot(lot, &ctx);
             }
-            let agents = self.world.get_mut::<AgentTable>();
-            agents.load_cost[a] -=
-                (i128::from(agents.load_cost[a]) * i128::from(units) / i128::from(carried)) as i64;
+            self.world.get_mut::<AgentTable>().unload(a, units, carried);
             carried -= units;
         }
-        self.record_merchant_foreclosure(l, a, nation, opening, balance);
+        let nation = lender.nation(self.world);
+        self.record_merchant_foreclosure(l, a, nation, opening - balance);
     }
 
-    /// The good and units the merchant has already pledged to a request.
-    fn committed_cargo(&self, a: usize) -> Option<(i32, i64)> {
+    /// Abroad the row sells to the dealer and the bank takes what it receives in its own currency.
+    fn seize_abroad(&mut self, l: usize, sale: DealerSale, a: usize, lender: LenderId) -> i64 {
+        let holder = merchant_holder(a as i32);
+        let cargo = self.world.get::<CargoTable>().collect_owned(holder);
+        let mut carried: i64 = cargo.iter().map(|&(_, qty)| i64::from(qty)).sum();
+        let opening = self.world.get::<NpcLoanTable>().balance[l];
+        let mut balance = opening;
+        for (good, quantity) in cargo {
+            if balance == 0 {
+                break;
+            }
+            let free = self.uncommitted(a, good, quantity);
+            let dealers = (self.services, self.schedule);
+            let Some(cell) = sale.cell(self.world, self.services, good) else {
+                continue;
+            };
+            let bid = sale.bid(self.world, dealers, cell, free);
+            let bid = bid.and_then(|bid| sale.bid_for(self.world, bid, balance));
+            let Some(bid) = bid else {
+                continue;
+            };
+            let received = sale.take_price(self.world, &bid);
+            let cargo = self.world.get_mut::<CargoTable>();
+            for lot in cargo.take_with_basis(holder, good, bid.units) {
+                sale.deliver(self.world, (cell, good), &bid, lot);
+            }
+            let (payer, bank) = (Account::Merchant(a as i32), lender.capital_account());
+            let kind = TransferKind::CollateralSeizure;
+            balance -= transfer(self.world, payer, bank, received.min(balance), kind);
+            let units = i64::from(bid.units);
+            self.world.get_mut::<AgentTable>().unload(a, units, carried);
+            carried -= units;
+        }
+        opening - balance
+    }
+
+    /// The merchant's units of a good without those it has already pledged to a request.
+    fn uncommitted(&self, a: usize, good: i32, quantity: i32) -> i32 {
         let board = self.world.get::<super::RequestBoard>();
-        board
-            .lot_of(a as i32)
-            .filter(|lot| lot.source < 0)
-            .map(|lot| (board.requests()[lot.request].good, lot.units))
+        let lot = board.lot_of(a as i32).filter(|lot| lot.source < 0);
+        let lot = lot.filter(|lot| board.requests()[lot.request].good == good);
+        let pledged = lot.map_or(0, |lot| lot.units);
+        (i64::from(quantity) - pledged).max(0) as i32
     }
 
     fn settle_seized_lot(&mut self, lot: CargoLot, ctx: &SeizedLot) {
@@ -348,20 +475,13 @@ impl Bank<'_> {
         );
     }
 
-    fn record_merchant_foreclosure(
-        &mut self,
-        l: usize,
-        a: usize,
-        nation: i32,
-        opening: i64,
-        balance: i64,
-    ) {
-        let recovered = opening - balance;
-        let loans = self.world.get_mut::<NpcLoanTable>();
+    fn record_merchant_foreclosure(&mut self, l: usize, a: usize, nation: i32, recovered: i64) {
+        let loans = self.world.get::<NpcLoanTable>();
         let first_default = loans.overdue_weeks[l] == self.r.db.config.loan_grace_weeks + 1;
-        loans.balance[l] = balance;
-        loans.due[l] = (loans.due[l] - recovered).max(0);
-        if balance == 0 {
+        let paid = loans.owed(l).part(self.world, recovered);
+        reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, paid);
+        let loans = self.world.get_mut::<NpcLoanTable>();
+        if loans.balance[l] == 0 {
             loans.remove_row_swap_back(l);
         }
         record_npc_loan(self.world, nation, 0, 0, recovered, 0);
@@ -407,6 +527,7 @@ impl Bank<'_> {
                 .mul_int(facility_value(self.r.db, facilities, f));
             requests.push((f as i32, nation, facilities.group[f], need.min(limit)));
         }
+        let refusals = Refusals::of(self.world, config);
         let agents = self.world.get::<AgentTable>();
         for a in 0..agents.count() {
             let cash = agents.cash[a];
@@ -414,6 +535,7 @@ impl Bank<'_> {
                 super::credit::working_cash_shortfall(cash, Account::Merchant(a as i32), &wages);
             if shortfall <= 0
                 || agents.owner[a] != OWNER_NPC
+                || refusals.contain(self.world, a as i32)
                 || crate::agents::intermediation::relocation::row_is_changing_currency(
                     self.world,
                     self.r.nodes,
@@ -449,7 +571,7 @@ impl Bank<'_> {
             });
         }
         for (borrower, nation, _, amount) in requests {
-            let lent = lend(self.world, config, borrower, nation, amount);
+            let lent = lend(self.world, self.r, borrower, nation, amount);
             let tax = self.world.get_mut::<IncomeTaxState>();
             if borrower >= MERCHANT_BASE {
                 tax.move_merchant_capital((borrower - MERCHANT_BASE) as usize, lent);
@@ -463,10 +585,9 @@ impl Bank<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::asset_prices::Refs;
     use crate::agents::cargo::CargoLot;
     use crate::agents::credit::BondOffers;
-    use crate::agents::GroupTable;
+    use crate::agents::{BankState, GroupTable};
     use crate::economy::HouseholdCash;
     use crate::world::{NodeBanks, NodeTable};
     use crate::SimulationBuilder;
@@ -482,18 +603,18 @@ mod tests {
             false,
         );
         let dealer = world.get_mut::<GroupTable>().add_wholesaler(node);
-        world.get_mut::<GroupTable>().cash[dealer as usize] = 1_000;
+        world.get_mut::<GroupTable>().cash[dealer as usize] = 100_000;
         let payer = world.household_account_node(node);
         let households = world.get_mut::<HouseholdCash>();
         households.pending_units[cell] = 100_000;
-        households.cash[payer as usize] = 1_000_000;
-        world.get_mut::<MarketStore>().price[cell] = 20;
+        households.cash[payer as usize] = 100_000_000;
+        world.get_mut::<MarketStore>().price[cell] = 2_000;
         let agents = world.get_mut::<AgentTable>();
         agents.node[0] = node;
         agents.home[0] = node;
         agents.destination[0] = -1;
         agents.cash[0] = 0;
-        agents.load_cost[0] = 20;
+        agents.load_cost[0] = 2_000;
         shipper
     }
 
@@ -512,7 +633,7 @@ mod tests {
             CargoLot::in_currency(
                 5,
                 Some(InventoryBasis {
-                    book: 55,
+                    book: 5_500,
                     group: None,
                     tax: None,
                 }),
@@ -524,7 +645,7 @@ mod tests {
             good,
             2,
             Some(InventoryBasis {
-                book: 20,
+                book: 2_000,
                 group: None,
                 tax: None,
             }),
@@ -561,15 +682,15 @@ mod tests {
         world.get_mut::<CargoTable>().clear(holder);
         let continent = r.nodes.continent[node as usize];
         stock_shipper_and_own_lots(world, holder, good, (shipper, continent));
-        assert_eq!(cargo_value(world, r, holder, node), 40);
+        assert_eq!(cargo_value(world, r, holder, node), 4_000);
         let inventory = crate::stats::inventory::group_inventory(world, r.nodes);
         assert_eq!(
             inventory[&(shipper, r.nodes.continent[node as usize])].legal_cost,
-            55
+            5_500
         );
         let loans = world.get_mut::<NpcLoanTable>();
         let row = loans.borrower.len();
-        loans.add(merchant_borrower(0), nation, 200, 200);
+        loans.add(merchant_borrower(0), nation, 20_000, 20_000);
         loans.overdue_weeks[row] = r.db.config.loan_grace_weeks;
         let reserve = world.get::<BankState>().reserve[nation as usize];
         world.journal.clear();
@@ -586,9 +707,9 @@ mod tests {
         .service_npc(row);
         assert_eq!(
             world.get::<BankState>().reserve[nation as usize],
-            reserve + 38
+            reserve + 3_800
         );
-        assert_eq!(world.get::<NpcLoanTable>().balance[row], 162);
+        assert_eq!(world.get::<NpcLoanTable>().balance[row], 16_200);
         assert_eq!(world.get::<CargoTable>().quantity_of(holder, good), 5);
         assert_eq!(world.get::<CargoTable>().titles()[0].units, 5);
         assert_eq!(cargo_value(world, r, holder, node), 0);

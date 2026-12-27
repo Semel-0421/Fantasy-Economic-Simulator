@@ -98,7 +98,7 @@ Plan 4a, 4b, 4c는 플레이어에게 은행에서 할 새 일과 돈에 관한 
 - R3 컨트롤은 폰에서 높이 44 px 이상이고, 키보드로 닿으며, 화면 낭독기용 라벨이 있다. 접는 카드는 게임의 `details`다.
 - R4 색만으로 뜻을 전하지 않는다. 경고 수치에는 말이나 표시도 붙는다.
 - R5 화면은 기존 토큰을 쓴다. 알려진 부족함 하나는 기록만 하고 여기서 고치지 않는다. 금색 기본 버튼 위 어두운 글자는 지침 4.5:1에 대해 4.1:1이다.
-- R6 화면은 엔진 계획이 정의한 조회(`PrivateBanksView`, `CoinageView`, `CredibilityView`, 지갑, 주식 조회)만 읽고 그 명령만 보낸다. 화면에 필요한데 조회에 없는 수치는 화면에서 계산하지 않고 엔진 쪽 조회에 더한다. 각 단계는 조회를 웹으로 가져오는 일로 시작한다. wasm 계층의 조회 이름, `web/src/sim/types.ts`의 스키마, `engine/fes-sim/tests/web_fixtures.rs`가 쓰는 샘플이다.
+- R6 화면은 엔진 계획이 정의한 조회(`PrivateBanksView`, `CoinageView`, `CredibilityView`, 지갑, 주식 조회)만 읽고 그 명령만 보낸다. 화면에 필요한데 조회에 없는 수치는 화면에서 계산하지 않고 엔진 쪽 조회에 더한다. 각 단계는 조회를 웹으로 가져오는 일로 시작한다. `web/src/sim/types.ts`의 스키마와 `engine/fes-sim/tests/web_fixtures.rs`가 쓰는 샘플이다.
 
 ## 6. 단계
 

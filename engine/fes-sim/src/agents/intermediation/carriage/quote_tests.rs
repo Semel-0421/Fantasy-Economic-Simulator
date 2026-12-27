@@ -10,7 +10,7 @@ use crate::pipeline::System;
 use crate::stats::TransferKind;
 use crate::world::RouteHazards;
 use crate::{SimClock, Simulation, SimulationBuilder};
-use fes_core::testing::flat_free_data_dir;
+use fes_core::testing::written_roads_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 struct QuoteFixture {
@@ -22,7 +22,7 @@ struct QuoteFixture {
 
 impl QuoteFixture {
     fn new(mode: CarriageMode) -> Self {
-        let source = FileDataSource::new(flat_free_data_dir());
+        let source = FileDataSource::new(written_roads_data_dir());
         let mut db = GameDatabase::load(&source).unwrap();
         db.config.lod_mode = if mode.aggregate() { 2 } else { 1 };
         db.config.merchant_traits_enabled = false;
@@ -325,4 +325,23 @@ fn v45_direct_and_outside_worked_cases_use_the_same_quarter_and_load() {
     assert_eq!(fare(CarriageMode::Detailed, 8), Some(46));
     assert_eq!(fare(CarriageMode::Aggregate, 2), Some(141));
     assert_eq!(fare(CarriageMode::Aggregate, 8), Some(43));
+}
+
+#[test]
+fn a_quote_counts_no_toll_for_a_trail_arrival() {
+    use fes_core::RouteTerrain;
+
+    let mut fixture = QuoteFixture::new(CarriageMode::Aggregate);
+    let load = fixture.load;
+    let ctx = fixture.sim.context_mut();
+    let tolls = ctx.services.get_mut::<NodeTolls>();
+    tolls.tariff.fill(Fx::ONE.raw());
+    tolls.specialty_surcharge.fill(0);
+    let route = route_between(ctx, load.origin, load.destination, None).unwrap();
+    let currency = node_currency(ctx.services.get::<NodeTable>(), load.origin);
+    assert!(route_tolls(ctx, load, &route, currency) > 0);
+    for &road in &route.roads {
+        ctx.services.get_mut::<RouteTable>().terrain[road as usize] = RouteTerrain::Trail as u8;
+    }
+    assert_eq!(route_tolls(ctx, load, &route, currency), 0);
 }

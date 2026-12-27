@@ -42,6 +42,7 @@ export const cs = {
   "reports.claims_due": "Splatné závazky",
   "reports.advances_received": "Přijaté zálohy",
   "reports.equity": "Vlastní kapitál",
+  "reports.outside_equity": "Podíl vnějších akcionářů",
   "reports.income": "Transakce období",
   "reports.cash_received": "Přijatá hotovost",
   "reports.cash_paid": "Vyplacená hotovost",

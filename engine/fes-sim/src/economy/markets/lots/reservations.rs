@@ -34,25 +34,34 @@ impl LotBook {
             .flat_map(|(_, reservation)| &reservation.fills)
     }
 
-    pub(super) fn held_units(&self, cell: usize, sequence: u64) -> i32 {
-        if self.reservations.is_empty() && self.pledges.is_empty() {
+    pub(super) fn reserved_units(&self, cell: usize, sequence: u64) -> i32 {
+        if self.reservations.is_empty() {
             return 0;
         }
         self.cell_reservations(cell)
-            .chain(self.cell_pledges(cell))
             .filter(|lot| lot.sequence == sequence)
             .map(|lot| lot.units)
             .sum()
     }
 
-    pub(super) fn reserved_total(&self, cell: usize) -> i32 {
-        if self.reservations.is_empty() && self.pledges.is_empty() {
-            return 0;
-        }
-        self.cell_reservations(cell)
-            .chain(self.cell_pledges(cell))
+    pub(super) fn pledged_in(&self, cell: usize, sequence: u64) -> i32 {
+        self.cell_pledges(cell)
+            .filter(|lot| lot.sequence == sequence)
             .map(|lot| lot.units)
             .sum()
+    }
+
+    /// The units of `lot` its owner may take: neither reserved nor pledged.
+    pub(super) fn free_units(&self, cell: usize, lot: &LotFill) -> i32 {
+        let held = self.reserved_units(cell, lot.sequence) + self.pledged_in(cell, lot.sequence);
+        (lot.units - held).max(0)
+    }
+
+    pub(super) fn reserved_total(&self, cell: usize) -> i32 {
+        if self.reservations.is_empty() {
+            return 0;
+        }
+        self.cell_reservations(cell).map(|lot| lot.units).sum()
     }
 
     pub(crate) fn reserve_order(
@@ -67,6 +76,10 @@ impl LotBook {
                 assert!(
                     fill.agency.is_none(),
                     "ordinary orders cannot hold agency custody"
+                );
+                assert!(
+                    !super::is_sovereign(fill.owner),
+                    "orders cannot hold a sovereign lot"
                 );
                 fill.basis = None;
                 fill.basis_currency = None;
@@ -101,12 +114,16 @@ impl LotBook {
         }
     }
 
+    /// Cuts reservations and pledges to what is left of their lots. The two may overlap, so each
+    /// kind is backed by the whole lot.
     pub(super) fn adjust_reservations_after_loss(&mut self, cell: usize, losses: &[LotFill]) {
         for loss in losses {
-            let mut remaining = self.lot(cell, loss.sequence).map_or(0, |lot| lot.units);
+            let left = self.lot(cell, loss.sequence).map_or(0, |lot| lot.units);
+            let mut remaining = left;
             for (_, reservation) in self.reservations.range_mut((cell, 0)..=(cell, usize::MAX)) {
                 retain_backed_units(&mut reservation.fills, loss.sequence, &mut remaining);
             }
+            let mut remaining = left;
             for id in self.pledges_by_cell.get(&cell).into_iter().flatten() {
                 let pledge = self.pledges.get_mut(id).unwrap();
                 retain_backed_units(&mut pledge.fills, loss.sequence, &mut remaining);
@@ -197,7 +214,7 @@ impl LotBook {
         }
         Ok(())
     }
-    fn read_order_fills(
+    pub(super) fn read_order_fills(
         &self,
         r: &mut DotNetReader,
         cell: usize,
@@ -210,8 +227,9 @@ impl LotBook {
             let units = r.read_i32()?;
             let lot = self.lot(cell, seq).ok_or(IoError::InvalidLength)?;
             if lot.agency.is_some()
+                || super::is_sovereign(lot.owner)
                 || !seen.insert(seq)
-                || !(1..=lot.units - self.held_units(cell, seq)).contains(&units)
+                || !(1..=lot.units - self.reserved_units(cell, seq)).contains(&units)
             {
                 return Err(IoError::InvalidLength);
             }
@@ -227,13 +245,23 @@ impl LotBook {
 }
 
 impl LotBook {
-    /// `units(cell) - owned_by(cell, buyer)` in one walk of the cell's lots: the custody map,
-    /// the held units and the lots are each looked up once instead of once per lot and query.
+    #[cfg(feature = "testing")]
+    fn offered_by(&self, cell: usize, owner: crate::stats::Account) -> i32 {
+        self.units_where_reference(cell, |lot| {
+            lot.owner == owner
+                && lot.agency.is_none()
+                && !super::is_sovereign(owner)
+                && self.local_sale(cell, owner)
+        })
+    }
+
+    /// `units(cell)` less the buyer's own units on offer, in one walk of the cell's lots: the custody map,
+    /// the holds and the lots are each looked up once instead of once per lot and query.
     pub fn available_to(&self, cell: usize, buyer: crate::stats::Account) -> i32 {
         let custody = self.custody.get(&cell);
         let all_local = self.all_local(cell);
         // Every lot of the cell free and local: its total minus its holds (see `units`).
-        let fast = all_local && custody.is_none();
+        let fast = all_local && custody.is_none() && !self.has_sovereign(cell);
         let lots = self
             .cells
             .get(&cell)
@@ -242,30 +270,29 @@ impl LotBook {
             // Both sums run over no lot.
             #[cfg(feature = "testing")]
             assert_eq!(
-                self.units(cell) - self.owned_by(cell, buyer),
+                self.units(cell) - self.offered_by(cell, buyer),
                 0,
                 "empty cell {cell}"
             );
             return 0;
         }
         let held = self.cell_holds(cell);
-        let held_of = |sequence: u64| super::queries::held_of(&held, sequence);
         let (mut units, mut owned) = (0i32, 0i32);
         if fast {
-            units = self.physical_units(cell) - held.iter().map(|&(_, units)| units).sum::<i32>();
+            units = self.physical_units(cell) - self.reserved_total(cell);
         }
         for lot in lots.into_iter().flat_map(|lots| &lots.entries) {
             let free = custody.is_none_or(|entries| !entries.contains_key(&lot.sequence));
-            if !free {
+            if !free || super::is_sovereign(lot.owner) {
                 continue;
             }
-            let local = !fast && (all_local || self.local_sale(cell, lot.owner));
+            let local = all_local || self.local_sale(cell, lot.owner);
             let mine = lot.owner == buyer;
-            if !local && !mine {
+            if !local || (fast && !mine) {
                 continue;
             }
-            let left = lot.units - held_of(lot.sequence);
-            if local {
+            let left = held.on_offer(lot.sequence, lot.units);
+            if !fast {
                 units += left;
             }
             if mine {
@@ -275,7 +302,7 @@ impl LotBook {
         #[cfg(feature = "testing")]
         assert_eq!(
             units - owned,
-            self.units(cell) - self.owned_by(cell, buyer),
+            self.units(cell) - self.offered_by(cell, buyer),
             "units of cell {cell} available to {buyer:?}"
         );
         units - owned

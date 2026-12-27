@@ -2,11 +2,16 @@
 pub mod agency;
 pub(crate) mod arrears;
 pub mod carriage;
+pub(crate) mod creditor_payment;
 pub(crate) mod custody;
 pub mod expected_profit;
 pub(crate) mod hiring;
+pub(crate) mod interest;
+// Unused parts wait for the next tasks of the package.
+#[allow(dead_code)]
+pub mod partnership;
 pub(crate) mod relocation;
-mod state;
+pub(crate) mod state;
 pub mod tax;
 pub mod tax_books;
 

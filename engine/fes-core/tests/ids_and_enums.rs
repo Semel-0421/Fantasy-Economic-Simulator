@@ -18,6 +18,7 @@ fn discriminants_match_csharp() {
     assert_eq!(WorldLevel::COUNT, 5);
     assert_eq!(QualityGrade::COUNT, 4);
     assert_eq!(RouteTerrain::Sea as u8, 3);
+    assert_eq!(RouteTerrain::Trail as u8, 4);
     assert!(RouteTerrain::River.is_water() && !RouteTerrain::Mountain.is_water());
     assert_eq!(WorldLevel::from_name("city"), Some(WorldLevel::City));
     assert_eq!(WorldLevel::from_name("town"), None);

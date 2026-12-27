@@ -1,8 +1,10 @@
 use super::*;
 use crate::agents::requests::{poster_for_request_id, request_id, Poster};
-use crate::agents::{AgentTable, BankState, ContractTable, PurseState, VentureTable};
+use crate::agents::{AgentTable, BankState, ContractTable, PrivateBanks, PurseState, VentureTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
+use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
+use fes_core::QualityGrade;
 
 pub(super) fn in_range(id: i32, count: usize) -> bool {
     usize::try_from(id).is_ok_and(|index| index < count)
@@ -41,7 +43,17 @@ pub(super) fn validate(
         Account::Venture(id) => in_range(id, ventures),
         Account::Player(id) | Account::InternationalReserve(id) => in_range(id, currencies),
         Account::Float(id) => in_range(id, purses),
-        Account::BankReserve(id) => in_range(id, banks),
+        Account::BankReserve(id) | Account::NationalCustody(id) => in_range(id, banks),
+        Account::DebtFund(id) | Account::CrownPurse(id) => world
+            .try_get::<Fiscal>()
+            .is_some_and(|fiscal| in_range(id, fiscal.nation_count())),
+        Account::BankVault(id) | Account::BankTerm(id) | Account::BankFund(id) => world
+            .try_get::<PrivateBanks>()
+            .is_some_and(|banks| banks.nation_of(id) >= 0),
+        Account::BankGuarantee(_)
+        | Account::PostalTransit(_)
+        | Account::HouseholdHoard(_)
+        | Account::PlayerHoard(_) => account.spendable(world).is_some(),
         Account::CompanyTaxHold(_) => account
             .company_tax_hold_owner(world)
             .is_some_and(|(_, nation)| in_range(nation, banks)),
@@ -60,7 +72,8 @@ pub(super) fn validate(
         Account::RelocationCash(_) => journal.relocation_cash_posted,
         Account::Genesis => true,
     };
-    validate_records(journal, goods, valid_account)?;
+    let turn = world.try_get::<SimClock>().map_or(0, |clock| clock.turn);
+    validate_records(journal, goods, turn, valid_account)?;
     validate_metadata(journal, currencies, facilities, groups)?;
     validate_relocation_locations(journal, nodes, groups, merchants)?;
     validate_relocation_accounts(world, journal, nodes, groups)?;
@@ -70,15 +83,16 @@ pub(super) fn validate(
             .try_get::<AgentTable>()
             .map_or(&[], |table| table.group.as_slice()),
         groups,
-        world.try_get::<SimClock>().map_or(0, |clock| clock.turn),
+        turn,
     )?;
     validate_player_sale_costs(journal, currencies)?;
-    validate_history(history, nodes, currencies, groups)
+    validate_history(history, nodes, currencies, groups, goods)
 }
 
 fn validate_records(
     journal: &Journal,
     goods: usize,
+    turn: i32,
     valid_account: impl Fn(Account) -> bool,
 ) -> Result<(), SimError> {
     for record in &journal.records {
@@ -106,6 +120,13 @@ fn validate_records(
         {
             return Err(invalid("invalid accrual record"));
         }
+    }
+    let weeks = || journal.accruals.iter().map(|record| record.week);
+    if !weeks().is_sorted()
+        || weeks().next().is_some_and(|week| week < 0)
+        || weeks().next_back().is_some_and(|week| week > turn)
+    {
+        return Err(invalid("invalid accrual week"));
     }
 
     Ok(())
@@ -155,16 +176,17 @@ pub(in crate::stats) fn validate_metadata(
     validate_foreign_rates(journal, currencies)?;
     super::intermediation::validate_foreign_household_sales(journal)?;
     let valid_currency = |id| in_range(id, currencies);
-    let (mut cash, mut accrual) = (0, 0);
+    let (mut cash, mut accrual, mut goods) = (0, 0, 0);
     for change in &journal.ownership {
         if !in_range(change.facility, facilities)
             || (change.previous != -1 && !in_range(change.previous, groups))
             || !(cash..=journal.records.len()).contains(&change.cash)
             || !(accrual..=journal.accruals.len()).contains(&change.accruals)
+            || !(goods..=journal.goods.len()).contains(&change.goods)
         {
             return Err(invalid("invalid facility ownership change"));
         }
-        (cash, accrual) = (change.cash, change.accruals);
+        (cash, accrual, goods) = (change.cash, change.accruals, change.goods);
     }
     if journal
         .goods_currencies
@@ -220,20 +242,33 @@ fn validate_foreign_rates(journal: &Journal, currencies: usize) -> Result<(), Si
     Ok(())
 }
 
+/// A year's sums of the units and of the coins stay within `i64`.
+const MOST_SOLD: i64 = i64::MAX / crate::clock::WEEKS_PER_YEAR as i64;
+
 fn validate_history(
     history: &StatsHistory,
     nodes: usize,
     currencies: usize,
     groups: usize,
+    goods: usize,
 ) -> Result<(), SimError> {
     for row in history.quarters.iter().chain(&history.yearly) {
-        let valid_scope = |scope| match scope {
-            Scope::World => true,
-            Scope::Continent(id) => in_range(id, currencies),
-            Scope::Nation(id) | Scope::Region(id) => in_range(id, nodes),
-        };
+        let valid_scope = |scope: Scope| scope.exists(nodes, currencies);
         if row.by_group.len() > groups || row.by_scope.keys().any(|&scope| !valid_scope(scope)) {
             return Err(invalid("invalid history scope or group"));
+        }
+        if row
+            .seller_units
+            .iter()
+            .any(|(&(scope, good, group), sold)| {
+                !valid_scope(scope)
+                    || !in_range(good, goods.div_ceil(QualityGrade::COUNT))
+                    || (group != -1 && !in_range(group, groups))
+                    || !(1..=MOST_SOLD).contains(&sold.units)
+                    || !(0..=MOST_SOLD).contains(&sold.value)
+            })
+        {
+            return Err(invalid("invalid seller units"));
         }
         if row
             .by_group

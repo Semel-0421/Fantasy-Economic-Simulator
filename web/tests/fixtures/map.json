@@ -216,7 +216,8 @@
       "continent": 0,
       "tags": [
         "coast",
-        "hills"
+        "hills",
+        "sp_argen"
       ]
     },
     {
@@ -266,7 +267,8 @@
       "continent": 0,
       "tags": [
         "hills",
-        "mountain"
+        "mountain",
+        "sp_argen"
       ]
     },
     {
@@ -343,7 +345,8 @@
       "continent": 1,
       "tags": [
         "hills",
-        "plains"
+        "plains",
+        "sp_solith"
       ]
     },
     {

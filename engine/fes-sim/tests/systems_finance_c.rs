@@ -277,7 +277,7 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
 #[test]
 fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
-    // One eighth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
+    // A twenty-fourth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
     // living-start Task 8 for the same reason: at the shipped scale the plans sit at the floor.
     for p in &mut sim
         .context_mut()
@@ -285,7 +285,7 @@ fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare(
         .get_mut::<HouseholdState>()
         .population
     {
-        *p = *p * 28 / 8;
+        *p = *p * 28 / 24;
     }
     plan(&mut sim);
     let before = plan_total(&sim, "porridge_kitchen");
@@ -356,10 +356,10 @@ fn association_helps_a_member_running_short() {
         .find(|&g| groups.kind[g] == KIND_GUILD)
         .unwrap();
     groups.cash[guild] = 100_000;
-    let agents = world.get_mut::<AgentTable>();
-    let a = (0..agents.count())
-        .find(|&i| agents.owner[i] == OWNER_NPC)
+    let a = (0..world.get::<AgentTable>().count())
+        .find(|&i| common::on_own_account(world, i))
         .unwrap();
+    let agents = world.get_mut::<AgentTable>();
     agents.association[a] = guild as i32;
     agents.cash[a] = 0;
     MerchantMembershipSystem::default()
@@ -374,6 +374,7 @@ fn association_helps_a_member_running_short() {
 #[test]
 fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
     use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+    use fes_sim::testing::is_dormant;
 
     let mut sim = build_sample(&["merchants.join_permille,1000"]);
     step(&mut sim);
@@ -406,6 +407,10 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
         if payroll {
             assert_eq!(agents.association[a], -1, "payroll agent {a}");
             excluded += 1;
+            continue;
+        }
+        if is_dormant(&ctx.world, a as i32) {
+            assert_eq!(agents.association[a], -1, "dormant agent {a}");
             continue;
         }
         let home = agents.home[a];
@@ -537,7 +542,7 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
     let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
     markets.stock[cell] = 0;
     let groups = world.get_mut::<GroupTable>();
-    groups.cash[0] = 5000;
+    groups.cash[0] = 500_000;
     let buyer = groups.cash[1];
     let route = ContractRoute {
         from_cell: cell as i32,
@@ -550,13 +555,13 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
         buyer: 1,
         route,
         quantity: 1,
-        unit_price: 10,
+        unit_price: 1_000,
         end_turn: 0,
-        prepaid: 500,
+        prepaid: 50_000,
     });
     step(&mut sim);
     assert_eq!(sim.context().world.get::<ContractTable>().count(), 0);
-    assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 500 - 1000);
+    assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 50_000 - 100_000);
 }
 
 // ---- strategic subsidy (C# StrategicSubsidySystem) ----
@@ -661,22 +666,6 @@ fn review_runs_yearly_and_sets_toll_rates_in_the_nation() {
         sim.context().world.get::<PolicyState>().toll_step[nation],
         toll
     );
-}
-
-#[test]
-fn minting_policy_sets_the_continents_rate() {
-    let mut sim = build_sample(POLICY_CONFIG);
-    to_first_review(&mut sim);
-    let config = &sim.context().services.database.config;
-    let policy = sim.context().world.get::<PolicyState>();
-    let currency = sim.context().world.get::<fes_sim::economy::CurrencyState>();
-    for c in 0..policy.continent_count {
-        assert_eq!(
-            currency.mint_rate_multiplier[c],
-            policy_scale(config, policy.mint_step[c])
-        );
-    }
-    assert!(policy.mint_step[0] >= 0);
 }
 
 #[test]

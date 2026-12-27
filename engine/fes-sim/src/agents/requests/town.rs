@@ -14,7 +14,7 @@
 //! keeps, so a refund goes back to the house that paid. A house with no money posts nothing, and
 //! nothing is borrowed: the quantity is what the purse covers. Delivered goods go into the market's
 //! stock (`settle::deliver_to_poster`).
-use super::post::start_reward;
+use super::post::{fillable_units, start_reward};
 use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::merchants::needs::household_wish;
 use crate::agents::nobles::{fief_purse, NobleState};
@@ -71,6 +71,7 @@ fn is_necessity_cell(db: &GameDatabase, markets: &MarketStore, node: usize, cell
 }
 
 /// What one week's look at the towns found.
+#[derive(Default)]
 struct Scan {
     /// Every short cell with the weeks it has been short, sorted by node and good.
     streaks: Vec<(i32, i32, i32)>,
@@ -88,10 +89,7 @@ fn scan(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
             .map_ranges(ctx.world.probe(), 0..wish.len(), SCAN_CHUNK, |cells| {
                 scan_cells(ctx, db, wish, cells)
             });
-    let mut found = Scan {
-        streaks: Vec::new(),
-        due: Vec::new(),
-    };
+    let mut found = Scan::default();
     for part in parts {
         found.streaks.extend(part.streaks);
         found.due.extend(part.due);
@@ -123,16 +121,13 @@ fn scan_cells(
     let markets = ctx.world.get::<MarketStore>();
     let board = ctx.world.get::<RequestBoard>();
     let home_grown = &ctx.world.get::<HouseholdCash>().home_grown;
-    let mut found = Scan {
-        streaks: Vec::new(),
-        due: Vec::new(),
-    };
+    let mut found = Scan::default();
     for cell in cells {
         let wished = wish[cell];
         if wished <= 0 {
             continue;
         }
-        let offered = i64::from(home_grown[cell]) + i64::from(markets.owned_units(cell));
+        let offered = i64::from(home_grown[cell]) + town_units(ctx, markets, cell);
         if offered * 1000 >= wished * permille {
             continue;
         }
@@ -155,12 +150,9 @@ fn scan_serial(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
     let markets = ctx.world.get::<MarketStore>();
     let board = ctx.world.get::<RequestBoard>();
     let home_grown = &ctx.world.get::<HouseholdCash>().home_grown;
-    let mut found = Scan {
-        streaks: Vec::new(),
-        due: Vec::new(),
-    };
+    let mut found = Scan::default();
     for (cell, &wished) in wish.iter().enumerate() {
-        let offered = i64::from(home_grown[cell]) + i64::from(markets.owned_units(cell));
+        let offered = i64::from(home_grown[cell]) + town_units(ctx, markets, cell);
         if wished <= 0 || offered * 1000 >= wished * permille {
             continue;
         }
@@ -173,6 +165,14 @@ fn scan_serial(ctx: &SimContext, db: &GameDatabase, wish: &[i64]) -> Scan {
         }
     }
     found
+}
+
+/// `fillable_units` of the cell for its town's request; the house that would pay is not known
+/// yet, so no seller is left out as the buyer.
+fn town_units(ctx: &SimContext, markets: &MarketStore, cell: usize) -> i64 {
+    let nodes = ctx.services.get::<NodeTable>();
+    let node = market_of(markets, cell) as i32;
+    fillable_units(&ctx.world, nodes, cell, node, Account::Genesis)
 }
 
 /// The market that owns `cell` (cells are laid out market by market).
@@ -306,7 +306,7 @@ pub fn raise_reward(ctx: &mut SimContext, db: &GameDatabase, r: usize) {
     let nodes = ctx.services.get::<NodeTable>();
     let currency = ctx.world.get::<CurrencyState>();
     let cap = reward_cap(db, markets, currency, nodes, (node as usize, cell));
-    let mut next = (q.reward + ((q.reward * rise + 999) / 1000).max(1)).min(cap);
+    let mut next = super::post::risen(q.reward, rise).min(cap);
     let purse = ctx.world.get::<NobleState>().cash[q.payer as usize].max(0);
     next = next.min(q.reward + purse / q.outstanding());
     if next <= q.reward {

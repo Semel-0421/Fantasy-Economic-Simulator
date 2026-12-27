@@ -42,6 +42,7 @@ export const pl = {
   "reports.claims_due": "Zobowiązania wymagalne",
   "reports.advances_received": "Otrzymane zaliczki",
   "reports.equity": "Kapitał własny",
+  "reports.outside_equity": "Udział zewnętrznych akcjonariuszy",
   "reports.income": "Transakcje okresu",
   "reports.cash_received": "Wpływy gotówkowe",
   "reports.cash_paid": "Wydatki gotówkowe",

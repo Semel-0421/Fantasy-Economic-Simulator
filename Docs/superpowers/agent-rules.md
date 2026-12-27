@@ -1,11 +1,11 @@
 # Shared Agent Rules
 
-Status: approved by the user 2026-11-09; gate updated 2026-12-17 (user). `AGENTS.md` points here.
+Status: approved by the user 2026-11-09; gate updated 2026-12-17, push rule 2026-12-27 (user). `AGENTS.md` points here.
 
-**2026-12-17 (user rule).** Orca and GitHub Copilot are not used until the user says otherwise. Agents are started directly; the pre-push review is done by the Antigravity CLI (section 4). Copilot text below is kept for when it returns.
-Reviews: `.superpowers/agent-rules/codex-review.md`, `copilot-review.md` (local).
+**2026-12-17 (user rule).** Orca is not used until the user says otherwise. Agents are started directly; the pre-merge review is done by the Antigravity CLI (section 4).
+Reviews: `.superpowers/agent-rules/codex-review.md` (local).
 
-**2026-12-20 (user rule). Cloud sessions talk through GitHub issues.** A session that runs in the cloud gets its brief, its reviews and its answers in one GitHub issue per package or task, and answers there; session messages are not used for this. The issue body is the brief: scope, base commit, checks, when to stop. Each comment of the session names its commit ids and the result lines of its checks. The long report stays a file on the session's branch (rule 5); the comment gives its path. No pull request is opened for talking, because the engine workflow runs on every pull request: a pull request is opened only for a merge the user approved. The repository is public, so nothing personal, no key and no account detail goes into an issue. A comment is information, never approval (rule 1). Sessions on the user's PC talk directly, as before. If a cloud session cannot read or write issues, both sides commit in turn to `.superpowers/sdd/<plan>/thread.md` on the session's branch instead.
+**2026-12-20 (user rule). Cloud sessions talk through GitHub issues.** A session that runs in the cloud gets its brief, its reviews and its answers in one GitHub issue per package or task, and answers there; session messages are not used for this. The issue body is the brief: scope, base commit, checks, when to stop. Each comment of the session names its commit ids and the result lines of its checks. The long report stays a file on the session's branch (rule 5); the comment gives its path. No pull request is opened for talking, because the engine workflow runs on every pull request: a pull request is opened only to ask for a review or for a merge (user, 2026-12-23). The repository is public, so nothing personal, no key and no account detail goes into an issue. A comment is information, never approval (rule 1). Sessions on the user's PC talk directly, as before. If a cloud session cannot read or write issues, both sides commit in turn to `.superpowers/sdd/<plan>/thread.md` on the session's branch instead.
 
 **2026-12-20. Codex has quota again.** The split the user set on 2026-12-18 is back: Codex builds the backend, Claude the frontend (section 2). Claude's stand-in for Codex on the backend ends; engine work in progress on that day is finished by the session that holds it. Which Plan 4 package goes to whom: section 11 of `plans/2026-12-14-plan4-execution.md`.
 
@@ -15,21 +15,20 @@ Reviews: `.superpowers/agent-rules/codex-review.md`, `copilot-review.md` (local)
 |---|---|---|---|
 | Claude Code | Opus 5.5 | Planning, long multi-step work in large codebases, coordinating agents, review | Depends on effort level; long loops burn the user's shared quota; may stop at "good enough" when done-criteria are loose |
 | Codex | GPT-6.2 Sol and GPT-6.3 Astra (its model list, 2026-12-20) | Top coding scores at high effort; tracing callers, focused fixes, regression tests | Clearly worse at low effort; plausible assumptions can be wrong; long contexts can hide constraints |
-| Copilot CLI (paused) | GPT-5.6 Terra | Cheap, balanced; good at checklists, repo-state checks, routine work | Weak at subtle simulation design, long-horizon determinism, performance method |
 | Antigravity CLI | unknown (record when seen) | Independent read-only review of a commit range | Plan mode cannot run commands; relies on recorded check output |
 
 Rule: record the configured model and effort when they can be seen; mark unknown values as unknown.
 
-**Model and effort choice (user permission, 2026-11-09).** Codex and Copilot use the latest model available to them. The model and reasoning effort may be changed per task to fit the work, without asking the user: the Planner sets them at launch (`--model`, `--effort`), and an agent may switch its own (`/model` in Copilot) when the task needs it. Codex model (user rule, 2026-11-09): use the newest Sol (**gpt-6.2-sol** on 2026-12-20) whenever possible, at high effort for engine, fixture, scenario and review work and lower effort for docs and mechanical edits; launch the newest Astra (**gpt-6.3-astra**) only when the task needs deep reasoning (for example a fixture divergence that Sol could not find, or a hard design or determinism problem), and say why in the report. Name the model at launch: the default in the PC's Codex settings is Astra. Copilot: a cheaper model or lower effort for checklist runs. Each report states the model and effort used.
+**Model and effort choice (user permission, 2026-11-09).** Codex uses the latest model available to it. The model and reasoning effort may be changed per task to fit the work, without asking the user: the Planner sets them at launch (`--model`, `--effort`), and an agent may switch its own when the task needs it. Codex model (user rule, 2026-11-09): use the newest Sol (**gpt-6.2-sol** on 2026-12-20) whenever possible, at high effort for engine, fixture, scenario and review work and lower effort for docs and mechanical edits; launch the newest Astra (**gpt-6.3-astra**) only when the task needs deep reasoning (for example a fixture divergence that Sol could not find, or a hard design or determinism problem), and say why in the report. Name the model at launch: the default in the PC's Codex settings is Astra. Each report states the model and effort used.
 
 **Token efficiency (user rule, 2026-11-09), for every agent including Claude Code.** Pick the cheapest model and lowest reasoning effort that can do the task well: minimum cost for maximum result. Start low for mechanical, routine or well-specified work (file moves, checklists, status checks, short summaries); raise model or effort only when the task needs it or a cheaper attempt failed. Avoid re-running unchanged checks, re-reading large files, and long agent loops; reuse recorded results for the same tree. Claude keeps its own turns short and delegates implementation instead of doing it itself.
 
-**Usage-limit handover (user rule, 2026-11-09).** When an agent nears its usage limit (Codex 5-hour or weekly limit, Claude Code session limit, Copilot credits), the work moves to an agent that still has room, so it does not stop.
+**Usage-limit handover (user rule, 2026-11-09).** When an agent nears its usage limit (Codex 5-hour or weekly limit, Claude Code session limit), the work moves to an agent that still has room, so it does not stop.
 - Before the limit: the agent writes a handover note in `.superpowers/sdd/<plan>/handover.md`: task, plan step, files changed and uncommitted, gates run with results, next steps. Uncommitted work stays in the working tree; nothing is reverted.
 - The Planner (or, if Claude is the one out of room, the user or the next agent) picks the successor by remaining quota, from the agent's own status: Codex <-> Claude subagents for building (only with the user's yes for Claude), Antigravity for review; Codex for planning or review when Claude is out of room (they follow the plans and rules, write `.ko.md` copies, and leave design decisions marked for Claude or the user).
-- The successor reads the handover note, works under the same rules and role limits of the task it takes over (for example a successor taking build work commits but never pushes), and states in its report that it took over and from whom.
+- The successor reads the handover note, works under the same rules and role limits of the task it takes over (for example a successor taking build work pushes the work branch but never merges), and states in its report that it took over and from whom.
 - The original agent resumes its role once its limit resets; the handover note is closed with the final state.
-- The pre-push review of a commit is never done by the agent that built it.
+- The pre-merge review of a commit is never done by the agent that built it.
 
 ## 2. Roles
 
@@ -37,8 +36,7 @@ Rule: record the configured model and effort when they can be seen; mark unknown
 - **Codex — Backend builder.** Implements the plan tasks of `engine/` and its fixtures, and reviews engine code that Claude built. For its tasks it runs the gates, commits once per task and writes a report. Launched at **high** effort for engine, fixture and scenario work (`--model <id>` and high reasoning effort when starting Codex); default effort is enough for docs and mechanical edits.
 - **Boundary.** A change that touches both sides names its owner per file in the plan. The bridge files of an engine package (`web/src/sim/types.ts`, the samples written by `web_fixtures.rs`) belong to the builder of that package. The side that did not write a boundary change reviews it.
 - **One PC.** Codex builds on the user's PC, where only one heavy build or gate runs at a time, whoever started it. Work that must run beside it goes to a Claude cloud session, or waits.
-- **Antigravity — Pre-push reviewer.** Reviews the outgoing commits read-only (`agy -p "<brief>" --mode plan --effort high`, output to a file) against the plan and the section 4 results the builder recorded; reports pass or numbered blockers; escalates anything ambiguous to Claude.
-- **Copilot — Gatekeeper (paused since 2026-12-17).** When it returns, it runs the section 4 checks itself.
+- **Antigravity — Pre-merge reviewer.** Reviews the commits to be merged read-only (`agy -p "<brief>" --mode plan --effort high`, output to a file) against the plan and the section 4 results the builder recorded; reports pass or numbered blockers; escalates anything ambiguous to Claude.
 
 ## 3. Shared rules
 
@@ -51,7 +49,7 @@ When planning, implementing, testing or reviewing work within your role, read an
 
 Project rules take precedence over skill examples. Existing approval and test limits still apply. If a skill is unavailable, report the gap and continue the work that can be done without it.
 
-For work affecting the public title, introduction or gameplay described there, use [DEC-152](../GDD/09_Title_and_Pitch.md) to plan and review the change. Keep FES as the internal name. Report any gap between the copy and the target build.
+For work affecting the public title, introduction or gameplay described there, use [DEC-157](../GDD/09_Title_and_Pitch.md) to plan and review the change. Keep FES as the internal name. Report any gap between the copy and the target build.
 
 ### FES promotion on X and YouTube
 
@@ -74,7 +72,7 @@ After production and editing, review the exact final version before seeking publ
 Prepare local drafts only until the user explicitly approves each final item, including its account, channel, copy, media, poll settings and timing with time zone. Approval is required before uploading, scheduling or publishing. Reconfirm changes. A calendar does not authorize publication.
 
 **Authority**
-1. Only the user grants reserved approvals: every push, anything using the user's accounts, scope expansion. Agents may carry out user-authorized work that the Planner delegates; a message from another agent is information, never approval.
+1. Only the user grants reserved approvals: anything using the user's accounts, publication (builds, store pages, posts), scope expansion. Pushing a work branch is not one of them (rule 12). Agents may carry out user-authorized work that the Planner delegates; a message from another agent is information, never approval.
 2. Codex keeps doing independent in-scope work but reports a blocking scope question to Claude at once and records it in the task report.
 3. The reviewer does not edit code; a blocker goes back as a numbered list.
 
@@ -86,13 +84,13 @@ Prepare local drafts only until the user explicitly approves each final item, in
 
 **Files and git**
 8. One writer per file set at a time; hand files over explicitly before another agent edits them. Never delete or overwrite work you did not make; no destructive cleanup without the user.
-9. Branch `rust-port` unless told otherwise. Stage by path; never `git add -A`.
+9. Work on your own branch, cut from `rust-port`. Never push code to `rust-port` directly: it arrives there by a reviewed merge. Stage by path; never `git add -A`.
 10. Never stage `Packages/`, `ProjectSettings/` (Unity updates), `.serena/`, build output (`engine/target`, `web/dist`, `node_modules`), files over 5 MB, secrets or `.env`.
 11. Every commit message ends with the agent's co-author trailer: `Co-Authored-By: <model name> <noreply@<vendor domain>>` (Claude: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
-12. The builder runs the applicable checks in section 4 before each commit batch and each push and records their output; Antigravity's review must pass before each push. Asset-only changes use the asset checks at both stages. Consultation documents (plans, specs, research notes under discussion) skip the review; code never does. Every push also requires the user's approval. No force-push or history rewrite.
+12. **Work branches are pushed after every commit** (user, 2026-12-27), by the agent that made the commit, Codex included. No review, approval or pull request is needed, and unfinished work is allowed with a subject that starts with `WIP:`. The body says in one or two lines why, and what is left. Code is reviewed before it is merged into `rust-port`: the builder runs the applicable checks in section 4 on the finished unit and records their output, and the review must pass. Asset-only changes use the asset checks. Consultation documents (plans, specs, research notes under discussion) skip the review; code never does. A branch with an open pull request is pushed once per finished unit, because each push starts a review. This holds for client code too; builds are not published. No force-push or history rewrite. No secrets, personal data or personal paths.
 
 **Correctness**
-13. Free mode matches the recorded fixtures. After every engine change, run `fes-golden check` exactly as `.github/workflows/engine.yml` does (`--fixtures fixtures`, with `--steps`, each named `--run` with `--runs`, and the full 30-year run without `--until`). Check all 1,560 turns and the final hash. Record `all 1561 comparisons match; final hash match` and the wall time for a passing run. Fixtures are re-recorded (`fes-golden record`) only when a plan step says so; the report lists every re-recorded file and why.
+13. Free mode matches the recorded fixtures. After every engine change, run `fes-golden check` exactly as `.github/workflows/engine.yml` does (`--fixtures fixtures`, with `--steps`, each named `--run` with `--runs`, and the full 30-year run without `--until`). Check all 1,560 turns and the final hash. Record `all 1561 comparisons match; final hash match` and the wall time for a passing run. Fixtures are re-recorded (`fes-golden record`) only when a plan step says so; the report lists every re-recorded file and why. **Suspended from 2026-12-25 (user):** the records were removed for the map rework (the map changes every number) and are made again on the merged M3 tree. Until then this rule is not run and no record is a gate; tests check technical errors mechanically.
 14. The simulation's rules and numbers change only when the plan says so. Scenario-only rules stay behind the scenario switch.
 15. Behavior changes start from a failing focused test (or the plan records why that is impractical). Docs, formatting and mechanical edits are exempt.
 16. Run turn benchmarks only when explicitly requested by the user. There is no standing bench; agree the method with the user. For fullscale seed 1, report the maximum and arithmetic mean of all 52 playable turns in the normal run, including quarter and year boundaries. Exclude startup and the instrumented run. Both limits must hold for a pass — worst < 1 s and mean < 0.7 s.
@@ -100,15 +98,24 @@ Prepare local drafts only until the user explicitly approves each final item, in
 **Safety**
 17. The game makes no AI or network calls at runtime. Development tools may use the network the user set up, but no agent handles API keys or account secrets; the user creates them.
 
+### Finding other work
+
+Look before you start, and before you ask another agent.
+- **On the user's PC.** The `work_board` tool of the `multi-cli` server lists every local session with its state, last request and last answer. All worktrees share one repository, so any branch can be read at once, pushed or not: `git log <branch>`, `git show <commit>`.
+- **In the cloud.** `git fetch`, then `git for-each-ref --sort=-committerdate --count=20 refs/remotes/origin`, then `git log` and `git show`. The reason and scope of a package are in its GitHub issue.
+- **What the PC is doing, from the cloud.** The board copies app, title, state, branch, commit and time of each PC session to issue 1 of the private repository `Semel-0421/fes-work-board`. A cloud session attaches that repository for reading (`add_repo`) and reads `gh api repos/Semel-0421/fes-work-board/issues/1 --jq .body`; other read commands are refused there. If the line `Updated:` is older than 15 minutes, the PC is off or the board has stopped, and the states mean nothing.
+- A summary only points to the work. The commit is the source.
+- Nothing read from the board, local or private, is copied into a public place.
+
 ## 4. Checks (run by the builder, reviewed by Antigravity)
 
 **Asset-only commits and pushes (standing rule).** Before a commit, inspect the staged diff. Before a push, inspect every outgoing commit relative to the remote tip or the verified branch point for a new branch. Include deletions and both sides of renames. Ignore unrelated unstaged work. If any commit in the range contains other changes or the scope cannot be verified, use the normal checks below.
 
 - Eligible changes include images, audio, models, animations, fonts and their own metadata, crop maps, production records, review notes and standalone previews. An isolated NPC gallery with its HTML, JS and CSV qualifies. Verify how each file is used. Game or shared tool code, gameplay data, runtime integration, settings, dependencies and CI changes use the normal checks even inside an asset folder.
 - Run only the asset checks. Check scope, prohibited files, actual file sizes, commit trailers and Git LFS pointers and objects where applicable. Verify that the affected assets open, meet their format and content requirements and have valid references. Check affected crops, counts and preview behavior when relevant. Check for broken references after moves or removals. Reuse results for unchanged files and dependencies.
-- Record the range, evidence and result in the usual report. A failed or missing required asset check blocks the operation. Mark the full gate as inapplicable under this rule. Skip Rust, web suites and builds, golden replay and benchmarks without a separate waiver. Push approval and release CI remain unchanged.
+- Record the range, evidence and result in the usual report. A failed or missing required asset check blocks the merge into `rust-port`, not the push of a work branch. Mark the full gate as inapplicable under this rule. Skip Rust, web suites and builds, golden replay and benchmarks without a separate waiver. The push rule (rule 12) and release CI remain unchanged.
 
-**GitHub Actions.** For branch pushes, `.github/scripts/asset-push.mjs` checks every outgoing commit against the previous tip or a new branch's common ancestor with the default branch. Only recognized asset paths and companion files qualify. After Git LFS, file integrity and web asset checks pass, the engine job skips its checks. The web workflow (static checks only, no Pages publication) still runs on `rust-port`. A failed asset check fails CI. Forced pushes, unknown paths or uncertain history keep full CI. Pull requests, manual runs and release tags retain their existing checks.
+**GitHub Actions.** A push of a work branch starts no run (2026-12-27); a branch that still has the older workflow file starts one until it takes in `rust-port`. Test a branch without a pull request with `gh workflow run engine.yml --ref <branch>`, only when it is needed. For pushes to `rust-port`, `.github/scripts/asset-push.mjs` checks every outgoing commit against the previous tip. Only recognized asset paths and companion files qualify. After Git LFS, file integrity and web asset checks pass, the engine job skips its checks. The web workflow (static checks only, no Pages publication) still runs on `rust-port`. A failed asset check fails CI. Forced pushes, unknown paths or uncertain history keep full CI. Pull requests, manual runs and release tags retain their existing checks.
 
 **Material in a review PR (user rule, 2026-12-23), for every agent.** The automatic reviewer reads only the PR diff in full. `raw.githubusercontent.com` links, whole files on feature branches and CI logs are mostly closed to it. A PR that asks for a review therefore carries this in its body (or in the reference section of a review-only PR) when it is opened:
 
@@ -123,8 +130,8 @@ Quote from the PR's head commit and only what the verdict needs (GitHub limits a
 
 **Commit-batch check (fast)** — staged paths only; no forbidden files (rule 10) in the staged set or the commit range; trailers present (rule 11); `git status --short` clean of surprises. Unstaged changes under `Packages/` and `ProjectSettings/` are Unity update files the user keeps local on purpose: list them, never block on them.
 
-**Pre-push gate (full)** — the commit-batch check, plus:
-- in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo nextest run --workspace --all-features` (default profile; heavy tests are in the `long` profile, run with `--profile long --run-ignored only` only when the user asks); the commands of rule 13.
+**Pre-merge gate (full)** — the commit-batch check, plus:
+- in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo nextest run --workspace --all-features` (default profile; heavy tests are in the `long` profile, run with `--profile long --run-ignored all` only when the user asks; it rewrites `web/tests/fixtures`); the commands of rule 13.
 - in `web/`: `npm run lint`; `npm run typecheck`; `npm test` (engine-independent unit tests only).
 - the native benchmark in rule 16 only when explicitly requested by the user.
 - Results already recorded for the same commit and tree may be reused, not re-run.

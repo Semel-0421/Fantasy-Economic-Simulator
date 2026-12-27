@@ -1,23 +1,28 @@
 use crate::common;
 
-use common::build_sample;
 use fes_sim::agents::credit::{fill_pledged, issue_bill, CollateralOrder};
 use fes_sim::agents::credit_system::CreditSystem;
 use fes_sim::agents::groups::{KIND_GUILD, KIND_PRIVATE_ENTERPRISE, KIND_WHOLESALER};
-use fes_sim::agents::{BankState, BillRoom, CreditStats, FacilityTable, GroupTable};
+use fes_sim::agents::{BillRoom, CreditStats, FacilityTable, GroupTable, PrivateBanks};
 use fes_sim::economy::{markets::InventoryBasis, MarketStore};
 use fes_sim::stats::{Account, Accrual, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::{Simulation, System};
+use fes_sim::{SimContext, Simulation, System};
 
-struct Scene {
-    sim: Simulation,
-    borrower: Account,
-    bank: Account,
-    guild: i32,
-    buyer: i32,
+/// Ten units of a facility's goods, worth 200, and who could lend on them: the nation's postal bank
+/// and the facility's guild, with 98 coins each. The trade bank has none.
+pub(crate) struct Scene {
+    pub(crate) sim: Simulation,
+    pub(crate) borrower: Account,
+    pub(crate) bank: Account,
+    pub(crate) guild: i32,
+    pub(crate) buyer: i32,
     operator: i32,
-    cell: usize,
+    pub(crate) cell: usize,
+}
+
+fn bank_cash(ctx: &SimContext, bank: Account) -> i64 {
+    bank.spendable(&ctx.world).expect("a bank")
 }
 
 #[test]
@@ -34,9 +39,6 @@ fn an_empty_wallet_with_unpaid_wages_can_use_funded_consignment_credit() {
     let Account::Facility(f) = s.borrower else {
         unreachable!()
     };
-    let Account::BankReserve(nation) = s.bank else {
-        unreachable!()
-    };
     let payee = Account::Households(ctx.world.get::<FacilityTable>().node[f as usize]);
     CreditSystem::default().execute(ctx).unwrap();
     assert!(ctx.world.get::<BillRoom>().secured.is_empty());
@@ -48,7 +50,7 @@ fn an_empty_wallet_with_unpaid_wages_can_use_funded_consignment_credit() {
         amount: 100,
         kind: TransferKind::Wage,
     });
-    let bank_before = ctx.world.get::<BankState>().reserve[nation as usize];
+    let bank_before = bank_cash(ctx, s.bank);
     let guild_before = ctx.world.get::<GroupTable>().cash[s.guild as usize];
     CreditSystem::default().execute(ctx).unwrap();
     let bill = &ctx.world.get::<BillRoom>().secured[0];
@@ -59,7 +61,7 @@ fn an_empty_wallet_with_unpaid_wages_can_use_funded_consignment_credit() {
         ctx.world.get::<FacilityTable>().cash[f as usize],
         bill.advance
     );
-    let bank_after = ctx.world.get::<BankState>().reserve[nation as usize];
+    let bank_after = bank_cash(ctx, s.bank);
     let guild_after = ctx.world.get::<GroupTable>().cash[s.guild as usize];
     assert_eq!(
         bank_before + guild_before - bank_after - guild_after,
@@ -67,22 +69,29 @@ fn an_empty_wallet_with_unpaid_wages_can_use_funded_consignment_credit() {
     );
 }
 
-fn scene() -> Scene {
-    scene_with_config(&[])
+pub(crate) fn scene() -> Scene {
+    scene_with(&[], 20)
 }
 
-fn scene_with_config(extra: &[&str]) -> Scene {
+/// The scene with the goods at `price` a unit.
+pub(crate) fn scene_with(extra: &[&str], price: i32) -> Scene {
+    scene_seeded(extra, price, 42)
+}
+
+/// `scene_with` on the world of `seed`.
+pub(crate) fn scene_seeded(extra: &[&str], price: i32, seed: u64) -> Scene {
     let mut config = vec![
         "credit.bill_cap_weeks,8",
         "credit.bill_discount_permille,20",
-        "credit.bill_bank_floor_permille,0",
         "credit.working_weeks,0",
         "credit.state_debt_permille,0",
         "credit.company_debt_permille,0",
         "credit.bill_producers,0",
+        // The bill scenes lend from capital a test sets, not from capital above the floor.
+        "bank.liquidity_floor_permille,0",
     ];
     config.extend_from_slice(extra);
-    let mut sim = build_sample(&config);
+    let mut sim = common::build(&common::sample_config(&config), seed);
     let ctx = sim.context_mut();
     let market = ctx
         .world
@@ -122,7 +131,7 @@ fn scene_with_config(extra: &[&str]) -> Scene {
     facilities.cash[f] = 0;
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.market_cell_start[market as usize] as usize;
-    markets.price[cell] = 20;
+    markets.price[cell] = price;
     let borrower = Account::Facility(f as i32);
     assert!(markets.consign_owned_with_basis(
         cell,
@@ -136,14 +145,14 @@ fn scene_with_config(extra: &[&str]) -> Scene {
     ));
     let room = ctx.world.get_mut::<BillRoom>();
     room.room[nation as usize] = 1_000;
-    room.bank_room[nation as usize] = 1_000;
-    let bank = ctx.world.get_mut::<BankState>();
-    bank.player_deposit[nation as usize] = 100;
-    bank.reserve[nation as usize] = 198;
+    let [postal, trade] = ctx.world.get::<PrivateBanks>().of_nation(nation);
+    let groups = ctx.world.get_mut::<GroupTable>();
+    groups.cash[postal as usize] = 98;
+    groups.cash[trade as usize] = 0;
     Scene {
         sim,
         borrower,
-        bank: Account::BankReserve(nation),
+        bank: Account::Group(postal),
         buyer,
         operator,
         cell,
@@ -151,21 +160,15 @@ fn scene_with_config(extra: &[&str]) -> Scene {
     }
 }
 
-fn advance_against_ten_units(s: &mut Scene, lender: Account, expected_reserve: i64) -> u64 {
+fn advance_against_ten_units(s: &mut Scene, lender: Account, expected_cash: i64) -> u64 {
     let ctx = s.sim.context_mut();
-    let Account::BankReserve(n) = s.bank else {
-        unreachable!()
-    };
     assert!(issue_bill(ctx, s.cell, s.borrower, lender, 10, 101, true).is_none());
     let id = issue_bill(ctx, s.cell, s.borrower, lender, 10, 100, true).unwrap();
     let Account::Facility(f) = s.borrower else {
         unreachable!()
     };
     assert_eq!(ctx.world.get::<FacilityTable>().cash[f as usize], 98);
-    assert_eq!(
-        ctx.world.get::<BankState>().reserve[n as usize],
-        expected_reserve
-    );
+    assert_eq!(bank_cash(ctx, s.bank), expected_cash);
     assert_eq!(ctx.world.get::<BillRoom>().secured[0].advance, 98);
     assert_eq!(ctx.world.get::<MarketStore>().pledged_units(id), 10);
     assert!(issue_bill(ctx, s.cell, s.borrower, Account::Group(s.guild), 1, 1, true).is_none());
@@ -254,25 +257,26 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
     use fes_sim::pipeline::TurnPipeline;
     use fes_sim::TierSchedule;
 
-    let mut s = scene_with_config(&[
+    let charges = [
         "market.commission_permille,20",
         "market.storage_permille_per_week,15",
-    ]);
+    ];
+    let mut s = scene_with(&charges, 2_000);
     let lender = s.bank;
-    let id = advance_against_ten_units(&mut s, lender, 100);
+    let id = advance_against_ten_units(&mut s, lender, 0);
     let ctx = s.sim.context_mut();
     let operator = Account::Group(s.operator);
     let payer = Account::Households(s.borrower.node(&ctx.world)).node(&ctx.world) as usize;
-    ctx.world.get_mut::<HouseholdCash>().cash[payer] = 100_000;
+    ctx.world.get_mut::<HouseholdCash>().cash[payer] = 10_000_000;
     ctx.schedule = TierSchedule::every_turn();
     TurnPipeline::new(Vec::new()).advance(ctx).unwrap();
 
     let markets = ctx.world.get_mut::<MarketStore>();
     let good = markets.cell_good[s.cell];
-    markets.price[s.cell] = 13;
-    markets.good_base_price[good as usize] = 13;
+    markets.price[s.cell] = 1_300;
+    markets.good_base_price[good as usize] = 1_300;
     markets.good_base_demand[good as usize] = 5_000;
-    ctx.world.get_mut::<GroupTable>().cash[s.operator as usize] = 120;
+    ctx.world.get_mut::<GroupTable>().cash[s.operator as usize] = 12_000;
     ctx.world.journal.clear();
 
     CreditSystem::default().execute(ctx).unwrap();
@@ -287,18 +291,18 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
     assert_eq!(
         legs,
         [
-            (operator, s.borrower, 120, TransferKind::Purchase),
-            (s.borrower, operator, 2, TransferKind::MarketCommission),
-            (s.borrower, operator, 3, TransferKind::StorageFee),
+            (operator, s.borrower, 12_000, TransferKind::Purchase),
+            (s.borrower, operator, 240, TransferKind::MarketCommission),
+            (s.borrower, operator, 300, TransferKind::StorageFee),
             (s.borrower, lender, 98, TransferKind::Repay),
             (s.borrower, lender, 2, TransferKind::Interest),
         ]
     );
-    assert_eq!(ctx.world.get::<GroupTable>().cash[s.operator as usize], 5);
+    assert_eq!(ctx.world.get::<GroupTable>().cash[s.operator as usize], 540);
     let Account::Facility(f) = s.borrower else {
         unreachable!()
     };
-    assert_eq!(ctx.world.get::<FacilityTable>().cash[f as usize], 113);
+    assert_eq!(ctx.world.get::<FacilityTable>().cash[f as usize], 11_458);
     assert!(ctx.world.get::<BillRoom>().secured.is_empty());
     let markets = ctx.world.get::<MarketStore>();
     assert_eq!(markets.pledged_units(id), 0);
@@ -308,7 +312,7 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
     for lot in markets.quote_owned(s.cell, Account::Genesis, i32::MAX) {
         markets.withdraw_owned(s.cell, lot.owner, lot.units);
     }
-    markets.price[s.cell] = 30;
+    markets.price[s.cell] = 3_000;
     assert!(markets.consign_owned(s.cell, s.borrower, 1));
     let next = quote_market_order(
         ctx,
@@ -316,27 +320,24 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
             buyer: Account::Households(payer as i32),
             cell: s.cell,
             units: 1,
-            limit: 30,
+            limit: 3_000,
         },
     )
     .unwrap();
-    assert_eq!((next.commission, next.storage), (1, 0));
+    assert_eq!((next.commission, next.storage), (60, 0));
 }
 
 #[test]
 fn funded_loan_and_sale_waterfall_conserve_coins_and_title_for_each_lender() {
-    for (bank, reserve_after_advance, opening) in [(true, 100, 0), (false, 198, -200)] {
+    for (bank, cash_after_advance, opening) in [(true, 0, 0), (false, 98, -200)] {
         let mut s = scene();
         let lender = if bank {
             s.bank
         } else {
             Account::Group(s.guild)
         };
-        let id = advance_against_ten_units(&mut s, lender, reserve_after_advance);
+        let id = advance_against_ten_units(&mut s, lender, cash_after_advance);
         let Account::Facility(f) = s.borrower else {
-            unreachable!()
-        };
-        let Account::BankReserve(n) = s.bank else {
             unreachable!()
         };
         let ctx = s.sim.context_mut();
@@ -354,6 +355,7 @@ fn funded_loan_and_sale_waterfall_conserve_coins_and_title_for_each_lender() {
             }
         ));
         assert!(ctx.world.get::<BillRoom>().secured.is_empty());
+        assert_eq!(bank_cash(ctx, lender), 100);
         let groups = ctx.world.get::<GroupTable>();
         assert_eq!(groups.cash[s.operator as usize], 5);
         assert_eq!(groups.cash[s.buyer as usize], 0);
@@ -361,11 +363,6 @@ fn funded_loan_and_sale_waterfall_conserve_coins_and_title_for_each_lender() {
             ctx.world.get::<FacilityTable>().cash[f as usize],
             opening + 15
         );
-        if bank {
-            assert_eq!(ctx.world.get::<BankState>().reserve[n as usize], 200);
-        } else {
-            assert_eq!(groups.cash[s.guild as usize], 100);
-        }
         check_sale_journal(&s, lender);
     }
 }
@@ -462,10 +459,10 @@ fn debtor_and_creditor_keep_the_same_deficiency_or_record_a_nonrecourse_loss() {
 fn unfunded_credit_sale_and_unsold_mature_security_preserve_rights() {
     let mut s = scene();
     let ctx = s.sim.context_mut();
-    let Account::BankReserve(n) = s.bank else {
+    let Account::Group(bank) = s.bank else {
         unreachable!()
     };
-    ctx.world.get_mut::<BankState>().reserve[n as usize] -= 1;
+    ctx.world.get_mut::<GroupTable>().cash[bank as usize] -= 1;
     assert!(issue_bill(ctx, s.cell, s.borrower, s.bank, 10, 100, true).is_none());
     assert_eq!(
         ctx.world.get::<MarketStore>().owned_by(s.cell, s.borrower),

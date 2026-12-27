@@ -1,5 +1,7 @@
 # Plan 4a design: full-reserve banking, the national bank and private banks
 
+**Amended 2026-12-23** (approved by the user): section 4 of the [merchant exits design](2026-12-23-merchant-exits-design.md) changes the rules marked below. The last section lists them.
+
 Status: approved by the user, 2026-12-13. Korean copy: `2026-12-13-finance-4a-banking-design.ko.md`.
 Base decision: DEC-144 (money and finance). This design covers items 1 and 2 of DEC-144 and the user's additions of 2026-12-13.
 
@@ -38,9 +40,9 @@ Anti-goals
 
 ## 3. Constraints
 
-- Built on the finished Plan 3 code (branch `codex/plan3-impl` and what follows it), not on `rust-port` at `33c60bb`. Line references in section 9 are from `codex/plan3-impl` on 2026-12-13 and must be re-checked.
+- Built on the finished Plan 3 code (branch `codex/plan3-impl` and what follows it), not on `rust-port` at `33c60bb`. Line references in section 9 were re-checked at cc94211 (`claude/clippy-limits`) on 2026-12-19; Task 0 checks them once more at the base.
 - Golden-hash equality is not a gate (user decision 2026-12-08). Fixtures are re-recorded where a step says so. Gates are the balance identity test, coin conservation, each step's tests, and "no new failures beyond the known baseline list, no new Clippy diagnostics" (Planner rulings R-4, R-6 of Plan 3).
-- The web turn budget is abolished; the full computation is still required. Each engine step reports the bench figures.
+- The web turn budget is abolished; the full computation is still required. The bench is run only when the user asks (agent rule 16).
 - Plan 3 rules are not changed. Plan 3's shared seams (node currency lookup, currency-pair exchange budget) are used, not bypassed.
 - Agent rules: `AGENTS.md`, `Docs/superpowers/agent-rules.md`.
 
@@ -119,7 +121,7 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 
 ### 6.4 Loans by private banks
 
-- L1 **[Proposal]** Borrowers: the player (as an individual or a company), NPC facilities, NPC merchant rows, and households on margin. Collateral, loan-to-value, term, grace, seizure and auction rules are today's.
+- L1 **[Proposal]** Borrowers: the player (as an individual or a company), NPC facilities, NPC merchant rows, and households on margin. Collateral, loan-to-value, term, grace, seizure and auction rules are today's. **[Amended 12-23: A27]**
 - L2 **[Proposal]** A term loan is funded from eligible time-deposit buckets first, then from the bank's own capital. Interest and losses are split in the proportion each source funded.
 - L3 **[Proposal]** Household margin credit (DEC-131) moves from the national bank to the private banks. Margin debt has no fixed end, so it cannot be matched to a maturity; it is funded from the bank's own capital only. A market's margin debt is split between the nation's two banks by what each lent.
 - L4 **[Proposal]** Bill discounting moves to the private banks. A bill has a due date, so it may be funded like a term loan.
@@ -247,20 +249,20 @@ How a bank stands behind a bill: it sets aside its own capital for the full face
 - Fixtures re-recorded once at the end, with the reason.
 - `Docs/GDD/03_Decisions.md` gets a new decision that records the user's choices here and amends DEC-131 (lender of margin credit) and the banking rules it replaces; `SYS_BANKING.md` and `02_Data_Formats.md` follow.
 
-## 9. Where the code stands today (branch `codex/plan3-impl`, 2026-12-13)
+## 9. Where the code stands today (cc94211, 2026-12-19)
 
 - `agents/banks.rs:11-21`: `BankState` holds `reserve` and `player_deposit` per nation. `spendable = reserve − player_deposit` (`:125`). Only the player has a deposit.
 - `money_ledger.rs:64-71`: the state's account is `Account::BankReserve(nation)`. There is no separate treasury.
-- Loans out of the reserve: player loan `commands/bank.rs:255-272`; NPC loans `bank_npc.rs:70-107`; margin credit `asset_markets.rs:364-390`; bill advances `credit/secured.rs:240-246`; short buy-back `shorts.rs:154-165`.
-- Deposit interest: `bank_system.rs:162-175`. Bank run drain: `finance_system.rs:265-275`.
-- Price cover: `merchants/job_sales.rs:97-158`.
-- Group kinds are `u8` constants at `agents/groups.rs:13-20`; `group_start_cash` has four entries; kinds are matched at `stats/account.rs:38-44`, `bond_desk.rs:43-48`.
-- Shares: `ShareTable` (`securities.rs:10-18`); a group holder is paid but nothing writes such a row yet (`production/upkeep.rs:294-299`).
+- Loans out of the reserve: player loan `commands/bank.rs:258`; NPC loans `bank_npc.rs:70-107`; margin credit `asset_markets.rs:357-400`; bill advances `credit/secured.rs:200-246`; short buy-back `shorts.rs:120-165`.
+- Deposit interest: `bank_system.rs:160-175`. Bank run drain: `finance_system.rs:265-275`.
+- Price cover: `merchants/job_sales.rs:105`.
+- Group kinds are `u8` constants at `agents/groups.rs:14`; `group_start_cash` has four entries; kinds are matched at `stats/account.rs:65`, `bond_desk.rs:43-48`.
+- Shares: `ShareTable` (`securities.rs:10-18`); a group holder is paid but nothing writes such a row yet (`production/upkeep.rs:277`).
 - Bonds: `BondTable` (`credit.rs:34-43`); offers in `bond_desk.rs`.
 - One bank per nation is assumed everywhere: the nation index is the lender id in `LoanTable`, `NpcLoanTable`, secured bills and `AssetMarkets.debt`.
-- The merchant, production and market-subsidy jobs take the whole `reserve` column into buffers (`merchants/state.rs:50`, `production/mod.rs:162`, `production/job/output.rs:226`).
-- `Account` variants and their wire tags: `stats/account.rs:10-25`, `stats/save.rs:688-693`.
-- Tests that pin today's bytes: `tests/agents_finance.rs:144-147`, `tests/build.rs:125`.
+- The merchant, production and market-subsidy jobs take the whole `reserve` column into buffers (`merchants/state.rs:113`, `production/mod.rs:188`, `production/job/output.rs:284`).
+- `Account` variants and their wire tags: `stats/account.rs:11-30`, `agents/intermediation/state.rs:60-105`, `stats/save.rs:994-999`.
+- Tests that pin today's bytes: `tests/build.rs` (`build_matches_turn0_world_hash`, `load_then_save_is_identity`).
 
 ## 10. Order of work (for the plan)
 
@@ -297,3 +299,11 @@ Looked up on 2026-12-13. They are models for the rules, not claims about the gam
 | London accepting houses (from the eighteenth century) | A house accepted a merchant's bill, so guaranteeing it against default, for a commission of about one to five per cent that reflected the merchant's standing. | G1, G2 |
 
 Sources: Wikipedia, "Thurn-und-Taxis Post" and "Kaiserliche Reichspost"; Post Office Savings Bank Act 1861 (Irish Statute Book); Grace's Guide, "Post Office Savings Bank"; Japan Post Bank company history; Wikipedia, "Österreichische Postsparkasse"; Quinn and Roberds, Federal Reserve Bank of Atlanta working papers on the Bank of Amsterdam; Wikipedia, "Accepting house"; Bank of England Quarterly Bulletin 1961, "Commercial bills". The Austrian cheque date differs between sources (1883 or 1887). No revenue figures were found for the Thurn und Taxis post.
+
+## Amendments of 2026-12-23: merchant exits
+
+| # | Old text | New rule |
+|---|---|---|
+| A27 | "Collateral, loan-to-value, term, grace, seizure and auction rules are today's."; "NPC facilities and merchant groups whose cash ended a week below zero borrow the shortfall" | For merchant rows: seizure also on another continent (7.1), an end to the overdue loan (7.2), no loan on the list of bankrupts, while dormant or in the wait after a write-off (6.1, 6.6, 7.3). The rest stands. |
+
+Section numbers are those of the design.

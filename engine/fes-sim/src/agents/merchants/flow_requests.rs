@@ -11,12 +11,15 @@
 //! the flow gets what they leave. Only sources on the request's continent fill it, which keeps
 //! each continent's money whole.
 use super::aggregate::{FlowInputs, Pool};
+use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::intermediation::tax::quarterly_taxpayer;
+use crate::agents::production::lines::find_nearest_market;
 use crate::agents::requests::{request_id, settle::poster_account, Poster, Request, RequestBoard};
 use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState};
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, note_inventory_sale_cost};
+use crate::economy::sovereign_sales::sovereign_sale_paid;
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
 use crate::stats::{
@@ -144,7 +147,7 @@ impl Fill<'_> {
     fn fills(&self, q: &Request, cell: usize, units: i32) -> Vec<crate::economy::markets::LotFill> {
         let w = &self.ctx.world;
         let continents = &self.ctx.services.get::<NodeTable>().continent;
-        w.get::<MarketStore>().quote_owned_where(
+        w.get::<MarketStore>().quote_open_where(
             cell,
             poster_account(q.poster, q.payer),
             units,
@@ -156,10 +159,9 @@ impl Fill<'_> {
         let w = &self.ctx.world;
         let markets = w.get::<MarketStore>();
         let continents = &self.ctx.services.get::<NodeTable>().continent;
-        let units =
-            markets.eligible_owned_units(cell, poster_account(q.poster, q.payer), |owner| {
-                continents[owner.node(w) as usize] == continents[q.node as usize]
-            });
+        let units = markets.open_units_where(cell, poster_account(q.poster, q.payer), |owner| {
+            continents[owner.node(w) as usize] == continents[q.node as usize]
+        });
         i64::from(units)
     }
 
@@ -215,7 +217,7 @@ impl Fill<'_> {
         })
     }
 
-    /// The charges along the shortest road from `s` to the request's node; `None` when there is
+    /// The charges along the way of the table from `s` to the request's node; `None` when there is
     /// no path of at most 16 hops.
     fn road(&self, s: i32, q: &Request, price: i64) -> Option<Road> {
         let routes = self.ctx.services.get::<RouteTable>();
@@ -224,38 +226,53 @@ impl Fill<'_> {
         let nodes = self.ctx.services.get::<NodeTable>();
         let banks = self.ctx.services.get::<NodeBanks>();
         let mut tolls = Vec::new();
-        let (mut unit_raw, mut at) = (0i64, s);
-        for _ in 0..=16 {
-            if at == q.node {
-                return Some(Road { unit_raw, tolls });
-            }
-            let route = roads.next_hop(routes, at, q.node)? as usize;
+        let mut unit_raw = 0i64;
+        let path = roads.path(routes, s, q.node)?;
+        if path.len() > 16 {
+            return None;
+        }
+        for route in path.into_iter().map(|route| route as usize) {
             unit_raw += Fx::round_shift(self.inputs.route_cost[route].wrapping_mul(vehicle));
-            at = routes.to[route];
-            if nodes.continent[at as usize] != nodes.continent[s as usize] {
+            if nodes.continent[routes.to[route] as usize] != nodes.continent[s as usize] {
                 return None;
             }
-            let toll = Fx::mul_int_raw(price, self.toll_rate(at, q.good));
-            if toll > 0 {
-                tolls.push((
-                    crate::agents::money_ledger::state_account(nodes, banks, at),
-                    toll,
-                ));
-            }
+            let paid = |(place, toll)| {
+                let treasury = crate::agents::money_ledger::state_account(nodes, banks, place);
+                (treasury, toll)
+            };
+            tolls.extend(self.tolls_by(route, q.good, price).map(paid));
         }
-        None
+        Some(Road { unit_raw, tolls })
     }
 
-    fn toll_rate(&self, to: i32, good: i32) -> i64 {
+    /// What a unit owes over a route, by the place that takes it. Without roads on the tiles the
+    /// tolls count the unit's price at the source.
+    fn tolls_by(
+        &self,
+        route: usize,
+        good: i32,
+        price: i64,
+    ) -> impl Iterator<Item = (i32, i64)> + '_ {
+        let nodes = self.ctx.services.get::<NodeTable>();
+        let routes = self.ctx.services.get::<RouteTable>();
         let tolls = self.ctx.services.get::<NodeTolls>();
         let markets = self.ctx.world.get::<MarketStore>();
         let statics = self.inputs.statics;
         let category = markets.good_category[good as usize] as usize;
-        let mut rate = tolls.tariff[to as usize];
-        if statics.category_specialty[to as usize * statics.category_count + category] != 0 {
-            rate += tolls.specialty_surcharge[to as usize];
-        }
-        rate
+        routes.levies(route).filter_map(move |levy| {
+            let rate = levy.rate(&tolls.tariff, &tolls.specialty_surcharge, |node| {
+                let at = node as usize * statics.category_count + category;
+                statics.category_specialty[at] != 0
+            });
+            let value = if routes.on_tiles() {
+                let (_, cell) = find_nearest_market(nodes, markets, levy.market, good)?;
+                i64::from(markets.price[cell])
+            } else {
+                price
+            };
+            let toll = Fx::mul_int_clamped(value, rate);
+            (toll > 0).then_some((levy.market, toll))
+        })
     }
 
     /// The share of the open units the margin earns, as the flow job's share of a stock, rounded up
@@ -353,6 +370,8 @@ impl Fill<'_> {
                 &mut proceeds_buffer,
             );
             assert_eq!(proceeds, value);
+            sovereign_sale_paid(w, seller, proceeds);
+            settle_liens(w, seller, PaidLot::whole(cell, &fill, value));
             balance += proceeds_buffer;
             let goods = GoodsRecord {
                 seller,
@@ -384,7 +403,8 @@ fn freight_margin(q: &Request, source: &Source, qty: i64, wage_raw: i64) -> (i64
         .map(|&(_, per_unit)| per_unit * qty)
         .sum();
     let margin = (q.reward - source.price) * qty - tolls;
-    let wage = Fx::mul_int_raw(Fx::mul_int_raw(qty, source.margin_raw), wage_raw).clamp(0, margin);
+    let wage =
+        Fx::mul_int_clamped(Fx::mul_int_clamped(qty, source.margin_raw), wage_raw).clamp(0, margin);
     (margin, wage)
 }
 
@@ -447,7 +467,7 @@ fn pay_tolls(
             payer: escrow,
             payee,
             amount,
-            kind: TransferKind::Tax,
+            kind: TransferKind::RoadToll,
             turn,
         };
         assert_eq!(transfer_from_buffer(w, record, balance), amount);

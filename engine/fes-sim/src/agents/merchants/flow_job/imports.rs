@@ -11,6 +11,8 @@ struct ImportRoute {
     provider: i32,
     price: i64,
     rate: Fx,
+    /// A unit's tolls by the place that takes them, and their sum.
+    tolls: Vec<(i32, i64)>,
     tariff: i64,
     freight_raw: i64,
     loss_raw: i64,
@@ -18,7 +20,7 @@ struct ImportRoute {
 
 impl ImportRoute {
     fn goods_cost(&self, units: i64, principal: i64) -> i64 {
-        Fx::mul_int_raw(units * self.price, self.rate.raw()).min(principal)
+        Fx::mul_int_clamped(units * self.price, self.rate.raw()).min(principal)
     }
 }
 
@@ -48,7 +50,7 @@ impl FlowJob<'_> {
         budget: &mut i64,
         ledger: &mut Settlement,
     ) {
-        let to = self.route_to[u(route)];
+        let to = self.routes.to[u(route)];
         let n = u(from);
         let dest = u(to_cell);
         let good = self.cell_good[u(from_cell)];
@@ -60,7 +62,7 @@ impl FlowJob<'_> {
         let there = self.continent[u(to)];
         let rate = Fx::from_raw(self.coin_rate[u(here * self.continent_count + there)]);
         let provider = ledger.household_core.map_or(from, |core| core[n]);
-        let tariff = Fx::mul_int_raw(i64::from(self.price[dest]), self.toll_rate(to, good)).max(0);
+        let tolls: Vec<_> = self.tolls_by(route, good).collect();
         let route = ImportRoute {
             from,
             from_cell,
@@ -71,7 +73,8 @@ impl FlowJob<'_> {
             provider,
             price,
             rate,
-            tariff,
+            tariff: tolls.iter().map(|&(_, toll)| toll).sum(),
+            tolls,
             freight_raw,
             loss_raw,
         };
@@ -130,9 +133,9 @@ impl FlowJob<'_> {
                     .lots
                     .units_before(u(route.from_cell), ledger.owners.cutoff),
             ));
-        let freight = |q| Fx::mul_int_raw(q, route.freight_raw).max(0);
-        let convert = |local| Fx::mul_int_raw(local, route.rate.raw());
-        let exchange_fee = |principal| Fx::mul_int_raw(principal, self.exchange_fee_raw);
+        let freight = |q| Fx::mul_int_clamped(q, route.freight_raw).max(0);
+        let convert = |local| Fx::mul_int_clamped(local, route.rate.raw());
+        let exchange_fee = |principal| Fx::mul_int_clamped(principal, self.exchange_fee_raw);
         let units = crate::economy::settlement::funded_units(max, |mid| {
             let local = mid * route.price + freight(mid);
             let principal = convert(local);
@@ -192,6 +195,7 @@ impl FlowJob<'_> {
             reserve,
             &mut self.international[u(route.here)],
             self.household_cash,
+            self.national,
             route.price,
             good,
             route.here,
@@ -228,11 +232,10 @@ impl FlowJob<'_> {
             &mut self.international[u(route.there)],
         );
         let tariff = trade.units * route.tariff;
-        self.pay_toll(
-            route.to,
+        self.pay_tolls(
+            (&route.tolls, trade.units),
             buyer,
             &mut owners.merchant_cash[trade.importer],
-            tariff,
             turn,
             ledger.journal,
         );
@@ -240,7 +243,7 @@ impl FlowJob<'_> {
             carrier_account,
             &mut owners.merchant_cash[trade.carrier],
             route.provider,
-            Fx::mul_int_raw(trade.freight, self.wage_raw).clamp(0, trade.freight),
+            Fx::mul_int_clamped(trade.freight, self.wage_raw).clamp(0, trade.freight),
             turn,
             ledger.journal,
         );

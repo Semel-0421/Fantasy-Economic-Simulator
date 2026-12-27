@@ -10,10 +10,11 @@ use crate::agents::groups::{GroupTable, KIND_COMPANY};
 use crate::agents::guidance::GuidanceSignal;
 use crate::agents::input_store::consign_unused_store;
 use crate::agents::investment::{
-    expansion_cost, expansion_possible, may_stand, repurpose_cost, FacilityExpanded,
+    expansion_cost, expansion_possible, has_crop, may_stand, repurpose_cost, FacilityExpanded,
     FacilityRepurposed,
 };
 use crate::agents::loans::NpcLoanTable;
+use crate::agents::private_banks::lender::take_repayment;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
@@ -228,16 +229,11 @@ impl Command for BuyFacility {
         let loans = ctx.world.get::<NpcLoanTable>();
         if let Some(loan) = loans.find(self.facility) {
             let repaid = self.price.min(loans.balance[loan]);
-            let nation = loans.nation[loan];
-            let paid = transfer(
-                &mut ctx.world,
-                payer,
-                Account::BankReserve(nation),
-                repaid,
-                TransferKind::Repay,
-            );
+            let owed = loans.owed(loan);
+            let paid = take_repayment(&mut ctx.world, owed, payer, repaid).balance;
             proceeds -= paid;
-            crate::agents::bank_npc::close_npc_loan(&mut ctx.world, loan, paid);
+            let db = std::sync::Arc::clone(&ctx.services.database);
+            crate::agents::bank_npc::close_npc_loan(&mut ctx.world, &db.config, loan, paid);
         }
         let seller = ctx.world.get::<FacilityTable>().group[f];
         crate::economy::MarketStore::transfer_facility_title(ctx, self.facility, seller);
@@ -421,6 +417,9 @@ impl Command for RepurposeFacility {
         let f = self.facility as usize;
         if facilities.repurposable[f] == 0 {
             return fail("The facility may not change its use.");
+        }
+        if has_crop(&ctx.world, f) {
+            return fail("The facility may not change its use before its harvest is in.");
         }
         let db = &ctx.services.database;
         let possible = self.target(ctx).map(|t| &db.facilities[t]).filter(|def| {

@@ -6,9 +6,8 @@ use crate::agents::places::project_kind;
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
 use fes_data::{FileDataSource, MapDef};
-use std::sync::OnceLock;
 
-/// A node where a founding is the best first project, with primaries standing on it.
+/// A node where founding a type under the cap is the best first project, with primaries on it.
 struct Case {
     bytes: Vec<u8>,
     db: GameDatabase,
@@ -32,7 +31,7 @@ fn fresh(case: &Case) -> Simulation {
 }
 
 /// Runs `f` on an investor over this world's facilities, with `db` as the rules.
-fn with_investor<T>(
+pub(super) fn with_investor<T>(
     sim: &mut Simulation,
     db: &GameDatabase,
     f: impl FnOnce(&mut Investor) -> T,
@@ -49,6 +48,7 @@ fn with_investor<T>(
         events: &mut ctx.events,
         offers: &mut offers,
         db,
+        services: &ctx.services,
         nodes,
         turn,
         raised: 0,
@@ -131,7 +131,7 @@ fn find_case() -> Case {
             let before = rows(&trial);
             let open = db_with(&db, 1000, 2);
             with_investor(&mut trial, &open, |i| i.invest(node, nation));
-            if rows(&trial) != before + 1 {
+            if rows(&trial) != before + 1 || stand(&trial, node).1 != others + 1 {
                 continue;
             }
             case.node = node;
@@ -150,11 +150,6 @@ fn find_case() -> Case {
     panic!("a node with primaries where a new facility is founded");
 }
 
-fn case() -> &'static Case {
-    static CASE: OnceLock<Case> = OnceLock::new();
-    CASE.get_or_init(find_case)
-}
-
 /// New facility rows after one project at the case's node under this cap.
 fn founded_under(case: &Case, cap: i32, plan_land: bool) -> usize {
     let mut sim = fresh(case);
@@ -167,7 +162,9 @@ fn founded_under(case: &Case, cap: i32, plan_land: bool) -> usize {
                 kind: project_kind::FARMLAND,
                 nation: case.nation,
                 node: case.node,
-                route: -1,
+                to: -1,
+                tiles: Vec::new(),
+                paves: false,
                 def_index: 0,
                 done_turn: -1,
             });
@@ -191,9 +188,7 @@ fn counted(sim: &mut Simulation, node: i32) -> i32 {
     })
 }
 
-#[test]
-fn cap_ignores_primaries() {
-    let c = case();
+fn cap_ignores_primaries(c: &Case) {
     assert!(c.primaries >= 1, "primaries stand at the node");
     let mut sim = fresh(c);
     assert_eq!(
@@ -204,13 +199,18 @@ fn cap_ignores_primaries() {
     // The cap leaves room for one more besides the processors; the old count (primaries
     // included) would have been full.
     let cap = c.others + c.planned + 1;
-    assert!(c.primaries + c.others + c.planned >= cap);
-    assert_eq!(1, founded_under(c, cap, false));
+    assert!(
+        c.primaries + c.others + c.planned >= cap,
+        "cap_ignores_primaries: the old count would be full"
+    );
+    assert_eq!(
+        1,
+        founded_under(c, cap, false),
+        "cap_ignores_primaries: one founded under the cap"
+    );
 }
 
-#[test]
-fn cap_counts_processors() {
-    let c = case();
+fn cap_counts_processors(c: &Case) {
     let cap = c.others + c.planned;
     assert_eq!(
         0,
@@ -252,9 +252,7 @@ fn closed_facilities_free_their_place() {
     );
 }
 
-#[test]
-fn planned_land_projects_still_hold_places() {
-    let c = case();
+fn planned_land_projects_still_hold_places(c: &Case) {
     let cap = c.others + c.planned + 1;
     assert_eq!(1, founded_under(c, cap, false), "room without the project");
     assert_eq!(
@@ -264,9 +262,7 @@ fn planned_land_projects_still_hold_places() {
     );
 }
 
-#[test]
-fn projects_per_node_still_limits_a_pass() {
-    let c = case();
+fn projects_per_node_still_limits_a_pass(c: &Case) {
     for per_node in [1, 2] {
         let mut sim = fresh(c);
         let before = rows(&sim);
@@ -281,24 +277,22 @@ fn projects_per_node_still_limits_a_pass() {
 }
 
 /// DEC-139: at a node already full of processors, an acquired primary cannot become one.
-#[test]
-fn use_change_cannot_pass_the_cap() {
-    let c = case();
+fn use_change_cannot_pass_the_cap(c: &Case) {
     let sim = fresh(c);
     let db = &c.db;
-    let (f, group) = {
+    let primaries: Vec<(usize, i32)> = {
         let facilities = sim.context().world.get::<FacilityTable>();
         (0..facilities.count())
-            .find(|&f| {
+            .filter(|&f| {
                 facilities.node[f] == c.node
                     && facilities.level[f] > 0
                     && db.facilities[facilities.def_index[f] as usize].tier == IndustryTier::Primary
             })
             .map(|f| (f, facilities.group[f]))
-            .expect("a live primary at the node")
+            .collect()
     };
-    // Where the use change goes when the cap leaves room, and when the node is full.
-    let target = |cap: i32| -> Option<IndustryTier> {
+    // Where the use change of primary `f` goes under `cap`.
+    let target = |(f, group): (usize, i32), cap: i32| -> Option<IndustryTier> {
         let mut sim = fresh(c);
         {
             let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
@@ -312,16 +306,23 @@ fn use_change_cannot_pass_the_cap() {
                 def: -1,
                 ..Project::default()
             };
-            i.weigh_new_uses(c.node, group, i64::MAX / 4, &mut best);
+            i.weigh_new_uses(
+                c.node,
+                group,
+                i64::MAX / 4,
+                &i.seed_costs(c.node, group, i64::MAX / 4),
+                &mut best,
+            );
             (best.def >= 0).then(|| db.facilities[best.def as usize].tier)
         })
     };
-    let open = target(1000);
-    assert!(
-        open.is_some_and(counts_toward_node_cap),
-        "with room the primary becomes a processor: {open:?}"
-    );
-    let full = target(c.others + c.planned);
+    // With room, a primary at the node becomes a processor.
+    let primary = primaries
+        .iter()
+        .copied()
+        .find(|&p| target(p, 1000).is_some_and(counts_toward_node_cap))
+        .expect("with room a primary becomes a processor");
+    let full = target(primary, c.others + c.planned);
     assert!(
         !full.is_some_and(counts_toward_node_cap),
         "a full node takes no new processor by a use change: {full:?}"
@@ -330,9 +331,7 @@ fn use_change_cannot_pass_the_cap() {
 
 /// DEC-139: a node at the cap still founds primary producers (bound by free plots), never a
 /// processor. Villages are where primaries fit, so the test looks for one with a free plot.
-#[test]
-fn full_node_still_founds_primaries_only() {
-    let c = case();
+fn full_node_still_founds_primaries_only(c: &Case) {
     let mut sim = fresh(c);
     let rules = db_with(&c.db, 0, 2); // cap 0: every node is full
     let pick = |i: &Investor, node: i32, full: bool| -> Option<IndustryTier> {
@@ -341,7 +340,8 @@ fn full_node_still_founds_primaries_only() {
             def: -1,
             ..Project::default()
         };
-        i.weigh_new_facilities(node, i64::MAX / 4, full, &mut best);
+        let seeds = i.seed_costs(node, -1, i64::MAX / 4);
+        i.weigh_new_facilities(node, i64::MAX / 4, full, &seeds, &mut best);
         (best.def >= 0).then(|| c.db.facilities[best.def as usize].tier)
     };
     let found = with_investor(&mut sim, &rules, |i| {
@@ -364,4 +364,17 @@ fn full_node_still_founds_primaries_only() {
         found > 0,
         "a full node with a free plot still founds a primary"
     );
+}
+
+/// The six checks share one case: finding it steps a world to a new year, which each nextest
+/// process would pay again, so they run as one test. A failing assertion names its check.
+#[test]
+fn node_cap_cases() {
+    let c = &find_case();
+    cap_ignores_primaries(c);
+    cap_counts_processors(c);
+    planned_land_projects_still_hold_places(c);
+    projects_per_node_still_limits_a_pass(c);
+    use_change_cannot_pass_the_cap(c);
+    full_node_still_founds_primaries_only(c);
 }

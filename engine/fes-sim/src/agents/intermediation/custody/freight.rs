@@ -3,9 +3,11 @@ use super::{CarriageReturn, ClaimCause, Debt, DebtKind};
 use crate::agents::intermediation::carriage::settlement::{
     deadline_damages, delay_penalty, freight_share,
 };
+use crate::agents::intermediation::partnership::purse::credit_freight;
 use crate::agents::intermediation::{
     DeadlineValue, LoadingState, LossCause, Settlement, SettlementStatus,
 };
+use crate::agents::merchants::exits::estate::ClientGoods;
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::{ExchangeBudget, FeePayer};
 use crate::economy::{CurrencyState, MarketStore};
@@ -21,7 +23,7 @@ pub(super) fn agency_for_carriage(table: &ContractTable, id: i32) -> Option<i32>
         .find_map(|(&agency, terms)| (terms.transport_contract == Some(id)).then_some(agency))
 }
 
-pub(super) fn begin_return(ctx: &mut SimContext, id: i32) {
+pub(crate) fn begin_return(ctx: &mut SimContext, id: i32) {
     let turn = ctx.turn();
     let original_held = super::returns::Leg::new(ctx, id, false).held(ctx);
     let replacement_held = super::returns::Leg::new(ctx, id, true).held(ctx);
@@ -51,32 +53,11 @@ pub(super) fn begin_return(ctx: &mut SimContext, id: i32) {
         .retain(|_, shipment| shipment.contract != id);
 }
 
-fn missing_units(terms: &crate::agents::intermediation::CarriageTerms, original_held: i32) -> i32 {
-    let raids = terms
-        .losses
-        .iter()
-        .filter(|loss| loss.cause == LossCause::Raid)
-        .map(|loss| loss.units)
-        .sum::<i32>();
-    let replaced = terms
-        .replacement
-        .as_ref()
-        .filter(|extra| extra.cause != LossCause::Raid)
-        .map_or(0, |extra| extra.delivered_units);
-    (terms.signed_units
-        - terms.delivered_units
-        - original_held
-        - raids
-        - terms.allowance_units
-        - replaced)
-        .max(0)
-}
-
 fn record_liability(ctx: &mut SimContext, id: i32, original_held: i32) -> (i32, i64) {
     let table = ctx.world.get::<ContractTable>();
     let terms = &table.intermediation.carriage[&id];
     let progress = &table.carriage_progress[&id];
-    let claim_units = missing_units(terms, original_held);
+    let claim_units = terms.missing_units(original_held);
     let claim_currency = agency_for_carriage(table, id).map_or(terms.currency, |agency| {
         table.intermediation.agencies[&agency].currency
     });
@@ -95,6 +76,9 @@ fn record_liability(ctx: &mut SimContext, id: i32, original_held: i32) -> (i32, 
         progress.fault_weeks,
         LossCause::Late,
     );
+    let due_damages = damages.saturating_sub(progress.damages_paid);
+    let due_penalty = penalty.saturating_sub(progress.penalties_paid);
+    let late = progress.late_with(ctx.turn(), (due_damages, due_penalty));
     let damage_debt = Debt {
         debtor: terms.carrier,
         creditor: terms.owner,
@@ -102,15 +86,17 @@ fn record_liability(ctx: &mut SimContext, id: i32, original_held: i32) -> (i32, 
         kind: DebtKind::Shipper,
         accrual_turn: ctx.turn(),
         row: Some(table.detailed_carriage[&id].row),
-        outstanding: damages.saturating_sub(progress.damages_paid),
+        outstanding: due_damages + late.damages_interest,
     };
     let delay_debt = Debt {
         creditor: terms.shipper,
         currency: terms.currency,
-        outstanding: penalty.saturating_sub(progress.penalties_paid),
+        outstanding: due_penalty + late.penalty_interest,
         ..damage_debt.clone()
     };
     let table = ctx.world.get_mut::<ContractTable>();
+    let progress = table.carriage_progress.get_mut(&id).unwrap();
+    progress.late_liability = None;
     if let Some(valuation) = valuation {
         table.detailed_carriage.get_mut(&id).unwrap().deadline_value = Some(valuation);
     }
@@ -144,6 +130,22 @@ fn close_value(ctx: &SimContext, id: i32, claim_currency: i32) -> DeadlineValue 
 pub(super) fn return_legs(ctx: &mut SimContext, id: i32) -> bool {
     let original = super::returns::Leg::new(ctx, id, false).return_stock(ctx);
     let replacement = super::returns::Leg::new(ctx, id, true).return_stock(ctx);
+    record_returned(ctx, id, (original, replacement))
+}
+
+/// What the carrier could not return leaves the contract for the row's estate.
+pub(super) fn take_rest(ctx: &mut SimContext, id: i32) -> Vec<ClientGoods> {
+    let units = |goods: &[ClientGoods]| goods.iter().map(|held| held.lot.units).sum::<i32>();
+    let mut goods = super::returns::Leg::new(ctx, id, false).take_rest(ctx);
+    let replacement = super::returns::Leg::new(ctx, id, true).take_rest(ctx);
+    let returned = (units(&goods), units(&replacement));
+    record_returned(ctx, id, returned);
+    goods.extend(replacement);
+    goods
+}
+
+/// Books units that left the contract's custody; whether none is left in it.
+fn record_returned(ctx: &mut SimContext, id: i32, (original, replacement): (i32, i32)) -> bool {
     let table = ctx.world.get_mut::<ContractTable>();
     let record = table.custody.returns.get_mut(&id).unwrap();
     record.original_returned += original;
@@ -219,6 +221,20 @@ pub(super) fn settle_escrow(ctx: &mut SimContext, budget: &mut ExchangeBudget, i
     table.intermediation.escrows[&id].balance == 0
 }
 
+/// The company holds the freight for the row that carried the contract.
+fn credit_carrier(ctx: &mut SimContext, id: i32, carrier: Account, (paid, from): (i64, i32)) {
+    let table = ctx.world.get::<ContractTable>();
+    let row = table.detailed_carriage[&id].row;
+    let account = table.partnership.accounts.get(&row);
+    let (Account::Group(company), Some(account)) = (carrier, account) else {
+        return;
+    };
+    let rates = ctx.world.get::<CurrencyState>();
+    let coins = rates.convert(paid, from as usize, account.currency as usize);
+    let book = &mut ctx.world.get_mut::<ContractTable>().partnership;
+    credit_freight(book, company, coins, &[(row, 1)]);
+}
+
 fn settle_leg(
     ctx: &mut SimContext,
     budget: &mut ExchangeBudget,
@@ -261,6 +277,7 @@ fn settle_leg(
     ctx.world
         .journal
         .link_carriage(first..end, &[(id, leg.dispatch)]);
+    credit_carrier(ctx, id, carrier, (paid, currency_id));
     let turn = ctx.turn();
     let table = ctx.world.get_mut::<ContractTable>();
     let unpaid = due - paid;

@@ -1,4 +1,4 @@
-use super::{CellLots, LotFill, MarketStore, StoredLot};
+use super::{CellLots, LotBook, LotFill, MarketStore, StoredLot};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::context::SimContext;
 use crate::parallel::ForkJoin;
@@ -45,6 +45,9 @@ impl<'a> OwnerCurrencies<'a> {
 
     pub(crate) fn of(&self, owner: Account) -> Option<i32> {
         let home = match owner {
+            Account::Noble(_) | Account::BankReserve(_) | Account::CrownPurse(_) => {
+                return super::sovereign_seat(self.world, self.nodes, owner).map(|seat| seat.1)
+            }
             Account::Player(currency) => {
                 return (0..self.nodes.continent_count())
                     .contains(&currency)
@@ -109,6 +112,9 @@ impl KeptOwnerCurrencies {
             Account::Merchant(id) => read(1, id),
             Account::Facility(id) => read(2, id),
             Account::Group(id) => read(3, id),
+            Account::Noble(_) | Account::BankReserve(_) | Account::CrownPurse(_) => {
+                super::sovereign_seat(world, nodes, owner).map(|seat| seat.1)
+            }
             _ => None,
         };
         #[cfg(feature = "testing")]
@@ -276,14 +282,28 @@ impl MarketStore {
         check_agency: bool,
         cells: Option<&BTreeSet<usize>>,
     ) -> bool {
-        !self.has_storage_debt(seller)
-            && !self.lots_owned_by(seller, cells).any(|(cell, lot)| {
-                self.lots.held_units(cell, lot.sequence) > 0 || check_agency && lot.agency.is_some()
-            })
+        !self.has_storage_debt(seller) && self.are_free(seller, check_agency, cells)
+    }
+
+    /// Whether no reservation, pledge or agency holds a lot of `seller`.
+    pub(crate) fn has_free_lots(&self, seller: Account) -> bool {
+        self.are_free(seller, true, None)
+    }
+
+    fn are_free(
+        &self,
+        seller: Account,
+        check_agency: bool,
+        cells: Option<&BTreeSet<usize>>,
+    ) -> bool {
+        !self.lots_owned_by(seller, cells).any(|(cell, lot)| {
+            self.lots.free_units(cell, &lot) < lot.units || check_agency && lot.agency.is_some()
+        })
     }
 
     /// `titled_lots` of one owner in the same order, read without copying the other lots.
-    /// With `cells`, a superset of the owner's cells, only those cells are read.
+    /// The cells of a merchant or company are known; for another owner `cells`, a superset of
+    /// its cells, spares the walk of all.
     pub(crate) fn lots_owned_by<'a>(
         &'a self,
         owner: Account,
@@ -299,11 +319,13 @@ impl MarketStore {
         self.owner_walk(owner, cells)
     }
 
-    fn owner_walk<'a>(
+    /// `lots_owned_by` without its check, for a reader of many owners.
+    pub(crate) fn owner_walk<'a>(
         &'a self,
         owner: Account,
         cells: Option<&'a BTreeSet<usize>>,
     ) -> impl Iterator<Item = (usize, LotFill)> + 'a {
+        let cells = self.lots.traders.of(owner).or(cells);
         let every = cells.is_none().then(|| self.lots.cells.iter());
         let listed = cells
             .into_iter()
@@ -339,6 +361,29 @@ impl MarketStore {
         markets.transfer_lot_title(seller, Account::Group(previous_group), None, None);
     }
 
+    /// `transfer_facility_title` for a facility that closes: `heir`, paid in the same currency,
+    /// also takes over the storage fees its lots owe.
+    pub(crate) fn inherit_facility_title(
+        world: &mut WorldState,
+        nodes: &NodeTable,
+        facility: i32,
+        heir: Account,
+    ) {
+        let seller = Account::Facility(facility);
+        let currency = super::lot_owner_currency(world, nodes, heir);
+        debug_assert_eq!(currency, super::lot_owner_currency(world, nodes, seller));
+        let markets = world.get_mut::<Self>();
+        assert!(markets.has_free_lots(seller));
+        let cells: BTreeSet<_> = markets.lots_owned_by(seller, None).map(|l| l.0).collect();
+        markets.move_storage_debts(seller, heir);
+        markets.transfer_lot_title(seller, heir, None, Some(&cells));
+        for cell in cells {
+            if currency != Some(node_currency(nodes, markets.market_for_cell(cell))) {
+                markets.lots.reserve_for_foreign_settlement(cell, heir);
+            }
+        }
+    }
+
     /// Leave each lot in shelf order and preserve its acquisition currency across account changes.
     pub(crate) fn transfer_company_stock(
         &mut self,
@@ -356,6 +401,63 @@ impl MarketStore {
         );
     }
 
+    /// The lots of a bankrupt row, with what it owes for their storage, pass to its estate; their
+    /// (cell, sequence). Nothing may hold them by then but a buyer's order.
+    pub(crate) fn transfer_to_estate(&mut self, row: i32, estate: i32) -> Vec<(usize, u64)> {
+        let (seller, recipient) = (Account::Merchant(row), Account::Group(estate));
+        let lots = self.lots_owned_by(seller, None);
+        let lots: Vec<_> = lots.map(|(cell, lot)| (cell, lot.sequence)).collect();
+        self.move_storage_debts(seller, recipient);
+        self.transfer_lot_title(seller, recipient, None, None);
+        lots
+    }
+
+    /// The lots of an owner without what is reserved, pledged or held for an agency.
+    pub(crate) fn free_lots<'a>(
+        &'a self,
+        owner: Account,
+        cells: Option<&'a BTreeSet<usize>>,
+    ) -> impl Iterator<Item = (usize, LotFill)> + 'a {
+        self.lots_owned_by(owner, cells)
+            .filter(|(_, lot)| lot.agency.is_none())
+            .filter_map(|(cell, lot)| {
+                let units = self.lots.free_units(cell, &lot);
+                (units > 0).then(|| (cell, lot.allocate(units)))
+            })
+    }
+
+    /// Free units of single lots, by cell and sequence, pass to another owner. A whole lot keeps
+    /// its sequence; the units of a split one become the last lot of the cell with their part of
+    /// the cost, rounded down.
+    pub(crate) fn move_titled(
+        ctx: &mut SimContext,
+        from: Account,
+        to: Account,
+        chosen: &[(usize, u64, i32)],
+    ) {
+        if chosen.is_empty() {
+            return;
+        }
+        let nodes = ctx.services.get::<NodeTable>();
+        let currency = |owner| super::lot_owner_currency(&ctx.world, nodes, owner);
+        let implicit = currency(from).filter(|&source| Some(source) != currency(to));
+        let book = &mut ctx.world.get_mut::<Self>().lots;
+        for &(cell, sequence, units) in chosen {
+            book.move_lot(cell, sequence, units, (from, to, implicit));
+        }
+        let cells = chosen.iter().map(|&(cell, ..)| cell).collect();
+        Self::refresh_retitled_sale_currencies(ctx, from, to, Some(cells));
+    }
+
+    /// The units left of a lot; 0 once it is gone.
+    pub(crate) fn lot_units(&self, cell: usize, sequence: u64) -> i32 {
+        self.lots.lot(cell, sequence).map_or(0, |lot| lot.units)
+    }
+
+    pub(crate) fn lot_owner(&self, cell: usize, sequence: u64) -> Option<Account> {
+        self.lots.lot(cell, sequence).map(|lot| lot.owner)
+    }
+
     fn transfer_lot_title(
         &mut self,
         seller: Account,
@@ -363,21 +465,47 @@ impl MarketStore {
         implicit_currency: Option<i32>,
         cells: Option<&BTreeSet<usize>>,
     ) {
-        let retitle = |lots: &mut CellLots| {
+        let owned = self.owner_walk(seller, cells).map(|(cell, _)| cell);
+        let owned: BTreeSet<usize> = owned
+            .filter(|cell| cells.is_none_or(|cells| cells.contains(cell)))
+            .collect();
+        for cell in owned {
+            let lots = self.lots.cells.get_mut(&cell).expect("an owned cell");
             for lot in lots.entries.iter_mut().filter(|lot| lot.owner == seller) {
                 retitle_lot(lot, recipient, implicit_currency);
             }
-        };
-        match cells {
-            Some(cells) => cells.iter().for_each(|cell| {
-                if let Some(lots) = self.lots.cells.get_mut(cell) {
-                    retitle(lots);
-                }
-            }),
-            None => self.lots.cells.values_mut().for_each(retitle),
+            self.lots.retitled(cell, seller, recipient);
         }
         let debts = self.remove_market_fee_account(seller);
         debug_assert!(debts.is_empty());
+    }
+}
+
+impl LotBook {
+    fn move_lot(
+        &mut self,
+        cell: usize,
+        sequence: u64,
+        units: i32,
+        (from, to, implicit): (Account, Account, Option<i32>),
+    ) {
+        let lot = self.lot(cell, sequence).expect("a chosen lot");
+        assert!(lot.owner == from && lot.agency.is_none());
+        assert!((1..=self.free_units(cell, &lot)).contains(&units));
+        if units < lot.units {
+            let part = lot.allocate(units);
+            self.remove(cell, &[part]).expect("free units of the lot");
+            let currency = part.basis.and(part.basis_currency.or(implicit));
+            let moved = self.deposit(cell, to, units, part.intake_price, part.basis, currency);
+            assert!(moved, "the units fit back in their cell");
+            return;
+        }
+        let lots = self.cells.get_mut(&cell).expect("the cell of the lot");
+        let at = lots
+            .entries
+            .binary_search_by_key(&sequence, |lot| lot.sequence);
+        retitle_lot(&mut lots.entries[at.expect("the lot")], to, implicit);
+        self.retitled(cell, from, to);
     }
 }
 

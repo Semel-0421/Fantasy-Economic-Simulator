@@ -7,11 +7,12 @@
 //! itself changes) and tables the job never writes, and cash is compared at the time of applying,
 //! so every facility acts on exactly what the serial job would read. Testing builds compare every
 //! refreshed reading with a fresh one.
-use super::{clamp, Observe, ProductionJob, Spend, FACILITY_SAMPLE_EVERY};
+use super::{clamp, AidChoice, Observe, ProductionJob, Spend, FACILITY_SAMPLE_EVERY};
 use crate::agents::production::lines::AID_LINE;
 use crate::parallel::{ranges, ForkJoin};
 use crate::probe::{Counter, Probe};
 use crate::stats::production_accounts::Observation;
+use crate::stats::series::idle::Outcome;
 use crate::stats::Account;
 use fes_core::{Fx, SimDetail};
 use std::ops::Range;
@@ -97,9 +98,8 @@ pub(super) struct Plan {
     capacity: i64,
     output: Fx,
     input_cost: i64,
-    /// Worth of the outputs and of the aids that have a market, at the planned output.
+    /// Worth of the outputs that have a market, at the planned output.
     output_worth: i64,
-    aid_value: i64,
     /// The input and aid lines in line order.
     lines: Vec<LineRead>,
     /// Per line, its part of `seen`.
@@ -117,7 +117,6 @@ impl Plan {
                 p.output,
                 p.input_cost,
                 p.output_worth,
-                p.aid_value,
                 p.lines.clone(),
             )
         };
@@ -199,8 +198,14 @@ impl ProductionJob<'_> {
         for (f, plan) in batch.zip(plans) {
             let sampled = probe.sampled(Counter::ProductionFacility, FACILITY_SAMPLE_EVERY);
             let total = sampled.timer();
+            let capacity = plan
+                .as_ref()
+                .map_or_else(|| self.output_capacity(f), |plan| plan.capacity);
+            self.idle.open(f, capacity);
             if let Some(mut plan) = plan {
-                self.refresh(f, &mut plan, marks, &mut lines);
+                let on_event = &mut |event| observe(f, event);
+                let released = self.release_harvest(f, in_company_tax, on_event, marks);
+                self.renew(f, &mut plan, released, marks, &mut lines);
                 #[cfg(feature = "testing")]
                 assert!(
                     plan.same(&self.plan(f)),
@@ -214,28 +219,39 @@ impl ProductionJob<'_> {
         lines
     }
 
+    /// A release changes what the plan was read from, and another seller of coin metal the crown's
+    /// budget; else only what others changed is read again.
+    fn renew(
+        &self,
+        f: usize,
+        plan: &mut Plan,
+        released: bool,
+        marks: &CellMarks,
+        lines: &mut Refreshed,
+    ) {
+        if released || self.makes_coin_metal(f) {
+            *plan = self.plan(f);
+        } else {
+            self.refresh(f, plan, marks, lines);
+        }
+    }
+
+    fn makes_coin_metal(&self, f: usize) -> bool {
+        self.range(f)
+            .filter(|&k| self.lines.is_input[k] == 0)
+            .any(|k| self.metal.goods.contains_key(&self.lines.good[k]))
+    }
+
     /// What `run_facility` reads before it changes anything but the store caps.
     fn plan(&self, f: usize) -> Plan {
         let node = self.facility_node[f] as usize;
         let detailed = self.node_detail[node] == SimDetail::Detailed as u8;
         let output = self.planned_output(f, detailed);
-        let (mut output_worth, mut aid_value) = (0, 0);
-        for k in self.range(f) {
-            if self.lines.cell[k] < 0 {
-                continue;
-            }
-            match self.lines.is_input[k] {
-                0 => output_worth += self.worth(k, output),
-                AID_LINE => aid_value += self.worth(k, output),
-                _ => {}
-            }
-        }
         let mut plan = Plan {
             capacity: self.output_capacity(f),
             output,
             input_cost: self.input_cost(f, output),
-            output_worth,
-            aid_value,
+            output_worth: self.output_worth(f, output),
             lines: Vec::new(),
             cells: Vec::new(),
             seen: Vec::new(),
@@ -252,15 +268,24 @@ impl ProductionJob<'_> {
     /// One line's reading on the current state, noting the cells read in `seen`.
     fn read_line(&self, f: usize, k: usize, output: Fx, seen: &mut Vec<u32>) -> LineRead {
         let need = self.market_need(f, k, output);
+        let stored = Spend {
+            lowest: self.stored_grade(f, k, output),
+            ..Spend::default()
+        };
         if need == 0 {
             return LineRead {
                 k,
                 need,
-                spend: Some(Spend::default()),
+                spend: Some(stored),
                 bid_available: 0,
             };
         }
-        let spend = self.spend_in_reach_seen(f, k, need, |cell| seen.push(cell as u32));
+        let spend = self
+            .spend_in_reach_seen(f, k, need, |cell| seen.push(cell as u32))
+            .map(|mut spend| {
+                spend += stored;
+                spend
+            });
         #[cfg(feature = "testing")]
         assert_eq!(
             spend.is_none(),
@@ -324,38 +349,35 @@ impl ProductionJob<'_> {
             },
         );
         let Some(spend) = stocked else {
+            let outcome = self.short_outcome(f, plan.input_cost, plan.output_worth);
+            self.idle.close(f, outcome);
             self.bid_from_plan(f, plan);
             return;
         };
         if spend.total() > self.facility_cash[f] {
+            self.idle.close(f, Outcome::NoCash);
             return;
         }
         // `try_aids`.
-        let cash = self.facility_cash[f];
-        let may_bid = plan.aid_value < plan.output_worth && spend.total() + plan.aid_value <= cash;
-        let (mut aided, mut has_aids, mut aid_cost) = (true, false, Spend::default());
-        for line in plan.lines.iter().filter(is_aid) {
-            has_aids = true;
-            if let Some(cost) = line.spend {
-                aid_cost += cost;
-                continue;
-            }
-            aided = false;
+        let mut aid = None;
+        if let Some(line) = plan.lines.iter().find(is_aid) {
             let cell = lines.cell[line.k];
-            if cell >= 0 && may_bid {
-                self.bid_read(cell as usize, line.need, line.bid_available);
+            match self.choose_aid(f, line.k, plan.output, spend, line.spend, line.need) {
+                AidChoice::Buy { grant } => aid = Some(grant),
+                AidChoice::Bid => self.bid_read(cell as usize, line.need, line.bid_available),
+                AidChoice::Skip => {}
             }
         }
-        let aided = aided && spend.total() + aid_cost.total() <= self.facility_cash[f];
-        if self.has_output_room(f, plan.output) {
-            let unaided = has_aids && !aided;
-            let output = plan.output;
-            self.make_goods(f, output, aided, unaided, in_company_tax, observe, marks);
+        let week = self.week_with_room(f, plan.output, aid);
+        self.idle.close(f, Self::room_outcome(&week));
+        if let Some(week) = week {
+            self.make_goods(f, week, in_company_tax, observe, marks);
         }
     }
 
     /// `bid_for_inputs` from a current reading.
     fn bid_from_plan(&mut self, f: usize, plan: &Plan) {
+        self.note_lacks(f, plan.output, plan.input_cost, plan.output_worth);
         if plan.input_cost >= plan.output_worth || plan.input_cost > self.facility_cash[f] {
             return;
         }

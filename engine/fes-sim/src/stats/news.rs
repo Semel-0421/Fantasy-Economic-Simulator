@@ -29,6 +29,19 @@ pub enum ArticleKind {
     RedFlag,
     FraudRumour,
     ContractBroken,
+    Debasement,
+    RecoinageStarted,
+    RecoinageCompleted,
+    StandardCoinChanged,
+    EmergencyStarted,
+    EmergencyEnded,
+}
+
+impl ArticleKind {
+    /// N2: news of a nation's money, which names the nation.
+    pub(crate) fn of_money(self) -> bool {
+        self >= Self::Debasement
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -36,6 +49,7 @@ pub(crate) struct NewsSignal {
     pub continent: i32,
     pub subject: Option<i32>,
     pub kind: ArticleKind,
+    pub nation: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +59,8 @@ pub struct Article {
     pub subject: Option<i32>,
     pub kind: ArticleKind,
     pub sentiment: i32,
+    /// The nation of an article about money: the issuer where a standard coin changed.
+    pub nation: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -85,6 +101,7 @@ fn release_signals(ctx: &SimContext, signals: &mut Vec<NewsSignal>) {
                     continent,
                     subject: None,
                     kind: ArticleKind::OfficeRelease,
+                    nation: None,
                 });
             }
         }
@@ -105,6 +122,7 @@ fn release_signals(ctx: &SimContext, signals: &mut Vec<NewsSignal>) {
             continent,
             subject: Some(group as i32),
             kind,
+            nation: None,
         };
         if let Some(filing) = public.filter(|filing| {
             let old = filings.latest_public(group, false, prior, lag);
@@ -172,17 +190,18 @@ fn edition_articles(
     let mut rng = ctx.random_for("news.editorial", continent, paper as u32);
     for signal in signals.iter().filter(|s| s.continent == continent) {
         use ArticleKind::*;
-        let official = matches!(
-            signal.kind,
-            StateDecision | FraudDetected | OfficeRelease | Disclosure
-        );
+        let official = signal.kind.of_money()
+            || matches!(
+                signal.kind,
+                StateDecision | FraudDetected | OfficeRelease | Disclosure
+            );
         if (paper == Paper::Gazette) != official {
             continue;
         }
         let mut sentiment = match signal.kind {
-            FraudDetected | Bankruptcy => -600,
+            FraudDetected | Bankruptcy | Debasement | EmergencyStarted => -600,
             RedFlag | FraudRumour => -350,
-            Contract => 350,
+            Contract | RecoinageStarted | RecoinageCompleted | EmergencyEnded => 350,
             ContractBroken => -350,
             _ => 0,
         };
@@ -203,6 +222,7 @@ fn edition_articles(
             subject: signal.subject,
             kind: signal.kind,
             sentiment: sentiment.clamp(-1000, 1000),
+            nation: signal.nation,
         });
     }
     articles

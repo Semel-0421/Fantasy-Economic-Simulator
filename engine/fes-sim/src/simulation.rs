@@ -270,18 +270,30 @@ impl Simulation {
                 header.data_hash, sim.data_hash
             )));
         }
+        crate::agents::tile_works::prepare_load(&mut sim.ctx, &sections)?;
         sim.ctx.world.load_sections(&sections)?;
         let reason = unsettled_pooled_state(&sim.ctx.world);
         if let Some(reason) = reason {
             return Err(SimError::Invalid(format!("Save turn {} contains {reason} without identifiable counterparties. Keep the original for an explicit migration, or start a new game.", header.turn)));
         }
+        crate::agents::private_banks::validate(&sim.ctx)?;
+        crate::agents::private_banks::lender::rate_older_loans(&mut sim.ctx.world);
+        crate::agents::intermediation::agency::owe_older_commissions(&mut sim.ctx.world);
         if let Some(markets) = sim.ctx.world.try_get::<crate::economy::MarketStore>() {
             markets.validate_lot_owners(&sim.ctx)?;
+            crate::agents::receipts::validate(&sim.ctx)?;
+            crate::economy::sovereign_sales::validate_offers(&sim.ctx)?;
+            crate::economy::credibility::validate_supply(&sim.ctx)?;
+            crate::economy::hoards::validate(&sim.ctx)?;
+            crate::agents::known_quotes::validate(&sim.ctx)?;
             crate::economy::MarketStore::refresh_sale_currencies(&mut sim.ctx);
         }
         validate_cargo(&sim.ctx)?;
         crate::agents::credit::validate_secured_bills(&sim.ctx)?;
+        crate::economy::fiscal::validate(&sim.ctx.world)?;
+        debug_assert!(crate::agents::banks::claims_fit(&sim.ctx.world));
         crate::stats::load_section(&mut sim.ctx.world, &stats)?;
+        crate::agents::road_works::validate(&sim.ctx)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;
         sim.pipeline.notify_loaded(&mut sim.ctx)?;
         Ok(sim)

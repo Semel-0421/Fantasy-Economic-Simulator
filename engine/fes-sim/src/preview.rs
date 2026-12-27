@@ -4,10 +4,12 @@
 use crate::agents::credit::{BondOffers, CreditStats};
 use crate::agents::player::PlayerState;
 use crate::commands::player_command::PlayerCommand;
+use crate::commands::securities::SharesSold;
 use crate::commands::trade::{ConsignmentChanged, GoodsTraded};
-use crate::commands::{Command, CommandResult};
+use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
 use crate::economy::markets::LotBook;
+use crate::economy::settlement::shelf_stock;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::scenario::ScenarioRules;
 use crate::simulation::Simulation;
@@ -18,26 +20,33 @@ use crate::views::{self, CargoView, ConsignmentView, PurseView};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CommandPreview {
     /// Why this command would be rejected, or `None` when it applies.
-    pub error: Option<String>,
+    pub error: Option<RejectReason>,
     pub purse: PurseView,
     pub cargo: CargoView,
-    /// (good, stock) of the market where the player then stands.
+    /// (good, stock) of the market where the player then stands; empty when `purse.on_the_road`.
     pub stock: Vec<(i32, i32)>,
     pub consignments: Vec<ConsignmentView>,
     pub trades: Vec<GoodsTraded>,
     pub consignment_changes: Vec<ConsignmentChanged>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub share_sales: Vec<SharesSold>,
 }
 
 /// The player's position now, with `error` as the command's answer.
-pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
-    let node = ctx.world.get::<PlayerState>().node as usize;
+pub fn position(ctx: &SimContext, error: Option<RejectReason>) -> CommandPreview {
+    let player = ctx.world.get::<PlayerState>();
+    let (node, on_the_road) = (player.node as usize, player.is_travelling());
     let markets = ctx.world.get::<MarketStore>();
     let goods = ctx.services.database.goods.len() as i32;
     let stock = (0..goods)
+        .filter(|_| !on_the_road)
         .filter_map(|g| {
             markets
                 .try_find_cell(node, g)
-                .map(|c| (g, markets.stock[c].saturating_add(markets.owned_units(c))))
+                .map(|c| (g, shelf_stock(ctx, c)))
         })
         .collect();
     CommandPreview {
@@ -48,17 +57,18 @@ pub fn position(ctx: &SimContext, error: Option<String>) -> CommandPreview {
         consignments: views::consignments(ctx),
         trades: Vec::new(),
         consignment_changes: Vec::new(),
+        share_sales: Vec::new(),
     }
 }
 
 /// Validates then applies (only on `Ok`), as the Commands phase does; returns the rejection.
-fn run(ctx: &mut SimContext, cmd: &dyn Command) -> Option<String> {
+fn run(ctx: &mut SimContext, cmd: &dyn Command) -> Option<RejectReason> {
     cmd.prepare(ctx);
     let result = cmd.validate(ctx);
     if result == CommandResult::Ok {
         cmd.apply(ctx);
     }
-    result.reject().map(|reason| reason.text)
+    result.reject()
 }
 
 /// Only the large components' columns written by commands and their helpers (market flows,
@@ -159,7 +169,9 @@ impl Simulation {
         // Previewed transactions belong to the hypothetical run.
         let journal = std::mem::take(&mut ctx.world.journal);
         let bonds = std::mem::take(&mut ctx.world.bond_evidence);
+        let wages = std::mem::take(&mut ctx.world.stats_series.public_wages);
         let fraud = ctx.world.fraud.clone();
+        let losses = ctx.world.loss_evidence.clone();
         let reported = ctx.world.group_statements.reported.clone();
         let filing_count = ctx.world.group_statements.len();
         let basis = ctx.world.facility_basis.clone();
@@ -190,11 +202,13 @@ impl Simulation {
         let mut out = position(ctx, error);
         out.trades = ctx.events.pending_since(trade_start).copied().collect();
         out.consignment_changes = ctx.events.pending_since(trade_start).copied().collect();
+        out.share_sales = ctx.events.pending_since(trade_start).copied().collect();
         for s in &world {
             ctx.world
                 .load_section(s)
                 .expect("a world reads back its own sections");
         }
+        debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
         if columns_only {
             self.preview_scratch.put_back(ctx);
         }
@@ -203,7 +217,9 @@ impl Simulation {
         ctx.world.journal = journal;
         ctx.world.facility_basis = basis;
         ctx.world.bond_evidence = bonds;
+        ctx.world.stats_series.public_wages = wages;
         ctx.world.fraud = fraud;
+        ctx.world.loss_evidence = losses;
         ctx.world.group_statements.truncate(filing_count);
         ctx.world.group_statements.reported = reported;
         out

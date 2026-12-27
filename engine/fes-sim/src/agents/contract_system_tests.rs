@@ -6,14 +6,18 @@ use crate::SimulationBuilder;
 use fes_core::testing::flat_free_data_dir;
 use fes_data::FileDataSource;
 
+fn delivery_world() -> crate::Simulation {
+    let source = FileDataSource::new(flat_free_data_dir());
+    SimulationBuilder::from_data(&source, 1)
+        .and_then(|b| b.build())
+        .unwrap()
+}
+
 #[test]
 fn prepaid_delivery_releases_sellers_cost_and_books_full_consideration() {
     use crate::economy::markets::InventoryBasis;
 
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
-        .and_then(|b| b.build())
-        .unwrap();
+    let mut sim = delivery_world();
     let ctx = sim.context_mut();
     let markets = ctx.world.get::<MarketStore>();
     let (from, to) = (0..markets.cell_count())
@@ -161,10 +165,10 @@ fn add_carriers(ctx: &mut SimContext) {
     let carrier = ctx
         .world
         .get_mut::<GroupTable>()
-        .add(KIND_CARRIER, 0, -1, 1_000_000, false);
+        .add(KIND_CARRIER, 0, -1, 100_000_000, false);
     let agents = ctx.world.get_mut::<AgentTable>();
     for node in 0..nodes {
-        let row = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 1_000);
+        let row = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 100_000);
         agents.group[row] = carrier;
     }
 }
@@ -195,7 +199,7 @@ fn signing_world(workers: usize) -> crate::Simulation {
     let mut sim = crate::Simulation::load(db.clone(), map.clone(), bytes).expect("load");
     sim.set_workers(workers);
     for c in &mut sim.context_mut().world.get_mut::<GroupTable>().cash {
-        *c += 1_000_000;
+        *c += 100_000_000;
     }
     let ctx = sim.context_mut();
     add_carriers(ctx);
@@ -267,7 +271,8 @@ fn sign_nation_routes(s: &mut Signer<'_>, n: i32, routes: &mut Vec<Option<Contra
     }
 }
 
-#[test]
+/// Runs inside `signing_is_the_same_for_any_worker_count`: both need the year-in world, which each
+/// nextest process steps again.
 fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
     let compared = with_signer(1, |s| {
         let mut compared = 0;
@@ -276,7 +281,10 @@ fn cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals() {
         }
         compared
     });
-    assert!(compared > 5, "the run scanned: {compared}");
+    assert!(
+        compared > 5,
+        "cached_gap_scan_matches_the_plain_scan: the run scanned: {compared}"
+    );
 }
 
 /// What a signing run leaves: each scan's route, the contract table, the refusals and the cash.
@@ -328,6 +336,7 @@ fn signing_run(workers: usize) -> (Signed, u64) {
 
 #[test]
 fn signing_is_the_same_for_any_worker_count() {
+    cached_gap_scan_matches_the_plain_scan_through_signs_and_refusals();
     let (serial, ahead) = signing_run(1);
     assert_eq!(ahead, 0, "one worker plans nothing ahead");
     assert!(serial.contracts.len() > 2, "signed: {:?}", serial.contracts);
@@ -359,10 +368,7 @@ fn raid_losses_leave_transit_and_rejoin_the_tender_once() {
     use crate::agents::intermediation::{DeliveryTerm, Loss, LossCause, Settlement};
     use crate::agents::merchants::AgentTable;
 
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut sim = SimulationBuilder::from_data(&source, 1)
-        .and_then(|b| b.build())
-        .unwrap();
+    let mut sim = delivery_world();
     let ctx = sim.context_mut();
     let markets = ctx.world.get::<MarketStore>();
     let (from, to) = (0..markets.cell_count())
@@ -377,9 +383,9 @@ fn raid_losses_leave_transit_and_rejoin_the_tender_once() {
     let (seller, buyer, id) = supply_between(ctx, (from, to), 8, turn + 2, 0);
     let from_node = ctx.world.get::<MarketStore>().market_for_cell(from);
     let groups = ctx.world.get_mut::<GroupTable>();
-    groups.cash[seller as usize] = 1_000;
-    groups.cash[buyer as usize] = 1_000;
-    let carrier = groups.add(KIND_CARRIER, from_node, -1, 1_000_000, false);
+    groups.cash[seller as usize] = 100_000;
+    groups.cash[buyer as usize] = 100_000;
+    let carrier = groups.add(KIND_CARRIER, from_node, -1, 100_000_000, false);
     let agents = ctx.world.get_mut::<AgentTable>();
     let row = agents.add(from_node, OWNER_NPC, 1, MODE_AUTOMATED, 0);
     agents.group[row] = carrier;
@@ -425,7 +431,7 @@ fn raid_losses_leave_transit_and_rejoin_the_tender_once() {
 
 /// A new seller and buyer wholesaler at the two cells' markets and a supply row between them at
 /// 10 coins a unit; returns (seller, buyer, supply id).
-pub(super) fn supply_between(
+pub(crate) fn supply_between(
     ctx: &mut SimContext,
     (from, to): (usize, usize),
     quantity: i32,
@@ -458,4 +464,53 @@ pub(super) fn supply_between(
         buyer,
         *table.intermediation.supply_ids.last().unwrap(),
     )
+}
+
+/// A grain contract delivers no more a week than the seller's stock holds out to the next
+/// harvest; without the rule it runs on the whole shelf.
+#[test]
+fn a_grain_contract_leaves_the_stock_until_the_next_harvest() {
+    let quantities = [5, 0].map(|keep| {
+        with_signer(1, |s| {
+            let db = std::sync::Arc::make_mut(&mut s.ctx.services.database);
+            db.config.seasons_keep_spoil_permille = keep;
+            let goods = db.goods.clone();
+            let stock_weeks = db.config.contract_stock_weeks;
+            let markets = s.markets();
+            let cells: Vec<usize> = (0..markets.cell_count())
+                .filter(|&c| goods[markets.cell_good[c] as usize].base_key == "grain")
+                .collect();
+            let nation = |c: usize| s.banks().nation_of(s.nodes(), markets.market_for_cell(c));
+            let from = cells[0];
+            let to = *cells[1..]
+                .iter()
+                .find(|&&c| {
+                    nation(c) == nation(from) && markets.cell_good[c] == markets.cell_good[from]
+                })
+                .expect("two grain markets of a nation");
+            let route = ContractRoute {
+                from_cell: from as i32,
+                to_cell: to as i32,
+                from_node: markets.market_for_cell(from),
+                to_node: markets.market_for_cell(to),
+            };
+            let base = goods[markets.cell_good[from] as usize].id.base_index();
+            let calendar = s.ctx.services.get::<crate::seasons::calendar::Calendar>();
+            let wait = calendar.weeks_to_next_start(route.from_node, base, s.ctx.turn());
+            let wait = wait.unwrap();
+            assert!(wait > stock_weeks, "a harvest too near to tell");
+            let (seller, buyer) = (0, 1);
+            let markets = s.ctx.world.get_mut::<MarketStore>();
+            let held = markets.owned_units(from);
+            let units = 100 * wait * stock_weeks - held;
+            assert!(markets.consign_owned(from, Account::Group(seller), units));
+            (markets.price[from], markets.price[to]) = (100, 10_000);
+            s.ctx.world.get_mut::<DemandForecast>().forecast[to] = 1 << 30;
+            s.ctx.world.get_mut::<GroupTable>().cash[buyer as usize] = 1 << 40;
+            let terms = s.agree_terms(route, buyer, seller).expect("terms");
+            (terms.quantity, 100 * stock_weeks, 100 * wait)
+        })
+    });
+    let [(kept, share, _), (whole, _, all)] = quantities;
+    assert_eq!((kept, whole), (share, all));
 }

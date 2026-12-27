@@ -9,8 +9,12 @@ use super::{
 };
 use crate::agents::cargo::CargoLot;
 use crate::agents::groups::business_blocked;
+use crate::agents::merchants::exits::dormancy::rests;
+use crate::agents::receipts::ReceiptBook;
 use crate::agents::ContractTable;
-use crate::economy::markets::{lot_owner_currency, InventoryBasis, LotBook, LotFill, ShelfCustody};
+use crate::economy::markets::{
+    is_sovereign, lot_owner_currency, InventoryBasis, LotBook, LotFill, ShelfCustody,
+};
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
 };
@@ -109,7 +113,9 @@ pub fn sign(
         .ok_or_else(reject)?;
     let currency = lot_owner_currency(&ctx.world, nodes, agreement.consignor).ok_or_else(reject)?;
     let market_currency = node_currency(nodes, agreement.destination);
-    if business_blocked(&ctx.world, agreement.consignor)
+    if is_sovereign(agreement.consignor)
+        || is_sovereign(agreement.custodian)
+        || business_blocked(&ctx.world, agreement.consignor)
         || business_blocked(&ctx.world, agreement.custodian)
         || !is_signing_row(&ctx.world, agreement.agent_row, agreement.custodian)
         || agreement.consignor.canonical(&ctx.world) == agreement.custodian.canonical(&ctx.world)
@@ -157,11 +163,7 @@ fn is_signing_row(world: &WorldState, row: i32, agent: Account) -> bool {
     matches!(agent, Account::Group(group)
         if super::hiring::payroll_employer(world, row) == Some(group))
         && !row_is_committed(world, row)
-        && !world
-            .get::<ContractTable>()
-            .custody
-            .pending_rows
-            .contains_key(&row)
+        && !rests(world, row)
 }
 
 /// Deposit the contract's already removed goods into custody at its fixed destination.
@@ -464,7 +466,8 @@ pub(crate) fn settle_sale(
         gross,
         commission,
     });
-    terms.commission_balance += commission - paid;
+    let unpaid = terms.commission_debt(commission - paid, turn);
+    contracts.intermediation.debts.extend(unpaid);
     add_claim(
         contracts,
         id,
@@ -472,6 +475,35 @@ pub(crate) fn settle_sale(
         turn,
         reimbursement - reimbursed,
     );
+}
+
+impl AgencyTerms {
+    /// What the consignor still owes the agent of a commission due in `week`.
+    fn commission_debt(&self, outstanding: i64, week: i32) -> Option<Debt> {
+        (outstanding > 0).then_some(Debt {
+            debtor: self.consignor,
+            creditor: self.custodian,
+            currency: self.currency,
+            kind: DebtKind::Commission,
+            accrual_turn: week,
+            row: None,
+            outstanding,
+        })
+    }
+}
+
+/// The unpaid commissions of a save before version 16 become debts of the week of loading. A later
+/// save holds none.
+pub(crate) fn owe_older_commissions(world: &mut WorldState) {
+    let week = world.get::<crate::SimClock>().turn;
+    let Some(contracts) = world.try_get_mut::<ContractTable>() else {
+        return;
+    };
+    let state = &mut contracts.intermediation;
+    for terms in state.agencies.values_mut() {
+        let unpaid = std::mem::take(&mut terms.commission_balance);
+        state.debts.extend(terms.commission_debt(unpaid, week));
+    }
 }
 
 fn pay(
@@ -654,7 +686,8 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
     let reject = || SimError::Invalid("Invalid agency shelf custody in the save.".into());
     let contracts = ctx.world.try_get::<ContractTable>();
     let mut held = BTreeMap::new();
-    validate_held_lots(markets, contracts, &mut held)?;
+    count_held_lots(markets, contracts, markets.titled_lots(), &mut held).ok_or_else(reject)?;
+    hold_open_purchases(ctx, markets, contracts, &mut held)?;
     let Some(contracts) = contracts else {
         return Ok(());
     };
@@ -691,6 +724,8 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
                 !transports.insert(id) || !matches_transport(contracts, terms, shelf.good, id)
             })
             || terms.consignor == terms.custodian
+            || is_sovereign(terms.consignor)
+            || is_sovereign(terms.custodian)
             || lot_owner_currency(&ctx.world, nodes, terms.consignor) != Some(terms.currency)
             || lot_owner_currency(&ctx.world, nodes, terms.custodian).is_none()
             || !(0..markets.market_count() as i32).contains(&terms.destination)
@@ -702,6 +737,23 @@ pub(crate) fn validate_shelf(ctx: &SimContext, markets: &MarketStore) -> Result<
         }
     }
     Ok(())
+}
+
+/// Units of an open purchase still count as held by their contract: the sale is recorded when
+/// the input window closes.
+fn hold_open_purchases(
+    ctx: &SimContext,
+    markets: &MarketStore,
+    contracts: Option<&ContractTable>,
+    held: &mut BTreeMap<i32, i64>,
+) -> Result<(), SimError> {
+    let book = ctx.world.try_get::<ReceiptBook>();
+    let open = book.into_iter().flat_map(ReceiptBook::open);
+    let lots = open
+        .flat_map(|r| &r.fills)
+        .filter_map(|fill| Some((fill.cell, fill.source?)));
+    count_held_lots(markets, contracts, lots, held)
+        .ok_or_else(|| SimError::Invalid("Invalid agency purchase in the save.".into()))
 }
 
 fn matches_transport(contracts: &ContractTable, terms: &AgencyTerms, good: i32, id: i32) -> bool {
@@ -763,7 +815,6 @@ fn invalid_shelf_activity(
 ) -> bool {
     terms.penalty < 0
         || !(0..=terms.penalty).contains(&terms.penalty_balance)
-        || terms.commission_balance < 0
         || terms.recalls < 0
         || terms.cash_compensated_units < 0
         || terms.losses.iter().any(|loss| loss.units <= 0)
@@ -796,38 +847,32 @@ fn invalid_shelf_activity(
             .is_some_and(|week| week >= now || week < terms.signed_turn)
 }
 
-fn validate_held_lots(
+/// Adds the agency lots among `lots` to the units held by their contracts; `None` if one of them
+/// does not match its contract.
+fn count_held_lots(
     markets: &MarketStore,
     contracts: Option<&ContractTable>,
+    lots: impl Iterator<Item = (usize, LotFill)>,
     held: &mut BTreeMap<i32, i64>,
-) -> Result<(), SimError> {
-    let reject = || SimError::Invalid("Invalid agency shelf custody in the save.".into());
-    for (cell, lot) in markets.titled_lots() {
+) -> Option<()> {
+    for (cell, lot) in lots {
         let Some(custody) = lot.agency else { continue };
-        let contract = contracts.ok_or_else(reject)?;
-        let shelf = contract
-            .agency_shelf
-            .get(&custody.contract)
-            .ok_or_else(reject)?;
-        let terms = contract
-            .intermediation
-            .agencies
-            .get(&custody.contract)
-            .ok_or_else(reject)?;
+        let shelf = contracts?.agency_shelf.get(&custody.contract)?;
+        let terms = contracts?.intermediation.agencies.get(&custody.contract)?;
         if terms.closed_turn.is_some()
             || shelf.arrived.is_none()
             || lot.sequence < terms.lot as u64
             || (terms.transport_contract.is_none() && lot.sequence != terms.lot as u64)
             || lot.owner != terms.consignor
             || custody.custodian != terms.custodian
+            || markets.cell_good.get(cell) != Some(&shelf.good)
             || terms.destination != markets.market_for_cell(cell)
-            || shelf.good != markets.cell_good[cell]
         {
-            return Err(reject());
+            return None;
         }
         *held.entry(custody.contract).or_default() += i64::from(lot.units);
     }
-    Ok(())
+    Some(())
 }
 
 #[cfg(test)]

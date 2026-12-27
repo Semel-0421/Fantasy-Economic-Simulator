@@ -99,7 +99,7 @@ impl TurnPipeline {
     /// Runs the system with this id once, outside a turn (used by the step-replay harness).
     pub fn run_system(&mut self, id: &str, ctx: &mut SimContext) -> Result<(), SimError> {
         match self.systems.iter_mut().find(|s| s.id() == id) {
-            Some(s) => s.execute(ctx),
+            Some(s) => run_step(s.as_mut(), ctx),
             None => Err(SimError::Invalid(format!(
                 "no system '{id}' in the pipeline"
             ))),
@@ -151,12 +151,12 @@ impl TurnPipeline {
             let phase = self.systems[i].phase();
             while i < self.systems.len() && self.systems[i].phase() == phase {
                 let start = now();
-                self.systems[i].execute(ctx)?;
+                run_step(self.systems[i].as_mut(), ctx)?;
                 times.push((self.systems[i].id(), now() - start));
                 i += 1;
             }
             let start = now();
-            ctx.dispatch_events()?;
+            dispatch_phase(ctx)?;
             times.push(("dispatch", now() - start));
         }
         finish_turn(ctx)?;
@@ -185,11 +185,11 @@ impl TurnPipeline {
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
             while i < self.systems.len() && self.systems[i].phase() == phase {
-                self.systems[i].execute(ctx)?;
+                run_step(self.systems[i].as_mut(), ctx)?;
                 observe(&format!("system:{}", self.systems[i].id()), ctx)?;
                 i += 1;
             }
-            ctx.dispatch_events()?;
+            dispatch_phase(ctx)?;
             observe(&format!("dispatch:{phase:?}"), ctx)?;
         }
         finish_turn(ctx)?;
@@ -202,10 +202,10 @@ impl TurnPipeline {
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
             while i < self.systems.len() && self.systems[i].phase() == phase {
-                self.systems[i].execute(ctx)?;
+                run_step(self.systems[i].as_mut(), ctx)?;
                 i += 1;
             }
-            ctx.dispatch_events()?;
+            dispatch_phase(ctx)?;
         }
         finish_turn(ctx)?;
         Ok(())
@@ -224,6 +224,12 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         .services
         .try_get::<crate::builder::ContractsRemoved>()
         .is_none();
+    if contracts {
+        ctx.timed("begin:grow_late_debts", |ctx| {
+            let config = &ctx.services.database.config;
+            crate::agents::intermediation::interest::grow_late_debts(&mut ctx.world, config);
+        });
+    }
     let moving = contracts && relocation::opening_has_relocations(&ctx.world);
     if moving {
         // Collect the transient facility requests before an opening FX posting closes that window.
@@ -258,6 +264,24 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
             ctx.timed(label, MarketStore::refresh_sale_currencies);
         }
     }
+    // `open_quarter` may form a company: the claim columns follow for a save in the open week.
+    crate::agents::banks::sync_group_claims(&mut ctx.world);
+    debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
+    crate::economy::emergency::open_week(&mut ctx.world);
+    Ok(())
+}
+
+/// Runs one system. It may add a group: the claim columns follow before the next step sees them.
+pub(crate) fn run_step(system: &mut dyn System, ctx: &mut SimContext) -> Result<(), SimError> {
+    system.execute(ctx)?;
+    crate::agents::banks::sync_group_claims(&mut ctx.world);
+    Ok(())
+}
+
+/// Dispatches a phase's events, whose handlers may add a group as a system may.
+pub(crate) fn dispatch_phase(ctx: &mut SimContext) -> Result<(), SimError> {
+    ctx.dispatch_events()?;
+    crate::agents::banks::sync_group_claims(&mut ctx.world);
     Ok(())
 }
 
@@ -268,6 +292,10 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
             ctx.events.publish(sale);
         }
     });
+    ctx.timed(
+        "finish:write_offs",
+        crate::agents::private_banks::lender::publish_write_offs,
+    );
     ctx.timed("finish:bond_evidence", crate::stats::bond_evidence::close);
     ctx.timed(
         "finish:accrue_storage",
@@ -280,6 +308,10 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     if contracts {
         let finish_week = crate::agents::intermediation::agency::finish_week;
         ctx.timed("finish:agency_finish_week", finish_week);
+    }
+    if contracts {
+        let retained = crate::agents::intermediation::partnership::closing::pay_retained;
+        ctx.timed("finish:retained_companies", retained);
     }
     if let Some(nodes) = ctx.services.try_get::<NodeTable>().filter(|_| contracts) {
         let mut budget = ExchangeBudget::take(&mut ctx.world);
@@ -303,14 +335,35 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         budget.put_back(&mut ctx.world);
         tax?;
     }
+    ctx.timed(
+        "finish:surplus_levy",
+        crate::agents::labor_market::levy_surplus,
+    );
+    if contracts && ctx.services.try_get::<NodeTable>().is_some() {
+        let close = crate::agents::intermediation::partnership::week::close_merchant_week;
+        ctx.timed("finish:merchant_week", close)?;
+    }
+    // Package C1b: the week's tax is read while the journal still holds every record of the turn.
+    ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
     ctx.timed("finish:stats", crate::stats::finish_turn);
     if ctx.events.pending_len() > 0 {
-        ctx.timed("finish:dispatch", |ctx| ctx.dispatch_events())?;
+        ctx.timed("finish:dispatch", dispatch_phase)?;
     }
     ctx.timed("finish:news", crate::stats::news::finish_week);
     if contracts {
         ctx.timed("finish:utilisation_quarter", utilisation::finish_quarter);
+        // The statistics have closed the quarter and its journal: no posting names a cleared ID.
+        let clear = crate::agents::contracts::finished::clear_finished;
+        ctx.timed("finish:clear_agreements", clear);
     }
+    // Plan 4c V0: the year-end snapshot after the last wallet movement of week 51, before the
+    // new year's mint; the claim columns follow the group table for a save between turns.
+    ctx.timed(
+        "finish:fiscal_year_end",
+        crate::economy::fiscal_year::snapshot_year_end,
+    );
+    crate::agents::banks::sync_group_claims(&mut ctx.world);
+    debug_assert!(crate::agents::banks::claims_fit(&ctx.world));
     crate::turn_opening::reset(ctx);
     ctx.clock_mut().advance();
     Ok(())

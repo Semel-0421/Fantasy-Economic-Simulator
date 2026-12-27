@@ -4,6 +4,7 @@
 use super::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
 use super::foreign::{MarketExchange, SupplyDraft};
 use crate::economy::markets::{CellTitles, MODIFIER_TARGETS};
+use crate::economy::treasure::metal_content;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::probe::Counter;
 use fes_core::Fx;
@@ -46,6 +47,11 @@ pub struct Scratch<'a> {
     /// Per cell: its households' weekly wish, worked out before the pass changes anything
     /// (`survey_wishes`); empty or `None` where it was not.
     pub wishes: Vec<Option<super::demand::WeeklyWish>>,
+    /// The food groups' cells, settled before the pass changes anything.
+    pub groups: super::fresh::FreshGroups,
+    /// Per cell of a kept seasonal good; empty where no price is stepped.
+    pub kept: Vec<Option<crate::seasons::offer::KeptShelf>>,
+    pub min_offer_weeks: i32,
 }
 
 /// The mutable state a pricing job works on.
@@ -55,6 +61,8 @@ pub struct Books<'a> {
     pub cash: &'a mut HouseholdCash,
     pub necessity_wanted: &'a mut [i64],
     pub necessity_met: &'a mut [i64],
+    /// `WeekDemand::unmet`: per cell, the wish no shelf in reach filled.
+    pub unmet: &'a mut [i64],
     /// `prepare`d with `Scratch::demand` before the first cell.
     pub curve: &'a mut CurveMemo,
 }
@@ -112,6 +120,7 @@ pub struct Tally {
 
 /// Takes the buyer's own free lots off the cell's shelf, up to `units`; returns the units taken.
 /// Without own free lots the withdrawal takes nothing and changes nothing.
+/// Treasure stays on the shelf: its stock falls only by sale (4m W3, W6).
 fn withdraw_own_lots(
     fx: &MarketExchange<'_>,
     m: &mut MarketStore,
@@ -120,6 +129,9 @@ fn withdraw_own_lots(
     units: i64,
     titles: CellTitles,
 ) -> i64 {
+    if titles.own > 0 && metal_content(fx.world, m.cell_good[c]).is_some() {
+        return 0;
+    }
     if titles.owned > 0 && titles.own > 0 {
         let probe = fx.world.probe();
         probe.count_with(Counter::PricingWithdrawLots, || {
@@ -273,7 +285,26 @@ impl Scratch<'_> {
         (units, value)
     }
 
+    /// The cell's wish: its group's portion, or its own demand.
     pub(super) fn wish(
+        &self,
+        market: usize,
+        c: usize,
+        price: i32,
+        value_mul: i64,
+        m: &MarketStore,
+        curve: &mut CurveMemo,
+    ) -> super::demand::WeeklyWish {
+        self.groups
+            .wish(c, &self.demand, Some(curve), price)
+            .unwrap_or_else(|| {
+                let good = m.cell_good[c] as usize;
+                self.own_wish(market, good, price, value_mul, m, curve)
+            })
+    }
+
+    /// Demand of a good on its own, whatever group it is in.
+    pub(super) fn own_wish(
         &self,
         market: usize,
         good: usize,
@@ -316,7 +347,6 @@ impl Scratch<'_> {
     ) {
         let m = &mut *b.markets;
         let cash = &mut *b.cash;
-        let good = m.cell_good[c] as usize;
         let price = m.price[c];
         let value_mul = |m: &MarketStore| value_mul.unwrap_or_else(|| self.value_mul(market, c, m));
         let wish = match self.wishes.get(c).copied().flatten() {
@@ -324,14 +354,18 @@ impl Scratch<'_> {
                 #[cfg(feature = "testing")]
                 assert_eq!(
                     wish,
-                    self.wish(market, good, price, value_mul(m), m, b.curve),
+                    self.wish(market, c, price, value_mul(m), m, b.curve),
                     "surveyed wish differs from the cell's"
                 );
                 wish
             }
-            None => self.wish(market, good, price, value_mul(m), m, b.curve),
+            None => self.wish(market, c, price, value_mul(m), m, b.curve),
         };
-        let home = i64::from(cash.home_grown[c]).min(wish.met);
+        // A group's wish is net of home produce; any other cell's is not.
+        let (home, wish) = match self.groups.portion(c) {
+            Some(part) => (part.home, wish.with_home(part.home)),
+            None => (i64::from(cash.home_grown[c]).min(wish.met), wish),
+        };
         cash.home_grown[c] -= home as i32;
         let household = b.fx.world.household_account_node(market as i32);
         let buyer = crate::stats::Account::Households(household);

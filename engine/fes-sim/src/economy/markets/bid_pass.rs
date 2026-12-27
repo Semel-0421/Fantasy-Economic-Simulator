@@ -6,11 +6,9 @@
 //! `target_bids` prices them on several threads. The rows `wholesale_bids/retail_queue` and
 //! `wholesale_bids/schedule` are then CPU time over all workers; `wholesale_bids/parallel_wall`
 //! is the elapsed time of the same work.
-use super::{
-    wholesale_tax_rates, MarketStore, ShelfTerms, WholesaleBids, WholesaleProjection,
-    KIND_WHOLESALER,
-};
+use super::{wholesale_tax_rates, MarketStore, ShelfTerms, WholesaleBids, WholesaleProjection};
 use crate::agents::demand_forecast::{RetailProjection, RetailRegions, RetailScratch};
+use crate::agents::groups::KIND_WHOLESALER;
 use crate::agents::intermediation::tax::NationalTaxRate;
 use crate::agents::GroupTable;
 use crate::economy::pricing::demand::CurveMemo;
@@ -145,7 +143,7 @@ impl WholesaleBidPass {
         let mut queued = std::mem::take(&mut scratch.queued);
         for cell in start..end {
             let capacity = markets.consign_room(cell);
-            if markets.price[cell] <= 1 || capacity <= 0 {
+            if markets.price[cell] <= fes_data::money::MOST_PRICE_WITHOUT_BID || capacity <= 0 {
                 continue;
             }
             probe.count(Counter::WholesaleProjections, 1);

@@ -166,6 +166,7 @@ pub(crate) fn record_carrying_loss(
 ) {
     world.loss_evidence.carrying.record(key, units, lost);
     if units > 0 {
+        crate::economy::metal_flows::destroy(world, key.good, units);
         record_lost_lot(world, key.owner, key.currency, lost);
     }
 }
@@ -323,6 +324,13 @@ fn visit_stock(
     let cargo = world.try_get::<CargoTable>();
     if cargo.is_some_and(|cargo| cargo.holds_basis(owns)) {
         world.get_mut::<CargoTable>().for_each_basis(&mut visit_own);
+    }
+    if let Some(crops) = world.try_get_mut::<crate::seasons::crops::StandingCrops>() {
+        for &facility in &owned.facilities {
+            crops.for_each_basis(facility as usize, |basis| {
+                visit((Account::Facility(facility), None), basis);
+            });
+        }
     }
     let mut visit_facility_basis = |facility, basis: &mut Option<InventoryBasis>| {
         *basis = basis.or(unvalued_at_entry);

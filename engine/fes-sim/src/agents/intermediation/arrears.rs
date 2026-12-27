@@ -1,12 +1,22 @@
 //! Collect toll, tax and employer operating claims in their weekly order.
-use super::hiring::{pay_from_unit_with, payroll_employer, Conversion, EmployerRows};
+use super::creditor_payment::CreditorPayment;
+use super::hiring::{
+    fund_group_cash_from, pay_from_unit_with, payroll_employer, Conversion, EmployerRows,
+};
+use super::partnership::call::Funding;
+use super::partnership::purse::tagged_debt_paid;
 use super::tax::{pay_company_refund, pay_company_tax};
+use super::tax_books::purse_currency;
 use super::{CarriageTollArrear, Debt, DebtKind};
+use crate::agents::merchants::exits::on_own_account;
 use crate::agents::ContractTable;
+use crate::economy::settlement::exchange::{principal_within, ExchangePayment, FeePayer};
+use crate::economy::CurrencyState;
 use crate::probe::Counter;
 use crate::stats::{Account, Accrual, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
+use fes_core::Fx;
 use std::collections::BTreeMap;
 
 /// Save the detached job's unpaid bills. A company row's remaining toll belongs to its group.
@@ -32,12 +42,53 @@ pub(crate) fn record_job_debts(world: &mut WorldState, debts: Vec<Debt>) {
         .extend(debts);
 }
 
-/// Collect each debtor's prior claims, oldest accrual first, then by creditor treasury.
+/// A debt of a merchant row on its own account: the row has served it right after it acted.
+pub(crate) fn owed_on_own_account(world: &WorldState, debt: &Debt) -> bool {
+    matches!(debt.debtor, Account::Merchant(row) if on_own_account(world, row))
+}
+
+/// The insurance claims, agency commissions and advance refunds of companies of earlier weeks. They
+/// are paid before the week's tax books are read, because the creditor of the first two earns them
+/// when it receives them. A row refunds an advance with its own debts.
+pub(crate) fn collect_claims(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+) {
+    let table = world.try_get::<ContractTable>();
+    let is_claim = |debt: &Debt| match debt.kind {
+        DebtKind::Claim | DebtKind::Commission => true,
+        DebtKind::AdvanceRefund => matches!(debt.debtor, Account::Group(_)),
+        _ => false,
+    };
+    if table.is_some_and(|table| table.intermediation.debts.iter().any(is_claim)) {
+        collect_due(world, nodes, conversion, |debt, week| {
+            is_claim(debt) && debt.accrual_turn < week
+        });
+    }
+}
+
+/// Tolls, and the taxes of earlier weeks. They are paid after the week's tax books are read,
+/// because a toll is deducted when it accrues.
 /// Returns principal discharged in the obligations' currencies.
 pub(crate) fn collect_arrears(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
+) -> i64 {
+    collect_due(world, nodes, conversion, |debt, week| match debt.kind {
+        DebtKind::Toll => true,
+        DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => debt.accrual_turn < week,
+        _ => false,
+    })
+}
+
+/// Collect each debtor's due claims, oldest accrual first, then by creditor treasury.
+fn collect_due(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    is_due: impl Fn(&Debt, i32) -> bool,
 ) -> i64 {
     if world.try_get::<ContractTable>().is_none() {
         return 0;
@@ -50,13 +101,9 @@ pub(crate) fn collect_arrears(
         .enumerate()
         .filter(|(_, debt)| {
             debt.outstanding > 0
-                && match debt.kind {
-                    DebtKind::Toll => true,
-                    DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => {
-                        debt.accrual_turn < week
-                    }
-                    _ => false,
-                }
+                && !owed_on_own_account(world, debt)
+                && !paid_by_rank(world, debt)
+                && is_due(debt, week)
         })
         .map(|(index, debt)| {
             (
@@ -76,18 +123,23 @@ pub(crate) fn collect_arrears(
     // Claims are paid in cash only, so the payroll rows of every debtor group stay as built.
     let rows = (!order.is_empty()).then(|| EmployerRows::build(world));
     for (_, _, _, _, index) in order {
-        let debt = &mut debts[index];
+        let debt = &debts[index];
         let link = index
             .checked_sub(ordinary)
             .and_then(|offset| links.get(offset));
         let first = world.journal.records().len();
-        let claim = (&*debt, link.is_some());
-        let principal = pay_claim(world, nodes, conversion, claim, rows.as_ref());
+        let claim = (debt, link.is_some());
+        let funding = Funding::Rows {
+            index: rows.as_ref(),
+            taken: &debts,
+        };
+        let principal = pay_claim(world, nodes, conversion, claim, funding);
         if let Some(link) = link {
             let end = world.journal.records().len();
             world.journal.link_carriage(first..end, &[*link]);
         }
-        debt.outstanding -= principal;
+        tagged_debt_paid(world, debt, principal);
+        debts[index].outstanding -= principal;
         discharged += principal;
     }
     let tagged = debts.split_off(ordinary);
@@ -98,33 +150,131 @@ pub(crate) fn collect_arrears(
     discharged
 }
 
+/// Both weekly collections of arrears: the rows' own debts, then those of companies.
 #[cfg(test)]
-pub(crate) use collect_arrears as collect_toll_arrears;
+pub(crate) fn collect_toll_arrears(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+) -> i64 {
+    use crate::agents::merchants::exits::own_debts::collect_from_rows;
+    collect_from_rows(world, nodes, conversion) + collect_arrears(world, nodes, conversion)
+}
 
-fn pay_claim(
+/// `funding` brings the coins a company misses.
+pub(super) fn pay_claim(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
     (debt, linked_toll): (&Debt, bool),
-    rows: Option<&EmployerRows>,
+    funding: Funding,
 ) -> i64 {
     let kind = match debt.kind {
         DebtKind::TaxRefund => return pay_company_refund(world, nodes, conversion, debt),
-        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, rows),
+        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, funding),
         DebtKind::SeveranceTax => {
             return crate::agents::income_tax::pay_severance_tax_arrears(
                 world, nodes, conversion, debt,
             );
+        }
+        DebtKind::Claim => return pay_insurance_claim(world, nodes, conversion, debt, funding),
+        DebtKind::Commission => {
+            let terms = (debt, TransferKind::AgencyCommission);
+            return pay_party(world, nodes, conversion, terms, funding);
+        }
+        DebtKind::AdvanceRefund => {
+            let terms = (debt, TransferKind::Withdraw);
+            return pay_party(world, nodes, conversion, terms, funding);
         }
         DebtKind::Toll
             if linked_toll || matches!(debt.debtor, Account::Group(_) | Account::Facility(_)) =>
         {
             TransferKind::ShipperToll
         }
-        DebtKind::Toll => TransferKind::Tax,
+        DebtKind::Toll => TransferKind::RoadToll,
         _ => unreachable!("claim outside the weekly collector"),
     };
-    pay_from_unit_with(world, nodes, Some(conversion), debt, kind, rows)
+    let first = world.journal.records().len();
+    let paid = pay_from_unit_with(world, nodes, Some(conversion), debt, kind, funding);
+    super::tax::defer_tax_fx_fee(world, first);
+    paid
+}
+
+/// Pays another party in its coins, with the exchange fee on top.
+fn pay_party(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    (debt, kind): (&Debt, TransferKind),
+    funding: Funding,
+) -> i64 {
+    let owed = (debt.outstanding, debt.currency);
+    let payment = CreditorPayment::new(world, nodes, debt.creditor, owed);
+    let from = purse_currency(world, nodes, debt.debtor);
+    if let (Account::Group(company), Some(from)) = (debt.debtor, from) {
+        let cost = payment.cost_now(world, conversion, from);
+        fund_group_cash_from(world, nodes, funding, (company, from, cost));
+    }
+    let parties = (debt.debtor, kind);
+    let paid = payment.pay(world, nodes, conversion, parties, i64::MAX);
+    paid.discharged
+}
+
+/// The insurer pays the claim in its currency and with the exchange fee out of it, as when a claim
+/// is paid at once. A rest that buys the insured no coin is written off;
+/// without a rate the claim waits.
+fn pay_insurance_claim(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &mut Conversion,
+    debt: &Debt,
+    funding: Funding,
+) -> i64 {
+    let Some(to) = purse_currency(world, nodes, debt.creditor) else {
+        return 0;
+    };
+    let rates = world.get::<CurrencyState>();
+    let rate = rates.rate(debt.currency as usize, to as usize);
+    if rate <= Fx::ZERO {
+        return 0;
+    }
+    let fee_rate = match debt.currency == to {
+        true => Fx::ZERO,
+        false => conversion.fee_rate,
+    };
+    let principal = principal_within(debt.outstanding, fee_rate);
+    let week = world.get::<SimClock>().turn;
+    if rate.mul_int(principal) == 0 {
+        world.journal.accrue(Accrual {
+            week,
+            payer: debt.debtor,
+            payee: debt.creditor,
+            amount: debt.outstanding,
+            kind: TransferKind::WriteOff,
+        });
+        return debt.outstanding;
+    }
+    let pair = (debt.currency, to);
+    if let Account::Group(company) = debt.debtor {
+        let limit = conversion.budget.source_limit_now(world, pair, rate);
+        let payable = principal.min(limit);
+        let debit = payable + fee_rate.mul_int(payable);
+        fund_group_cash_from(world, nodes, funding, (company, debt.currency, debit));
+    }
+    let payment = ExchangePayment {
+        pair,
+        payer: debt.debtor,
+        payee: debt.creditor,
+        amount: principal,
+        destination_limit: i64::MAX,
+        rate,
+        fee_rate,
+        fee_payer: FeePayer::Payer,
+        kind: TransferKind::Claim,
+        turn: week,
+    };
+    let fill = conversion.budget.convert_and_pay(world, payment);
+    fill.map_or(0, |fill| fill.source + fill.fee)
 }
 
 pub(super) fn operating_cost_kind(kind: DebtKind) -> Option<TransferKind> {
@@ -149,24 +299,31 @@ pub(crate) fn collect_operating_arrears(
     let mark = world.probe().timer();
     let table = world.get_mut::<ContractTable>();
     let mut debts = std::mem::take(&mut table.intermediation.debts);
-    let mut order: Vec<_> = debts
-        .iter_mut()
-        .filter_map(|debt| {
-            let kind = operating_cost_kind(debt.kind)?;
-            (debt.accrual_turn < week && debt.outstanding > 0).then_some((debt, kind))
-        })
-        .collect();
-    order.sort_by_key(|(debt, _)| debt.accrual_turn);
+    let mut order: Vec<_> =
+        debts
+            .iter()
+            .enumerate()
+            .filter_map(|(index, debt)| {
+                let kind = operating_cost_kind(debt.kind)?;
+                let due = debt.accrual_turn < week && debt.outstanding > 0;
+                (due && !owed_on_own_account(world, debt) && !paid_by_rank(world, debt))
+                    .then_some((debt.accrual_turn, index, kind))
+            })
+            .collect();
+    order.sort_by_key(|&(accrued, _, _)| accrued);
     world.probe().stop("operating_arrears/order", mark);
     world
         .probe()
         .count(Counter::OperatingArrearsDebts, order.len() as u64);
     let rows = EmployerRows::build(world);
-    for (debt, kind) in order {
+    for (_, index, kind) in order {
+        let debt = &debts[index];
         let first = world.journal.records().len();
         let mark = world.probe().timer();
-        debt.outstanding -=
-            pay_from_unit_with(world, nodes, Some(conversion), debt, kind, Some(&rows));
+        let funding = Funding::indexed(&rows, &debts);
+        let paid = pay_from_unit_with(world, nodes, Some(conversion), debt, kind, funding);
+        tagged_debt_paid(world, debt, paid);
+        debts[index].outstanding -= paid;
         world.probe().stop("operating_arrears/pay", mark);
         let mark = world.probe().timer();
         super::tax::defer_tax_fx_fee(world, first);
@@ -204,7 +361,7 @@ pub fn write_off_operating_arrears(world: &mut WorldState, group: i32) {
     }
 }
 
-fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {
+pub(crate) fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {
     let mut debts = std::mem::take(&mut table.intermediation.debts);
     let mut links = Vec::new();
     for (&contract, progress) in &mut table.carriage_progress {
@@ -216,7 +373,11 @@ fn take_tolls(table: &mut ContractTable) -> (Vec<Debt>, Vec<(i32, i32)>) {
     (debts, links)
 }
 
-fn restore_linked_tolls(table: &mut ContractTable, debts: Vec<Debt>, links: Vec<(i32, i32)>) {
+pub(crate) fn restore_linked_tolls(
+    table: &mut ContractTable,
+    debts: Vec<Debt>,
+    links: Vec<(i32, i32)>,
+) {
     for (debt, (contract, dispatch)) in debts.into_iter().zip(links) {
         if debt.outstanding > 0 {
             table
@@ -228,6 +389,34 @@ fn restore_linked_tolls(table: &mut ContractTable, debts: Vec<Debt>, links: Vec<
         }
     }
 }
+
+/// A debt with the contract and dispatch of its toll, if it is one.
+pub(crate) type LinkedDebt = (Debt, Option<(i32, i32)>);
+
+/// Records detached debts under a new debtor.
+pub(crate) fn attach_debts(table: &mut ContractTable, detached: Vec<LinkedDebt>, debtor: Account) {
+    let (mut tolls, mut links) = (vec![], vec![]);
+    for (debt, link) in detached {
+        let debt = Debt { debtor, ..debt };
+        match link {
+            Some(link) => {
+                tolls.push(debt);
+                links.push(link);
+            }
+            None => table.intermediation.debts.push(debt),
+        }
+    }
+    restore_linked_tolls(table, tolls, links);
+}
+
+/// A retained company pays by rank in `pay_retained`.
+fn paid_by_rank(world: &WorldState, debt: &Debt) -> bool {
+    let estates = &world.get::<ContractTable>().intermediation.company_estates;
+    matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
+}
+
+#[cfg(test)]
+pub(crate) mod claim_tests;
 
 #[cfg(test)]
 mod tests {

@@ -63,26 +63,28 @@ impl DetailedJob<'_> {
         }
     }
 
-    fn active_carriage(&self, id: i32, row: usize) -> bool {
-        self.s.carriage_assignments[&id].row == row as i32
-            && self.s.carriage_terms[&id].status != SettlementStatus::Closed
-            && !self.s.aggregate_carriage.contains_key(&id)
+    /// The row's open detailed carriages, in contract order.
+    fn active_carriages(&self, row: usize) -> impl Iterator<Item = i32> + '_ {
+        let of_row = self.s.row_carriages.get(&(row as i32));
+        #[cfg(feature = "testing")]
+        assert!(
+            (self.s.carriage_progress.keys())
+                .filter(|&id| self.s.carriage_assignments[id].row == row as i32)
+                .eq(of_row.into_iter().flatten()),
+            "stale carriages of row {row}"
+        );
+        of_row.into_iter().flatten().copied().filter(|id| {
+            self.s.carriage_terms[id].status != SettlementStatus::Closed
+                && !self.s.aggregate_carriage.contains_key(id)
+        })
     }
 
     pub(super) fn has_executable_carriage(&self, row: usize) -> bool {
-        self.s
-            .carriage_progress
-            .keys()
-            .any(|&id| self.active_carriage(id, row))
+        self.active_carriages(row).next().is_some()
     }
 
     fn carriage_ids(&self, row: usize) -> Vec<i32> {
-        self.s
-            .carriage_progress
-            .keys()
-            .copied()
-            .filter(|&id| self.active_carriage(id, row))
-            .collect()
+        self.active_carriages(row).collect()
     }
 
     /// Stable dispatch associations for shared route costs and own-group premium funding.
@@ -205,7 +207,9 @@ impl DetailedJob<'_> {
     fn advance_booked_return(&mut self, row: usize, source: i32) {
         let node = self.s.node[row];
         if node != source {
-            if let Some(route) = self.p.roads.next_hop(self.p.routes, node, source) {
+            // An empty vehicle has nothing to save by a slower way.
+            let roads = self.p.roads;
+            if let Some(route) = roads.hop_under_way(self.p.routes, node, source, 0) {
                 self.depart(row, node, route);
             }
             return;
@@ -223,11 +227,28 @@ impl DetailedJob<'_> {
         }
     }
 
+    /// The weeks to the first deadline of the loads on board; none without a load, which sends the
+    /// row the fastest way.
+    fn weeks_for_load(&self, ids: &[i32]) -> i32 {
+        let deadline = |&id: &i32| {
+            let terms = &self.s.carriage_terms[&id];
+            if self.replacement_held(id) > 0 {
+                Some(terms.replacement_deadline_turn)
+            } else {
+                (self.original_held(id) > 0).then_some(terms.deadline_turn)
+            }
+        };
+        let first = ids.iter().filter_map(deadline).min();
+        first.map_or(0, |turn| turn - self.r.turn)
+    }
+
     fn carriage_hop(&mut self, row: usize, node: i32, target: i32) {
-        let Some(route) = self.p.roads.next_hop(self.p.routes, node, target) else {
+        let ids = self.carriage_ids(row);
+        let left = self.weeks_for_load(&ids);
+        let roads = self.p.roads;
+        let Some(route) = roads.hop_under_way(self.p.routes, node, target, left) else {
             return;
         };
-        let ids = self.carriage_ids(row);
         let mut blocked = false;
         for &id in &ids {
             let assignment = &self.s.carriage_assignments[&id];

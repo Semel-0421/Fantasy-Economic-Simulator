@@ -1,9 +1,14 @@
-use crate::agents::groups::{KIND_GUILD, KIND_STATE_ENTERPRISE};
+use crate::agents::groups::{KIND_GUILD, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK};
+use crate::agents::private_banks::fund::FundTable;
+use crate::agents::private_banks::term::TermBuckets;
+use crate::agents::receipts::escrowed_coins;
 use crate::agents::requests::{request_id, Poster};
 use crate::agents::{
-    AgentTable, BankState, ContractTable, FacilityTable, GroupTable, NobleState, PlayerState,
-    PurseState, RequestBoard, VentureTable,
+    AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
+    MoneyOrders, NobleState, PlayerState, PrivateBanks, PurseState, RequestBoard, VentureTable,
 };
+use crate::economy::fiscal::Fiscal;
+use crate::economy::hoards::{HouseholdHoards, PlayerHoards};
 use crate::economy::HouseholdCash;
 use crate::world::WorldState;
 
@@ -26,6 +31,27 @@ pub enum Account {
     CompanyTaxHold(i32),
     /// Old-currency cash locked by a headquarters relocation.
     RelocationCash(i32),
+    /// Coins a nation's bank keeps for its depositors and may neither spend nor lend.
+    NationalCustody(i32),
+    /// A private bank's customer accounts, by the bank's group; its own capital is `Group`.
+    /// Demand deposits.
+    BankVault(i32),
+    /// Time-deposit coins that are not out on loan.
+    BankTerm(i32),
+    /// The coins of the bank's public fund.
+    BankFund(i32),
+    /// The reserve behind the bills the bank guaranteed.
+    BankGuarantee(i32),
+    /// Money orders on their way.
+    PostalTransit(i32),
+    /// Coins a nation has set aside for bond service (Plan 4c package C1b, A4).
+    DebtFund(i32),
+    /// Income of the crown's assets: the privy purse beside the state's wallet (8a).
+    CrownPurse(i32),
+    /// Coins the households of a node keep out of circulation (Plan 4c H1).
+    HouseholdHoard(i32),
+    /// Coins of a continent the player keeps out of circulation.
+    PlayerHoard(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -36,6 +62,19 @@ pub enum Sector {
     S13,
     S14,
     S15,
+}
+
+/// The part of the money aggregates a coin balance belongs to (C14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoneyClass {
+    /// Coins outside the banks.
+    Outside,
+    /// Coins a bank keeps for a depositor who may take them at once.
+    Demand,
+    /// A bank's own coins, the state's reserve among them: no money.
+    BankOwn,
+    /// Coins kept out of circulation (Plan 4c H1): no money either.
+    Hoarded,
 }
 
 impl Account {
@@ -62,11 +101,45 @@ impl Account {
         ((group as usize) < world.try_get::<GroupTable>()?.count()).then_some((group, nation))
     }
 
+    /// Where a positive balance of the account stands in the money aggregates.
+    pub(crate) fn money_class(self, groups: &GroupTable) -> MoneyClass {
+        match self {
+            Self::NationalCustody(_) | Self::BankVault(_) | Self::PostalTransit(_) => {
+                MoneyClass::Demand
+            }
+            Self::BankReserve(_)
+            | Self::DebtFund(_)
+            | Self::CrownPurse(_)
+            | Self::InternationalReserve(_)
+            | Self::BankGuarantee(_)
+            | Self::BankTerm(_)
+            | Self::BankFund(_) => MoneyClass::BankOwn,
+            Self::HouseholdHoard(_) | Self::PlayerHoard(_) => MoneyClass::Hoarded,
+            Self::Group(id) if crate::agents::groups::is_bank(groups.kind[id as usize]) => {
+                MoneyClass::BankOwn
+            }
+            Self::Households(_)
+            | Self::Player(_)
+            | Self::Noble(_)
+            | Self::Merchant(_)
+            | Self::Facility(_)
+            | Self::Group(_)
+            | Self::Venture(_)
+            | Self::Float(_)
+            | Self::RequestEscrow(_)
+            | Self::ContractEscrow(_)
+            | Self::Genesis
+            | Self::CompanyTaxHold(_)
+            | Self::RelocationCash(_) => MoneyClass::Outside,
+        }
+    }
+
     pub fn sector(&self, groups: &GroupTable) -> Sector {
         match *self {
             Self::Group(id) => match groups.kind[id as usize] {
                 KIND_GUILD => Sector::S15,
                 KIND_STATE_ENTERPRISE => Sector::S13,
+                KIND_POSTAL_BANK | KIND_TRADE_BANK => Sector::S12,
                 _ => Sector::S11,
             },
             Self::Merchant(_)
@@ -75,9 +148,23 @@ impl Account {
             | Self::RequestEscrow(_)
             | Self::ContractEscrow(_)
             | Self::RelocationCash(_) => Sector::S11,
-            Self::InternationalReserve(_) => Sector::S12,
-            Self::BankReserve(_) | Self::Genesis | Self::CompanyTaxHold(_) => Sector::S13,
-            Self::Households(_) | Self::Noble(_) | Self::Player(_) => Sector::S14,
+            Self::InternationalReserve(_)
+            | Self::NationalCustody(_)
+            | Self::BankVault(_)
+            | Self::BankTerm(_)
+            | Self::BankFund(_)
+            | Self::BankGuarantee(_)
+            | Self::PostalTransit(_) => Sector::S12,
+            Self::BankReserve(_)
+            | Self::Genesis
+            | Self::CompanyTaxHold(_)
+            | Self::DebtFund(_)
+            | Self::CrownPurse(_) => Sector::S13,
+            Self::Households(_)
+            | Self::Noble(_)
+            | Self::Player(_)
+            | Self::HouseholdHoard(_)
+            | Self::PlayerHoard(_) => Sector::S14,
             Self::Float(_) => Sector::S11,
         }
     }
@@ -86,15 +173,27 @@ impl Account {
     /// Genesis has no geographic location.
     pub fn node(&self, world: &WorldState) -> i32 {
         match *self {
-            Self::Households(node) => world.household_account_node(node),
+            Self::Households(node) | Self::HouseholdHoard(node) => {
+                world.household_account_node(node)
+            }
             Self::Noble(node) => node,
             Self::Merchant(id) => world.get::<AgentTable>().home[id as usize],
             Self::Facility(id) => world.get::<FacilityTable>().node[id as usize],
-            Self::Group(id) => world.get::<GroupTable>().node[id as usize],
+            Self::Group(id)
+            | Self::BankVault(id)
+            | Self::BankTerm(id)
+            | Self::BankFund(id)
+            | Self::BankGuarantee(id)
+            | Self::PostalTransit(id) => world.get::<GroupTable>().node[id as usize],
             Self::Venture(id) => world.get::<VentureTable>().port[id as usize],
-            Self::Player(continent) => world.account_continent_node(continent),
+            Self::Player(continent) | Self::PlayerHoard(continent) => {
+                world.account_continent_node(continent)
+            }
             Self::InternationalReserve(continent) => world.account_international_bank(continent),
-            Self::BankReserve(nation) => world.account_nation_node(nation),
+            Self::BankReserve(nation)
+            | Self::NationalCustody(nation)
+            | Self::DebtFund(nation)
+            | Self::CrownPurse(nation) => world.account_nation_node(nation),
             Self::CompanyTaxHold(_) => {
                 let (_, nation) = self
                     .company_tax_hold_owner(world)
@@ -134,6 +233,7 @@ impl Account {
     pub(crate) fn canonical(self, world: &WorldState) -> Self {
         match self {
             Self::Households(node) => Self::Households(world.household_account_node(node)),
+            Self::HouseholdHoard(node) => Self::HouseholdHoard(world.household_account_node(node)),
             _ => self,
         }
     }
@@ -142,7 +242,7 @@ impl Account {
         matches!(self, Self::RelocationCash(_))
     }
 
-    pub(crate) fn spendable(self, world: &WorldState) -> Option<i64> {
+    pub fn spendable(self, world: &WorldState) -> Option<i64> {
         let id = |id| usize::try_from(id).ok();
         match self {
             Self::Households(node) => {
@@ -157,6 +257,21 @@ impl Account {
             Self::Noble(n) => world.get::<NobleState>().cash.get(id(n)?),
             Self::Player(n) => world.get::<PlayerState>().coins.get(id(n)?),
             Self::BankReserve(n) => world.get::<BankState>().reserve.get(id(n)?),
+            Self::NationalCustody(n) => world.get::<BankState>().national_custody.get(id(n)?),
+            Self::BankVault(n) => world.try_get::<CustodyTable>()?.vault.get(id(n)?),
+            Self::BankGuarantee(n) => {
+                let trade = &world.try_get::<PrivateBanks>()?.trade;
+                let nation = trade.iter().position(|&bank| bank == n)?;
+                world.try_get::<BillRoom>()?.reserve.get(nation)
+            }
+            Self::PostalTransit(n) => {
+                let postal = &world.try_get::<PrivateBanks>()?.postal;
+                let nation = postal.iter().position(|&bank| bank == n)?;
+                world.try_get::<MoneyOrders>()?.transit.get(nation)
+            }
+            Self::HouseholdHoard(_) | Self::PlayerHoard(_) => return self.hoarded(world),
+            Self::BankTerm(n) => world.try_get::<TermBuckets>()?.coins.get(id(n)?),
+            Self::BankFund(n) => world.try_get::<FundTable>()?.coins.get(id(n)?),
             Self::CompanyTaxHold(id) => {
                 self.company_tax_hold_owner(world)?;
                 return Some(
@@ -183,18 +298,51 @@ impl Account {
         .copied()
     }
 
+    /// The coins in a hoard account.
+    fn hoarded(self, world: &WorldState) -> Option<i64> {
+        let (balance, holder) = match self {
+            Self::HouseholdHoard(node) => (
+                &world.try_get::<HouseholdHoards>()?.hoards.balance,
+                world.household_account_node(node),
+            ),
+            Self::PlayerHoard(c) => (&world.try_get::<PlayerHoards>()?.hoards.balance, c),
+            _ => return None,
+        };
+        balance.get(usize::try_from(holder).ok()?).copied()
+    }
+
+    /// The private banks' time deposit and fund coins that are not 0.
+    fn time_and_fund_balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        let term = world.try_get::<TermBuckets>().map_or(&[][..], |t| &t.coins);
+        let funds = world.try_get::<FundTable>().map_or(&[][..], |f| &f.coins);
+        indexed(term, Self::BankTerm)
+            .chain(indexed(funds, Self::BankFund))
+            .filter(|&(_, coins)| coins != 0)
+    }
+
+    /// The debt service funds and the crown purses that are not 0.
+    pub(crate) fn fiscal_balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        let fiscal = world.try_get::<Fiscal>();
+        let fund = fiscal.map_or(&[][..], |f| &f.fund);
+        let crown = fiscal.map_or(&[][..], |f| &f.crown);
+        indexed(fund, Self::DebtFund)
+            .chain(indexed(crown, Self::CrownPurse))
+            .filter(|&(_, coins)| coins != 0)
+    }
+
+    /// The households' and the player's hoards that are not 0.
+    pub(crate) fn hoard_balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        let households = world.try_get::<HouseholdHoards>();
+        let player = world.try_get::<PlayerHoards>();
+        let households = households.map_or(&[][..], |h| &h.hoards.balance);
+        let player = player.map_or(&[][..], |h| &h.hoards.balance);
+        indexed(households, Self::HouseholdHoard)
+            .chain(indexed(player, Self::PlayerHoard))
+            .filter(|&(_, coins)| coins != 0)
+    }
+
     /// Enumerate real currency holders, including household cash awaiting settlement.
     pub fn balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
-        fn column(
-            values: &[i64],
-            account: fn(i32) -> Account,
-        ) -> impl Iterator<Item = (Account, i64)> + '_ {
-            values
-                .iter()
-                .enumerate()
-                .map(move |(id, &value)| (account(id as i32), value))
-        }
-
         let households = world.get::<HouseholdCash>();
         let bank = world.get::<BankState>();
         let board = world.get::<RequestBoard>();
@@ -204,18 +352,22 @@ impl Account {
             .zip(&households.spent)
             .enumerate()
             .map(|(node, (&cash, &spent))| (Self::Households(node as i32), cash + spent))
-            .chain(column(&world.get::<AgentTable>().cash, Self::Merchant))
-            .chain(column(&world.get::<FacilityTable>().cash, Self::Facility))
-            .chain(column(&world.get::<GroupTable>().cash, Self::Group))
-            .chain(column(&world.get::<VentureTable>().cash, Self::Venture))
-            .chain(column(&world.get::<NobleState>().cash, Self::Noble))
+            .chain(indexed(&world.get::<AgentTable>().cash, Self::Merchant))
+            .chain(indexed(&world.get::<FacilityTable>().cash, Self::Facility))
+            .chain(indexed(&world.get::<GroupTable>().cash, Self::Group))
+            .chain(indexed(&world.get::<VentureTable>().cash, Self::Venture))
+            .chain(indexed(&world.get::<NobleState>().cash, Self::Noble))
             .chain(
                 world
                     .opening_reserve
                     .into_iter()
                     .flat_map(|reserve| reserve.balances()),
             )
-            .chain(column(&world.get::<PlayerState>().coins, Self::Player))
+            .chain(
+                indexed(&world.get::<PlayerState>().coins, Self::Player)
+                    .zip(0..)
+                    .map(|((player, coins), c)| (player, coins + escrowed_coins(world, c))),
+            )
             .chain(
                 world
                     .contract_cash
@@ -223,8 +375,20 @@ impl Account {
                     .map(|(&node, &coins)| (Self::Households(node), coins)),
             )
             .chain(crate::agents::order_system::reserved_balances(world))
-            .chain(column(&bank.reserve, Self::BankReserve))
-            .chain(column(
+            .chain(indexed(&bank.reserve, Self::BankReserve))
+            .chain(indexed(&bank.national_custody, Self::NationalCustody))
+            .chain(Self::fiscal_balances(world))
+            .chain(Self::hoard_balances(world))
+            .chain(
+                indexed(
+                    world.try_get::<CustodyTable>().map_or(&[], |t| &t.vault),
+                    Self::BankVault,
+                )
+                .filter(|&(_, coins)| coins != 0),
+            )
+            .chain(Self::kept_apart(world))
+            .chain(Self::time_and_fund_balances(world))
+            .chain(indexed(
                 &bank.international_reserve,
                 Self::InternationalReserve,
             ))
@@ -255,6 +419,24 @@ impl Account {
             .chain(Self::relocation_cash_balances(world))
     }
 
+    /// The coins the private banks keep apart from their own and their depositors': what stands
+    /// behind guaranteed bills, and the money orders under way.
+    pub(crate) fn kept_apart(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        world
+            .try_get::<PrivateBanks>()
+            .into_iter()
+            .flat_map(|banks| {
+                let reserve = &world.get::<BillRoom>().reserve;
+                let transit = &world.get::<MoneyOrders>().transit;
+                let guarantees = banks.trade.iter().zip(reserve);
+                let orders = banks.postal.iter().zip(transit);
+                guarantees
+                    .map(|(&bank, &coins)| (Self::BankGuarantee(bank), coins))
+                    .chain(orders.map(|(&bank, &coins)| (Self::PostalTransit(bank), coins)))
+                    .filter(|&(_, coins)| coins != 0)
+            })
+    }
+
     pub(crate) fn company_tax_hold_balances(
         world: &WorldState,
     ) -> impl Iterator<Item = (Self, i64)> + '_ {
@@ -280,6 +462,16 @@ impl Account {
             .flat_map(|contracts| contracts.relocations.balances())
             .map(|(id, amount)| (Self::RelocationCash(id), amount))
     }
+}
+
+fn indexed(
+    values: &[i64],
+    account: fn(i32) -> Account,
+) -> impl Iterator<Item = (Account, i64)> + '_ {
+    values
+        .iter()
+        .enumerate()
+        .map(move |(i, &v)| (account(i as i32), v))
 }
 
 #[cfg(test)]

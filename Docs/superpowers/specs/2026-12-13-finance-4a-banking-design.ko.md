@@ -1,5 +1,7 @@
 # 플랜 4a 설계: 완전지급준비, 국립은행과 민간은행
 
+**2026-12-23 개정** (사용자 승인): [상인 퇴장 설계 4절](2026-12-23-merchant-exits-design.ko.md)이 아래 표시한 규칙을 바꾼다. 마지막 절에 목록이 있다.
+
 상태: 사용자 승인, 2026-12-13. 이 문서는 `2026-12-13-finance-4a-banking-design.md`의 한국어 사본이다. 영어 파일이 원본이다.
 기준 결정: DEC-144(화폐와 금융). 이 설계는 DEC-144의 1번과 2번 항목, 그리고 2026-12-13의 사용자 추가 사항을 다룬다.
 
@@ -38,9 +40,9 @@
 
 ## 3. 제약
 
-- 완성된 플랜 3 코드(브랜치 `codex/plan3-impl`과 그 이후)를 기반으로 하며, `33c60bb`의 `rust-port`는 기반이 아니다. 9절의 줄 참조는 2026-12-13의 `codex/plan3-impl` 기준이므로 다시 확인해야 한다.
+- 완성된 플랜 3 코드(브랜치 `codex/plan3-impl`과 그 이후)를 기반으로 하며, `33c60bb`의 `rust-port`는 기반이 아니다. 9절의 줄 참조는 2026-12-19에 cc94211(`claude/clippy-limits`)에서 다시 확인했다. 작업 0이 기준 커밋에서 한 번 더 확인한다.
 - 골든 해시 일치는 관문이 아니다(사용자 결정 2026-12-08). 단계가 지시하는 곳에서는 기준 기록을 다시 만든다. 관문은 잔액 항등 검사, 주화 보존, 각 단계의 테스트, 그리고 "알려진 기준선 목록 밖의 새 실패 없음, 새 Clippy 진단 없음"이다(플랜 3 기획자 판정 R-4, R-6).
-- 웹 턴 예산은 폐지되었으나 전체 계산은 여전히 필요하다. 각 엔진 단계는 벤치 수치를 보고한다.
+- 웹 턴 예산은 폐지되었으나 전체 계산은 여전히 필요하다. 벤치는 사용자가 요청할 때만 돌린다(에이전트 규칙 16).
 - 플랜 3 규칙은 바꾸지 않는다. 플랜 3의 공유 접점(노드 통화 조회, 통화쌍 환전 예산)은 우회하지 않고 그대로 쓴다.
 - 에이전트 규칙: `AGENTS.md`, `Docs/superpowers/agent-rules.md`.
 
@@ -119,7 +121,7 @@
 
 ### 6.4 민간은행의 대출
 
-- L1 **[제안]** 차입자: 플레이어(개인 또는 회사), NPC 시설, NPC 상인 행, 증거금을 쓰는 가계. 담보, 담보인정비율, 기간, 유예, 압류, 경매 규칙은 지금과 같다.
+- L1 **[제안]** 차입자: 플레이어(개인 또는 회사), NPC 시설, NPC 상인 행, 증거금을 쓰는 가계. 담보, 담보인정비율, 기간, 유예, 압류, 경매 규칙은 지금과 같다. **[12-23 개정: A27]**
 - L2 **[제안]** 기간이 있는 대출은 먼저 적격한 정기예금 묶음에서, 그다음 은행의 자기자본에서 재원을 댄다. 이자와 손실은 각 재원이 댄 비율대로 나눈다.
 - L3 **[제안]** 가계 증거금 대출(DEC-131)은 국립은행에서 민간은행으로 옮긴다. 증거금 채무에는 정해진 끝이 없어 만기에 맞출 수 없으므로 은행의 자기자본으로만 재원을 댄다. 한 시장의 증거금 채무는 각 은행이 빌려준 몫에 따라 그 국가의 두 은행에 나눈다.
 - L4 **[제안]** 어음 할인은 민간은행으로 옮긴다. 어음에는 만기일이 있으므로 기간이 있는 대출처럼 재원을 댈 수 있다.
@@ -247,20 +249,20 @@
 - 기준 기록은 끝에서 한 번 이유와 함께 다시 만든다.
 - `Docs/GDD/03_Decisions.md`에 여기서 사용자가 내린 선택을 기록하고 DEC-131(증거금 대출의 대출 기관)과 그것이 대체하는 은행 규칙을 수정하는 새 결정을 추가한다. `SYS_BANKING.md`와 `02_Data_Formats.md`가 뒤따른다.
 
-## 9. 코드의 현재 상태(브랜치 `codex/plan3-impl`, 2026-12-13)
+## 9. 코드의 현재 상태(cc94211, 2026-12-19)
 
 - `agents/banks.rs:11-21`: `BankState`는 국가별로 `reserve`와 `player_deposit`을 가진다. `spendable = reserve − player_deposit`(`:125`). 예금을 가진 것은 플레이어뿐이다.
 - `money_ledger.rs:64-71`: 국가의 계정은 `Account::BankReserve(nation)`이다. 별도의 국고는 없다.
-- 준비금에서 나가는 대출: 플레이어 대출 `commands/bank.rs:255-272`, NPC 대출 `bank_npc.rs:70-107`, 증거금 대출 `asset_markets.rs:364-390`, 어음 선급금 `credit/secured.rs:240-246`, 공매도 환매 `shorts.rs:154-165`.
-- 예금 이자: `bank_system.rs:162-175`. 뱅크런 유출: `finance_system.rs:265-275`.
-- 가격 보험: `merchants/job_sales.rs:97-158`.
-- 집단 종류는 `agents/groups.rs:13-20`의 `u8` 상수이다. `group_start_cash`는 항목이 넷이고, 종류는 `stats/account.rs:38-44`, `bond_desk.rs:43-48`에서 대조한다.
-- 주식: `ShareTable`(`securities.rs:10-18`). 집단 보유자는 지급을 받지만 아직 그런 행을 쓰는 곳은 없다(`production/upkeep.rs:294-299`).
+- 준비금에서 나가는 대출: 플레이어 대출 `commands/bank.rs:258`, NPC 대출 `bank_npc.rs:70-107`, 증거금 대출 `asset_markets.rs:357-400`, 어음 선급금 `credit/secured.rs:200-246`, 공매도 환매 `shorts.rs:120-165`.
+- 예금 이자: `bank_system.rs:160-175`. 뱅크런 유출: `finance_system.rs:265-275`.
+- 가격 보험: `merchants/job_sales.rs:105`.
+- 집단 종류는 `agents/groups.rs:14`의 `u8` 상수이다. `group_start_cash`는 항목이 넷이고, 종류는 `stats/account.rs:65`, `bond_desk.rs:43-48`에서 대조한다.
+- 주식: `ShareTable`(`securities.rs:10-18`). 집단 보유자는 지급을 받지만 아직 그런 행을 쓰는 곳은 없다(`production/upkeep.rs:277`).
 - 채권: `BondTable`(`credit.rs:34-43`). 제안은 `bond_desk.rs`에 있다.
 - 어디서나 국가당 은행 하나를 가정한다. 국가 인덱스가 `LoanTable`, `NpcLoanTable`, 담보 어음, `AssetMarkets.debt`에서 대출 기관 id이다.
-- 상인, 생산, 시장 보조금 작업은 `reserve` 열 전체를 버퍼로 가져간다(`merchants/state.rs:50`, `production/mod.rs:162`, `production/job/output.rs:226`).
-- `Account` 변형과 그 와이어 태그: `stats/account.rs:10-25`, `stats/save.rs:688-693`.
-- 지금의 바이트를 고정하는 테스트: `tests/agents_finance.rs:144-147`, `tests/build.rs:125`.
+- 상인, 생산, 시장 보조금 작업은 `reserve` 열 전체를 버퍼로 가져간다(`merchants/state.rs:113`, `production/mod.rs:188`, `production/job/output.rs:284`).
+- `Account` 변형과 그 와이어 태그: `stats/account.rs:11-30`, `agents/intermediation/state.rs:60-105`, `stats/save.rs:994-999`.
+- 지금의 바이트를 고정하는 테스트: `tests/build.rs` (`build_matches_turn0_world_hash`, `load_then_save_is_identity`).
 
 ## 10. 작업 순서(플랜용)
 
@@ -297,3 +299,11 @@
 | 런던 인수상사 (18세기부터) | 상인의 어음을 인수해 부도를 보증하고, 상인의 신용에 따라 약 1~5%의 수수료를 받았다. | G1, G2 |
 
 출처: 위키백과 "Thurn-und-Taxis Post", "Kaiserliche Reichspost"; Post Office Savings Bank Act 1861 (Irish Statute Book); Grace's Guide "Post Office Savings Bank"; 일본 유초은행 연혁; 위키백과 "Österreichische Postsparkasse"; Quinn·Roberds, 애틀랜타 연방준비은행 워킹페이퍼(암스테르담 은행); 위키백과 "Accepting house"; 잉글랜드은행 분기보 1961 "Commercial bills". 오스트리아 우편수표 도입 연도는 자료마다 다르다(1883년 또는 1887년). 투른 운트 탁시스 우편의 수입 금액은 찾지 못했다.
+
+## 2026-12-23 개정: 상인 퇴장
+
+| # | 이전 문구 | 새 규칙 |
+|---|---|---|
+| A27 | "Collateral, loan-to-value, term, grace, seizure and auction rules are today's."; "NPC facilities and merchant groups whose cash ended a week below zero borrow the shortfall" (담보, 비율, 기간, 유예, 압류, 경매는 지금의 규칙. 현금이 0 아래로 끝난 시설과 상인 집단은 모자란 만큼 빌린다) | 상인 줄: 다른 대륙에서도 압류하고(7.1), 연체 대출에 끝이 있으며(7.2), 파산 목록에 있거나 휴면 중이거나 탕감 뒤 대기 중이면 대출이 없습니다(6.1, 6.6, 7.3). 나머지는 그대로입니다. |
+
+절 번호는 위 설계의 것이다.

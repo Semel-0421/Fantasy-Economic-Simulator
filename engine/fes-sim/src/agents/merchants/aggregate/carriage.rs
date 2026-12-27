@@ -6,7 +6,6 @@ use crate::agents::merchants::flow_job::road_loss_raw;
 use crate::agents::merchants::job::{u, DetailedJob};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
-use fes_core::Fx;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
@@ -275,8 +274,9 @@ impl DetailedJob<'_> {
         quantity_room.min(if unit > 0 { free / unit } else { quantity_room }) as i32
     }
 
+    /// A signed load finishes, whatever became of its entry.
     fn aggregate_route(&self, origin: i32, destination: i32) -> Option<AggregateRoute> {
-        AggregateRoute::between(self.p.roads, self.p.routes, origin, destination)
+        AggregateRoute::under_way(self.p.roads, self.p.routes, origin, destination)
     }
 
     fn send_aggregate_dispatch(
@@ -416,18 +416,11 @@ impl DetailedJob<'_> {
         let good = self.s.carriage_assignments[&load.contract].good;
         let replacement = matches!(load.kind, DispatchKind::Replacement);
         for &road in &route.roads {
-            let node = self.p.route_to[u(road)];
-            let cell = self.find_nearest_cell(node, good);
-            if cell >= 0 {
-                let value = i64::from(load.units) * i64::from(self.p.price[u(cell)]);
-                let due = Fx::mul_int_raw(value, self.toll_rate(node, good));
-                self.x.trip_stats[11] += self.pay_contract_toll(
-                    load.contract,
-                    replacement,
-                    node,
-                    self.state_account(node),
-                    due,
-                );
+            let tolls: Vec<_> = self.tolls_by(road, good, i64::from(load.units)).collect();
+            for (place, due) in tolls {
+                let treasury = self.state_account(place);
+                self.x.trip_stats[11] +=
+                    self.pay_contract_toll(load.contract, replacement, place, treasury, due);
             }
         }
     }
@@ -473,6 +466,7 @@ impl DetailedJob<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fes_core::Fx;
 
     #[test]
     fn expected_loss_uses_the_existing_one_road_rounding() {

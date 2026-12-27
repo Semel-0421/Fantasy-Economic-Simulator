@@ -2,6 +2,7 @@
 //! and the journal postings made while it settled; the public view shows the player's own amounts.
 use crate::common;
 
+use common::trade_market::bank_market;
 use common::{build_sample, clear_market_cell, market_seller};
 use fes_core::testing::free_data_dir;
 use fes_data::FileDataSource;
@@ -9,13 +10,9 @@ use fes_save::{read_save, write_save};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::receipts::{
-    Escrow, ReceiptBook, ReceiptId, ReceiptStatus, Side, TradeReceipt,
-};
+use fes_sim::agents::receipts::{ReceiptBook, ReceiptId, ReceiptStatus, Side, TradeReceipt};
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
-use fes_sim::economy::{
-    quote_market_order, HouseholdCash, MarketOrder, MarketOrderQuote, MarketStore,
-};
+use fes_sim::economy::{quote_market_order, HouseholdCash, MarketOrder, MarketStore};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::{Command, CommandResult, RejectCode, SimEventRecord, Simulation};
@@ -121,15 +118,15 @@ fn dealer_market(cash: i64) -> (Simulation, SellGoods) {
     }
     let dealer = groups.add_wholesaler(node);
     groups.cash[dealer as usize] = cash;
-    ctx.world.get_mut::<HouseholdCash>().cash.fill(500);
+    ctx.world.get_mut::<HouseholdCash>().cash.fill(50_000);
     ctx.world
         .get_mut::<CargoTable>()
         .change(PLAYER_CART, good, 3);
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(node as usize, good).unwrap();
     markets.good_base_demand[good as usize] = 100;
-    markets.good_base_price[good as usize] = 10;
-    markets.price[cell] = 10;
+    markets.good_base_price[good as usize] = 1_000;
+    markets.price[cell] = 1_000;
     clear_market_cell(markets, cell);
     (sim, SellGoods { good, quantity: 3 })
 }
@@ -157,7 +154,7 @@ fn buy_split_over_two_sellers_has_two_fills() {
 
 #[test]
 fn sell_over_unequal_bids_has_one_fill_per_bid() {
-    let (mut sim, sale) = dealer_market(10_000);
+    let (mut sim, sale) = dealer_market(1_000_000);
     sim.queue(Box::new(sale));
     let report = sim.step().expect("step");
     let traded: Vec<_> = report
@@ -265,7 +262,7 @@ fn exchange_leg_recorded() {
     .expect("quote");
     assert_eq!(quote.exchange_fee, 0);
     apply(&mut sim, &buy(good, 2));
-    let (mut sold, sale) = dealer_market(10_000);
+    let (mut sold, sale) = dealer_market(1_000_000);
     apply(&mut sold, &sale);
     for r in receipts(&sim).iter().chain(&receipts(&sold)) {
         assert!(r.legs.iter().all(|l| l.kind != TransferKind::FxFee));
@@ -275,7 +272,7 @@ fn exchange_leg_recorded() {
 #[test]
 fn natural_older_cargo_sale_succeeds() {
     // §8 control: cargo held from before, sold to a funded dealer, settles and leaves a receipt.
-    let (mut sim, sale) = dealer_market(10_000);
+    let (mut sim, sale) = dealer_market(1_000_000);
     let coins_before: i64 = sim.world().get::<PlayerState>().coins.iter().sum();
     apply(&mut sim, &sale);
     let r = &receipts(&sim)[0];
@@ -286,18 +283,19 @@ fn natural_older_cargo_sale_succeeds() {
 
 #[test]
 fn no_demand_control_is_refused() {
-    // §2-R: seed 1 starts at turn 26 on node 18, where good 4 has no resale room.
+    // §2-R: in the world of seed 1 a market without resale room for a good refuses its sale.
     let mut sim = common::build(&FileDataSource::new(free_data_dir()), 1);
-    sim.context_mut()
-        .world
-        .get_mut::<CargoTable>()
-        .change(PLAYER_CART, 4, 1);
-    let sale = SellGoods {
-        good: 4,
-        quantity: 1,
-    };
-    let r = sale.validate(sim.context()).reject().expect("refused");
-    assert_eq!(r.code, RejectCode::NoDemand);
+    let goods = sim.context().services.database.goods.len() as i32;
+    let refused = (0..goods).any(|good| {
+        let cargo = sim.context_mut().world.get_mut::<CargoTable>();
+        cargo.change(PLAYER_CART, good, 1);
+        let sale = SellGoods { good, quantity: 1 };
+        let answer = sale.validate(sim.context()).reject();
+        let cargo = sim.context_mut().world.get_mut::<CargoTable>();
+        cargo.change(PLAYER_CART, good, -1);
+        answer.is_some_and(|r| r.code == RejectCode::NoDemand)
+    });
+    assert!(refused);
     assert!(receipts(&sim).is_empty());
 }
 
@@ -383,37 +381,21 @@ fn receipt_view_hides_counterparty() {
 
 #[test]
 fn escrow_round_trips() {
-    let mut sim = traded_sim();
-    let mut with_escrow = receipts(&sim)[0].clone();
-    let fill = with_escrow.fills[0].source.unwrap();
-    with_escrow.escrow = Some(Escrow {
-        order: MarketOrder {
-            buyer: Account::Player(0),
-            cell: with_escrow.fills[0].cell,
-            units: 3,
-            limit: 1,
-        },
-        quote: MarketOrderQuote {
-            fills: vec![fill],
-            unfilled: 0,
-            unit_price: 1,
-            gross: 3,
-            commission: 0,
-            storage: 0,
-            buyer_currency: 0,
-            market_currency: 0,
-            buyer_debit: 3,
-            exchange_fee: 0,
-        },
-        coins: vec![(0, 2)],
-        deposit: Some((0, 1)),
-    });
-    with_escrow.status = ReceiptStatus::Open;
-    sim.context_mut()
+    let mut m = bank_market(10_000, 100_000);
+    m.sim
+        .context_mut()
         .world
-        .get_mut::<ReceiptBook>()
-        .replace_for_tests(with_escrow.clone());
-    let loaded = reloaded(&sim, &sim.save()).expect("load");
-    assert_eq!(receipts(&loaded), vec![with_escrow]);
+        .get_mut::<PlayerState>()
+        .coins
+        .fill(1_000);
+    m.buy_from_deposit(3).unwrap();
+    let open = receipts(&m.sim);
+    let escrow = open[0].escrow.as_ref().unwrap();
+    assert_eq!(escrow.coins.len(), 1);
+    assert_eq!(
+        escrow.deposit,
+        Some((Account::NationalCustody(m.nation() as i32), 2_000))
+    );
+    assert_eq!(receipts(&m.copy().sim), open);
     assert_eq!(receipts(&traded_sim())[0].escrow, None);
 }

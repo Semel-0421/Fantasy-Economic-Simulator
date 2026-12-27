@@ -4,12 +4,12 @@ use crate::agents::intermediation::Shipment;
 use crate::agents::ContractTable;
 use crate::stats::Account;
 use crate::{SimClock, SimulationBuilder};
-use fes_core::{testing::flat_free_data_dir, Fx, SimDetail};
+use fes_core::{testing::written_roads_data_dir, Fx, SimDetail};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 #[test]
 fn outstanding_shipments_reserve_capacity_in_consecutive_weeks() {
-    let source = FileDataSource::new(flat_free_data_dir());
+    let source = FileDataSource::new(written_roads_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.lod_mode = 2;
     let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
@@ -82,6 +82,7 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
         .detail
         .fill(SimDetail::Detailed as u8);
     let id = rig.sign(0, 10, 100);
+    rig.leave_carrier();
     let owner = Account::Merchant(rig.shipper);
     let good = rig.destinations[0].1;
     let holder = merchant_holder(rig.row);
@@ -91,23 +92,16 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
     ctx.world
         .get_mut::<CargoTable>()
         .add_lot(holder, good, CargoLot::loaded(3, None, rig.origin));
-    ctx.world.get_mut::<AgentTable>().cash[row] = -10_000;
+    ctx.world.get_mut::<AgentTable>().cash[row] = -1_000_000;
     ctx.world.get_mut::<GroupTable>().cash[rig.carrier as usize] = 0;
 
+    // A loan no longer keeps the clients waiting.
     let loans = ctx.world.get_mut::<crate::agents::NpcLoanTable>();
-    let loan = loans.borrower.len();
     loans.add(borrower, 0, 10, 10);
-    go_bankrupt_all(ctx, [row]);
-    assert_eq!(
-        ctx.world.get::<ContractTable>().intermediation.escrows[&id].balance,
-        100
-    );
-    assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 13);
-    ctx.world
-        .get_mut::<crate::agents::NpcLoanTable>()
-        .remove_row_swap_back(loan);
-
-    go_bankrupt_all(ctx, [row]);
+    go_bankrupt_all(ctx, [(row, BankruptcyCause::OwnDebt)]);
+    assert_eq!(ctx.world.get::<CargoTable>().quantity_of(holder, good), 0);
+    let loans = ctx.world.get::<crate::agents::NpcLoanTable>();
+    assert_eq!(loans.find(borrower), None);
 
     let markets = ctx.world.get::<MarketStore>();
     let cell = markets.try_find_cell(rig.origin as usize, good).unwrap();
@@ -127,6 +121,9 @@ mod employment_tests;
 
 #[path = "custody_transit_tests/insolvency_tests.rs"]
 mod insolvency;
+
+#[path = "custody_transit_tests/sovereign_replacement_tests.rs"]
+mod sovereign_replacement_tests;
 
 use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::facilities::OWNER_NPC;
@@ -161,7 +158,7 @@ impl DispatchRig {
     }
 
     fn build_with(build: impl FnOnce(SimulationBuilder) -> Result<Simulation, SimError>) -> Self {
-        let data = FileDataSource::new(flat_free_data_dir());
+        let data = FileDataSource::new(written_roads_data_dir());
         let mut database = GameDatabase::load(&data).unwrap();
         let config = &mut database.config;
         config.lod_mode = 2;
@@ -206,11 +203,11 @@ impl DispatchRig {
         let carrier =
             ctx.world
                 .get_mut::<GroupTable>()
-                .add(KIND_CARRIER, origin, -1, 10_000, false);
+                .add(KIND_CARRIER, origin, -1, 1_000_000, false);
         let agents = ctx.world.get_mut::<AgentTable>();
         let row = agents.add(origin, OWNER_NPC, 0, MODE_AUTOMATED, 0);
         agents.group[row] = carrier;
-        let shipper = agents.add(origin, OWNER_NPC, 0, 0, 1_000);
+        let shipper = agents.add(origin, OWNER_NPC, 0, 0, 100_000);
         ctx.world.journal.clear();
         Self {
             sim,
@@ -223,6 +220,12 @@ impl DispatchRig {
             carrier,
             shipper: shipper as i32,
         }
+    }
+
+    /// The row works for itself, with its group as its own company.
+    fn leave_carrier(&mut self) {
+        let groups = self.sim.context_mut().world.get_mut::<GroupTable>();
+        groups.kind[self.carrier as usize] = crate::agents::groups::KIND_COMPANY;
     }
 
     fn sign(&mut self, target: usize, units: i32, freight: i64) -> i32 {
@@ -335,6 +338,18 @@ fn two_roads(ctx: &SimContext) -> (usize, usize) {
     panic!("the free map has two domestic roads from at least one origin");
 }
 
+fn assert_raid_settlement(table: &ContractTable, id: i32) {
+    let terms = &table.intermediation.carriage[&id];
+    let progress = &table.carriage_progress[&id];
+    assert_eq!(terms.status, SettlementStatus::Closed);
+    assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
+    assert_eq!(
+        (progress.original_paid, progress.original_refunded),
+        (40, 10)
+    );
+    assert_eq!(table.intermediation.escrows[&id].balance, 0);
+}
+
 fn assert_raid_settles_once(rig: &mut DispatchRig, id: i32) {
     rig.run(1);
     assert_eq!(
@@ -348,15 +363,7 @@ fn assert_raid_settles_once(rig: &mut DispatchRig, id: i32) {
     );
     rig.run(2);
     let table = rig.sim.world().get::<ContractTable>();
-    let terms = &table.intermediation.carriage[&id];
-    let progress = &table.carriage_progress[&id];
-    assert_eq!(terms.status, SettlementStatus::Closed);
-    assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
-    assert_eq!(
-        (progress.original_paid, progress.original_refunded),
-        (40, 10)
-    );
-    assert_eq!(table.intermediation.escrows[&id].balance, 0);
+    assert_raid_settlement(table, id);
     assert_eq!(table.intermediation.shipments[&id].reserved_capacity, 0);
     let records = rig.sim.world().journal.records().len();
     let settled = table.intermediation.carriage[&id].clone();
@@ -827,13 +834,7 @@ fn aggregate_raid_replacement_reuses_deadline_selection_and_waives_repeat_loss()
         let table = rig.sim.world().get::<ContractTable>();
         let terms = &table.intermediation.carriage[&id];
         let progress = &table.carriage_progress[&id];
-        assert_eq!(terms.status, SettlementStatus::Closed);
-        assert_eq!((terms.delivered_units, terms.penalty), (80, 0));
-        assert_eq!(
-            (progress.original_paid, progress.original_refunded),
-            (40, 10)
-        );
-        assert_eq!(table.intermediation.escrows[&id].balance, 0);
+        assert_raid_settlement(table, id);
         assert_eq!(
             terms.replacement.as_ref().map(|extra| (
                 extra.ordered_units,
@@ -973,3 +974,6 @@ fn an_unlicensed_aggregate_order_waits_with_title_and_pays_for_actual_delay() {
         (6, 6, 10)
     );
 }
+
+#[path = "custody_transit_tests/trail_tests.rs"]
+mod trail_tests;

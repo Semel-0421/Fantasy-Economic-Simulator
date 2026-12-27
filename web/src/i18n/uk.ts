@@ -42,6 +42,7 @@ export const uk = {
   "reports.claims_due": "Зобов’язання з відшкодування",
   "reports.advances_received": "Отримані аванси",
   "reports.equity": "Власний капітал",
+  "reports.outside_equity": "Частка зовнішніх акціонерів",
   "reports.income": "Операції за період",
   "reports.cash_received": "Надходження грошових коштів",
   "reports.cash_paid": "Виплати грошових коштів",

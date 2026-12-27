@@ -10,6 +10,7 @@ use super::{
     RELOCATION_VERSION,
 };
 use crate::agents::{AgentTable, FacilityTable};
+use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::CurrencyState;
 use crate::stats::aggregate::IntragroupReconciliation;
 use crate::stats::Journal;
@@ -23,7 +24,6 @@ use std::io::{self, Write};
 
 // An uncompressed period had to fit within the save container's signed section length.
 const MAX_RAW_PERIOD_LEN: usize = i32::MAX as usize;
-const TAGGED_ARCHIVE_VERSION: i32 = 17;
 const DEFLATE_TAG: u8 = 1;
 const DEFLATE_WITH_CARRIAGE_LINKS_TAG: u8 = 2;
 const DEFLATE_WITH_FREIGHT_SERVICES_TAG: u8 = 3;
@@ -104,20 +104,16 @@ impl ArchivedPeriod {
         }
     }
 
-    fn read(r: &mut Reader, version: i32) -> Result<Self, SimError> {
-        let tag = if version >= TAGGED_ARCHIVE_VERSION {
-            u8::read(r)?
-        } else {
-            0
-        };
+    fn read(r: &mut Reader) -> Result<Self, SimError> {
+        let tag = u8::read(r)?;
         let stored_len = usize::read(r)?;
-        match (tag, version) {
-            (0, _) => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
-            (DEFLATE_TAG, _)
-            | (DEFLATE_WITH_CARRIAGE_LINKS_TAG, CARRIAGE_LINKS_VERSION..)
-            | (DEFLATE_WITH_FREIGHT_SERVICES_TAG, FREIGHT_SERVICES_VERSION..)
-            | (DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG, MERCHANT_OWNERSHIP_VERSION..)
-            | (DEFLATE_WITH_RELOCATION_TAG, RELOCATION_VERSION..) => {
+        match tag {
+            0 => Ok(Self::Raw(r.read_bytes(stored_len)?.to_vec())),
+            DEFLATE_TAG
+            | DEFLATE_WITH_CARRIAGE_LINKS_TAG
+            | DEFLATE_WITH_FREIGHT_SERVICES_TAG
+            | DEFLATE_WITH_MERCHANT_OWNERSHIP_TAG
+            | DEFLATE_WITH_RELOCATION_TAG => {
                 let raw_len = usize::read(r)?;
                 if raw_len == 0 || raw_len > MAX_RAW_PERIOD_LEN || stored_len == 0 {
                     return Err(invalid("invalid DEFLATE journal archive length"));
@@ -138,7 +134,6 @@ impl ArchivedPeriod {
     /// Starts the compression of `raw`; the slot's readers wait for it.
     fn compress_later(raw: Vec<u8>, tag: u8) -> ArchivedSlot {
         ArchivedSlot {
-            pending_tag: tag,
             period: Deferred::start((raw, tag), |(raw, tag)| Self::compress(raw, *tag)),
         }
     }
@@ -218,17 +213,14 @@ impl ArchivedPeriod {
     }
 }
 
-/// A closed period whose bytes may still be compressing. The tag is fixed before the compression
-/// starts, so reading it never waits; `get` is the only way to the bytes.
+/// A closed period whose bytes may still be compressing; `get` is the only way to the bytes.
 struct ArchivedSlot {
-    pending_tag: u8,
     period: Deferred<ArchivedPeriod>,
 }
 
 impl ArchivedSlot {
     fn ready(period: ArchivedPeriod) -> Self {
         Self {
-            pending_tag: period.tag(),
             period: Deferred::ready(period),
         }
     }
@@ -236,17 +228,15 @@ impl ArchivedSlot {
     fn get(&self, meter: &Meter) -> &ArchivedPeriod {
         self.period.get(meter)
     }
-
-    fn links_version(&self) -> i32 {
-        links_version(self.period.peek().map_or(self.pending_tag, |p| p.tag()))
-    }
 }
 
-/// Closed periods stay encoded until an audit requests a specific closing turn.
+/// The raw journal of the quarter closed last, encoded until an audit asks for it. The next close
+/// drops it. A save made before that rule can still bring older periods.
 #[derive(Default)]
 pub struct JournalArchive {
     periods: BTreeMap<i32, ArchivedSlot>,
     meter: Meter,
+    /// Findings by closing turn and group, kept while the group's filing of that quarter is.
     pub(super) reconciliation: BTreeMap<i32, BTreeMap<usize, IntragroupReconciliation>>,
 }
 
@@ -327,7 +317,7 @@ impl JournalArchive {
         let zip = world.probe().timer();
         let period = ArchivedPeriod::compress_later(out.into_inner(), tag);
         world.probe().stop(HAND_OVER_TIMER, zip);
-        world.journal_archive.periods.insert(turn, period);
+        world.journal_archive.periods = BTreeMap::from([(turn, period)]);
         if reconciliation.is_empty() {
             world.journal_archive.reconciliation.remove(&turn);
         } else {
@@ -391,30 +381,6 @@ impl JournalArchive {
         self.periods.keys().copied()
     }
 
-    pub(super) fn has_carriage_links(&self) -> bool {
-        self.periods
-            .values()
-            .any(|period| period.links_version() >= CARRIAGE_LINKS_VERSION)
-    }
-
-    pub(super) fn has_freight_services(&self) -> bool {
-        self.periods
-            .values()
-            .any(|period| period.links_version() >= FREIGHT_SERVICES_VERSION)
-    }
-
-    pub(super) fn has_merchant_ownership(&self) -> bool {
-        self.periods
-            .values()
-            .any(|period| period.links_version() >= MERCHANT_OWNERSHIP_VERSION)
-    }
-
-    pub(super) fn has_relocation(&self) -> bool {
-        self.periods
-            .values()
-            .any(|period| period.links_version() >= RELOCATION_VERSION)
-    }
-
     pub(crate) fn reconciliation(
         &self,
         turn: i32,
@@ -423,14 +389,24 @@ impl JournalArchive {
         self.reconciliation.get(&turn)?.get(&group).copied()
     }
 
-    /// Whether `reconciliation` names only archived periods and real findings.
+    /// Keeps the findings whose closing turn and group `filed` still names.
+    pub(crate) fn keep_reconciliation(&mut self, filed: impl Fn(i32, usize) -> bool) {
+        self.reconciliation.retain(|&turn, rows| {
+            rows.retain(|&group, _| filed(turn, group));
+            !rows.is_empty()
+        });
+    }
+
+    /// Whether `reconciliation` names only closed quarters and real findings.
     pub(super) fn valid_reconciliation(
         &self,
         reconciliation: &BTreeMap<i32, BTreeMap<usize, IntragroupReconciliation>>,
         groups: usize,
     ) -> bool {
-        reconciliation.iter().all(|(turn, rows)| {
-            self.periods.contains_key(turn)
+        let last_close = self.periods.last_key_value().map(|(&turn, _)| turn);
+        reconciliation.iter().all(|(&turn, rows)| {
+            last_close.is_some_and(|last| turn <= last)
+                && turn % WEEKS_PER_QUARTER == WEEKS_PER_QUARTER - 1
                 && !rows.is_empty()
                 && rows.iter().all(|(&group, row)| {
                     group < groups && (row.unmatched > 0 || row.missing_basis > 0)
@@ -530,22 +506,7 @@ impl Wire for JournalArchive {
     }
 
     fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Self::read_periods(r, RELOCATION_VERSION)
-    }
-}
-
-impl JournalArchive {
-    pub(super) fn read_versioned(r: &mut Reader, version: i32) -> Result<Self, SimError> {
-        match version {
-            1..=7 => Ok(Self::default()),
-            8..RELOCATION_VERSION => Self::read_periods(r, version),
-            _ => Self::read(r),
-        }
-    }
-
-    fn read_periods(r: &mut Reader, version: i32) -> Result<Self, SimError> {
-        let tagged = usize::from(version >= TAGGED_ARCHIVE_VERSION);
-        let count = read_count(r, i32::MIN_BYTES + usize::MIN_BYTES + tagged)?;
+        let count = read_count(r, i32::MIN_BYTES + usize::MIN_BYTES + 1)?;
         let mut periods = BTreeMap::new();
         for _ in 0..count {
             let turn = i32::read(r)?;
@@ -556,7 +517,7 @@ impl JournalArchive {
             {
                 return Err(invalid("invalid journal archive closing turn"));
             }
-            periods.insert(turn, ArchivedSlot::ready(ArchivedPeriod::read(r, version)?));
+            periods.insert(turn, ArchivedSlot::ready(ArchivedPeriod::read(r)?));
         }
         Ok(Self {
             periods,
@@ -573,7 +534,7 @@ fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
         sim.step().unwrap();
     }
     let closing_turn = sim.turn();
-    assert_eq!(super::save_section(sim.world()).version, 18);
+    assert_eq!(super::save_section(sim.world()).version, 27);
     let record = crate::stats::Record {
         kind: crate::stats::TransferKind::CarriageFreight,
         ..sim.world().journal.records()[0]
@@ -592,7 +553,7 @@ fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
     assert_eq!(journal.records().len(), index + 1);
     let expected = BTreeMap::from([(index, vec![(1, 3), (5, 4), (7, 12)])]);
     assert_eq!(journal.carriage_links(), &expected);
-    assert_eq!(super::save_section(sim.world()).version, 19);
+    assert_eq!(super::save_section(sim.world()).version, 27);
 
     fn reload(sim: &crate::Simulation) -> crate::Simulation {
         let services = &sim.context().services;
@@ -612,7 +573,7 @@ fn carriage_links_survive_active_save_and_archive_without_extra_postings() {
     assert_eq!(loaded.world().journal.carriage_links(), &expected);
     loaded.step().unwrap();
     assert!(loaded.world().journal.carriage_links().is_empty());
-    assert_eq!(super::save_section(loaded.world()).version, 19);
+    assert_eq!(super::save_section(loaded.world()).version, 27);
     let loaded = reload(&loaded);
     let period = loaded
         .world()
@@ -653,7 +614,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
     let cash = journal.records().len();
     journal.accrue_freight(entry, delivery);
     assert_eq!(journal.records().len(), cash);
-    assert_eq!(super::save_section(sim.world()).version, 20);
+    assert_eq!(super::save_section(sim.world()).version, 27);
 
     let reload = |sim: &crate::Simulation| {
         let services = &sim.context().services;
@@ -675,7 +636,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
     );
     loaded.step().unwrap();
     let loaded = reload(&loaded);
-    assert_eq!(super::save_section(loaded.world()).version, 20);
+    assert_eq!(super::save_section(loaded.world()).version, 27);
     assert_eq!(loaded.world().journal.freight_services().count(), 0);
     let period = loaded
         .world()
@@ -702,20 +663,15 @@ fn reloaded(sim: &crate::Simulation) -> crate::Simulation {
 
 #[cfg(test)]
 fn assert_corrupt_quarter_fails(sim: &mut crate::Simulation, closing_turn: i32) {
-    let later = sim
-        .context_mut()
-        .world
-        .journal_archive
-        .period_mut(closing_turn + 13)
-        .unwrap();
-    let ArchivedPeriod::Deflate { sha256, .. } = later else {
+    let archive = &mut sim.context_mut().world.journal_archive;
+    let period = archive.period_mut(closing_turn).unwrap();
+    let ArchivedPeriod::Deflate { sha256, .. } = period else {
         panic!("new quarter must be compressed");
     };
     sha256[0] ^= 1;
     let loaded = reloaded(sim);
     let archive = &loaded.world().journal_archive;
-    assert!(archive.read_period(closing_turn).unwrap().is_some());
-    let Err(error) = archive.read_period(closing_turn + 13) else {
+    let Err(error) = archive.read_period(closing_turn) else {
         panic!("corrupt quarter must fail when requested");
     };
     assert!(error.to_string().contains("SHA-256 mismatch"));
@@ -748,15 +704,8 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
     let posted_before_close = sim.world().journal.records().len();
     sim.step().unwrap();
     assert!(sim.world().journal.records().is_empty());
-    for _ in 0..14 {
-        sim.step().unwrap();
-    }
     let loaded = reloaded(&sim);
     let archive = &loaded.world().journal_archive;
-    assert_eq!(
-        archive.closing_turns().collect::<Vec<_>>(),
-        [closing_turn, closing_turn + 13]
-    );
     let period = archive.read_period(closing_turn).unwrap().unwrap();
     assert_eq!(period.journal.records()[0], first);
     assert!(period.journal.records().len() >= posted_before_close);
@@ -768,6 +717,15 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
         .unwrap();
     assert_same_period(&period, &original);
     assert!(archive.read_period(closing_turn + 1).unwrap().is_none());
+
+    for _ in 0..14 {
+        sim.step().unwrap();
+    }
+    let loaded = reloaded(&sim);
+    let archive = &loaded.world().journal_archive;
+    let turns: Vec<_> = archive.closing_turns().collect();
+    assert_eq!(turns, [closing_turn + 13]);
+    assert!(archive.read_period(closing_turn + 13).unwrap().is_some());
     assert!(loaded
         .world()
         .journal
@@ -775,7 +733,7 @@ fn closed_journal_survives_save_without_entering_the_next_quarter() {
         .iter()
         .all(|r| r.turn > closing_turn + 13));
 
-    assert_corrupt_quarter_fails(&mut sim, closing_turn);
+    assert_corrupt_quarter_fails(&mut sim, closing_turn + 13);
 }
 
 #[cfg(test)]
@@ -818,7 +776,7 @@ fn deflate_period_rejects_wrong_length_and_incomplete_stream() {
 #[cfg(test)]
 #[test]
 #[ignore = "long gate: steps 26 turns of a seeded world"]
-fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
+fn raw_archived_quarter_is_readable_until_a_compressed_one_replaces_it() {
     let mut sim = crate::stats::journal_tests::seeded_fixture();
     while sim.turn() < 13 {
         sim.step().unwrap();
@@ -829,50 +787,30 @@ fn legacy_statistics_section_preserves_quarter_in_mixed_save() {
     let raw = encoded.raw_bytes().unwrap().into_owned();
     *encoded = ArchivedPeriod::Raw(raw.clone());
 
-    let mut section = super::save_section(sim.world());
-    let mut pattern = Writer::new(Vec::new());
-    1usize.write(&mut pattern).unwrap();
-    closing_turn.write(&mut pattern).unwrap();
-    0u8.write(&mut pattern).unwrap();
-    raw.len().write(&mut pattern).unwrap();
-    pattern.write_bytes(&raw[..32]).unwrap();
-    let pattern = pattern.into_inner();
-    let mut matches = section
-        .bytes
-        .windows(pattern.len())
-        .enumerate()
-        .filter_map(|(index, bytes)| (bytes == pattern).then_some(index));
-    let index = matches.next().unwrap();
-    assert!(matches.next().is_none());
-    // Version 16 uses the same enclosing layout, without a per-quarter encoding tag.
-    section
-        .bytes
-        .remove(index + usize::MIN_BYTES + i32::MIN_BYTES);
-    let legacy = fes_save::RawSection {
+    let section = super::save_section(sim.world());
+    let stored = fes_save::RawSection {
         key: section.key,
-        version: 16,
+        version: section.version,
         bytes: section.bytes.as_slice(),
     };
-    super::load_section(&mut sim.context_mut().world, &legacy).unwrap();
-    while sim.turn() < 26 {
-        sim.step().unwrap();
-    }
-    let services = &sim.context().services;
-    let loaded = crate::Simulation::load(
-        (*services.database).clone(),
-        (*services.map).clone(),
-        &sim.save(),
-    )
-    .unwrap();
+    super::load_section(&mut sim.context_mut().world, &stored).unwrap();
+    let loaded = reloaded(&sim);
     let archive = &loaded.world().journal_archive;
     assert!(
         matches!(archive.period(closing_turn), Some(ArchivedPeriod::Raw(bytes)) if bytes == &raw)
     );
+    assert!(archive.read_period(closing_turn).unwrap().is_some());
+
+    while sim.turn() < 26 {
+        sim.step().unwrap();
+    }
+    let loaded = reloaded(&sim);
+    let archive = &loaded.world().journal_archive;
     assert!(matches!(
         archive.period(25),
         Some(ArchivedPeriod::Deflate { .. })
     ));
-    assert!(archive.read_period(closing_turn).unwrap().is_some());
+    assert!(archive.read_period(closing_turn).unwrap().is_none());
     assert!(archive.read_period(25).unwrap().is_some());
 }
 
@@ -958,3 +896,5 @@ fn ownership_at_each_posting_survives_save_and_quarter_close() {
 
 #[cfg(test)]
 mod pending_tests;
+#[cfg(test)]
+mod window_tests;

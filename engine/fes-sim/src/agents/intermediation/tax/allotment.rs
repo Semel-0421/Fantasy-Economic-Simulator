@@ -65,6 +65,16 @@ impl AllotmentLedger {
             && self.refunds.is_empty()
     }
 
+    /// The periods an unpaid tax or refund still names.
+    pub fn claimed_periods(&self) -> impl Iterator<Item = TaxPeriodKey> + '_ {
+        let taxes = self
+            .tax_arrears
+            .values()
+            .flat_map(|payment| payment.arrears.iter().chain(&payment.distributions));
+        let refunds = self.refunds.values().flat_map(|r| &r.distributions);
+        taxes.chain(refunds).map(|part| part.period)
+    }
+
     /// Bytes a copy of the ledger holds, without the lists inside its records.
     pub fn bytes(&self) -> usize {
         self.periods.len() * size_of::<(TaxPeriodKey, AllotmentPeriod)>()
@@ -132,6 +142,15 @@ impl CompanyTaxLedger {
 
     pub(crate) fn hold_cash_mut(&mut self, id: i32) -> &mut i64 {
         self.allotment.cash.entry(id).or_default()
+    }
+
+    /// The interest of a late tax belongs to the period that is paid last.
+    pub(crate) fn grow_arrear(&mut self, debt: &Debt, interest: i64) {
+        let key = SettlementKey::from_debt(debt).filter(|_| debt.kind == DebtKind::Tax);
+        let payment = key.and_then(|key| self.allotment.tax_arrears.get_mut(&key));
+        if let Some(part) = payment.and_then(|payment| payment.arrears.last_mut()) {
+            part.principal += interest;
+        }
     }
 
     pub(crate) fn has_allotment_state(&self) -> bool {
@@ -529,6 +548,28 @@ pub(super) fn record_refund(
         for part in refund.distributions {
             distribute(world, nodes, key, part);
         }
+    }
+}
+
+/// A row takes over `coins` of a tax debt. What it pays goes to the treasury alone, so this part
+/// loses its attribution to the company's periods.
+pub(crate) fn pass_company_tax_allotment(world: &mut WorldState, debt: &Debt, coins: i64) {
+    let Some(key) = SettlementKey::from_debt(debt).filter(|_| debt.kind == DebtKind::Tax) else {
+        return;
+    };
+    let arrears = &mut ledger_mut(world).tax_arrears;
+    let Some(payment) = arrears.get_mut(&key) else {
+        return;
+    };
+    let mut left = coins;
+    for part in payment.arrears.iter_mut().rev() {
+        let passed = left.min(part.principal);
+        part.principal -= passed;
+        left -= passed;
+    }
+    payment.arrears.retain(|part| part.principal > 0);
+    if payment.arrears.is_empty() {
+        arrears.remove(&key);
     }
 }
 

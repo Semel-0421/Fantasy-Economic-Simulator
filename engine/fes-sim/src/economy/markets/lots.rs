@@ -1,5 +1,7 @@
 //! A named lot is the physical stock. Price signals never create or consume title.
 use super::MarketStore;
+use crate::agents::cargo::CargoLot;
+use crate::agents::receipts::{read_tag, write_tag, ReceiptId, ReceiptTag};
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -15,6 +17,9 @@ pub(crate) fn lot_owner_currency(
     owner: Account,
 ) -> Option<i32> {
     let home = match owner {
+        Account::Noble(_) | Account::BankReserve(_) | Account::CrownPurse(_) => {
+            return sovereign_seat(world, nodes, owner).map(|(_, continent)| continent)
+        }
         Account::Player(currency) => {
             return (0..nodes.continent_count())
                 .contains(&currency)
@@ -51,12 +56,24 @@ mod intake;
 mod pledges;
 mod queries;
 mod reservations;
+mod shelf_view;
+mod sovereign;
+#[cfg(test)]
+mod sovereign_load_tests;
+#[cfg(test)]
+mod sovereign_tests;
 mod succession;
 #[cfg(test)]
 mod tests;
+mod trader_shelves;
 pub use basis::{InventoryBasis, LotTax};
+pub use pledges::HeldLien;
 use pledges::Pledge;
+use queries::Holds;
 use reservations::Reservation;
+pub(crate) use shelf_view::{player_consign_room, ShelfView};
+pub(crate) use sovereign::admits_fill;
+pub use sovereign::{consign_sovereign, is_sovereign, sovereign_seat, SovereignFill};
 pub(crate) use succession::{KeptOwnerCurrencies, OwnerCells};
 
 /// Part of a lot selected at its persisted arrival sequence.
@@ -118,7 +135,7 @@ impl LotFill {
             .zip(self.basis.and_then(InventoryBasis::book_cost))
     }
 
-    fn allocate(self, units: i32) -> Self {
+    pub(crate) fn allocate(self, units: i32) -> Self {
         Self {
             units,
             basis: self.basis.map(|basis| basis.allocate(units, self.units)),
@@ -178,6 +195,8 @@ struct CellLots {
 pub struct LotBook {
     cells: BTreeMap<usize, CellLots>,
     custody: BTreeMap<usize, CellCustody>,
+    /// By lot sequence: units the player consigned from a purchase of the open input window.
+    receipts: BTreeMap<u64, ReceiptTag>,
     pending_intake: intake::PendingIntake,
     // Legacy funding paths pay in shelf currency. Only household FX quotes may reach these lots.
     foreign_sales: BTreeSet<(usize, Account)>,
@@ -185,6 +204,10 @@ pub struct LotBook {
     pledges: BTreeMap<u64, Pledge>,
     pledges_by_cell: BTreeMap<usize, BTreeSet<u64>>,
     reservations: BTreeMap<(usize, usize), Reservation>,
+    /// Cells holding a sovereign lot; derived, not saved.
+    sovereign_cells: BTreeSet<usize>,
+    traders: trader_shelves::TraderShelves,
+    sovereign_fills: Vec<sovereign::SovereignFill>,
 }
 
 pub(super) fn owner_key(owner: Account) -> Option<(u8, i32)> {
@@ -194,6 +217,9 @@ pub(super) fn owner_key(owner: Account) -> Option<(u8, i32)> {
         Account::Facility(id) => (2, id),
         Account::Group(id) => (3, id),
         Account::Player(id) => (4, id),
+        Account::Noble(id) => (5, id),
+        Account::BankReserve(id) => (6, id),
+        Account::CrownPurse(id) => (7, id),
         _ => return None,
     };
     (key.1 >= 0).then_some(key)
@@ -209,6 +235,9 @@ pub(super) fn decode_owner(tag: u8, id: i32) -> Result<Account, IoError> {
         2 => Ok(Account::Facility(id)),
         3 => Ok(Account::Group(id)),
         4 => Ok(Account::Player(id)),
+        5 => Ok(Account::Noble(id)),
+        6 => Ok(Account::BankReserve(id)),
+        7 => Ok(Account::CrownPurse(id)),
         _ => Err(IoError::InvalidLength),
     }
 }
@@ -252,6 +281,37 @@ impl MarketStore {
         true
     }
 
+    /// Consigns a lot out of the player's cart, keeping its cost and receipt tag.
+    pub(crate) fn consign_cargo(&mut self, cell: usize, owner: Account, lot: CargoLot) -> bool {
+        let sequence = self.lots.next_sequence;
+        if !self.consign_owned_at(cell, owner, lot.units, lot.basis, lot.basis_currency) {
+            return false;
+        }
+        if let Some(tag) = lot.receipt {
+            self.lots.receipts.insert(sequence, tag);
+        }
+        true
+    }
+
+    /// Units in the cell's shelf lots that the player consigned from the purchase `id`.
+    pub fn consigned_with_receipt(&self, cell: usize, id: ReceiptId) -> i32 {
+        self.lots.receipt_units(cell, |tag| tag.0 == id)
+    }
+
+    /// Every shelf lot that the player consigned from a purchase of the open input window.
+    pub(crate) fn tagged_lots(&self) -> impl Iterator<Item = (usize, LotFill, ReceiptTag)> + '_ {
+        let tagged = self.lots.has_receipts();
+        let lots = tagged.then(|| self.titled_lots()).into_iter().flatten();
+        lots.filter_map(|(cell, lot)| {
+            let tag = *self.lots.receipts.get(&lot.sequence)?;
+            Some((cell, lot, tag))
+        })
+    }
+
+    pub(crate) fn clear_receipts(&mut self) {
+        self.lots.receipts.clear();
+    }
+
     pub(crate) fn consign_agency(
         &mut self,
         cell: usize,
@@ -259,6 +319,9 @@ impl MarketStore {
         agency: ShelfCustody,
     ) -> Option<i32> {
         let price = *self.price.get(cell)?;
+        if is_sovereign(agency.custodian) {
+            return None;
+        }
         let id = self.lots.deposit_agency(cell, stock, price, agency)?;
         self.deposited_owned[cell] = self.deposited_owned[cell].saturating_add(stock.1);
         Some(id)
@@ -326,13 +389,8 @@ impl MarketStore {
             .sum()
     }
 
-    pub(crate) fn held_by(&self, cell: usize, owner: Account) -> i32 {
-        self.lots
-            .cell_reservations(cell)
-            .chain(self.lots.cell_pledges(cell))
-            .filter(|lot| lot.owner == owner)
-            .map(|lot| lot.units)
-            .sum()
+    pub(crate) fn titled_to(&self, cell: usize, owner: Account) -> i64 {
+        self.lots.titled_to(cell, owner)
     }
 
     pub fn eligible_owned_units(
@@ -343,6 +401,7 @@ impl MarketStore {
     ) -> i32 {
         let units = self.lots.units_where(cell, |lot, all_local| {
             lot.agency.is_none()
+                && !is_sovereign(lot.owner)
                 && lot.owner != buyer
                 && (all_local || self.lots.local_sale(cell, lot.owner))
                 && eligible(lot.owner)
@@ -352,6 +411,7 @@ impl MarketStore {
             units,
             self.lots.units_where_reference(cell, |lot| {
                 lot.agency.is_none()
+                    && !is_sovereign(lot.owner)
                     && lot.owner != buyer
                     && self.lots.local_sale(cell, lot.owner)
                     && eligible(lot.owner)
@@ -400,6 +460,7 @@ impl MarketStore {
                 )));
             }
         }
+        self.validate_sovereign_lots(ctx)?;
         crate::agents::intermediation::agency::validate_shelf(ctx, self)?;
         self.validate_storage_owners(
             ctx.turn(),
@@ -421,13 +482,7 @@ impl MarketStore {
         units: i32,
         eligible: impl Fn(Account) -> bool,
     ) -> Vec<LotFill> {
-        self.lots
-            .select(cell, units, self.lots.next_sequence, |lot| {
-                lot.agency.is_none()
-                    && lot.owner != buyer
-                    && self.lots.local_sale(cell, lot.owner)
-                    && eligible(lot.owner)
-            })
+        self.lots.quote_where(cell, buyer, units, eligible)
     }
 
     pub(crate) fn quote_shelf(
@@ -439,7 +494,7 @@ impl MarketStore {
     ) -> Vec<LotFill> {
         self.lots
             .select(cell, units, self.lots.next_sequence, |lot| {
-                lot.owner != buyer && eligible(lot)
+                lot.owner != buyer && !is_sovereign(lot.owner) && eligible(lot)
             })
     }
 
@@ -452,14 +507,23 @@ impl MarketStore {
         units: i32,
     ) -> Option<LotFill> {
         let lot = self.lots.lot(cell, sequence)?;
-        let available = lot.units - self.lots.held_units(cell, sequence);
-        let units = units.min(available);
+        let units = units.min(self.lots.free_units(cell, &lot));
         (lot.owner == owner && lot.agency.is_none() && units > 0).then(|| lot.allocate(units))
+    }
+
+    /// What `taker` may have of a lot a buyer's quote names: its owner may not take back what it
+    /// pledged.
+    pub(crate) fn units_for(&self, cell: usize, taker: Account, lot: &LotFill) -> i32 {
+        if lot.owner != taker {
+            return lot.units;
+        }
+        self.quote_named_lot(cell, taker, lot.sequence, lot.units)
+            .map_or(0, |own| own.units)
     }
 
     pub(crate) fn withdraw_named_lot(&mut self, cell: usize, fill: LotFill) -> bool {
         self.quote_named_lot(cell, fill.owner, fill.sequence, fill.units) == Some(fill)
-            && self.lots.consume(cell, &[fill])
+            && self.lots.take(cell, &[fill])
     }
 
     /// Space remaining once the paid units have left the shelf under their original title.
@@ -506,14 +570,45 @@ impl MarketStore {
 
     /// Commit a funded quote, checking its complete allocation before changing any lot.
     pub fn consume_owned(&mut self, cell: usize, fills: &[LotFill]) -> bool {
-        if !self.lots.consume(cell, fills) {
+        if !self.lots.take(cell, fills) {
             return false;
         }
+        self.settle_held(cell, fills);
+        true
+    }
+
+    /// Takes a quote's goods for a purchase that settles at the window's close; nothing counts
+    /// as sold until then. The liens on what it took stay with the purchase; `None` when the
+    /// goods are not there.
+    pub(crate) fn hold_owned(&mut self, cell: usize, fills: &[LotFill]) -> Option<Vec<HeldLien>> {
+        self.lots.hold(cell, fills)
+    }
+
+    /// Undoes `hold_owned`.
+    pub(crate) fn restore_held(&mut self, cell: usize, fills: &[LotFill], liens: &[HeldLien]) {
+        for &fill in fills {
+            let restored = self.lots.restore(cell, fill);
+            restored.expect("a held lot fits back on its shelf");
+        }
+        let repledged = self.lots.repledge(liens);
+        repledged.expect("held pledged units fit back under their bill");
+    }
+
+    /// Hands the liens of a held purchase to the payment that follows.
+    pub(crate) fn sell_held_liens(&mut self, liens: &[HeldLien]) {
+        self.lots.sell_pledged(liens);
+    }
+
+    /// Whether `restore_held` takes every one of these fills of open purchases (a loaded save).
+    pub(crate) fn can_restore(&self, bought: &[(usize, LotFill)], liens: &[HeldLien]) -> bool {
+        self.lots.can_restore(bought, liens)
+    }
+
+    pub(crate) fn note_sold(&mut self, cell: usize, fills: &[LotFill]) {
         let units: i32 = fills.iter().map(|fill| fill.units).sum();
         if units > 0 {
             self.sold_owned[cell] = self.sold_owned[cell].saturating_add(units);
         }
-        true
     }
 
     /// Withdraw the owner's earliest available units without recording a sale.
@@ -530,13 +625,33 @@ impl MarketStore {
         owner: Account,
         units: i32,
     ) -> Vec<LotFill> {
-        let fills = self
-            .lots
-            .select(cell, units, self.lots.next_sequence, |lot| {
-                lot.owner == owner && lot.agency.is_none()
-            });
+        let fills = self.quote_own(cell, owner, units);
         self.lots.remove(cell, &fills).expect("fresh withdrawal");
         fills
+    }
+
+    /// The owner's own lots it may take back, neither reserved nor pledged, up to `units`.
+    pub(crate) fn quote_own(&self, cell: usize, owner: Account, units: i32) -> Vec<LotFill> {
+        self.lots.select_free(cell, units, |lot| {
+            lot.owner == owner && lot.agency.is_none()
+        })
+    }
+
+    /// `withdraw_owned_with_basis` as cart lots, with the receipt tags they were consigned with.
+    pub(crate) fn withdraw_cargo(
+        &mut self,
+        cell: usize,
+        owner: Account,
+        units: i32,
+    ) -> Vec<CargoLot> {
+        let tags = self.lots.receipts.clone();
+        self.withdraw_owned_with_basis(cell, owner, units)
+            .into_iter()
+            .map(|lot| {
+                CargoLot::in_currency(lot.units, lot.basis, lot.basis_currency)
+                    .with_receipt(tags.get(&lot.sequence).copied())
+            })
+            .collect()
     }
 
     pub(crate) fn recall_agency(&mut self, cell: usize, id: i32, units: i32) -> Vec<LotFill> {
@@ -549,7 +664,9 @@ impl MarketStore {
         fills
     }
 
+    /// Ends the custody of the agency's lots, which stay on the shelf.
     pub(crate) fn release_agency(&mut self, cell: usize, id: i32) -> i32 {
+        self.drop_agency_rests(id);
         let Some(custody) = self.lots.custody.get_mut(&cell) else {
             return 0;
         };
@@ -574,7 +691,12 @@ impl MarketStore {
     /// Apportion one physical loss by largest remainder; earlier lots win integer ties.
     /// Charge physical losses to the owners, including reserved or pledged lots.
     pub fn spoil_with_owners(&mut self, cell: usize, units: i64) -> (i64, Vec<LotFill>) {
-        let total = i64::from(self.lots.physical_units(cell));
+        let weight = |lot: &StoredLot| i64::from(lot.units) * i64::from(!is_sovereign(lot.owner));
+        let total: i64 = self
+            .lots
+            .cells
+            .get(&cell)
+            .map_or(0, |lots| lots.entries.iter().map(weight).sum());
         let lost = units.clamp(0, total);
         if lost == 0 {
             return (0, Vec::new());
@@ -594,7 +716,7 @@ impl MarketStore {
         let mut remainders = Vec::with_capacity(lots.entries.len() + 1);
         let custody = self.lots.custody.get(&cell);
         for (index, lot) in lots.entries.iter().enumerate() {
-            let (floor, remainder) = quota(i64::from(lot.units));
+            let (floor, remainder) = quota(weight(lot));
             fills.push(LotFill {
                 units: floor as i32,
                 ..lot.fill(custody)
@@ -626,7 +748,7 @@ impl CellLots {
         length: usize,
         version: i32,
         next_sequence: u64,
-        seen: &mut BTreeSet<u64>,
+        (seen, receipts): (&mut BTreeSet<u64>, &mut BTreeMap<u64, ReceiptTag>),
     ) -> Result<(Self, CellCustody), IoError> {
         let mut lots = CellLots::default();
         let mut custody = CellCustody::new();
@@ -661,6 +783,9 @@ impl CellLots {
             if let Some(agency) = ShelfCustody::read_lot(r, owner, version)? {
                 custody.insert(sequence, agency);
             }
+            if version >= 13 {
+                receipts.extend(read_tag(r)?.map(|tag| (sequence, tag)));
+            }
             lots.units = lots
                 .units
                 .checked_add(units)
@@ -679,8 +804,22 @@ impl CellLots {
 }
 
 impl LotBook {
-    pub(super) fn has_agency_custody(&self) -> bool {
-        !self.custody.is_empty()
+    pub(super) fn has_receipts(&self) -> bool {
+        !self.receipts.is_empty()
+    }
+
+    fn receipt_units(&self, cell: usize, keep: impl Fn(ReceiptTag) -> bool) -> i32 {
+        if self.receipts.is_empty() {
+            return 0;
+        }
+        let lots = self.cells.get(&cell).into_iter().flat_map(|c| &c.entries);
+        lots.filter(|lot| {
+            self.receipts
+                .get(&lot.sequence)
+                .is_some_and(|&tag| keep(tag))
+        })
+        .map(|lot| lot.units)
+        .sum()
     }
 
     pub(crate) fn agency_room(&self, cell: usize) -> i32 {
@@ -730,6 +869,7 @@ impl LotBook {
         self.deposit(cell, owner, units, intake_price, Some(basis), None)
     }
 
+    /// Refuses a sovereign owner: its lots enter only by `consign_sovereign`.
     pub(crate) fn deposit(
         &mut self,
         cell: usize,
@@ -738,6 +878,18 @@ impl LotBook {
         intake_price: i32,
         basis: Option<InventoryBasis>,
         basis_currency: Option<i32>,
+    ) -> bool {
+        !is_sovereign(owner)
+            && self.insert(cell, owner, units, intake_price, (basis, basis_currency))
+    }
+
+    fn insert(
+        &mut self,
+        cell: usize,
+        owner: Account,
+        units: i32,
+        intake_price: i32,
+        (basis, basis_currency): (Option<InventoryBasis>, Option<i32>),
     ) -> bool {
         if intake_price < 0
             || units <= 0
@@ -760,6 +912,10 @@ impl LotBook {
             basis_currency,
         });
         lots.units += units;
+        self.traders.add(owner, cell);
+        if is_sovereign(owner) {
+            self.sovereign_cells.insert(cell);
+        }
         true
     }
 
@@ -787,25 +943,92 @@ impl LotBook {
         cutoff: u64,
     ) -> Vec<LotFill> {
         self.select(cell, units, cutoff, |lot| {
-            lot.agency.is_none() && lot.owner != buyer && self.local_sale(cell, lot.owner)
+            lot.agency.is_none()
+                && !is_sovereign(lot.owner)
+                && lot.owner != buyer
+                && self.local_sale(cell, lot.owner)
         })
     }
 
-    pub fn consume(&mut self, cell: usize, fills: &[LotFill]) -> bool {
-        ((self.reservations.is_empty() && self.pledges.is_empty())
-            || fills.iter().all(|fill| {
-                self.lot(cell, fill.sequence).is_some_and(|lot| {
-                    fill.units <= lot.units - self.held_units(cell, fill.sequence)
-                })
-            }))
-            && self.remove(cell, fills).is_some()
+    fn quote_where(
+        &self,
+        cell: usize,
+        buyer: Account,
+        units: i32,
+        eligible: impl Fn(Account) -> bool,
+    ) -> Vec<LotFill> {
+        self.select(cell, units, self.next_sequence, |lot| {
+            lot.agency.is_none()
+                && !is_sovereign(lot.owner)
+                && lot.owner != buyer
+                && self.local_sale(cell, lot.owner)
+                && eligible(lot.owner)
+        })
     }
 
+    /// A purchase: `take`, then a row for each sold sovereign fill.
+    pub fn consume(&mut self, cell: usize, fills: &[LotFill]) -> bool {
+        let taken = self.take(cell, fills);
+        if taken {
+            self.queue_sales(cell, fills);
+        }
+        taken
+    }
+
+    /// Removes a quote's units, refusing reserved ones; no sale is recorded. Pledged units go
+    /// after their lot's free ones and wait for `claim_liens`.
+    pub(crate) fn take(&mut self, cell: usize, fills: &[LotFill]) -> bool {
+        let liens = self.hold(cell, fills);
+        if let Some(liens) = &liens {
+            self.sell_pledged(liens);
+        }
+        liens.is_some()
+    }
+
+    /// `take` for a purchase paid later, which keeps the liens on its pledged units.
+    fn hold(&mut self, cell: usize, fills: &[LotFill]) -> Option<Vec<HeldLien>> {
+        let offered = self.reservations.is_empty()
+            || fills.iter().all(|fill| {
+                self.lot(cell, fill.sequence).is_some_and(|lot| {
+                    fill.units <= lot.units - self.reserved_units(cell, fill.sequence)
+                })
+            });
+        if !offered {
+            return None;
+        }
+        let liens = self.liens_on(cell, fills);
+        self.remove(cell, fills)?;
+        self.unpledge(&liens);
+        Some(liens)
+    }
+
+    /// The lots a buyer may take from.
     fn select(
+        &self,
+        cell: usize,
+        units: i32,
+        cutoff: u64,
+        eligible: impl Fn(&LotFill) -> bool,
+    ) -> Vec<LotFill> {
+        self.pick(cell, units, cutoff, Holds::on_offer, eligible)
+    }
+
+    /// The lots their owner may take from.
+    fn select_free(
+        &self,
+        cell: usize,
+        units: i32,
+        eligible: impl Fn(&LotFill) -> bool,
+    ) -> Vec<LotFill> {
+        self.pick(cell, units, self.next_sequence, Holds::free, eligible)
+    }
+
+    fn pick(
         &self,
         cell: usize,
         mut units: i32,
         cutoff: u64,
+        left: impl Fn(&Holds, u64, i32) -> i32,
         eligible: impl Fn(&LotFill) -> bool,
     ) -> Vec<LotFill> {
         let mut fills = Vec::new();
@@ -813,8 +1036,8 @@ impl LotBook {
             return fills;
         };
         let candidates = || lots.entries.iter().take_while(|lot| lot.sequence < cutoff);
-        let households = candidates().filter(|lot| matches!(lot.owner, Account::Households(_)));
-        let ordinary = candidates().filter(|lot| !matches!(lot.owner, Account::Households(_)));
+        let households = candidates().filter(|lot| sovereign::first_rank(lot.owner));
+        let ordinary = candidates().filter(|lot| !sovereign::first_rank(lot.owner));
         let custody = self.custody.get(&cell);
         let holds = self.cell_holds(cell);
         for lot in households.chain(ordinary) {
@@ -825,10 +1048,7 @@ impl LotBook {
             if !eligible(&lot) {
                 continue;
             }
-            let held = queries::held_of(&holds, lot.sequence);
-            #[cfg(feature = "testing")]
-            assert_eq!(held, self.held_units(cell, lot.sequence));
-            let take = (lot.units - held).min(units);
+            let take = left(&holds, lot.sequence, lot.units).min(units);
             if take > 0 {
                 fills.push(lot.allocate(take));
                 units -= take;
@@ -870,6 +1090,9 @@ impl LotBook {
             if lot.units == 0 && fill.agency.is_some() {
                 custody.as_deref_mut().unwrap().remove(&lot.sequence);
             }
+            if lot.units == 0 {
+                self.receipts.remove(&lot.sequence);
+            }
             if let (Some(basis), Some(sold)) = (&mut lot.basis, fill.basis) {
                 basis.subtract(sold);
             }
@@ -883,11 +1106,69 @@ impl LotBook {
         if custody.is_some_and(|entries| entries.is_empty()) {
             self.custody.remove(&cell);
         }
+        self.drop_sold_out(cell, fills);
+        if self.sovereign_cells.contains(&cell) {
+            self.remark_sovereign(cell);
+        }
+        Some(())
+    }
+
+    /// The exact inverse of `remove` for one fill: units return to their own lot, or the lot
+    /// returns at its own arrival sequence. No new sequence is taken. `None`, with the cell left
+    /// half done, when the fill never came from this shelf or no longer fits.
+    pub(crate) fn restore(&mut self, cell: usize, fill: LotFill) -> Option<()> {
+        if fill.sequence >= self.next_sequence {
+            return None;
+        }
+        let custody = self.custody.get(&cell);
+        let lots = self.cells.entry(cell).or_default();
+        lots.units = lots.units.checked_add(fill.units)?;
+        let place = lots
+            .entries
+            .binary_search_by_key(&fill.sequence, |lot| lot.sequence);
+        match place {
+            Ok(index) => {
+                let lot = &mut lots.entries[index];
+                let LotFill { owner, agency, .. } = lot.fill(custody);
+                if (owner, agency) != (fill.owner, fill.agency) {
+                    return None;
+                }
+                lot.units += fill.units;
+                lot.basis = match (lot.basis, fill.basis) {
+                    (Some(left), Some(sold)) => Some(left.restored(sold)?),
+                    (None, None) => None,
+                    _ => return None,
+                };
+            }
+            Err(index) => lots.entries.insert(
+                index,
+                StoredLot {
+                    sequence: fill.sequence,
+                    owner: fill.owner,
+                    units: fill.units,
+                    intake_price: fill.intake_price,
+                    basis: fill.basis,
+                    basis_currency: fill.basis_currency,
+                },
+            ),
+        }
+        if let Some(agency) = fill.agency {
+            self.custody
+                .entry(cell)
+                .or_default()
+                .insert(fill.sequence, agency);
+        }
+        self.traders.add(fill.owner, cell);
+        if is_sovereign(fill.owner) {
+            self.sovereign_cells.insert(cell);
+        }
         Some(())
     }
 
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
         debug_assert!(self.pending_intake.is_empty());
+        #[cfg(feature = "testing")]
+        assert_eq!(self.traders, self.derived_traders());
         w.write_u64(self.next_sequence).unwrap();
         w.write_u32(self.cells.len() as u32).unwrap();
         for (&cell, lots) in &self.cells {
@@ -896,6 +1177,7 @@ impl LotBook {
             let custody = self.custody.get(&cell);
             for lot in &lots.entries {
                 lot.write(custody, w, version);
+                write_tag(version >= 13, self.receipts.get(&lot.sequence).copied(), w);
             }
         }
     }
@@ -913,6 +1195,7 @@ impl LotBook {
         let mut cells = BTreeMap::new();
         let mut custody = BTreeMap::new();
         let mut seen = BTreeSet::new();
+        let mut receipts = BTreeMap::new();
         for _ in 0..count {
             let cell = r.read_u32()? as usize;
             let length = r.read_u32()? as usize;
@@ -925,8 +1208,8 @@ impl LotBook {
             {
                 return Err(IoError::InvalidLength);
             }
-            let (lots, cell_custody) =
-                CellLots::read(r, length, version, next_sequence, &mut seen)?;
+            let marks = (&mut seen, &mut receipts);
+            let (lots, cell_custody) = CellLots::read(r, length, version, next_sequence, marks)?;
             cells.insert(cell, lots);
             if !cell_custody.is_empty() {
                 custody.insert(cell, cell_custody);
@@ -935,12 +1218,16 @@ impl LotBook {
         let mut book = Self {
             cells,
             custody,
+            receipts,
             pending_intake: Default::default(),
             foreign_sales: BTreeSet::new(),
             next_sequence,
             reservations: BTreeMap::new(),
             pledges: BTreeMap::new(),
             pledges_by_cell: BTreeMap::new(),
+            sovereign_cells: BTreeSet::new(),
+            traders: Default::default(),
+            sovereign_fills: Vec::new(),
         };
         if version >= 6 {
             book.read_reservations(r, cell_count)?;
@@ -948,9 +1235,43 @@ impl LotBook {
         if version >= 7 {
             book.read_pledges(r, cell_count)?;
         }
+        if version >= 14 {
+            book.read_sovereign_fills(r, cell_count)?;
+        }
+        book.derive_sovereign_cells();
+        book.traders = book.derived_traders();
         if r.remaining() != 0 {
             return Err(IoError::InvalidLength);
         }
         Ok(book)
+    }
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    #[test]
+    fn restore_keeps_sequence() {
+        let (a, b) = (Account::Facility(0), Account::Facility(1));
+        let mut market = MarketStore::new(1, 1, 1);
+        market.price[0] = 20;
+        let known = |book| InventoryBasis {
+            book,
+            group: Some((2, book + 9)),
+            tax: None,
+        };
+        assert!(market.consign_owned_with_basis(0, a, 7, known(100).with_tax(0, 333)));
+        assert!(market.consign_owned_with_basis(0, b, 3, known(41)));
+        assert!(market.consign_owned_with_basis(0, a, 5, InventoryBasis::tax_only(1, 77)));
+        market.lots.next_sequence = u64::MAX;
+        let before = market.clone();
+        for units in [2, 7, 9, 12, 15] {
+            let quote = market.quote_owned(0, Account::Player(0), units);
+            let liens = market.hold_owned(0, &quote).unwrap();
+            market.restore_held(0, &quote, &liens);
+            assert_eq!(market, before, "{units} units");
+        }
+        assert!(!market.consign_owned(0, b, 1), "no sequence was free");
     }
 }

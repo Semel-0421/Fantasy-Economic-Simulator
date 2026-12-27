@@ -1,9 +1,9 @@
 //! Storage liability accrues at weekly boundaries and is reduced only by collected coins or write-off.
 
 use super::commissions::PERMILLE;
-use super::lots::{decode_owner, owner_key, ShelfCustody};
+use super::lots::{decode_owner, is_sovereign, owner_key, ShelfCustody};
 use super::MarketStore;
-use crate::agents::{groups::KIND_WHOLESALER, ContractTable, GroupTable};
+use crate::agents::{ContractTable, GroupTable};
 use crate::clock::SimClock;
 use crate::error::SimError;
 use crate::stats::{Account, Accrual, TransferKind};
@@ -111,6 +111,9 @@ impl MarketStore {
         let mut additions = BTreeMap::new();
         for (cell, lot) in self.titled_lots() {
             let market = self.market_for_cell(cell);
+            if is_sovereign(lot.owner) {
+                continue;
+            }
             let key = StorageKey::for_lot(market, lot.owner, lot.agency);
             let Some(Account::Group(operator)) = operator_at(market, key.payer) else {
                 continue;
@@ -147,6 +150,19 @@ impl MarketStore {
         self.storage.balances.extend(additions);
         self.storage.last_turn = Some(turn);
         Ok(accrued)
+    }
+
+    /// What the seller owes the market's operator after some weeks.
+    #[cfg(test)]
+    pub(crate) fn owe_storage(&mut self, cell: usize, seller: Account, operator: i32, coins: i64) {
+        let key = StorageKey::for_lot(self.market_for_cell(cell), seller, None);
+        let balance = StorageBalance {
+            operator,
+            scaled: 0,
+        };
+        let balance = self.storage.balances.entry(key).or_insert(balance);
+        balance.scaled += i128::from(coins) * PERMILLE;
+        self.storage.last_turn.get_or_insert(0);
     }
 
     pub(crate) fn storage_owed(&self, cell: usize, seller: Account) -> i64 {
@@ -213,6 +229,19 @@ impl MarketStore {
         })
     }
 
+    /// The agencies whose storage fees are still owed.
+    pub(crate) fn agencies_owing_storage(&self) -> impl Iterator<Item = i32> + '_ {
+        self.storage.balances.keys().filter_map(|key| key.agency)
+    }
+
+    /// Drops what an ended agency owes under a coin: no sale is left to pay it.
+    pub(super) fn drop_agency_rests(&mut self, id: i32) {
+        let rest = |key: &StorageKey, balance: &StorageBalance| {
+            key.agency == Some(id) && balance.scaled < PERMILLE
+        };
+        self.storage.balances.retain(|key, owed| !rest(key, owed));
+    }
+
     pub(super) fn remove_market_fee_account(&mut self, seller: Account) -> Vec<(i32, i64)> {
         self.close_commission_account(seller);
         let mut debts = Vec::new();
@@ -227,6 +256,26 @@ impl MarketStore {
             false
         });
         debts
+    }
+
+    /// What `from` owes for its own lots is owed by `to`, which takes them over. Only a lot in an
+    /// agency has another payer than its owner (`StorageKey::for_lot`).
+    pub(crate) fn move_storage_debts(&mut self, from: Account, to: Account) {
+        let balances = &mut self.storage.balances;
+        let moved = |key: &StorageKey| (key.owner, key.payer, key.agency) == (from, from, None);
+        let keys: Vec<_> = balances.keys().copied().filter(moved).collect();
+        for key in keys {
+            let owed = balances.remove(&key).expect("a key just read");
+            let taken = StorageKey::for_lot(key.market, to, None);
+            let balance = balances.entry(taken).or_insert(StorageBalance {
+                operator: owed.operator,
+                scaled: 0,
+            });
+            // The first wholesaler of the node: groups keep their index, a wholesaler its kind and
+            // node, and a save with another operator is refused.
+            assert_eq!(balance.operator, owed.operator, "one operator a market");
+            balance.scaled += owed.scaled;
+        }
     }
 
     /// Retire the old seller's account only once its estate is ready for slot reuse.
@@ -263,14 +312,13 @@ impl MarketStore {
                 payer,
                 ..
             } = *key;
-            let operator = balance.operator as usize;
-            if owner_currency(owner).is_none()
+            if is_sovereign(owner)
+                || is_sovereign(payer)
+                || owner_currency(owner).is_none()
                 || owner_currency(payer).is_none()
                 || !key.valid_custody(contracts)
-                || groups.is_none_or(|groups| {
-                    groups.kind.get(operator) != Some(&KIND_WHOLESALER)
-                        || groups.node.get(operator) != Some(&market)
-                })
+                || groups.and_then(|groups| groups.market_operator(market))
+                    != Some(balance.operator)
             {
                 return Err(SimError::Invalid(format!(
                     "Invalid storage counterparties for {owner:?} at market {market}."
@@ -282,10 +330,6 @@ impl MarketStore {
 }
 
 impl StorageBook {
-    pub(super) fn has_agency_balances(&self) -> bool {
-        self.balances.keys().any(|key| key.agency.is_some())
-    }
-
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>, version: i32) {
         w.write_i32(self.last_turn.unwrap_or(-1)).unwrap();
         w.write_u32(self.balances.len() as u32).unwrap();
@@ -342,6 +386,7 @@ impl StorageBook {
 #[cfg(test)]
 mod tests {
     use super::super::MarketStore;
+    use super::{ShelfCustody, StorageBalance, StorageKey, PERMILLE};
     use crate::stats::Account;
     use crate::world::Component;
     use fes_core::io::{DotNetReader, DotNetWriter};
@@ -408,5 +453,124 @@ mod tests {
 
         let mut loaded = reloaded(&market);
         assert_unpaid_storage_survives_reload(&mut loaded, seller, operator);
+    }
+
+    #[test]
+    fn the_fees_of_own_lots_move_and_those_of_an_agency_stay() {
+        let [from, to, custodian] = [1, 2, 3].map(Account::Merchant);
+        let agency = ShelfCustody {
+            contract: 5,
+            custodian,
+        };
+        let mut market = MarketStore::new(2, 1, 1);
+        let keys = [
+            StorageKey::for_lot(0, from, None),
+            StorageKey::for_lot(1, from, None),
+            StorageKey::for_lot(0, from, Some(agency)),
+            StorageKey::for_lot(0, to, None),
+        ];
+        for (at, key) in keys.into_iter().enumerate() {
+            assert_eq!(key.payer == key.owner, key.agency.is_none());
+            let balance = StorageBalance {
+                operator: 7 + key.market,
+                scaled: 600 + at as i128,
+            };
+            market.storage.balances.insert(key, balance);
+        }
+        assert!(market.agencies_owing_storage().eq([agency.contract]));
+        market.move_storage_debts(from, to);
+        let left: Vec<_> = market.storage.balances.iter().collect();
+        let left: Vec<_> = left
+            .iter()
+            .map(|(k, b)| (**k, b.operator, b.scaled))
+            .collect();
+        let abroad = StorageKey::for_lot(1, to, None);
+        assert_eq!(
+            left,
+            [(keys[2], 7, 602), (keys[3], 7, 1203), (abroad, 8, 601)]
+        );
+    }
+
+    /// Nothing accrues or is sold for an ended agency any more: a rest under a coin can never be
+    /// paid, while whole coins stay a debt of the custodian.
+    #[test]
+    fn an_ended_agency_leaves_no_rest_under_a_coin() {
+        let [owner, custodian] = [1, 2].map(Account::Merchant);
+        let agency = |contract| ShelfCustody {
+            contract,
+            custodian,
+        };
+        let mut market = MarketStore::new(1, 1, 1);
+        for (contract, scaled) in [(5, PERMILLE - 1), (6, PERMILLE), (7, 1)] {
+            let key = StorageKey::for_lot(0, owner, Some(agency(contract)));
+            let balance = StorageBalance {
+                operator: 7,
+                scaled,
+            };
+            market.storage.balances.insert(key, balance);
+        }
+        for ended in [5, 6] {
+            assert_eq!(market.release_agency(0, ended), 0);
+        }
+        assert!(market.agencies_owing_storage().eq([6, 7]));
+        assert_eq!(market.storage_owed_for(0, owner, Some(agency(6))), 1);
+    }
+
+    #[test]
+    fn storage_refuses_sovereign_rows() {
+        let noble = Account::Noble(0);
+        let mut market = MarketStore::new(1, 1, 1);
+        let mut groups = crate::agents::GroupTable::default();
+        let operator = groups.add_wholesaler(0);
+        let balance = StorageBalance {
+            operator,
+            scaled: 1,
+        };
+        let ordinary = super::StorageKey {
+            market: 0,
+            owner: Account::Merchant(1),
+            payer: Account::Merchant(1),
+            agency: None,
+        };
+        market.storage.balances.insert(ordinary, balance);
+        assert!(market
+            .validate_storage_owners(0, Some(&groups), None, |_| Some(0))
+            .is_ok());
+        market.storage.balances.clear();
+        for (owner, payer) in [
+            (noble, noble),
+            (Account::Merchant(1), Account::BankReserve(0)),
+        ] {
+            let key = super::StorageKey {
+                market: 0,
+                owner,
+                payer,
+                agency: None,
+            };
+            market.storage.balances.insert(key, balance);
+            assert!(market
+                .validate_storage_owners(0, Some(&groups), None, |_| Some(0))
+                .is_err());
+            market.storage.balances.clear();
+        }
+    }
+
+    /// Two wholesalers at a node: storage is owed to the first alone.
+    #[test]
+    fn storage_is_owed_to_the_markets_operator() {
+        let mut groups = crate::agents::GroupTable::default();
+        let [first, second] = [(); 2].map(|()| groups.add_wholesaler(0));
+        let abroad = groups.add_wholesaler(1);
+        for (operator, accepted) in [(first, true), (second, false), (abroad, false)] {
+            let mut market = MarketStore::new(1, 1, 1);
+            let key = super::StorageKey::for_lot(0, Account::Merchant(1), None);
+            let balance = StorageBalance {
+                operator,
+                scaled: 1,
+            };
+            market.storage.balances.insert(key, balance);
+            let checked = market.validate_storage_owners(0, Some(&groups), None, |_| Some(0));
+            assert_eq!(checked.is_ok(), accepted, "{operator}");
+        }
     }
 }

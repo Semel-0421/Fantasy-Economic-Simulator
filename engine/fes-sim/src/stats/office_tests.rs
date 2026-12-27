@@ -118,6 +118,7 @@ fn fullscale_price_windows_and_loss_classes() {
         LossClass::UnverifiedConsignment,
         LossClass::TraderSpoilage,
         LossClass::UnclassifiedHomeSurplus,
+        LossClass::StoreSpoilage,
     ] {
         let goods = period.by_good(nodes, Scope::World, class);
         let value: i128 = goods.values().map(|(_, v)| i128::from(*v)).sum();

@@ -1,28 +1,34 @@
 //! `agents.state_projects` (C# `StateProjectSystem`, DEC-072, DEC-128, DEC-135): once a year each
 //! nation plans land development from its reserve above target, by what holds it back; one project
 //! at a time starts as the reserve can pay, and farmland and mines open state-enterprise facilities.
+mod on_tiles;
 use super::banks::BankState;
 use super::development::{DevelopmentState, StateProject};
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
-use super::places::{
-    add_prices, allowed, find_route, is_land, is_water, project_kind as kind, state_enterprise_of,
-};
+use super::places::{add_prices, allowed, is_land, project_kind as kind, state_enterprise_of};
+use super::production::first_costs::FirstCosts;
+use super::production::seed::SeedSite;
 use super::purses::PurseState;
-use crate::context::SimContext;
+use crate::agents::road_works::RoadPlan;
+use crate::context::{Services, SimContext};
+use crate::economy::mining_rights::Founder;
 use crate::economy::{HouseholdCash, HouseholdState, MarketStore};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::MAX_CONDITION;
-use crate::world::WorldState;
-use crate::world::{NodeBanks, NodePorts, NodeSpecialties, NodeTable, RoadState, RouteTable};
+use crate::world::{
+    NodeBanks, NodePorts, NodeSpecialties, NodeTable, RoadState, RouteTable, TileGround, TileWorks,
+    Way, WorldState,
+};
 use fes_core::{Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
+use on_tiles::FreeLand;
 
 /// C# `FinanceOrder.StateProjects`.
 pub const ORDER: i32 = sim_order::LATE + 18;
@@ -66,21 +72,8 @@ impl System for StateProjectSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let turn = ctx.turn();
-        let new_year = ctx.clock().is_new_year() && turn > 0;
-        let s = &ctx.services;
-        let mut p = Planner {
-            world: &mut ctx.world,
-            events: &mut ctx.events,
-            db: &s.database,
-            nodes: s.get::<NodeTable>(),
-            banks: s.get::<NodeBanks>(),
-            routes: s.get::<RouteTable>(),
-            ports: s.get::<NodePorts>(),
-            specialties: s.get::<NodeSpecialties>(),
-            count: &mut self.count,
-            turn,
-        };
+        let new_year = ctx.clock().is_new_year() && ctx.turn() > 0;
+        let mut p = Planner::new(ctx, &mut self.count);
         p.finish();
         let nations = p.banks.nation_count(p.nodes);
         if new_year {
@@ -109,13 +102,37 @@ struct Planner<'a> {
     world: &'a mut WorldState,
     events: &'a mut EventBus,
     db: &'a GameDatabase,
+    services: &'a Services,
     nodes: &'a NodeTable,
     banks: &'a NodeBanks,
     routes: &'a RouteTable,
     ports: &'a NodePorts,
     specialties: &'a NodeSpecialties,
+    /// `None` in a set whose tiles hold no roads.
+    ground: Option<TileGround<'a>>,
     count: &'a mut Vec<i32>,
     turn: i32,
+}
+
+impl<'a> Planner<'a> {
+    fn new(ctx: &'a mut SimContext, count: &'a mut Vec<i32>) -> Self {
+        let turn = ctx.turn();
+        let s = &ctx.services;
+        Self {
+            world: &mut ctx.world,
+            events: &mut ctx.events,
+            db: &s.database,
+            services: s,
+            nodes: s.get::<NodeTable>(),
+            banks: s.get::<NodeBanks>(),
+            routes: s.get::<RouteTable>(),
+            ports: s.get::<NodePorts>(),
+            specialties: s.get::<NodeSpecialties>(),
+            ground: TileGround::of(s),
+            count,
+            turn,
+        }
+    }
 }
 
 impl Planner<'_> {
@@ -134,21 +151,19 @@ impl Planner<'_> {
             let Some(next) = self.next_to_start(n as i32) else {
                 continue;
             };
-            let project = self.development().projects[next];
-            let cost = self.cost_of(&project);
-            let bank = self.world.get::<BankState>();
-            if bank.reserve[n] - bank.player_deposit[n] < cost {
+            if !self.renew_way(next) {
                 continue;
             }
-            let site = if project.route >= 0 {
-                self.routes.from[project.route as usize]
-            } else {
-                project.node
-            };
+            let project = self.development().projects[next].clone();
+            let cost = self.cost_of(&project);
+            let bank = self.world.get::<BankState>();
+            if bank.spendable(n) < cost {
+                continue;
+            }
             if transfer(
                 self.world,
                 Account::BankReserve(n as i32),
-                Account::Households(site),
+                Account::Households(project.node),
                 cost,
                 TransferKind::Purchase,
             ) < cost
@@ -157,18 +172,23 @@ impl Planner<'_> {
             }
             let done = self.turn + self.db.config.state_project_weeks;
             self.world.get_mut::<DevelopmentState>().projects[next].done_turn = done;
+            self.begin_work(&project, done);
         }
     }
 
-    /// The nation's next project not begun, or none while one is under way.
+    /// The nation's next project not begun, or none while one is under construction. A finished
+    /// farm waiting for its seed holds nothing back (lead, rework 2).
     fn next_to_start(&self, nation: i32) -> Option<usize> {
         let mut next = None;
         for (i, p) in self.development().projects.iter().enumerate() {
             if p.nation != nation {
                 continue;
             }
-            if p.done_turn >= 0 {
+            if self.turn < p.done_turn {
                 return None;
+            }
+            if p.done_turn >= 0 {
+                continue; // finished, waiting for its seed
             }
             next = next.or(Some(i));
         }
@@ -177,10 +197,17 @@ impl Planner<'_> {
 
     fn plan(&mut self, nation: i32) {
         let config = &self.db.config;
-        self.world
-            .get_mut::<DevelopmentState>()
-            .projects
-            .retain(|p| !(p.nation == nation && p.done_turn < 0));
+        // Unstarted projects make way for this year's; a farm that waited for its seed since an
+        // earlier week gives up, freeing its land and room (lead, rework 2: pending the user).
+        let turn = self.turn;
+        // A6: a held nation keeps what it finished; it opens when the hold ends.
+        let held = self.world.get::<BankState>().held(nation as usize);
+        let projects = &mut self.world.get_mut::<DevelopmentState>().projects;
+        let gives_up = |p: &mut StateProject| {
+            p.nation == nation && (p.done_turn < 0 || p.done_turn < turn && !held)
+        };
+        let given_up: Vec<StateProject> = projects.extract_if(.., gives_up).collect();
+        given_up.iter().for_each(|p| self.give_up_work(p));
         let excess = state_excess(self.world, self.nodes, self.banks, config, nation);
         let mut budget = config.state_project_share.mul_int(excess.max(0));
         let mut scores = [0i64; 5];
@@ -198,7 +225,7 @@ impl Planner<'_> {
             };
             let mut project = self.site(best as u8, nation);
             scores[best] = 0; // the next project of the year looks at what else holds it back
-            if project.node < 0 && project.route < 0 {
+            if project.node < 0 {
                 continue;
             }
             let cost = self.cost_of(&project);
@@ -270,7 +297,9 @@ impl Planner<'_> {
             kind,
             nation: 0,
             node: -1,
-            route: -1,
+            to: -1,
+            tiles: Vec::new(),
+            paves: false,
             def_index: -1,
             done_turn: 0,
         };
@@ -289,22 +318,26 @@ impl Planner<'_> {
                             && !self.underway(kind, node, -1)
                     })
                     .unwrap_or(-1);
+                project.tiles = self.port_tile(project.node);
             }
-            kind::HIGHWAY => project.route = self.highway_site(nation),
-            _ => project.route = self.road_site(nation),
+            kind::HIGHWAY => self.lead_over(&mut project, self.highway_site(nation)),
+            _ => self.lead_over(&mut project, self.road_site(nation)),
         }
         project
     }
 
     /// The undeveloped node whose households went shortest of necessities, for a type whose
-    /// output is dearest there, preferring land with a specialty in it.
+    /// output is dearest there, preferring land with a specialty in it. A type whose seed or right
+    /// cannot be bought at the node drops out.
     fn site_on_land(&self, project: &mut StateProject, nation: i32) {
-        project.node = self.neediest_land(project.kind, nation);
+        let free = self.free_land(nation);
+        project.node = self.neediest_land(project.kind, nation, free.as_ref());
         if project.node < 0 {
             return;
         }
+        let db = self.db;
         let mut best_ratio = i64::MIN;
-        for def in &self.db.facilities {
+        for def in &db.facilities {
             let fits = if project.kind == kind::FARMLAND {
                 is_farm(def)
             } else {
@@ -313,12 +346,20 @@ impl Planner<'_> {
             if !fits || !allowed(def, self.nodes, project.node) {
                 continue;
             }
+            let Some(tiles) = FreeLand::tiles_for(free.as_ref(), project.node, def) else {
+                continue; // no tile of its land suits it
+            };
+            let site = SeedSite::new_at(self.world, project.node, def.index);
+            if FirstCosts::quote(self.world, (db, self.services), site, Founder::Nation).is_none() {
+                continue;
+            }
             let ratio = self.output_dearness(project.node, def);
             if ratio <= best_ratio {
                 continue;
             }
             best_ratio = ratio;
             project.def_index = def.index;
+            project.tiles = tiles;
         }
         if project.def_index < 0 {
             project.node = -1;
@@ -326,18 +367,18 @@ impl Planner<'_> {
     }
 
     /// Whether a facility type of the project's kind may stand at the node.
-    fn some_type_fits(&self, project_kind: u8, node: i32) -> bool {
+    fn some_type_fits(&self, project_kind: u8, node: i32, free: Option<&FreeLand>) -> bool {
         self.db.facilities.iter().any(|def| {
             let fits = if project_kind == kind::FARMLAND {
                 is_farm(def)
             } else {
                 is_mine(def)
             };
-            fits && allowed(def, self.nodes, node)
+            fits && allowed(def, self.nodes, node) && FreeLand::tiles_for(free, node, def).is_some()
         })
     }
 
-    fn neediest_land(&self, kind: u8, nation: i32) -> i32 {
+    fn neediest_land(&self, kind: u8, nation: i32, free: Option<&FreeLand>) -> i32 {
         let config = &self.db.config;
         let development = self.development();
         let population = self.world.get::<HouseholdState>();
@@ -356,7 +397,7 @@ impl Planner<'_> {
             {
                 continue; // DEC-135
             }
-            if !self.some_type_fits(kind, node) {
+            if !self.some_type_fits(kind, node, free) {
                 continue; // no terrain of the node suits a farm or a mine
             }
             let supplied = population.necessity_supplied_permille(n);
@@ -386,63 +427,107 @@ impl Planner<'_> {
 
     /// A land route out of a port or the end of a highway, so highways grow inland from the coast.
     fn highway_site(&self, nation: i32) -> i32 {
-        let development = self.development();
         for r in 0..self.routes.count() {
-            if !self.open_for_work(r, nation) || development.route_grade[r] > 0 {
+            if !self.open_for_work(r, nation) || self.is_highway(r) {
                 continue;
             }
-            let from = self.routes.from[r];
+            let (from, to) = (self.routes.from[r], self.routes.to[r]);
             if !self.ports.contains(from) && !self.ends_highway(from) {
                 continue;
             }
-            let underway = self.underway(kind::HIGHWAY, -1, r as i32);
+            let underway = self.underway(kind::HIGHWAY, from, to);
             return if underway { -1 } else { r as i32 };
         }
         -1
     }
 
+    fn is_highway(&self, r: usize) -> bool {
+        if self.ground.is_some() {
+            // Only to the next city, and as long as a tile of the way is lower.
+            return !self.is_town(self.routes.to[r]) || self.way_plan(kind::HIGHWAY, r).is_none();
+        }
+        self.development().route_grade[r] > 0
+    }
+
     fn ends_highway(&self, node: i32) -> bool {
+        if self.ground.is_some() {
+            return self.has_highway_tile(node);
+        }
         let grade = &self.development().route_grade;
         (0..self.routes.count()).any(|r| self.routes.to[r] == node && grade[r] > 0)
     }
 
-    /// An unpaved land route between two of the nation's towns.
+    /// A land route between two of the nation's towns that is not paved.
     fn road_site(&self, nation: i32) -> i32 {
-        let roads = self.world.get::<RoadState>();
-        let city = WorldLevel::City as u8;
         for r in 0..self.routes.count() {
-            if !self.open_for_work(r, nation) || roads.is_paved(r) {
+            if !self.open_for_work(r, nation) || self.is_paved(r) {
                 continue;
             }
-            let (from, to) = (self.routes.from[r] as usize, self.routes.to[r] as usize);
-            if self.nodes.level[from] > city || self.nodes.level[to] > city {
+            let (from, to) = (self.routes.from[r], self.routes.to[r]);
+            if !self.is_town(from) || !self.is_town(to) {
                 continue;
             }
-            if !self.underway(kind::ROAD, -1, r as i32) {
+            if !self.underway(kind::ROAD, from, to) {
                 return r as i32;
             }
         }
         -1
     }
 
-    fn open_for_work(&self, r: usize, nation: i32) -> bool {
-        let float = &self.world.get::<PurseState>().node_float;
-        !is_water(self.routes, r)
-            && self.world.get::<RoadState>().build_done_turn[r] < 0
-            && float[self.routes.from[r] as usize] == nation
-            && float[self.routes.to[r] as usize] == nation
+    fn is_paved(&self, r: usize) -> bool {
+        if self.ground.is_some() {
+            return self.way_plan(kind::ROAD, r).is_none();
+        }
+        self.world.get::<RoadState>().is_paved(r)
     }
 
-    fn underway(&self, kind: u8, node: i32, route: i32) -> bool {
+    fn is_town(&self, node: i32) -> bool {
+        self.nodes.level[node as usize] <= WorldLevel::City as u8
+    }
+
+    fn open_for_work(&self, r: usize, nation: i32) -> bool {
+        let float = &self.world.get::<PurseState>().node_float;
+        !self.routes.is_water(r)
+            && float[self.routes.from[r] as usize] == nation
+            && float[self.routes.to[r] as usize] == nation
+            && !self.is_being_built(r)
+    }
+
+    fn is_being_built(&self, r: usize) -> bool {
+        if let Some(entry) = self.routes.entry(r) {
+            return self.world.get::<TileWorks>().is_road_begun(&entry.tiles);
+        }
+        // A trail takes no paving in a set whose tiles hold no roads.
+        self.routes.is_trail(r) || self.world.get::<RoadState>().build_done_turn[r] >= 0
+    }
+
+    /// The project goes over a route; -1 leaves it without a place.
+    fn lead_over(&self, project: &mut StateProject, route: i32) {
+        let Ok(r) = usize::try_from(route) else {
+            return;
+        };
+        (project.node, project.to) = (self.routes.from[r], self.routes.to[r]);
+        let plan = self.way_plan(project.kind, r);
+        project.paves = plan.as_ref().is_some_and(RoadPlan::paves);
+        project.tiles = plan.map_or_else(Vec::new, |plan| plan.tiles);
+    }
+
+    fn underway(&self, kind: u8, node: i32, to: i32) -> bool {
         self.development()
             .projects
             .iter()
-            .any(|p| p.kind == kind && p.node == node && p.route == route)
+            .any(|p| p.kind == kind && p.node == node && p.to == to)
     }
 
     fn cost_of(&self, project: &StateProject) -> i64 {
         let config = &self.db.config;
-        let turns = || i64::from(self.routes.travel_turns[project.route as usize]);
+        if let Some(plan) = self.plan_of(project) {
+            return plan.price;
+        }
+        let turns = || {
+            let route = self.routes.between(project.node, project.to, Way::Land);
+            i64::from(self.routes.travel_turns[route.expect("a planned way")])
+        };
         match project.kind {
             kind::FARMLAND => config.state_farmland_cost,
             kind::MINE => config.state_mine_cost,
@@ -455,35 +540,68 @@ impl Planner<'_> {
     fn finish(&mut self) {
         let mut i = 0;
         while i < self.development().projects.len() {
-            let p = self.development().projects[i];
+            let p = self.development().projects[i].clone();
             if p.done_turn < 0 || self.turn < p.done_turn {
                 i += 1;
                 continue;
             }
+            let opens_facility = matches!(p.kind, kind::FARMLAND | kind::MINE);
+            // A6: opening costs a stake and the starting cash; a held nation waits.
+            if opens_facility && self.world.get::<BankState>().held(p.nation as usize) {
+                i += 1;
+                continue;
+            }
+            let first = match p.kind {
+                kind::FARMLAND | kind::MINE => self.opening_costs(&p),
+                _ => Some(FirstCosts::default()),
+            };
+            // One whose seed or right cannot be bought or paid for waits and tries again next week.
+            let Some(first) = first else {
+                i += 1;
+                continue;
+            };
             self.world.get_mut::<DevelopmentState>().projects.remove(i);
+            self.finish_work(&p);
             match p.kind {
-                kind::FARMLAND | kind::MINE => self.open_facility(&p),
+                kind::FARMLAND | kind::MINE => self.open_facility(&p, first),
                 kind::HARBOR => {
                     self.world.get_mut::<DevelopmentState>().harbor_level[p.node as usize] += 1;
                 }
+                _ if self.ground.is_some() => {} // the work has changed its tiles
                 kind::HIGHWAY => self.pave(&p, 1),
                 _ => self.pave(&p, 0),
             }
-            let node = if p.route >= 0 {
-                self.routes.from[p.route as usize]
-            } else {
-                p.node
-            };
             self.events.publish(StateProjectFinished {
                 kind: p.kind,
-                node,
+                node: p.node,
                 turn: self.turn,
             });
         }
     }
 
-    /// The state enterprise opens it, with its starting cash from the reserve.
-    fn open_facility(&mut self, p: &StateProject) {
+    /// What the project's facility buys as it opens; `None` while its seed or its right cannot be
+    /// bought or the reserve cannot pay them with the start cash and the family's stake (user
+    /// rules 2026-12-22 and 2026-12-26; waiting decided by the lead, rework 1).
+    fn opening_costs(&self, p: &StateProject) -> Option<FirstCosts> {
+        let db = self.db;
+        let site = SeedSite::new_at(self.world, p.node, p.def_index);
+        let first = FirstCosts::quote(self.world, (db, self.services), site, Founder::Nation)?;
+        if first.total() == 0 {
+            return Some(first);
+        }
+        let config = &db.config;
+        let stake = if family_at_node(self.world, p.node) < 0 {
+            config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
+        } else {
+            0
+        };
+        let start = config.facility_start_cash[db.facilities[p.def_index as usize].tier as usize];
+        let reserve = self.world.get::<BankState>().reserve[p.nation as usize];
+        (reserve >= start + first.total() + stake).then_some(first)
+    }
+
+    /// The state enterprise opens it, with its starting cash and its `first` costs from the reserve.
+    fn open_facility(&mut self, p: &StateProject, first: FirstCosts) {
         let (node, nation) = (p.node as usize, p.nation as usize);
         self.world.get_mut::<DevelopmentState>().land_level[node] += 1;
         let land = self.world.get_mut::<LandState>();
@@ -531,23 +649,25 @@ impl Planner<'_> {
             self.world,
             payer,
             Account::Facility(id as i32),
-            config.facility_start_cash[def.tier as usize],
+            config.facility_start_cash[def.tier as usize] + first.total(),
             TransferKind::Subsidy,
         );
+        // `opening_costs` quoted them this turn and nothing has traded since.
+        let right = first.buy(self.world, (self.db, self.services), id, self.turn + 1);
+        if let Some(right) = right {
+            self.events.publish(right);
+        }
     }
 
     fn pave(&mut self, p: &StateProject, grade: i32) {
-        let route = p.route as usize;
-        let back = find_route(self.routes, self.routes.to[route], self.routes.from[route]);
-        for r in [p.route, back] {
-            if r < 0 {
-                continue;
-            }
+        let way = |from, to| self.routes.between(from, to, Way::Land);
+        let there = [way(p.node, p.to), way(p.to, p.node)];
+        for r in there.into_iter().flatten() {
             let roads = self.world.get_mut::<RoadState>();
-            roads.condition[r as usize] = MAX_CONDITION;
-            roads.owner[r as usize] = p.nation;
+            roads.condition[r] = MAX_CONDITION;
+            roads.owner[r] = p.nation;
             if grade > 0 {
-                self.world.get_mut::<DevelopmentState>().route_grade[r as usize] = grade;
+                self.world.get_mut::<DevelopmentState>().route_grade[r] = grade;
             }
         }
     }
@@ -562,3 +682,10 @@ fn best_score(scores: &[i64; 5]) -> Option<usize> {
     }
     best
 }
+
+#[cfg(test)]
+#[path = "state_projects_seed_tests.rs"]
+mod seed_tests;
+
+#[cfg(test)]
+mod tile_tests;

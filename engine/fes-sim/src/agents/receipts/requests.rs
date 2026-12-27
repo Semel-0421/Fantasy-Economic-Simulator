@@ -1,11 +1,12 @@
 //! Save format of request records: payload, turn, the receipt made, and the events returned.
 //!
 //! Only successes are stored, so the result is `Ok(Option<ReceiptId>)`. Immediate trades publish
-//! `GoodsTraded`, `CargoMoved`, `ConsignmentChanged` and `CommandApplied`; those are saved in full.
+//! `GoodsTraded`, `CargoMoved`, `ConsignmentChanged`, `PurchaseCancelled` and `CommandApplied`;
+//! those are saved in full.
 //! Any other event keeps its name only (`SimEventRecord::Other`).
 use super::{ReceiptId, RequestRecord};
 use crate::commands::player_command::PlayerCommand;
-use crate::commands::trade::{CargoMoved, ConsignmentChanged, GoodsTraded};
+use crate::commands::trade::{CargoMoved, ConsignmentChanged, GoodsTraded, PurchaseCancelled};
 use crate::event_record::SimEventRecord;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
@@ -53,6 +54,10 @@ fn write_command(w: &mut W, cmd: &Option<PlayerCommand>) {
             ints(w, &[*facility, *good, *quantity]);
             w.write_bool(*to_warehouse).unwrap();
         }
+        Some(P::CancelPurchase { receipt }) => {
+            w.write_u8(6).unwrap();
+            w.write_u64(receipt.0).unwrap();
+        }
         // Only immediate trades are stored; any other command is kept as unknown.
         _ => w.write_u8(0).unwrap(),
     }
@@ -85,6 +90,9 @@ fn read_command(r: &mut DotNetReader) -> Result<Option<PlayerCommand>, IoError> 
             quantity: r.read_i32()?,
             to_warehouse: r.read_bool()?,
         },
+        6 => P::CancelPurchase {
+            receipt: ReceiptId(r.read_u64()?),
+        },
         _ => return bad(),
     }))
 }
@@ -113,6 +121,13 @@ fn write_event(w: &mut W, e: &SimEventRecord) {
             w.write_u8(4).unwrap();
             write_command(w, command);
             w.write_i32(*turn).unwrap();
+        }
+        SimEventRecord::PurchaseCancelled(c) => {
+            w.write_u8(5).unwrap();
+            w.write_u64(c.receipt.0).unwrap();
+            ints(w, &[c.market, c.good, c.units]);
+            w.write_i64(c.refund).unwrap();
+            ints(w, &[c.currency, c.turn]);
         }
         other => {
             w.write_u8(0).unwrap();
@@ -160,6 +175,15 @@ fn read_event(r: &mut DotNetReader) -> Result<SimEventRecord, IoError> {
             command: read_command(r)?,
             turn: r.read_i32()?,
         },
+        5 => SimEventRecord::PurchaseCancelled(PurchaseCancelled {
+            receipt: ReceiptId(r.read_u64()?),
+            market: r.read_i32()?,
+            good: r.read_i32()?,
+            units: r.read_i32()?,
+            refund: r.read_i64()?,
+            currency: r.read_i32()?,
+            turn: r.read_i32()?,
+        }),
         _ => return bad(),
     })
 }

@@ -42,6 +42,7 @@ export const th = {
   "reports.claims_due": "หนี้สินที่ต้องชำระ",
   "reports.advances_received": "เงินล่วงหน้ารับ",
   "reports.equity": "ส่วนของเจ้าของ",
+  "reports.outside_equity": "ส่วนของผู้ถือหุ้นภายนอก",
   "reports.income": "รายการในงวด",
   "reports.cash_received": "เงินสดรับ",
   "reports.cash_paid": "เงินสดจ่าย",

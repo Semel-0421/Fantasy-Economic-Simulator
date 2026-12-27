@@ -8,7 +8,7 @@ Findings about the C# reference discovered during the Rust port. Each entry: wha
 
 ## Build speed (Plan 2, Task 8)
 
-Sample world (`Assets/StreamingAssets/Data`), release build, median of 20 runs, measured by `cargo test -p fes-sim --release --test build_speed -- --ignored --nocapture` (`engine/fes-sim/benches/build.rs`):
+Sample world (`Assets/StreamingAssets/Data`), release build, median of 20 runs, measured by `cargo test -p fes-sim --release --all-features --test build_speed -- --ignored --nocapture` (`engine/fes-sim/benches/build.rs`):
 
 - `SimulationBuilder::build` with default modules (shared `Arc` data, no clone): about 528 us.
 - Cloning `GameDatabase` + `MapDef` (what `build_world` does on top): about 134 us.
@@ -17,7 +17,7 @@ The full-scale world and the turn budget come with Plan 4.
 
 ## Per-system timing (Plan 3, Task 8)
 
-Sample world (`Default_Seed1_ThirtyYears`, turn 52 replay, all ported systems), release build, median of 20 replays, measured by `cargo test -p fes-parity --release --test timing -- --ignored --nocapture` (`engine/fes-parity/tests/timing.rs`). Time covers the system run only, not the byte compare or the service checks. Re-measured after the Plan 3 final review fixes (split borrows instead of per-turn column clones).
+Historical result (that test now times the full-scale world instead): sample world (`Default_Seed1_ThirtyYears`, turn 52 replay, all ported systems), release build, median of 20 replays, measured by `cargo test -p fes-golden --release --test timing -- --ignored --nocapture` (`engine/fes-golden/tests/timing.rs`). Time covers the system run only, not the byte compare or the service checks. Re-measured after the Plan 3 final review fixes (split borrows instead of per-turn column clones).
 
 | System | Rust, sample world | C# web, full scale |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ C# figures: Rust port spec 7.3 (Unity web player, Chrome, single thread, full-sc
 
 ## Full-scale timing (Plan 4, Task 10)
 
-World: `TestWorlds.FullScaleShipped()` exported by `ParityFixtureExporter.WritesFullScaleData` to `engine/fixtures/fullscale/` (CSVs, about 150 KB, no LFS; `turns.json` holds the C# world hash for turns 0 to 11). Rust builds the world from the CSVs with seed 1, matches the C# world hash at turn 0 and after turns 1 to 11, then plays turns 0 to 53 in release, single thread (`cargo test -p fes-parity --release --test timing full_scale -- --ignored --nocapture`).
+World: `TestWorlds.FullScaleShipped()` exported by `ParityFixtureExporter.WritesFullScaleData` to `engine/fixtures/fullscale/` (CSVs, about 150 KB, no LFS; `turns.json` holds the C# world hash for turns 0 to 11). Rust builds the world from the CSVs with seed 1, matches the C# world hash at turn 0 and after turns 1 to 11, then plays turns 0 to 53 in release, single thread (`cargo test -p fes-golden --release --test timing full_scale -- --ignored --nocapture`).
 
 | | Rust native, release | C# web (Chrome, single thread) |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ was 49,285,064 bytes. The fixed pre-change world hash is
 
 ### Measurements
 
-Native command: `cargo test -p fes-sim --release --all-features --test preview_fullscale -- --nocapture --test-threads=1`.
+Native command: `cargo test -p fes-sim --release --all-features --test integration preview_fullscale:: -- --ignored --nocapture --test-threads=1`.
 These are requested allocation bytes in the test binary, not RSS. The counting
 allocator delegates allocation/free to `System` but uses allocate-copy-free
 reallocation, so transient peaks and timings are instrumentation measurements.

@@ -2,7 +2,7 @@
 //! demand, the placements that serve it, the balance factor.
 use crate::common;
 use common::{build, data_dir};
-use fes_core::{IndustryTier, QualityGrade, WorldLevel};
+use fes_core::{QualityGrade, WorldLevel};
 use fes_data::FileDataSource;
 use fes_sim::agents::places::allowed;
 use fes_sim::agents::start::demand::{balance_permille, regions, solve, Placement, StartDemand};
@@ -227,28 +227,28 @@ fn balance_does_not_compound_up_the_chain() {
     );
 }
 
+/// The start is sized from the goods' own weights: fish eaten fresh comes on top of what the
+/// salters use.
 #[test]
-fn solver_places_today_scale_of_primaries() {
-    let sim = free_world(1);
+fn the_start_counts_fresh_fish() {
+    let sim = high_demand_world();
+    let fish = base_good(&sim, "fish");
     let services = &sim.context().services;
-    let db = &services.database;
     let nodes = services.get::<NodeTable>();
-    let regions = regions(nodes);
-    let (_, placements) = solved(&sim);
-    let counts: Vec<i32> = (0..nodes.continent_count())
-        .map(|continent| {
-            placements
-                .iter()
-                .filter(|p| nodes.continent[regions[p.region].city as usize] == continent)
-                .filter(|p| db.facilities[p.facility_def as usize].tier == IndustryTier::Primary)
-                .map(|p| p.count)
-                .sum()
-        })
-        .collect();
-    println!("primaries per continent: {counts:?}");
-    assert!(!counts.is_empty());
-    assert!(
-        counts.iter().all(|count| (55..=70).contains(count)),
-        "expected 55-70 primaries per continent, got {counts:?}"
-    );
+    let weekly = |base_demand: i32| {
+        let mut db = (*services.database).clone();
+        for good in &mut db.goods {
+            if good.id.base_index() == fish {
+                good.base_demand = base_demand;
+            }
+        }
+        let (demand, _) = solve(&db, nodes, sim.world(), 1);
+        (0..regions(nodes).len())
+            .map(|r| demand.weekly(r, fish))
+            .sum::<i64>()
+    };
+    let (salted, both, double) = (weekly(0), weekly(4), weekly(8));
+    assert!(salted > 0 && both > salted, "{salted} then {both}");
+    let (once, twice) = (both - salted, double - salted);
+    assert!((twice - 2 * once).abs() <= once / 20, "{once} then {twice}");
 }

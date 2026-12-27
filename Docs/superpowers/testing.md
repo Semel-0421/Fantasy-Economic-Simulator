@@ -6,12 +6,12 @@ How the engine test suite is laid out and run (2026-12-19, branch `claude/build-
 
 Run from `engine/`. A full run is heavy on memory and CPU, so tell the user before you start one.
 
-**Where tests run (user, 2026-12-19).** On the user's PC, run only the checks a push needs, after asking. Any other test work on pushed code goes to a cloud session started from the pushed branch. That covers investigating failures, long-gate runs, bisecting and repeated full runs.
+**Where tests run (user, 2026-12-19).** On the user's PC, run only the checks a merge needs, after asking. Any other test work on pushed code goes to a cloud session started from the pushed branch. That covers investigating failures, long-gate runs, bisecting and repeated full runs.
 
 | What | Command | Size |
 |---|---|---|
 | Default | `cargo nextest run --workspace --all-features` | about 1,160 tests, about 20 min |
-| Long gate | `cargo nextest run --workspace --all-features --profile long --run-ignored only` | 74 tests, hours; only when the user asks |
+| Long gate | `cargo nextest run --workspace --all-features --profile long --run-ignored all` | the ignored tests plus the long-profile tests that are not ignored, hours; only when the user asks; rewrites `web/tests/fixtures` |
 | Build check | `cargo check --tests --workspace --all-features` | no tests run |
 
 ## Settings
@@ -31,3 +31,12 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 
 - `scenario_contract_text`: 3 tests, failing before this branch.
 - `tax::weekly::tests::arrears_take_priority_and_an_unpaid_advance_becomes_due_only_at_close` and `rollback_tests::a_failed_closing_leaves_the_saved_bytes_through_its_typed_undo`: probably failing since `0ca4d35`; not checked on that commit.
+
+## No records until the M3 merge (2026-12-25)
+
+No test and no CI step compares with recorded numbers: the recorded runs, step files, system list and data hashes were removed with the tests that read them. They are made again on the merged tree:
+
+- `fes-golden record --all` writes them to `engine/fixtures`; its `README.md` describes the files and the commands.
+- The `fes-golden check` steps go back into `.github/workflows/engine.yml` with them.
+
+`engine/fixtures/primitives.json` stays: its arithmetic and hash vectors do not depend on game data.

@@ -1,10 +1,10 @@
 //! Comparable funded returns for one facility-titled lot.
 use super::destinations::{self, DestinationIndex};
-use super::scratch::QuoteScratch;
+use super::scratch::{QuoteScratch, ServiceRooms, ShelfQuotes};
 use super::FacilityLot;
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::intermediation::agency::offer::{
-    quote_agency_with_inputs, AgencyLoad, AgencyQuote,
+    quote_agency_with_inputs, AgencyLoad, AgencyQuote, OriginLists,
 };
 use crate::agents::intermediation::agency::FacilityRetailQuotes;
 use crate::agents::intermediation::carriage::{
@@ -186,9 +186,17 @@ pub(super) struct QuoteInputs {
 impl QuoteInputs {
     /// Inputs for a pass over `lots` at the full quarter horizon.
     pub(super) fn for_lots(ctx: &SimContext, lots: &[FacilityLot]) -> Self {
-        let keys = lots.iter().map(|lot| (lot.origin, lot.good));
+        Self::at_horizon(ctx, lots, WEEKS_PER_QUARTER)
+    }
+
+    pub(super) fn at_horizon<'a>(
+        ctx: &SimContext,
+        lots: impl IntoIterator<Item = &'a FacilityLot>,
+        horizon: i32,
+    ) -> Self {
+        let keys = lots.into_iter().map(|lot| (lot.origin, lot.good));
         Self {
-            destinations: DestinationIndex::build(ctx, keys, WEEKS_PER_QUARTER),
+            destinations: DestinationIndex::build(ctx, keys, horizon),
             ..Self::new(ctx)
         }
     }
@@ -309,10 +317,9 @@ struct Comparison<'a> {
     inputs: Option<&'a CarriageQuoteInputs>,
     indexed: Option<&'a DestinationIndex>,
     scratch: Option<&'a QuoteScratch>,
-    outside_quotes: RefCell<BTreeMap<(i32, i32), Option<CarriageQuote>>>,
+    /// Used without a scratch.
+    own_quotes: ShelfQuotes,
     local_returns: RefCell<BTreeMap<i32, ExpectedProfit>>,
-    /// The load sizes of `outside_sales`, kept to reuse its allocation across destinations.
-    sizes: RefCell<Vec<i32>>,
     destinations: OnceCell<Cow<'a, [i32]>>,
     before_markets: bool,
     horizon: i32,
@@ -335,6 +342,9 @@ impl<'a> Comparison<'a> {
             || Cow::Owned(MarketRows::at(ctx, lot.origin)),
             |inputs| Cow::Borrowed(&inputs.rows.markets[lot.origin as usize]),
         );
+        if let Some(scratch) = scratch {
+            scratch.shelf.open(lot.facility, lot.cell);
+        }
         Some(Self {
             ctx,
             retail,
@@ -344,15 +354,19 @@ impl<'a> Comparison<'a> {
             inputs: inputs.map(|inputs| inputs.carriage),
             indexed: inputs.map(|inputs| inputs.rows.destinations),
             scratch,
-            outside_quotes: RefCell::default(),
+            own_quotes: ShelfQuotes::default(),
             local_returns: RefCell::default(),
-            sizes: RefCell::default(),
             destinations: OnceCell::new(),
             before_markets,
             horizon: WEEKS_PER_QUARTER,
             site: Site::Sale,
             in_direct: std::cell::Cell::new(false),
         })
+    }
+
+    fn quotes(&self) -> &ShelfQuotes {
+        self.scratch
+            .map_or(&self.own_quotes, |scratch| &scratch.shelf)
     }
 
     fn unit_value(&self, destination: i32) -> Option<i64> {
@@ -398,33 +412,34 @@ impl<'a> Comparison<'a> {
     // A staged lot has one origin, good and horizon. Only the load and
     // feasibility vary by vehicle. Keep market order for equal returns.
     fn destinations(&self) -> impl Iterator<Item = i32> + '_ {
-        self.destinations
-            .get_or_init(|| {
-                let lot = self.lot;
-                if let Some(list) = self
-                    .indexed
-                    .and_then(|index| index.get(lot.origin, lot.good, self.horizon))
-                {
-                    #[cfg(feature = "testing")]
-                    assert!(
-                        self.scan_destinations().eq(list.iter().copied()),
-                        "stale destinations from {} for good {}",
-                        lot.origin,
-                        lot.good
-                    );
-                    return Cow::Borrowed(list);
-                }
-                let probe = self.ctx.world.probe();
-                let labels = self.site.labels();
-                let label = if self.in_direct.get() {
-                    labels.scan_direct
-                } else {
-                    labels.scan_non_direct
-                };
-                probe.time(label, || self.scan_destinations().collect())
-            })
-            .iter()
-            .copied()
+        self.destination_list().iter().copied()
+    }
+
+    fn destination_list(&self) -> &[i32] {
+        self.destinations.get_or_init(|| {
+            let lot = self.lot;
+            if let Some(list) = self
+                .indexed
+                .and_then(|index| index.get(lot.origin, lot.good, self.horizon))
+            {
+                #[cfg(feature = "testing")]
+                assert!(
+                    self.scan_destinations().eq(list.iter().copied()),
+                    "stale destinations from {} for good {}",
+                    lot.origin,
+                    lot.good
+                );
+                return Cow::Borrowed(list);
+            }
+            let probe = self.ctx.world.probe();
+            let labels = self.site.labels();
+            let label = if self.in_direct.get() {
+                labels.scan_direct
+            } else {
+                labels.scan_non_direct
+            };
+            probe.time(label, || self.scan_destinations().collect())
+        })
     }
 
     /// How many distinct destinations the lot's comparison used (0 if it never asked).
@@ -483,11 +498,7 @@ impl<'a> Comparison<'a> {
                     )
                 })
         };
-        self.outside_quotes
-            .borrow_mut()
-            .entry((load.destination, load.units))
-            .or_insert_with(quote)
-            .clone()
+        self.quotes().outside((load.destination, load.units), quote)
     }
 
     fn non_direct(&self, best: &mut Option<Choice>) {
@@ -528,7 +539,7 @@ impl<'a> Comparison<'a> {
                     0,
                     ExpectedProfit::ZERO,
                 );
-                self.consider(best, Method::Wholesale(quote), units, receipt);
+                self.consider(best, || Method::Wholesale(quote), units, receipt);
             }
         }
         end(wholesale, mark);
@@ -552,90 +563,83 @@ impl<'a> Comparison<'a> {
                 row,
                 self.inputs,
                 self.inputs.map(|_| self.retail),
+                Some(self.origin_lists()),
             ) {
                 let units = quote.agreement().units;
                 let receipt = quote.facility_return();
-                self.consider(best, Method::Agency(quote), units, receipt);
+                self.consider(best, || Method::Agency(quote), units, receipt);
             }
         }
         end(agency, mark);
         let mark = part();
         if !self.rows.service.is_empty() {
-            for destination in self.destinations() {
-                self.outside_sales(destination, best);
-            }
+            self.outside_sales(best);
         }
         end(outside, mark);
     }
 
-    fn outside_sales(&self, destination: i32, best: &mut Option<Choice>) {
-        let Some(mut load) = self.load(destination, self.lot.fill.units) else {
-            return;
-        };
-        // The distinct sizes in ascending order, as a `BTreeSet` would hold them.
-        let size = |&(row, _): &(i32, u8)| self.carriage_room(load, row).min(self.lot.fill.units);
-        let mut sizes = self.sizes.take();
-        sizes.clear();
-        sizes.extend(
-            self.rows
-                .service
-                .iter()
-                .map(size)
-                .filter(|&units| units > 0),
-        );
-        sizes.sort_unstable();
-        sizes.dedup();
-        #[cfg(feature = "testing")]
-        {
-            // Computed fresh, not through `carriage_room`: the shadow touches no probe counter,
-            // and `WorkerSink::record` would drop the sink of a fork worker this runs in.
-            let set: std::collections::BTreeSet<_> = self
-                .rows
-                .service
-                .iter()
-                .map(|&(row, _)| {
-                    facility_carriage_room(self.ctx, load, row, self.inputs)
-                        .min(self.lot.fill.units)
-                })
-                .filter(|&units| units > 0)
-                .collect();
-            assert!(
-                set.into_iter().eq(sizes.iter().copied()),
-                "outside load sizes"
-            );
+    fn origin_lists(&self) -> OriginLists<'_> {
+        OriginLists {
+            automated: &self.rows.automated,
+            destinations: self.destination_list(),
+            weeks: self.horizon - 1,
         }
-        for &units in &sizes {
-            load.units = units;
-            let Some(quote) = self.outside(load) else {
-                continue;
-            };
-            let Some(delivery) = quote.facility_delivery(self.ctx, self.inputs) else {
-                continue;
-            };
-            let receipt = self.retail(units, delivery);
-            self.consider(best, Method::Outside(quote), units, receipt);
-        }
-        self.sizes.replace(sizes);
     }
 
-    /// `facility_carriage_room` of an outside carrier's row, from the scratch when there is one.
-    /// The room depends only on the row, the destination and the good (see `QuoteScratch`).
-    fn carriage_room(&self, load: CarriageLoad, row: i32) -> i32 {
-        let fresh = || facility_carriage_room(self.ctx, load, row, self.inputs);
-        let Some(scratch) = self.scratch else {
-            return fresh();
+    /// Every distinct load size the outside carriers have room for, in ascending order.
+    fn outside_sales(&self, best: &mut Option<Choice>) {
+        let mut previous = None;
+        for &(destination, room) in &*self.service_rooms() {
+            let units = room.min(self.lot.fill.units);
+            if previous.replace((destination, units)) == Some((destination, units)) {
+                continue;
+            }
+            let Some(receipt) = self.outside_return(destination, units) else {
+                continue;
+            };
+            let quote = || {
+                let load = self.load(destination, units);
+                Method::Outside(
+                    load.and_then(|load| self.outside(load))
+                        .expect("a priced quote"),
+                )
+            };
+            self.consider(best, quote, units, receipt);
+        }
+    }
+
+    fn outside_return(&self, destination: i32, units: i32) -> Option<ExpectedProfit> {
+        self.quotes().outside_return((destination, units), || {
+            let quote = self.outside(self.load(destination, units)?)?;
+            let delivery = quote.facility_delivery(self.ctx, self.inputs)?;
+            Some(self.retail(units, delivery))
+        })
+    }
+
+    /// The rooms of the origin's outside carriers toward every destination that takes the good.
+    fn service_rooms(&self) -> ServiceRooms {
+        let fresh = || {
+            let mut rooms = Vec::new();
+            let units = self.lot.fill.units;
+            let loads = self.destinations().filter_map(|to| self.load(to, units));
+            for load in loads {
+                let from = rooms.len();
+                let service = self.rows.service.iter();
+                rooms.extend(
+                    service
+                        .map(|&(row, _)| facility_carriage_room(self.ctx, load, row, self.inputs))
+                        .filter(|&room| room > 0)
+                        .map(|room| (load.destination, room)),
+                );
+                rooms[from..].sort_unstable();
+            }
+            rooms.dedup();
+            rooms.into()
         };
-        let (room, computed) = scratch.carriage_room((row, load.destination, load.good), fresh);
-        let probe = self.ctx.world.probe();
-        probe.count(
-            if computed {
-                Counter::QuoteServiceRoomsComputed
-            } else {
-                Counter::QuoteServiceRoomsReused
-            },
-            1,
-        );
-        room
+        match self.scratch {
+            Some(scratch) => scratch.service_rooms((self.lot.origin, self.lot.good), fresh),
+            None => fresh(),
+        }
     }
 
     fn direct(
@@ -645,7 +649,20 @@ impl<'a> Comparison<'a> {
         employed: bool,
     ) -> Option<(HireLoad, ExpectedProfit)> {
         let (load, trip) = self.direct_trip(row, destination, employed)?;
-        self.compare_direct(load, trip)
+        self.priced_direct(row, load, trip)
+    }
+
+    /// `compare_direct`, once for equal loads of the shelf on a row.
+    fn priced_direct(
+        &self,
+        row: i32,
+        load: CarriageLoad,
+        trip: FacilityTrip,
+    ) -> Option<(HireLoad, ExpectedProfit)> {
+        self.quotes()
+            .direct((row, load.destination, load.units), || {
+                self.compare_direct(load, trip)
+            })
     }
 
     fn compare_direct(
@@ -718,12 +735,13 @@ impl<'a> Comparison<'a> {
             self.stop_total(sampled, zero, total);
             return None;
         }
-        let mark = self.sampled_timer(sampled);
-        let load = self.load(destination, units);
-        if sampled {
-            probe.stop(labels.load_cap, mark);
-        }
-        let result = load.and_then(|load| {
+        let result = self.quotes().trip((row, destination, units), || {
+            let mark = self.sampled_timer(sampled);
+            let load = self.load(destination, units);
+            if sampled {
+                probe.stop(labels.load_cap, mark);
+            }
+            let load = load?;
             let mark = self.sampled_timer(sampled);
             let trip = facility_direct_forecast_with_inputs(ctx, load, row, lot.group, self.inputs);
             if sampled {
@@ -789,17 +807,17 @@ impl<'a> Comparison<'a> {
     fn consider(
         &self,
         best: &mut Option<Choice>,
-        method: Method,
+        method: impl FnOnce() -> Method,
         units: i32,
         receipt: ExpectedProfit,
     ) {
         let gain = receipt.net_of(self.local(units));
-        if gain <= ExpectedProfit::ZERO {
+        if gain <= ExpectedProfit::ZERO || best.as_ref().is_some_and(|best| gain < best.gain) {
             return;
         }
         let candidate = Choice {
             gain,
-            method,
+            method: method(),
             units,
         };
         if best
@@ -824,7 +842,7 @@ pub(super) fn opening_direct(
     comparison.site = Site::Opening;
     ctx.world.probe().count(Counter::OpeningDirectLots, 1);
     let mut best = None;
-    for destination in comparison.scan_destinations() {
+    for destination in comparison.destinations() {
         ctx.world
             .probe()
             .count(Counter::OpeningDirectDestinations, 1);
@@ -839,7 +857,7 @@ pub(super) fn opening_direct(
         let receipt = comparison.retail(load.units, trip.variable_delivery());
         comparison.consider(
             &mut best,
-            Method::Direct { row, destination },
+            || Method::Direct { row, destination },
             load.units,
             receipt,
         );
@@ -920,7 +938,7 @@ impl Comparison<'_> {
             };
             self.consider(
                 best,
-                Method::Direct { row, destination },
+                || Method::Direct { row, destination },
                 hire.load.units,
                 receipt,
             );

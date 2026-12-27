@@ -3,7 +3,7 @@ use crate::agents::asset_prices::{land_price, share_price, venture_price, PLAYER
 use crate::agents::bond_desk::take_from_households;
 use crate::agents::cargo::{warehouse_holder, CargoLot};
 use crate::agents::facilities::OWNER_BANK;
-use crate::agents::shorts::{buy_back, short_bank};
+use crate::agents::shorts::{buy_back, short_households};
 use crate::agents::{CargoTable, LandState, ShareTable, VentureTable};
 use crate::agents::{PlayerShip, PurseState, ShortTable};
 use crate::economy::markets::InventoryBasis;
@@ -20,7 +20,6 @@ fn definitions() -> (GameDatabase, MapDef) {
     db.config.world_prehistory_weeks = 0;
     db.config.international_balance = false;
     db.config.npc_loan_max_reserve_share = Fx::from_permille(0);
-    db.config.deposit_interest_per_year = Fx::from_permille(500);
     (db, MapDef::load(&source).unwrap())
 }
 
@@ -50,11 +49,8 @@ fn ship_stays_in_bank_custody_until_an_actual_purchase() {
     world.get_mut::<PurseState>().float[0] = 3;
     let reserve = world.get::<BankState>().reserve[0];
     let loans = world.get_mut::<LoanTable>();
-    loans.nation.push(0);
-    loans.balance.push(7);
-    loans.weekly_payment.push(1);
-    loans.due.push(5);
-    loans.overdue_weeks.push(0);
+    loans.add(0, 7, 1);
+    loans.due[0] = 5;
     world.journal.clear();
 
     Bank {
@@ -72,7 +68,7 @@ fn ship_stays_in_bank_custody_until_an_actual_purchase() {
     assert_eq!(world.get::<PurseState>().float[0], 3);
     assert_eq!(world.get::<BankState>().reserve[0], reserve);
     assert_eq!(world.get::<LoanTable>().balance[0], 7);
-    assert_eq!(world.get::<BankState>().seized_ships[0].nation, 0);
+    assert_eq!(world.get::<BankState>().seized_ships[0].lender, 0);
     assert!(!world.get::<PlayerShip>().owned);
     assert!(world.journal.records().is_empty());
     let continent = nation_continent(r, 0);
@@ -106,43 +102,6 @@ fn ship_stays_in_bank_custody_until_an_actual_purchase() {
 }
 
 #[test]
-fn deposit_interest_accrues_without_moving_cash() {
-    let mut sim = fixture();
-    let ctx = sim.context_mut();
-    let continent = nation_continent(
-        Refs {
-            db: &ctx.services.database,
-            nodes: ctx.services.get::<NodeTable>(),
-            banks: ctx.services.get::<NodeBanks>(),
-        },
-        0,
-    );
-    let week = ctx.turn();
-    let reserve = ctx.world.get::<BankState>().reserve.clone();
-    let coins = ctx.world.get::<PlayerState>().coins.clone();
-    ctx.world.get_mut::<BankState>().player_deposit[0] = 5200;
-    ctx.world.journal.clear();
-
-    BankSystem.execute(ctx).unwrap();
-
-    let bank = ctx.world.get::<BankState>();
-    assert_eq!(bank.player_deposit[0], 5250);
-    assert_eq!(bank.reserve, reserve);
-    assert_eq!(ctx.world.get::<PlayerState>().coins, coins);
-    assert!(ctx.world.journal.records().is_empty());
-    assert_eq!(
-        ctx.world.journal.accruals(),
-        &[Accrual {
-            week,
-            payer: Account::BankReserve(0),
-            payee: Account::Player(continent),
-            amount: 50,
-            kind: TransferKind::Interest,
-        }]
-    );
-}
-
-#[test]
 fn underfunded_auction_refuses_atomically() {
     let mut sim = fixture();
     let ctx = sim.context_mut();
@@ -164,7 +123,7 @@ fn underfunded_auction_refuses_atomically() {
     facilities.owner[f] = OWNER_BANK;
     let auctions = world.get_mut::<AuctionTable>();
     auctions.facility.push(f as i32);
-    auctions.nation.push(0);
+    auctions.lender.push(0);
     auctions.closes_turn.push(turn);
     auctions.reserve_price.push(5);
     auctions.player_bid.push(0);
@@ -203,7 +162,6 @@ fn subscription_charges_only_whole_units_to_a_cash_short_seller() {
     let mut offers = BondOffers {
         turn: 0,
         houses: vec![0; world.get::<HouseholdCash>().cash.len()],
-        nations: vec![13; world.get::<PurseState>().nation_count],
         ..BondOffers::default()
     };
     offers.houses[node] = 13;
@@ -240,16 +198,24 @@ fn forced_short_cover_leaves_unfunded_shares_open() {
     };
     let world = &mut ctx.world;
     let f = (0..world.get::<FacilityTable>().count() as i32)
-        .find(|&f| short_bank(world, r, false, f) == 0)
+        .find(|&f| short_households(world, r, false, f) == 0)
         .unwrap();
+    let bank = world
+        .get::<crate::agents::private_banks::PrivateBanks>()
+        .of_nation(0)[0];
     world.get_mut::<PlayerState>().coins.fill(0);
-    world.get_mut::<BankState>().reserve[0] = 0;
-    world.get_mut::<ShortTable>().add(false, f, 0, 2);
+    world.get_mut::<crate::agents::GroupTable>().cash[bank as usize] = 0;
+    world.get_mut::<ShortTable>().add(
+        crate::agents::asset_prices::PLAYER_HOLDER,
+        false,
+        f,
+        bank,
+        2,
+    );
     world.journal.clear();
 
     assert_eq!(buy_back(world, r, false, f, 2, true), (0, 0));
-    assert_eq!(world.get::<ShortTable>().held(false, f), 2);
-    assert_eq!(world.get::<BankState>().reserve[0], 0);
+    assert_eq!(world.get::<ShortTable>().total_held(false, f), 2);
     assert!(world.journal.records().is_empty());
 }
 
@@ -278,12 +244,12 @@ fn seed_foreign_collateral(
     let good = world.get::<MarketStore>().cell_good[cell];
     let holder = warehouse_holder(f as i32);
 
-    world.get_mut::<HouseholdCash>().cash.fill(1_000_000);
+    world.get_mut::<HouseholdCash>().cash.fill(100_000_000);
     match asset {
         Asset::Deposit => {
             let bank = world.get_mut::<BankState>();
             bank.player_deposit[nation] = 3;
-            bank.reserve[nation] = 3;
+            bank.national_custody[nation] = 3;
             1
         }
         Asset::Shares => {
@@ -307,7 +273,9 @@ fn seed_foreign_collateral(
             ventures.cash[v] = i64::from(r.db.config.venture_shares) * 10;
             crate::agents::bond_desk::offers_of(offers, world, &r.db.config, turn);
             offers.houses.fill(0);
-            let source = world.get::<PurseState>().nation_nodes[nation][0];
+            // One town offers; the nation's own node has no account and could not pay.
+            let first = world.get::<PurseState>().nation_nodes[nation][0];
+            let source = world.household_account_node(first);
             offers.houses[source as usize] = 1_000_000;
             venture_price(world, &r.db.config, v)
         }
@@ -317,9 +285,9 @@ fn seed_foreign_collateral(
         }
         Asset::Cargo => {
             world.get_mut::<GroupTable>().add_wholesaler(node);
-            world.get_mut::<GroupTable>().cash.fill(1_000_000);
+            world.get_mut::<GroupTable>().cash.fill(100_000_000);
             world.get_mut::<HouseholdCash>().pending_units[cell] = 100_000;
-            world.get_mut::<MarketStore>().price[cell] = 20;
+            world.get_mut::<MarketStore>().price[cell] = 2_000;
             world.get_mut::<FacilityTable>().owner[f] = OWNER_PLAYER;
             let cargo = world.get_mut::<CargoTable>();
             cargo.add_lot(
@@ -328,7 +296,7 @@ fn seed_foreign_collateral(
                 CargoLot::in_currency(
                     2,
                     Some(InventoryBasis {
-                        book: 7,
+                        book: 700,
                         group: None,
                         tax: None,
                     }),
@@ -336,7 +304,7 @@ fn seed_foreign_collateral(
                 ),
             );
             cargo.change(holder, good, 1);
-            19
+            1_900
         }
     }
 }
@@ -374,7 +342,7 @@ fn assert_cargo_sale_costs(world: &WorldState, asset: Asset, funded: i32, origin
             costs[0],
             PlayerSaleCost {
                 units: known,
-                valuation: Some((dest, 7 * known / 2)),
+                valuation: Some((dest, 700 * known / 2)),
             }
         );
         assert_eq!(
@@ -435,11 +403,8 @@ fn foreign_foreclosure_requires_funded_exchange_for_each_sale() {
             world.get_mut::<BankState>().international_reserve[dest as usize] = limit;
             let debt = 10 * price;
             let loans = world.get_mut::<LoanTable>();
-            loans.nation.push(0);
-            loans.balance.push(debt);
-            loans.due.push(debt);
-            loans.weekly_payment.push(0);
-            loans.overdue_weeks.push(0);
+            loans.add(0, debt, 0);
+            loans.due[0] = debt;
             world.journal.clear();
             Bank {
                 world,
@@ -494,7 +459,7 @@ fn seed_merchant_cargo(
         CargoLot::loaded(
             3,
             Some(InventoryBasis {
-                book: 30,
+                book: 3_000,
                 group: None,
                 tax: None,
             }),
@@ -523,7 +488,7 @@ fn assert_dealer_holds_released_lot(
         panic!("one evidenced inventory release");
     };
     assert_eq!(released.group, seller_group);
-    assert_eq!(released.basis.unwrap().book, 20);
+    assert_eq!(released.basis.unwrap().book, 2_000);
     assert_eq!(world.journal.goods()[released.goods_index].qty, 2);
 }
 
@@ -555,7 +520,7 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
         .unwrap();
     let good = markets.cell_good[cell];
     let nation = r.banks.nation_of(r.nodes, node);
-    let price = 19;
+    let price = 1_900;
     let a = 0;
     let holder = merchant_holder(a as i32);
     let seller_group = world.get_mut::<GroupTable>().add(
@@ -570,8 +535,8 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
     let payer = world.household_account_node(node);
     let households = world.get_mut::<HouseholdCash>();
     households.pending_units[cell] = 100_000;
-    households.cash[payer as usize] = 1_000_000;
-    world.get_mut::<MarketStore>().price[cell] = 20;
+    households.cash[payer as usize] = 100_000_000;
+    world.get_mut::<MarketStore>().price[cell] = 2_000;
     seed_merchant_cargo(world, a, node, seller_group, good, source);
     let loans = world.get_mut::<NpcLoanTable>();
     let l = loans.borrower.len();
@@ -627,7 +592,7 @@ fn a_funded_bid_waits_for_the_previous_operators_paid_delivery() {
     world.get_mut::<FacilityTable>().owner[f] = OWNER_BANK;
     let a = world.get_mut::<AuctionTable>();
     a.facility.push(f as i32);
-    a.nation.push(0);
+    a.lender.push(0);
     a.closes_turn.push(turn);
     a.reserve_price.push(10);
     a.player_bid.push(10);
@@ -659,4 +624,30 @@ fn a_funded_bid_waits_for_the_previous_operators_paid_delivery() {
     assert_eq!(bank.world.get::<FacilityTable>().owner[f], OWNER_BANK);
     assert_eq!(bank.world.get::<AuctionTable>().count(), 1);
     assert!(bank.world.journal.records().is_empty());
+}
+
+/// Order W7: the loan that covers a short sale is free, also when it joins a loan with a rate.
+#[test]
+fn a_free_loan_added_to_another_adds_no_interest() {
+    let mut sim = fixture();
+    let ctx = sim.context_mut();
+    let (world, config) = (&mut ctx.world, &ctx.services.database.config);
+    let bank = LenderId::bank(world.get::<super::super::PrivateBanks>().of_nation(0)[0]);
+    let cover = |world: &mut WorldState| {
+        crate::agents::shorts::lend_to_player(world, config, bank, 30_000);
+    };
+    cover(world);
+    let loans = world.get_mut::<LoanTable>();
+    assert_eq!(loans.rate, [Fx::ZERO]);
+    loans.due[0] = 30_000;
+    assert_eq!(loans.grow_overdue(0), 0);
+    loans.balance[0] = 10_000;
+    loans.rate[0] = Fx::from_permille(100);
+    loans.due[0] = 10_000;
+    let alone = loans.clone().grow_overdue(0);
+    assert_eq!(alone, 19);
+    cover(world);
+    let loans = world.get_mut::<LoanTable>();
+    loans.due[0] = loans.balance[0];
+    assert_eq!((loans.balance[0], loans.grow_overdue(0)), (40_000, alone));
 }

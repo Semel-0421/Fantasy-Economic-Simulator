@@ -1,6 +1,6 @@
 //! The field list of `SimulationConfig`, in C# declaration order.
 
-use super::{TierCadence, WorldLevel};
+use super::{MerchantExits, StatutoryShares, TierCadence, WorldLevel};
 use fes_core::Fx;
 use std::collections::BTreeMap;
 
@@ -25,6 +25,105 @@ macro_rules! config_fields {
             }
         }
     };
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TreasureConfig {
+    pub melt_permille: i64,
+    pub noble_permille: i64,
+    pub crown_permille: i64,
+    pub noble_keep_weeks: i64,
+}
+
+/// Plan 4c (credibility): coin credibility, fiscal credit, the standard coin and national custody.
+/// Every value is [Draft] (4c plan, File map).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CredibilityConfig {
+    /// V3: fiscal credit's yearly rise, and the coin base's yearly rise (V2).
+    pub rise_permille: i64,
+    /// V3: fiscal credit's largest yearly fall.
+    pub fall_permille: i64,
+    /// V4: the clean-record bonus per year.
+    pub bonus_step_permille: i64,
+    /// V5: points of yearly rate at fiscal credit 0.
+    pub bond_spread_permille: i64,
+    /// V2: the coin base's fall at a debasement.
+    pub debase_fall_permille: i64,
+    /// V2: the coin base never falls below it.
+    pub coin_floor_permille: i64,
+    /// S1: the least share of circulating coins a standard row needs.
+    pub standard_min_share_permille: i64,
+    /// S2: the lead in value another row needs to replace the standard.
+    pub standard_margin_permille: i64,
+    /// E3: the net private yield at which groups place everything with the private banks.
+    pub custody_full_yield_permille: i64,
+    /// E4: the share of custody a group takes out a week while the nation is behind.
+    pub custody_flight_permille: i64,
+    /// E7: how much full national credibility takes off the spread.
+    pub custody_spread_relief_permille: i64,
+}
+
+/// Plan 4c X1 to X3a: emergencies the state pays for. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EmergencyConfig {
+    /// X1: a nation's yearly chance.
+    pub chance_permille: i32,
+    pub years: i32,
+    /// X2: a year's bills, as a share of the wallet target.
+    pub cost_permille: i64,
+    /// X3a: the part of each metal's bullion a week's offer may take.
+    pub bullion_sale_permille: i64,
+}
+
+/// Plan 4c D1 to D3: when a state lowers its coin and how much it calls in. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DebasementConfig {
+    pub step_permille: i32,
+    pub min_fineness_permille: i32,
+    /// D1: deficit years in a row.
+    pub deficit_years: i32,
+    /// D1a: the debt ratio needed in an emergency.
+    pub emergency_debt_permille: i64,
+    /// V0: the part of its target a wallet ends a deep deficit year under.
+    pub deep_deficit_permille: i64,
+    /// D3: the part of an older row called in, in the year of a debasement and in any other.
+    pub remint_first_permille: i64,
+    pub remint_share_permille: i64,
+}
+
+/// Plan 4c H2 to H5: coins kept out of circulation. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HoardConfig {
+    /// H2: the part of idle money, times what quality lacks of 1.0, that households put by.
+    pub household_permille: i64,
+    /// H4: how long households take to empty their hoards once quality is back at 1.0.
+    pub release_years: i32,
+    pub fee_permille: i64,
+    /// H5: the part of its free capital a bank sells in a week.
+    pub bank_share_permille: i64,
+    /// H5: the mark-up of the bank's selling price when a debasement is near, and the debt ratio
+    /// that makes it near.
+    pub risk_permille: i64,
+    pub risk_debt_permille: i64,
+}
+
+/// Plan 4c R1, R5: how a state buys in its debased coin. All values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RecoinConfig {
+    pub sound_years: i32,
+    /// R1: the part of the metal needed that bullion must cover.
+    pub min_cover_permille: i64,
+    /// R5: the coin base a finished recoinage restores.
+    pub restored_permille: i64,
+}
+
+/// Plan 4c package C1b (state bonds as tax receipts drawn forward). Both values are [Draft].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FiscalConfig {
+    /// A1: how much of last year's expectation is kept, λ.
+    pub expect_keep_permille: i64,
+    /// A3, A4: the part of expected tax that may serve debt, and of each week's tax set aside.
+    pub pledge_permille: i64,
 }
 
 config_fields! {
@@ -74,6 +173,13 @@ config_fields! {
     state_public_wage_share: Fx,
     facility_max_level: i32,
     facility_unaided_output: Fx,
+    facility_aided_grade_up: Fx,
+    aid_habit_calculating: Fx,
+    aid_habit_customary: Fx,
+    aid_habit_frugal: Fx,
+    aid_subsidy_share: Fx,
+    aid_policy_years: i32,
+    aid_mandate_price_permille: i32,
     investment_payback_years: i32,
     investment_max_per_node: i32,
     investment_projects_per_node: i32,
@@ -136,7 +242,6 @@ config_fields! {
     jobs_per_merchant_group: i32,
     npc_lobby_share: Fx,
     policy_loss_tilt: Fx,
-    inflation_opposition: Fx,
     merchants_per_node: [i32; 5],
     merchant_class_cash: [i64; 3],
     merchant_class_share_permille: [i32; 3],
@@ -211,9 +316,25 @@ config_fields! {
     specialty_output_multiplier: Fx,
     specialty_grade_up_chance: Fx,
     specialty_price_multiplier: Fx,
-    terrain_extra_turns: [i32; 4],
-    terrain_cost_multiplier: [Fx; 4],
-    terrain_danger: [Fx; 4],
+    terrain_extra_turns: [i32; 5],
+    terrain_cost_multiplier: [Fx; 5],
+    terrain_danger: [Fx; 5],
+    trail_tile_time_permille: [i32; 7],
+    trail_tile_charge: [i32; 7],
+    trail_river_time_permille: i32,
+    trail_max_turns: i32,
+    trail_max_per_place: i32,
+    trail_min_cost_per_unit_permille: i32,
+    road_tile_time_permille: [i32; 7],
+    road_tile_charge: [i32; 7],
+    road_base_fee: i32,
+    road_build_cost_per_tile: i32,
+    state_highway_cost_per_tile: i32,
+    road_entry_detour_permille: i32,
+    journey_cost_tolerance_permille: i32,
+    journey_danger_tolerance_permille: i32,
+    tile_city_range: i32,
+    tile_village_range: i32,
     region_danger: Fx,
     danger_value_scale: i64,
     encounter_cash_loss: Fx,
@@ -247,7 +368,6 @@ config_fields! {
     guild_hall_max_weight: i64,
     guild_hall_max_size: i64,
     bank_initial_reserve_share: Fx,
-    deposit_interest_per_year: Fx,
     exchange_fee: Fx,
     loan_interest_per_year: Fx,
     loan_term_weeks: i32,
@@ -261,7 +381,7 @@ config_fields! {
     facility_repurpose_share: Fx,
     land_plots: [i32; 5],
     facility_shares: i32,
-    facility_max_listed_shares: i32,
+    facility_max_outside_permille: i32,
     land_value: [i64; 5],
     international_bank_reserve_share: Fx,
     target_reserve_ratio: Fx,
@@ -274,8 +394,6 @@ config_fields! {
     finance_history_quarters: i32,
     financial_event_chance_permille: i32,
     financial_event_end_reserve_ratio: Fx,
-    bank_run_drain: Fx,
-    bank_run_withdraw_share: Fx,
     market_credit_share: Fx,
     market_credit_weight: Fx,
     market_momentum: Fx,
@@ -285,7 +403,6 @@ config_fields! {
     market_premium_cap: Fx,
     market_idle_weight: Fx,
     market_property_idle_weight: Fx,
-    market_venture_idle_weight: Fx,
     market_repay_share: Fx,
     market_crunch_share: Fx,
     market_heated_premium: Fx,
@@ -306,13 +423,13 @@ config_fields! {
     short_call_share: Fx,
     short_fee: Fx,
     short_max_lent_shares: i32,
+    fund_short_permille: i32,
     state_max_per_node: i32,
     land_rent_ppm: i64,
     land_rent_years: i32,
     crunch_lifts_rates: bool,
     group_list_premium: Fx,
     group_buyback_premium: Fx,
-    bank_run_cover: Fx,
     rate_spike_multiplier: Fx,
     license_price_multiplier: Fx,
     licensed_merchant_permille: i32,
@@ -379,13 +496,29 @@ config_fields! {
     price_anchor_rate: Fx,
     stock_pressure: Fx,
     min_price: i32,
-    mint_rate_per_year: Fx,
-    initial_gold_reserve: i64,
-    initial_silver_reserve: i64,
     initial_coin_supply: i64,
-    coins_per_gold_unit: i64,
-    coins_per_silver_unit: i64,
-    currency_endowment_spread_permille: i32,
+    currency_k_permille: i64,
+    coins_per_solith: i64,
+    coins_per_argen: i64,
+    mint_bullion_years_permille: i64,
+    mint_preempt_permille: i64,
+    treasure: TreasureConfig,
+    credibility: CredibilityConfig,
+    fiscal: FiscalConfig,
+    merchant_exits: MerchantExits,
+    statutory_shares: StatutoryShares,
+    emergency: EmergencyConfig,
+    debasement: DebasementConfig,
+    hoard: HoardConfig,
+    recoin: RecoinConfig,
+    mint_wallet_floor_permille: i64,
+    mint_market_bid_permille: i64,
+    mining_right_fee_permille: i64,
+    mining_right_years: i32,
+    mining_quota_step_permille: i64,
+    mining_quota_low_permille: i64,
+    mining_quota_min_permille: i64,
+    currency_standard_fineness_permille: i32,
     guidance_decay_per_turn: Fx,
     guidance_weight_buy_facility: Fx,
     guidance_weight_found_company: Fx,
@@ -409,10 +542,15 @@ config_fields! {
     request_town_short_weeks: i32,
     request_town_cap_permille: i32,
     request_bond_permille: i32,
-    market_decay_permille: i32,
     market_commission_permille: i32,
     market_storage_permille_per_week: i32,
-    market_decay_cover_weeks: i32,
+    households_fresh_premium_permille: i32,
+    seasons_harvest_year_lead_weeks: i32,
+    seasons_forecast_lead_weeks: i32,
+    seasons_drought_permille: i32,
+    seasons_bumper_permille: i32,
+    seasons_keep_spoil_permille: i32,
+    seasons_min_offer_weeks: i32,
     world_sized_start: bool,
     world_prehistory_weeks: i32,
     statistics_publish_lag_weeks: u32,
@@ -425,10 +563,36 @@ config_fields! {
     statistics_audit_base_permille: i32,
     statistics_audit_per_gap_permille: i32,
     statistics_mismatch_permille: i32,
+    statistics_memory_week: Fx,
+    statistics_memory_quarter: Fx,
+    statistics_memory_year: Fx,
     start_facility_cash_weeks: i32,
     start_stock_weeks: i32,
     start_noble_purse_weeks: i32,
     start_balance_spread_permille: i32,
     start_history_events_min: i32,
     start_history_events_max: i32,
+    bank_private_start_capital_permille: i32,
+    bank_term_weeks: Vec<i32>,
+    bank_term_safety_weeks: i32,
+    bank_min_capital_permille: i32,
+    bank_term_margin_permille: i32,
+    bank_policy_loan_share_permille: i32,
+    bank_invest_share_permille: i32,
+    bank_liquidity_floor_permille: i32,
+    bank_fund_fee_permille: i32,
+    bank_dividend_permille: i32,
+    bank_shares: i32,
+    bank_buyback_above_permille: i32,
+    bank_buyback_permille: i32,
+    bank_resolution_weeks: i32,
+    bills_guarantee_fee_min_permille: i32,
+    bills_guarantee_fee_max_permille: i32,
+    bills_guarantee_required_face: i32,
+    share_regroup_ratio: i32,
+    share_buyback_cash_permille: i32,
+    share_buyback_permille: i32,
+    post_postage_per_1000_people: i32,
+    post_postage_per_unit: i32,
+    post_order_fee_permille: i32,
 }

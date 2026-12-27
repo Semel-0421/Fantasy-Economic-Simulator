@@ -1,13 +1,14 @@
+use super::interest::{owable, MOST_OWED};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::Account;
 use crate::world::UndoList;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
-pub(super) type Reader<'a> = DotNetReader<'a>;
-pub(super) type Writer = DotNetWriter<Vec<u8>>;
+pub(crate) type Reader<'a> = DotNetReader<'a>;
+pub(crate) type Writer = DotNetWriter<Vec<u8>>;
 
-pub(super) trait Wire: Sized {
+pub(crate) trait Wire: Sized {
     fn write(&self, writer: &mut Writer);
     fn read(reader: &mut Reader) -> Result<Self, IoError>;
 }
@@ -31,14 +32,14 @@ integer!(i32, read_i32, write_i32);
 integer!(i64, read_i64, write_i64);
 integer!(u64, read_u64, write_u64);
 
-impl Wire for (i32, i32) {
+impl<A: Wire, B: Wire> Wire for (A, B) {
     fn write(&self, writer: &mut Writer) {
         self.0.write(writer);
         self.1.write(writer);
     }
 
     fn read(reader: &mut Reader) -> Result<Self, IoError> {
-        Ok((i32::read(reader)?, i32::read(reader)?))
+        Ok((A::read(reader)?, B::read(reader)?))
     }
 }
 
@@ -74,6 +75,16 @@ impl Wire for Account {
             Self::ContractEscrow(id) => (12, id),
             Self::CompanyTaxHold(id) => (13, id),
             Self::RelocationCash(id) => (14, id),
+            Self::NationalCustody(id) => (15, id),
+            Self::BankVault(id) => (16, id),
+            Self::BankTerm(id) => (17, id),
+            Self::BankFund(id) => (18, id),
+            Self::BankGuarantee(id) => (19, id),
+            Self::PostalTransit(id) => (20, id),
+            Self::HouseholdHoard(id) => (21, id),
+            Self::PlayerHoard(id) => (22, id),
+            Self::DebtFund(id) => (23, id),
+            Self::CrownPurse(id) => (24, id),
         };
         tag.write(writer);
         id.write(writer);
@@ -98,6 +109,16 @@ impl Wire for Account {
             12 => Self::ContractEscrow(id),
             13 => Self::CompanyTaxHold(id),
             14 => Self::RelocationCash(id),
+            15 => Self::NationalCustody(id),
+            16 => Self::BankVault(id),
+            17 => Self::BankTerm(id),
+            18 => Self::BankFund(id),
+            19 => Self::BankGuarantee(id),
+            20 => Self::PostalTransit(id),
+            21 => Self::HouseholdHoard(id),
+            22 => Self::PlayerHoard(id),
+            23 => Self::DebtFund(id),
+            24 => Self::CrownPurse(id),
             _ => return Err(IoError::InvalidLength),
         })
     }
@@ -178,13 +199,13 @@ impl<K: Wire + Ord, V: Wire> Wire for BTreeMap<K, V> {
 
 macro_rules! saved_record {
     ($(#[$meta:meta])* $name:ident {
-        $($field:ident : $ty:ty),+ $(,)?
+        $($(#[$note:meta])* $field:ident : $ty:ty),+ $(,)?
         $(; $($extension:ident : $extension_ty:ty),+ $(,)?)?
     }) => {
         $(#[$meta])*
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct $name {
-            $(pub $field: $ty,)+
+            $($(#[$note])* pub $field: $ty,)+
             $($(pub $extension: $extension_ty,)+)?
         }
 
@@ -204,7 +225,8 @@ macro_rules! saved_record {
 }
 
 macro_rules! saved_enum {
-    ($name:ident { $($tag:literal => $variant:ident),+ $(,)? }) => {
+    ($(#[$meta:meta])* $name:ident { $($tag:literal => $variant:ident),+ $(,)? }) => {
+        $(#[$meta])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum $name { $($variant,)+ }
 
@@ -224,12 +246,14 @@ macro_rules! saved_enum {
     };
 }
 
-pub(super) use {saved_enum, saved_record};
+pub(crate) use {saved_enum, saved_record};
 
 saved_enum!(DebtKind {
     0 => Wage, 1 => Toll, 2 => Tax, 3 => SpinOff, 4 => AdvanceRefund,
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
     8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
+    11 => OwnUpkeep, 12 => OwnRouteFee, 13 => Claim,
+    14 => Commission,
 });
 saved_record!(Debt {
     debtor: Account,
@@ -242,6 +266,10 @@ saved_record!(Debt {
 });
 saved_record!(Employment { employer: i32, pre_hire_group: Option<i32> });
 
+saved_enum!(
+    /// Why a member is marked to leave its company.
+    DismissalCause { 0 => Wage, 1 => Loss, 2 => Stall, 3 => Idle, 4 => Loan, 5 => Bill }
+);
 saved_record!(
     /// V06/V53 arrears history and the latched obligation to release a row.
     Dismissal {
@@ -251,6 +279,7 @@ saved_record!(
         reserve_only_weeks: i32,
         trigger: Option<i32>,
         pending: bool,
+        cause: DismissalCause,
     }
 );
 
@@ -259,24 +288,19 @@ impl Dismissal {
         values.write(writer);
     }
 
-    pub(crate) fn read_all(
-        reader: &mut Reader,
-        require_dismissal: bool,
-    ) -> Result<BTreeMap<i32, Self>, IoError> {
+    pub(crate) fn read_all(reader: &mut Reader) -> Result<BTreeMap<i32, Self>, IoError> {
         let values = BTreeMap::<i32, Self>::read(reader)?;
-        if (require_dismissal && values.is_empty())
-            || values.iter().any(|(&row, value)| {
-                row < 0
-                    || value.employer < 0
-                    || value.last_week < 0
-                    || value.weeks < 0
-                    || !(0..=value.weeks).contains(&value.reserve_only_weeks)
-                    || value
-                        .trigger
-                        .is_some_and(|turn| !(0..=value.last_week).contains(&turn))
-                    || (value.trigger.is_none() && (value.pending || value.weeks == 0))
-            })
-        {
+        if values.iter().any(|(&row, value)| {
+            row < 0
+                || value.employer < 0
+                || value.last_week < 0
+                || value.weeks < 0
+                || !(0..=value.weeks).contains(&value.reserve_only_weeks)
+                || value
+                    .trigger
+                    .is_some_and(|turn| !(0..=value.last_week).contains(&turn))
+                || (value.trigger.is_none() && (value.pending || value.weeks == 0))
+        }) {
             return Err(IoError::InvalidLength);
         }
         Ok(values)
@@ -569,6 +593,17 @@ saved_record!(
 );
 
 saved_record!(
+    /// The damages and the delay penalty an open carriage could not pay when it settled. What is
+    /// due of them follows from the terms; only the interest that ran up is kept here.
+    #[derive(Copy)]
+    LateLiability {
+        since: i32,
+        damages_interest: i64,
+        penalty_interest: i64,
+    }
+);
+
+saved_record!(
     /// The signed intake, stable dispatch IDs and cumulative detailed-settlement state.
     CarriageProgress {
         intake: CarriageIntake,
@@ -583,9 +618,21 @@ saved_record!(
         original_refunded: i64,
         penalties_paid: i64,
         damages_paid: i64,
-        toll_arrears: Vec<CarriageTollArrear>,
+        toll_arrears: Vec<CarriageTollArrear>;
+        // Written at the end of the contract table since version 16.
+        late_liability: Option<LateLiability>,
     }
 );
+
+impl LateLiability {
+    pub(crate) fn since(week: i32) -> Self {
+        Self {
+            since: week,
+            damages_interest: 0,
+            penalty_interest: 0,
+        }
+    }
+}
 
 impl CarriageProgress {
     pub fn new(intake: CarriageIntake, dispatch: i32, replacement_dispatch: i32) -> Self {
@@ -603,7 +650,32 @@ impl CarriageProgress {
             penalties_paid: 0,
             damages_paid: 0,
             toll_arrears: Vec::new(),
+            late_liability: None,
         }
+    }
+
+    /// The late liability, begun in `week` if there is none. Its interest stops where it and what
+    /// is due of the damages or the penalty reach `MOST_OWED`.
+    pub(crate) fn late_with(&self, week: i32, (damages, penalty): (i64, i64)) -> LateLiability {
+        let late = self.late_liability;
+        let late = late.unwrap_or_else(|| LateLiability::since(week));
+        let within = |interest: i64, due: i64| interest.min((MOST_OWED - due.max(0)).max(0));
+        LateLiability {
+            damages_interest: within(late.damages_interest, damages),
+            penalty_interest: within(late.penalty_interest, penalty),
+            ..late
+        }
+    }
+
+    /// Whether the units missing at the end of the contract were settled in coins: paid, or owed
+    /// late. No replacement comes after that.
+    pub(crate) fn charged(&self) -> bool {
+        self.late_liability.is_some() || self.damages_paid > 0 || self.penalties_paid > 0
+    }
+
+    /// Whether the row of an own leg closed at `closed` still has its empty return to finish.
+    pub(crate) fn returns_empty(&self, closed: i32) -> bool {
+        self.departed && self.last_step.is_none_or(|step| step <= closed)
     }
 
     pub(crate) fn write_all(rows: &BTreeMap<i32, Self>, writer: &mut Writer) {
@@ -695,6 +767,7 @@ saved_record!(AgencyTerms {
     losses: Vec<Loss>,
     cash_compensated_units: i32,
     sales: Vec<AgencySale>,
+    /// Read from saves before version 16 only: an unpaid commission is a debt of the consignor.
     commission_balance: i64,
     penalty_balance: i64,
     closed_turn: Option<i32>,
@@ -765,6 +838,25 @@ saved_record!(
 );
 
 impl IntermediationState {
+    /// Whether an open carriage or agency names `account`, or its goods are under way.
+    pub(crate) fn binds(&self, account: Account) -> bool {
+        self.carriage.values().any(|terms| {
+            terms.closed_turn.is_none()
+                && [terms.shipper, terms.owner, terms.carrier, terms.custodian].contains(&account)
+        }) || self.agencies.values().any(|terms| {
+            terms.closed_turn.is_none() && [terms.consignor, terms.custodian].contains(&account)
+        }) || self
+            .shipments
+            .values()
+            .any(|leg| leg.owner == account && leg.units > 0)
+    }
+
+    pub(crate) fn is_open_carriage(&self, id: i32) -> bool {
+        self.carriage
+            .get(&id)
+            .is_some_and(|terms| terms.closed_turn.is_none())
+    }
+
     pub fn create_spin_off_claim(
         &mut self,
         debtor: i32,
@@ -825,6 +917,20 @@ impl IntermediationState {
             .range((group, turn)..=(group, i32::MAX))
             .next()
             .map(|(_, boundary)| boundary.previous)
+    }
+
+    /// Drops the boundaries that only a turn before `turn` can ask for: of those reached by then,
+    /// each group keeps its last.
+    pub(crate) fn prune_regimes(&mut self, turn: i32) {
+        let mut kept = None;
+        let mut superseded = Vec::new();
+        for &(group, from) in self.regime_boundaries.keys().filter(|key| key.1 <= turn) {
+            let earlier = kept.replace((group, from));
+            superseded.extend(earlier.filter(|key| key.0 == group));
+        }
+        for key in superseded {
+            self.regime_boundaries.remove(&key);
+        }
     }
 
     pub(crate) fn write_succession(&self, writer: &mut Writer) {
@@ -933,7 +1039,7 @@ impl IntermediationState {
             || state
                 .debts
                 .iter()
-                .any(|debt| debt.outstanding <= 0 || debt.currency < 0)
+                .any(|debt| !owable(debt.outstanding) || debt.currency < 0)
             || state.escrows.iter().any(|(&id, escrow)| {
                 !state.has_contract(id)
                     || escrow.balance < 0

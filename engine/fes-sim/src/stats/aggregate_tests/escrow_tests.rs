@@ -1,4 +1,5 @@
 use super::{set_facility_group, transfer, Account, FacilityTable, GroupTable, NodeTable};
+use crate::agents::intermediation::partnership::rig::without_members;
 use crate::agents::requests::{request_id, settle, NewRequest, Poster, Request};
 use crate::agents::{AgentTable, NobleState, RequestBoard};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -66,7 +67,7 @@ fn fund_request(
 
 #[test]
 fn facility_request_escrow_folds_at_transaction_ownership() {
-    let mut sim = crate::stats::journal_tests::fixture();
+    let mut sim = without_members(crate::stats::journal_tests::fixture());
     let ctx = sim.context_mut();
     let world = &mut ctx.world;
     let closing_turn = WEEKS_PER_QUARTER - 1;

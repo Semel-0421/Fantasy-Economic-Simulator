@@ -2,6 +2,7 @@
 //! restore also replays the whole-world restore it replaced and compares the two saves.
 use super::*;
 use crate::agents::cargo::{merchant_holder, CargoLot};
+use crate::agents::intermediation::partnership::entry::found_partner;
 use crate::agents::requests::{NewRequest, Poster, Request};
 use crate::agents::{CargoTable, FacilityTable, InputStore};
 use crate::economy::HouseholdCash;
@@ -197,6 +198,22 @@ fn an_unpaid_exit_of_one_of_two_rows_removes_the_receiving_group() {
     }
 }
 
+fn block_foreign_sweep(ctx: &mut SimContext, home: i32) -> usize {
+    let nodes = ctx.services.get::<NodeTable>();
+    let source = node_currency(nodes, home);
+    let foreign = (0..nodes.count() as i32)
+        .find(|&node| node_currency(nodes, node) != source)
+        .unwrap();
+    let target = node_currency(nodes, foreign) as usize;
+    ctx.world.get_mut::<AgentTable>().home[0] = foreign;
+    ctx.world
+        .get_mut::<CurrencyState>()
+        .exchange_rate
+        .fill(Fx::ONE);
+    ctx.world.get_mut::<BankState>().international_reserve[target] = 0;
+    target
+}
+
 #[test]
 fn a_blocked_sweep_restores_the_closing_and_a_later_one_commits_without_a_point() {
     for forced in [false, true] {
@@ -206,18 +223,7 @@ fn a_blocked_sweep_restores_the_closing_and_a_later_one_commits_without_a_point(
         let (estate, home) = company(ctx, 40);
         let creditor = group(ctx, home, 0);
         seed_claim(ctx, estate, creditor, 6);
-        let nodes = ctx.services.get::<NodeTable>();
-        let source = node_currency(nodes, home);
-        let foreign = (0..nodes.count() as i32)
-            .find(|&node| node_currency(nodes, node) != source)
-            .unwrap();
-        let target = node_currency(nodes, foreign) as usize;
-        ctx.world.get_mut::<AgentTable>().home[0] = foreign;
-        ctx.world
-            .get_mut::<CurrencyState>()
-            .exchange_rate
-            .fill(Fx::ONE);
-        ctx.world.get_mut::<BankState>().international_reserve[target] = 0;
+        let target = block_foreign_sweep(ctx, home);
         estate_tests::trigger_exit(ctx, estate, forced);
         let (opened, counters) = counted(ctx);
         opened.unwrap();
@@ -239,44 +245,51 @@ fn a_blocked_sweep_restores_the_closing_and_a_later_one_commits_without_a_point(
     }
 }
 
+/// Rows 0 and 1 ask for the same employer, which can pay for one of them. Returns the employer.
+fn queue_hires(ctx: &mut SimContext, rows: &[i32]) -> i32 {
+    at(ctx, 13);
+    let home = ctx.world.get::<AgentTable>().home[0];
+    let employer = group(ctx, home, 0);
+    let count = ctx.world.get::<AgentTable>().count();
+    let previous = ctx.world.get::<AgentTable>().group[0];
+    let agents = ctx.world.get_mut::<AgentTable>();
+    for row in [0, 1] {
+        agents.group[row] = previous;
+        agents.home[row] = home;
+        agents.node[row] = home;
+        agents.cash[row] = 100;
+        agents.vehicle[row] = agents.vehicle[0];
+        agents.destination[row] = -1;
+    }
+    agents.owner[1] = OWNER_NPC;
+    // Unrelated automatic role declines share the opening restore counter.
+    agents.mode[2..].fill(0);
+    let income = ctx.world.get_mut::<IncomeTaxState>();
+    income.opened = true;
+    income.merchant_start.resize(count, 0);
+    let market = row_transfer_values(ctx, 0, previous, currency(ctx, previous)).unwrap();
+    ctx.world.get_mut::<GroupTable>().cash[employer as usize] = market.market;
+    for &row in rows {
+        let loads = vec![super::tests::dated_load(ctx, employer, row)];
+        queue_quarter_hire(
+            ctx,
+            HireRequest {
+                employer,
+                row,
+                loads,
+            },
+        )
+        .unwrap();
+    }
+    employer
+}
+
 #[test]
 fn a_declined_hire_replays_the_opening_from_the_rollback_point() {
     for mode in [1, 2] {
         let mut sim = seeded_fixture(mode);
         let ctx = sim.context_mut();
-        at(ctx, 13);
-        let home = ctx.world.get::<AgentTable>().home[0];
-        let employer = group(ctx, home, 0);
-        let count = ctx.world.get::<AgentTable>().count();
-        let previous = ctx.world.get::<AgentTable>().group[0];
-        let agents = ctx.world.get_mut::<AgentTable>();
-        for row in [0, 1] {
-            agents.group[row] = previous;
-            agents.home[row] = home;
-            agents.node[row] = home;
-            agents.cash[row] = 100;
-            agents.vehicle[row] = agents.vehicle[0];
-            agents.destination[row] = -1;
-        }
-        agents.owner[1] = OWNER_NPC;
-        let income = ctx.world.get_mut::<IncomeTaxState>();
-        income.opened = true;
-        income.merchant_start.resize(count, 0);
-        // The employer can pay for one of its two candidates.
-        let market = row_transfer_values(ctx, 0, previous, currency(ctx, previous)).unwrap();
-        ctx.world.get_mut::<GroupTable>().cash[employer as usize] = market.market;
-        for row in [1, 0] {
-            let loads = vec![super::tests::dated_load(ctx, employer, row)];
-            queue_quarter_hire(
-                ctx,
-                HireRequest {
-                    employer,
-                    row,
-                    loads,
-                },
-            )
-            .unwrap();
-        }
+        let employer = queue_hires(ctx, &[1, 0]);
         let (opened, counters) = counted(ctx);
         opened.unwrap();
         assert_eq!(payroll_employer(&ctx.world, 0), Some(employer));
@@ -286,6 +299,39 @@ fn a_declined_hire_replays_the_opening_from_the_rollback_point() {
         assert!(declined.is_none_or(|count| count == 1));
         assert!(reload(&sim).save() == sim.save());
     }
+}
+
+/// A member with a profit of 80 beside the hires: one settlement and one payout, however often
+/// the opening is played.
+#[test]
+fn a_repeated_opening_settles_once() {
+    let opened = |rows: &[i32]| {
+        let mut sim = seeded_fixture(1);
+        let ctx = sim.context_mut();
+        queue_hires(ctx, rows);
+        let member = 2;
+        let home = ctx.world.get::<AgentTable>().home[0];
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let company = groups.add(KIND_TRADING_COMPANY, home, -1, 200, false);
+        let agents = ctx.world.get_mut::<AgentTable>();
+        agents.group[member] = company;
+        agents.home[member] = home;
+        agents.node[member] = home;
+        agents.owner[member] = OWNER_NPC;
+        agents.cash[member] = 0;
+        found_partner(ctx, 2, company, 0);
+        ctx.world.get_mut::<AgentTable>().cash[member] = 5000;
+        let (opened, counters) = counted(ctx);
+        opened.unwrap();
+        let account = &ctx.world.get::<ContractTable>().partnership.accounts[&2];
+        assert!(account.own > 0);
+        let declined = restores(&counters, Counter::RestoreOpeningDeclined);
+        (sim.save(), declined)
+    };
+    let (repeated, declined) = opened(&[1, 0]);
+    let (once, none) = opened(&[0]);
+    assert!(declined.is_none_or(|count| count == 1) && none.is_none_or(|count| count == 0));
+    assert!(repeated == once);
 }
 
 #[test]
@@ -336,16 +382,7 @@ fn blocked_company(mode: i32) -> (Simulation, i32, i32) {
     let nodes = ctx.services.get::<NodeTable>();
     let source = node_currency(nodes, home);
     let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, home);
-    let foreign = (0..nodes.count() as i32)
-        .find(|&node| node_currency(nodes, node) != source)
-        .unwrap();
-    let target = node_currency(nodes, foreign) as usize;
-    ctx.world.get_mut::<AgentTable>().home[0] = foreign;
-    ctx.world
-        .get_mut::<CurrencyState>()
-        .exchange_rate
-        .fill(Fx::ONE);
-    ctx.world.get_mut::<BankState>().international_reserve[target] = 0;
+    block_foreign_sweep(ctx, home);
     let owed = [
         (DebtKind::Wage, Account::Households(home), 4),
         (DebtKind::Tax, Account::BankReserve(nation), 3),

@@ -1,20 +1,33 @@
 //! The component trait and the typed world container (C# `WorldState`), plus the world module.
 mod edit_log;
+pub mod entries;
 pub mod extras;
+pub mod gates;
+#[cfg(test)]
+pub(crate) mod land_samples;
+pub mod land_tables;
 pub mod nodes;
 pub mod road_distance;
 pub mod roads;
 mod rollback;
 pub mod routes;
 pub mod start_mark;
+pub mod tile_costs;
+mod tile_search;
+pub mod tiles;
+pub mod trails;
 mod undo_list;
+pub mod way_search;
+pub mod works;
 
 use crate::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
 };
-use crate::economy::{CurrencyState, HouseholdCash};
+use crate::economy::mining_rights::MiningRights;
+use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
+use crate::seasons::calendar::Calendar;
 use crate::stats::Account;
 use crate::stats::Journal;
 use crate::type_map::TypeMap;
@@ -26,14 +39,22 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(crate) use edit_log::{EditLog, EditUndo, SettlementEdits};
-pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RouteHazards};
+pub use entries::{EntrySource, LandEntries, LandEntry, SettlementLand};
+pub use extras::{NodeBanks, NodePorts, NodeSpecialties, NodeTolls, RegionDanger, RouteHazards};
+pub use gates::{Gate, LastRegion, Levy};
+pub use land_tables::{LandSource, LandTables};
 pub use nodes::{build_nodes, NodeTable};
 pub use road_distance::RoadDistances;
 pub use roads::RoadState;
 pub use rollback::{PartialUndo, RollbackRegion};
-pub use routes::{build_routes, RouteTable};
+pub use routes::{build_routes, RouteTable, TrailPaths, Way};
 pub use start_mark::StartMark;
+pub use tile_costs::{TileCost, TileCosts, WayCost};
+pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads, FULL_PAVING};
+pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
+pub use way_search::Criterion;
+pub use works::{TileGround, TileWorks, Work, WorkDuty, WorkHolder, WorkKind, WorkLoss};
 
 /// The coin denomination for a location, including higher-level nodes.
 pub fn node_currency(nodes: &NodeTable, node: i32) -> i32 {
@@ -48,6 +69,10 @@ pub trait Component: Any + Send + Sync {
     fn version(&self) -> i32;
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>);
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError>;
+    /// Whether a section of `version` is read; an older layout without a converter is refused.
+    fn reads_version(&self, _version: i32) -> bool {
+        true
+    }
     /// Starts a typed undo of what `region` writes here. `None` has the section copied whole.
     fn begin_undo(&mut self, _region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {
         None
@@ -75,6 +100,7 @@ pub struct WorldState {
     pub(crate) fraud: crate::stats::fraud::FraudState,
     pub newspapers: crate::stats::news::Newspapers,
     pub group_statements: crate::stats::statement_history::GroupStatements,
+    pub metal_years: crate::stats::office::MetalYears,
     pub stats_history: crate::stats::aggregate::StatsHistory,
     pub freight_evidence: crate::stats::freight::FreightEvidence,
     pub merchant_freight: crate::stats::freight::FreightEvidence,
@@ -83,6 +109,7 @@ pub struct WorldState {
     pub(crate) loss_evidence: crate::stats::losses::LossEvidence,
     pub(crate) regional_evidence: crate::stats::regional::RegionalEvidence,
     pub(crate) production_evidence: crate::stats::production_accounts::ProductionEvidence,
+    pub(crate) stats_series: crate::stats::series::StatsSeries,
     household_core: Vec<i32>,
     nation_start: i32,
     continent_start: i32,
@@ -222,7 +249,7 @@ impl WorldState {
             .map_or(0, |cash| cash.cash.len());
         self.validate_liquidation_accounts(table, currencies)?;
         let goods = self
-            .try_get::<crate::economy::MarketStore>()
+            .try_get::<MarketStore>()
             .map_or(0, |market| market.good_weight.len());
         if table.detailed_carriage.values().any(|assignment| {
             !self.is_title_owner(Account::Merchant(assignment.row))
@@ -276,6 +303,19 @@ impl WorldState {
         table: &ContractTable,
         currencies: usize,
     ) -> Result<(), SimError> {
+        if !table.partnership.valid(self) || !table.exits.valid(self) {
+            return Err(SimError::Invalid(
+                "invalid saved partnership or merchant exit".into(),
+            ));
+        }
+        let week = self
+            .try_get::<crate::SimClock>()
+            .map_or(0, |clock| clock.turn);
+        if !table.late_by(week) {
+            return Err(SimError::Invalid(
+                "a saved carriage is late since a week to come".into(),
+            ));
+        }
         let state = &table.intermediation;
         if state.spin_off_claims.values().any(|claim| {
             !self.is_title_owner(Account::Group(claim.creditor))
@@ -384,6 +424,21 @@ impl WorldState {
         &self.loss_evidence.carrying
     }
 
+    /// Goods made and used, by place, industry and grade (measurement reports read it).
+    pub fn production_evidence(&self) -> &crate::stats::production_accounts::ProductionEvidence {
+        &self.production_evidence
+    }
+
+    /// The history the statistics office keeps beside its other evidence.
+    pub fn stats_series(&self) -> &crate::stats::series::StatsSeries {
+        &self.stats_series
+    }
+
+    /// Quotes and household deliveries, by outlet and grade (measurement reports read it).
+    pub fn price_evidence(&self) -> &crate::stats::prices::PriceEvidence {
+        &self.price_evidence
+    }
+
     /// The state enterprise still owns its share of the opening guarantee while it is reserved.
     pub(crate) fn reserved_group_cash(&self, group: usize) -> i64 {
         self.opening_reserve
@@ -393,6 +448,15 @@ impl WorldState {
                 (account == crate::stats::Account::Group(group as i32)).then_some(coins)
             })
             .unwrap_or(0)
+    }
+
+    /// The households of `node` keep their coins with those of `core` from now on.
+    #[cfg(test)]
+    pub(crate) fn join_households(&mut self, node: i32, core: i32) {
+        let nodes = self.get::<crate::economy::HouseholdCash>().cash.len() as i32;
+        self.household_core = (0..nodes)
+            .map(|at| if at == node { core } else { at })
+            .collect();
     }
 
     pub(crate) fn household_account_node(&self, node: i32) -> i32 {
@@ -525,10 +589,14 @@ impl WorldState {
             .ok_or_else(|| SimError::UnknownSection(s.key.clone()))?;
         self.before_write(index);
         let previous_titles = (s.key == "agents.cargo").then(|| self.get::<CargoTable>().titles());
-        let mut r = DotNetReader::new(&s.bytes);
-        self.components[index].read(&mut r, s.version)?;
+        self.read_component(index, s.version, &s.bytes)?;
         if s.key == "core.turn_opening" {
             self.restore_open_budget()?;
+        }
+        if s.key == "agents.banks" || s.key == "agents.groups" {
+            // Sections come one at a time in any order: the claim columns follow the group table
+            // as it stands after each of the two.
+            crate::agents::banks::sync_group_claims(self);
         }
         if s.key == "agents.contracts" {
             self.restore_cargo_titles()?;
@@ -536,7 +604,8 @@ impl WorldState {
             // A snapshot with changed title coordinates also carries agents.contracts.
             let _ = self.get_mut::<CargoTable>().restore_titles(&titles);
         }
-        Ok(())
+        // Replays load recorded sections one at a time; the full load checks this after all of them.
+        self.validate_mining_cells()
     }
 
     /// Reads every component from its section. An unknown or missing key is an error.
@@ -546,6 +615,18 @@ impl WorldState {
     ) -> Result<(), SimError> {
         (0..self.components.len()).for_each(|index| self.before_write(index));
         self.read_sections(sections)
+    }
+
+    /// Reads the one component `T` before all others, which are read against what it says.
+    pub(crate) fn read_ahead<T: Component, B: AsRef<[u8]>>(
+        &mut self,
+        sections: &[RawSection<B>],
+    ) -> Result<(), SimError> {
+        let key = self.get::<T>().key();
+        let section = sections.iter().find(|s| s.key == key);
+        let section = section.ok_or_else(|| SimError::MissingSection(key.into()))?;
+        let index = self.by_key[key];
+        self.read_component(index, section.version, section.bytes.as_ref())
     }
 
     fn read_sections<B: AsRef<[u8]>>(
@@ -558,8 +639,7 @@ impl WorldState {
                 .by_key
                 .get(s.key.as_str())
                 .ok_or_else(|| SimError::UnknownSection(s.key.clone()))?;
-            let mut r = DotNetReader::new(s.bytes.as_ref());
-            self.components[index].read(&mut r, s.version)?;
+            self.read_component(index, s.version, s.bytes.as_ref())?;
             seen[index] = true;
         }
         match seen.iter().position(|ok| !ok) {
@@ -570,9 +650,59 @@ impl WorldState {
                 self.validate_contract_accounts()?;
                 self.restore_cargo_titles()?;
                 self.restore_open_budget()?;
+                self.restore_claim_columns();
+                self.validate_mining_cells()?;
                 self.validate_hq_relocations()
             }
         }
+    }
+
+    /// Plan 4c 5.1b: a `banks` section saved with no group claim loads with both claim columns at
+    /// the group table's length, 0 and −1 (`validate_custody` refuses any other length).
+    fn restore_claim_columns(&mut self) {
+        let Some(groups) = self
+            .try_get::<crate::agents::GroupTable>()
+            .map(|g| g.count())
+        else {
+            return;
+        };
+        if let Some(bank) = self.try_get_mut::<crate::agents::BankState>() {
+            if bank.group_custody.is_empty() && bank.group_custody_nation.is_empty() {
+                bank.sync_claims(groups);
+            }
+        }
+    }
+
+    fn validate_mining_cells(&self) -> Result<(), SimError> {
+        let (rights, markets) = (
+            self.try_get::<MiningRights>(),
+            self.try_get::<MarketStore>(),
+        );
+        match rights.zip(markets) {
+            Some((rights, markets)) if !rights.valid_cells(markets.price.len()) => Err(
+                SimError::Invalid("invalid saved market cell of a coin metal".into()),
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    fn read_component(&mut self, index: usize, version: i32, bytes: &[u8]) -> Result<(), SimError> {
+        let component = &mut self.components[index];
+        if !component.reads_version(version) {
+            return Err(SimError::Invalid(format!(
+                "unsupported {} section version {version}",
+                component.key()
+            )));
+        }
+        let mut reader = DotNetReader::new(bytes);
+        component.read(&mut reader, version)?;
+        if reader.remaining() != 0 {
+            return Err(SimError::Invalid(format!(
+                "bytes left over in section {}",
+                component.key()
+            )));
+        }
+        Ok(())
     }
 
     fn validate_hq_relocations(&self) -> Result<(), SimError> {
@@ -608,7 +738,8 @@ impl WorldState {
     }
 }
 
-/// Registers the world hierarchy, routes, the static tables derived from the map, and `world.roads`.
+/// Registers the world hierarchy, routes, the static tables derived from the map, `world.roads` and,
+/// where the tiles hold the roads, `world.tile_roads` and `world.works`.
 /// Requires the `MapDef` and `GameDatabase` services (carried by `Services`).
 pub struct WorldModule;
 
@@ -630,7 +761,35 @@ impl Module for WorldModule {
         if config.core_absorb {
             nodes.absorb(&config.core_weight, config.core_stacking);
         }
-        let routes = build_routes(&map, &nodes, config)?;
+        let regions = RegionDanger::new(&map, &nodes, config)?;
+        let on_tiles = map.tiles.as_ref().and_then(|t| Some((t, t.land.as_ref()?)));
+        let mut trails = TrailPaths::default();
+        let (routes, start_roads) = if let Some((tiles, columns)) = on_tiles {
+            config
+                .check_open_ground()
+                .map_err(|e| SimError::Invalid(e.to_string()))?;
+            let holders = TileHolders::new(columns, &nodes)?;
+            let land = SettlementLand::new(tiles, &nodes, config);
+            let roads = TileRoads::new(columns);
+            let source = LandSource {
+                map: &map,
+                tiles,
+                nodes: &nodes,
+                config,
+                holders: &holders,
+                land: &land,
+                danger: &regions,
+            };
+            let tables = source.build(&roads.counted())?;
+            b.services.add(holders)?;
+            b.services.add(land)?;
+            b.services.add(tables.costs)?;
+            (tables.routes, Some(roads))
+        } else {
+            let built = build_routes(&map, &nodes, config)?;
+            trails = built.1;
+            (built.0, None)
+        };
         let specialties = NodeSpecialties::new(&map, &nodes, &db)?;
         let tolls = NodeTolls::new(&map, &nodes, config)?;
         let banks = NodeBanks::new(&map, &nodes)?;
@@ -653,14 +812,31 @@ impl Module for WorldModule {
                 }
             })
             .collect();
+        if let Some(clock) = b.world.try_get::<crate::SimClock>() {
+            let calendar = Calendar::new(clock.seed, &nodes, &db, config);
+            b.services.add(calendar)?;
+        }
+        b.services.add(regions)?;
         b.services.add(nodes)?;
         b.services.add(routes)?;
+        b.services.add(trails)?;
         b.services.add(specialties)?;
         b.services.add(tolls)?;
         b.services.add(banks)?;
         b.services.add(hazards)?;
         b.services.add(ports)?;
         b.services.add(distances)?;
+        if let Some(roads) = start_roads {
+            add_tile_state(b, roads)?;
+        }
         b.world.add(roads)
     }
+}
+
+/// The roads on the tiles and the stretches of their paving.
+fn add_tile_state(b: &mut SimBuilder, roads: TileRoads) -> Result<(), SimError> {
+    if let Some(ground) = TileGround::of(&b.services) {
+        b.world.add(ground.first_stretches(&roads))?;
+    }
+    b.world.add(roads)
 }

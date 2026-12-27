@@ -1,4 +1,5 @@
 //! Saved evidence for the closure of a merchant row's client obligations.
+use super::interest::owable;
 use super::state::{saved_enum, saved_record, Reader, Wire, Writer};
 use super::{Debt, DebtKind};
 use crate::agents::ContractTable;
@@ -12,10 +13,13 @@ mod payment;
 mod returns;
 
 pub(crate) use close::{
-    close, company_estate_blocked, prepare_company_estate, retry_returns, settle_company_estate,
-    settle_memberless_estate,
+    close, company_estate_blocked, prepare_company_estate, retry_escrows, retry_returns,
+    settle_company_estate, settle_memberless_estate, settle_rank, take_unreturned,
 };
+#[cfg(test)]
+pub(crate) use freight::begin_return as begin_transport_return;
 pub(crate) use payment::write_off_memberless_claims;
+pub(crate) use returns::return_goods;
 
 saved_enum!(ClaimCause {
     0 => Storage, 1 => AgencyPenalty, 2 => Damages, 3 => Delay,
@@ -38,11 +42,21 @@ saved_record!(CustodyClaim {
     debt: Debt,
     paid: i64,
     written_off: i64,
+    /// Taken over by the row that leaves, whose own debt it now is.
+    passed: i64,
 });
 
 impl CustodyClaim {
     pub(crate) fn remaining(&self) -> i64 {
-        self.debt.outstanding - self.paid - self.written_off
+        self.debt.outstanding - self.paid - self.written_off - self.passed
+    }
+
+    /// The debt with what is still open of it.
+    pub(crate) fn open_debt(&self) -> Debt {
+        Debt {
+            outstanding: self.remaining(),
+            ..self.debt.clone()
+        }
     }
 }
 
@@ -115,10 +129,25 @@ impl CustodyLedger {
             contract
                 && claim.debt.currency >= 0
                 && claim.debt.row.is_some_and(|row| row >= 0)
-                && claim.debt.outstanding > 0
+                && owable(claim.debt.outstanding)
                 && (0..=claim.debt.outstanding).contains(&claim.paid)
                 && (0..=claim.debt.outstanding - claim.paid).contains(&claim.written_off)
+                && (0..=claim.debt.outstanding - claim.paid - claim.written_off)
+                    .contains(&claim.passed)
         })
+    }
+
+    /// The contracts with goods to hand back or a claim still open.
+    pub(crate) fn waiting(&self) -> impl Iterator<Item = i32> + '_ {
+        let held = |record: &CarriageReturn| {
+            record.original_held > record.original_returned
+                || record.replacement_held > record.replacement_returned
+        };
+        let returns = self.returns.iter().filter(move |(_, record)| held(record));
+        let claims = self.claims.iter().filter(|claim| claim.remaining() > 0);
+        returns
+            .map(|(&id, _)| id)
+            .chain(claims.map(|claim| claim.contract))
     }
 
     pub(crate) fn add_claim(&mut self, contract: i32, cause: ClaimCause, debt: Debt) {
@@ -129,6 +158,7 @@ impl CustodyLedger {
                 debt,
                 paid: 0,
                 written_off: 0,
+                passed: 0,
             });
         }
     }

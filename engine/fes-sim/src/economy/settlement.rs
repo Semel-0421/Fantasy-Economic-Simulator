@@ -7,11 +7,12 @@ use crate::agents::{FacilityTable, GroupTable, PurseState};
 use crate::context::SimContext;
 use crate::stats::inventory::owner_group;
 use crate::stats::{record_goods, transfer, Account, GoodsRecord, TransferKind};
-use crate::world::{NodeTable, WorldState};
+use crate::world::{node_currency, NodeTable, WorldState};
 use std::collections::BTreeMap;
 
 mod charges;
 pub(crate) mod exchange;
+use charges::cash_sale_as;
 pub(crate) use charges::market_operator;
 pub(crate) use charges::{accrue_storage, cash_market_sale, charges_seller, take_operator_charges};
 
@@ -170,7 +171,29 @@ pub(crate) fn quote_with_funds(
     if business_blocked(&ctx.world, order.buyer) {
         return None;
     }
-    quote_funded_order(ctx, order, funds, false)
+    quote_funded_order(ctx, order, funds, (false, false))
+}
+
+/// The player's own purchase at its market: a sovereign lot of the market's currency may fill it.
+pub(crate) fn quote_direct(
+    ctx: &SimContext,
+    order: MarketOrder,
+    funds: i64,
+) -> Option<MarketOrderQuote> {
+    if business_blocked(&ctx.world, order.buyer) {
+        return None;
+    }
+    quote_funded_order(ctx, order, funds, (false, true))
+}
+
+/// `clear_market_order` of a direct order.
+pub(crate) fn clear_direct_order(
+    ctx: &mut SimContext,
+    order: MarketOrder,
+) -> Option<MarketOrderQuote> {
+    let quote = quote_direct(ctx, order, order.buyer.spendable(&ctx.world)?)?;
+    settle_market_order(ctx, order, &quote, false)?;
+    Some(quote)
 }
 
 /// Quote ordinary supply spot stock within the shared turn reserve allowance.
@@ -179,14 +202,14 @@ pub(crate) fn quote_supply_spot(
     order: MarketOrder,
     funds: i64,
 ) -> Option<MarketOrderQuote> {
-    quote_funded_order(ctx, order, funds, true)
+    quote_funded_order(ctx, order, funds, (true, false))
 }
 
 fn quote_funded_order(
     ctx: &SimContext,
     order: MarketOrder,
     funds: i64,
-    supply_spot: bool,
+    (supply_spot, direct): (bool, bool),
 ) -> Option<MarketOrderQuote> {
     let world = &ctx.world;
     let markets = world.get::<MarketStore>();
@@ -234,7 +257,7 @@ fn quote_funded_order(
         buyer,
         units,
         (market_currency, local),
-        !supply_spot,
+        (!supply_spot, direct),
     );
     let filled: i32 = fills.iter().map(|lot| lot.units).sum();
     let gross = amount(i64::from(filled));
@@ -284,7 +307,7 @@ fn quote_settling_shelf(
     buyer: Account,
     units: i32,
     (market_currency, local): (i32, bool),
-    agency_eligible: bool,
+    (agency_eligible, direct): (bool, bool),
 ) -> Vec<LotFill> {
     let world = &ctx.world;
     let markets = world.get::<MarketStore>();
@@ -297,14 +320,33 @@ fn quote_settling_shelf(
             && seller.spendable(world).is_some()
             && nodes.continent.get(seller.node(world) as usize) == Some(&market_currency)
     };
-    if agency_eligible && markets.has_agency_stock(cell) {
-        markets.quote_shelf(cell, buyer, units, |lot| {
-            eligible(lot.owner)
-                && agency::listed_at(world, lot, market_currency, i64::from(unit_price))
-        })
-    } else {
-        markets.quote_owned_where(cell, buyer, units, eligible)
+    let listed = |lot: &LotFill| {
+        eligible(lot.owner) && agency::listed_at(world, lot, market_currency, i64::from(unit_price))
+    };
+    match (
+        agency_eligible && markets.has_agency_stock(cell),
+        direct && local,
+    ) {
+        (true, true) => markets.quote_open_shelf(cell, buyer, units, listed),
+        (true, false) => markets.quote_shelf(cell, buyer, units, listed),
+        (false, true) => markets.quote_open_where(cell, buyer, units, eligible),
+        (false, false) => markets.quote_owned_where(cell, buyer, units, eligible),
     }
+}
+
+/// The goods shown as in stock: the market's own, every free consigned lot, and the agency lots a
+/// local buyer can take at the current price.
+pub(crate) fn shelf_stock(ctx: &SimContext, cell: usize) -> i32 {
+    let markets = ctx.world.get::<MarketStore>();
+    let own = markets.stock[cell].saturating_add(markets.owned_units(cell));
+    if !markets.has_agency_stock(cell) {
+        return own;
+    }
+    let currency = node_currency(ctx.services.get(), markets.market_for_cell(cell));
+    let buyer = Account::Player(currency);
+    let lots = quote_settling_shelf(ctx, cell, buyer, i32::MAX, (currency, true), (true, false));
+    let agency = lots.iter().filter(|lot| lot.agency.is_some());
+    own.saturating_add(agency.map(|lot| lot.units).sum())
 }
 
 pub(crate) fn check_market_receipts(
@@ -430,13 +472,24 @@ fn settle_market_order(
     quote: &MarketOrderQuote,
     supply_spot: bool,
 ) -> Option<()> {
-    let turn = ctx.turn();
-    let world = &mut ctx.world;
-    let markets = world.get_mut::<MarketStore>();
-    let good = markets.cell_good[order.cell];
+    let markets = ctx.world.get_mut::<MarketStore>();
     if !markets.consume_owned(order.cell, &quote.fills) {
         return None;
     }
+    settle_market_money(ctx, order, quote, supply_spot);
+    Some(())
+}
+
+/// Every payment, charge and record of a purchase whose goods have left the shelf.
+pub(crate) fn settle_market_money(
+    ctx: &mut SimContext,
+    order: MarketOrder,
+    quote: &MarketOrderQuote,
+    supply_spot: bool,
+) {
+    let turn = ctx.turn();
+    let world = &mut ctx.world;
+    let good = world.get::<MarketStore>().cell_good[order.cell];
     let foreign = quote.buyer_currency != quote.market_currency;
     let supply_budget = (foreign && supply_spot).then(|| exchange::ExchangeBudget::take(world));
     let origin = Account::InternationalReserve(quote.buyer_currency);
@@ -486,7 +539,6 @@ fn settle_market_order(
         }
         budget.put_back(world);
     }
-    Some(())
 }
 
 fn settle_quote_fills(
@@ -508,7 +560,8 @@ fn settle_quote_fills(
             value: gross,
             turn,
         };
-        let storage = settle_market_fill(world, order.cell, payer, sale, lot);
+        let payment = (payer, TransferKind::Purchase);
+        let storage = settle_market_fill(world, order.cell, payment, sale, lot);
         if let Some(custody) = lot.agency {
             shelf_sales.push(ShelfSale {
                 custody,
@@ -557,13 +610,25 @@ pub(crate) fn settle_market_purchase(
         lot.agency.is_none(),
         "agency fills require the shelf settlement"
     );
-    settle_market_fill(world, cell, goods.buyer, goods, lot);
+    let payment = (goods.buyer, TransferKind::Purchase);
+    settle_market_fill(world, cell, payment, goods, lot);
+}
+
+/// A lot of coin metal the mint bought, booked as `MetalPurchase` (Plan 4m P3, P3a).
+pub(crate) fn settle_metal_purchase(
+    world: &mut WorldState,
+    cell: usize,
+    goods: GoodsRecord,
+    lot: LotFill,
+) {
+    let payment = (goods.buyer, TransferKind::MetalPurchase);
+    settle_market_fill(world, cell, payment, goods, lot);
 }
 
 fn settle_market_fill(
     world: &mut WorldState,
     cell: usize,
-    payer: Account,
+    (payer, kind): (Account, TransferKind),
     goods: GoodsRecord,
     lot: LotFill,
 ) -> i64 {
@@ -572,7 +637,7 @@ fn settle_market_fill(
         buyer: payer,
         ..goods
     };
-    let (net, storage) = cash_market_sale(world, cell, payment, None, lot.agency);
+    let (net, storage) = cash_sale_as(kind, world, cell, payment, None, (lot.sequence, lot.agency));
     record_goods(world, goods);
     note_player_market_cost(world, goods, lot);
     if matches!(goods.seller, Account::Player(_)) {

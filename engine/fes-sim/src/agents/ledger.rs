@@ -68,7 +68,7 @@ fn continent_money(
     let mut money = inputs.other_money[c] + bank.international_reserve[c];
     for n in 0..purses.nation_count {
         if purses.continent_of(n) == continent {
-            money += bank.reserve[n];
+            money += bank.reserve[n] + bank.national_custody[n];
         }
     }
     for node in 0..inputs.nodes.count() {

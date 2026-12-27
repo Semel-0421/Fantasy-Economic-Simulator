@@ -42,6 +42,7 @@ export const ko = {
   "reports.claims_due": "미지급 보험금",
   "reports.advances_received": "선수금",
   "reports.equity": "자본",
+  "reports.outside_equity": "외부 주주 지분",
   "reports.income": "기간 거래 내역",
   "reports.cash_received": "현금 수입",
   "reports.cash_paid": "현금 지출",

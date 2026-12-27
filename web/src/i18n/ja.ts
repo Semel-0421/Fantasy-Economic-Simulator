@@ -314,6 +314,7 @@ export const ja = {
   "reports.claims_due": "未払補償金",
   "reports.advances_received": "前受金",
   "reports.equity": "純資産",
+  "reports.outside_equity": "外部株主持分",
   "reports.income": "当期の取引",
   "reports.cash_received": "現金収入",
   "reports.cash_paid": "現金支出",

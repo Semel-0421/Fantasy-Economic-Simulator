@@ -112,7 +112,7 @@ Anti-goals
 
 ## 8. Where the code stands
 
-On `codex/plan3-impl` (to re-check on the 4a result):
+On `codex/plan3-impl`; every symbol still exists at cc94211 (2026-12-19; to re-check on the 4a result):
 - `economy/currency.rs`: `CurrencyState` (per continent: gold and silver reserve, coin supply, baselines, price index, exchange rate, mint-rate multiplier), `GoldStandardCurrencyModel::initialize`, `update_rates`.
 - `economy/currency_system.rs`: `CurrencyModel::mint_year` (mines and mints everything), `CurrencyMinted`, the yearly call.
 - `agents/bank_system.rs`: `distribute_minted`, `distribute`, `balance_international`.

@@ -20,7 +20,7 @@ pub struct OrderTable {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Funding {
+pub(crate) struct Funding {
     pub id: u64,
     pub limit: i32,
     pub expires: i32,
@@ -75,7 +75,7 @@ impl OrderTable {
         self.funding.push(Funding::default());
     }
 
-    pub(super) fn fund(&mut self, row: usize, mut funding: Funding) -> u64 {
+    pub(crate) fn fund(&mut self, row: usize, mut funding: Funding) -> u64 {
         self.next_id += 1;
         funding.id = self.next_id;
         self.funding[row] = funding;
@@ -201,22 +201,28 @@ pub struct MerchantTripStats {
 }
 
 /// What makers selling at each market plan to make (C# `DemandForecast`, `agents.demand_forecast`,
-/// version 1); every column is per market cell.
+/// version 2); every column is per market cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DemandForecast {
     /// Raw Fx: the share of capacity factories selling there run at.
     pub plan: Vec<i64>,
     /// Units factories made this quarter.
     pub produced: Vec<i64>,
+    /// Units on offer that spoiled on the shelf this quarter.
+    pub spoiled: Vec<i64>,
     pub forecast: Vec<i64>,
     pub stock_at_start: Vec<i64>,
 }
 
 impl DemandForecast {
+    /// The plan of a cell without a maker: full capacity.
+    pub(crate) const START_PLAN: i64 = Fx::ONE_RAW;
+
     pub fn new(cells: usize) -> Self {
         Self {
-            plan: vec![Fx::ONE_RAW; cells],
+            plan: vec![Self::START_PLAN; cells],
             produced: vec![0; cells],
+            spoiled: vec![0; cells],
             forecast: vec![0; cells],
             stock_at_start: vec![0; cells],
         }
@@ -229,19 +235,25 @@ impl Component for DemandForecast {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.plan);
         write_col(w, &self.produced);
+        write_col(w, &self.spoiled);
         write_items(w, &self.forecast);
         write_items(w, &self.stock_at_start);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.plan)?;
         read_col(r, &mut self.produced)?;
+        if version >= 2 {
+            read_col(r, &mut self.spoiled)?;
+        } else {
+            self.spoiled = vec![0; self.plan.len()];
+        }
         read_items(r, &mut self.forecast)?;
         read_items(r, &mut self.stock_at_start)
     }

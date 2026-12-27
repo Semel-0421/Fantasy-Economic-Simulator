@@ -7,10 +7,13 @@ use crate::agents::intermediation::{
     tax_books,
 };
 use crate::agents::labor::LaborState;
+use crate::agents::merchants::exits::estate::{note_receipt, Receipt};
 use crate::agents::money_ledger::state_account;
 use crate::agents::purses::PurseState;
 use crate::economy::household_cash::ConsumptionSale;
-use crate::economy::markets::{CellTitles, KeptOwnerCurrencies, LotFill, ShelfOffer, ShelfWalk};
+use crate::economy::markets::{
+    is_sovereign, CellTitles, KeptOwnerCurrencies, LotFill, ShelfOffer, ShelfWalk,
+};
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
@@ -146,12 +149,12 @@ impl<'a> MarketExchange<'a> {
         }
     }
 
-    /// `MarketStore::eligible_owned_units` of home-currency sellers, scanned once per cell until
-    /// `shelf_changed`.
+    /// `MarketStore::open_units_where` of home-currency sellers, sovereign ones included, scanned
+    /// once per cell until `shelf_changed`.
     pub(super) fn domestic_offer(&self, markets: &MarketStore, cell: usize, buyer: Account) -> i64 {
         let local = |markets: &MarketStore| self.local(markets.market_for_cell(cell));
         let Account::Households(household) = buyer else {
-            return i64::from(markets.eligible_owned_units(cell, buyer, local(markets)));
+            return i64::from(markets.open_units_where(cell, buyer, local(markets)));
         };
         let mut offers = self.offers.borrow_mut();
         let slot = &mut offers[cell];
@@ -177,7 +180,7 @@ impl<'a> MarketExchange<'a> {
         #[cfg(feature = "testing")]
         assert_eq!(
             units,
-            i64::from(markets.eligible_owned_units(cell, buyer, local(markets))),
+            i64::from(markets.open_units_where(cell, buyer, local(markets))),
             "kept shelf offer differs from the shelf"
         );
         units
@@ -239,7 +242,11 @@ impl<'a> MarketExchange<'a> {
     fn listed<'s>(&'s self, markets: &MarketStore, cell: usize) -> impl Fn(&LotFill) -> bool + 's {
         let currency = self.nodes.continent[markets.market_for_cell(cell) as usize];
         let price = i64::from(markets.price[cell]);
-        move |lot| agency::listed_at(self.world, lot, currency, price)
+        move |lot| {
+            agency::listed_at(self.world, lot, currency, price)
+                && (!is_sovereign(lot.owner)
+                    || self.owners.of(self.world, self.nodes, lot.owner) == Some(currency))
+        }
     }
 
     fn local(&self, market: i32) -> impl Fn(Account) -> bool + '_ {
@@ -418,6 +425,7 @@ impl MarketReservations {
         funds: &mut i64,
         tax: i64,
     ) -> i64 {
+        // A bill is drawn only on goods in the borrower's own nation, so no lien crosses here.
         let pair = sale.exchange.expect("foreign household fill");
         let turn = ctx.turn();
         let rate = exchange_rate(&ctx.world, pair);
@@ -449,6 +457,14 @@ impl MarketReservations {
             turn,
         };
         let converted = self.settle_net(&mut ledger, payment);
+        let proceeds = converted
+            .as_ref()
+            .map_or(0, |fill| fill.destination - fill.fee);
+        let markets = ledger.world.get::<MarketStore>();
+        if let Some(cell) = markets.try_find_cell(sale.market as usize, sale.good) {
+            let receipt = Receipt::converted((cell, sale.sequence), sale.quantity as i32, proceeds);
+            note_receipt(ledger.world, sale.seller, receipt);
+        }
         *funds = ledger.funds;
         let goods = GoodsRecord {
             seller: sale.seller,

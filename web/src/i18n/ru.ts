@@ -314,6 +314,7 @@ export const ru = {
   "reports.claims_due": "Обязательства по возмещению",
   "reports.advances_received": "Авансы полученные",
   "reports.equity": "Собственный капитал",
+  "reports.outside_equity": "Доля внешних акционеров",
   "reports.income": "Операции за период",
   "reports.cash_received": "Поступления денежных средств",
   "reports.cash_paid": "Выплаты денежных средств",

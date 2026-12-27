@@ -10,11 +10,13 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTags;
 use fes_data::FileDataSource;
 use fes_sim::agents::production::job::{JobParams, ProductionJob};
-use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, INPUT_LINE};
+use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, AID_QUANTITY, INPUT_LINE};
+use fes_sim::agents::production::AidWeek;
 use fes_sim::agents::requests::post::{economics, units};
 use fes_sim::agents::requests::{Poster, RequestBoard};
 use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
 use fes_sim::economy::markets::InventoryBasis;
+use fes_sim::economy::sovereign_sales::SovereignPurses;
 use fes_sim::economy::{MarketFlows, MarketStore};
 use fes_sim::stats::{Account, Journal, TransferKind};
 use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
@@ -28,7 +30,7 @@ fn lines() -> Lines {
     Lines {
         start: vec![0, 3, 3],
         cell: vec![0, 1, 3],
-        good: vec![0, 1, 2],
+        good: vec![0, 1, 4],
         modifier: vec![-1, -1, 0],
         quantity: vec![10, 5, 100],
         is_input: vec![INPUT_LINE, AID_LINE, 0],
@@ -38,6 +40,8 @@ fn lines() -> Lines {
         up_modifier: vec![-1; 3],
         haul: vec![0; 3],
         up_haul: vec![0; 3],
+        specialty: vec![0; 3],
+        aid_kind: vec![AID_QUANTITY; 3],
         input_cells: vec![
             vec![(0, 0, 0), (0, 4, 2)],
             vec![(1, 1, 0), (1, 2, 4)],
@@ -72,10 +76,11 @@ fn job_params() -> JobParams {
         stream: 7,
         grade_stream: 8,
         variance_permille: 0,
-        good_count: 3,
+        good_count: 5,
         grade_up_chance_raw: 0,
         expansion_bonus_raw: 0,
         unaided_output_raw: Fx::ONE_RAW / 2,
+        aided_grade_up_raw: 0,
         output_wage_raw: 0,
         store_cap_weeks: 8,
     }
@@ -85,8 +90,8 @@ fn stocked_market(
     cell_units: [i32; 5],
     lots: &[(usize, Account, i32, Option<InventoryBasis>)],
 ) -> MarketStore {
-    let mut markets = MarketStore::new(1, 5, 3);
-    markets.good_base_price = vec![4, 8, 8];
+    let mut markets = MarketStore::new(1, 5, 5);
+    markets.good_base_price = vec![4, 8, 0, 0, 8];
     markets.price = vec![10, 20, 30, 7, 15];
     for (cell, units) in cell_units.into_iter().enumerate() {
         if units > 0 {
@@ -111,16 +116,13 @@ fn run_with_lots(
 ) -> Week {
     let one = Fx::ONE_RAW;
     let lines = lines();
-    let p = job_params();
     let (mut produced, mut wage, mut input_cost, mut cash) =
         (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
-    let mut haul = vec![0];
-    let (mut wholesaler_cash, mut left) = (vec![1_000_000], vec![0]);
+    let (mut wholesaler_cash, mut left, mut haul) = (vec![1_000_000], vec![0], vec![0]);
     let mut markets = stocked_market([own_a, own_b, city_b, 0, city_a], lots);
-    let mut journal = Journal::default();
-    let mut store = InputStore::default();
+    let (mut journal, mut store) = (Journal::default(), InputStore::default());
     ProductionJob {
-        p,
+        p: job_params(),
         lines: &lines,
         cell_plan: &[one; 5],
         facility_node: &[0, 0],
@@ -129,9 +131,14 @@ fn run_with_lots(
         facility_base_wage: &[0; 2],
         facility_level: &[1, 0],
         facility_efficiency: &[one, one],
+        aid: &AidWeek {
+            habit: vec![0; 2],
+            subsidy: vec![0; 2],
+            key: vec![-1; 2],
+        },
         node_float: &[0],
         household_account_node: &[0],
-        subsidy_rate: &[0, 0, 0],
+        subsidy_rate: &[0; 5],
         node_detail: &[0],
         modifier_mul: &[one],
         cell_produced: &mut produced,
@@ -144,20 +151,28 @@ fn run_with_lots(
         facility_output_wage: &mut wage,
         facility_output_capacity: &mut [0; 2],
         facility_handed: &mut [0; 2],
+        idle: &mut fes_sim::stats::series::idle::IdleWeek::new(2),
         facility_input_cost: &mut input_cost,
+        facility_lack: &mut Default::default(),
         facility_cash: &mut cash,
         household_cash: &mut haul,
         bank_reserve: &mut [0],
+        sovereign: &mut SovereignPurses::default(),
         subsidy_left: &mut left,
+        aid_runs: &mut [],
+        aid_aided: &mut [],
+        aid_lined: &mut [],
         store: &mut store,
         cargo: &mut fes_sim::agents::CargoTable::default(),
-        warehouse: fes_sim::agents::cargo::CargoCapacity {
-            max_weight: 0,
-            max_size: 0,
-        },
+        warehouse: fes_sim::agents::cargo::CargoCapacity::default(),
+        harvests: fes_sim::agents::production::job::Harvests::new(&[], &mut Default::default()),
         group_node: &[0],
         group_cash: &mut wholesaler_cash,
+        liens: &mut Default::default(),
         journal: &mut journal,
+        metal_allowance: &Default::default(),
+        metal: &mut Default::default(),
+        staged: None,
     }
     .execute();
     let output_basis = markets

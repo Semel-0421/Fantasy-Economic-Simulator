@@ -46,12 +46,6 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         "finance.event_end_reserve_permille",
         c.financial_event_end_reserve_ratio,
     )?;
-    c.bank_run_drain = r.permille("finance.bank_run_drain_permille", c.bank_run_drain)?;
-    c.bank_run_withdraw_share = r.permille(
-        "finance.bank_run_withdraw_permille",
-        c.bank_run_withdraw_share,
-    )?;
     c.rate_spike_multiplier = r.permille("finance.rate_spike_permille", c.rate_spike_multiplier)?;
-    c.bank_run_cover = r.permille("finance.run_cover_permille", c.bank_run_cover)?;
     Ok(())
 }

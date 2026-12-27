@@ -262,10 +262,10 @@ describe('scenario golden paths', () => {
   it('scenario 2: shares before the orders, sold on the rumour, then bonds', async () => {
     const { p, errors } = await player();
     await p.open(2);
-    await p.shares('buy', 403, 6);
+    await p.shares('buy', 427, 6);
     await p.until(7);
     expect(p.news.some((n) => n.includes('60 coins'))).toBe(true); // the dividend, paid on screen
-    await p.shares('sell', 403, 6);
+    await p.shares('sell', 427, 6);
     await p.until(9);
     const coins = await p.coins();
     expect(await p.bondsWithAllCoins()).toBe(Math.floor(coins / 100) * 100);

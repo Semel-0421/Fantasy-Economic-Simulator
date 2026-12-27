@@ -1,19 +1,8 @@
+use super::super::{definitions, WEEKS_PER_QUARTER};
 use super::*;
 use crate::agents::facilities::remote_sale::stock;
 use crate::event_record::SimEventRecord;
 use crate::{Simulation, SimulationBuilder};
-use fes_core::testing::flat_free_data_dir;
-use fes_data::{database::GameDatabase, FileDataSource, MapDef};
-
-/// The first quarter opening after the opening assignment.
-const QUARTER: i32 = 13;
-
-fn definitions() -> (GameDatabase, MapDef) {
-    let source = FileDataSource::new(flat_free_data_dir());
-    let mut db = GameDatabase::load(&source).unwrap();
-    db.config.lod_mode = 1;
-    (db, MapDef::load(&source).unwrap())
-}
 
 fn world(workers: usize) -> Simulation {
     let (db, map) = definitions();
@@ -56,7 +45,7 @@ fn decisions(
 #[ignore = "long gate: same result for any worker count over a quarter"]
 fn surveyed_lots_decide_as_staged_lots_for_any_worker_count() {
     let mut sim = world(1);
-    while sim.turn() < QUARTER {
+    while sim.turn() < WEEKS_PER_QUARTER {
         sim.step().unwrap();
     }
     let bytes = sim.save();
@@ -105,7 +94,7 @@ fn saves_are_the_same_for_any_worker_count_through_a_quarter_opening() {
     let mut serial = world(1);
     let mut parallel = world(4);
     let mut surveyed = 0;
-    while serial.turn() <= QUARTER + 1 {
+    while serial.turn() <= WEEKS_PER_QUARTER + 1 {
         let at = serial.turn();
         let (events, lots) = turn(&mut serial);
         assert_eq!(turn(&mut parallel), (events, lots), "turn {at}");

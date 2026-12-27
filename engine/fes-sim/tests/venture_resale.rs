@@ -21,7 +21,7 @@ fn a_wreck_writes_off_the_funded_cargo_once_without_a_delivery() {
     voyages.good[0] = 0;
     voyages.units[0] = 4;
     voyages.lost[0] = 1;
-    voyages.stake[0] = 21;
+    voyages.stake[0] = 2_100;
     voyages.cargo_source[0] = voyages.far[0] + 1;
     let key = CarryingLossKey {
         node: voyages.port[0],
@@ -33,7 +33,7 @@ fn a_wreck_writes_off_the_funded_cargo_once_without_a_delivery() {
     };
     VentureSystem.execute(ctx).unwrap();
     let loss = &ctx.world.inventory_write_offs().current[&key];
-    assert_eq!((loss.known_units, loss.legal_cost), (4, 21));
+    assert_eq!((loss.known_units, loss.legal_cost), (4, 2_100));
     assert!(ctx
         .world
         .venture_freight
@@ -64,10 +64,10 @@ fn returning_venture_keeps_unfunded_units_and_settles_a_partial_bid() {
     let seller = Account::Venture(0);
     let payer = Account::Households(port).node(&ctx.world) as usize;
     let cash = ctx.world.get_mut::<HouseholdCash>();
-    cash.cash[payer] = 100_000;
+    cash.cash[payer] = 10_000_000;
     cash.pending_units[cell] = 1000;
     let market = ctx.world.get_mut::<MarketStore>();
-    market.price[cell] = 10;
+    market.price[cell] = 1_000;
     for lot in market.quote_owned(cell, Account::Genesis, i32::MAX) {
         market.withdraw_owned(cell, lot.owner, lot.units);
     }
@@ -78,13 +78,13 @@ fn returning_venture_keeps_unfunded_units_and_settles_a_partial_bid() {
     voyages.good[0] = good;
     voyages.units[0] = 4;
     voyages.lost[0] = 0;
-    voyages.cash[0] = 20;
+    voyages.cash[0] = 2_000;
     voyages.proceeds[0] = 0;
     voyages.cargo_source[0] = source + 1;
 
     VentureSystem.execute(ctx).unwrap();
     assert_eq!(ctx.world.get::<VentureTable>().units[0], 4);
-    assert_eq!(ctx.world.get::<VentureTable>().cash[0], 20);
+    assert_eq!(ctx.world.get::<VentureTable>().cash[0], 2_000);
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, buyer), 0);
     assert!(ctx
         .world
@@ -94,14 +94,14 @@ fn returning_venture_keeps_unfunded_units_and_settles_a_partial_bid() {
         .delivered
         .is_empty());
 
-    ctx.world.get_mut::<GroupTable>().cash[dealer] = 19;
+    ctx.world.get_mut::<GroupTable>().cash[dealer] = 1_900;
     VentureSystem.execute(ctx).unwrap();
     let voyages = ctx.world.get::<VentureTable>();
     assert_eq!(
         (voyages.units[0], voyages.cash[0], voyages.proceeds[0]),
-        (2, 38, 18)
+        (2, 3_800, 1_800)
     );
-    assert_eq!(ctx.world.get::<GroupTable>().cash[dealer], 1);
+    assert_eq!(ctx.world.get::<GroupTable>().cash[dealer], 100);
     assert_eq!(ctx.world.get::<MarketStore>().owned_by(cell, buyer), 2);
     assert_eq!(
         ctx.world.venture_freight.quarter(1, 1).unwrap().delivered[&(source, port, good)],
@@ -110,7 +110,7 @@ fn returning_venture_keeps_unfunded_units_and_settles_a_partial_bid() {
     let goods = ctx.world.journal.goods().last().unwrap();
     assert_eq!(
         (goods.seller, goods.buyer, goods.qty, goods.value),
-        (seller, buyer, 2, 18)
+        (seller, buyer, 2, 1_800)
     );
     VentureSystem.execute(ctx).unwrap();
     assert_eq!(
@@ -119,7 +119,7 @@ fn returning_venture_keeps_unfunded_units_and_settles_a_partial_bid() {
     );
     // Older saves can have delivering cargo without a recorded loading market.
     ctx.world.get_mut::<VentureTable>().cargo_source[0] = 0;
-    ctx.world.get_mut::<GroupTable>().cash[dealer] = 18;
+    ctx.world.get_mut::<GroupTable>().cash[dealer] = 1_800;
     VentureSystem.execute(ctx).unwrap();
     let freight = &ctx.world.venture_freight.quarter(1, 1).unwrap().delivered;
     assert_eq!(

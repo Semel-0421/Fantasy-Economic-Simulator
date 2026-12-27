@@ -11,6 +11,7 @@ pub mod events;
 #[cfg(feature = "testing")]
 pub mod full_run;
 pub mod module;
+pub mod money_text;
 pub mod parallel;
 pub mod pipeline;
 pub mod preview;
@@ -21,6 +22,7 @@ pub mod replay;
 pub mod replay_services;
 pub mod scenario;
 pub mod schedule;
+pub mod seasons;
 pub mod simulation;
 pub mod stats;
 #[cfg(feature = "testing")]
@@ -56,21 +58,27 @@ use fes_save::RawSection;
 pub const TURN0_KEYS: &[&str] = &[
     "agents.asset_markets",
     "agents.auctions",
+    "agents.bank_shares",
     "agents.banks",
     "agents.bill_room",
     "agents.bills",
     "agents.bonds",
     "agents.cargo",
     "agents.contracts",
+    "agents.custody",
     "agents.demand_forecast",
     "agents.development",
     "agents.facilities",
     "agents.finance",
+    "agents.fund_units",
+    "agents.fund_venture_shares",
+    "agents.funds",
     "agents.groups",
     "agents.guidance",
     "agents.guild_memberships",
     "agents.income_tax",
     "agents.input_store",
+    "agents.known_quotes",
     "agents.labor",
     "agents.land",
     "agents.licenses",
@@ -79,29 +87,50 @@ pub const TURN0_KEYS: &[&str] = &[
     "agents.merchant_genetics",
     "agents.merchants",
     "agents.migration",
+    "agents.money_orders",
     "agents.nobles",
     "agents.npc_loans",
     "agents.orders",
     "agents.player",
     "agents.policy",
+    "agents.private_banks",
     "agents.purses",
     "agents.receipts",
     "agents.requests",
+    "agents.share_capital",
+    "agents.share_income",
     "agents.shares",
     "agents.ship",
     "agents.short_licences",
     "agents.shorts",
+    "agents.standing_crops",
+    "agents.term_buckets",
+    "agents.term_deposits",
+    "agents.term_funding",
     "agents.trader_loans",
     "agents.ventures",
     "core.clock",
     "core.turn_opening",
+    "economy.coinage",
+    "economy.credibility",
     "economy.currency",
+    "economy.fiscal",
+    "economy.fresh_groups",
     "economy.household_cash",
+    "economy.household_hoards",
     "economy.households",
     "economy.markets",
+    "economy.metal_flows",
+    "economy.mining_rights",
     "economy.modifiers",
+    "economy.player_hoards",
+    "economy.treasure",
+    "economy.week_demand",
+    "stats.merchant_exits",
     "world.roads",
     "world.start_mark",
+    "world.tile_roads",
+    "world.works",
 ];
 
 /// Builds the turn-0 world with the default modules and returns its sections in key order (the
@@ -112,4 +141,17 @@ pub fn build_world(db: &GameDatabase, map: &MapDef, seed: u64) -> Result<Vec<Raw
         .and_then(SimulationBuilder::build)
         .map_err(|e| e.to_string())?;
     Ok(sim.world().sections())
+}
+
+#[cfg(test)]
+fn survey_definitions() -> (GameDatabase, MapDef) {
+    survey_definitions_in(fes_core::testing::flat_free_data_dir())
+}
+
+#[cfg(test)]
+fn survey_definitions_in(dir: std::path::PathBuf) -> (GameDatabase, MapDef) {
+    let source = fes_data::FileDataSource::new(dir);
+    let mut db = GameDatabase::load(&source).unwrap();
+    db.config.lod_mode = 1;
+    (db, MapDef::load(&source).unwrap())
 }

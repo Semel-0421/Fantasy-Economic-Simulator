@@ -43,7 +43,8 @@ impl Fold<'_> {
         if !matches!(account, Account::Group(_) | Account::Merchant(_)) {
             return account.node(self.world);
         }
-        self.recorded_node(account, lane, index)
+        self.journal
+            .recorded_node(account, lane, index)
             .or_else(|| {
                 let turn = self.closing_turn?;
                 self.world
@@ -52,19 +53,6 @@ impl Fold<'_> {
                     .node_after_period(account, turn)
             })
             .unwrap_or_else(|| account.node(self.world))
-    }
-
-    fn recorded_node(&self, account: Account, lane: Lane, index: usize) -> Option<i32> {
-        let changes = self.journal.relocation_locations.get(&account)?;
-        let boundary = changes.partition_point(|change| {
-            let cut = match lane {
-                Lane::Cash => change.cash,
-                Lane::Goods => change.goods,
-                Lane::Accrual => change.accruals,
-            };
-            cut <= index
-        });
-        changes.get(boundary).map(|change| change.previous_node)
     }
 
     pub(super) fn relocation_group(&self, id: i32) -> Option<i32> {

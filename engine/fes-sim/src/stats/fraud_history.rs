@@ -20,12 +20,14 @@ pub(crate) fn force_discovery(world: &mut WorldState, events: &mut EventBus, gro
 #[cfg(test)]
 mod tests {
 
+    use crate::agents::intermediation::{arrears::record_job_debts, Debt, DebtKind};
     use crate::agents::{BondTable, GroupTable};
     use crate::stats::{
         fraud::{FraudDetected, FraudMethod},
         journal_tests::{fixture, seeded_fixture},
-        Account, Accrual, TransferKind,
+        Account,
     };
+    use crate::world::NodeTable;
     use crate::{SimClock, Simulation};
     use std::sync::Arc;
 
@@ -35,13 +37,16 @@ mod tests {
         config.statistics_fraud_enabled = enabled;
         config.statistics_audit_base_permille = 1000;
         let g = ctx.world.get_mut::<GroupTable>().add(0, 0, 0, 100, true) as usize;
-        ctx.world.journal.accrue(Accrual {
-            week: 0,
-            payer: Account::Group(g as i32),
-            payee: Account::Households(0),
-            amount: 100,
-            kind: TransferKind::Claim,
-        });
+        let debt = Debt {
+            debtor: Account::Group(g as i32),
+            creditor: Account::Households(0),
+            currency: ctx.services.get::<NodeTable>().continent[0],
+            kind: DebtKind::Claim,
+            accrual_turn: 12,
+            row: None,
+            outstanding: 100,
+        };
+        record_job_debts(&mut ctx.world, vec![debt]);
         ctx.world.fraud.set(g, FraudMethod::InsuranceReserve, 30);
         (sim, g)
     }

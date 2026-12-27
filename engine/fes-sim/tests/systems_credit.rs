@@ -18,7 +18,7 @@ const ALL_OFF: &[&str] = &[
     "credit.company_debt_permille,0",
     "credit.working_weeks,0",
     "households.luxury_tax_permille,0",
-    "facility.max_listed_shares,0",
+    "facility.max_outside_permille,0",
     "venture.per_continent,0",
 ];
 
@@ -36,6 +36,14 @@ fn build_with(extras: &[&str]) -> Simulation {
 
 fn run(sim: &mut Simulation) {
     CreditSystem::default().execute(sim.context_mut()).unwrap();
+}
+
+/// The week's debt service, which serves state bonds (package C1b), then the credit system.
+fn serve_and_run(sim: &mut Simulation) {
+    fes_sim::agents::debt_service::DebtServiceSystem
+        .execute(sim.context_mut())
+        .unwrap();
+    run(sim);
 }
 
 fn town(sim: &Simulation, nation: usize) -> i32 {
@@ -103,11 +111,17 @@ fn state_bonds_move_idle_money_to_short_towns() {
     let cash = sim.context_mut().world.get_mut::<HouseholdCash>();
     cash.cash[rich] = 1_000_000;
     cash.desired_necessity[t] = 1_000;
+    // Package C1b: the room follows expected tax, which is 0 before week 14.
+    common::fiscal::give_expected(&mut sim, 0, 1_000_000);
+    assert!(common::fiscal::desk_room(&sim, 0) >= 1_000);
     run(&mut sim);
     assert_eq!(debt_of(&sim, !0), 1_000);
     let cash = sim.context().world.get::<HouseholdCash>();
     assert_eq!(cash.cash[t], 1_000);
-    assert_eq!(cash.cash[rich], 1_000_000 - 1_000);
+    // The idle money reaches the bonds through the funds and the postal bank (Plan 4a P3, N6):
+    // no household holds the state's bonds directly.
+    let bonds = sim.world().get::<BondTable>();
+    assert!((0..bonds.count()).all(|r| bonds.issuer[r] != !0 || bonds.holder[r] < 0));
 }
 
 #[test]
@@ -125,7 +139,7 @@ fn state_bonds_pay_interest_and_a_part_and_stop_while_the_state_is_behind() {
         .add(!0, t, 10_000);
     clear_nation(&mut sim, 0);
     let reserve = sim.context().world.get::<BankState>().reserve[0];
-    run(&mut sim);
+    serve_and_run(&mut sim);
     let w = &sim.context().world;
     assert_eq!(w.get::<BondTable>().face[0], 9_000);
     let got = w.get::<HouseholdCash>().cash[tu];
@@ -133,7 +147,7 @@ fn state_bonds_pay_interest_and_a_part_and_stop_while_the_state_is_behind() {
     assert_eq!(w.get::<BankState>().reserve[0], reserve - got);
     let w = &mut sim.context_mut().world;
     let bank = w.get_mut::<BankState>();
-    bank.reserve[0] = bank.player_deposit[0];
+    bank.reserve[0] = 0;
     let rich = *w.get::<PurseState>().nation_nodes[0]
         .iter()
         .find(|&&n| n != t)
@@ -142,11 +156,18 @@ fn state_bonds_pay_interest_and_a_part_and_stop_while_the_state_is_behind() {
     cash.cash[tu] = 0;
     cash.desired_necessity[tu] = 500;
     cash.cash[rich] = 1_000_000;
-    run(&mut sim);
+    serve_and_run(&mut sim);
     let b = sim.context().world.get::<BondTable>();
     assert_eq!(b.count(), 1);
     assert_eq!(b.face[0], 9_000);
     assert!(b.interest[0] > 0);
+    // Package C1b: the missed part is overdue principal, and the nation's arrears say so.
+    assert!(b.overdue[0] > 0);
+    let arrears = sim
+        .world()
+        .get::<fes_sim::economy::fiscal::Fiscal>()
+        .arrears[0];
+    assert_eq!(arrears, b.interest[0] + b.overdue[0]);
 }
 
 #[test]
@@ -217,6 +238,40 @@ fn group_too_long_behind_defaults_and_its_holders_lose_the_face() {
     assert_eq!(sim.context().services.get::<CreditStats>().defaults, 1);
 }
 
+/// Order W7: unpaid interest bears the bond's rate, as with state bonds, and the default comes in
+/// the same week as before.
+#[test]
+fn an_unpaid_coupon_of_a_company_bears_interest_until_the_default() {
+    let mut sim = build_with(&[]);
+    let t = town(&sim, 0);
+    let config = sim.context().services.database.config.clone();
+    let w = &mut sim.context_mut().world;
+    let groups = w.get_mut::<GroupTable>();
+    let g = (0..groups.count())
+        .find(|&i| groups.is_player[i] == 0)
+        .unwrap();
+    w.get_mut::<BondTable>().add(g as i32, t, 1_000_000);
+    let coins = |sim: &Simulation| -> Vec<i64> {
+        (0..continent_count(sim))
+            .map(|c| continent_money(sim, c))
+            .collect()
+    };
+    let mut interest = 0;
+    for week in 1..config.company_default_weeks {
+        sim.context_mut().world.get_mut::<GroupTable>().cash[g] = 0;
+        let before = coins(&sim);
+        run(&mut sim);
+        assert_eq!(coins(&sim), before);
+        interest += config.company_bond_interest.mul_int(1_000_000 + interest) / 52;
+        let bonds = sim.world().get::<BondTable>();
+        assert_eq!((bonds.face[0], bonds.interest[0]), (1_000_000, interest));
+        assert_eq!(bonds.behind_weeks[0], week);
+    }
+    sim.context_mut().world.get_mut::<GroupTable>().cash[g] = 0;
+    run(&mut sim);
+    assert_eq!(sim.world().get::<BondTable>().count(), 0);
+}
+
 // ---- ShareTests (deferred "Listed" test) ----
 
 #[test]
@@ -228,12 +283,7 @@ fn a_group_short_of_cash_lists_shares_to_households() {
     for _ in 0..30 {
         sim.step().unwrap();
     }
-    let max = sim
-        .context()
-        .services
-        .database
-        .config
-        .facility_max_listed_shares;
+    let config = &sim.context().services.database.config;
     let w = &sim.context().world;
     let shares = w.get::<fes_sim::agents::ShareTable>();
     let count = w.get::<FacilityTable>().count();
@@ -241,7 +291,9 @@ fn a_group_short_of_cash_lists_shares_to_households() {
         .map(|f| i64::from(shares.outside(f as i32)))
         .sum();
     assert!(listed > 0, "groups raised working cash by listing shares");
-    assert!((0..count).all(|f| shares.outside(f as i32) <= max));
+    // Spec K4: outside holders keep under the permille cap of the shares outstanding.
+    let cap = |f: usize| fes_sim::agents::share_capital::outside_cap(w, config, f);
+    assert!((0..count).all(|f| i64::from(shares.outside(f as i32)) <= cap(f)));
 }
 
 #[test]

@@ -25,10 +25,11 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         "bank.initial_reserve_permille",
         c.bank_initial_reserve_share,
     )?;
-    c.deposit_interest_per_year = r.permille(
-        "bank.deposit_interest_permille",
-        c.deposit_interest_per_year,
-    )?;
+    if c.bank_initial_reserve_share.raw() < 0 {
+        return Err(bad(
+            "config.csv: bank.initial_reserve_permille must be >= 0.",
+        ));
+    }
     c.exchange_fee = r.permille("bank.exchange_fee_permille", c.exchange_fee)?;
     c.loan_interest_per_year =
         r.permille("bank.loan_interest_permille", c.loan_interest_per_year)?;

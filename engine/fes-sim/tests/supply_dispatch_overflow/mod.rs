@@ -4,7 +4,7 @@ use fes_sim::agents::{BankState, CargoTable};
 use fes_sim::stats::TransferKind;
 
 fn assert_arrivals_wait_for_shelf_room(detailed: bool) {
-    let mut s = scene(detailed, 2, 8, 1_000);
+    let mut s = scene(detailed, 2, 8, 100_000);
     let ids = [
         s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0),
         s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0),
@@ -32,7 +32,7 @@ fn assert_arrivals_wait_for_shelf_room(detailed: bool) {
             break;
         }
     }
-    assert_eq!(s.contract_goods(), (5, 50));
+    assert_eq!(s.contract_goods(), (5, 5_000));
     assert_eq!(s.shelf(Account::Group(BUYER)), 5);
 
     assert_late_units_arrive_when_room_opens(&mut s, filler);
@@ -43,13 +43,13 @@ fn assert_late_units_arrive_when_room_opens(s: &mut Scene, filler: Account) {
     for _ in 0..10 {
         s.turn();
     }
-    assert_eq!(s.contract_goods(), (5, 50));
+    assert_eq!(s.contract_goods(), (5, 5_000));
     assert_eq!(s.world_contracts().count(), 1);
     assert!(s.breaches.is_empty());
     let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
     assert_eq!(stock.withdraw_owned(s.to_cell, filler, 3), 3);
     s.run_out(30);
-    assert_eq!(s.contract_goods(), (8, 80));
+    assert_eq!(s.contract_goods(), (8, 8_000));
     assert_eq!(s.shelf(Account::Group(BUYER)), 8);
     assert!(s.breaches.is_empty());
     assert!(!s
@@ -71,7 +71,7 @@ fn simultaneous_supplier_arrivals_wait_for_shelf_room() {
 #[test]
 fn a_partial_acceptance_leaves_the_sellers_remaining_basis_on_the_shelf() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 1, 0, 25);
+        let mut s = scene(detailed, 1, 0, 2_500);
         let seller = Account::Group(SELLER);
         let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
         assert!(stock.consign_owned_with_basis(
@@ -79,7 +79,7 @@ fn a_partial_acceptance_leaves_the_sellers_remaining_basis_on_the_shelf() {
             seller,
             4,
             fes_sim::economy::markets::InventoryBasis {
-                book: 5,
+                book: 500,
                 group: None,
                 tax: None,
             },
@@ -87,7 +87,7 @@ fn a_partial_acceptance_leaves_the_sellers_remaining_basis_on_the_shelf() {
         s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0);
         s.run_out(30);
 
-        assert_eq!(s.contract_goods(), (2, 20));
+        assert_eq!(s.contract_goods(), (2, 2_000));
         let world = s.sim.world();
         let stock = world.get::<MarketStore>();
         let retained = stock
@@ -95,23 +95,23 @@ fn a_partial_acceptance_leaves_the_sellers_remaining_basis_on_the_shelf() {
             .find(|&(cell, lot)| cell == s.to_cell && lot.owner == seller)
             .unwrap()
             .1;
-        assert_eq!((retained.units, retained.basis.unwrap().book), (2, 3));
+        assert_eq!((retained.units, retained.basis.unwrap().book), (2, 250));
         let disposed = world.journal.external_inventory_costs().last().unwrap();
-        assert_eq!(disposed.basis.unwrap().book, 2);
+        assert_eq!(disposed.basis.unwrap().book, 250);
     }
 }
 
 #[test]
 fn reserve_limited_arrival_holds_seller_title_until_the_next_funded_week() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 1, 4, 1_000);
-        let (_, foreign) = foreign_seller(&mut s, 45);
+        let mut s = scene(detailed, 1, 4, 100_000);
+        let (_, foreign) = foreign_seller(&mut s, 4_500);
         let opening = coins(&s);
         let id = s.contract(DeliveryTerm::SupplierCarries, 4, 20, 0);
         s.turn();
         let leg = s.world_contracts().intermediation.supply[&id].dispatch_schedule[0].shipment;
         await_shelf(&mut s, 2);
-        assert_eq!(s.contract_goods(), (2, 20));
+        assert_eq!(s.contract_goods(), (2, 2_000));
         assert_held(&s, leg, 2);
         assert_eq!(s.shelf(Account::Group(SELLER)), 0);
         assert!(s.breaches.is_empty());
@@ -123,10 +123,10 @@ fn reserve_limited_arrival_holds_seller_title_until_the_next_funded_week() {
             .world
             .get_mut::<BankState>()
             .international_reserve;
-        reserve[foreign] += 50;
+        reserve[foreign] += 5_000;
         let funded = coins(&s);
         step_merchants(&mut s);
-        assert_eq!(s.contract_goods(), (4, 40));
+        assert_eq!(s.contract_goods(), (4, 4_000));
         assert_held(&s, leg, 0);
         assert_eq!(s.shelf(Account::Group(BUYER)), 4);
         assert!(s.breaches.is_empty());
@@ -137,16 +137,16 @@ fn reserve_limited_arrival_holds_seller_title_until_the_next_funded_week() {
 #[test]
 fn foreign_supplier_arrival_reports_only_the_cash_shortfall_as_a_breach() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 1, 4, 25);
-        foreign_seller(&mut s, 1_000);
+        let mut s = scene(detailed, 1, 4, 2_500);
+        foreign_seller(&mut s, 100_000);
         let opening = coins(&s);
         s.contract(DeliveryTerm::SupplierCarries, 4, 1, 0);
         s.run_out(30);
-        assert_eq!(s.contract_goods(), (2, 20));
+        assert_eq!(s.contract_goods(), (2, 2_000));
         assert_eq!(s.shelf(Account::Group(SELLER)), 2);
         assert_eq!(s.shelf(Account::Group(BUYER)), 2);
-        assert_eq!(s.cash(BUYER), 5);
-        assert_eq!(s.breaches, [(BUYER, 2, 20)]);
+        assert_eq!(s.cash(BUYER), 500);
+        assert_eq!(s.breaches, [(BUYER, 2, 2_000)]);
         assert_eq!(coins(&s), opening);
     }
 }
@@ -154,8 +154,8 @@ fn foreign_supplier_arrival_reports_only_the_cash_shortfall_as_a_breach() {
 #[test]
 fn simultaneous_supplier_arrivals_share_the_gross_reserve_budget() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 2, 2, 1_000);
-        let (_, foreign) = foreign_seller(&mut s, 1_000);
+        let mut s = scene(detailed, 2, 2, 100_000);
+        let (_, foreign) = foreign_seller(&mut s, 100_000);
         let ids = [
             s.contract(DeliveryTerm::SupplierCarries, 1, 20, 0),
             s.contract(DeliveryTerm::SupplierCarries, 1, 20, 0),
@@ -179,16 +179,16 @@ fn simultaneous_supplier_arrivals_share_the_gross_reserve_budget() {
             .database
             .config
             .exchange_fee
-            .mul_int(20);
+            .mul_int(2_000);
         assert!(fee > 0);
         s.sim
             .context_mut()
             .world
             .get_mut::<BankState>()
-            .international_reserve[foreign] = 40 - fee;
+            .international_reserve[foreign] = 4_000 - fee;
         let opening = coins(&s);
         step_merchants(&mut s);
-        assert_eq!(s.contract_goods(), (1, 10));
+        assert_eq!(s.contract_goods(), (1, 1_000));
         let table = s.world_contracts();
         let settled = ids
             .iter()
@@ -196,9 +196,9 @@ fn simultaneous_supplier_arrivals_share_the_gross_reserve_budget() {
             .sum::<i32>();
         assert_eq!(settled, 1);
         // The first seller's fee refills the live reserve but does not refill this turn's cap.
-        assert!(s.sim.world().get::<BankState>().international_reserve[foreign] >= 20);
+        assert!(s.sim.world().get::<BankState>().international_reserve[foreign] >= 2_000);
         step_merchants(&mut s);
-        assert_eq!(s.contract_goods(), (2, 20));
+        assert_eq!(s.contract_goods(), (2, 2_000));
         assert_eq!(s.shelf(Account::Group(BUYER)), 2);
         assert!(s.breaches.is_empty());
         assert_eq!(coins(&s), opening);
@@ -210,17 +210,17 @@ fn assert_released_stock_sells_to_households(s: &mut Scene, seller: Account, for
     let stock = ctx.world.get_mut::<MarketStore>();
     assert_eq!(stock.withdraw_owned(s.to_cell, Account::Group(BUYER), 2), 2);
     stock.stock[s.to_cell] = 0;
-    stock.price[s.to_cell] = 1;
+    stock.price[s.to_cell] = 100;
     let households = Account::Households(s.to).node(&ctx.world) as usize;
     let cash = ctx.world.get_mut::<fes_sim::economy::HouseholdCash>();
-    cash.cash[households] = 10_000;
+    cash.cash[households] = 1_000_000;
     cash.pending_units[s.to_cell] = 2;
     let level = ctx.services.get::<NodeTable>().level_of(s.to);
     ctx.world.get_mut::<SimClock>().turn += 1;
     while !ctx.is_due(level) {
         ctx.world.get_mut::<SimClock>().turn += 1;
     }
-    ctx.world.get_mut::<BankState>().international_reserve[foreign] = 1_000;
+    ctx.world.get_mut::<BankState>().international_reserve[foreign] = 100_000;
     let opening_sale = coins(s);
     fes_sim::economy::PricingSystem::default()
         .execute(s.sim.context_mut())
@@ -242,20 +242,20 @@ fn assert_released_stock_sells_to_households(s: &mut Scene, seller: Account, for
 #[test]
 fn expired_reserve_limited_arrival_consigns_after_reload_and_refunds_once() {
     for detailed in [true, false] {
-        let mut s = scene(detailed, 1, 4, 1_000);
-        let id = s.contract(DeliveryTerm::SupplierCarries, 4, 20, 8);
-        let (domestic, foreign) = foreign_seller(&mut s, 38);
+        let mut s = scene(detailed, 1, 4, 100_000);
+        let id = s.contract(DeliveryTerm::SupplierCarries, 4, 20, 800);
+        let (domestic, foreign) = foreign_seller(&mut s, 3_800);
         s.sim
             .context_mut()
             .world
             .get_mut::<BankState>()
-            .international_reserve[domestic] = 1_000;
+            .international_reserve[domestic] = 100_000;
         let opening = coins(&s);
         s.turn();
         let leg = s.world_contracts().intermediation.supply[&id].dispatch_schedule[0].shipment;
         await_shelf(&mut s, 2);
         assert_held(&s, leg, 2);
-        assert_eq!(s.world_contracts().prepaid[0], 4);
+        assert_eq!(s.world_contracts().prepaid[0], 400);
         let turn = s.sim.context().turn();
         s.sim
             .context_mut()
@@ -278,7 +278,7 @@ fn expired_reserve_limited_arrival_consigns_after_reload_and_refunds_once() {
         assert_eq!(s.shelf(Account::Group(BUYER)), 2);
         assert_held(&s, leg, 0);
         let terms = &s.world_contracts().intermediation.supply[&id];
-        assert_eq!(terms.advance_applied, 4);
+        assert_eq!(terms.advance_applied, 400);
         assert_eq!(terms.settled_units, 2);
         assert_eq!(
             terms
@@ -294,7 +294,7 @@ fn expired_reserve_limited_arrival_consigns_after_reload_and_refunds_once() {
                 .iter()
                 .map(|entry| entry.refund)
                 .sum::<i64>(),
-            4
+            400
         );
         assert!(s.breaches.is_empty());
         assert_eq!(coins(&s), opening);
@@ -310,7 +310,7 @@ fn expired_reserve_limited_arrival_consigns_after_reload_and_refunds_once() {
 }
 
 fn assert_partial_dispatch_rounds_advance_once(detailed: bool, fragmented: bool) {
-    let mut s = scene(detailed, 1, 0, 1_000);
+    let mut s = scene(detailed, 1, 0, 100_000);
     let stock = s.sim.context_mut().world.get_mut::<MarketStore>();
     let units_per_lot = if fragmented { 1 } else { 4 };
     for _ in 0..4 / units_per_lot {

@@ -3,10 +3,12 @@ use super::{Account, TransferKind};
 use crate::agents::bank_npc::merchant_borrower;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::intermediation::DebtKind;
 use crate::agents::production::job::bill_holder_facility;
+use crate::agents::share_capital::{outside_equity, wrote_off_lately};
 use crate::agents::{
     AgentTable, BillRoom, BillTable, BondTable, ContractTable, FacilityTable, GroupTable,
-    NpcLoanTable, PlayerState, PurseState, ShareTable,
+    LoanTable, NpcLoanTable, PlayerState, PurseState, ShareTable,
 };
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::CurrencyState;
@@ -28,10 +30,15 @@ pub struct Balance {
     pub bond_holdings: i64,
     pub contract_advances: i64,
     pub bonds: i64,
+    /// Owed to lenders, and the storage fees owed to other groups, which hold them as receivables.
     pub loans: i64,
+    /// Insurance claims owed as insurer, open in the debt table; the insured hold receivables.
     pub claims_due: i64,
     pub advances_received: i64,
     pub equity: Option<i64>,
+    /// What holders outside the group own of its facilities, at the price without the premium,
+    /// when the balance is made (K11); missing in filings stored before.
+    pub outside_equity: Option<i64>,
 }
 
 impl Balance {
@@ -100,6 +107,11 @@ pub(super) fn disclosure_eligibility(world: &WorldState) -> Vec<bool> {
     for (&g, &face) in bonds.issuer.iter().zip(&bonds.face) {
         if let Some(slot) = eligible.get_mut(g as usize) {
             *slot |= face > 0;
+        }
+    }
+    if let Some(clock) = world.try_get::<crate::SimClock>() {
+        for (g, slot) in eligible.iter_mut().enumerate() {
+            *slot |= wrote_off_lately(world, g as i32, clock.turn);
         }
     }
     eligible
@@ -220,6 +232,12 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
         }
     }
     add_storage_claims(w, &rates, &mut out);
+    add_insurance_claims(w, &rates, &mut out);
+    for (account, coins) in Account::kept_apart(w) {
+        if let Account::BankGuarantee(bank) = account {
+            out[bank as usize].cash += coins;
+        }
+    }
     for a in 0..merchants.count() {
         let g = merchants.group[a] as usize;
         if let Some(b) = out.get_mut(g) {
@@ -229,6 +247,10 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     add_credit_balances(w, nodes, &mut out, convert);
     add_contract_balances(w, nodes, &mut out, convert);
     add_bond_balances(w, &rates, &mut out);
+    let r = crate::commands::support::refs(ctx);
+    for (group, balance) in out.iter_mut().enumerate() {
+        balance.outside_equity = Some(outside_equity(w, r, group as i32));
+    }
     out
 }
 
@@ -306,18 +328,42 @@ fn converted_cost(fx: &CurrencyState, cost: i128, from: usize, to: usize) -> Opt
 fn add_storage_claims(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
     let claims = w.get::<crate::economy::MarketStore>().storage_claims();
     for (market, debtor, creditor, amount) in claims {
-        let debtor = super::inventory::owner_group(w, debtor);
-        let creditor = super::inventory::owner_group(w, creditor);
-        if debtor == creditor {
-            continue;
-        }
-        let from = rates.continent(market);
-        if let Some(group) = debtor.map(|g| g as usize).filter(|&g| g < out.len()) {
-            out[group].claims_due += rates.convert(amount, from, group);
-        }
-        if let Some(group) = creditor.map(|g| g as usize).filter(|&g| g < out.len()) {
-            out[group].receivables += rates.convert(amount, from, group);
-        }
+        let owed = (amount, rates.continent(market));
+        add_claim(w, rates, out, (debtor, creditor), owed, |b| &mut b.loans);
+    }
+}
+
+fn add_insurance_claims(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
+    let Some(table) = w.try_get::<ContractTable>() else {
+        return;
+    };
+    let debts = table.intermediation.debts.iter();
+    for debt in debts.filter(|debt| debt.kind == DebtKind::Claim) {
+        let owed = (debt.outstanding, debt.currency as usize);
+        let parties = (debt.debtor, debt.creditor);
+        add_claim(w, rates, out, parties, owed, |b| &mut b.claims_due);
+    }
+}
+
+/// Adds coins owed between two groups to the debtor's `liability` and the creditor's receivables.
+fn add_claim(
+    w: &WorldState,
+    rates: &Rates<'_>,
+    out: &mut [Balance],
+    (debtor, creditor): (Account, Account),
+    (amount, currency): (i64, usize),
+    liability: fn(&mut Balance) -> &mut i64,
+) {
+    let [debtor, creditor] =
+        [debtor, creditor].map(|account| super::inventory::owner_group(w, account));
+    if debtor == creditor {
+        return;
+    }
+    if let Some(group) = debtor.map(|g| g as usize).filter(|&g| g < out.len()) {
+        *liability(&mut out[group]) += rates.convert(amount, currency, group);
+    }
+    if let Some(group) = creditor.map(|g| g as usize).filter(|&g| g < out.len()) {
+        out[group].receivables += rates.convert(amount, currency, group);
     }
 }
 
@@ -332,7 +378,8 @@ fn add_bond_balances(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
         if issuer >= 0 {
             out[issuer as usize].bonds += bonds.face[r] + bonds.interest[r];
         }
-        if bonds.holder[r] < 0 && bonds.holder[r] != BOND_PLAYER_HOLDER {
+        let fund = crate::agents::private_banks::fund::fund_bank(bonds.holder[r]).is_some();
+        if bonds.holder[r] < 0 && bonds.holder[r] != BOND_PLAYER_HOLDER && !fund {
             let g = (!bonds.holder[r]) as usize;
             let from = if issuer < 0 {
                 purses.continent_of((!issuer) as usize) as usize
@@ -428,22 +475,29 @@ fn add_credit_balances(
         } else {
             facilities.group[id as usize]
         };
+        let owed = loans.owed(r);
+        let currency = purses.continent_of(owed.lender.nation(w) as usize) as usize;
         if g >= 0 {
-            out[g as usize].loans += convert(
-                loans.balance[r],
-                purses.continent_of(loans.nation[r] as usize) as usize,
-                g as usize,
-            );
+            out[g as usize].loans += convert(owed.balance, currency, g as usize);
+        }
+        if let Some(bank) = owed.lender.group() {
+            out[bank as usize].receivables += convert(owed.balance, currency, bank as usize);
+        }
+    }
+    let loans = w.get::<LoanTable>();
+    for owed in (0..loans.count()).map(|r| loans.owed(r)) {
+        if let Some(bank) = owed.lender.group() {
+            let currency = purses.continent_of(owed.lender.nation(w) as usize) as usize;
+            out[bank as usize].receivables += convert(owed.balance, currency, bank as usize);
         }
     }
 }
 
 fn sales(income: &NodeFlows) -> i64 {
-    income
-        .cash_received
-        .get(&TransferKind::Purchase)
-        .copied()
-        .unwrap_or_default()
+    [TransferKind::Purchase, TransferKind::MetalPurchase]
+        .iter()
+        .filter_map(|kind| income.cash_received.get(kind))
+        .sum::<i64>()
         + income
             .accrued_income
             .get(&TransferKind::Purchase)
@@ -534,13 +588,6 @@ pub(super) fn statement_from_balance(
             add_native_cash(cash_by_currency.entry(from).or_default(), postings);
         }
     }
-    // Claim accruals record the unpaid remainder after immediate cash settlement.
-    balance.claims_due = prior.map_or(0, |s| s.balance.claims_due)
-        + income
-            .accrued_expense
-            .get(&TransferKind::Claim)
-            .copied()
-            .unwrap_or(0);
     balance.equity = balance.net_assets();
     let revenue = sales(&income);
     // Convert each net cash category once so a withheld fee cannot change the cash subtotal.

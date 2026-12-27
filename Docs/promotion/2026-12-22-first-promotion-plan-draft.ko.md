@@ -2,7 +2,7 @@
 
 2026-12-22 · 사용자 승인 (12-22) · 작성: Claude
 
-기준 문서: [공용 규칙 3절 "FES promotion on X and YouTube"](../superpowers/agent-rules.md) (origin/rust-port 340ae951), [DEC-152 제목과 소개](../GDD/09_Title_and_Pitch.ko.md).
+기준 문서: [공용 규칙 3절 "FES promotion on X and YouTube"](../superpowers/agent-rules.md) (origin/rust-port 340ae951), [DEC-157 제목과 소개](../GDD/09_Title_and_Pitch.ko.md).
 이 문서는 그 규칙을 바꾸지 않습니다. 규칙 안에서 첫 달을 어떻게 굴릴지만 정합니다.
 
 ## 1. 목적과 범위
@@ -87,7 +87,7 @@ Adobe는 공용 폴더만 있고 편집 프로그램은 없습니다.
 
 자리: X는 3일에 1회(월 약 10회), 유튜브는 화·금 1편씩(월 약 8편). 소재가 약하면 건너뛴다.
 
-## 6. 첫 달 소재 (DEC-152 소개문 기준, 빌드 확인 전이라 잠정)
+## 6. 첫 달 소재 (DEC-157 소개문 기준, 빌드 확인 전이라 잠정)
 
 | 순서 | 소재 | 형식 | 확인할 것 |
 |---|---|---|---|

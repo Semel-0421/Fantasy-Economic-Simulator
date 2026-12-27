@@ -14,7 +14,7 @@ use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
 use crate::world::{NodeTable, NodeTolls, RouteTable};
 use crate::{SimContext, Simulation, SimulationBuilder};
-use fes_core::{testing::flat_free_data_dir, Fx, SimDetail};
+use fes_core::{testing::written_roads_data_dir, Fx, RouteTerrain, SimDetail};
 use fes_data::FileDataSource;
 use std::sync::Arc;
 
@@ -119,7 +119,7 @@ fn run_single_route(ctx: &mut SimContext, route: usize, from: usize, to: usize, 
 }
 
 fn flow_simulation() -> Simulation {
-    let data = FileDataSource::new(flat_free_data_dir());
+    let data = FileDataSource::new(written_roads_data_dir());
     let mut sim = SimulationBuilder::from_data(&data, 42)
         .unwrap()
         .build()
@@ -336,6 +336,47 @@ fn aggregate_carrier_can_fill_funded_procurement() {
 }
 
 #[test]
+fn a_request_toll_is_a_road_toll() {
+    use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+
+    let mut sim = flow_simulation();
+    let ctx = sim.context_mut();
+    let (route, from, to, source, dest) = isolate_route(ctx, false);
+    enroll_merchant(ctx, 0, KIND_CARRIER, from as i32);
+    let good = stock_markets(ctx, from, to, source, dest);
+    ctx.services.get_mut::<LodState>().detail[to] = SimDetail::Aggregate as u8;
+    let turn = ctx.turn();
+    let request = Request::new(NewRequest {
+        poster: Poster::Town(to as i32),
+        node: to as i32,
+        good,
+        min_grade: fes_core::QualityGrade::Low,
+        quantity: 2,
+        reward: 100,
+        posted: turn,
+        deadline: turn + 60,
+    })
+    .paid_by(to as i32);
+    ctx.world.get_mut::<RequestBoard>().push(request);
+    run_single_route(ctx, route, from, to, Fx::ONE);
+    let filled = ctx.world.get::<RequestBoard>().requests()[0].reserved;
+    let tolls: Vec<_> = ctx
+        .world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| {
+            matches!(r.payer, Account::RequestEscrow(_))
+                && matches!(r.payee, Account::BankReserve(_))
+        })
+        .collect();
+    assert!(filled > 0 && !tolls.is_empty());
+    assert!(tolls.iter().all(|r| r.kind == TransferKind::RoadToll));
+    // A tenth of the price of 10, for each unit.
+    assert_eq!(tolls.iter().map(|r| r.amount).sum::<i64>(), filled);
+}
+
+#[test]
 fn same_group_import_preserves_tax_cost_without_a_book_basis() {
     let mut sim = flow_simulation();
     let ctx = sim.context_mut();
@@ -462,5 +503,93 @@ fn assert_company_tax_and_payroll(
             wage_entries,
             [(TaxEntryKind::Wage, TaxAmount::from_coins(11))]
         );
+    }
+}
+
+/// Coins a week's flow over one route pays to states and the units it sells.
+fn levied(foreign: bool, terrain: RouteTerrain) -> (i64, i32) {
+    let mut sim = flow_simulation();
+    let ctx = sim.context_mut();
+    let (route, from, to, source, dest) = isolate_route(ctx, foreign);
+    ctx.services.get_mut::<RouteTable>().terrain[route] = terrain as u8;
+    enroll_merchant(ctx, 0, KIND_TRADING_COMPANY, from as i32);
+    enroll_merchant(ctx, 1, KIND_TRADING_COMPANY, to as i32);
+    stock_markets(ctx, from, to, source, dest);
+    run_single_route(ctx, route, from, to, Fx::ONE);
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<crate::world::NodeBanks>();
+    let customs = crate::agents::money_ledger::state_account(nodes, banks, to as i32);
+    let records = ctx.world.journal.records().iter();
+    let paid = records.filter(|r| r.payee == customs).map(|r| r.amount);
+    (
+        paid.sum(),
+        ctx.world.get::<MarketStore>().sold_owned[source],
+    )
+}
+
+#[test]
+fn a_flow_pays_no_tariff_for_a_trail_arrival() {
+    for foreign in [false, true] {
+        let road = levied(foreign, RouteTerrain::Road);
+        assert!(road.0 > 0 && road.1 > 0, "foreign {foreign}: {road:?}");
+        let trail = levied(foreign, RouteTerrain::Trail);
+        assert_eq!(trail.0, 0, "foreign {foreign}");
+        assert!(trail.1 >= road.1, "foreign {foreign}");
+    }
+}
+
+/// What the state at a request's place takes of the reward when the goods come by this way.
+fn request_tolls(terrain: RouteTerrain) -> i64 {
+    use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+
+    let mut sim = flow_simulation();
+    let ctx = sim.context_mut();
+    let (route, from, to, source, dest) = isolate_route(ctx, false);
+    enroll_merchant(ctx, 0, KIND_CARRIER, from as i32);
+    let good = stock_markets(ctx, from, to, source, dest);
+    ctx.services.get_mut::<LodState>().detail[to] = SimDetail::Aggregate as u8;
+    ctx.services.get_mut::<RouteTable>().terrain[route] = terrain as u8;
+    let turn = ctx.turn();
+    let request = Request::new(NewRequest {
+        poster: Poster::Town(to as i32),
+        node: to as i32,
+        good,
+        min_grade: fes_core::QualityGrade::Low,
+        quantity: 2,
+        reward: 100,
+        posted: turn,
+        deadline: turn + 9,
+    })
+    .paid_by(to as i32);
+    ctx.world.get_mut::<RequestBoard>().push(request);
+    run_single_route(ctx, route, from, to, Fx::ONE);
+    assert_eq!(ctx.world.get::<RequestBoard>().requests()[0].reserved, 2);
+    let records = ctx.world.journal.records().iter();
+    records
+        .filter(|r| matches!(r.payer, Account::RequestEscrow(_)))
+        .filter(|r| r.kind == TransferKind::RoadToll)
+        .map(|r| r.amount)
+        .sum()
+}
+
+#[test]
+fn a_request_filled_by_flow_pays_no_tariff_for_a_trail_arrival() {
+    assert!(request_tolls(RouteTerrain::Road) > 0);
+    assert_eq!(request_tolls(RouteTerrain::Trail), 0);
+}
+
+#[cfg(test)]
+mod sovereign_flow_tests;
+
+/// A dear good in a large stock: the price times the units is past 2^47.
+#[test]
+fn a_large_stock_of_a_dear_good_flows_by_its_margin() {
+    let half = |sell: i64| (sell / 2) << Fx::FRACTION_BITS;
+    for (units, sell) in [
+        (100, 40),
+        (50_000_000, 7_360_500),
+        (i64::from(i32::MAX), 1 << 30),
+    ] {
+        assert_eq!(super::earned_units(units, half(sell), sell), units / 2);
     }
 }

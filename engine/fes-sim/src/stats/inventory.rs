@@ -1,5 +1,6 @@
 use crate::agents::cargo::{guild_hall_of, merchant_holder, warehouse_holder};
 use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::merchants::exits::estate::estate_goods;
 use crate::agents::requests::Poster;
 use crate::agents::{AgentTable, CargoTable, FacilityTable, InputStore, RequestBoard};
 use crate::economy::{markets::InventoryBasis, MarketStore};
@@ -139,6 +140,18 @@ pub fn market_inventory(
             .entry((group, continent))
             .or_default()
             .add(group, i64::from(lot.units), lot.basis);
+    }
+    for (owner, node, _, lot) in estate_goods(world) {
+        if let Some(group) = owner_group(world, owner) {
+            let currency = lot
+                .basis_currency
+                .unwrap_or_else(|| node_currency(nodes, node));
+            totals.entry((group, currency)).or_default().add(
+                group,
+                i64::from(lot.units),
+                lot.basis,
+            );
+        }
     }
     totals
 }

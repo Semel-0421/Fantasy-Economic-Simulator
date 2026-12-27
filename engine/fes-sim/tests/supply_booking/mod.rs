@@ -2,7 +2,7 @@ use super::{add_row, scene, Account, AgentTable, ContractTable, DeliveryTerm, Ma
 use fes_sim::world::RoadDistances;
 
 fn booked_round_trip(detailed: bool) {
-    let mut s = scene(detailed, 0, 0, 1_000);
+    let mut s = scene(detailed, 0, 0, 100_000);
     let row = add_row(&mut s.sim, s.from, -1);
     let roads = s.sim.context().services.get::<RoadDistances>();
     let repeat = 1 + roads.turns(s.from, s.to).unwrap() + roads.turns(s.to, s.from).unwrap();
@@ -76,7 +76,7 @@ fn restore_between_legs(s: &super::Scene) -> super::Scene {
 fn company_competition(detailed: bool, members: usize) {
     use super::{GroupTable, KIND_TRADING_COMPANY, SELLER};
 
-    let mut s = scene(detailed, 0, 0, 10_000);
+    let mut s = scene(detailed, 0, 0, 1_000_000);
     s.sim.context_mut().world.get_mut::<GroupTable>().kind[SELLER as usize] = KIND_TRADING_COMPANY;
     let rows: Vec<_> = (0..members)
         .map(|_| add_row(&mut s.sim, s.from, SELLER))

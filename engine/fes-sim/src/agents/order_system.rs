@@ -3,6 +3,7 @@
 //! made-to-order luxuries they can afford.
 use super::merchants::AgentTable;
 use super::orders::{Funding, MerchantTripStats, OrderTable};
+use crate::agents::intermediation::partnership::week::vehicle_delivered;
 use crate::context::SimContext;
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
 use crate::economy::settlement::{
@@ -439,6 +440,7 @@ fn collect(
         spent = cost;
         if vehicle > agents.vehicle[b] {
             agents.vehicle[b] = vehicle;
+            vehicle_delivered(world, buyer, cost);
             events.publish(MerchantVehicleBought {
                 agent: buyer,
                 vehicle,

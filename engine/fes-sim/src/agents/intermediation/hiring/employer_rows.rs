@@ -82,6 +82,7 @@ mod tests {
     use super::super::{fund_group_cash, fund_group_cash_from};
     use super::*;
     use crate::agents::groups::{KIND_COMPANY, KIND_TRADING_COMPANY};
+    use crate::agents::intermediation::partnership::call::Funding;
     use crate::agents::intermediation::Employment;
     use crate::agents::{ContractTable, GroupTable};
     use crate::world::node_currency;
@@ -123,7 +124,8 @@ mod tests {
             let rows = EmployerRows::build(&indexed);
             let want = fund_group_cash(&mut scanned, &nodes, 0, currency, due);
             let args = (0, currency, due);
-            let got = fund_group_cash_from(&mut indexed, &nodes, Some(&rows), args);
+            let funding = Funding::indexed(&rows, &[]);
+            let got = fund_group_cash_from(&mut indexed, &nodes, funding, args);
             assert_eq!(got, want);
             assert_eq!(indexed.journal.records(), scanned.journal.records());
             let cash = |world: &WorldState| world.get::<AgentTable>().cash.clone();

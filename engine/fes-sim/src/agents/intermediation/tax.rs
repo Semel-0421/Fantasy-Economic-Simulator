@@ -1,6 +1,7 @@
 //! Company tax records shared by weekly accrual and asset accounting.
 
 mod allotment;
+mod pruning;
 mod records;
 mod retirement;
 mod retiring;
@@ -12,7 +13,9 @@ mod tests;
 mod undo;
 mod weekly;
 
-pub(crate) use allotment::{discard_company_tax_allotment, record_company_tax_payment};
+pub(crate) use allotment::{
+    discard_company_tax_allotment, pass_company_tax_allotment, record_company_tax_payment,
+};
 pub use records::*;
 pub(crate) use retirement::SettledAccruals;
 pub(crate) use retiring::RetiringAccruals;
@@ -25,8 +28,8 @@ pub(crate) use severance::settle_severance;
 pub(crate) use undo::LedgerUndo;
 pub(crate) use weekly::{
     assess_closing_company_tax, assess_continuing_company_tax, defer_tax_fx_fee,
-    pay_company_refund, pay_company_tax, pending_company_taxpayers, retire_closings,
-    settle_weekly_company_tax,
+    pay_company_refund, pay_company_tax, pending_assessment, pending_company_taxpayers,
+    retire_closings, settle_weekly_company_tax,
 };
 
 use crate::stats::Account;
@@ -77,9 +80,10 @@ pub struct CompanyTaxLedger {
     pub quarter_payments: BTreeMap<TaxQuarterKey, TaxQuarterPayments>,
     /// This week's postings already carried in a lot's cost basis. Transient, never saved.
     pub(crate) capitalized: super::tax_books::CapitalizedPostings,
+    /// The last week whose books were read. Its payments of arrears and advances follow.
     settled_week: Option<i32>,
     pending_fx_fees: Vec<PendingTaxFxFee>,
-    pending_quarter: Option<PendingTaxQuarter>,
+    pub(in crate::agents::intermediation) pending_quarter: Option<PendingTaxQuarter>,
     allotment: allotment::AllotmentLedger,
     /// Closings' accruals waiting for one retirement pass. Transient, never saved.
     retiring: RetiringAccruals,
@@ -110,6 +114,7 @@ impl CompanyTaxLedger {
             .all(|fee| fee.reference_rates.len() == currencies)
     }
 
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.rates.is_empty()
             && self.periods.is_empty()

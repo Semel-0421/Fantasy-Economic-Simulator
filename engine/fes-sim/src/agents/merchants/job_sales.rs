@@ -3,6 +3,7 @@
 //! `CountImport`; DEC-093, DEC-097, DEC-098, DEC-099, DEC-124).
 use super::job::{u, DetailedJob, SOLD};
 use crate::agents::cargo::CargoLot;
+use crate::agents::private_banks::lender::cover_seller;
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::{Account, GoodsRecord, TransferKind};
 use fes_core::Fx;
@@ -68,6 +69,8 @@ impl DetailedJob<'_> {
         };
         let mut dealer_cash = self.trader_cash(node);
         let mut value = 0;
+        // Units this valuation already consigns per cell, so two rows of a good share the room.
+        let mut consigned: Vec<(usize, i64)> = Vec::new();
         for &row in &self.x.rows {
             let good = self.s.cargo_good[u(row)];
             if !licensed && self.needs_license(node, good) {
@@ -88,7 +91,18 @@ impl DetailedJob<'_> {
                 .min(household_cash / price);
             household_cash -= home * price;
             value += home * price;
-            let offered = self.wholesale_value(cell, home, qty - home, dealer_cash);
+            let ahead = consigned
+                .iter()
+                .find(|&&(at, _)| at == c)
+                .map_or(0, |&(_, n)| n);
+            let left = self.consign_units(a, node, cell, qty - home, ahead);
+            value += self.x.consign.value(c, ahead, left);
+            match consigned.iter_mut().find(|(at, _)| *at == c) {
+                Some((_, n)) => *n += left,
+                None => consigned.push((c, left)),
+            }
+            let rest = (home, qty - home - left);
+            let offered = self.dealer_value(cell, rest, dealer_cash, ahead + left);
             dealer_cash -= offered;
             value += offered;
         }
@@ -102,15 +116,7 @@ impl DetailedJob<'_> {
     }
 
     /// The bank makes up what a sale brings below the part of the guarantee on these units.
-    fn claim_cover(
-        &mut self,
-        a: usize,
-        purse: i32,
-        units: i64,
-        carried: i64,
-        proceeds: i64,
-        abroad: bool,
-    ) {
+    fn claim_cover(&mut self, a: usize, units: i64, carried: i64, proceeds: i64, abroad: bool) {
         if self.s.hedge[a] <= 0 || carried <= 0 {
             return;
         }
@@ -119,17 +125,24 @@ impl DetailedJob<'_> {
         if abroad || proceeds >= share {
             return;
         }
-        let paid = (share - proceeds).min(self.x.hedge_room[u(purse)]);
+        let bank = self.s.hedge_bank[a];
+        let nation = self.p.banks.nation_of(bank);
+        // A row that has moved to another currency since has lost its cover.
+        if nation < 0 || self.abroad(a, self.g.group_nodes[u(bank)]) {
+            return;
+        }
+        let place = usize::from(self.p.banks.of_nation(nation)[0] != bank);
+        let paid = (share - proceeds).min(self.x.hedge_room[u(nation)][place]);
         if paid <= 0 {
             return;
         }
         let paid = self.pay(
-            Account::BankReserve(purse),
+            Account::Group(bank),
             Self::merchant(a),
             paid,
             TransferKind::Claim,
         );
-        self.x.hedge_room[u(purse)] -= paid;
+        self.x.hedge_room[u(nation)][place] -= paid;
         self.x.trip_stats[19] += paid;
     }
 
@@ -139,30 +152,34 @@ impl DetailedJob<'_> {
         if self.r.hedge_fee_raw <= 0 || self.s.hedge[a] > 0 || self.abroad(a, destination) {
             return;
         }
-        let purse = u(self.p.node_float[u(destination)]);
-        if self.x.hedge_room[purse] <= 0 {
+        let nation = self.p.node_float[u(self.g.home[a])];
+        let Some(&room) = self.x.hedge_room.get(u(nation)) else {
             return;
-        }
-        let fee = Fx::mul_int_raw(offer, self.r.hedge_fee_raw);
+        };
+        let Some(bank) = cover_seller(self.p.banks.of_nation(nation), room) else {
+            return;
+        };
+        let fee = Fx::mul_int_clamped(offer, self.r.hedge_fee_raw);
         if fee <= 0 || self.s.cash[a] < fee {
             return;
         }
-        let floor = Fx::mul_int_raw(offer, self.r.hedge_floor_raw);
+        let floor = Fx::mul_int_clamped(offer, self.r.hedge_floor_raw);
         let would_lose =
-            offer - Fx::mul_int_raw(offer, self.r.hedge_fall_raw) < self.s.load_cost[a];
+            offer - Fx::mul_int_clamped(offer, self.r.hedge_fall_raw) < self.s.load_cost[a];
         let aversion = i64::from(self.g.traits.loss_aversion[usize::from(self.g.trait_id[a])]);
         let fear =
-            Fx::mul_int_raw(offer - floor, chance_raw) * if would_lose { aversion } else { 1 };
+            Fx::mul_int_clamped(offer - floor, chance_raw) * if would_lose { aversion } else { 1 };
         if fear <= fee {
             return;
         }
         let fee = self.pay(
             Self::merchant(a),
-            Account::BankReserve(purse as i32),
+            Account::Group(bank),
             fee,
             TransferKind::Premium,
         );
         self.s.hedge[a] = floor;
+        self.s.hedge_bank[a] = bank;
         self.x.trip_stats[18] += fee;
     }
 
@@ -177,10 +194,10 @@ impl DetailedJob<'_> {
         self.x.trip_stats[5] += cost - proceeds;
     }
 
-    /// Whether the group gets there before its weeks below zero end it.
+    /// Whether the group gets there before its oldest debt makes it bankrupt.
     pub(super) fn lasts_the_trip(&self, a: usize, route: i32, trip_cost: i64) -> bool {
         self.s.cash[a] >= trip_cost
-            || self.s.negative_weeks[a] + self.p.route_turns[u(route)] < self.r.bankrupt_weeks
+            || self.s.debt_age[a] + self.p.route_turns[u(route)] < self.r.bankrupt_weeks
     }
 
     /// Sells at what the traders here offer, as far as they can pay; unsellable goods stay on board.
@@ -203,8 +220,55 @@ impl DetailedJob<'_> {
                 continue;
             }
             self.sell_to_households(a, node, row, cell, &mut carried);
+            self.consign_for_facilities(a, node, row, cell, &mut carried);
             self.sell_to_dealer(a, node, row, cell, &mut carried);
         }
+    }
+
+    /// Leaves units on the shelf under the group's title for the facilities that lack them, when
+    /// a consigned unit is worth more than the dealer offers. Not a sale: the lots keep their
+    /// cost, and a facility that buys them pays the group in its own weekly run.
+    fn consign_for_facilities(
+        &mut self,
+        a: usize,
+        node: i32,
+        row: i32,
+        cell: i32,
+        carried: &mut i64,
+    ) {
+        let c = u(cell);
+        if self.consign_value(a, node, cell) <= self.offer_at(cell) {
+            return;
+        }
+        let units = i64::from(self.s.cargo_quantity[u(row)])
+            .min(self.x.consign.units(c))
+            .min(i64::from(self.s.lots.consign_room(c)));
+        if units <= 0 || *carried <= 0 {
+            return;
+        }
+        let merchant = Self::merchant(a);
+        let good = self.s.cargo_good[u(row)];
+        for lot in self.take_cargo_at(u(row), units as i32) {
+            assert!(self.s.lots.deposit(
+                c,
+                merchant,
+                lot.units,
+                self.p.price[c],
+                lot.basis,
+                lot.basis_currency
+            ));
+            self.observe_unload(node, good, lot);
+        }
+        self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
+        self.x.consign.take(c, units);
+        // The dealer no longer bids for the units the facilities find on the shelf.
+        if let Some(bids) = self.x.wholesale_bids.get_mut(&c) {
+            bids.yield_facility(units);
+        }
+        self.x.node_values.invalidate_stop(c);
+        let cost = self.s.load_cost[a] * units / *carried;
+        self.s.load_cost[a] -= cost;
+        *carried -= units;
     }
 
     fn sell_to_dealer(&mut self, a: usize, node: i32, row: i32, cell: i32, carried: &mut i64) {
@@ -263,8 +327,7 @@ impl DetailedJob<'_> {
         self.s.home_grown[u(cell)] = MarketStore::clamp_to_non_negative_int(grown);
         self.count_import(a, node, paid);
         self.x.trip_stats[SOLD] += paid;
-        let purse = self.p.node_float[u(node)];
-        self.claim_cover(a, purse, units, *carried, paid, false);
+        self.claim_cover(a, units, *carried, paid, false);
         self.book_sale(a, units, paid, carried);
     }
 
@@ -277,7 +340,6 @@ impl DetailedJob<'_> {
         price: i64,
         carried: &mut i64,
     ) -> i64 {
-        let purse = self.p.node_float[u(node)];
         let c = u(cell);
         if price <= 0
             || (!self.x.wholesale_bids.contains_key(&c) && price >= i64::from(self.p.price[c]))
@@ -318,7 +380,10 @@ impl DetailedJob<'_> {
         let buyer = Account::Group(dealer);
         self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
         if let Some(bids) = self.x.wholesale_bids.get_mut(&c) {
+            // Units the dealer takes for the facilities are no longer lacked on the shelf.
+            let for_facilities = bids.facility_part(units);
             bids.record_fill(units);
+            self.x.consign.take(c, for_facilities);
             self.x.node_values.invalidate_stop(c);
         } else if let Some(room) = self.x.resale_room.get_mut(&c) {
             *room -= units as i32;
@@ -346,7 +411,7 @@ impl DetailedJob<'_> {
         }
         self.count_import(a, node, units * price);
         self.x.trip_stats[SOLD] += proceeds;
-        self.claim_cover(a, purse, units, *carried, proceeds, abroad);
+        self.claim_cover(a, units, *carried, proceeds, abroad);
         self.book_sale(a, units, proceeds, carried);
         units
     }

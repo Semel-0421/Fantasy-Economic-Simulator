@@ -28,7 +28,6 @@ struct Scanned {
     debts: Vec<(i32, i64)>,
     any_debt: bool,
     groups: BTreeMap<i32, Vec<i32>>,
-    cash: i64,
 }
 
 fn scan(ctx: &SimContext, step: usize) -> Scanned {
@@ -44,7 +43,6 @@ fn scan(ctx: &SimContext, step: usize) -> Scanned {
         debts: debt_amounts_by(ctx, step, |debt| debt.outstanding > 0),
         any_debt: any_debt_by(ctx, step, |debt| debt.outstanding > 0),
         groups: group_rows_by(ctx, step, &wanted),
-        cash: positive_row_cash_by(ctx, step, |row| row % 3 != 1),
     }
 }
 
@@ -75,9 +73,6 @@ fn serial(ctx: &SimContext) -> Scanned {
             .collect(),
         any_debt: table.intermediation.debts.iter().any(|d| d.outstanding > 0),
         groups,
-        cash: (0..agents.cash.len())
-            .filter(|row| row % 3 != 1)
-            .fold(0i64, |sum, row| sum.saturating_add(agents.cash[row].max(0))),
     }
 }
 

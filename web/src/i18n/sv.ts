@@ -42,6 +42,7 @@ export const sv = {
   "reports.claims_due": "Skulder att betala",
   "reports.advances_received": "Mottagna förskott",
   "reports.equity": "Eget kapital",
+  "reports.outside_equity": "Utomstående ägares andel",
   "reports.income": "Periodens transaktioner",
   "reports.cash_received": "Mottagna kontanter",
   "reports.cash_paid": "Betalda kontanter",

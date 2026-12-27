@@ -1,5 +1,6 @@
 //! The web reader sees contacted issuers and only the claims printed in accessible editions.
 use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::share_capital::{quarterly_share_changes, ShareChangeRecord};
 use crate::agents::{FacilityTable, GroupTable, PlayerState};
 use crate::stats::aggregate::IntragroupReconciliation;
 use crate::stats::disclosure::Statement;
@@ -20,6 +21,8 @@ pub struct CompanyFilingView<'a> {
     pub quarterly_inventory: Option<Vec<InventoryFilingRow>>,
     pub quarterly_inventory_losses: Option<Vec<InventoryLossFilingRow>>,
     pub quarterly_intragroup_reconciliation: Option<IntragroupReconciliation>,
+    /// The changes of the group's share counts in the quarter filed (K11).
+    pub quarterly_share_changes: Option<Vec<ShareChangeRecord>>,
 }
 
 #[derive(Clone, Debug)]
@@ -130,6 +133,8 @@ pub fn company_filings(ctx: &SimContext) -> Vec<CompanyFilingView<'_>> {
                     .and_then(|turn| quarterly_inventory_losses(ctx, group, turn)),
                 quarterly_intragroup_reconciliation: quarter_turn
                     .and_then(|turn| ctx.world.journal_archive.reconciliation(turn, group)),
+                quarterly_share_changes: quarter_turn
+                    .map(|turn| quarterly_share_changes(&ctx.world, group as i32, turn)),
             })
         })
         .collect()
@@ -141,6 +146,7 @@ pub struct PrintedArticle {
     pub subject: Option<i32>,
     pub kind: ArticleKind,
     pub tone: &'static str,
+    pub nation: Option<i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -185,8 +191,42 @@ pub fn newspapers(ctx: &SimContext) -> Vec<NewspaperView> {
                         std::cmp::Ordering::Equal => "neutral",
                         std::cmp::Ordering::Greater => "positive",
                     },
+                    nation: a.nation,
                 })
                 .collect(),
         })
         .collect()
+}
+
+/// Until the first close the office shows the opening economy.
+pub fn coinage(ctx: &SimContext) -> super::CoinageView {
+    let years = &ctx.world.metal_years;
+    if years.supply.is_empty() {
+        super::coinage::publication(super::current_supply(ctx), &metals(ctx).nations)
+    } else {
+        super::coinage::publication(years.supply.clone(), &years.published.nations)
+    }
+}
+
+/// Each nation's fiscal figures of the last close, and what its accounts hold now (spec A10).
+pub fn fiscal(ctx: &SimContext) -> super::FiscalView {
+    super::fiscal::current(ctx)
+}
+
+pub fn metals(ctx: &SimContext) -> super::MetalsView {
+    let years = &ctx.world.metal_years;
+    if years.supply.is_empty() {
+        let mut opening = super::current_metals(ctx);
+        crate::stats::office::add_metal_evidence(ctx, &mut opening);
+        for (&n, &taken) in &years.preempted {
+            let row = &mut opening.nations[n];
+            row.preempted = taken;
+            for (bought, amount) in row.bought.iter_mut().zip(taken) {
+                *bought -= amount;
+            }
+        }
+        opening
+    } else {
+        years.published.clone()
+    }
 }

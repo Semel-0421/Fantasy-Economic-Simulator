@@ -9,7 +9,7 @@ fn tables(dir: PathBuf) -> (NodeTable, RouteTable) {
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");
     let nodes = build_nodes(&map, &db.config).expect("nodes");
-    let routes = build_routes(&map, &nodes, &db.config).expect("routes");
+    let (routes, _) = build_routes(&map, &nodes, &db.config).expect("routes");
     (nodes, routes)
 }
 

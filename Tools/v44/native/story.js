@@ -25,6 +25,7 @@ function createStory({stage,button,byId,safe}){
   }
   function contract(c,ended){
     const state=c.delivered?'납품 완료':c.expired?'기한 경과':ended?'미납품':c.accepted?'수락함 · 납품 대기':''
+    if(ended)return `<details><summary>납품 계약 · ${c.deadline_week}주 마감 · ${state}</summary><p>${prose(c.text)}</p></details>`
     return `<article><h3>납품 계약 · ${c.deadline_week}주 마감</h3>
       <p>${prose(c.text)}</p>${state || `<button class="btn" data-contract="${safe(c.id)}">계약 수락</button>`}</article>`
   }
@@ -46,14 +47,18 @@ function createStory({stage,button,byId,safe}){
         ${objectives.length?`<progress aria-hidden="true" max="${objectives.length}" value="${done}"></progress>`:''}
         ${objectives.map(o=>`<p><strong>${o.done?o.done_week+'주 달성':ended?'미달성':'진행 중'}</strong> · ${prose(o.text)}</p>`).join('')}
         ${contracts.map(c=>contract(c,ended)).join('')}
-        ${ended?'':`<h3>순이익 ${money(s.net_profit)}</h3>`}
+        ${ended?`<details><summary>순이익 계산법</summary>
+          <p>순이익 = 현금과 예금 + 주식과 채권 − 시작 자금</p>
+          <p>위쪽 현금은 현지 지갑 잔액입니다. 결산은 모든 지갑과 예금을 시작 대륙 통화로 합산합니다. 주식은 거래소 시세로, 채권은 액면가로 평가합니다.</p>
+          <p>기타 조정 비용은 면허비와 주식 평가액 변동 등을 반영합니다. 음수이면 순이익이 늘어납니다.</p>
+        </details>`:`<h3>순이익 ${money(s.net_profit)}</h3>`}
       </div><div tabindex="0">
-        ${ended?statement(s):events.length?'<h3>상단 소식</h3>':`<div data-opening="${id}"></div>`}
+        ${ended?statement(s)+'<details><summary>상단 소식 · 여정의 시작</summary>':events.length?'<h3>상단 소식</h3>':`<div data-opening="${id}"></div>`}
         ${events.slice().reverse().map(e=>{
           const amount=BigInt(e.coins??0)
           return `<p>${prose(e.text)}${amount?' '+(amount>0n?'+':'')+money(amount):''}</p>`
         }).join('')}
-        <h3>여정의 시작</h3><p>${prose(intro)}</p>
+        <h3>여정의 시작</h3><p>${prose(intro)}</p>${ended?'</details>':''}
       </div></div><div class="storyActions">${button('title','처음으로')}${ended?'':button('map','지도로 돌아가기')}</div>
       </section></div>`
     ;(byId(focus)??byId(ended?'title':'map')).focus()

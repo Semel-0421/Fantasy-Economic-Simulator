@@ -5,12 +5,14 @@ const path = require('node:path')
 const {spawn} = require('node:child_process')
 const assert = require('node:assert/strict')
 const {format:money,cash} = require('./money.js')
+const {assertMapPlacement} = require('./world-live.cjs')
 const {setTimeout:delay} = require('node:timers/promises')
 const target = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(__dirname,'target')
 const exe = path.resolve(process.argv[2] || path.join(target,'debug/fes-v44-shell.exe'))
 const profile = fs.mkdtempSync(path.join(target,'검증-'))
-async function checkWorldLayers(page){
+async function checkWorldLayers(page,atlas){
   await page.waitForSelector('#land.generated #chart[data-world-seed] canvas')
+  if(atlas)await assertMapPlacement(page,await page.evaluate(()=>window.gamePort.rpc('geography')),atlas)
   const metrics=await page.evaluate(()=>{
     const sites=[...document.querySelectorAll('#chart .site')]
     const boxes=sites.map(site=>site.getBoundingClientRect()).sort((a,b)=>a.left-b.left)
@@ -220,8 +222,7 @@ async function run(saved,mode='trade'){
           assert.deepEqual(await read(),start)
         }
         if(world){
-          await checkWorldLayers(page)
-          assert.equal(await page.locator('#chart .site').count(),start.atlas.nodes.length)
+          await checkWorldLayers(page,start.atlas)
           const village=start.atlas.nodes.find(n=>n.name==='k0n0r0c0v0')
           await page.focus('#site'+village.id)
           await page.click('#site'+village.id)
@@ -300,18 +301,18 @@ async function run(saved,mode='trade'){
             console.log('Candidates',current.week,ids)
             await close()
           }
-          // The free game starts with only local coins. Fund the onward river trip.
+          // Fund both visits and the return legs after exchange fees.
           if(current.journey.localContinent===0){
             await travel('Aurelia City 1-1')
             await page.click('#services')
             await page.selectOption('#group','1')
             await page.click('#doExchange')
-            await page.fill('#units','2 gold')
+            await page.fill('#units','100 gold')
             await page.click('#previewCounter')
             await page.click('#counter')
             await page.locator('dialog').waitFor({state:'detached'})
             current=await read()
-            assert(Number(current.journey.wallets[1])>0)
+            assert(Number(current.journey.wallets[1])>=200,'Not enough local currency for the first inland leg')
             await page.click('#map')
           }
         }
@@ -470,7 +471,7 @@ async function run(saved,mode='trade'){
           console.log('Restored consignment',JSON.stringify(start.ledger.at(-1)))
           return
         }
-        assert.equal(start.actions.length,28)
+        assert.equal(start.actions.length,30)
         await page.click('#city')
         await page.click('#market')
         await page.click('#item4')
@@ -486,8 +487,8 @@ async function run(saved,mode='trade'){
         for(let i=0;i<7;i++){
           await page.selectOption('#group',String(i))
           const buttons=await page.locator('[data-task]').evaluateAll(items=>items.map(x=>x.dataset.task))
-          assert(buttons.length<=5)
           for(const op of buttons){
+            assert(!observed.has(op),'Duplicate service '+op)
             observed.add(op)
             if(await page.isDisabled('#do'+op)){
               assert(['BankTransfer','TakeLoan','RepayLoan'].includes(op)&&purchased.holdings.company==null)
@@ -503,7 +504,7 @@ async function run(saved,mode='trade'){
             assert.deepEqual(clipped,[],op+' layout')
           }
         }
-        assert.equal(observed.size,28)
+        assert.deepEqual(observed,new Set(purchased.actions.map(action=>action.op)))
         await page.click('#accounts')
         assert(await page.locator('.assetRow').count()>0)
         await snapshot('accounts')
@@ -740,8 +741,7 @@ async function run(saved,mode='trade'){
       assert.equal(start.ledger.length,0)
       assert.equal(await page.locator('#chart [data-node]').count(),28)
       assert.equal(await page.locator('#routeBook').count(),0)
-      await checkWorldLayers(page)
-      assert.equal(await page.locator('#chart .site').count(),start.atlas.nodes.length)
+      await checkWorldLayers(page,start.atlas)
       assert(await page.locator('#chart .site.port').count()>=2)
       await snapshot('world')
       await page.click('#smaller')
@@ -754,11 +754,13 @@ async function run(saved,mode='trade'){
       await page.click('#site'+target.id)
       await page.locator('#closeRoute:focus').waitFor()
       assert.match(await page.innerText('#routeBook'),/바다 · 4주/)
-      assert(await page.locator('#chart polyline.chosen.road3').count()>0)
+      assert.equal(await page.locator('#chart polyline.chosen.road3').count(),0)
+      assert.equal(await page.locator('.mapKey .missingKey').innerText(),'타일 경로 미공개')
       assert(await page.locator('#routeBook .legs img[src$="boat.png"]').count()>0)
       await snapshot('route')
       await press('Escape')
-      await page.locator('#siteSearch:focus').waitFor()
+      await page.waitForSelector('#siteSearch')
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'site'+target.id)
       await page.click('#locate')
       await page.locator('#site'+start.node+':focus').waitFor()
       await press('Enter')

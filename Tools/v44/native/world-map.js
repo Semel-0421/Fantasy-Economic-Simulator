@@ -47,7 +47,7 @@ async function generateWorldMap(view,source){
     if(terrain.has('coast'))terrain.add('plains')
     for(const tile of layout.hexes.values()){
       tile.edges=terrainEdges(tile,layout,tiles)
-      if(tile.edges.river)for(const name of riverArt(tile.edges.river))channels.add('overlays/'+name)
+      if(tile.terrain!=='water' && tile.edges.river)for(const name of riverArt(tile.edges.river))channels.add('overlays/'+name)
     }
   }
   const files=[...terrain].flatMap(t=>['terrain/'+t,'variants/'+t+'1','variants/'+t+'2'])
@@ -127,7 +127,7 @@ async function generateWorldMap(view,source){
   if(connected)for(const tile of layout.hexes.values()){
     if(!tile.edges.river)continue
     const {x,y}=pixel(tile)
-    paintRiver(ctx,tile.edges.river,sprites,x,y)
+    paintRiver(ctx,tile,sprites,x,y)
   }
   if(tiles?.land){
     paintWorks(ctx,tiles,pixel,layout)

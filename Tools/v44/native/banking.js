@@ -12,7 +12,11 @@ window.v44Banking=(()=>{
 
   function offices(v){
     const h=v.bankHere
-    if(!h || h.nation<0 || (v.onTheRoad??h.onTheRoad??(v.journey.active||v.journey.place?.onTheRoad)))return []
+    if(!inSettlement(v)||v.story?.ended)return []
+    // Chapters expose a national branch through the settlement, without private-bank figures.
+    if(!h)return v.story && v.settlement?.bankBranch!=null?
+      [{key:'national',requiresCompany:v.holdings?.company==null}]:[]
+    if(h.nation<0)return []
     const at=id=>v.privateBanks?.find(b=>b.bank===id)
     const list=[]
     if(h.nationalBranch)list.push({key:'national',requiresCompany:!h.nationalOpen})
@@ -39,9 +43,9 @@ window.v44Banking=(()=>{
   }
 
   function fill(row,preview){
-    if(!['SellShare','SellVentureShare','SellShort','CoverShort'].includes(row.kind))return ''
-    const asked=Number(row.shareSale?.requested??row.value)
-    const done=row.shareSale?.filled??row.filled
+    // Only the facility sale event identifies the fill of this specific order.
+    if(row.kind!=='SellShare'||!row.shareSale)return ''
+    const {requested:asked,filled:done}=row.shareSale
     if(!Number.isSafeInteger(asked)||asked<=0||!Number.isSafeInteger(done)||done<0||done>asked)return ''
     const title=preview?language('예상 체결','Expected fill'):language('실제 체결','Actual fill')
     const qty=n=>n.toLocaleString(window.english?'en-US':'ko-KR')+language('주',n===1?' share':' shares')
@@ -54,7 +58,7 @@ window.v44Banking=(()=>{
     const count=language('현지 금융 창구','Local financial services')
     const main=b=>b && (b.main || h.mainBank===b.bank)?language('주거래','Main bank'):''
     const amount=(key,b)=>key==='post'?language('우편환','Money orders'):
-      language('내 예금 ','My deposit ')+money(key==='national'?h.custody:b?.deposit)
+      language('내 예금 ','My deposit ')+money(key==='national'?h?.custody:b?.deposit)
     const offices=list.map(({key,bank:b,requiresCompany})=>{
       const badge=requiresCompany?language('상회 필요','Company needed'):key==='post'?number(h.destinations.length)+language('곳',' destinations'):main(b)
       return '<button id="office-'+key+'" data-office="'+key+'" aria-pressed="'+(key===selected?.key)+'">'+symbol(key)+
@@ -75,9 +79,9 @@ window.v44Banking=(()=>{
         row(language('송금 목적지','Destinations'),number(h.destinations.length)+language('곳',''))
       note=language('송금한 우편환은 다음 주부터 목적지 우체국에서 받을 수 있습니다.','Collect the money order at the destination post office from next week.')
     }else{
-      details=row(language('내 예금','My deposit'),money(national?h.custody:bank?.deposit))+
-        row(national?language('정책 대출 금리','Policy loan rate'):language('대출 금리','Loan rate'),rate(national?h.policyRateBps:bank?.credit?.loanRateBps))+
-        row(language('대출 가능액','Borrowing limit'),money(national?h.policyRoom:bank?.loanRoom))
+      details=row(language('내 예금','My deposit'),money(national?h?.custody:bank?.deposit))+
+        row(national?language('정책 대출 금리','Policy loan rate'):language('대출 금리','Loan rate'),rate(national?h?.policyRateBps:bank?.credit?.loanRateBps))+
+        row(language('대출 가능액','Borrowing limit'),money(national?h?.policyRoom:bank?.loanRoom))
       if(bank){
         details+=row(language('대출 잔액','Outstanding loan'),money(bank.debt))
         if(bank.advertised?.length)details+=row(language('정기예금 공시 연이율','Term deposits, annual rate'),
@@ -92,5 +96,35 @@ window.v44Banking=(()=>{
       (note?'<p>'+note+'</p>':'')+'<div class="officeActions">'+go+records+'</div>']
   }
 
-  return {offices,tickets,fill,directory,withdrawal}
+  function shareSearch(a){
+    if(!a || a.locked || a.options.length<=5 || !/^(Buy|Sell)(Venture)?Share$/.test(a.op))return ''
+    const label=a.op.includes('Venture')?language('선단 번호','Fleet number'):language('시설 번호','Facility number')
+    return '<div class="shareSearch"><label for="shareNumber">'+label+'</label>'+
+      '<input id="shareNumber" inputmode="numeric" maxlength="12" aria-describedby="shareHint">'+
+      '<button class="btn" type="button" id="chooseShare" disabled>'+language('종목 선택','Select listing')+'</button>'+
+      '<small id="shareHint" role="status"></small></div>'
+  }
+
+  function bindSearch(a,byId){
+    const field=byId('shareNumber'),jump=byId('chooseShare')
+    const asset=a.op.includes('Venture')?'venture':'facility'
+    field.oninput=()=>{
+      const query=field.value.trim()
+      const digits=/^#?(\d+)$/.exec(query)?.[1]
+      const index=digits?a.options.findIndex(o=>o.args?.[asset]===Number(digits)):-1
+      // While searching, never let Enter submit the previously selected listing.
+      for(const id of ['previewCounter','choice','units'])byId(id).disabled=!!query
+      jump.disabled=index<0
+      if(index<0)delete jump.dataset.index
+      else Object.assign(jump.dataset,{task:a.op,index:String(index)})
+      byId('shareHint').textContent=!query?'':index<0?
+        language('이 업무에서 선택할 수 없는 번호입니다.','No available listing with that number.'):
+        language('종목 선택을 누르면 주문서에서 확인합니다.','Select the listing to review the order.')
+    }
+    field.onkeydown=event=>{
+      if(event.key==='Enter'&&!event.isComposing){event.preventDefault();if(!event.repeat)jump.click()}
+    }
+  }
+
+  return {offices,sign:key=>symbol(key)+name(key),tickets,fill,directory,withdrawal,shareSearch,bindSearch}
 })()

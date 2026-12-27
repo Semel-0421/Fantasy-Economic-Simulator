@@ -1,7 +1,8 @@
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const vm=require('node:vm')
-const window={v44Money:require('./money.js')}
+const window={}
+vm.runInNewContext(fs.readFileSync(__dirname+'/money.js','utf8'),{window})
 vm.runInNewContext(fs.readFileSync(__dirname+'/statistics.js','utf8'),{window})
 const {composition,trend,change,tradeBars}=window.v44Statistics
 const part=(key,value,unit='coins')=>({key,value:String(value),unit})
@@ -38,6 +39,8 @@ const missing=year(4)
 missing.lines.pop()
 const afterGap=trend([latest,missing,q2],latest,'gdp')
 assert.equal(afterGap.at(-2).value,null)
+assert.equal(afterGap.at(-2).published,true)
+assert.equal(afterGap.at(-3).published,false)
 assert.equal(change(afterGap.at(-1).value,afterGap.at(-2).value),null)
 assert.equal(trend([year(0,8),year(0,9),year(0,10)],year(0,9),'gdp').length,2)
 assert.equal(change(10n,null),null)
@@ -49,7 +52,12 @@ assert.equal(change(9007199254740995n,9007199254740993n).delta,2n)
 assert.equal(change(135n,100n).percent,'+35.0%')
 assert.equal(change(10005n,10000n).percent,'+0.1%')
 assert.equal(change(9995n,10000n).percent,'−0.1%')
-assert.equal(change(100001n,100000n).percent,'+<0.1%')
+assert.equal(change(100001n,100000n).percent,'0.1% 미만 증가')
+assert.equal(change(99999n,100000n).percent,'0.1% 미만 감소')
+window.english=true
+assert.equal(change(100001n,100000n).percent,'Up less than 0.1%')
+assert.equal(change(99999n,100000n).percent,'Down less than 0.1%')
+window.english=false
 assert.equal(change(1n,3n).percent,'−66.7%')
 assert.equal(change(100n,100n).percent,'0.0%')
 const bars=tradeBars([{area:0,sell:0n,buy:200n},{area:0,sell:100n,buy:0n},
@@ -88,12 +96,22 @@ const field=(id,i)=>{byId(id).value=String(i);byId(id).onchange();return stage.i
 latest.lines.push(part('m0',300),part('m1',150),part('m2',200),part('loan_nominal',70,'permille'),part('loan_real',-35,'permille'))
 const m1=field('statMetric','m1')
 assert.match(m1,/통화량 비교/)
+assert.match(m1,/비축 주화.*제외.*은행 밖.*요구불예금.*정기예금.*펀드/s)
+window.english=true
+assert.match(show(),/M1.*circulating coins.*demand deposits.*excludes hoards.*M2.*term.*fund/s)
+window.english=false
 assert.doesNotMatch(m1,/class="wheel"|산출 구성/)
 assert.match(m1,/M0.*width:100%.*M1.*width:50%/s,'issued coins may exceed M2')
 latest.lines.splice(latest.lines.findIndex(r=>r.key==='m0'),1)
 assert.match(show(),/M0[^<]*<\/th><td>자료 없음/)
 const rates=field('statMetric','loan_real')
 assert.match(rates,/금리와 물가/)
+assert.match(rates,/1년 3분기<\/th><td>보고서 없음.*1년 2분기<\/th><td>지표 없음/s)
+assert.match(rates,/실질금리 = \(1 \+ 명목금리\).*연초 공표.*명목.*M1/s)
+window.english=true
+assert.match(show(),/Nominal bond accrual rate.*Real bond accrual rate/s)
+assert.match(show(),/Real rate = \(1 \+ nominal rate\).*nominal.*M1/s)
+window.english=false
 assert.match(rates,/명목 대출 금리.*class="in" style="width:50%".*실질 대출 금리.*class="out" style="width:25%"/s)
 assert.doesNotMatch(rates,/NaN|Infinity/)
 data.lines.push(part('loan_real',45,'permille'))
@@ -104,18 +122,36 @@ assert.match(show(),/-2\.5 pp/)
 window.english=false
 const stable=field('statMetric','gdp')
 assert.match(stable,/<line class="series"/)
-assert.match(stable,/<div class="scale"><small>75<\/small><\/div>/)
+assert.match(stable,/<div class="scale"><small>75 실버<\/small><\/div>/)
+window.english=true
+assert.match(show(),/<div class="scale"><small>75 silver<\/small><\/div>/)
+window.english=false
 assert.match(stable,/class="key0">1<\/i>시장 산출/)
 q2.lines.find(r=>r.key==='construction').value='90'
 assert.match(show(),/class="key0">1<\/i>시장 산출/)
 assert.match(field('macroPeriod',4),/81주차 공표 예정/)
+assert.match(show(),/공표 달력/)
+assert.match(show(),/<tr aria-current="true"><th scope="row">2년 2분기<\/th><td>공표 자료를 집계하고 있습니다\.<\/td><td>81주차 공표 예정/)
+assert.match(show(),/1년 3분기<\/th><td>공표할 자료가 없습니다\.<\/td><td>—/)
+assert.match(show(),/2년 1분기<\/th><td>공표 완료<\/td><td>68주차 공표/)
+assert.doesNotMatch(show(),/NaN|undefined|class="wheel"/)
 assert.doesNotMatch(show(),/산출 구성|series|GDP/)
 assert.match(field('macroPeriod',5),/진행 중/)
 assert.match(field('macroPeriod',6),/공표할 자료가 없습니다/)
-assert.doesNotMatch(show(),/42주차 공표 예정/)
+assert.match(show(),/1년 3분기 · 자료 없음/)
+assert.doesNotMatch(show(),/42주차|공표할 자료가 없습니다\. · /)
+window.english=true
+assert.match(show(),/Year 1 Q3 · Unavailable/)
+assert.match(show(),/Release calendar/)
+assert.match(show(),/<tr aria-current="true"><th scope="row">Year 1 Q3<\/th><td>No figures available<\/td><td>—/)
+assert.doesNotMatch(show(),/week 42|No figures available · /)
+window.english=false
 field('macroPeriod',1)
 click('macroSource')
-assert.match(show(),/GDP\(생산 측\)<\/span><span>75 실버/)
+assert.match(show(),/GDP\(생산 측\)<\/span><span><bdi>75 실버<\/bdi>/)
+window.english=true
+assert.match(show(),/GDP \(production approach\)<\/span><span><bdi>75 silver<\/bdi>/)
+window.english=false
 click('statistics')
 assert.match(show(),/산출 구성/)
 click('closeMacroReports')
@@ -157,4 +193,63 @@ assert.match(show(),/Outside scope/)
 window.english=false
 click('closeMacroReports')
 show()
-console.log('PASS statistics UI, publication states, gap, source view and cancelled receipts')
+api.showMacro([{kind:'world',releases:[latest,q2,annual]},{kind:'region',name:'R',releases:[q2,annual]},
+  {kind:'nation',name:'N',releases:[latest],calendar:[{year:1,quarter:0,status:'Compiling',release_week:54}]},
+  {kind:'continent',name:'C',releases:[]}],true)
+show()
+field('macroPeriod',2)
+assert.match(field('macroScope',1),/value="1" selected>1년 연간/,'keep annual selection across scopes')
+assert.match(field('macroScope',2),/55주차 공표 예정/)
+assert.doesNotMatch(show(),/class="reading"/)
+click('macroSource')
+assert.match(field('macroScope',0),/value="2" selected>1년 연간/)
+assert.match(field('macroScope',3),/id="macroScope"/,'a scope with no releases must allow returning')
+assert.match(field('macroScope',1),/1년 2분기/)
+click('closeMacroReports')
+show()
+const accounts=year(2,2)
+accounts.lines.push(part('wages',200),part('retained_and_margin',-125),part('public_wages',1,'units'),
+  part('wages_for_roads',1),part('company_tax',-4),part('tax_households',10),part('aid_subsidy',3),
+  part('shipper_toll',12),part('company_dividends',88),part('unpriced_output_units',6,'units'),
+  part('unpriced_input_units',7,'units'),part('real_gdp',88),part('goods_deflator',67844,'ratio_q16'),
+  part('dln_money',-15,'ratio_q16'),part('quantity_residual_cpi',1,'ratio_q16'))
+api.showMacro([{kind:'world',releases:[accounts]}],true)
+show()
+const related=key=>field('statMetric',key).split('aria-label="같은 기간 비교">').at(-1)
+const income=related('retained_and_margin')
+assert.match(income,/소득 구성.*GDP.*다섯.*임금.*width:50%.*공공 임금.*자료 없음.*잔차.*class="out" style="width:31.25%"/s)
+assert.doesNotMatch(income,/산출 구성|도로 유지|참고 ·/)
+assert.match(related('wages_for_roads'),/공공 임금 내역.*도로 유지/s)
+const taxes=related('company_tax')
+assert.match(taxes,/세금.*GDP.*법인세.*width:20%.*가계 세금.*width:50%/s)
+assert.doesNotMatch(taxes,/산출 구성|배당/)
+for(const [k,heading] of [['aid_subsidy','보조금'],['shipper_toll','통행료'],['company_dividends','기타 참고 항목'],
+  ['real_gdp','명목과 실질 GDP'],['goods_deflator','가격 지수'],['dln_money','로그 변화'],['quantity_residual_cpi','화폐수량식 잔차']]){
+  assert(related(k).includes('<h3>'+heading+'</h3>'),k)
+}
+const units=related('unpriced_input_units')
+assert.match(units,/가격 없는 산출.*>6<.*가격 없는 투입.*>7</s)
+assert.doesNotMatch(units,/골드|실버|산출 구성/)
+window.english=true
+assert.match(field('statMetric','retained_and_margin'),/Income components.*balancing item/s)
+window.english=false
+click('closeMacroReports')
+show()
+const high=year(1),low=year(2)
+const startLevel=high.lines.at(-1),endLevel=low.lines.at(-1)
+startLevel.value='100';endLevel.value='90'
+api.showMacro([{kind:'world',releases:[low,high]}],true)
+const history=()=>show().split('class="statHistory"')[1].split('</table>')[0]
+const beforeAxis=history()
+assert.match(show(),/id="statZero" aria-pressed="false".*90 실버/s)
+assert(click('statZero'))
+assert.match(show(),/id="statZero" aria-pressed="true".*0 실버.*y1="0".*y2="10"/s)
+assert.equal(history(),beforeAxis)
+startLevel.value='-100';endLevel.value='-90'
+assert.match(show(),/class="scale"><small>0 실버<.*-100 실버.*y1="100".*y2="90"/s)
+endLevel.value='90'
+assert.doesNotMatch(show(),/id="statZero"/)
+assert.match(show(),/class="zero"/)
+click('closeMacroReports')
+show()
+console.log('PASS statistics UI, publication states, scope, gap, source view and cancelled receipts')

@@ -60,7 +60,21 @@ function paintFringe(ctx,tile,other,side,x,y,shore){
   }
 }
 
-function paintRiver(ctx,mask,sprites,x,y){
+function paintRiver(ctx,tile,sprites,x,y){
+  const mask=tile.edges.river
+  if(tile.terrain==='water'){
+    // At each outlet only the water continues past the coastal edge.
+    for(const [i,[,q,r]] of hexSides.entries()){
+      if(!(mask & (1<<i)))continue
+      const dx=q+r/2,dy=r*0.86
+      const u=x+dx*54,v=y+r*46.5
+      ctx.fillStyle='#64afc0'
+      ctx.fillRect(u-dx*5-8,v-dy*5-8,16,16)
+      ctx.fillStyle='#a4dfda'
+      ctx.fillRect(u-dx*14-4,v-dy*14-2,9,4)
+    }
+    return
+  }
   const arms=riverArt(mask)
   for(const name of arms){
     const img=sprites.get('overlays/'+name)
@@ -74,6 +88,38 @@ function paintRiver(ctx,mask,sprites,x,y){
   }
 }
 
+// A crossing needs a road on each bank, independent of any road along the river.
+function riverCrossing(road,river){
+  if(!(river & (river-1)))return
+  const ends=road & ~river
+  const channels=hexSides.map((_,i)=>i).filter(i=>river & (1<<i))
+  for(const gap of [3,2])for(let i=0;i<6;i++){
+    const j=(i+gap)%6
+    if(!(ends & (1<<i)) || !(ends & (1<<j)))continue
+    const between=d=>(d-i+6)%6<gap
+    if(channels.some(between) && channels.some(d=>!between(d)))return [i,j]
+  }
+}
+
+function paintCrossing(ctx,x,y,sides){
+  for(const i of sides){
+    ctx.save()
+    ctx.translate(x,y)
+    ctx.rotate(i*Math.PI/3)
+    ctx.fillStyle='#492438'
+    ctx.fillRect(0,-13,21,26)
+    ctx.fillStyle='#ffda8e'
+    ctx.fillRect(0,-7,20,14)
+    ctx.fillStyle='#af623b'
+    ctx.fillRect(8,-7,4,14)
+    for(const post of [-13,6]){
+      ctx.fillStyle='#ffe7a8'
+      ctx.fillRect(15,post,7,7)
+    }
+    ctx.restore()
+  }
+}
+
 // Engine joins also include ungraded endpoints. Grade adjacency is for legacy maps.
 // Draw both halves to the shared midpoint so widths can change at the edge.
 function paintRoads(ctx,layout,land,pixel){
@@ -81,7 +127,7 @@ function paintRoads(ctx,layout,land,pixel){
   for(const pass of ['edge','earth','paving']){
     for(const tile of layout.hexes.values()){
       const grade=land.road[tile.index]
-      const paving=land.paving[tile.index]
+      const paving=grade>=2?land.paving[tile.index]:0
       if(!tile.edges.road && (land.road_joins || !grade))continue
       if(tile.terrain==='water' || (pass==='paving' && !paving))continue
       const {x,y}=pixel(tile)
@@ -97,12 +143,79 @@ function paintRoads(ctx,layout,land,pixel){
       for(const [i,[,q,r]] of hexSides.entries()){
         if(!(tile.edges.road & (1<<i)))continue
         const dx=(q+r/2)*54,dy=r*46.5
-        const bend=(Math.min(tile.index,tile.edges.neighbors[i].index)%7-3)/22
+        const alongRiver=tile.edges.river & (1<<i)
+        // Stay on the right bank downstream. Both halves share this offset.
+        const shift=alongRiver?(land.flow[tile.index]===i?1:-1)/3:0
+        const bend=alongRiver?shift:(Math.min(tile.index,tile.edges.neighbors[i].index)%7-3)/22
         ctx.moveTo(x,y)
-        ctx.quadraticCurveTo(x+dx/2-dy*bend,y+dy/2+dx*bend,x+dx,y+dy)
+        ctx.quadraticCurveTo(x+dx/2-dy*bend,y+dy/2+dx*bend,x+dx-dy*shift,y+dy+dx*shift)
       }
       ctx.stroke()
+      if(pass==='earth' && tile.edges.river){
+        const across=riverCrossing(tile.edges.road,tile.edges.river)
+        if(across)paintCrossing(ctx,x,y,across)
+      }
     }
   }
   ctx.setLineDash([])
+}
+
+// The first point is where the player stands. The quoted steps exclude it.
+function walkPoints(world,tiles){
+  if(!world?.tilePoint)return []
+  const points=[]
+  for(const tile of tiles){
+    let point=world.tilePoint(tile)
+    if(!point)return []
+    if(points.length){
+      const previous=points.at(-1)
+      point=worldSegments(previous,point,world.period)[0][1]
+      const dx=Math.abs(point.x-previous.x),dy=Math.abs(point.y-previous.y)
+      if(!((dx===108 && dy===0)||(dx===54 && dy===93)))return []
+    }
+    points.push(point)
+  }
+  return points
+}
+
+function drawWalkMap(canvas,world,tiles){
+  const points=walkPoints(world,tiles)
+  canvas.hidden=points.length<2
+  if(canvas.hidden)return
+  const ctx=canvas.getContext('2d')
+  const {width:w,height:h}=canvas
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
+  const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys)
+  const scale=Math.min(.7,(w-80)/(right-left),(h-80)/(bottom-top))
+  const x=(w-(right+left)*scale)/2,y=(h-(bottom+top)*scale)/2
+  ctx.imageSmoothingEnabled=false
+  ctx.clearRect(0,0,w,h)
+  for(const shift of world.period?[-world.period,0,world.period]:[0]){
+    ctx.drawImage(world.canvas,x+shift*scale,y,world.width*scale,world.height*scale)
+  }
+  ctx.lineJoin='round'
+  ctx.beginPath()
+  for(const p of points)ctx.lineTo(x+p.x*scale,y+p.y*scale)
+  for(const [color,width] of [['#492636',11],['#ffdf75',5]]){
+    ctx.strokeStyle=color
+    ctx.lineWidth=width
+    ctx.stroke()
+  }
+  for(const [p,end] of [[points[0],false],[points.at(-1),true]]){
+    ctx.save()
+    ctx.translate(x+p.x*scale,y+p.y*scale)
+    ctx.beginPath()
+    if(end){
+      ctx.rotate(Math.PI/4)
+      ctx.rect(-10,-10,20,20)
+    }else ctx.arc(0,0,11,0,Math.PI*2)
+    ctx.fillStyle=end?'#ffdf75':'#175953'
+    ctx.fill()
+    for(const [color,width] of [['#462433',6],['#fff4d7',2]]){
+      ctx.strokeStyle=color
+      ctx.lineWidth=width
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
 }

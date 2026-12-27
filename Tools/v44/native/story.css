@@ -23,11 +23,24 @@
 #desk .storyCards article:focus-within {border-color:#14564f;background:#8f5f3612;box-shadow:inset 0 5px #14564f}
 #desk .storyCards article:focus-within .btn {border:4px solid #684029;border-image:none;background:#175953;color:#fff3cc;outline-color:#854436;box-shadow:inset 0 0 0 2px #96c9ad,0 3px #503342}
 #desk .storyPages>div {scroll-padding-block:12px;scrollbar-color:#966341 #f5d39a}
-#desk .storyPages>div:focus-visible {outline:3px solid #14564f;outline-offset:-3px}
+#desk .storyPages summary {padding:7px 10px;background:#9b63321c;border-left:5px solid #98623f;font-size:21px;color:#175953;cursor:pointer}
+#desk .storyPages details[open] summary {margin-bottom:12px}
+#desk .storyPages summary:focus-visible,#desk .storyPages>div:focus-visible {outline:3px solid #14564f;outline-offset:-3px}
 #desk .storyPages progress {display:block;appearance:none;width:100%;height:12px;margin:0 0 18px;border:2px solid #a37440}
 #desk .storyPages progress::-webkit-progress-bar {background:#eac997}
 #desk .storyPages progress::-webkit-progress-value {background:#175953}
 #desk .storyPages article {border-left:6px solid #98623f}
 #desk .storyPages article:focus-within {border-left-color:#14564f}
-#desk .storyPages dl {font-variant-numeric:tabular-nums}
+#desk .storyPages dl {font-size:22px;line-height:1.22;font-variant-numeric:tabular-nums;grid-template-columns:auto minmax(0,1fr);column-gap:12px}
 #desk .storyPages :is(dt,dd):nth-last-child(-n+2) {padding-block:6px;font-weight:bold}
+
+/* Keep the opening and the final accounts in view without shrinking the type. */
+#desk .storyDesk:has(.storyPages) {padding-block:20px}
+#desk .storyDesk:has(.storyPages) > section.paper {padding-block:16px;row-gap:12px}
+#desk .storyDesk:has(.storyPages) h2 {margin-bottom:0;text-wrap:balance}
+#desk .storyPages:has(dl)>div:first-child {line-height:1.2;text-wrap:pretty}
+#desk .storyPages:has(dl)>div:first-child details p:first-of-type {text-wrap:balance}
+#desk .storyPages:has(dl)>div:first-child :is(p,summary,h3,progress) {margin-block:0 7px}
+#desk .storyPages:has(dl) details p:last-child {margin-bottom:0}
+#desk .storyPages:has([data-opening]) {grid-template-columns:1fr 1.36fr}
+#desk .storyPages:has(dl) {grid-template-columns:1.36fr 1fr}

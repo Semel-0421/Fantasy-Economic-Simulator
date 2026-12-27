@@ -111,8 +111,9 @@ async function run(saved){
     assert(plan)
     const verifyPrice=async()=>{
       assert.equal(await page.innerText('#routeBook h3'),title)
-      const line=await page.innerText('#nextStop')
-      assert(line.includes('다음 '+money(plan.nextCost,false)+' · 남은 전체 '+money(plan.cost,false)),line)
+      assert.deepEqual(await page.locator('#nextStop span').allInnerTexts(),[
+        '다음 '+money(plan.nextCost,false),'남은 전체 '+money(plan.cost,false)
+      ])
     }
     await verifyPrice()
     const old=await page.locator('#reprice').elementHandle()

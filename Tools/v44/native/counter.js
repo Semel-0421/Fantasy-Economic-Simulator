@@ -40,10 +40,10 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       (piece,name,value)=>name==='주당'?name+' '+money(value):kind==='Exchange'?name+' '+cash(value):piece)
     .replace(/환산액 10,000당/g,'환산액 '+money(10000)+'당')
   const banking=window.v44Banking
-  let group,op,page,choice,visit,ticket
-  function reset(index=0){group=index;op=groups[group]?.[1];page=0;choice=0;visit=null;ticket=null}
-  function back(){
-    if(!visit)return false
+  let group,op,page,choice,visit,ticket,placeKey
+  function reset(index=0){group=index;op=groups[group]?.[1];page=0;choice=0;visit=null;ticket=null;placeKey=null}
+  function back(toCity=false){
+    if(!visit || toCity && visit.list)return false
     if(!visit.list)visit.list=true
     else {({group,op,page,choice,ticket}=visit);visit=null}
     return true
@@ -154,7 +154,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       render(v,'privateBank')
     }
   }
-  function town(v,menu){
+  function town(v,menu,focus){
     const places=v.settlement?.places??[]
     const options=places.map(({key,kind,ownedByPlayer},i)=>{
       const id=Number(key.split(':')[1])
@@ -168,50 +168,67 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <div id="placeActions"></div>`:'이용할 장소가 없습니다.'}</section>`
     if(!places.length) return byId('group').focus()
     const select=byId('place')
+    select.value=String(Math.max(0,places.findIndex(p=>p.key===placeKey)))
     select.onchange=()=>{
       const place=places[Number(select.value)]
+      placeKey=place.key
       const id=Number(place.key.split(':')[1])
       byId('placeActions').innerHTML=place.actions.map(({action,code})=>{
         const [task,title]={deposit:['BankTransfer','입금'],withdraw:['BankTransfer','출금'],buyFacility:['BuyFacility','시설 매입'],
           joinGuild:['JoinGuild','길드 가입·갱신'],buyPlot:['BuyPlot','토지 매입'],sellPlot:['SellPlot','토지 매각']}[action]
         const index=v.actions.find(a=>a.op===task)?.options.findIndex(x=>task==='BankTransfer'?!!x.negative===(action==='withdraw'):
           task!=='JoinGuild'||x.args.guild===id)??-1
-        const target=task==='BuyFacility'?(v.holdings.facilities.some(f=>f.id===id&&f.ask!=null)?`data-facility="${id}"`:''):
+        const target=task==='BuyFacility'?(v.holdings.facilities.some(f=>f.id===id&&f.ask!=null)?`id="visitFacility" data-facility="${id}"`:''):
           index<0?'':`data-task="${task}" data-index="${index}"`
         const why=code?reason(code):target?'':'현재 창구에서 신청할 수 없습니다.'
         return `<p><button class="btn" ${why?'disabled':target}>${title}</button> ${why}</p>`
       }).join('')||'<p>이곳에서 신청할 업무가 없습니다.</p>'
     }
     select.onchange()
-    select.focus()
+    const back=focus==='visitFacility' && byId(focus)
+    ;(back||select).focus()
   }
-  function shareSaleSummary(sale){
+  function shareSaleSummary(sale,compact=false){
     const en=Boolean(window.english)
     const amount=value=>window.v44Money.format(value,en)
+    const kept=sale.remaining?(en?'Kept '+shares(sale.remaining)+' unsold':'미체결 '+shares(sale.remaining)+' 보유 유지'):''
+    const proceeds=atlas.area(0,sale.continent)+(en?' proceeds ':' 수령액 ')+amount(sale.coins)
+    if(compact){
+      const sold=en?'Sold '+number(sale.filled)+' of '+shares(sale.requested):shares(sale.requested)+' 중 '+shares(sale.filled)+' 매도'
+      return ['#'+sale.facility,sold,kept,proceeds].filter(Boolean).join(' · ')
+    }
     return [
       (en?'Requested ':'신청 ')+shares(sale.requested),(en?'Filled ':'체결 ')+shares(sale.filled),
       (en?'Company ':'회사 ')+shares(sale.toGroup),(en?'Households ':'가계 ')+shares(sale.toHouseholds),
-      sale.remaining?(en?'Kept '+shares(sale.remaining)+' unsold':'미체결 '+shares(sale.remaining)+' 보유 유지'):'',
-      (en?'Per share ':'주당 ')+amount(sale.price),
-      atlas.area(0,sale.continent)+(en?' proceeds ':' 수령액 ')+amount(sale.coins)
+      kept,(en?'Per share ':'주당 ')+amount(sale.price),proceeds
     ].filter(Boolean).join(' · ')
   }
   function summary(row){
-    return [text(row.title),text(row.target,row.kind),row.shareSale?shareSaleSummary(row.shareSale):
+    const position=['SellVentureShare','SellShort','CoverShort'].includes(row.kind)
+    const listing=position||['BuyShare','BuyVentureShare','SellShare'].includes(row.kind)
+    return [text(row.title),listing?'주문 전':'',text(row.target,row.kind),row.shareSale?shareSaleSummary(row.shareSale):
       row.value!=null?fieldName(row.field)+' '+rowValue(row):'',
-      row.detail?text(row.detail):'',row.position?text(row.position):'',row.closedLot!=null?'계약 종료 #'+row.closedLot:''].filter(Boolean).join(' · ')
+      position&&row.detail?'주간 정산 전후':'',row.detail?text(row.detail):'',row.position?text(row.position):'',row.closedLot!=null?'계약 종료 #'+row.closedLot:''].filter(Boolean).join(' · ')
+  }
+  function projection(s){
+    const line=text(s)
+    return (window.translateEnglish?.(line)??line).replace(/(\d) (골드|실버|gold\b|silver\b)/g,'$1\u00a0$2')
   }
   function receipt(row,instant){
     return `<h3>${text(row.title)}</h3><p>${text(row.target,row.kind)}</p>
       <dl>${row.value==null?'':'<dt>'+fieldName(row.field)+'</dt><dd>'+rowValue(row)+'</dd>'}
-      <dt>현재 거점 현금</dt><dd>${cash(row.before)}</dd></dl>
+      <dt>현재 거점 현금</dt><dd>${cash(row.before)}</dd>
+      ${row.paymentContinent==null?'':`<dt>단가 통화</dt><dd>${atlas.area(0,row.priceContinent)}</dd>
+      <dt class="payment shareCost">지불 합계</dt><dd>${atlas.area(0,row.paymentContinent)} · ${window.v44Money.columns(row.total)}
+      ${row.priceContinent===row.paymentContinent?'':'<small>환전 비용 포함</small>'}</dd>
+      <dt>주문 직후 예상 현금</dt><dd>${cash(row.cashAfterOrder)}</dd>`}</dl>
       ${banking?.fill(row,true)??''}
       ${row.shareSale?'<p>'+shareSaleSummary(row.shareSale)+'</p>':''}
       ${!hoardOp(row.kind)||row.total==null?'':`<p>가격 ${money(row.price)} · 수수료 ${money(row.fee)}<br>
       ${row.kind==='BuyHoard'?'지불 합계 ':'수령 합계 '}${money(row.total)}
       · 주문 직후 예상 현금 ${cash(row.cashAfterOrder)}</p>`}
       ${row.kind==='TakeUpRight'&&row.bank==null?'<p>발행 대륙 지갑에서 납입합니다. 실제 인수량은 잔액과 보유 한도에 따라 달라집니다.</p>':''}
-      ${row.bank!=null?`<p>주문 직후 예상 · ${row.projection.map(text).join(' · ')||'현금 변동 없음'}</p>
+      ${row.bank!=null?`<p>주문 직후 예상 · <span>${row.projection.map(projection).join(' · ')||'현금 변동 없음'}</span></p>
       <p>${safe(bankNotes[row.kind]??'')}</p>`:''}
       <p>${instant?'이번 주에 바로 처리합니다.':'확정하면 한 주가 진행됩니다. 처리 결과와 정산 후 잔액은 장부에 기록됩니다.'}</p>`
   }
@@ -413,7 +430,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       return
     }
     if(group===groups.length-1){
-      town(v,menu)
+      town(v,menu,focus)
       byId('group').onchange=changeGroup
       return
     }
@@ -453,7 +470,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       ${input?.key==='amount'?amountHelp:''}${button('previewCounter','미리보기')}</form>${pages}`
     stage.innerHTML=`<section class="paper counterList" tabindex="0">${menu}
       ${a?'<div class="goodsList">'+options+'</div>':'<h3>자산·부채 및 보유 내역</h3>'+accounts+pages}
-      ${shortDesk?shortMarkets(v):''}</section>
+      ${banking?.shareSearch(a)??''}${shortDesk?shortMarkets(v):''}</section>
       <section class="paper counterForm" tabindex="0">${a?`<h2>${safe(a.title)}${group===1&&op!=='Exchange'&&!hoardOp(op)&&branch!=null?' · '+lender(branch):''}</h2><p>${text(a.note)}</p>
       ${hoardOp(op)&&hoardCounter?`<p>무역은행 #${number(hoardCounter.bank)} · ${nation(hoardCounter.nation)} · 이번 주 판매 한도 ${money(hoardCounter.saleLimit)} · 판매 완료 ${money(hoardCounter.sold)} · 매수 가능 ${money(hoardCounter.left)}</p>`:''}
       ${hoardOp(op)&&v.money?`<p>수수료율 ${number(v.money.feePermille)}‰ · 위험 가산율 ${number(v.money.standard?.risk?v.money.riskPermille:0)}‰</p>`:''}${form}${shortDesk?shortPositions(v):''}`:
@@ -462,6 +479,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
       <p>지갑과 예금은 통화와 국가별로 표시합니다. 공매도 증거금 등 인출이 제한된 금액도 예금에 포함됩니다.</p>
       <p>주식은 보유 수량과 현재 단가, 채권은 액면 금액입니다.</p>${shortPositions(v)}`}
       ${securities?`${onRoad?roadStatus:''}<details id="securitiesBoard"><summary>증권 시장 공시</summary><div></div></details>`:''}</section>`
+    if(byId('shareNumber'))banking.bindSearch(a,byId)
     bindMarketBoard(v,group===6,onRoad)
     byId('group').onchange=changeGroup
     if(byId('choice')){
@@ -477,8 +495,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     ;(byId(focus)??byId('group')).focus()
   }
   function click(target,v){
-    if(target.id==='localBanks'){
-      if(!visit)visit={group,op,page,choice,ticket}
+    if(target.id==='localBanks' || target.dataset.office && !visit){
+      if(!visit)visit={group,op,page,choice,ticket,key:target.dataset.office}
       visit.list=true
     }else if(target.id==='closeOffices')return back()
     else if(target.dataset.office && visit?.list)visit.key=target.dataset.office
@@ -495,7 +513,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     }else if(visit?.list && target.id==='accountList'){
       group=groups.length-2;op=undefined;page=0;visit.list=false
     }else if(target.id==='accounts')reset(groups.length-2)
-    else if(target.id==='town') reset(groups.length-1)
+    else if(target.id==='town'||target.dataset.place){reset(groups.length-1);placeKey=target.dataset.place}
     else if(target.dataset.task){
       op=target.dataset.task
       group=groups.findIndex(g=>g.includes(op))
@@ -506,5 +524,5 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     else return false
     return true
   }
-  return {reset,render,summary,receipt,bankResult,payload,click,back}
+  return {reset,render,summary,saleNotice:sale=>shareSaleSummary(sale,true),receipt,bankResult,payload,click,back}
 }

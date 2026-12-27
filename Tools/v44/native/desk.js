@@ -120,6 +120,7 @@
   const trips=createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId})
   const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine})
   const counter=createCounter({stage,button,byId,safe,number,label,atlas})
+  const bankOrder=row=>row.kind==='SendMoneyOrder'?'우편환':'은행 주문'
   const soldOut=r=>side==='buy' && Number(r.stock)===0
   const market=createListing({button,key:'good',rowId:'item',pageIds:['prev','next'],hint:'상품 이름 검색',text:label,
     inStock:r=>!soldOut(r),empty:()=>side==='sell'?'수레에 보유한 상품이 없습니다.':'거래할 상품이 없습니다.',
@@ -132,11 +133,12 @@
   const moments=createMoments({root,byId,number,safe,chime:extras.chime})
   let hasLarge=false,hasStory=false,reportOrigin='map',reportFocus='insights'
   let restoreFocus='save'
-  let screen='map', side='buy', returnTo='market', doorOrigin, localOnly=false
+  let screen='map', side='buy', returnTo='market', doorOrigin, serviceOrigin, localOnly=false
   const firstMarket=()=>screen==='market' && (!view.story || view.story.id===1)
   const guide=()=>extras.guide(firstMarket()?view:null)
   const direction=row=>row.side==='sell'?'매도':'매입'
-  const unit=row=>row.price==null?row.fills.map(f=>number(f.qty)+'개 × '+money(f.price)).join(' · '):money(row.price)
+  const fillPrices=fills=>fills.map(f=>'<bdi class="fillPrice">'+safe(number(f.qty??f.units)+'개 × '+money(f.price??f.unitPrice))+'</bdi>').join(' · ')
+  const unit=row=>row.price==null?fillPrices(row.fills):money(row.price)
   let view, selected, quote, quiet=Promise.resolve(), busy=false, hasSlot=false
   async function title(focus){
   extras.cast.open('title')
@@ -176,9 +178,10 @@
   }
   await title()
   function receipt(row,preview=false){
+    const short=window.v44Places?.partial(row,number)
     return `<h3>${direction(row)} · ${label(row)}</h3>
       <dl><dt>주문 수량</dt><dd>${number(row.requested ?? row.qty)}</dd>
-      <dt>${preview?'예상 ':''}체결 수량</dt><dd>${number(row.qty)}</dd>
+      <dt>${preview?'예상 ':''}체결 수량</dt><dd>${short?'<strong class="urgent">'+short+'</strong>':number(row.qty)}</dd>
       <dt>단가</dt><dd>${unit(row)}</dd>
       <dt>수수료·세금</dt><dd>${money(row.fee)}</dd>
       <dt class="payment">${row.side==='sell'?'받을 금액':'지불액'}</dt><dd>${money(row.total)}</dd>
@@ -203,13 +206,12 @@
       const undo=refunds.find(x=>x.receipt===id && x.units===r.filled && x.refund!=null)
       const status={open:'이번 주 거래',closed:'마감',cancelled:'취소 완료'}[r.status]??'확인 필요'
       const costs=BigInt(r.buyerCosts)+BigInt(r.sellerCharges)
-      const fills=r.fills.map(f=>number(f.units)+'개 × '+money(f.unitPrice)).join(' · ')
-      const lines=[['주문 / 체결',number(r.requested)+'개 / '+number(r.filled)+'개'],['체결 내역',fills],
+      const lines=[['주문 / 체결',number(r.requested)+'개 / '+number(r.filled)+'개'],['체결 내역',r.fills],
         ['거래 금액',money(r.gross)],['수수료',money(costs)],['세금',money(r.tax)],
         ['순액',money(r.net)],['예금 변동',money(r.deposit)]]
       if(r.basis)lines.push(['취득 원가',money(r.basis.amount)])
       const detail='<h3>'+direction(r)+' · '+label(row)+' · '+status+'</h3><dl>'+
-        lines.map(([key,value])=>'<dt>'+key+'</dt><dd>'+safe(value)+'</dd>').join('')+'</dl>'
+        lines.map(([key,value])=>'<dt>'+key+'</dt><dd>'+(Array.isArray(value)?fillPrices(value):safe(value))+'</dd>').join('')+'</dl>'
       quote=undo?{receipt:id}:null
       root.inert=false
       notice('')
@@ -279,12 +281,13 @@
       <span id="cash">${icon('coin')}<bdi>현금 ${cash(view.balance)}</bdi></span>
       ${trading?button('view','새로고침'):''}
       ${button('services','업무·금융')}${button('company','상회')}${button('board',view.board.lot?'진행 계약':'납품 의뢰')}${button('nextWeek','한 주 진행')}${button('save',icon('save')+'저장')}`
-    const nav=screen==='story'?'':screen==='map'
-      ? button('city',moving?'이동 중':'현재지 들어가기',moving)+button('smaller','축소')+button('larger','확대')+button('locate','현 위치')
-      : button('map',icon('compass')+'월드맵')+(trading||screen==='company' && doorOrigin?button('city','마을·도시'):'')
+    const fromCity=trading || screen==='company' && doorOrigin?.screen==='city' || screen==='services' && serviceOrigin
+    const nav=screen==='story'||view.story?.ended?'':screen==='map'
+      ? button('city',moving?'이동 중':'현재지 들어가기',moving)+button('smaller','축소')+button('larger','확대')+button('locate',view.journey.active?(window.english?'Origin':'출발지'):'현 위치')
+      : button('map',icon('compass')+'월드맵')+(fromCity?button('city','마을·도시'):'')
     foot.innerHTML = `${nav}${screen==='ledger'?button('back','돌아가기'):button('ledger',icon('ledger')+'거래 장부')}
       ${button('insights','자료실')}${button('ask','상담')}${button('settings','설정')}<span id="notice" role="status"></span>${screen==='story'?'':button('home','처음으로')}`
-    notice(message || (screen==='map'?view.large?'업무·금융에서 국제은행 환전 · 항구 선박 매매':'교역로 약도 · 목적지 선택으로 항로 확인':''))
+    notice(message || (screen==='map'?view.large?'업무·금융에서 국제은행 환전 · 항구 선박 매매':'목적지를 고르면 운임이 보입니다.':''))
     if(view.story?.ended)for(const id of ['nextWeek','company','services','board','city','depart']){if(byId(id))byId(id).disabled=true}
     if(screen==='story') return story.render(view,focus)
     if(screen==='insights') return reports.render(view,focus)
@@ -330,7 +333,7 @@
           r.tax==null?'—':money(r.tax),money(r.total),cash(r.balance),number(r.holding),
           Number.isSafeInteger(r.receipt)?button('receiptRow'+r.receipt,cancelled.has(r.receipt)?'취소됨':'#'+r.receipt):'—'].join('</td><td>')+'</td></tr>').join('')}</tbody></table>
         ${trades.length?'':'<p>거래 내역이 없습니다.</p>'}
-        ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현지 현금</th></tr></thead>
+        ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table class="activityBook"><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현지 현금</th></tr></thead>
         <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?(window.v44Banking?.fill(r,false)??'')+counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${cash(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
       byId('back').focus()
       return
@@ -340,7 +343,7 @@
       ${selected?`<h3>${label(selected)}</h3>
       ${!view.story && side==='buy'?'<label><input id="useDeposit" type="checkbox"> 현금 부족분은 예금으로 결제</label>':''}
       ${view.story?'':'<div id="tradeBoard" role="status">거래 조건 확인 중…</div>'}<form><label for="qty">수량</label>
-      <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="10">
+      <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1">
       ${button('preview','미리보기',!view.story)}</form>`:'거래할 상품이 없습니다.'}
       ${window.v44Places?.recent(view,latest,label,number)??''}`
     const local=side==='buy'?window.v44Places?.specialties(view.goods,atlas.products(view.node))??[]:[]
@@ -432,11 +435,16 @@
     byId('speech').focus()
   }
 
-  const traded=r=>r.qty>0?label(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 +'+money(r.total):'사서 '+money(-BigInt(r.total))):
-    label(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
+  function traded(r){
+    if(!(r.qty>0))return label(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
+    const short=window.v44Places?.partial(r,number)
+    const amount=r.side==='sell'?'+'+money(r.total):money(-BigInt(r.total))
+    if(short)return label(r)+' · '+short+' · '+amount
+    return label(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 ':'사서 ')+amount
+  }
 
   async function request(op,args){
-    if (busy || (op==='preview' && byId('preview').disabled)) return
+    if (busy || ['preview','previewBusiness','previewCounter'].includes(op) && byId(op)?.disabled) return
     busy = true
     root.inert = true
     const loadingView=travelScene(op)??loadingScreen(op)
@@ -466,19 +474,27 @@
           '<select id="routePriority">'+order.map(key=>'<option value="'+key+'">'+names[key]+'</option>').join('')+'</select></label>'
         const ways=plan.ways.map(row=>{
           const enabled=row.affordable && (!payload.insurance || row.insurable)
-          const fees=[['기본 요금',row.baseFee],['운송',row.carriage],['호위',row.guards],['보험',row.insurance]]
+          const {paid,tolls}=trips.charges(view,row)
+          const fees=[['기본 요금',row.baseFee],['운송',row.carriage],
+            ['호위',row.guards,payload.guards],['보험',row.insurance,payload.insurance]]
+            .filter(([,coins,selected=true])=>selected || BigInt(coins))
             .map(([name,coins])=>'<span>'+name+' '+money(coins)+'</span>').join(' · ')
-          const tolls=row.tolls.map(toll=>atlas.wallet(view,toll.currency)+' '+money(toll.coins)).join(' / ')
-          return '<section class="wayQuote" data-way="'+row.way+'"><p><b>'+names[row.way]+'</b> · '+row.weeks+'주 · '+row.arrivalWeek+'주차 도착'+
-            (row.way===plan.recommended?' · 추천':'')+'<br>'+atlas.wallet(view,row.currency)+' · '+fees+
-            (tolls?'<br>통행료 '+tolls:'')+
-            (row.encounterChance==null?'':'<br>조우 확률 '+(row.encounterChance*100/65536).toFixed(2)+'%')+
+          return '<section class="wayQuote" data-way="'+row.way+'">'+
+            '<canvas hidden width="340" height="190" aria-hidden="true"></canvas>'+
+            '<p><b>'+names[row.way]+'</b> · <strong><span>지불 합계</span> '+paid+'</strong>'+
+            (row.way===plan.recommended?' · 추천':'')+'<br>'+row.weeks+'주 · '+trips.timing(row.arrivalWeek)+
+            (row.encounterChance==null?'':' · <span>조우 확률 '+trips.chance(row.encounterChance)+'</span>')+
+            '<br>'+atlas.wallet(view,row.currency)+' · '+fees+(tolls?'<br>통행료 '+tolls:'')+
             (!row.affordable?'<br>잔액 부족':'')+
             (payload.insurance&&!row.insurable?'<br>이 경로는 보험에 가입할 수 없습니다.':'')+
             '</p>'+button('journey-'+row.way,'이 경로로 출발',!enabled)+'</section>'
         }).join('')
-        confirmAction('육로 전체 견적',priority+'<div id="ways">'+ways+'</div>','','previewPlannedJourney')
+        const route='<span>육로 전체 견적</span> <small><b>●</b> '+trips.site(view,view.node)+' → <b>◆</b> '+trips.site(view,destination)+'</small>'
+        confirmAction(route,priority+'<div id="ways">'+ways+'</div>','','previewPlannedJourney')
         const list=byId('ways')
+        for(const [i,row] of plan.ways.entries()){
+          if(row.tiles?.length)atlas.drawWalk(list.children[i].querySelector('canvas'),row.tiles)
+        }
         const prioritize=()=>{
           const key=byId('routePriority').value
           const choice=[...list.children].find(row=>row.dataset.way===key)
@@ -489,23 +505,11 @@
       } else if(op==='tilesInReach'){
         const rows=await port.rpc(op,{guards:args?.guards??false})
         const guards=args?.guards??false
-        const available=rows.filter(row=>row.affordable)
-        quote={guards,available}
-        const choices=available.map((row,index)=>{
-          const fees=row.tolls.map(toll=>atlas.wallet(view,toll.currency)+' '+money(toll.coins)).join(' / ')
-          const cost=BigInt(row.carriage)+BigInt(row.baseFee)+BigInt(row.guards)
-          return '<option value="'+index+'">타일 '+row.tile+' · 이동 '+row.timePermille/10+
-            '% · 남은 시간 '+row.leftPermille/10+'% · '+atlas.wallet(view,row.currency)+' '+money(cost)+
-            (fees?' · 통행료 '+fees:'')+'</option>'
-        }).join('')
+        quote={guards,available:rows.filter(row=>row.affordable),tile:args?.tile}
         notice('')
         root.inert=false
         stage.querySelector('dialog')?.remove()
-        confirmAction('이번 주 도보 이동',
-          button('walkGuards',guards?'호위 없이 견적':'호위 포함 견적')+
-          (available.length?'<label for="walkTile">도달 가능한 타일</label><select id="walkTile">'+choices+
-            '</select><p>이동을 확정하면 한 주가 진행됩니다.</p>':'<p>현재 잔액으로 도달할 타일이 없습니다.</p>'),
-          button('walkTiles','이동 확정',!available.length),'tilesInReach')
+        trips.walk(view,quote,confirmAction)
       } else if(op==='siteInfo'){
         const info=atlas.details(view,args)
         notice('')
@@ -523,7 +527,7 @@
         notice('')
         root.inert=false
         const instant=!view.story && ['ConsignGoods','WithdrawConsignment'].includes(payload.op)
-        confirmAction(payload.bank!=null?'은행 주문 확인':'업무 확인',counter.receipt(result,instant),button('counter',instant?'즉시 처리':'확정 후 다음 주로'),'previewCounter')
+        confirmAction(payload.bank!=null?bankOrder(result)+' 확인':'업무 확인',counter.receipt(result,instant),button('counter',instant?'즉시 처리':'확정 후 다음 주로'),'previewCounter')
       } else if(op==='previewBusiness'){
         const payload=firm.payload(view)
         const result=await port.rpc(op,payload)
@@ -542,7 +546,9 @@
         if(travel) confirmAction('이동 견적',trips.fare(view,result),button('travel','출발 확정',!!result.refusal || !result.affordable),'depart')
         else confirmAction('계약 조건',trips.contract(view,result)+'<p><b>수락하면 한 주가 진행되며 임의 취소할 수 없습니다.</b></p>',button('take',trips.late(view,result)?'그래도 수락':'계약 수락'),'previewTake')
       } else if (op==='preview') {
-        const order = {good:selected.good,qty:Number(byId('qty').value)}
+        const qty=Number(byId('qty').value)
+        if(!Number.isInteger(qty)||qty<1||qty>2_147_483_647)throw Error('수량은 1부터 2,147,483,647 사이의 정수로 입력하세요.')
+        const order = {good:selected.good,qty}
         if(side==='sell') order.side='sell'
         else if(byId('useDeposit')?.checked) order.payFromDeposit=true
         const row = await port.rpc(op,order)
@@ -579,7 +585,7 @@
         }
         const last=view.ledger.at(-1)
         if(op==='business') firm.after(view,last)
-        const status=op==='walkTiles'?'이동을 장부에 기록했습니다.':op==='leaveGoods'?'버린 화물을 장부에 기록했습니다.':op==='counter'&&last.shareSale?counter.summary(last):op==='counter'&&last.bank!=null?'은행 주문 처리 결과를 장부에 기록했습니다.':op==='counter'&&last.filled===0?last.title+' 미체결 · 이번 주에 거래된 수량이 없습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?firm.summary(last):last && (['take','travel','plannedJourney','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last):''
+        const status=op==='walkTiles'?'이동을 장부에 기록했습니다.':op==='leaveGoods'?'버린 화물을 장부에 기록했습니다.':op==='counter'&&last.shareSale?counter.saleNotice(last.shareSale):op==='counter'&&last.bank!=null?bankOrder(last)+' 처리 결과를 장부에 기록했습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?firm.summary(last):last && (['take','travel','plannedJourney','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last,Boolean(arrival)):''
         if(op==='save'){
           if(view.story)hasStory=true
           else if(view.large)hasLarge=true
@@ -591,7 +597,7 @@
         const landed=!loading && view.ledger.length>before.rows && last.events?.find(e=>e.kind==='arrival')
         await loadingView.settle([number(view.week)+'주차',view.journey.active?view.journey.remaining+'주 남음':'',
           ['travel','plannedJourney'].includes(op)?'출발 비용 '+money(last.departureCost)+' · 통행증 '+money(last.toll):''].filter(Boolean).join(' · '))
-        if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(view.week),first:!known})
+        if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(landed.week),first:!known})
         loadingView.clear()
         const origin=trade && stage.querySelector('.orderDesk')?.getBoundingClientRect()
         root.inert = false
@@ -605,7 +611,7 @@
         }
         await drawn
         if(op==='counter' && last.bank!=null){
-          confirmAction('은행 처리 결과',counter.bankResult(last),'',byId('privateBank')?'privateBank':byId('bankOrder')?'bankOrder':'group','닫기')
+          confirmAction(bankOrder(last)+' 처리 결과',counter.bankResult(last),'',byId('privateBank')?'privateBank':byId('bankOrder')?'bankOrder':'group','닫기')
         }
       }
     } catch(error){
@@ -636,16 +642,20 @@
     if(shortcut){event.preventDefault();byId(shortcut)?.click();return}
     if(event.key!=='Escape')return
     if(screen==='stories'){title('stories');return}
-    if(!view)return
+    if(!view || (screen==='story' && view.story?.ended))return
     if(screen==='insights' && byId('closeMacroReports')) byId('closeMacroReports').click()
     else if(screen==='insights') {screen=reportOrigin;render('',reportFocus)}
-    else if(screen==='services' && counter.back?.())render('','localBanks')
+    else if(screen==='services' && counter.back?.(!!serviceOrigin))render('','localBanks')
+    else if(screen==='services' && serviceOrigin){screen='city';render('',serviceOrigin)}
     else if(screen==='ledger') {screen=returnTo;render('','ledger')}
-    else if(screen==='company' && doorOrigin) {screen='city';render('',doorOrigin)}
+    else if(screen==='company' && doorOrigin) {screen=doorOrigin.screen;render('',doorOrigin.id)}
     else if(screen==='map' && atlas.destination()!=null && !view.journey.active){atlas.select(null);render('','siteSearch')}
     else if(screen==='map') {atlas.reset();render()}
     else {screen=screen==='market'?'city':'map';render()}
   }
+  root.addEventListener('focusin',({target})=>{
+    if(target.matches('.frontage [data-facility]'))target.scrollIntoView({block:'nearest',inline:'nearest'})
+  })
   root.addEventListener('change',event=>{
     if(screen==='map' && ['guards','insurance'].includes(event.target.id)){
       request('mapRoutes',{...atlas.repriceOptions(),guards:byId('guards').checked,
@@ -658,10 +668,10 @@
     const id = target.id
     if(id==='previewPlannedJourney'||id==='tilesInReach'){request(id);return}
     if(id.startsWith('journey-')){request('plannedJourney',{...quote,way:id.slice(8)});return}
-    if(id==='walkGuards'){request('tilesInReach',{guards:!quote.guards});return}
+    if(id==='walkGuards'){request('tilesInReach',{guards:!quote.guards,tile:quote.tile});return}
     if(id==='walkTiles'){
       const row=quote.available[Number(byId('walkTile').value)]
-      request(id,{tiles:row.way,guards:quote.guards})
+      if(row && row.tile===quote.tile)request(id,{tiles:row.way,guards:quote.guards})
       return
     }
     if(id==='discardRoad'){
@@ -688,6 +698,11 @@
       return
     }
     if(id==='siteInfo'){request('siteInfo',Number(target.dataset.site));return}
+    if(id==='harvest'){
+      const book=window.v44Places.harvest(view,label,goodsIcon,atlas.harvest)
+      if(book)confirmAction(atlas.place(view.city)+' · '+window.v44Places.harvestTitle(),book,'',id,'닫기')
+      return
+    }
     if(id==='locals'){introductions();return}
     const localId=target.dataset.resident||target.dataset.candidate||target.dataset.record
     if(localId && screen==='city'){
@@ -737,8 +752,10 @@
     if(id==='insights'){if(screen!=='insights'){reportOrigin=screen;reportFocus=id}screen='insights';reports.reset();render();return}
     if(screen==='insights'&&reports.click(target)){render();return}
     if(screen==='insights'&&(id==='macroReports'||id==='statistics')){request('macroReports',{charts:id==='statistics'});return}
-    if(id==='services'){
+    if(id==='services'||screen==='city' && target.closest('.localStops')){
+      serviceOrigin=id==='services'?null:id
       counter.reset()
+      if(serviceOrigin)counter.click(target,view)
       screen='services'
       render()
     } else if((screen==='city'||screen==='company') && target.hasAttribute('data-step')){
@@ -748,7 +765,7 @@
       const facility=Number(target.dataset.facility)
       const f=view.holdings?.facilities.find(row=>row.id===facility && row.node===view.node)
       if(screen!=='services' && !(f?.owned || f?.claim || f?.ask!=null))return
-      if(screen!=='company')doorOrigin=screen==='city'?id:null
+      if(screen!=='company')doorOrigin={screen,id}
       firm.reset(f?.owned?'owned':f?.claim?'claims':'offers',facility)
       screen='company'
       render()
@@ -799,7 +816,7 @@
       render('',id==='closeRoute'?'siteSearch':id==='larger'||id==='smaller'?id:undefined)
     } else if(id==='older'||id==='more'){
       atlas.page(id==='older'?-1:1)
-      render()
+      render('',id)
     } else if(id==='buyMode'||id==='sellMode'||id==='marketSpecials'){
       localOnly=id==='marketSpecials' && !localOnly
       side=id==='sellMode'?'sell':'buy'

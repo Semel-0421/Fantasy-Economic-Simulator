@@ -68,6 +68,8 @@ async function check(){
       return [initial,selected,clipped()]
     })
     assert.deepEqual(widths,[true,false,false])
+    assert.equal(await page.locator('#land').evaluate(el=>getComputedStyle(el).bottom),'0px',
+      'The terrain should continue below the collapsed index beside the legend')
     console.log('Long map labels expand on selection and focus')
   } finally {await browser.close()}
 }

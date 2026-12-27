@@ -373,6 +373,15 @@ const staged = {
         effect:(_,after,row)=>({week:after.week,detail:row.detail})
       })
       assert.equal(t.rows.at(-1).outcome,'executed',JSON.stringify(t.rows.at(-1)))
+      const result=t.rows.at(-1)
+      assert.match(result.ledger,/주문 전/)
+      if(side==='Buy'){
+        assert.match(result.quote,/단가 통화.*지불 합계.*주문 직후 예상 현금/)
+        assert(!result.quote.includes('환전 비용 포함'))
+      }else if(fleet){
+        assert.match(result.ledger,/주간 정산 전후/)
+        assert.doesNotMatch(result.ledger,/실제 체결/)
+      }
       const current=await held()
       assert(side==='Buy'?current>previous:current<previous,op+' did not change holding')
     }
@@ -474,8 +483,10 @@ const staged = {
     assert(shareIncome.some(row=>row.nation===bankHere.nation))
     await t.desk.counter()
     await t.page.selectOption('#group',{label:'민간은행'})
-    assert.match(await t.page.innerText('.counterList'),/공시 정기예금 금리/)
-    assert.match(await t.page.innerText('.counterList'),/증거금 조건/)
+    await t.page.locator('.counterList summary').filter({hasText:'대출 · 증거금 조건'}).press('Enter')
+    const terms=await t.page.innerText('.counterList details[open] dl')
+    assert.match(terms,/공시 정기예금 금리/)
+    assert.match(terms,/증거금 조건/)
     if(actions.find(a=>a.op==='TakeLoan').options.length){
       await t.counter('TakeLoan',{value:1000,effect:changed(bankDebt)})
       await t.counter('RepayLoan',{value:300,effect:changed(bankDebt)})

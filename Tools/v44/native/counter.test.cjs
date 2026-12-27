@@ -284,6 +284,38 @@ test('hoard receipt shows the quoted price, fee and exact total',()=>{
   assert.match(counter.summary({...row,target:'국가 0 · 순도 999‰ · 비축 5030 코인'}),/나라명0 · 순도 999‰ · 비축 50 골드 30 실버/)
 })
 
+test('a share receipt names both currencies and uses the projected debit, including exchange costs',()=>{
+  const {counter}=setup(0)
+  for(const kind of ['BuyShare','BuyVentureShare']){
+    const row={kind,title:'매수',target:'주당 2638 · 보유 0주',field:'수량(주)',value:'4',before:'20000',
+      priceContinent:1,paymentContinent:0,total:'10653',cashAfterOrder:'9347'}
+    const html=counter.receipt(row,false)
+    assert.match(html,/단가 통화.*대륙명1.*지불 합계.*대륙명0.*<bdi>106 골드<\/bdi> <bdi>53 실버<\/bdi>.*주문 직후 예상 현금.*93골드 47실버/s)
+    assert.match(html,/환전 비용 포함/)
+    assert.doesNotMatch(html,/105 골드 52 실버/)
+    assert.doesNotMatch(counter.receipt({...row,priceContinent:0},false),/환전 비용 포함/)
+    assert.doesNotMatch(counter.receipt({kind,before:'20000'},false),/지불 합계|예상 현금/)
+    assert.match(counter.summary(row),/주문 전.*보유 0주/)
+  }
+})
+
+test('the ledger labels prior holdings and distinguishes weekly settlement from an order fill',()=>{
+  const {counter}=setup(0)
+  assert.match(counter.summary({kind:'SellShare',target:'시설 #0 · 보유 3주'}),/주문 전.*시설 #0 · 보유 3주/)
+  for(const kind of ['SellShort','CoverShort','SellVentureShare']){
+    const row={kind,value:'1',field:'수량(주)',filled:7,target:'시설 #0 · 보유 7주',detail:'미상환 수량 7주 → 0주'}
+    assert.match(counter.summary(row),/주문 전.*보유 7주.*수량\(주\) 1.*주간 정산 전후.*7주 → 0주/)
+  }
+})
+
+test('the sale notice identifies the order and retained shares without repeating the listing',()=>{
+  const {counter}=setup(0)
+  const sale={facility:0,requested:8,filled:5,remaining:3,coins:'5030',continent:0}
+  assert.equal(counter.saleNotice(sale),'#0 · 8주 중 5주 매도 · 미체결 3주 보유 유지 · 대륙명0 수령액 50 골드 30 실버')
+  assert.equal(counter.saleNotice({...sale,requested:5,remaining:0}),'#0 · 5주 중 5주 매도 · 대륙명0 수령액 50 골드 30 실버')
+  assert.equal(setup(0,true).counter.saleNotice(sale),'#0 · Sold 5 of 8 shares · Kept 3 shares unsold · Continent 0 proceeds 50 gold 30 silver')
+})
+
 test('share sale preview and ledger distinguish buyers and leave the unfilled shares held',()=>{
   const {counter}=setup(0)
   const row={kind:'SellShare',title:'주식 매도',target:'공방',value:'8',field:'수량',before:'1000',

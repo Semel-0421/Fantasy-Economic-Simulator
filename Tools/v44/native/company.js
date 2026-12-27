@@ -7,6 +7,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
   const modes=['직접 관리','자동 관리']
   const val=id=>byId(id).value
   const money=x=>x==null?'미공개':window.v44Money.format(x,false)
+  const price=x=>x==null?'미공개':window.v44Money.columns(x)
   const cash=window.v44Money.cash
   const select=(id,title,choices)=>`<label>${title}<select id="${id}">${choices.map(([key,text])=>
     `<option value="${key}">${text}</option>`).join('')}</select></label>`
@@ -24,7 +25,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     columns:[['시설',title],['위치',x=>trips.site(shown,x.node)],['단계',x=>x.level],
       [()=>tab==='owned'?'운영비':tab==='claims'?'품목 수':'요구액',x=>tab==='claims'?x.stock.length:x.owned?x.cash:x.ask]],
     row:(x,on)=>`<button class="columns" id="fac${x.id}" data-facility="${x.id}" aria-pressed="${on}">
-      <span>${title(x)}</span><span>${trips.site(shown,x.node)}</span><span>${x.level}</span><span>${tab==='claims'?number(x.stock.length):money(x.owned?x.cash:x.ask)}</span></button>`})
+      <span>${title(x)}</span><span>${trips.site(shown,x.node)}</span><span>${x.level}</span><span>${tab==='claims'?number(x.stock.length):price(x.owned?x.cash:x.ask)}</span></button>`})
   function reset(next='overview',id=null,whole=true){
     tab=next
     list.reset(whole)
@@ -87,7 +88,11 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     if(kind==='FoundCompany'||kind==='BuyFacility'){
       fields=select('axis','주력 분야',Object.entries(axes))
       if(overview) fields+=amount('cost','출자금',0)
-      hint=overview?'출자금은 개인 지갑에서 상회로 이전됩니다.':'요구액 '+money(f.ask)+' · 매도 조건은 확인 시 심사합니다.'
+      const offer=!overview && local && v.settlement?.places?.find(p=>p.key==='facility:'+f.id)
+      const code=offer?.actions?.find(a=>a.action==='buyFacility')?.code
+      blocked=!!code
+      const terms=blocked?safe(window.gamePort?.reasonText?.(code)??'현재 이용할 수 없습니다.'):'매도 조건은 확인 시 심사합니다.'
+      hint=overview?'출자금은 개인 지갑에서 상회로 이전됩니다.':'요구액 '+price(f.ask)+' · '+terms
     } else if(kind==='MoveFacilityCash'){
       fields=select('cashFlow','방향',[['in','시설에 입금'],['out','시설에서 인출']])+amount('amount','금액',1)
       hint='납부할 세금을 제외한 금액만 인출할 수 있습니다.'

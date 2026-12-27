@@ -34,7 +34,7 @@ window.v44Statistics=(()=>{
     for(let i=start;i<=end;i++){
       const line=lineAt(records.get(i),key)
       rows.push({year:quarters?Math.floor(i/4):i,quarter:quarters?i%4+1:0,
-        value:line?.unit===unit?amount(line):null})
+        published:records.has(i),value:line?.unit===unit?amount(line):null})
     }
     return rows
   }
@@ -44,16 +44,19 @@ window.v44Statistics=(()=>{
     const rounded=(abs(n)*100000n+32768n)/65536n
     return (n<0n?'-':'')+silver(rounded/100000n)+'.'+String(rounded%100000n).padStart(5,'0')
   }
-  function percent(n,d){
+  function percent(n,d,signed=false){
     const tenths=(abs(n)*1000n+d/2n)/d
-    if(!tenths && n)return '<0.1%'
-    return tenths/10n+'.'+tenths%10n+'%'
+    if(!tenths && n){
+      if(!signed)return '<0.1%'
+      return n>0n?language('0.1% 미만 증가','Up less than 0.1%'):language('0.1% 미만 감소','Down less than 0.1%')
+    }
+    const sign=signed && n?(n>0n?'+':'−'):''
+    return sign+tenths/10n+'.'+tenths%10n+'%'
   }
   function change(value,previous){
     if(value==null || previous==null)return null
     const delta=value-previous
-    const sign=delta>0n?'+':delta<0n?'−':''
-    return {delta,percent:previous>0n?sign+percent(delta,previous):null}
+    return {delta,percent:previous>0n?percent(delta,previous,true):null}
   }
   // Only the final drawing coordinate loses precision. Tables keep the published values.
   const fraction=(n,d)=>d?Number(n*1000000n/d)/10000:0
@@ -99,11 +102,16 @@ window.v44Statistics=(()=>{
       '<table aria-label="'+title+'"><thead><tr><th>'+language('항목','Component')+'</th><th>'+language('산출액 (실버)','Output (silver)')+'</th><th>'+language('비중','Share')+'</th></tr></thead><tbody>'+body+'</tbody></table>'
   }
 
-  function plot(rows,format){
+  function plot(rows,format,includeZero){
     const values=rows.map(r=>r.value).filter(v=>v!=null)
     if(values.length<2)return '<p class="single">'+language('추세를 보려면 같은 주기의 공표값이 두 개 이상 필요합니다.','A trend needs at least two published values of the same frequency.')+'</p>'
-    const lo=values.reduce((a,b)=>a<b?a:b)
-    const hi=values.reduce((a,b)=>a>b?a:b)
+    let lo=values.reduce((a,b)=>a<b?a:b)
+    let hi=values.reduce((a,b)=>a>b?a:b)
+    const canZoom=lo!==hi && (lo>0n || hi<0n)
+    if(canZoom && includeZero){
+      if(lo>0n)lo=0n
+      else hi=0n
+    }
     const x=i=>100*i/(rows.length-1)
     const y=v=>hi===lo?50:100-fraction(v-lo,hi-lo)
     const lines=[],dots=[],dates=[]
@@ -115,9 +123,11 @@ window.v44Statistics=(()=>{
       if(prev!=null)lines.push('<line class="series" x1="'+x(i-1)+'" y1="'+y(prev)+'" x2="'+x(i)+'" y2="'+y(value)+'"/>')
       dots.push('<i style="left:'+x(i)+'%;top:'+y(value)+'%"></i>')
     })
-    const scale=hi===lo?[hi]:[hi,lo]
-    return '<div class="statPlot" aria-hidden="true"><div class="scale">'+scale.map(n=>'<small>'+format(n)+'</small>').join('')+'</div>'+
-      '<div class="trendGrid"><svg viewBox="0 0 100 100" preserveAspectRatio="none">'+lines.join('')+'</svg>'+dots.join('')+dates.join('')+'</div></div>'
+    const axis=value=>'<small>'+format(value)+'</small>'
+    const toggle=canZoom?'<button type="button" id="statZero" aria-pressed="'+includeZero+'">'+
+      language('세로축 0 포함','Include zero')+'</button>':''
+    return '<div class="statPlot"><div class="scale">'+axis(hi)+toggle+(hi===lo?'':axis(lo))+'</div>'+
+      '<div class="trendGrid" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none">'+lines.join('')+'</svg>'+dots.join('')+dates.join('')+'</div></div>'
   }
 
   function accounts(report,split){
@@ -140,42 +150,71 @@ window.v44Statistics=(()=>{
       language('2년 차 세계 평균 가격 = 1 · 지역 간 가격 차이 포함','Year 2 world prices = 1 · Includes price differences between regions')
     if(!rates.includes(key))return ''
     if(scope==='region')return language('지방은 금리를 집계하지 않습니다.','Rates are not compiled for regions.')
-    const period=language('기말 연율 · 실질금리는 직전 연초 공표 물가 상승률을 반영합니다.',
-      'Annual rates at period end. Real rates use inflation published at the last new year.')
-    const area=scope==='nation'?language('대출은 국가, 물가와 최저 채권 금리는 대륙 기준입니다.',
-      'National loan rate, continental inflation and lowest bond rate.'):
-      scope==='continent'?language('대출은 M1 가중평균, 채권은 대륙 최저 금리입니다.',
-        'M1-weighted loan rate and lowest continental bond rate.'):
-        language('대출과 물가, 대륙별 최저 채권 금리를 평균 M1으로 가중합니다.',
-          'Loan rates, inflation and continental bond minima are weighted by average M1.')
+    const period=language('기말 연율 · 실질금리 = (1 + 명목금리) ÷ (1 + 직전 연초 공표 물가 상승률) − 1',
+      'Annual rates at period end. Real rate = (1 + nominal rate) ÷ (1 + inflation published at year start) − 1.')
+    const area=scope==='nation'?language('대출은 국가, 물가와 최저 채권 적용 금리는 대륙 기준입니다.',
+      'National loan rate, continental inflation and lowest bond accrual rate.'):
+      scope==='continent'?language('명목 대출 금리는 M1 가중평균, 채권은 대륙 최저 적용 금리입니다.',
+        'M1-weighted nominal loan rate and lowest continental bond accrual rate.'):
+        language('국가별 명목 대출 금리, 대륙별 물가 상승률과 최저 명목 채권 적용 금리를 평균 M1으로 가중합니다.',
+          'Weights for national nominal loan rates, continental inflation and minimum nominal bond accrual rates use mean M1.')
     return period+' '+area
   }
   const noIssuer=scope=>scope==='nation'||scope==='region'
+  const memo=['GDP에 더하거나 빼지 않는 참고 항목입니다.','These memo items do not enter GDP.']
+  const measures=[
+    [['wages','public_wages','construction_pay','own_account_income','dividends','retained_and_margin'],
+      ['소득 구성','Income components'],['잔차는 GDP에서 나머지 다섯 소득의 합을 뺀 값입니다.',
+      'Balancing item = GDP minus the other five incomes.']],
+    [['wages_from_excess','wages_to_towns','wages_from_bonds','wages_for_roads'],
+      ['공공 임금 내역','Public wage breakdown'],['모두 공공 임금에 포함됩니다.','All four are included in public wages.']],
+    [['product_subsidy','aid_subsidy','subsidy_paid'],['보조금','Subsidies'],memo],
+    [['shipper_toll','road_toll'],['통행료','Tolls and levies'],memo],
+    [['company_tax','tax_households','tax_merchants','tax_other'],['세금','Taxes'],memo],
+    [['service_wages','company_dividends','passed_on_dividends','transport_bought_in'],['기타 참고 항목','Other memo items'],memo],
+    [['unpriced_output_units','unpriced_input_units'],['가격이 없는 수량','Unpriced quantities'],memo,'units'],
+    [['real_gdp','gdp'],['명목과 실질 GDP','Nominal and real GDP'],
+      ['실질 GDP는 2년 차 가격으로 계산합니다.','Real GDP uses prices from year two.']],
+    [['goods_deflator','gdp_deflator'],['가격 지수','Price indices'],
+      ['기준 가격과 같으면 1입니다.','A value of 1 means prices equal the base.'],'ratio_q16'],
+    [['dln_money','dln_velocity','dln_real_gdp','dln_deflator','dln_cpi'],['로그 변화','Log changes'],
+      ['음수는 감소, 양수는 증가입니다.','Negative values show a decrease and positive values an increase.'],'ratio_q16'],
+    [['quantity_residual','quantity_residual_cpi'],['화폐수량식 잔차','Quantity equation residuals'],
+      ['두 물가 기준의 잔차를 따로 표시합니다.','Each residual uses a different price index.'],'ratio_q16'],
+    [rates,['금리와 물가','Interest rates and prices'],
+      ['가운데 선은 0%입니다. 왼쪽은 음수, 오른쪽은 양수입니다.','The centre line is 0%. Negative rates extend to the left.'],'permille'],
+    [moneyKeys,['통화량 비교','Money supply'],
+      ['같은 기간의 주간 평균입니다. 통화량 지표는 서로 겹쳐 합산하지 않습니다.',
+        'Weekly averages for this period. The measures overlap. Do not add them together.']]
+  ]
+
   function comparison(report,key,name,format,split,safe,scope){
-    const signed=rates.includes(key)
-    if(!signed && ![...moneyKeys,'real_balances','velocity','cambridge_k'].includes(key))return breakdown(split,name,safe)
-    const keys=signed?rates:moneyKeys
-    const title=signed?language('금리와 물가','Interest rates and prices'):language('통화량 비교','Money supply')
-    const note=signed?language('가운데 선은 0%입니다. 왼쪽은 음수, 오른쪽은 양수입니다.','The centre line is 0%. Negative rates extend to the left.'):
-      language('같은 기간의 주간 평균입니다. 통화량 지표는 서로 겹쳐 합산하지 않습니다.',
-        'Weekly averages for this period. The measures overlap. Do not add them together.')
+    if(output.includes(key)||key==='intermediate'||key==='gdp')return breakdown(split,name,safe)
+    const target=['real_balances','velocity','cambridge_k'].includes(key)?'m1':key
+    const group=measures.find(([keys])=>keys.includes(target))
+    if(!group)return ''
+    const [keys,heading,help,unit='coins']=group
+    const title=language(...heading)
     const rows=keys.map(id=>{
       const line=lineAt(report,id)
-      const n=line?.unit===(signed?'permille':'coins')?amount(line):null
+      const n=line?.unit===unit?amount(line):null
       return {id,n,line}
     })
+    const signed=keys===rates || rows.some(r=>r.n<0n)
     const peak=rows.reduce((m,{n})=>n!=null&&abs(n)>m?abs(n):m,0n)
     const cells=rows.map(({id,n,line})=>{
       const bar=n==null?'':signed?centredBar(n,peak):
         '<i class="supplyBar" aria-hidden="true"><i style="width:'+fraction(n,peak)+'%"></i></i>'
-      const shown=n!=null?format(line):id==='m0'&&noIssuer(scope)?
+      const shown=n!=null?(unit==='ratio_q16'?ratio(n):format(line)):id==='m0'&&noIssuer(scope)?
         language('집계 대상 아님','Outside scope'):language('자료 없음','Unavailable')
       return '<tr'+(id===key?' aria-current="true"':'')+'><th scope="row">'+name(id)+'</th><td>'+shown+bar+'</td></tr>'
     }).join('')
-    return '<h3>'+title+'</h3><p>'+note+'</p><table class="comparison" aria-label="'+title+'"><tbody>'+cells+'</tbody></table>'
+    return '<h3>'+title+'</h3><p>'+language(...help)+'</p><table class="comparison" aria-label="'+title+'"><tbody>'+cells+'</tbody></table>'+
+      (keys===moneyKeys?'<p>'+language('M1은 비축 주화를 제외한 은행 밖 유통 주화와 요구불예금의 합입니다. M2는 정기예금자와 펀드 보유자에게 줄 금액을 더합니다.',
+        'M1 counts circulating coins outside banks and demand deposits. It excludes hoards. M2 adds amounts owed to term depositors and fund holders.')+'</p>':'')
   }
 
-  function figures({scope,releases,report,metric,name,format,date,safe}){
+  function figures({scope,releases,report,metric,name,format,date,safe,includeZero=false}){
     const split=composition(report)
     const choices=report.lines.filter(r=>['coins','units','permille','ratio_q16'].includes(r.unit) && amount(r)!=null)
     const line=choices.find(r=>r.key===metric)
@@ -193,6 +232,7 @@ window.v44Statistics=(()=>{
     const {unit,key}=line
     const value=unit==='ratio_q16'?ratio:n=>format({unit,value:n.toString()})
     const cell=unit==='coins'?silver:value
+    const axis=unit==='coins'?n=>silver(n)+language(' 실버',' silver'):value
     const label=unit==='coins'?language('공표값 (실버)','Value (silver)'):language('공표값','Value')
     const footnote=unit==='ratio_q16'?language('소수 다섯째 자리로 반올림 · 원래 값은 공표 보고서에서 확인','Rounded to five places · For exact values open Published reports'):
       unit==='permille'?language('증감은 퍼센트포인트(%p)로 표시','Changes in percentage points (pp)'):
@@ -208,7 +248,8 @@ window.v44Statistics=(()=>{
         const delta=unit==='permille'?cell(diff.delta).replace('%',language('%p',' pp')):cell(diff.delta)+extra
         info='<bdi class="'+(diff.delta<0n?'loss':diff.delta>0n?'gain':'')+'">'+sign+delta+'</bdi>'
       }
-      return '<tr><th scope="row">'+date(r)+'</th><td>'+(r.value==null?language('자료 없음','Unavailable'):cell(r.value))+'</td><td>'+info+'</td></tr>'
+      const gap=r.published?language('지표 없음','No value in report'):language('보고서 없음','No report')
+      return '<tr><th scope="row">'+date(r)+'</th><td>'+(r.value==null?gap:cell(r.value))+'</td><td>'+info+'</td></tr>'
     }).reverse().join('')
     const panel=rows.length===1 && key==='gdp'?accounts(report,split):''
     const recent=rows.at(-1),d=change(recent.value,rows.at(-2)?.value)
@@ -216,11 +257,23 @@ window.v44Statistics=(()=>{
       d.delta>0n?language('▲ 증가','▲ Up'):language('▼ 감소','▼ Down')
     return '<div class="statSpread"><section>'+selector+(note?'<small>'+note+'</small>':'')+
       '<div class="reading"><strong>'+value(recent.value)+'</strong> <small>'+message+'</small></div>'+
-      (panel||plot(rows,cell))+'<div class="statHistory" tabindex="0" role="region" aria-label="'+compare+'">'+
+      (panel||plot(rows,axis,includeZero))+'<div class="statHistory" tabindex="0" role="region" aria-label="'+compare+'">'+
       '<table><thead><tr><th>'+language('기준 기간','Period')+'</th><th>'+label+'</th><th>'+compare+'</th></tr></thead><tbody>'+body+'</tbody></table></div>'+
       '<small>'+language('— 비교값 없음 · ','— No comparison · ')+footnote+'</small>'+
       '</section><section tabindex="0" role="region" aria-label="'+language('같은 기간 비교','Same-period comparison')+'">'+comparison(report,key,name,format,split,safe,scope)+'</section></div>'
   }
 
-  return {composition,trend,change,tradeBars,figures,basis}
+  function calendar(periods,selected,date,when,status){
+    const rows=[...periods].sort((a,b)=>a.year-b.year || (a.quarter||5)-(b.quarter||5))
+    const title=language('공표 달력','Release calendar')
+    const head=[language('기준 기간','Period'),language('집계 상태','Status'),language('공표 시점','Release week')]
+    return '<section class="releaseCalendar" tabindex="0" aria-label="'+title+'"><table><caption>'+title+'</caption>'+
+      '<thead><tr>'+head.map(t=>'<th scope="col">'+t+'</th>').join('')+'</tr></thead><tbody>'+
+      rows.map(r=>'<tr'+(r===selected?' aria-current="true"':'')+'><th scope="row">'+date(r)+'</th><td>'+
+        language(...(status[r.status]??['공표 완료','Published']))+'</td><td>'+(when(r)||'—')+'</td></tr>').join('')+
+      '</tbody></table><small>'+language('위의 ‘기준 기간’에서 공표된 분기나 연도를 고르면 수치를 볼 수 있습니다.',
+        'Select a published period to view its figures.')+'</small></section>'
+  }
+
+  return {composition,trend,change,tradeBars,figures,basis,calendar}
 })()

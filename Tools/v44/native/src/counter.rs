@@ -284,6 +284,14 @@ pub fn execute(
         )),
         _ => None,
     };
+    // Use the same market as the engine and isolate the debit from any pending orders.
+    let purchase = match &requested {
+        PlayerCommand::BuyShare { facility, .. } => Some((false, *facility)),
+        PlayerCommand::BuyVentureShare { venture, .. } => Some((true, *venture)),
+        _ => None,
+    }
+    .filter(|_| !commit && game.context().commands.queued().is_empty());
+    let project_cash = quote.is_some() || purchase.is_some();
     if let Some(quote) = quote {
         let quote = quote?;
         let (price, fee) = (i128::from(quote.price), i128::from(quote.fee));
@@ -295,12 +303,24 @@ pub fn execute(
         row["price"] = json!(quote.price.to_string());
         row["fee"] = json!(quote.fee.to_string());
         row["total"] = json!(total.to_string());
+    }
+    if project_cash {
         let projected = game.preview_queued(requested.clone().into_command().as_ref());
         if let Some(reason) = projected.error {
             return Err(reason.into());
         }
         let local = projected.purse.local_continent as usize;
-        row["cashAfterOrder"] = json!(projected.purse.coins[local].to_string());
+        let after = projected.purse.coins[local];
+        row["cashAfterOrder"] = json!(after.to_string());
+        if let Some((venture, asset)) = purchase {
+            use fes_sim::{agents::shorts::short_continent, commands::support::refs};
+            let ctx = game.context();
+            let continent = short_continent(&ctx.world, refs(ctx), venture, asset);
+            row["priceContinent"] = json!(continent);
+            row["paymentContinent"] = json!(local);
+            let debit = i128::from(local_coins(ctx)) - i128::from(after);
+            row["total"] = json!(debit.to_string());
+        }
     }
     if !commit {
         if let Some(order) = share_order {
@@ -891,10 +911,24 @@ mod tests {
                         _ => "1".to_owned(),
                     });
                 }
-                if execute(&mut test.0, &v["actions"], &payload, false).is_err() {
+                let Ok(preview) = execute(&mut test.0, &v["actions"], &payload, false) else {
                     continue;
+                };
+                let purchase = matches!(op, "BuyShare" | "BuyVentureShare");
+                if purchase {
+                    let ctx = test.0.context();
+                    assert_eq!(preview["paymentContinent"], local_continent(ctx));
+                    assert!(preview["priceContinent"].is_number());
+                    let paid = preview["total"].as_str().unwrap().parse::<i64>().unwrap();
+                    assert!(paid > 0);
+                    let left = local_coins(ctx) - paid;
+                    assert_eq!(preview["cashAfterOrder"], left.to_string());
+                    assert_eq!(test.bytes()?, state);
                 }
                 let receipt = execute(&mut test.0, &v["actions"], &payload, true)?;
+                if purchase {
+                    assert!(receipt.get("paymentContinent").is_none());
+                }
                 assert_eq!(receipt["kind"], op);
                 assert_eq!(Game::from_bytes(&test.bytes()?)?.view()?, test.view()?);
                 completed.push(op);

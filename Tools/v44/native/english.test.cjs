@@ -12,6 +12,12 @@ assert.equal(load(undefined).english,false)
 const t=load('en').translateEnglish
 for(const [korean,english] of [
   ['27주차','Week 27'],
+  ['우편환 확인','Confirm money order'],
+  ['우편환 처리 결과','Money order result'],
+  ['우편환 처리 결과를 장부에 기록했습니다.','The money order result is in the ledger.'],
+  ['은행 주문 처리 결과','Bank order result'],
+  ['수량은 1부터 2,147,483,647 사이의 정수로 입력하세요.','Enter a whole number from 1 to 2,147,483,647.'],
+  ['목적지를 고르면 운임이 보입니다.','Pick a stop to see fares.'],
   ['현금 1,511 코인','Cash 1,511'],
   ['현금 15 골드 11 실버','Cash 15 gold 11 silver'],
   ['현금 500골드 0실버','Cash 500 gold 0 silver'],
@@ -22,7 +28,10 @@ for(const [korean,english] of [
   ['현지 매입 수요 · 176코인 × 1개','Local buyers · 1 unit at 176 coins'],
   ['Cheese · 하급','Cheese · Low'],
   ['첫 구간 · Ashford → Thornhold · 2주','First leg · Ashford → Thornhold · 2 weeks'],
+  ['28주차 말 도착 · 29주차부터 행동','Arrive as week 28 ends · Act in week 29'],
   ['아우렐리아 지불 합계','Total in Aurelia'],
+  ['아우렐리아 지방 1 · 기업 #154','Aurelia Region 1 · Company #154'],
+  ['보레알리스 지방 2','Borealis Region 2'],
   ['Aurelia 1,001 코인','Aurelia 1,001 coins'],
   ['#12 Cheese · 하급 3개 매입 취소','Cancel #12 Cheese · Low ×3'],
   ['\n  다음 8 · 남은 전체 8 코인 ','\n  Next 8 · left to pay 8 coins '],
@@ -80,6 +89,8 @@ const untranslatedM3=[
   ['추가 대차 한도 3 shares · 최대 3 shares','Additional borrowing limit 3 shares · Up to 3 shares'],
   ['증거금 5 골드 · 필요 증거금 6 골드 · 추가 납입 기준 4 골드','Margin 5 gold · Required margin 6 gold · Margin call level 4 gold'],
   ['증거금 추가 납입 필요 · 13주차 진행 시 강제 상환 기준 확인','Margin top-up required · Forced cover check when week 13 advances'],
+  ['주문 전 · 시설 #0 · 보유 3주 · 주간 정산 전후','Before the order · Business #0 · 3 shares held · Weekly settlement'],
+  ['단가 통화 · 지불 합계 · 주문 직후 예상 현금 · 환전 비용 포함','Quote currency · Total due · Projected cash after the order · Includes conversion costs'],
   ['이번 주 판매 한도 5 골드 · 판매 완료 2 골드 · 매수 가능 3 골드','Weekly sale limit 5 gold · Sold 2 gold · Available to buy 3 gold'],
   ['가격 5 골드 · 전량 매도 수수료 30 실버','Price 5 gold · Full sale fee 30 silver']
 ].flatMap(([source,expected])=>t(source)===expected?[]:[{source,expected,actual:t(source)}])

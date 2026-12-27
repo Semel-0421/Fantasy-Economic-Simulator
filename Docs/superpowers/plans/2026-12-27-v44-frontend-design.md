@@ -1,6 +1,6 @@
 # V44 frontend design implementation plan
 
-> **For agentic workers** This is a discussion draft. Use `superpowers:executing-plans` or `superpowers:subagent-driven-development` to carry out the checkboxes one task at a time. [한국어](2026-12-27-v44-frontend-design.ko.md)
+> **Execution record** The December 27 handoff and the user’s follow-up directed the six steps. This file retains the original observations and planning checklists. See [integration results and the screen matrix](../research/2026-12-27-v44-design-integration.md) for implementation evidence and outstanding decisions. [한국어](2026-12-27-v44-frontend-design.ko.md)
 
 **Goal** A first-time merchant can tell where they are, where they might go, what they will pay, what actually traded and what cargo remains for the next journey.
 
@@ -12,7 +12,7 @@
 
 ## Screen comparison
 
-[Local gallery of 29 captures and the mockups](file:///D:/FES-work/v44-m3-design-review/compare.ko.html). Numbers refer to gallery pairs. Originals are in `D:/FES-work/v44-m3-design-review/baseline/`. Keep the gallery and images local.
+The local review copy of `compare.ko.html` pairs the mockups with 29 captures. The numbers below refer to that gallery. Originals remain in its local `baseline/` folder.
 
 | Pairs | Observation | Proposed treatment |
 |---|---|---|
@@ -33,8 +33,8 @@ Include every screen in the system inventory. Show facilities and scene-specific
 
 ## Global constraints and ownership
 
-- Work in `D:/FES-work/v44-m3-design`. Inspect changes and keep the local branch based on the latest fit tip. Never push the client to public `origin`. Separate caches and build output on D: and avoid overlapping Rust builds and long runs.
-- Paths below are relative to `Tools/v44/native/`. Design owns CSS, images, new mockups and design documents. Trace shared styles such as `../base.css` and scope overrides to `#desk` first. The fit writer owns `src/**`, scripts, data, tests, `../index.html` and `reports/tests/`. Leave the handoffs below with that writer until fit review, engine deliveries U and V, and explicit ownership transfer.
+- Use the separate `codex/v44-m3-design` worktree. Compare incoming fit changes by path. Under the December 27 rules, retain published history and merge upstream changes at a clean point. Push each commit to the work branch, or one finished unit per push when it has an open PR. Keep builds and private evidence local. Only reviewed changes may merge into `rust-port`. Isolate build output and avoid overlapping long runs.
+- Paths below are relative to `Tools/v44/native/`. The user authorized new presentation modules and their minimal integration on the design branch, with a conflict check. Scope shared styles to `#desk` first. Use read-only native shell connections for engine-supplied values. Test the combined fit changes in an isolated directory. The original handoff list follows for traceability.
 - Keep Market Day B's dark header, warm wood, pale paper and bright sea. Use teal for selection, gold for coins and one primary action per active window, and rust for risk and cancellation. Include shape or words as additional cues. Preserve approved character art. Codex makes any new images.
 - One gold equals 100 silver. Always show both denominations for cash, including zero. Retain the existing price, fee and deposit format, fractional silver and signs. Allow for a future shift to silver-priced staples without hardcoding current widths.
 - Move or wait by week on tiles. Choosing a destination leaves travel uncommitted. For other towns' **market information**, expose only last observed prices and their age. Exclude stock, demand and estimated profit even in tooltips and accessible names. Keep unknown values unknown.
@@ -49,9 +49,9 @@ Include every screen in the system inventory. Show facilities and scene-specific
 | No branch, company required, unpublished or insufficient collateral | Explain each restriction beside the action. Unpublished values stay distinct from zero. | 4 |
 | Long translation, small window, reduced motion or input switch | Actions and focus remain visible and dismissal restores focus. | 5–6 |
 
-## Work sequence
+## Work sequence and original review checklist
 
-Review tasks 1–3 together as the first sample. Record the existing failure before changing each surface. Use the reproduction steps and paired captures below for design verification. Request new automated checks from the test owner. Numeric acceptance targets below are proposed for this plan.
+The following sequence and thresholds describe the initial proposal. Under the December 27 update, the design branch reproduced screen issues, implemented corrections and added targeted tests. Numerical targets apply to this review.
 
 ### Task 1. Selection and legibility
 
@@ -90,7 +90,7 @@ Review tasks 1–3 together as the first sample. Record the existing failure bef
 - [ ] Use Korean, English and long names. Exercise keyboard only and mixed input separately. Record selection, confirmation, Esc, focus return, reduced motion and restore. Distinguish Edge captures from installed WebView2 evidence.
 - [ ] Commit by task with explicit paths. Record files, steps, before and after, commands, outcomes and dependencies in `.superpowers/sdd/v44-m3-design/task-N-report.md`. Recheck affected paths after fixes.
 
-## Fit writer handoff
+## Original handoff list
 
 | File and element | Requested behavior and acceptance |
 |---|---|
@@ -100,4 +100,4 @@ Review tasks 1–3 together as the first sample. Record the existing failure bef
 | `insights.js` economy and published reports | Separate publication week from reference period with V. Design a seasonal view only after confirming the available query and disclosure scope. |
 | `preferences.js` at `#species`, `#language`, `desk.js` title and `story.js` | Bind appearance to the mode, preserve chapter mixtures and connect first-trade guidance, reopening and translation entries to real support. |
 
-**First review** Use the five frames to choose how far to collapse map search and whether prices and ordering have enough space alongside the merchant. Treat these as proposals pending review.
+**Initial review questions** The first five scenes compared filter density, space for the merchant and price columns, and order readability. Product approval is separate from integration checks.

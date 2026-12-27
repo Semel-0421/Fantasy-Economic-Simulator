@@ -117,7 +117,6 @@
 }
 @media (prefers-reduced-motion:reduce) {#chart {scroll-behavior:auto}}
 
-#land.generated {bottom:56px}
 #atlasPlayer {position:absolute;width:22px;height:22px;border:3px solid #fff4cf;
   background:#842f32;box-shadow:0 0 0 2px #542124;border-radius:50%;
   transform:translate(-50%,-50%);pointer-events:none;z-index:5}
@@ -188,11 +187,14 @@
 
 #desk #routeBook,#desk .cityPanel {overflow:auto;overscroll-behavior:contain}
 #desk .routeBody > p {margin:8px 0;font-size:20px}
+#desk #confirmedPath {display:block;margin:14px auto 2px;width:235px;height:auto;border:2px solid #996436;image-rendering:pixelated}
 #desk #routeBook .routeSummary {color:#135950;line-height:1.25}
 #desk #routeBook .legs {height:146px}
 #desk #routeBook .legs span {min-width:0}
 #desk #routeBook .legs img {flex-shrink:0}
-#desk #routeBook .legs b {max-width:55%;text-align:right;font-size:20px}
+#desk #routeBook .legs b {max-width:55%;text-align:right;font-size:20px;white-space:normal}
+#desk #routeBook .legs span:has(b) {flex:1}
+#desk #routeBook .legs span b {display:block;max-width:none;text-align:left}
 #desk .siteLinks {display:flex;align-items:center;gap:8px;margin:8px 0}
 #desk .siteLinks .btn {width:auto;min-height:48px;border-width:12px;padding:0 6px;font-size:20px;white-space:nowrap}
 #desk dialog:has(.siteDetails) {width:min(790px,95vw)}
@@ -227,7 +229,7 @@
 #desk #routeBook:has(.routeChoices) :is(h2,h3) {font-size:24px;margin:3px 0}
 
 #desk #routeBook .nextStop {
-  background:#15534e;color:#fff0c7;border-left:5px solid #e6ab49;
+  background:#15534e;color:#fff0c7;
   padding:8px 9px;font:21px/1.18 pixel;overflow-wrap:anywhere
 }
 #desk .goodsList .noTarget:not([aria-pressed=true],:hover) {color:#75503f;background:#fdeac4}
@@ -250,12 +252,34 @@
 #desk .routeChoices strong {letter-spacing:-.45px}
 #desk .routeChoices strong span,#desk .wayQuote p span {display:inline-block;max-width:100%}
 #desk dialog.paper:has(#ways) {width:min(1160px,94vw);max-height:92vh;font-size:20px}
-#desk .wayQuote {display:grid;grid-template-columns:minmax(0,1fr) 240px;align-items:center;gap:12px;border-top:2px solid #c78955;padding-block:10px}
-#desk .wayQuote .btn {white-space:normal;height:auto}
-#desk #ways {margin-top:9px;overflow:auto;max-height:52vh;scroll-padding:7px}
+#desk .wayQuote {display:grid;grid-template-columns:minmax(0,1fr) 190px;align-items:center;gap:12px;border-top:2px solid #c78955;padding-block:10px}
+#desk .wayQuote .btn {white-space:normal;height:auto;font-size:20px;padding-inline:5px}
+#desk #ways {margin-top:9px;overflow:auto;max-height:56vh;scroll-padding:7px}
 #desk #ways p {line-height:1.25;word-break:keep-all;overflow-wrap:anywhere}
-#desk .wayQuote p {margin:0 0 7px}
+#desk .wayQuote p {margin:0}
+#desk .wayQuote:has(canvas:not([hidden])) {grid-template-columns:170px minmax(0,1fr) 190px}
+#desk .wayQuote canvas {width:100%;background:#edcf9f;image-rendering:pixelated;border:2px solid #85502e}
+#desk dialog:has(#ways) #question {font:30px pixel;margin:0 0 10px;word-break:keep-all}
+#desk dialog:has(#ways) #question small {margin-left:24px;font-size:24px}
+#desk .wayQuote strong,#desk dialog:has(#ways) #question b {color:#175953}
+#desk dialog:has(#ways) #question b:last-child {color:#ffdf75;-webkit-text-stroke:1px #492636}
 #desk #routePriority {font:inherit;color:#14564f;background:#fff4d6;padding:3px 8px}
+#desk dialog.paper:has(#walkTile) {width:min(1060px,94vw);font:21px/1.2 pixel}
+#desk .walkSelect {display:flex;align-items:center;gap:14px}
+#desk :is(#walkTile,#roadCargo,#roadQty) {max-width:100%;min-width:0;background:#fff3d6;color:#422334;border:2px solid #986039;padding:8px;font:21px pixel}
+#desk #walkTile {flex:1}
+#desk :is(#roadCargo,#roadQty) {width:100%;margin:4px 0 9px}
+#desk #walkPreview {display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:center;margin-top:16px}
+#desk #walkPreview figure {margin:0;min-width:0;text-align:center}
+#desk #walkMap {width:100%;background:#edcf9f;image-rendering:pixelated;border:3px solid #85502e}
+#desk dialog:has(#walkTile) #question {margin:0 0 12px;font:30px pixel}
+#desk #walkPreview figcaption b {color:#175953}
+#desk #walkPreview figcaption b:last-of-type {color:#ffdf75;-webkit-text-stroke:1px #492636}
+#desk #walkSteps {margin-top:6px;color:#175953;font:20px/1.18 pixel;word-spacing:-3px;text-wrap:balance;overflow-wrap:anywhere}
+#desk #walkPreview dl {margin:0;grid-template-columns:auto minmax(0,1fr);gap:12px;word-break:keep-all;overflow-wrap:anywhere}
+#desk #walkPreview dd {text-align:right}
+#desk #walkPreview :is(dt,dd):last-of-type {padding-top:10px;border-top:2px solid #b07d56;font-weight:bold;color:#175953}
+#desk #walkTiles:enabled {background:#ffda78}
 #desk #routeBook .tripControls .btn:focus-visible,#desk #resumeRoute:focus-visible {outline:3px solid #b74620}
 
 #desk #routeBook {word-break:keep-all}

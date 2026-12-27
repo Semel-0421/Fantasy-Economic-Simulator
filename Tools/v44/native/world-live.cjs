@@ -239,6 +239,10 @@ class Chapter {
     await this.page.click('#stories')
     await this.page.click('[data-story="'+this.id+'"]')
     await this.page.waitForSelector('.storyPages',{timeout:600000})
+    await this.page.evaluate(()=>document.fonts.ready.then(()=>{}))
+    const fits=await this.page.locator('.storyPages>div').evaluateAll(panes=>
+      panes.map(p=>p.scrollWidth<=p.clientWidth+1 && p.scrollHeight<=p.clientHeight+1))
+    assert.deepEqual(fits,[true,true],'Chapter '+this.id+' goals and introduction must fit')
     return this.desk.view()
   }
   async toMap(){
@@ -702,4 +706,5 @@ async function main(){
   }))
   process.exit(failed?1:0)
 }
-main()
+if(require.main===module)main()
+module.exports={assertMapPlacement}

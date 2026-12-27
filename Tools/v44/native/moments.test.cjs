@@ -43,18 +43,18 @@ function engine(){
       Object.assign(row,{balance:view.balance,holding:good.holding})
       return structuredClone(op==='preview'?row:view)
     }
-    if(op==='previewTravel')return {to:p.destination,arrivalWeek:3,baseWeeks:1,weeks:1,fee:6,passage:0,guards:0,insurance:0,feeCurrency:0,toll:3,tollCurrency:0,affordable:true}
+    const turns=view.atlas.routes.find(r=>r.from===view.node&&r.to===p?.destination)?.turns
+    if(op==='previewTravel')return {to:p.destination,arrivalWeek:view.week+turns,baseWeeks:turns,weeks:turns,fee:6,passage:0,guards:0,insurance:0,feeCurrency:0,toll:3,tollCurrency:0,affordable:true}
     if(op==='travel'||op==='advance'){
       if(sim.refuse)throw Error('출발할 수 없습니다.')
       const events=[],j=view.journey
       if(op==='travel'){
-        const turns=view.atlas.routes.find(r=>r.from===view.node&&r.to===p.destination).turns
-        Object.assign(j,{active:true,destination:p.destination,remaining:turns,arrivalWeek:view.week+turns+1})
+        Object.assign(j,{active:true,destination:p.destination,remaining:turns,arrivalWeek:view.week+turns})
         view.balance-=9;view.settlement=null
         events.push({kind:'departure'})
       }else if(j.active && --j.remaining===0){
         j.active=false;view.node=j.destination;view.city=site(view.node)
-        events.push({kind:'arrival',destination:view.node})
+        events.push({kind:'arrival',week:view.week,destination:view.node})
       }
       view.week++
       view.ledger.push({action:op,orderWeek:view.week-1,week:view.week,destination:p?.destination,departureCost:6,toll:3,balance:view.balance,events})
@@ -90,8 +90,15 @@ async function test(){
         window.sound.length=0
       }
       watch()
+      // Time the actual input and first interactive frame, excluding driver waits on either side.
+      document.addEventListener('click',event=>{
+        if(event.target.closest('#travel,#advance'))seen.confirmed=performance.now()
+      },true)
       const cashPattern=window.english?/^Cash ([\d,]+) gold ([\d,]+) silver$/:/^현금 ([\d,]+)골드 ([\d,]+)실버$/
       const look=()=>{
+        if(seen.confirmed!=null&&seen.readyAfter==null&&document.querySelector('#desk:not([inert])')){
+          seen.readyAfter=performance.now()-seen.confirmed
+        }
         const text=document.querySelector('#cash')?.textContent
         if(text){
           const [,goldText,silverText]=cashPattern.exec(text)
@@ -112,6 +119,11 @@ async function test(){
   }
   // The answer is drawn once the screen takes input again.
   const idle=page=>page.waitForSelector('#desk:not([inert])')
+  const travelTime=async page=>{
+    await idle(page)
+    await page.waitForFunction(()=>seen.readyAfter!=null)
+    return page.evaluate(()=>seen.readyAfter)
+  }
   const settled=page=>page.waitForFunction(()=>!document.querySelector('#moments').children.length)
   const market=async page=>{await page.click('#city');await page.click('#market');await page.waitForSelector('#preview:enabled')}
   async function order(page,side,qty){
@@ -193,21 +205,17 @@ async function test(){
     await page.click('#depart')
     await page.waitForSelector('#travel')
     await page.evaluate(()=>watch())
-    const from=Date.now()
     await page.click('#travel')
-    return from
   }
   async function week(page){
     await page.click('#nextWeek')
     await page.waitForSelector('#advance')
     await page.evaluate(()=>watch())
-    const from=Date.now()
     await page.click('#advance')
-    return from
   }
   async function journeys(){
     const page=await open()
-    let from=await depart(page,1)
+    await depart(page,1)
     await page.waitForSelector('#trip')
     assert.match(await page.innerText('#trip'),/목적지 · 항구/)
     assert(!await page.isVisible('dialog'),'the quote must not cover the road')
@@ -215,26 +223,25 @@ async function test(){
     await page.waitForTimeout(1500)
     assert.match(await page.innerText('#trip small'),/^2주차 · 1주 남음 · 출발 비용 6 실버 · 통행증 3 실버$/)
     await shot(page,'trip')
-    await idle(page)
-    let took=Date.now()-from
+    let took=await travelTime(page)
     assert(took>=2950&&took<4200,'first way '+took)
     assert.equal((await seen(page)).arrival,0,'setting out is no arrival')
     // The week that arrives: a short road, then the town.
-    from=await week(page)
+    await week(page)
     await page.waitForSelector('#arrival')
     assert(!await page.isVisible('dialog'))
-    assert.equal(await page.innerText('#arrival'),'항구\n3주차 · 도착')
+    assert.equal(await page.innerText('#arrival'),'항구\n2주차 · 도착')
+    assert.equal(await page.evaluate(()=>sim.view.week),3)
     await page.waitForTimeout(700)
     await shot(page,'arrival')
-    await idle(page)
-    took=Date.now()-from
+    took=await travelTime(page)
     assert(took>=2750&&took<4200,'first arrival '+took)
     // The arrival itself, after a road that was not skipped, answers to a key.
     await depart(page,0);await page.waitForSelector('#trip');await page.waitForTimeout(300);await page.keyboard.press('Space');await idle(page)
     await week(page)
     await page.waitForSelector('#arrival')
     await page.waitForTimeout(300)
-    from=Date.now()
+    const from=Date.now()
     await page.keyboard.press('Space')
     await idle(page)
     took=Date.now()-from
@@ -246,19 +253,17 @@ async function test(){
     await week(page);await page.waitForSelector('#trip');await page.waitForTimeout(300);await page.mouse.click(640,360);await idle(page)
     assert.equal((await seen(page)).arrival,0,'one press ends the road and the arrival')
     assert.equal(await page.evaluate(()=>sim.view.node),0)
-    from=await depart(page,1)
-    await idle(page)
-    took=Date.now()-from
+    await depart(page,1)
+    took=await travelTime(page)
     assert(took>=950&&took<2200,'known way '+took)
     // A press while the engine still works waits for its answer, and reaches no button of the next screen.
     await page.evaluate(()=>{sim.delay=1200})
-    from=await week(page)
+    await week(page)
     await page.waitForSelector('#trip')
     await page.waitForTimeout(400)
     await page.keyboard.press('Enter')
     assert.doesNotMatch(await page.innerText('#trip small'),/·/,'no result before the answer')
-    await idle(page)
-    took=Date.now()-from
+    took=await travelTime(page)
     assert(took>=1150&&took<2200,'skipped '+took)
     assert.equal(await page.locator('dialog').count(),0)
     assert.equal(await page.locator('#trip').count(),0)
@@ -268,9 +273,9 @@ async function test(){
     assert.equal((await seen(page)).trip,0)
     // The engine refuses: the scene leaves at once, with the reason.
     await page.evaluate(()=>{sim.refuse=true})
-    from=await depart(page,2)
+    await depart(page,2)
     await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('출발할 수 없습니다'))
-    assert(Date.now()-from<2000)
+    assert(await travelTime(page)<2000)
     assert.equal(await page.locator('#trip').count(),0)
     await page.close()
   }
@@ -295,9 +300,8 @@ async function test(){
     let now=await seen(page)
     assert.deepEqual([now.cash,now.coins,now.delta,now.bounce],[['500','491'],0,null,0],'at once')
     assert(now.sound.includes(paid),'the sound stays')
-    const from=await depart(page,1)
-    await idle(page)
-    assert(Date.now()-from<2000)
+    await depart(page,1)
+    assert(await travelTime(page)<2000)
     await week(page)
     await idle(page)
     now=await seen(page)

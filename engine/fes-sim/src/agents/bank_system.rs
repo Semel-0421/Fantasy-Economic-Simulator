@@ -8,7 +8,6 @@ use super::banks::{AuctionTable, BankState, LoanTable, MarginState};
 use super::credit::BondOffers;
 use super::facilities::{FacilityTable, MODE_AUTOMATED, OWNER_NPC, OWNER_PLAYER};
 use super::groups::GroupTable;
-use super::money_ledger::family_at_node;
 use super::orders::MerchantTripStats;
 use super::player::PlayerState;
 use super::private_banks::deposits::{
@@ -32,7 +31,9 @@ use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use std::sync::Arc;
 
+mod auction_buyers;
 mod pending_titles;
+use auction_buyers::AuctionBuyers;
 use pending_titles::PendingTitles;
 
 /// C# `FinanceOrder.Banks`.
@@ -183,15 +184,19 @@ impl Bank<'_> {
         world.probe().count_with(Counter::AuctionRows, || {
             world.get::<AuctionTable>().count() as u64
         });
-        let mut titles = None;
+        // Both are read again after a sale; a refusal changes nothing.
+        let mut read = None;
         for a in (0..self.world.get::<AuctionTable>().count()).rev() {
             if self.turn < self.world.get::<AuctionTable>().closes_turn[a] {
                 continue;
             }
             self.world.probe().count(Counter::AuctionDue, 1);
-            let held = titles.get_or_insert_with(|| self.build_titles());
-            if self.close(a, held) {
-                titles = None;
+            let (titles, buyers) = read.get_or_insert_with(|| {
+                let buyers = AuctionBuyers::build(self.world, self.r);
+                (self.build_titles(), buyers)
+            });
+            if self.close(a, titles, buyers) {
+                read = None;
             }
         }
     }
@@ -403,7 +408,7 @@ impl Bank<'_> {
 
     /// Keep a seized facility in custody until a bidder can pay. Returns whether it was handed
     /// over; a refusal leaves the world as it was. Its shelf lots pass with it, as its cash does.
-    fn close(&mut self, a: usize, titles: &PendingTitles) -> bool {
+    fn close(&mut self, a: usize, titles: &PendingTitles, buyers: &AuctionBuyers) -> bool {
         let auctions = self.world.get::<AuctionTable>();
         let (f, lender) = (auctions.facility[a] as usize, LenderId(auctions.lender[a]));
         if self.has_pending_title(titles, f) {
@@ -412,7 +417,8 @@ impl Bank<'_> {
         }
         let claim = auctions.for_player_loan[a];
         let for_player_loan = claim != 0;
-        let (bid, reserve) = (auctions.player_bid[a], auctions.reserve_price[a]);
+        let bid = auctions.player_bid[a];
+        let reserve = auctions.reserve_at(a, &self.r.db.config, self.turn);
         let node = self.world.get::<FacilityTable>().node[f];
         let facility_continent = self.r.nodes.continent[node as usize];
         let continent = nation_continent(self.r, lender.nation(self.world));
@@ -425,25 +431,32 @@ impl Bank<'_> {
         };
         let first = self.world.journal.records().len();
         let clears = |price, bank: &Self| bank.reserve_clears(price, facility_continent, continent);
+        // The player wins only with the coins for the bid and the arrears together.
         let won = bid >= reserve
             && bid > 0
             && clears(bid, self)
-            && self.pay(facility_continent, payee, bid);
+            && self.player_means(facility_continent)
+                >= bid.saturating_add(self.buyers_contribution(f, true));
+        if won {
+            self.pay(facility_continent, payee, bid, TransferKind::Seizure);
+        }
         let price = if won { bid } else { reserve };
-        if !won {
-            let failure = self.lost_auction_refusal(f, node, price, clears(price, self));
-            if let Some(reason) = failure {
+        let found = if won {
+            Ok((self.players_group(), Counter::AuctionToPlayer))
+        } else {
+            self.reserve_buyer(f, price, clears(price, self), buyers)
+        };
+        let (buyer, tier) = match found {
+            Ok(found) => found,
+            Err(reason) => {
                 self.world.probe().count(reason, 1);
                 return false;
             }
-            let family = family_at_node(self.world, node);
-            let paid = transfer(
-                self.world,
-                Account::Group(family),
-                payee,
-                price,
-                TransferKind::Seizure,
-            );
+        };
+        self.world.probe().count(tier, 1);
+        if !won {
+            let payer = Account::Group(buyer);
+            let paid = transfer(self.world, payer, payee, price, TransferKind::Seizure);
             assert_eq!(paid, price);
         }
         self.world.get_mut::<AuctionTable>().remove_row_swap_back(a);
@@ -463,7 +476,7 @@ impl Bank<'_> {
                 .link_foreign(facility_continent, continent, first);
         }
         self.distribute_auction_proceeds(f, lender, claim, value);
-        self.hand_over(f, node, won, for_player_loan);
+        self.hand_over(f, buyer, won, for_player_loan);
         self.events.publish(AuctionClosed {
             facility: f as i32,
             won_by_player: won,
@@ -473,28 +486,45 @@ impl Bank<'_> {
         true
     }
 
-    /// Why a lost auction cannot be settled by the bank, if it cannot.
-    fn lost_auction_refusal(
+    /// The family that buys an auction nobody won at its reserve `price`, or why none does.
+    fn reserve_buyer(
         &self,
         f: usize,
-        node: i32,
         price: i64,
         clears: bool,
-    ) -> Option<Counter> {
+        buyers: &AuctionBuyers,
+    ) -> Result<(i32, Counter), Counter> {
+        #[cfg(feature = "testing")]
+        assert_eq!(*buyers, AuctionBuyers::build(self.world, self.r));
+        if !clears {
+            return Err(Counter::AuctionFailReserve);
+        }
+        let node = self.world.get::<FacilityTable>().node[f];
+        let needed = price.saturating_add(self.buyers_contribution(f, false));
+        let found = buyers.first_able(self.world, self.r, node, needed)?;
+        if asking_price(self.world, self.r, f) <= needed {
+            return Err(Counter::AuctionFailAsking);
+        }
+        Ok(found)
+    }
+
+    /// What a buyer pays into the facility beside the price: the player brings a cash below zero
+    /// to zero, a family pays its new manager's starting cash (DEC-061).
+    fn buyers_contribution(&self, f: usize, player: bool) -> i64 {
         let facilities = self.world.get::<FacilityTable>();
         let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
-        let start = self.r.db.config.facility_start_cash[tier];
-        let needed = price.saturating_add(start.saturating_sub(facilities.cash[f]).max(0));
-        let family = family_at_node(self.world, node);
-        if !clears {
-            Some(Counter::AuctionFailReserve)
-        } else if family < 0 || self.world.get::<GroupTable>().cash[family as usize] < needed {
-            Some(Counter::AuctionFailBuyer)
-        } else if asking_price(self.world, self.r, f) <= needed {
-            Some(Counter::AuctionFailAsking)
+        let least = if player {
+            0
         } else {
-            None
-        }
+            self.r.db.config.facility_start_cash[tier]
+        };
+        least.saturating_sub(facilities.cash[f]).max(0)
+    }
+
+    fn players_group(&self) -> i32 {
+        let groups = self.world.get::<GroupTable>();
+        let own = groups.is_player.iter().position(|&player| player != 0);
+        own.map_or(-1, |g| g as i32)
     }
 
     fn reserve_clears(&self, price: i64, from: i32, to: i32) -> bool {
@@ -566,16 +596,8 @@ impl Bank<'_> {
         desk.write_off_facility(f, reserve_account, (value, repaid), own);
     }
 
-    fn hand_over(&mut self, f: usize, node: i32, won: bool, for_player_loan: bool) {
+    fn hand_over(&mut self, f: usize, group: i32, won: bool, for_player_loan: bool) {
         let config = &self.r.db.config;
-        let group = if won {
-            let groups = self.world.get::<GroupTable>();
-            (0..groups.count())
-                .position(|g| groups.is_player[g] != 0)
-                .map_or(-1, |g| g as i32)
-        } else {
-            family_at_node(self.world, node)
-        };
         leave_board(self.world, self.events, self.turn, f);
         let owner = if won { OWNER_PLAYER } else { OWNER_NPC };
         crate::stats::set_facility_title(self.world, f, owner, group);
@@ -588,19 +610,13 @@ impl Bank<'_> {
         } else if for_player_loan {
             facilities.warehouse_claim_until[f] = self.turn + config.lost_warehouse_weeks;
         }
-        if !won {
-            // The buyer pays the price, and its new manager's starting cash, from its cash
-            // (DEC-061).
-            let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
-            let start = config.facility_start_cash[tier];
-            let need = start.saturating_sub(facilities.cash[f]).max(0);
-            let paid = transfer(
-                self.world,
-                Account::Group(group),
-                Account::Facility(f as i32),
-                need,
-                TransferKind::Transfer,
-            );
+        let continent = self.r.nodes.continent[facilities.node[f] as usize];
+        let (need, kind) = (self.buyers_contribution(f, won), TransferKind::Transfer);
+        let payee = Account::Facility(f as i32);
+        if won {
+            self.pay(continent, payee, need, kind);
+        } else {
+            let paid = transfer(self.world, Account::Group(group), payee, need, kind);
             assert_eq!(paid, need);
         }
         let money = self.world.get::<FacilityTable>().cash[f]
@@ -609,29 +625,31 @@ impl Bank<'_> {
         self.world.get_mut::<FacilityTable>().negative_cash_weeks[f] = 0;
     }
 
-    /// A winning bid is paid from the coins of the facility's continent, then deposits there.
-    fn pay(&mut self, continent: i32, payee: Account, amount: i64) -> bool {
-        let accounts: Vec<Account> = (0..self.r.banks.nation_count(self.r.nodes))
+    fn player_deposits(&self, continent: i32) -> Vec<Account> {
+        (0..self.r.banks.nation_count(self.r.nodes))
             .filter(|&nation| nation_continent(self.r, nation) == continent)
             .flat_map(|nation| player_accounts(self.world, nation))
-            .collect();
-        // A bid is voluntary: it never draws the margin a deposit holds on short sales.
-        let held = accounts
-            .iter()
-            .map(|&a| spendable_in(self.world, self.r, a));
-        let deposits: i64 = held.sum();
-        let coins = self.world.get::<PlayerState>().coins[continent as usize].max(0);
-        if coins.saturating_add(deposits) < amount {
-            return false;
-        }
-        let kind = TransferKind::Seizure;
+            .collect()
+    }
+
+    /// The coins of a continent the player can pay for a facility: those carried and the deposits
+    /// there. A bid is voluntary: it never draws the margin a deposit holds on short sales.
+    fn player_means(&self, continent: i32) -> i64 {
+        let accounts = self.player_deposits(continent).into_iter();
+        let deposits: i64 = accounts.map(|a| spendable_in(self.world, self.r, a)).sum();
+        let coins = self.world.get::<PlayerState>().coins[continent as usize];
+        coins.max(0).saturating_add(deposits)
+    }
+
+    /// Pays `amount` of the player's `player_means`, the coins carried first.
+    fn pay(&mut self, continent: i32, payee: Account, amount: i64, kind: TransferKind) {
         let purse = Account::Player(continent);
         let mut rest = amount - transfer(self.world, purse, payee, amount, kind);
-        for account in accounts {
+        for account in self.player_deposits(continent) {
             let draw = rest.min(spendable_in(self.world, self.r, account));
             rest -= pay_from(self.world, account, payee, draw, kind);
         }
-        true
+        assert_eq!(rest, 0, "the means were read before");
     }
 }
 
@@ -668,6 +686,8 @@ pub fn interest(yearly_rate: Fx, amount: i64, term_weeks: i32) -> i64 {
 #[path = "bank_statistics_tests.rs"]
 mod statistics_tests;
 
+#[cfg(test)]
+mod auction_rule_tests;
 #[cfg(test)]
 mod auction_title_tests;
 #[cfg(test)]

@@ -81,7 +81,7 @@ impl Rig {
         }
     }
 
-    fn reload(&mut self) {
+    pub(super) fn reload(&mut self) {
         let saved = self.sim.save();
         let ctx = self.sim.context();
         let db = (*ctx.services.database).clone();
@@ -243,11 +243,12 @@ fn the_old_group_keeps_its_own_cost_lines_when_it_buys_back() {
 
 #[test]
 fn the_player_starts_afresh_with_a_won_facility() {
-    for cash in [900, -40] {
+    for (cash, settled) in [(900, 900), (0, 0), (-40, 0)] {
         let mut rig = Rig::new();
         let (f, bid) = (rig.f, 8);
+        let coins = bid + settled - cash;
         let world = &mut rig.sim.context_mut().world;
-        world.get_mut::<PlayerState>().coins.fill(bid);
+        world.get_mut::<PlayerState>().coins.fill(coins);
         world.get_mut::<AuctionTable>().player_bid[0] = bid;
         let facilities = world.get_mut::<FacilityTable>();
         (facilities.cash[f], facilities.negative_cash_weeks[f]) = (cash, 3);
@@ -257,14 +258,27 @@ fn the_player_starts_afresh_with_a_won_facility() {
         taxes.facility_dividends.resize(rows, 0);
         (taxes.facility_start[f], taxes.facility_dividends[f]) = (100, 25);
 
+        let (before, first) = (rig.coins(), rig.sim.world().journal.records().len());
+
         rig.close_due();
 
-        let world = rig.sim.world();
+        assert_eq!(rig.coins(), before);
+        let ctx = rig.sim.context();
+        let (world, nodes) = (&ctx.world, ctx.services.get::<NodeTable>());
         let facilities = world.get::<FacilityTable>();
         assert_eq!(facilities.owner[f], OWNER_PLAYER);
-        assert_eq!(facilities.cash[f], cash, "the bid settles no arrears");
+        assert_eq!(facilities.cash[f], settled);
         assert_eq!(facilities.negative_cash_weeks[f], 0);
-        assert_eq!(world.get::<IncomeTaxState>().facility_profit(f, cash), 0);
+        let profit = world.get::<IncomeTaxState>().facility_profit(f, settled);
+        assert_eq!(profit, 0);
+        let continent = nodes.continent[facilities.node[f] as usize];
+        assert_eq!(world.get::<PlayerState>().coins[continent as usize], 0);
+        let into = world.journal.records()[first..]
+            .iter()
+            .filter(|row| row.payee == Account::Facility(f as i32) && row.amount > 0);
+        let rows: Vec<_> = into.map(|row| (row.payer, row.amount, row.kind)).collect();
+        let arrears = (Account::Player(continent), -cash, TransferKind::Transfer);
+        assert_eq!(rows, if cash < 0 { vec![arrears] } else { vec![] });
     }
 }
 

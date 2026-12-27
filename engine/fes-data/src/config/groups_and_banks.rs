@@ -50,6 +50,16 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     }
     c.auction_reserve_share =
         r.permille("bank.auction_reserve_permille", c.auction_reserve_share)?;
+    c.auction_cut_weeks = r.int("bank.auction_cut_weeks", c.auction_cut_weeks)?;
+    if c.auction_cut_weeks < 1 {
+        return Err(bad("config.csv: bank.auction_cut_weeks must be >= 1."));
+    }
+    for (key, share) in [
+        ("bank.auction_cut_permille", &mut c.auction_cut_permille),
+        ("bank.auction_floor_permille", &mut c.auction_floor_permille),
+    ] {
+        *share = super::statistics::permille(r, key, *share)?;
+    }
     Ok(())
 }
 

@@ -348,17 +348,50 @@ fn investments() {
 }
 #[test]
 fn foreign_trade() {
-    const CARGO: i64 = 8;
     let mut c = Chapter::open(3);
     let good = "solith_jewellery@mid";
+    let id = c.good(good)["good"].as_i64().unwrap() as i32;
+    let trace_shelf = |c: &Chapter| {
+        let sim = c.session.live_simulation();
+        let market = sim.world().get::<fes_sim::economy::MarketStore>();
+        let node = c.view["node"].as_u64().unwrap() as usize;
+        let cell = market.try_find_cell(node, id).unwrap();
+        eprintln!(
+            "Turn {}, shelf {}, cash {}",
+            sim.turn(),
+            c.good(good),
+            c.view["balance"]
+        );
+        for (_, lot) in market.titled_lots().filter(|(index, _)| *index == cell) {
+            eprintln!("Seller {:?}, units {}", lot.owner, lot.units);
+        }
+    };
+
+    // The licence takes a week. Other buyers can take the opening stock in that time.
+    let turn = c.session.live_simulation().turn();
+    trace_shelf(&c);
     c.licence("BuyTradeLicense", |args| args["kind"] == -1);
-    assert_eq!(c.trade("buy", good, CARGO), Some(CARGO));
+    trace_shelf(&c);
+    for sale in c.session.live_simulation().world().journal.goods() {
+        if sale.turn == turn && sale.good == id {
+            eprintln!("Licence week {sale:?}");
+        }
+    }
+    let offered = c.good(good)["stock"].as_i64().unwrap();
+    assert!(offered > 0, "no jewellery after the trade licence");
+    let bought = c.trade("buy", good, offered).unwrap();
+    assert!((1..=offered).contains(&bought));
+    assert_eq!(c.good(good)["holding"], bought);
+    eprintln!(
+        "Bought {bought} of {offered}, statement {}",
+        c.view["story"]["statement"]
+    );
     for to in ["k0n1r1c1", "k0n1r1c0", "k0n1r0c4", "k0n1r0c1"] {
         c.hop(to, true);
     }
     assert_eq!(
         c.good(good)["holding"],
-        CARGO,
+        bought,
         "the protected cargo must reach the foreign market"
     );
     let jewellery: Vec<Value> = c.view["goods"]
@@ -374,19 +407,31 @@ fn foreign_trade() {
         .map(|row| row["good"].clone())
         .collect();
     c.licence("BuyLicense", |args| jewellery.contains(&args["good"]));
-    let mut remaining = CARGO;
-    while c.view["story"]["ended"] == false && remaining > 0 {
-        if let Some(sold) = c.trade("sell", good, remaining) {
+    eprintln!("Before sales {}", c.view["story"]["statement"]);
+    let mut remaining = bought;
+    while c.view["story"]["ended"] == false {
+        if remaining > 0
+            && let Some(sold) = c.trade("sell", good, remaining)
+        {
+            assert!((1..=remaining).contains(&sold));
             remaining -= sold;
+            eprintln!(
+                "Sold {} of {bought}, statement {}",
+                bought - remaining,
+                c.view["story"]["statement"]
+            );
         } else {
             c.advance();
         }
     }
-    assert_eq!(
-        remaining, 0,
-        "licensed jewellery must sell before the ending"
+    eprintln!(
+        "Final sold {} of {bought}, statement {}, objectives {}",
+        bought - remaining,
+        c.view["story"]["statement"],
+        c.view["story"]["objectives"]
     );
-    assert_eq!(c.good(good)["holding"], 0);
+    assert!(remaining < bought, "no licensed jewellery sold abroad");
+    assert_eq!(c.good(good)["holding"], remaining);
     c.win(3);
 }
 

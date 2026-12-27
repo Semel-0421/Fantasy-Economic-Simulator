@@ -141,6 +141,11 @@ fn greet(view: &mut Value, payload: &Value) -> Result<bool, &'static str> {
 }
 
 impl Session {
+    #[cfg(test)]
+    pub(crate) fn live_simulation(&self) -> &fes_sim::Simulation {
+        &self.live.as_ref().unwrap().0
+    }
+
     pub fn new(path: PathBuf) -> Self {
         Self {
             live: None,

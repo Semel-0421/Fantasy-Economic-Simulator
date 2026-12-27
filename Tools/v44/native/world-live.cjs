@@ -561,17 +561,21 @@ const groups = {
   async chapter3(desk){
     const c = new Chapter(desk,3)
     const v = await c.open()
-    const stock = v.goods.find(g=>g.name==='solith_jewellery@mid')
+    const good = 'solith_jewellery@mid'
     await c.counter('BuyTradeLicense')
     const kind = v.actions.find(a=>a.op==='BuyTradeLicense').options.findIndex(o=>o.args.kind===-1)
     await desk.page.selectOption('#choice',String(kind))
     await c.commit()
-    const bought = await c.order('buy','solith_jewellery@mid',8)
+    const {stock,price} = (await desk.view()).goods.find(g=>g.name===good)
+    assert(stock>0,'no jewellery after the trade licence')
+    const bought = await c.order('buy',good,stock)
+    assert(bought && bought.qty>0 && bought.qty<=stock)
     await c.hop('k0n1r1c1',true)
     await c.resume()
     for(const to of ['k0n1r1c0','k0n1r0c4','k0n1r0c1']) await c.hop(to,true)
     // A licence covers a good in every grade, so its option carries another grade's number.
     const now = await desk.view()
+    assert.equal(now.goods.find(g=>g.name===good).holding,bought.qty)
     const jewellery = new Set(now.goods.filter(g=>g.name.startsWith('solith_jewellery@')).map(g=>g.good))
     const options = now.actions.find(a=>a.op==='BuyLicense').options
     await c.counter('BuyLicense')
@@ -579,11 +583,15 @@ const groups = {
     await c.commit()
     let sold = 0
     while(!(await desk.view()).story.ended && sold<bought.qty){
-      const row = await c.order('sell','solith_jewellery@mid',bought.qty-sold)
+      const row = await c.order('sell',good,bought.qty-sold)
       if(row) sold += row.qty
       else await c.week()
     }
-    return {stock:stock.stock,price:stock.price,bought:bought.qty,sold,...await c.finish(30)}
+    assert(sold>0 && sold<=bought.qty)
+    assert.equal((await desk.view()).goods.find(g=>g.name===good).holding,bought.qty-sold)
+    const end = await c.finish(30)
+    assert(end.goals.length && end.goals.every(([,done])=>done))
+    return {stock,price,bought:bought.qty,sold,...end}
   },
   async saves(desk){
     const {bridge,page} = desk

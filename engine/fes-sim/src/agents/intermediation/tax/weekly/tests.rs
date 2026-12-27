@@ -215,6 +215,42 @@ fn r80_arrears_distribute_only_on_actual_collection_including_rank_four() {
         .valid_allotment_accounts(&world, &table.intermediation.debts));
 }
 
+/// The interest of a late tax is shared out with the tax, and the ledger still names the debt.
+#[test]
+fn r80_shares_out_the_interest_of_a_late_tax() {
+    let (mut world, nodes) = fixture(0);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    enter(&mut world, period, 12, 100_000);
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
+    let owed = |world: &WorldState| world.get::<ContractTable>().intermediation.debts.clone();
+    assert_eq!(owed(&world)[0].outstanding, 20_000);
+
+    world.get_mut::<SimClock>().turn = 14;
+    crate::agents::intermediation::interest::grow_late_debts(
+        &mut world,
+        &SimulationConfig::defaults(),
+    );
+    assert_eq!(owed(&world)[0].outstanding, 20_038);
+    reload_contract_table(&mut world);
+    let coins = TransferKind::Seeding;
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::Group(0),
+        20_038,
+        coins,
+    );
+    settle(&mut world, &nodes);
+    assert!(owed(&world).is_empty());
+    let (noble, state) = (Account::Noble(home), Account::BankReserve(0));
+    assert_eq!(noble.spendable(&world), Some(16_031));
+    assert_eq!(state.spendable(&world), Some(4_007));
+}
+
 #[test]
 fn pending_assessment_equals_what_the_assessment_posts() {
     for (last_week, net) in [(100, 20), (-40, -8)] {
@@ -593,13 +629,6 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     world.get_mut::<GroupTable>().node[0] = home;
     *world.get_mut::<BankState>() = BankState::new(2, 2);
     world.add(CurrencyState::new(2)).unwrap();
-    transfer(
-        &mut world,
-        Account::Genesis,
-        Account::InternationalReserve(0),
-        100,
-        TransferKind::Seeding,
-    );
     let old = open(&mut world, 0, 0, 200);
     enter(&mut world, old, 11, 100);
     world.get_mut::<SimClock>().turn = 12;
@@ -607,6 +636,17 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     assert_eq!(world.get::<BankState>().reserve[0], 0);
     world.get_mut::<SimClock>().turn = 13;
     assess_at_opening(&mut world, &nodes, Fx::from_permille(100));
+    settle(&mut world, &nodes);
+    assert_eq!(world.get::<BankState>().reserve[0], 0);
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::InternationalReserve(0),
+        100,
+        TransferKind::Seeding,
+    );
+    world.get_mut::<SimClock>().turn = 14;
+    settle_with_fee(&mut world, &nodes, Fx::from_permille(100));
     let old_key = TaxQuarterKey {
         quarter: 0,
         period: old,
@@ -627,10 +667,10 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     assert!(world
         .get_mut::<ContractTable>()
         .company_tax
-        .close_period(old, 14));
-    let new = open(&mut world, 14, 1, 200);
+        .close_period(old, 15));
+    let new = open(&mut world, 15, 1, 200);
     world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_ratio(1, 2);
-    enter(&mut world, new, 14, 100);
+    enter(&mut world, new, 15, 100);
     settle(&mut world, &nodes);
     settle(&mut world, &nodes);
 
@@ -645,10 +685,36 @@ fn r18_quarter_close_fx_fee_survives_reload_and_enters_the_next_jurisdiction_onc
     assert!(expenses.next().is_none());
     assert_eq!(
         (expense.week, expense.period, expense.currency),
-        (14, new, 1)
+        (15, new, 1)
     );
     assert_eq!(expense.to_jurisdiction_raw, Fx::ONE_RAW);
     assert_eq!(expense.amount, TaxAmount::from_coins(2));
+}
+
+#[test]
+fn the_fee_of_a_tax_paid_at_the_opening_is_deducted_once() {
+    let (mut world, mut nodes) = fixture(200);
+    let home = nodes.level_start(WorldLevel::Nation) + 1;
+    nodes.continent[home as usize] = 1;
+    world.get_mut::<GroupTable>().node[0] = home;
+    *world.get_mut::<BankState>() = BankState::new(2, 2);
+    world.add(CurrencyState::new(2)).unwrap();
+    let period = open(&mut world, 0, 0, 200);
+    enter(&mut world, period, 12, 100);
+    let fee_rate = Fx::from_permille(100);
+    settle_with_fee(&mut world, &nodes, fee_rate);
+    world.get_mut::<BankState>().international_reserve[0] = 100;
+    world.get_mut::<SimClock>().turn = 13;
+    assess_at_opening(&mut world, &nodes, fee_rate);
+    assert_eq!(world.journal.records().last().unwrap().amount, 2);
+    for week in 13..16 {
+        world.get_mut::<SimClock>().turn = week;
+        settle_with_fee(&mut world, &nodes, fee_rate);
+    }
+    let books = world.get::<ContractTable>().company_tax.accruals().iter();
+    let fees = books.filter(|entry| entry.kind == TaxEntryKind::ExchangeFee);
+    let booked: Vec<_> = fees.map(|fee| (fee.week, fee.amount)).collect();
+    assert_eq!(booked, [(13, TaxAmount::from_coins(2))]);
 }
 
 #[test]

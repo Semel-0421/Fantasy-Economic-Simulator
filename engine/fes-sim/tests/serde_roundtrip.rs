@@ -6,6 +6,7 @@ use common::build_sample;
 use fes_sim::agents::private_banks::BankPolicy;
 use fes_sim::agents::receipts::{ReceiptId, ReceiptStatus, Side};
 use fes_sim::agents::travel::PlayerArrived;
+use fes_sim::commands::securities::SharesSold;
 use fes_sim::views::BankView;
 use fes_sim::{views, PlayerCommand, SimEventRecord};
 use serde::{de::DeserializeOwned, Serialize};
@@ -190,6 +191,7 @@ fn the_command_preview_round_trips() {
         )),
         purse: views::PurseView {
             node: 1,
+            on_the_road: false,
             local_continent: 0,
             coins: vec![2],
             travel_destination: -1,
@@ -208,18 +210,34 @@ fn the_command_preview_round_trips() {
         consignments: vec![],
         trades: vec![],
         consignment_changes: vec![],
+        share_sales: vec![],
     };
     round_trip(&preview);
     assert_eq!(
         serde_json::to_string(&preview).unwrap(),
         concat!(
             r#"{"error":{"code":"NoFunds","args":[["need",5]],"text":"short"},"#,
-            r#""purse":{"node":1,"local_continent":0,"coins":[2],"travel_destination":-1,"#,
+            r#""purse":{"node":1,"on_the_road":false,"local_continent":0,"coins":[2],"travel_destination":-1,"#,
             r#""arrival_turn":-1,"deposits":[],"loans":[],"bonds":[]},"#,
             r#""cargo":{"cart":[],"warehouses":[],"ship_owned":false,"ship_docked_at":-1},"#,
             r#""stock":[[3,7]],"consignments":[],"trades":[],"consignment_changes":[]}"#,
         )
     );
+    let sold = SharesSold {
+        facility: 1,
+        requested: 5,
+        to_group: 2,
+        to_households: 1,
+        price: 100,
+        coins: 300,
+        continent: 0,
+        turn: 9,
+    };
+    round_trip(&CommandPreview {
+        share_sales: vec![sold],
+        ..preview
+    });
+    round_trip(&SimEventRecord::SharesSold(sold));
 }
 
 #[test]

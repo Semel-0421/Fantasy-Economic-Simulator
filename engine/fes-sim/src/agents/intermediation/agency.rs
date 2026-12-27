@@ -466,7 +466,8 @@ pub(crate) fn settle_sale(
         gross,
         commission,
     });
-    terms.commission_balance += commission - paid;
+    let unpaid = terms.commission_debt(commission - paid, turn);
+    contracts.intermediation.debts.extend(unpaid);
     add_claim(
         contracts,
         id,
@@ -474,6 +475,35 @@ pub(crate) fn settle_sale(
         turn,
         reimbursement - reimbursed,
     );
+}
+
+impl AgencyTerms {
+    /// What the consignor still owes the agent of a commission due in `week`.
+    fn commission_debt(&self, outstanding: i64, week: i32) -> Option<Debt> {
+        (outstanding > 0).then_some(Debt {
+            debtor: self.consignor,
+            creditor: self.custodian,
+            currency: self.currency,
+            kind: DebtKind::Commission,
+            accrual_turn: week,
+            row: None,
+            outstanding,
+        })
+    }
+}
+
+/// The unpaid commissions of a save before version 16 become debts of the week of loading. A later
+/// save holds none.
+pub(crate) fn owe_older_commissions(world: &mut WorldState) {
+    let week = world.get::<crate::SimClock>().turn;
+    let Some(contracts) = world.try_get_mut::<ContractTable>() else {
+        return;
+    };
+    let state = &mut contracts.intermediation;
+    for terms in state.agencies.values_mut() {
+        let unpaid = std::mem::take(&mut terms.commission_balance);
+        state.debts.extend(terms.commission_debt(unpaid, week));
+    }
 }
 
 fn pay(
@@ -785,7 +815,6 @@ fn invalid_shelf_activity(
 ) -> bool {
     terms.penalty < 0
         || !(0..=terms.penalty).contains(&terms.penalty_balance)
-        || terms.commission_balance < 0
         || terms.recalls < 0
         || terms.cash_compensated_units < 0
         || terms.losses.iter().any(|loss| loss.units <= 0)

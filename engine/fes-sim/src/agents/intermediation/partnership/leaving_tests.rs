@@ -24,7 +24,7 @@ pub(in super::super) fn leave(firm: &mut Firm, row: usize) -> Leaving {
 }
 
 /// The whole exit of a forced member, without a receiver of its own.
-pub(in super::super) fn dismiss(firm: &mut Firm, row: usize) {
+pub(crate) fn dismiss(firm: &mut Firm, row: usize) {
     let (company, row) = (firm.company, firm.rows[row]);
     assert!(release(firm.ctx_mut(), row, company, None, true, false).unwrap());
 }

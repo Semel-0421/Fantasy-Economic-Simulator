@@ -224,6 +224,12 @@ pub(crate) fn begin_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         .services
         .try_get::<crate::builder::ContractsRemoved>()
         .is_none();
+    if contracts {
+        ctx.timed("begin:grow_late_debts", |ctx| {
+            let config = &ctx.services.database.config;
+            crate::agents::intermediation::interest::grow_late_debts(&mut ctx.world, config);
+        });
+    }
     let moving = contracts && relocation::opening_has_relocations(&ctx.world);
     if moving {
         // Collect the transient facility requests before an opening FX posting closes that window.

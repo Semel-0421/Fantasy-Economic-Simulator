@@ -308,6 +308,14 @@ impl WorldState {
                 "invalid saved partnership or merchant exit".into(),
             ));
         }
+        let week = self
+            .try_get::<crate::SimClock>()
+            .map_or(0, |clock| clock.turn);
+        if !table.late_by(week) {
+            return Err(SimError::Invalid(
+                "a saved carriage is late since a week to come".into(),
+            ));
+        }
         let state = &table.intermediation;
         if state.spin_off_claims.values().any(|claim| {
             !self.is_title_owner(Account::Group(claim.creditor))

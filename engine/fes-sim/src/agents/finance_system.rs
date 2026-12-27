@@ -56,6 +56,12 @@ pub struct StatisticsPublished {
     pub year: i32,
 }
 
+/// The government's yearly base rate: the national banks' loan rate and the statutory rates build
+/// on it.
+pub fn base_rate(config: &SimulationConfig) -> Fx {
+    config.loan_interest_per_year
+}
+
 /// C# `FinanceRules.LoanRate`: the base rate, raised as the reserve ratio falls below the target
 /// up to the cap, and lifted by a rate spike or (when configured) a credit crunch.
 pub fn loan_rate(config: &SimulationConfig, reserve_ratio: Fx, event: u8) -> Fx {
@@ -70,7 +76,7 @@ pub fn loan_rate(config: &SimulationConfig, reserve_ratio: Fx, event: u8) -> Fx 
             )
         };
     }
-    let rate = config.loan_interest_per_year * multiplier;
+    let rate = base_rate(config) * multiplier;
     let lifted = event == RATE_SPIKE || (event == CREDIT_CRUNCH && config.crunch_lifts_rates);
     if lifted {
         rate * config.rate_spike_multiplier

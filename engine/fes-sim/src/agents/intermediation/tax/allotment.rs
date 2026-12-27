@@ -144,6 +144,15 @@ impl CompanyTaxLedger {
         self.allotment.cash.entry(id).or_default()
     }
 
+    /// The interest of a late tax belongs to the period that is paid last.
+    pub(crate) fn grow_arrear(&mut self, debt: &Debt, interest: i64) {
+        let key = SettlementKey::from_debt(debt).filter(|_| debt.kind == DebtKind::Tax);
+        let payment = key.and_then(|key| self.allotment.tax_arrears.get_mut(&key));
+        if let Some(part) = payment.and_then(|payment| payment.arrears.last_mut()) {
+            part.principal += interest;
+        }
+    }
+
     pub(crate) fn has_allotment_state(&self) -> bool {
         !self.allotment.is_empty()
     }

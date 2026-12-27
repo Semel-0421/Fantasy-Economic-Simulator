@@ -12,6 +12,7 @@ use crate::agents::groups::{
     KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_COMPANY_ESTATE, KIND_TRADING_COMPANY,
 };
 use crate::agents::income_tax::{close_annual_tax_window, reopen_merchant_annual_window};
+use crate::agents::intermediation::arrears::{restore_linked_tolls, take_tolls};
 use crate::agents::intermediation::creditor_payment::pay_creditor;
 use crate::agents::intermediation::expected_profit::{QuarterlyRoleForecasts, SpecialistRole};
 use crate::agents::intermediation::hiring::Conversion;
@@ -867,53 +868,51 @@ fn collect_estate_refunds(ctx: &mut SimContext, group: i32) {
     ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;
 }
 
-const LIQUIDATED: [DebtKind; 6] = [
+const LIQUIDATED: [DebtKind; 8] = [
     DebtKind::Wage,
     DebtKind::Tax,
     DebtKind::EmployerUpkeep,
     DebtKind::EmployerRouteFee,
     DebtKind::Toll,
     DebtKind::Claim,
+    DebtKind::Commission,
+    DebtKind::AdvanceRefund,
 ];
 
 fn is_liquidated_of(debt: &Debt, debtor: Account) -> bool {
     debt.debtor == debtor && LIQUIDATED.contains(&debt.kind)
 }
 
-fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
+pub(super) fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
     // With no liquidated debt of the debtor the pass keeps every debt and writes nothing off.
-    if !scans::any_debt(ctx, |debt| is_liquidated_of(debt, debtor)) {
-        #[cfg(feature = "testing")]
-        assert!(
-            ctx.world
-                .get::<ContractTable>()
-                .intermediation
-                .debts
-                .iter()
-                .all(|debt| !is_liquidated_of(debt, debtor)),
-            "skipped write-off of {debtor:?} would have changed debts"
-        );
+    if scans::debt_amounts(ctx, |debt| is_liquidated_of(debt, debtor)).is_empty() {
         ctx.world.probe().count(Counter::ClosingDebtPassSkipped, 1);
         return;
     }
     ctx.world.probe().count(Counter::ClosingDebtPassRun, 1);
-    let mut debts = std::mem::take(&mut ctx.world.get_mut::<ContractTable>().intermediation.debts);
+    let (mut debts, links) = take_tolls(ctx.world.get_mut::<ContractTable>());
+    let tolls = debts.split_off(debts.len() - links.len());
     let mut unpaid = BTreeMap::<_, Debt>::new();
-    debts.retain(|debt| {
+    let mut stays = |debt: &Debt| {
         if !is_liquidated_of(debt, debtor) {
             return true;
         }
         crate::agents::intermediation::tax::discard_company_tax_allotment(&mut ctx.world, debt);
         unpaid
-            .entry((debt.creditor, debt.currency))
+            .entry((debt.creditor, debt.currency, rank_of(debt.kind)))
             .and_modify(|amount| {
                 amount.outstanding += debt.outstanding;
                 amount.row = None;
             })
             .or_insert_with(|| debt.clone());
         false
-    });
-    ctx.world.get_mut::<ContractTable>().intermediation.debts = debts;
+    };
+    debts.retain(&mut stays);
+    let tolls = tolls.into_iter().zip(links);
+    let (tolls, links) = tolls.filter(|(toll, _)| stays(toll)).unzip();
+    let table = ctx.world.get_mut::<ContractTable>();
+    table.intermediation.debts = debts;
+    restore_linked_tolls(table, tolls, links);
     for debt in unpaid.into_values() {
         write_off(ctx, debt);
     }

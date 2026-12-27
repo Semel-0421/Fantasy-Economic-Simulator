@@ -77,6 +77,19 @@ pub fn account_currency(world: &WorldState, nodes: &NodeTable, account: Account)
         .then(|| node_currency(nodes, node))
 }
 
+/// `account_currency`, also for households and the player, who keep no books.
+pub(crate) fn purse_currency(
+    world: &WorldState,
+    nodes: &NodeTable,
+    account: Account,
+) -> Option<i32> {
+    match account {
+        Account::Households(node) => Some(node_currency(nodes, node)),
+        Account::Player(currency) => Some(currency),
+        _ => account_currency(world, nodes, account),
+    }
+}
+
 /// The actor's open period at `turn` and that period's jurisdiction currency.
 fn jurisdiction(world: &WorldState, actor: Account, turn: i32) -> Option<(TaxPeriodKey, i32)> {
     let period = company_period(world, actor, turn)?;

@@ -9,7 +9,7 @@ use super::facilities::closing::{
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
 use super::intermediation::hiring::{pay_from_unit, Conversion};
-use super::intermediation::tax::{quarterly_taxpayer, TaxAmount};
+use super::intermediation::tax::{defer_tax_fx_fee, quarterly_taxpayer, TaxAmount};
 use super::intermediation::{Debt, DebtKind};
 use super::investment::has_crop;
 use super::merchants::AgentTable;
@@ -318,6 +318,7 @@ pub(crate) fn pay_severance_tax_arrears(
     };
     let first = world.journal.records().len();
     let paid = pay_from_unit(world, nodes, Some(conversion), debt, TransferKind::Tax);
+    defer_tax_fx_fee(world, first);
     if paid > 0 {
         let debit: i64 = world.journal.records()[first..]
             .iter()

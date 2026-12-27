@@ -7,9 +7,11 @@ use crate::agents::groups::{
 };
 use crate::agents::intermediation::custody::ClaimCause;
 use crate::agents::intermediation::hiring::lifecycle::{release, row_available};
+use crate::agents::intermediation::interest::MOST_OWED;
 use crate::agents::intermediation::partnership::quarter::settle_members;
 use crate::agents::intermediation::{
-    CarriageIntake, CarriageProgress, CarriageTerms, Debt, DebtKind,
+    CarriageAssignment, CarriageIntake, CarriageProgress, CarriageTerms, Debt, DebtKind,
+    LateLiability,
 };
 use crate::agents::intermediation::{CarriageTollArrear, RiskTerms, SettlementStatus};
 use crate::agents::merchants::exits::dormancy::note_bankruptcy;
@@ -57,7 +59,7 @@ fn write_offs(firm: &Firm) -> usize {
 }
 
 /// A client owes the company 30, so it cannot close.
-fn block(firm: &mut Firm) {
+pub(crate) fn block(firm: &mut Firm) {
     let debtor = Account::Merchant(firm.next_row());
     let debt = Debt {
         debtor,
@@ -327,6 +329,53 @@ fn freight() -> CarriageTerms {
 }
 
 #[test]
+fn the_interest_on_an_open_delay_penalty_is_a_debt_of_the_company() {
+    let mut firm = Firm::trading().partner(0, 100, 0, 0);
+    let (row, carrier) = (firm.rows[0], Account::Group(firm.company));
+    let currency = firm.currency();
+    let table = firm.table_mut();
+    let terms = CarriageTerms {
+        carrier,
+        currency,
+        penalty: 100,
+        ..freight()
+    };
+    table.intermediation.carriage.insert(0, terms);
+    let load = CarriageAssignment {
+        row,
+        destination: 0,
+        good: 0,
+        deadline_value: None,
+        replacement_losses: Vec::new(),
+    };
+    table.detailed_carriage.insert(0, load);
+    let mut progress = CarriageProgress::new(CarriageIntake::MarketShelf, 0, 0);
+    progress.penalties_paid = 40;
+    table.carriage_progress.insert(0, progress);
+    let owed = |firm: &Firm| (firm.figures().debts, firm.assets(0).tagged_debts);
+    assert_eq!(owed(&firm), (60, 60));
+
+    let late = LateLiability {
+        damages_interest: 5,
+        penalty_interest: 7,
+        ..LateLiability::since(OPENING)
+    };
+    let progress = &mut firm.table_mut().carriage_progress;
+    let progress = progress.get_mut(&0).unwrap();
+    progress.late_liability = Some(late);
+    assert_eq!(owed(&firm), (67, 67));
+    let progress = &mut firm.table_mut().carriage_progress;
+    progress.get_mut(&0).unwrap().penalties_paid = 100;
+    assert_eq!(owed(&firm), (7, 7));
+
+    let table = firm.table_mut();
+    table.intermediation.carriage.get_mut(&0).unwrap().penalty = MOST_OWED - 7;
+    let progress = table.carriage_progress.get_mut(&0).unwrap();
+    progress.penalties_paid = 0;
+    assert_eq!(owed(&firm), (MOST_OWED, MOST_OWED));
+}
+
+#[test]
 fn a_retained_company_pays_clients_before_tax() {
     let bank = Account::BankReserve(0);
     let firm = Firm::trading().partner(0, 100, 0, 0);
@@ -353,6 +402,56 @@ fn a_retained_company_pays_clients_before_tax() {
     assert_eq!(firm.table().custody.claims[0].remaining(), 0);
     let company = Account::Group(firm.company);
     assert_eq!(debts_of(&firm, company), [(DebtKind::Tax, 10)]);
+}
+
+#[test]
+fn a_retained_company_pays_claims_tolls_and_commissions_at_their_rank() {
+    let mut firm = Firm::trading().partner(0, 100, 0, 0);
+    block(&mut firm);
+    dismiss(&mut firm, 0);
+    let (bank, client) = (Account::BankReserve(0), Account::Group(1));
+    let mut firm = firm
+        .owes(DebtKind::Commission, client, 6)
+        .owes(DebtKind::Toll, bank, 5)
+        .owes(DebtKind::Tax, bank, 7)
+        .owes(DebtKind::Claim, client, 10)
+        .owes(DebtKind::AdvanceRefund, client, 3);
+    let table = firm.table_mut();
+    let toll = &mut table.intermediation.debts;
+    let toll = toll.iter_mut().find(|debt| debt.kind == DebtKind::Toll);
+    let toll = toll.expect("the toll owed");
+    toll.accrual_turn -= 1;
+    // A toll of a carriage is older still.
+    let debt = Debt {
+        accrual_turn: OPENING - 2,
+        outstanding: 4,
+        ..toll.clone()
+    };
+    let mut progress = CarriageProgress::new(CarriageIntake::MarketShelf, 3, 4);
+    let arrear = CarriageTollArrear { dispatch: 3, debt };
+    progress.toll_arrears.push(arrear);
+    table.carriage_progress.insert(7, progress);
+    unblock(&mut firm);
+    firm.world_mut().journal.clear();
+    pay_retained(firm.ctx_mut());
+    let company = Account::Group(firm.company);
+    assert_eq!(debts_of(&firm, company), [(DebtKind::Commission, 5)]);
+    assert!(firm.table().carriage_progress[&7].toll_arrears.is_empty());
+    let paid = firm.world().journal.records().iter();
+    let paid: Vec<_> = paid.map(|entry| (entry.kind, entry.amount)).collect();
+    let ranked = [
+        (TransferKind::Claim, 10),
+        (TransferKind::Withdraw, 3),
+        (TransferKind::CompanyTax, 7),
+        (TransferKind::ShipperToll, 4),
+        (TransferKind::ShipperToll, 5),
+        (TransferKind::AgencyCommission, 1),
+    ];
+    assert_eq!(paid, ranked);
+    // The tolls were deducted when they accrued.
+    let turn = firm.world().get::<SimClock>().turn;
+    let deducted = firm.table().company_tax.capitalized.indices_at(turn);
+    assert_eq!(deducted.collect::<Vec<_>>(), [3, 4]);
 }
 
 #[test]

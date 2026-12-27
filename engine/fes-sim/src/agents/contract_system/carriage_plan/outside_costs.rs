@@ -23,9 +23,9 @@
 use super::{
     account, available_rows, blocked_row, company_returns, has_cargo, has_open_carriage, licensed,
     party_group, payroll_employer, prospective_cost, Account, AgentTable, CarrierOption, Lane,
-    Live, RowFacts, MODE_AUTOMATED,
+    Live, RowFacts, Standing, MODE_AUTOMATED,
 };
-use crate::agents::intermediation::carriage::utilisation::group_utilisation;
+use crate::agents::intermediation::carriage::utilisation::Fleets;
 use crate::agents::intermediation::carriage::{prospective_cost_with, Prospect};
 use crate::probe::{Counter, Probe};
 use crate::world::{node_currency, NodeTable};
@@ -44,6 +44,7 @@ struct Key {
 pub(in crate::agents::contract_system) struct OutsideCosts {
     known: HashMap<Key, Option<i64>>,
     utilisation: HashMap<i32, (i64, i64)>,
+    fleets: Fleets,
 }
 
 /// What one planner read that the run does not know yet, and how often it reused a value.
@@ -98,8 +99,10 @@ impl OutsideCosts {
                 unit_value: lane.unit_value,
                 own: false,
             };
-            let mut utilisation =
-                |carrier| fresh.utilisation(ctx, carrier, self.utilisation.get(&carrier));
+            let mut utilisation = |carrier| {
+                let known = self.utilisation.get(&carrier);
+                fresh.utilisation(ctx, &self.fleets, carrier, known)
+            };
             let cost = prospective_cost_with(ctx, prospect, &mut utilisation);
             fresh.found.insert(key, cost);
             cost
@@ -119,11 +122,12 @@ impl FreshCosts {
     fn utilisation(
         &mut self,
         ctx: &SimContext,
+        fleets: &Fleets,
         carrier: i32,
         known: Option<&(i64, i64)>,
     ) -> (i64, i64) {
         let Some(&ratio) = known.or_else(|| self.utilisation.get(&carrier)) else {
-            let ratio = group_utilisation(ctx, carrier);
+            let ratio = fleets.utilisation(ctx, carrier);
             self.utilisation.insert(carrier, ratio);
             return ratio;
         };
@@ -131,7 +135,7 @@ impl FreshCosts {
         #[cfg(feature = "testing")]
         assert_eq!(
             ratio,
-            group_utilisation(ctx, carrier),
+            fleets.utilisation(ctx, carrier),
             "reused utilisation of group {carrier}"
         );
         ratio
@@ -142,7 +146,12 @@ impl FreshCosts {
 /// group membership, headquarters, opening records or previous-quarter trip weeks.
 /// Keep only the ratios and price each prospect against the live world.
 #[derive(Default)]
-pub(in crate::agents::contract_system) struct DispatchCosts(FreshCosts);
+pub(in crate::agents::contract_system) struct DispatchCosts {
+    costs: FreshCosts,
+    fleets: Fleets,
+    /// Where the rows stand by a turn, from the first question on.
+    standing: Option<(i32, Standing)>,
+}
 
 impl DispatchCosts {
     pub(in crate::agents::contract_system) fn cost(
@@ -151,26 +160,43 @@ impl DispatchCosts {
         prospect: Prospect,
     ) -> Option<i64> {
         let cost = prospective_cost_with(ctx, prospect, &mut |carrier| {
-            self.0.utilisation(ctx, carrier, None)
+            self.costs.utilisation(ctx, &self.fleets, carrier, None)
         });
         #[cfg(feature = "testing")]
         assert_eq!(cost, prospective_cost(ctx, prospect), "dispatch quote");
         cost
     }
 
+    /// The rows standing at `source` by `by_turn` that can be offered a load, with their group.
+    fn rows_at(&mut self, ctx: &SimContext, source: i32, by_turn: i32) -> Vec<(i32, i32)> {
+        let known = self.standing.take().filter(|&(turn, _)| turn == by_turn);
+        let (_, standing) = self
+            .standing
+            .insert(known.unwrap_or_else(|| (by_turn, Standing::new(ctx, by_turn))));
+        let rows = available_rows(ctx, by_turn, standing.at(source).iter().copied());
+        #[cfg(feature = "testing")]
+        assert_eq!(
+            rows,
+            rows_at_source(ctx, source, by_turn),
+            "rows at {source}"
+        );
+        rows
+    }
+
     pub(in crate::agents::contract_system) fn record(&self, probe: &Probe) {
         probe.count(
             Counter::DispatchUtilisationRead,
-            self.0.utilisation.len() as u64,
+            self.costs.utilisation.len() as u64,
         );
         probe.count(
             Counter::DispatchUtilisationReused,
-            self.0.utilisation_reused,
+            self.costs.utilisation_reused,
         );
     }
 }
 
-/// Weekly dispatch reads positions live, including movement since signing.
+/// The walk over all rows that `DispatchCosts::rows_at` and `SigningRows::rows` stand for.
+#[cfg(any(test, feature = "testing"))]
 pub(super) fn rows_at_source(ctx: &SimContext, source: i32, by_turn: i32) -> Vec<(i32, i32)> {
     let agents = ctx.world.get::<AgentTable>();
     let rows = (0..agents.count() as i32).filter(|&row| {
@@ -181,17 +207,11 @@ pub(super) fn rows_at_source(ctx: &SimContext, source: i32, by_turn: i32) -> Vec
     available_rows(ctx, by_turn, rows)
 }
 
-pub(super) fn cost_of(
-    ctx: &SimContext,
-    row: i32,
-    shipper: Account,
-    lane: Lane,
-    own: bool,
-) -> Option<i64> {
+fn cost_of(ctx: &SimContext, row: i32, shipper: Account, lane: Lane, own: bool) -> Option<i64> {
     prospective_cost(ctx, prospect(row, shipper, lane, own))
 }
 
-fn prospect(row: i32, shipper: Account, lane: Lane, own: bool) -> Prospect {
+pub(super) fn prospect(row: i32, shipper: Account, lane: Lane, own: bool) -> Prospect {
     Prospect {
         shipper,
         row,
@@ -252,7 +272,7 @@ pub(in crate::agents::contract_system) fn carrier_options(
     lane: Lane,
     by_turn: i32,
 ) -> Vec<CarrierOption> {
-    let rows = rows_at_source(ctx, lane.origin, by_turn);
+    let rows = costs.rows_at(ctx, lane.origin, by_turn);
     price_options(ctx, party, booked, lane, by_turn, rows, Some(costs))
 }
 

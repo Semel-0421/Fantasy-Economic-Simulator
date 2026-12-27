@@ -1,6 +1,6 @@
 > **When:** nothing is built before stage 3 of the time-growth repair is closed: package A loads all eras at once and so moves the time and the memory that the gates of that stage measure. After that packages A and B, which change no rule of era 1 but N2, are best built before the four plans that wait (dispositions, regional guilds, splendour, building race), and packages C to H right before the balance patch, after them. The lead sets the day. Until then this is a document only. **[Review 3]**
 >
-> **State:** written anew on 2026-12-27 after the design with its research system was approved by the user and passed the lead's review. The lead's review of this plan (12-28) blocked it on four points; those and its repairs are worked in, each place marked **[Review 3]**, with a list at the end. The lead's second look found the four points repaired and seven more to repair; those places are marked **[Review 4]**, with a list of their own. Next: the lead reads the seven places, then one adversarial review. Korean copy: `2026-12-27-era-change.ko.md`.
+> **State:** written anew on 2026-12-27 after the design with its research system was approved by the user and passed the lead's review. The lead's review of this plan (12-28) blocked it on four points; those and its repairs are worked in, each place marked **[Review 3]**, with a list at the end. The lead's second look found the four points repaired and seven more to repair; those places are marked **[Review 4]**, with a list of their own. The adversarial review of that state (12-28) found three points about money and two smaller ones; those places are marked **[Review 5]**, with a list as well. Next: the lead reads them, then the same reviewer once more. Korean copy: `2026-12-27-era-change.ko.md`.
 
 # Era change during play: implementation plan
 
@@ -80,11 +80,12 @@ After Task 3 there is a stop: the measurement decides whether free mode holds tw
 
 | Struct | What is saved | Task |
 |---|---|---|
-| `TradeState`, `agents.eras` | by base good: `in_trade`, `figure` (1000 at the start of era 1); `wishes` by market cell (machines looked for in vain this quarter); the curve | 2, 11, 10, 23 |
-| `Research`, `agents.research` | bars with givers and `finished`; houses with projects; rights, gifts, uses abroad; the state's node; levels | 2, 13, 14, 17, 16, 18 |
+| `TradeState`, `agents.eras` | by base good: `in_trade`, `figure` (1000 at the start of era 1); `wishes` by market cell (machines looked for in vain this quarter); `curve` and `royalties`, the yearly rows of Task 23 **[Review 5]** | 2, 11, 10, 23 |
+| `Research`, `agents.research` | bars with givers and `finished`; houses with projects; rights, gifts, uses abroad; `books`, the royalties of this year and the last **[Review 5]**; the state's node; levels | 2, 13, 14, 17, 16, 18 |
 | `FacilityTable`, version 6 | `method`, `method_turn`; `due`, `closed` **[Review 4]** | 4; 20 |
 | `StandingCrops`, as it is | a fourth value of `Closing`, `WhenFree` **[Review 3]** | 20 |
 | `LandState`, version 2; `world.works`, next version | `closed: Vec<ClosedPlot>`; `Work.facility` | 21 |
+| Statistics, `stats.history`, `STATS_VERSION` (27 on 12-27): the next number in each of the two tasks **[Review 5]** | the new `TransferKind`; `PriceEvidence.baskets` for `second_year`, `StatsSeries.references` for `reference` | 14; 23 |
 | `MarketStore`, not saved, set from `TradeState` | `good_in_trade`, `good_usual_price`; static `good_full_demand` (all by graded good) | 2, 11 |
 
 New keys in `config.csv`:
@@ -143,14 +144,14 @@ The spec left these to the builder, or they came up while reading the code. Thos
 | 26 | **A bar that is full before its turn** | R13 gives points to nodes that are not open yet. Such a node is finished in the week it opens. Until then nobody can work on it |
 | 27 | The house | building and upkeep of the tier of bakeries and toolsmiths (`Tertiary`: 500,000 and 5,000 a week in config), at the node of the group; a company's is its capital, which has plots of its own (`land_plots`). Two houses an owner at most, which matters for the player alone: another owner chooses only when nothing of its runs (R8). Only the player raises a level (`expansion_cost`); other owners stay at level 1 |
 | 28 | The term of a project | it counts paid weeks. The group pays a week whole or not at all; an unpaid week gives no points, and 13 in a row end the project |
-| 29 | Points and coins | whole points first, then their price: `points = coins * 100 / 20,000`, `coins = points * 20,000 / 100`. So no coin is paid for a part of a point |
+| 29 | Points and coins | whole points first, then their price: `points = coins * points_a_week / pay_a_week`, `coins = points * pay_a_week / points_a_week` (200 coins a point with the placeholders). So no coin is paid for a part of a point. With `points_a_week` 0 there is no research: nobody chooses, the state gives nothing, nothing is divided **[Review 5]** |
 | 30 | The state beside private owners (R7) | in every week in which a private owner is at work on the state's node, the state gives at most so much that it stays below the largest of them who are at work, also where it had been alone before |
 | 31 | Two houses | taken out **[Review 3]**. R8 as approved is one choice a year by a group with nothing running. More houses at a time would be a new rule; it is a lever of Task 25, with the user's word |
 | 32 | The gain in R8 and R11 | today's `weekly_gain` of the node's method less that of the best method the owner may use now, decision 10 included, the test of inputs at hand left out, and the usual price where a good has no market price yet. Others' royalties: `MethodShares::value` less its own, times the royalty |
 | 33 | "What is made for the same market" (R11) | capacity at the market cell of the first output |
 | 34 | The player's right | begins as kept; the player may sell it at any time, never back. Other owners decide at once and look again each new year |
-| 35 | The royalty in the week | in `Upkeep::run`: summed where the wage on output is summed, over the same units, at the usual price; paid after `settle_wages`, before the dividend, from what cash is left; counted in the buffer; never accrued. To `Account::Group` or `state_account` of the holder. New `TransferKind::Royalty`, appended at the end. Across coins the same place pays through `pay_across`, which needs no `Services` (Task 17) **[Review 3]** |
-| 36 | **Tax on it** | groups pay no tax today, only workshops and merchants do. So at each new year a group pays the company tax on royalties and fees got, less what it paid for research and fees, if that is above 0; the same share as dividends goes on to its owners (`pass_on_dividends`). Share price: a group issues no shares, so only the workshop that pays is worth less (Task 14) **[Review 3]** |
+| 35 | The royalty in the week | in `Upkeep::run`: summed where the wage on output is summed, over the same units, at the usual price; paid after `settle_wages`, before the dividend, from what cash is left; counted in the buffer; never accrued. To `Account::Group` of the holder, or to the treasury of the nation whose right it is, which for a use from abroad is the seller's and not the workshop's **[Review 5]**. New `TransferKind::Royalty`, appended at the end. Across coins the same place pays through `pay_across`, which needs no `Services` (Task 17) **[Review 3]** |
+| 36 | **Tax on it** | groups pay no tax today, only workshops and merchants do. So at each new year a group pays the company tax on royalties and fees got, less what it paid for research and fees, if that is above 0, all of the calendar year just ended (weeks 0 to 51, Task 14) **[Review 5]**; the same share as dividends goes on to its owners (`pass_on_dividends`). Share price: a group issues no shares, so only the workshop that pays is worth less (Task 14) **[Review 3]** |
 | 37 | A use bought abroad (R14) | belongs to the group for good and counts wherever the nation of the workshop has not finished the node. The royalty follows the right it was bought from: when that ends, nothing is owed any more |
 | 38 | Quality | points are stored, the level follows. The limit asks the nation of the group's own node |
 | 39 | The first aether mine (A2) | a place is "permitted" when `site_on_land`, asked for this type alone, would take it: a vein, land, room under `state_max_per_node`. "Can be paid" is `state_excess >= cost_of`, asked in `start_next` for this project only; the others keep today's `spendable` **[Review 3]** |
@@ -635,13 +636,18 @@ PlayerCommand::{FoundResearchHouse, RaiseResearchHouse { slot: u8 }, StartResear
 
 ```rust
 pub struct Right { pub holder: Giver, pub kept: bool, pub until: i32, pub free: Vec<Giver> }   // free: gave a tenth or more, the holder among them
-pub struct Rights { pub rows: BTreeMap<(i32, TechId), Right>, pub gifts: Vec<bool> /* by tech, R13 */, pub year: BTreeMap<Purse, RoyaltyYear>, /* abroad: Task 17 */ }
+pub struct Rights { pub rows: BTreeMap<(i32, TechId), Right>, pub gifts: Vec<bool> /* by tech, R13 */, pub books: RoyaltyBooks, /* abroad: Task 17 */ }
 pub enum Purse { Group(i32), Nation(i32) }
-pub struct RoyaltyYear { pub got: i64, pub paid: i64 }          // this year. Group: royalties and fees got, research and fees paid (S5). Nation: royalties got and paid by its people (T4)
+pub struct RoyaltyYear { pub got: i64, pub paid: i64 }          // one calendar year, weeks 0 to 51. Group: royalties and fees got, research and fees paid (S5). Nation: royalties got and paid by its people (T4)
+pub struct RoyaltyBooks { year: i32, this: BTreeMap<Purse, RoyaltyYear>, last: BTreeMap<Purse, RoyaltyYear> }
+impl RoyaltyBooks {
+    pub(crate) fn book(&mut self, year: i32, purse: Purse, entry: RoyaltyYear);   // the only writer; adds. The first entry of a new year moves `this` to `last`, or empties `last` if a year was left out
+    pub fn of(&self, year: i32, purse: Purse) -> RoyaltyYear;                     // `this` or `last`, whichever is that year; else zeros
+}
 impl Rights {
     pub(crate) fn begin(world: &mut WorldState, services: &Services, nation: i32, tech: TechId, turn: i32);   // R10; none where nobody gave a tenth
     pub fn over(&self, tree: &ResearchTree, nation: i32, tech: TechId) -> bool;      // finished and no right runs: M6
-    pub(crate) fn owed_to(&self, group: i32, nation: i32, tech: TechId) -> Option<Giver>;   // for a workshop that runs the method, kept or not
+    pub(crate) fn owed_to(&self, group: i32, nation: i32, tech: TechId) -> Option<(i32, Giver)>;   // for a workshop that runs the method, kept or not: the nation whose right it is, and its holder
     pub(crate) fn sell(&mut self, nation: i32, tech: TechId) -> bool;                // false when it is sold already
 }
 pub(crate) fn sells(royalties_a_week: i64, lost_alone_a_week: i64) -> bool;           // R11: the first is greater
@@ -654,7 +660,8 @@ PlayerCommand::SellRight { nation: i32, tech: TechId }
 - R11 for owners other than the player: at the beginning of the right and at each new year while kept. Royalties: decision 32 over the whole trade; what it loses: for each own workshop its gain by the node times (1 - own share of capacity at the cell of its first output).
 - End: `until <= turn` at the start of `ResearchSystem`; the row goes, `gifts[tech]` is set, the givers of that bar are dropped. A node finished without a right sets `gifts` and drops its givers at once, since it has no right that could end **[Review 3]**. Two kinds of node have none **[Review 4]**: one whose bar filled while nobody gave a tenth, by the gift of R13 (`gifts` is set already then) or by more than ten small givers; and those of the eras before the start (Task 12), which every nation has, so no gift is ever due for them. Gift at each new year: `points * gift / 1000` to every nation that has not finished it, by `ResearchTree::gift`: in nobody's name and without R9, so a tenth is a tenth **[Review 3]**.
 - `group_ended` is called in `mark_closed`. No group that may research ends today; the test ends one by hand.
-- Tax: decision 36, in `collect` after the workshops, by today's `pay`. The bond limit reads tax only, so a royalty to the treasury does not move it.
+- The books hold calendar years **[Review 5]**. Everything is booked under `clock.year()` of its week: royalties in `Upkeep::run`, research at `LATE + 4`, fees in the look or by the command. No step sets them back, so the order within the first week of a year does not matter: whoever books first turns the page. The tax of that week (`LATE + 15`) and `ResearchYear` (Task 23) read `of(year - 1)`, the year today's tax names (`income_tax` 161). A workshop's own book still runs from tax to tax: what it pays in week 0 lowers its old year, while its holder counts it in the new one. Each side counts it once.
+- Tax: decision 36, in `collect` after the workshops, by today's `pay`, on `of(year - 1)`. The bond limit reads tax only, so a royalty to the treasury does not move it.
 - Worth (S5) **[Review 3]**: `asset_prices::weekly_earnings` takes off the royalty that the workshop owes a week, so its asking price and share price fall with it and rise again when the right ends. What a group gets reaches its owners through the payout of decision 36 alone, since a group issues no shares.
 
 - [ ] **Step 1: failing tests** in `research_rights.rs`:
@@ -676,6 +683,8 @@ PlayerCommand::SellRight { nation: i32, tech: TechId }
 #[test] fn after_the_end_the_others_get_a_tenth_a_year()          // another nation, all others have it: 2_500 a new year in nobody's name, not 5_000; finished free after ten
 #[test] fn a_royalty_is_income_and_no_tax()                       // the state's bond limit unchanged; the group's net of the year taxed once; its payout counts it
 #[test] fn a_royalty_lowers_the_worth_of_the_workshop_that_pays()  // weekly_earnings less the week's royalty, share_fundamental with it; the holder's workshops as before; the right ends: as before for both
+#[test] fn the_first_week_of_a_year_is_not_in_the_old_tax()        // a holder with 100_000 got in year 2; in week 0 of year 3 it pays 20_000 for research and gets 5_000: of(3) holds both, the tax of that week is the one on 100_000; the same tax if nothing is booked that week
+#[test] fn a_year_without_an_entry_is_not_taxed_twice()           // got in year 2, nothing in year 3: no tax in week 0 of year 4, with and without an entry in that week
 #[test] fn a_right_comes_back_from_a_save()                       // in the week before it ends; 1 and 8 workers equal
 ```
 
@@ -695,7 +704,7 @@ pub(crate) fn prospects(world: &WorldState, services: &Services, shares: &Method
 pub(crate) fn term(spare_coins: i64, weeks_missing: i64, rules: &ResearchRules) -> u8;   // 8, 4, 2 or 1: the longest it can pay whole; else 1
 ```
 
-- A node: `a_year = 52 * own gain (decision 32) + from_others(..)`, times `right_years`, against `cost`. Pays when that is at least `least_return_permille / 1000` times the cost. Cost: missing points after R9 at 200 coins a point, and `house_quote` if it has no idle house. Better: more a coin.
+- A node: `a_year = 52 * own gain (decision 32) + from_others(..)`, times `right_years`, against `cost`. Pays when that is at least `least_return_permille / 1000` times the cost. Cost: missing points after R9 at the price of decision 29 **[Review 5]**, and `house_quote` if it has no idle house. Better: more a coin.
 - Only open nodes, and only where own points and all that is missing are more than the largest other giver has.
 - Money: what the group holds above `group_start_cash` of its kind, never bonds. First year: `min(52, weeks missing) * pay_a_week`, and the house.
 - Habits: `HABIT_CALCULATING` every trade, `HABIT_CUSTOMARY` trades in which it has an open workshop, `HABIT_FRUGAL` quality only (nothing until Task 18). One project a year, only where nothing of the group runs (R8) **[Review 3]**.
@@ -755,8 +764,8 @@ pub(crate) fn state_points(excess: i64, private_lead: Option<(i64, i64)>, rules:
 **Interfaces, produced:**
 
 ```rust
-pub struct Offer { pub nation: i32, pub tech: TechId, pub fee: i64 /* seller's coin */, pub royalties: i64 }
-pub(crate) fn best_offer(world: &WorldState, services: &Services, group: i32, tech: TechId, value_a_week: i64) -> Option<Offer>;   // R14: least fee + royalties in the buyer's coin, same coin, lower nation
+pub struct Offer { pub nation: i32, pub tech: TechId, pub fee: i64 /* seller's coin, what the seller gets */, pub cost: i64 /* buyer's coin: the fee changed, and the exchange's fee */, pub royalties: i64 /* buyer's coin */ }
+pub(crate) fn best_offer(world: &WorldState, services: &Services, group: i32, tech: TechId, value_a_week: i64) -> Option<Offer>;   // R14: least cost + royalties, same coin, lower nation; only sellers whose whole fee can be changed this week
 pub(crate) fn buy_use(ctx: &mut ResearchCtx, group: i32, offer: &Offer) -> bool;     // the whole fee or nothing
 /// Pays across coins as far as the exchange can this week. `Whole`: all or nothing. Returns the coins that left the payer.
 pub(crate) fn pay_across(world: &mut WorldState, (nodes, config): (&NodeTable, &SimulationConfig), payment: (Account, Account, i64, TransferKind), how: Exact) -> i64;
@@ -764,8 +773,10 @@ Rights.abroad: BTreeMap<(i32, TechId), i32>                                     
 PlayerCommand::BuyUse { nation: i32, tech: TechId }
 ```
 
-- In the look (Task 10) a method whose node is not finished in the workshop's nation joins the candidates when `best_offer` has one; the fee joins the cost, and `carry_out` pays it first. `MethodChange` gets `entry: Option<Offer>`. Without a group: no offer.
-- Fee: `points of the node * 200 * entry_fee / 1000`. `royalties`: royalty of the workshop a week times the weeks the right has left. Both compared in the buyer's coin at the week's rate.
+- In the look (Task 10) a method whose node is not finished in the workshop's nation joins the candidates when `best_offer` has one; `carry_out` pays the fee first. `MethodChange` gets `entry: Option<Offer>`, and `total()` counts `entry.cost`, so payback, money check and bonds all see it in the buyer's coin. Without a group: no offer.
+- The money check covers the exchange as with `Plot::cost()` **[Review 5]**: `best_offer` passes over a seller whose whole fee is more than `ExchangeBudget::available_in_world` or than the reserve of the seller's coin holds, moving nothing; none left: `None`. So no bond is raised for a use that cannot be paid, and `carry_out` still never fails after a quote of the same moment: bonds are sold within the nation (`bond_desk::raise`) and take nothing from the exchange.
+- Fee: `points of the node * pay_a_week / points_a_week * entry_fee / 1000`, multiplied before it is divided **[Review 5]**. `royalties`: royalty of the workshop a week times the weeks the right has left. `cost` and `royalties` are compared in the buyer's coin at the week's rate.
+- Who gets it **[Review 5]**: `owed_to` names the nation whose right it is, at home the workshop's, for a use from abroad the seller's (`Rights.abroad`). `Giver::Group` is paid at its own account, `Giver::State` at the treasury of that nation (`Account::BankReserve`), never by `state_account` of the workshop's node. `buy_use` pays the fee to the same account.
 - `pay_across` takes the world, `NodeTable` and the config, no `Services`: budget (`ExchangeBudget::take`, `put_back`) and rate stand in the world, the fee in the config, and `Upkeep` holds the other two. So a royalty across coins is paid in `Upkeep::run` where decision 35 puts it, before the dividend **[Review 3]**. It uses `pay_exactly` or `convert_and_pay` as they are; within one coin it is `transfer`. The buyer pays the exchange's fee.
 - `may_use` where the nation has not finished the node: bought and that right still runs: `Royalty { nation }`; bought and it has ended: `Free`; else `None`. Where the nation has finished it, what was bought no longer counts there. That is the last sentence of R14 ("When the buyer's own nation finishes the node, the royalty abroad ends and the right of the place counts from that day"), and it speaks of the buyer's workshops in its own nation: a workshop of the same owner in a third nation keeps the use and pays until the seller's right ends (decision 37) **[Review 4]**.
 - `abroad` does not grow for ever **[Review 3]**: an entry goes when its group ends, and at the new year after every nation has finished the node (`finished(-1, tech)`), when nobody can ask for it any more. The buyer's own nation finishing it is not enough: by decision 37 the use still serves a workshop in a third nation.
@@ -779,6 +790,8 @@ PlayerCommand::BuyUse { nation: i32, tech: TechId }
 #[test] fn a_kept_right_is_not_for_sale_abroad()
 #[test] fn between_two_coins_the_exchange_pays()                  // fee + the exchange's fee left the buyer; assert_conserved per coin
 #[test] fn no_exchange_no_use()                                   // the exchange can change one coin less than the fee: nothing paid, no change; its next look asks again
+#[test] fn no_bond_is_raised_for_a_use_that_cannot_be_paid()       // own coins short, room for bonds, the exchange one coin short: no bond, no offer, coins as before; the exchange whole: bonds for total() less its own coins, fee paid, method changed
+#[test] fn the_treasury_of_the_seller_gets_the_royalty()          // a bakery in A on a use bought from the state of B: B's treasury has fee and royalty, A's has none
 #[test] fn a_royalty_the_exchange_cannot_carry_is_not_owed()      // 200 due, 120 can be changed: 120
 #[test] fn the_use_outlives_the_right()                           // after the end: no royalty, a second bakery of the owner may change too
 #[test] fn at_home_the_right_of_the_place_counts()                // own nation finishes the node, a rival holds and sells: royalty to the rival, none abroad; the rival keeps: the owner's bakery on the method goes on; its bakery in a third nation without the node pays the seller abroad as before
@@ -877,6 +890,7 @@ pub(crate) fn is_leaving(world: &WorldState, f: usize) -> bool;   // closing.rs:
 | the same, crop in, still tied | `AtYearEnd` | sows nothing; `close_due` asks every week |
 | its type has no crop | `WhenFree` | works on, takes nothing new; `close_due` asks every week |
 
+- An empty field takes the same way **[Review 5]**: in the week after the mark `harvested()` lists it, since nothing stands, and `close_harvested` closes it or, if a loan ties it, sets `AtYearEnd`. It never stays at `AfterHarvest`.
 - So "a due workshop works on" holds for those without a crop only (the lead's ruling, DEC-120). One thing differs from today's farm at `AtYearEnd`: it is asked every week and not at the year's end alone, because X2 says the first week it is free. A farm that is not due (`due` -1) keeps today's yearly question.
 - `StandingCrops::is_closing` then means `AfterHarvest` or `AtYearEnd`: nothing is made. It stays in `production/job` 524, `demand_forecast` 319 and `close_after_losses`. `is_leaving` means any state but `NotDue`.
 - Who clears the state **[Review 3]**: `hand_over` when the group changes, the seizure and `close_facility` do so today; `set_facility_title` adds the case in which only the kind of owner changes. So no closed file is touched, and the turn in `due` stays.
@@ -903,7 +917,7 @@ pub(crate) fn is_leaving(world: &WorldState, f: usize) -> bool;   // closing.rs:
 #[test] fn what_it_earned_since_the_new_year_is_taxed()           // due with a loan, profit 100_000, free in week 20: closed that week, company tax on 100_000 paid, the rest to its holders
 #[test] fn a_farm_brings_its_crop_in_first()
 #[test] fn a_farm_with_crop_and_loan_sows_no_more()               // crop in: AtYearEnd, nothing sown; the loan gone in week 30: closed that week, not at the year's end
-#[test] fn a_farm_between_two_crops_with_a_loan_does_not_sow()    // marked with an empty field: planned output 0 through the sowing season
+#[test] fn a_farm_between_two_crops_with_a_loan_does_not_sow()    // marked with an empty field in week 0: AtYearEnd in week 1, planned output 0 through the sowing season; the loan paid in week 30: closed that week
 #[test] fn a_closed_workshop_is_no_producer_to_subsidise()
 #[test] fn the_states_and_the_players_stay()                      // both count in the shares
 #[test] fn at_era_one_alone_nobody_is_left_behind()
@@ -1080,16 +1094,18 @@ row_table_tests!(ROW_TABLES);                                     // one test a 
 ```rust
 pub struct EraYear { pub year: i32, pub nation: i32, pub method: u8, pub workshops_permille: i32, pub output_permille: i32 }
 pub struct ResearchYear { pub year: i32, pub nation: i32, pub royalties_got: i64, pub royalties_paid: i64 }
+TradeState { /* + */ pub curve: Vec<EraYear>, pub royalties: Vec<ResearchYear> }                      // kept for the whole game
 pub struct BasketYear { pub year: i32, pub period: PricePeriod, pub link: BTreeMap<Scope, i64> }     // the old index of that year, base 10,000
-PriceEvidence.baskets: Vec<BasketYear>                                                              // instead of second_year
+PriceEvidence.baskets: Vec<BasketYear>                                                              // instead of second_year; year 2 is the first
 pub struct ReferencePrices { pub year: i32, /* today's */ pub link: BTreeMap<Scope, (i64, i64)> }    // old over new real output of that year
-StatsSeries.references: Vec<ReferencePrices>
+StatsSeries.references: Vec<ReferencePrices>                                                        // instead of reference; year 2 is the first
 pub struct ResearchView { pub techs: Vec<TechLine>, pub levels: Vec<LevelLine>, pub houses: Vec<HouseLine>, pub nations: Vec<NationQuality> }   // S/views/research.rs
 pub struct TechLine { pub tech: TechId, pub open: bool, pub points: i64, pub of: i64, pub givers: Vec<(Giver, i64)>, pub right: Option<Right>, pub opens: Vec<i32>, pub worth_a_year: i64 }
 ```
 
 - A new basket and new reference prices are taken at the close of the year that is `era.basket_years` after the first nation entered an era. A year up to the link year uses the older one, a later year the newest; index = own index * link / 10,000. A scope without an old value in the link year starts again at 10,000.
-- `EraYear` and `ResearchYear` rows are added each new year, only when `last_era() > 1`; `ResearchYear` takes `Rights.year` before it is set back.
+- `EraYear` and `ResearchYear` rows are added each new year, only when `last_era() > 1`; `ResearchYear` takes `RoyaltyBooks::of(year - 1)` of its nation (Task 14) **[Review 5]**.
+- Where it is saved **[Review 5]**: both rows in `TradeState` (`agents.eras`, version 1, as everything there), one row a nation, a year and, for the curve, a method. Baskets and reference prices in the statistics section (`stats.history`), where `second_year` and `reference` are today; `STATS_VERSION` gets the next number, `valid_for` of `PriceEvidence` and `StatsSeries` checks the new lists (years rising, year 2 first), and `rollback.rs` fills them in its test. An older save gets no conversion: it is refused by its data hash, and a section of another version by today's message (`read_section`).
 - `NationQuality`: average level by trade, weighted by decision 17 at base prices. `worth_a_year` and `opens` are for the player's group, from `prospects`.
 
 - [ ] **Step 1: failing tests:** `the_curve_counts_workshops_and_output` (3 of 4 bakeries on method 2: 750); `a_new_basket_joins_without_a_step` (index of the link year equal from both sides); `a_new_good_counts_after_the_link` (soap falls by half: index moves after, not before); `real_output_joins_too`; `without_an_era_entered_year_two_stays` (index equal to today's formula); `royalties_got_equal_royalties_paid` (over all nations of one coin; across coins: got = paid less what the exchange took, at its rate); `the_view_shows_bar_givers_and_right`; `average_quality_is_weighted_by_output`.
@@ -1189,3 +1205,17 @@ The file: `.superpowers/sdd/2026-12-27-era-change/plan-review-2.md` on `rust-por
 | Nodes without a right | Task 14 | named |
 
 **Three things came along that the lead did not ask for:** (a) F1: a planned farm keeps its plot until it opens, and only farmland may stand on the tile of a closed farm; without this a level would be added after all, or a plot counted twice. (b) F2: a workshop that is seized and sold no longer holds its place, since it has not closed. That follows from the ruling and turns the earlier test round. (c) F6: the column `opened` had no other reader, so it is gone.
+
+## Changes after the adversarial review
+
+The reviewer read the plan at `a101835a` and blocked it on three points; two smaller ones came with them. The lead checked each in the plan and the code, and so did this session: all five hold.
+
+| Point | Where | What was done |
+|---|---|---|
+| A1 | Task 14, decision 36, Task 23 | `RoyaltyBooks` holds two calendar years; the first entry of a year turns the page, the tax and `ResearchYear` read the year before |
+| A2 | Task 17 | `Offer.cost` in the buyer's coin with the exchange's fee, in `total()`; no offer the exchange cannot carry whole, so no bond for it |
+| A3 | Tasks 14, 17, decision 35 | `owed_to` names the nation with the holder; the seller's treasury gets royalty and fee |
+| A4 | Tasks 15, 17, decision 29 | the price of a point from the two values in the data; what 0 points a week means |
+| A5 | Task 23, table of what is saved | section, version and what becomes of an older save |
+
+**Does not hold, but is now written down:** a due farm with an empty field and a loan would be stuck at `AfterHarvest`. `harvested()` lists every row at `AfterHarvest` on which nothing stands (`crops.rs` 162-166), and `close_harvested` runs in every week that is no new year (`income_tax` 157-160). Task 20 says so, and its test asks for the week of the closing.

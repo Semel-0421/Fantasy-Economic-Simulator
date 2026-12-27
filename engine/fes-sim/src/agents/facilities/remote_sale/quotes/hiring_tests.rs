@@ -149,10 +149,15 @@ impl<'a> Shelves<'a> {
     }
 
     /// Asks both in turn on one scratch, in either order: each answer is the one it gets alone.
-    /// False when the two answers alone are equal, so that mixing them up would not show.
+    /// False when room and offered trips alone are equal: then mixing up what the shelf keeps
+    /// would not show, whatever the home sales of the two lots are.
     fn answers_stay_apart(&mut self, pair: [Asked; 2]) -> bool {
         let alone = pair.map(|asked| self.ask(asked, None));
-        if alone[0] == alone[1] {
+        let kept = |(room, _, rows): &Answer| {
+            let trips = rows.iter().map(|best| best.hire.clone());
+            (*room, trips.collect::<Vec<_>>())
+        };
+        if kept(&alone[0]) == kept(&alone[1]) {
             return false;
         }
         for order in [[0, 1], [1, 0]] {

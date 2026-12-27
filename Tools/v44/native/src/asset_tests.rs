@@ -228,6 +228,13 @@ fn auction_terms_follow_the_reserve_and_allow_an_unfunded_bid() -> Result<(), St
             );
             assert_eq!(lot["arrears"], "125");
             assert_eq!(action["available"], "100");
+            let continent = local_continent(ctx);
+            let carried = local_coins(ctx);
+            for cash in [-25, -80] {
+                ctx.world.get_mut::<PlayerState>().coins[continent] = cash;
+                assert_eq!(bid(ctx)["available"], (cash + 60 + 15).to_string());
+            }
+            ctx.world.get_mut::<PlayerState>().coins[continent] = carried;
             // Keep the lot open for the counter preview and submission after this fixture week.
             let auctions = ctx.world.get_mut::<AuctionTable>();
             auctions.closes_turn[i] = turn + 4;

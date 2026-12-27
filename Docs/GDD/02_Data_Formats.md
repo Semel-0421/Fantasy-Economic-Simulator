@@ -124,7 +124,7 @@ Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`.
 | `economy.coinage` | 3, or 4 with hoarded coins | Continental targets, issuer and fineness ledger, national bullion, carry, offers, costs and flows |
 | `economy.currency` | 4 | Currency state without a mint multiplier |
 | `agents.policy` | 2 | No mint step. Lobby kind 3 is unused and other kinds retain their numbers |
-| `economy.markets` | 14 | Lots can belong to nobles and nations. A bullion offer represents the same units as its lot |
+| `economy.markets` | 15 | The first arrival of the current quarter, from which deliveries join; the lots of an older save stay as they are. Since 14: lots can belong to nobles and nations, and a bullion offer represents the same units as its lot |
 | `economy.mining_rights` | 2 | Rights by mine, with the units dug this year and last year, and quotas by nation and metal. Version 1 lacks last year's units: a save from between two years (week 0 after the first year) still holds the ended year as this year's units, which become last year's on loading; every other version 1 save is read with each mine's share in their place |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |

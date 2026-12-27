@@ -61,6 +61,7 @@ impl<'a> Chosen<'a> {
     fn finish(self, otherwise: Option<i32>) -> HiringComparison {
         let choice = self.employed.or(self.new);
         HiringComparison {
+            units: choice.as_ref().map_or(0, |best| best.hire.load.units),
             travel_weeks: choice
                 .as_ref()
                 .map(|best| best.hire.weeks - 1)

@@ -882,7 +882,9 @@ impl FacilityRetailQuotes {
             return ExpectedProfit::ZERO;
         };
         if markets.try_find_cell(delivery.market as usize, good) == Some(source_cell) {
-            market.retail.queue.ahead = self.ahead(ctx, source_cell, lot.sequence, &market);
+            // A load leaves from the end of its lot; the rest of the lot sells before it.
+            market.retail.queue.ahead = self.ahead(ctx, source_cell, lot.sequence, &market)
+                + i64::from(lot.units.saturating_sub(units).max(0));
         }
         let sales = market.sales(
             delivery.weeks.min(weeks),

@@ -1,6 +1,6 @@
 //! Comparable funded returns for one facility-titled lot.
 use super::destinations::{self, DestinationIndex};
-use super::scratch::{QuoteScratch, ServiceRooms, ShelfQuotes};
+use super::scratch::{OutletKey, QuoteScratch, ServiceRooms, ShelfQuotes};
 use super::FacilityLot;
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::intermediation::agency::offer::{
@@ -27,6 +27,7 @@ use crate::economy::markets::lot_owner_currency;
 use crate::economy::settlement::{quote_facility_wholesale, FacilityWholesaleQuote};
 use crate::economy::{CurrencyState, MarketStore};
 use crate::probe::{Counter, Mark};
+use crate::world::RoadDistances;
 use crate::SimContext;
 use fes_core::Fx;
 use std::borrow::Cow;
@@ -34,6 +35,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 const ALL: i128 = Fx::ONE_RAW as i128;
 
@@ -323,6 +325,7 @@ struct Comparison<'a> {
     own_quotes: ShelfQuotes,
     local_returns: RefCell<BTreeMap<i32, ExpectedProfit>>,
     destinations: OnceCell<Cow<'a, [i32]>>,
+    outlets: OnceCell<Arc<[i32]>>,
     before_markets: bool,
     horizon: i32,
     site: Site,
@@ -359,6 +362,7 @@ impl<'a> Comparison<'a> {
             own_quotes: ShelfQuotes::default(),
             local_returns: RefCell::default(),
             destinations: OnceCell::new(),
+            outlets: OnceCell::new(),
             before_markets,
             horizon: WEEKS_PER_QUARTER,
             site: Site::Sale,
@@ -442,6 +446,55 @@ impl<'a> Comparison<'a> {
             };
             probe.time(label, || self.scan_destinations().collect())
         })
+    }
+
+    /// The destinations where some of a load can sell before the horizon ends, in market order.
+    /// Anywhere else a load returns nothing and still costs its freight, so it cannot beat a home
+    /// sale that never loses. A lot whose home sale can lose keeps every destination.
+    fn outlets(&self) -> &[i32] {
+        self.outlets.get_or_init(|| {
+            let key = self.outlet_key();
+            let fresh = || {
+                let destinations = self.destinations();
+                destinations
+                    .filter(|&to| key.all || self.sells(to))
+                    .collect()
+            };
+            self.scratch
+                .map_or_else(fresh, |scratch| scratch.outlets(key, fresh))
+        })
+    }
+
+    /// What the outlets and the outside carriers' rooms toward them read of the lot.
+    fn outlet_key(&self) -> OutletKey {
+        let FacilityLot {
+            origin, good, fill, ..
+        } = self.lot;
+        let all = self
+            .retail
+            .can_lose(self.ctx, (origin, good), fill.owner, self.currency);
+        OutletKey {
+            origin,
+            good,
+            horizon: self.horizon,
+            all,
+        }
+    }
+
+    fn sells(&self, destination: i32) -> bool {
+        let (lot, ctx) = (self.lot, self.ctx);
+        let roads = ctx.services.get::<RoadDistances>();
+        roads.turns(lot.origin, destination).is_some_and(|weeks| {
+            self.retail
+                .sells(ctx, (destination, lot.good), weeks.max(1) + 1, self.horizon)
+        })
+    }
+
+    /// The destinations the trips of the lot skip, because it can gain nothing there.
+    #[cfg(any(test, feature = "testing"))]
+    fn left_out(&self) -> impl Iterator<Item = i32> + '_ {
+        let outlets = self.outlets();
+        self.destinations().filter(|to| !outlets.contains(to))
     }
 
     /// How many distinct destinations the lot's comparison used (0 if it never asked).
@@ -608,6 +661,27 @@ impl<'a> Comparison<'a> {
             };
             self.consider(best, quote, units, receipt);
         }
+        #[cfg(feature = "testing")]
+        self.assert_outside_gains_nothing_elsewhere();
+    }
+
+    /// No outside load toward a destination that is no outlet gains the lot anything.
+    #[cfg(feature = "testing")]
+    fn assert_outside_gains_nothing_elsewhere(&self) {
+        let units = self.lot.fill.units;
+        for load in self.left_out().filter_map(|to| self.load(to, units)) {
+            for &(row, _) in &self.rows.service {
+                let room = facility_carriage_room(self.ctx, load, row, self.inputs);
+                let units = room.min(load.units);
+                let receipt = (units > 0).then(|| self.outside_return(load.destination, units));
+                let gain = receipt.flatten().map(|it| it.net_of(self.local(units)));
+                assert!(
+                    gain <= Some(ExpectedProfit::ZERO),
+                    "{units} to {}",
+                    load.destination
+                );
+            }
+        }
     }
 
     fn outside_return(&self, destination: i32, units: i32) -> Option<ExpectedProfit> {
@@ -618,12 +692,12 @@ impl<'a> Comparison<'a> {
         })
     }
 
-    /// The rooms of the origin's outside carriers toward every destination that takes the good.
+    /// The rooms of the origin's outside carriers toward the lot's outlets.
     fn service_rooms(&self) -> ServiceRooms {
         let fresh = || {
             let mut rooms = Vec::new();
             let units = self.lot.fill.units;
-            let loads = self.destinations().filter_map(|to| self.load(to, units));
+            let loads = self.outlets().iter().filter_map(|&to| self.load(to, units));
             for load in loads {
                 let from = rooms.len();
                 let service = self.rows.service.iter();
@@ -639,7 +713,7 @@ impl<'a> Comparison<'a> {
             rooms.into()
         };
         match self.scratch {
-            Some(scratch) => scratch.service_rooms((self.lot.origin, self.lot.good), fresh),
+            Some(scratch) => scratch.service_rooms(self.outlet_key(), fresh),
             None => fresh(),
         }
     }
@@ -930,8 +1004,9 @@ impl Comparison<'_> {
     fn direct_sales(&self, rows: &[i32], best: &mut Option<Choice>) {
         let probe = self.ctx.world.probe();
         let trips = rows.iter().flat_map(|&row| {
-            self.destinations()
-                .map(move |destination| (row, destination))
+            self.outlets()
+                .iter()
+                .map(move |&destination| (row, destination))
         });
         for (row, destination) in trips {
             probe.count(Counter::BestSaleDestinations, 1);
@@ -944,6 +1019,21 @@ impl Comparison<'_> {
                 hire.load.units,
                 receipt,
             );
+        }
+        #[cfg(feature = "testing")]
+        self.assert_direct_gains_nothing_elsewhere(rows);
+    }
+
+    /// No direct trip toward a destination that is no outlet gains the lot anything.
+    #[cfg(feature = "testing")]
+    fn assert_direct_gains_nothing_elsewhere(&self, rows: &[i32]) {
+        for destination in self.left_out() {
+            let trip = |&row: &i32| self.direct(row, destination, true);
+            for (hire, receipt) in rows.iter().filter_map(trip) {
+                let units = hire.load.units;
+                let gain = receipt.net_of(self.local(units));
+                assert!(gain <= ExpectedProfit::ZERO, "{units} to {destination}");
+            }
         }
     }
 

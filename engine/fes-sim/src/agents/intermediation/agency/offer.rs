@@ -759,25 +759,42 @@ impl MarketTerms {
         })
     }
 
+    /// Whether some of what arrives in week `first` can sell before week `end`.
+    fn sells(&self, first: i32, end: i32) -> bool {
+        self.price > 0
+            && self
+                .first_clearing(i128::from(first))
+                .is_some_and(|clearing| self.week_of(clearing) < i128::from(end))
+    }
+
+    /// The first clearing with buyers left for what arrives in week `first`. Existing shelf stock
+    /// clears before new intake, including while the load is still on the road.
+    fn first_clearing(&self, first: i128) -> Option<i128> {
+        let period = i128::from(self.retail.period);
+        let next = i128::from(self.retail.next_clearance);
+        let arrived = ((first - next).max(0) + period - 1) / period;
+        let cleared = i128::from(self.retail.queue.ahead)
+            .checked_div(i128::from(self.retail.funded_sales))?;
+        Some(arrived.max(cleared))
+    }
+
+    fn week_of(&self, clearing: i128) -> i128 {
+        i128::from(self.retail.next_clearance) + clearing * i128::from(self.retail.period)
+    }
+
     fn sales(&self, first: i32, end: i32, mut remaining: i128) -> Sales {
         let mut sales = Sales::default();
-        let rate = i128::from(self.retail.funded_sales) * SCALE;
-        if rate == 0 {
-            sales.inventory_weeks = remaining * i128::from(end - first);
-            return sales;
-        }
-        let period = i128::from(self.retail.period);
         let start = i128::from(first);
         let end = i128::from(end);
-        let next = i128::from(self.retail.next_clearance);
-        let mut clearing = ((start - next).max(0) + period - 1) / period;
+        let Some(mut clearing) = self.first_clearing(start) else {
+            sales.inventory_weeks = remaining * (end - start);
+            return sales;
+        };
+        let rate = i128::from(self.retail.funded_sales) * SCALE;
         let queued = i128::from(self.retail.queue.ahead) * SCALE;
-        // Existing shelf stock clears before new intake, including while the
-        // load is still on the road.
-        clearing = clearing.max(queued / rate);
         let mut previous = start;
-        while remaining > 0 && next + clearing * period < end {
-            let week = next + clearing * period;
+        while remaining > 0 && self.week_of(clearing) < end {
+            let week = self.week_of(clearing);
             let ahead = (queued - clearing * rate).max(0);
             let sold = remaining.min(rate - ahead);
             let kept = survival_permille(self.spoil_permille, (week - start) as i32);
@@ -842,6 +859,33 @@ impl FacilityRetailQuotes {
             .borrow_mut()
             .entry((market, good))
             .or_insert_with(|| MarketTerms::at(ctx, market, good))
+    }
+
+    /// Whether some of a load that arrives in week `first` can sell before week `end`.
+    pub(crate) fn sells(
+        &self,
+        ctx: &SimContext,
+        (market, good): (i32, i32),
+        first: i32,
+        end: i32,
+    ) -> bool {
+        self.terms(ctx, market, good)
+            .is_some_and(|terms| terms.sells(first.min(end), end))
+    }
+
+    /// Whether goods the owner leaves on the market's shelf may return less than nothing.
+    pub(crate) fn can_lose(
+        &self,
+        ctx: &SimContext,
+        (market, good): (i32, i32),
+        owner: Account,
+        currency: i32,
+    ) -> bool {
+        self.terms(ctx, market, good).is_some_and(|terms| {
+            terms
+                .owner_valuation(ctx, owner, currency, owner)
+                .can_lose()
+        })
     }
 
     /// Stand-alone facility proceeds through the next quarter opening.
@@ -971,6 +1015,11 @@ impl Valuation<'_> {
             / 1_000
     }
 
+    /// Whether rent, or taxes and commission above the whole price, can turn a sale into a loss.
+    fn can_lose(&self) -> bool {
+        self.storage_rate > 0 || self.market_cost(1_000 * SCALE) > 1_000 * SCALE
+    }
+
     fn transfer_ratio(&self, from: i32) -> i128 {
         SCALE - i128::from(from != self.owner_currency) * self.exchange_fee
     }
@@ -1041,6 +1090,42 @@ mod tests {
         let sales = market.sales(0, 2, 1000 * SCALE);
         assert_eq!(sales.planned_units, 1000 * SCALE);
         assert_eq!(sales.batches.iter().sum::<i128>(), 750 * SCALE);
+    }
+
+    #[test]
+    fn a_market_sells_what_reaches_a_clearing_ahead_of_the_shelf_stock() {
+        let market = |ahead, funded_sales, next_clearance, price| MarketTerms {
+            retail: RetailProjection {
+                queue: RetailQueue {
+                    ahead,
+                    ..RetailQueue::default()
+                },
+                price: RetailPrice::Observed(price),
+                funded_sales,
+                next_clearance,
+                period: 2,
+            },
+            node: 0,
+            currency: 0,
+            list_price: price,
+            price,
+            spoil_permille: 0,
+        };
+        let mut seen = [false; 2];
+        for ahead in 0..20 {
+            for (funded, next, first) in [(0, 0, 0), (3, 0, 1), (3, 1, 4), (5, 1, 6), (5, 0, 7)] {
+                let market = market(ahead, funded, next, 15);
+                let sold = market.sales(first, 7, SCALE).planned_units > 0;
+                assert_eq!(
+                    market.sells(first, 7),
+                    sold,
+                    "{ahead} {funded} {next} {first}"
+                );
+                seen[usize::from(sold)] = true;
+            }
+        }
+        assert_eq!(seen, [true; 2]);
+        assert!(!market(0, 5, 0, 0).sells(0, 7));
     }
 
     #[test]

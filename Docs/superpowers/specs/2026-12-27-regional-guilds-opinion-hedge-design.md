@@ -1,6 +1,6 @@
 # Regional craft guilds, one public request board, discontent of cities, and hedging merchants (design)
 
-Date: 2026-12-27. Status: **draft, waits for the user's approval.** Korean copy: `2026-12-27-regional-guilds-opinion-hedge-design.ko.md`.
+Date: 2026-12-27. Status: **draft, second version, waits for the user's approval.** The first version had notices without a reward; the user removed them (D19). Korean copy: `2026-12-27-regional-guilds-opinion-hedge-design.ko.md`.
 
 It adds to the approved `2026-12-27-participant-dispositions-design.md` (here: "the dispositions design") and is built in the same stage, right before the balance patch. Documents only until then.
 
@@ -8,7 +8,7 @@ Marks: **[User date]** the user said it. **[Draft]** a rule proposed here, for t
 
 ## 1. Intent and why
 
-The second check of the links left three open ends: a hungry town posts no request when no noble has coins; households have no say in policy; guilds have no tie to the makers of their trade. The user's answer closes all three, and adds a fourth link, from merchants to the private banks.
+The second check of the links left three open ends: a hungry town posts no request when no noble has coins; households have no say in policy; guilds have no tie to the makers of their trade. The user's answer deals with all three (a town where neither households nor lord have coins still orders nothing, by D19), and adds a fourth link, from merchants to the private banks.
 
 What it is for: makers hear what households want before they make it. A player can open one board and see what other towns lack. A lord who squeezes his city collects less. A region can become known for something.
 
@@ -23,6 +23,7 @@ What it is for: makers hear what households want before they make it. A player c
 | D16 | Opinion in cities: "자유민 이상만 기거하는 도시의 경우 불만 수치를 넣어 불만 수치에 비례하여 조세 징수 역량을 깎는 식으로" | 12-27 |
 | D17 | "의뢰 게시판은 모든 지역 길드의 통합게시판으로 운영 … 실질적으로 다른 마을에서 무엇을 원하는지 알 수 있는 정보 공개 수단으로서 사용해야함." | 12-27 |
 | D18 | "상인도 민간 은행 금융을 이용하게 만드는 헷지 전략을 쓰게 하는거지" | 12-27 |
+| D19 | "어떤 의뢰든 의뢰에는 보상이 따르게 만듬. 게시판은 최소 의뢰자 주변 마을 시세보다 높아야함." | 12-27 |
 
 ## 3. The picture
 
@@ -44,12 +45,12 @@ What it is for: makers hear what households want before they make it. A player c
 
 **Non-goals.** Guilds that block new workshops (DEC-143 "entry"): it would cut supply before the economy is balanced. Riots, strikes, votes of households. Counterfeits. Movement from town to town. Screens: the engine offers views, the client comes later.
 
-**Anti-goals.** A guild that can hold back bread. A name that makes food dearer where people are short. A spiral in which poor collection, higher tolls and more discontent feed each other. Any new coin. Discontent that touches money growth, the bond rule or minting (D10).
+**Anti-goals.** An entry on the board that nobody gains from filling. A guild that can hold back bread. A name that makes food dearer where people are short. A spiral in which poor collection, higher tolls and more discontent feed each other. Any new coin. Discontent that touches money growth, the bond rule or minting (D10).
 
 ## 5. How it works today (what the change touches)
 
 - **Guilds.** One row per city and category of goods, made from the facilities found there (`agents/groups.rs`). The facilities are not members; merchants are. The rows insure trips, keep a hall, recommend for licences, lobby, and lend their own coins on bills (`credit/secured.rs`).
-- **Requests.** Two posters (`requests/mod.rs`): a facility, paid from its own cash, and a town short of a necessity, paid **only** from the purse of a noble. The reward lies in an account of its own. Delivered goods belong to the households of the town, who also get what the sale brings.
+- **Requests.** Two posters (`requests/mod.rs`): a facility, paid from its own cash, and a town short of a necessity, paid **only** from the purse of a noble. The reward lies in an account of its own. It starts 10% above the price of the poster's own market; prices around are not read, and goods from that same market may fill it. Delivered goods belong to the households of the town, who also get what the sale brings.
 - **Who sees a request.** Merchants and the player, within 4 road turns. Seeing and taking are the same number (`request.reach_turns`).
 - **Output plan.** Each quarter makers plan from the wants of the markets they sell to (`demand_forecast.rs`). The plan asks what could be filled, not who has paid for it.
 - **Specialties.** A terrain tag gives more output, a chance of a better grade and a lower local price (DEC-016). Goods carry a grade, but once sold they carry no origin.
@@ -79,6 +80,11 @@ Read for D13 and D14, mostly in search extracts, not whole works. Summaries in m
 1. **A mark on the lot (recommended).** A lot of goods remembers its name, a market counts named units. Buyers can want *this* cheese. Costs a field on lots and a small table.
 2. A good of its own per name. Everything works at once, but up to 100 new goods, each with cells in many markets. Dropped: the market table would grow for every turn.
 3. The seal only lifts the grade. No new state. The name would end at the border of the region, so it creates no demand for that region. This is the way back if 1 proves too costly in the build.
+
+**The least reward.**
+1. **Above the highest price around (recommended, D19).** Delivering always beats selling nearby. Dear where one neighbour is dear.
+2. Above the average around. Cheaper, but the goods still go to the dearest neighbour first.
+3. The cheapest source plus the road. Just enough for one carrier. It does not do what the user asked: a neighbour may pay more.
 
 **Discontent.**
 1. **One stored figure per city, moved each quarter (recommended, D16).** Visible, and slow enough that rulers can answer.
@@ -114,8 +120,14 @@ Read for D13 and D14, mostly in search extracts, not whole works. Summaries in m
 - **RB1 [User D12, D17, form Draft] One board.** Every request of a facility and every order of a place stands on it. An entry names the guild that received it: the craft guild for that good in the region of the wanting place, or the merchant guild where the region has no such maker.
 - **RB2 [User D17, form Draft] Everyone sees everything.** On the same continent from the next week on, across the sea after `board.sea_weeks` (4). **Taking** an order stays limited to 4 road turns, for merchants and for the player, because goods still have to travel. A player who sees a far order can go there and take it.
 - **RB3 [Draft] Who may order.** A place whose market covers less than 700 permille of a wish for 2 weeks (today's test), now for every good households buy, not only necessities. Necessities first, then the largest gap; at most `order.max_open` (4) orders a place. On a map where villages share the purse of their core town, that town orders for them.
-- **RB4 [Draft] Who pays.** The households first: at most half of the coins they could not spend this week, beyond one week's wants. This comes before deposits and fund units. For necessities the lord adds what is missing, as he pays all today. Rise, ceiling, deadline and bond stay.
-- **RB5 [Draft] A notice without coins.** When neither has money, the want still goes on the board, with no reward. Nobody is bound by it. It is what D17 asks for: one sees where people are short, even when they cannot pay.
+- **RB4 [Draft] Who pays.** The households first: at most half of the coins they could not spend this week, beyond one week's wants. This comes before deposits and fund units. For necessities the lord adds what is missing, as he pays all today. Rise, ceiling, deadline and bond stay, below the least reward of RB9.
+- **RB5 [User D19] No entry without a reward.** There is one way to make an entry: its reward is paid into its account. An entry without paid-in coins, with a reward of zero or for less than one unit cannot be made and is refused in a save. This holds for facilities and places alike. Who is short of coins orders fewer units, as many as they pay for at the least reward (RB9). Who cannot pay for one unit orders nothing. That want then shows in the figure of the place (8.5, 8.6) and in the yearly numbers (RB8), not on the board.
+- **RB9 [User D19, form Draft] The reward beats the prices around.** It starts 10% (today's premium, at least 1 gold) above the **highest** price of that good and grade among the place's own market and the markets at the other end of the roads that start there. Sea ways do not count, and a market that does not trade the good is skipped. Own market 14, around it 16 and 18: at least 19.8. So bringing the goods pays more than selling them anywhere nearby.
+  - Each week the least reward is worked out again. When prices around have overtaken it, the poster pays the difference in. Without the coins it takes back open units until the rest is paid for: 100 units at 20 become 80 at 25.
+  - While a part is taken the reward stands, as today: the taker agreed to it. The check comes back when that part is delivered or given up.
+  - The least reward goes before the ceiling. Where prices around are higher than twice the normal price, the ceiling gives way.
+  - It reads market prices, never other rewards **[Call]**. So two hungry neighbours do not bid each other up through the board.
+  - **[Draft] Goods bought where the same good is on order fill no request.** That covers the wanting place's own market and any other place that is short of it too. Else goods could be bought there and handed back at a profit. Or they could go to and fro between two hungry neighbours, each paying above the other's price, until both purses are empty. Today nothing forbids it. What counts is the week of buying. New output of a member (RB6) is not meant, and plain trade between the two markets stays free.
 - **RB6 [Draft] How makers answer.**
   - A member that sells at the market of the wanting place fills the order straight from its week's output, before the shelf, at the reward.
   - An order lifts the output plan of the members at once, up to their capacity, not only at the next quarter.
@@ -129,7 +141,7 @@ What the player reads (sketch, not a screen):
  Wanted          Where            How many  Reward   Weeks  Received by                 You
  Bread           Harwick (NE)        120       14     6     Food guild of Northmoor     can take it
  Clothes         Port Ellin           40       61     3     Textile guild of the Coast  members first, 1 week
- Salt fish       Dunmere             200        -     7     no coins                    notice
+ Salt fish       Dunmere              35       22     7     Food guild of the Coast     can take it
  Tools (good)    Smithy at Varn       15       95     5     Tool guild of Varn          too far: 7 turns
 ```
 
@@ -190,7 +202,8 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 | Situation | What happens | Settles? |
 |---|---|---|
 | Hungry town with savings | orders bread; makers of the region raise output; outsiders may bring it | yes |
-| Hungry town without savings, poor lord | a notice; discontent rises, tax falls, an improver gives relief | slowly; the player's chance |
+| Hungry town without savings, poor lord | orders what its coins pay for, or nothing; discontent rises, tax falls, an improver gives relief | slowly |
+| Two hungry neighbours | each reward stands above the other's market price; goods on order at one cannot be bought to fill the other's request, so they come from makers and from places that have enough | yes |
 | Closed guild, impatient buyers | orders run out; next year it gives up its first right | in cycles |
 | Two regions with a named cheese | both sell; the premium falls where both pile up | yes |
 | Extractor on a busy road | toll up, discontent up, tax down, he turns back earlier than before | yes |
@@ -206,7 +219,7 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 
 - **Save [Call].** New section `agents.regional_guilds` (member dues, orders of the year, names, export of two years) and `agents.discontent` (figure per place, swing per nation and good). Requests get the receiving guild and "members first until"; lots get an optional name.
 - **Old saves [Call].** Guild rows of one region and trade are merged when loading: the first takes coins, papers and debts of the others, the rest stay as empty rows. The sum of coins is checked.
-- **Cost [Call].** No more craft guilds than guild rows today, plus one merchant guild a region. The board is capped by RB3: 1,500 places x 4 would be 6,000 entries, under the 9,600 that slowed the first weeks of an earlier trial (DEC-139). At most 100 names. The vault table is searched row by row and needs an index before thousands of merchants use it.
+- **Cost [Call].** No more craft guilds than guild rows today, plus one merchant guild a region. The board is capped by RB3: 1,500 places x 4 would be 6,000 entries, under the 9,600 that slowed the first weeks of an earlier trial (DEC-139). At most 100 names. The least reward takes one price look per road of the place, for each entry each week. The vault table is searched row by row and needs an index before thousands of merchants use it.
 - **Same everywhere [Call].** Ordered maps, no hash order, no dependence on the number of workers. Every payment is a `transfer`.
 
 ### 8.11 Data keys (new, placeholders)
@@ -234,8 +247,8 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 | Its plan, Task 12 | **to be built in the regional form from the start**, else it is built twice |
 | DEC-055 | guilds are associations of a region and trade, not of a city and trade |
 | DEC-143, point 3 | built: craft and merchant guilds apart; "entry" stays out |
-| DEC-138 | seeing a request is no longer bound to the reach; households pay first; orders for all household goods |
-| DEC-057 | benefits come from the merchant guild. "Price information from other cities" was rejected there; the board now shows wants and rewards of other towns, by D17. It shows no market prices |
+| DEC-138 | seeing a request is no longer bound to the reach; households pay first; orders for all household goods; the reward starts above the prices around, not only above the own market's; goods bought where the same good is on order fill no request |
+| DEC-057 | benefits come from the merchant guild. "Price information from other cities" was rejected there; the board now shows wants and rewards of other towns, by D17. It shows no market prices, but one knows that those around the place are lower than the reward |
 | DEC-016 | a fifth effect: a specialty can earn a name |
 | DEC-079 | the pace of freeing follows the village's figure |
 | DEC-099 | the expected fall comes from real swings |
@@ -243,9 +256,9 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 
 ## 10. How it is checked
 
-**Mechanical tests, short.** One guild per region and trade, one merchant guild per region; the opening sum is unchanged; a merged old save has the same coins. An order's account always equals reward times units, also when its guild is out of cash. A necessity is open to all in its first week under both types. An entry is visible on the continent the next week, and cannot be taken from 5 turns away. Vectors for the figure (the example above: 410 and 310), for collection (795 and 845), premium (225), pace and cover chance (60). Collected plus kept equals due. With the same books, money growth, minting and the base rate do not change with the figure. A named necessity in a short town sells at the ordinary price. Same result with 1 and 8 workers; save and load give the same week.
+**Mechanical tests, short.** One guild per region and trade, one merchant guild per region; the opening sum is unchanged; a merged old save has the same coins. An order's account always equals reward times units, also when its guild is out of cash. An entry without paid-in coins can be neither made nor loaded. Each week every entry that is not taken pays more than any market price at the place and its road neighbours, with the vectors 14, 16, 18 (19.8) and 100 at 20 without coins (80 at 25). Goods bought at the wanting place, or at a neighbour that has the same good on order, are refused; two hungry neighbours with goods only in their own markets lose no coins to carriers. A necessity is open to all in its first week under both types. An entry is visible on the continent the next week, and cannot be taken from 5 turns away. Vectors for the figure (the example above: 410 and 310), for collection (795 and 845), premium (225), pace and cover chance (60). Collected plus kept equals due. With the same books, money growth, minting and the base rate do not change with the figure. A named necessity in a short town sells at the ordinary price. Same result with 1 and 8 workers; save and load give the same week.
 
-**For the balancing (long runs, asked for first).** Orders filled within the deadline. The mean figure of cities settles and does not climb year after year. Tax lost to discontent. Debasements are not more frequent than before. Share of named goods in household spending. Coins that merchants keep in vaults.
+**For the balancing (long runs, asked for first).** Orders filled within the deadline. How often the ceiling gives way, and what facilities lose by the higher least reward. The mean figure of cities settles and does not climb year after year. Tax lost to discontent. Debasements are not more frequent than before. Share of named goods in household spending. Coins that merchants keep in vaults.
 
 ## 11. Build order
 
@@ -266,6 +279,7 @@ Names come last: they change the most code (lots and markets) and nothing else w
 - Where in `demand_forecast.rs` or `production/job.rs` an order lifts the plan (`market_output` reads one share per market cell).
 - How a named unit keeps its owner on the shelf, and what aggregate flows do with names (proposed: the same share as in the stock they take from).
 - Whether the export share is read from the freight statistics, which know origin and destination.
+- How a load shows that it was bought where the good was on order (merchants choose the market when they take the request, so a test there is enough for them; the player's goods need a mark on the lot).
 - The index of the vault table; what happens to a merchant's claim at bankruptcy (proposed: it joins the estate).
 - Names of types in code, file cuts within the refactoring standards.
 
@@ -275,4 +289,5 @@ Names come last: they change the most code (lots and markets) and nothing else w
 - **Charter fee** has no value yet; it needs the new price level of the balancing.
 - **Later eras** were not counted for names; the figures in PN2 are for the first era's recipes.
 - **How many regions lack a trade** is not counted. There the merchant guild receives the orders.
-- **Whether spare household coins are enough** to pay for orders is not measured. If not, the board will hold many notices.
+- **Whether spare household coins are enough** to pay for orders is not measured. If not, hungry places order little or nothing, and the board shows less than people want.
+- **How dear the least reward gets.** An earlier trial saw raw specialties at 3 to 7 times the maker's price in other cities (DEC-138). Next to such a market an order gets dear and small.

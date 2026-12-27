@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const {Bridge,Desk} = require('./live-desk.cjs')
-const {format:money} = require('./money.js')
+const {format:money,cash} = require('./money.js')
 
 const BAD = ['','0','-1','1e3','1.5','가']
 const HUGE = '9999999999999999999'
@@ -69,9 +69,18 @@ class Trial {
       row.result = (await desk.dialog().count() ? await desk.dialog().innerText() : await desk.notice()).replace(/\s+/g,' ')
       if(await desk.dialog().count()) await desk.click('#cancel')
       if(await page.locator('#ledger').count()) await desk.click('#ledger')
-      const shown = await page.locator('.bookDesk tbody tr').allInnerTexts()
-      row.ledger = shown.find(line=>line.includes(String(entry.side ? '#'+entry.receipt : entry.orderWeek)))?.replace(/\s+/g,' ')
-      assert(row.ledger,'no ledger row on screen')
+      // Both tables put the newest entry first. Many actions can share one order week.
+      const table=entry.action?'.activityBook':'.bookDesk > table:first-of-type'
+      const cells=await page.locator(table+' tbody tr').first().locator('td').allInnerTexts()
+      row.ledger=cells.join(' ').replace(/\s+/g,' ')
+      assert.equal(cells[0],String(entry.orderWeek??entry.week),'ledger order week')
+      assert.equal(cells[entry.action?2:10],cash(entry.balance,false),'ledger cash after settlement')
+      if(!entry.action){
+        assert.equal(cells[5],String(entry.qty))
+        assert.equal(cells.at(-1),'#'+entry.receipt)
+      }else if(entry.action==='cancelPurchase')assert(cells[1].startsWith('매입 취소 #'+entry.cancelledReceipt+' ·'))
+      else if(entry.action==='travel')assert.match(cells[1],/^(출발|도착) · /)
+      row.checks.push('ledger row')
       await desk.click('#back')
       row.outcome = 'executed'
       return after

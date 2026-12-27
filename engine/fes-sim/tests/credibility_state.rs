@@ -4,7 +4,9 @@ use crate::common;
 
 use common::credibility::served_interest;
 use common::{build_sample, fiscal, sample_config};
-use fes_sim::agents::credit_system::{state_debt, BOND_PLAYER_HOLDER};
+use fes_data::LateDebt;
+use fes_sim::agents::credit_system::{state_debt, BondRate, BOND_PLAYER_HOLDER};
+use fes_sim::agents::finance_system::base_rate;
 use fes_sim::agents::intermediation::{Debt, DebtKind};
 use fes_sim::agents::money_ledger::state_excess;
 use fes_sim::agents::{BankState, BondTable, ContractTable, GroupTable};
@@ -143,6 +145,15 @@ fn year_end_with(
     sim
 }
 
+/// What a debt of the week before is settled for: it opens the week with one week's interest.
+fn a_week_late(sim: &Simulation, kind: LateDebt, owed: i64) -> i64 {
+    let config = &sim.context().services.database.config;
+    let rate = base_rate(config) * config.statutory_shares[kind];
+    let interest = BondRate::agreed(rate).weekly(owed);
+    assert!(interest > 0, "a late debt bears interest");
+    owed + interest
+}
+
 /// Nation 0's wallet. (The journal of a quarter's last week is archived as the turn ends.)
 fn wallet_of(sim: &Simulation) -> i64 {
     sim.world().get::<BankState>().reserve[0]
@@ -205,12 +216,12 @@ fn a_week_51_refund_that_empties_the_wallet_is_a_deficit_year() {
     let refund = over + 10_000_000;
     let company = Account::Group(g);
     let sim = year_end_with(rich, Some((wallet, company, DebtKind::TaxRefund, refund)));
-    // The debt is touched by `finish_turn` alone, so the runs differ by the refund and by what the
-    // crown's purse grants the shorter wallet.
+    // `finish_turn` alone pays the debt, so the runs differ by the refund with its interest and by
+    // what the crown's purse grants the shorter wallet.
     let granted = |sim: &Simulation| sim.world().get::<Fiscal>().published[0].crown_granted;
     assert_eq!(
         wallet_of(&plain) - wallet_of(&sim),
-        refund - (granted(&sim) - granted(&plain)),
+        a_week_late(&plain, LateDebt::CompanyTaxRefund, refund) - (granted(&sim) - granted(&plain)),
         "the refund is paid in week 51"
     );
     let end = excess(&sim, 0);
@@ -287,8 +298,15 @@ fn week_51_arrears_of_an_indebted_nation_are_split_with_its_fund() {
     let sim = year_end_with(poor, Some((payer, wallet, DebtKind::Toll, toll)));
     let to_wallet = wallet_of(&sim) - wallet_of(&plain);
     let to_fund = fiscal::fund_of(&sim, 0) - fiscal::fund_of(&plain, 0);
-    assert_eq!(to_wallet + to_fund, toll);
-    assert_eq!(to_fund, toll / 4, "a quarter is pledged");
+    let paid = a_week_late(&plain, LateDebt::Toll, toll);
+    assert_eq!(to_wallet + to_fund, paid);
+    let carried = |sim: &Simulation| fiscal::fiscal(sim).remainder[0];
+    let pledged = to_fund * 1000 + carried(&sim) - carried(&plain);
+    assert_eq!(
+        pledged,
+        paid * 250,
+        "a quarter is pledged, its odd permille carried"
+    );
 }
 
 #[test]

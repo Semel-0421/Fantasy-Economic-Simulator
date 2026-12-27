@@ -4,6 +4,7 @@ use crate::agents::intermediation::tax::TaxAmount;
 use crate::agents::GroupTable;
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
+use crate::stats::Account;
 use crate::{Simulation, SimulationBuilder};
 use std::borrow::Cow;
 use std::cell::OnceCell;
@@ -307,18 +308,20 @@ fn a_destination_left_to_outside_carriage_hides_no_priced_trip_of_the_same_load(
     }
 }
 
-/// The best sale without a hire, the best market gain of a trip and every row's offer.
-type Outcome = (Option<Choice>, Compared, Vec<RowBest>);
+/// The sale pass's best sale, the best sale without a hire, the best market gain of a trip and
+/// every row's offer.
+type Outcome = ([Option<Choice>; 2], Compared, Vec<RowBest>);
 
-fn outcome(comparison: &Comparison<'_>) -> Outcome {
+fn outcome(comparison: &Comparison<'_>, screen: Option<&mut RowScreen>) -> Outcome {
+    let sale = comparison.best_sale();
     let mut best = None;
     comparison.non_direct(&mut best);
     let mut offers = Offered {
         skips: false,
         rows: Vec::new(),
     };
-    let compared = comparison.direct_rows(&Bar::of(best.as_ref()), None, &mut offers);
-    (best, compared, offers.rows)
+    let compared = comparison.direct_rows(&Bar::of(best.as_ref()), screen, &mut offers);
+    ([sale, best], compared, offers.rows)
 }
 
 impl Shelves<'_> {
@@ -327,15 +330,27 @@ impl Shelves<'_> {
     fn left_out(&mut self, lot: FacilityLot) -> usize {
         let (kept, left_out) = self.compare(lot, None, |comparison| {
             let left_out = comparison.destination_list().len() - comparison.outlets().len();
-            (outcome(comparison), left_out)
+            (outcome(comparison, None), left_out)
         });
         let full = self.compare(lot, None, |comparison| {
             let all: Vec<_> = comparison.destinations().collect();
             comparison.outlets = OnceCell::from(Arc::from(all));
-            outcome(comparison)
+            outcome(comparison, None)
         });
         assert_eq!(kept, full);
         left_out
+    }
+
+    /// How many destinations the sale pass skips although a row the lot's group employs could go.
+    fn skipped_sale_trips(&mut self, lot: FacilityLot) -> usize {
+        self.compare(lot, None, |comparison| {
+            let rows = comparison.employed_rows();
+            let goes = |row, to| comparison.direct(row, to, true).is_some();
+            let left_out = comparison.left_out();
+            left_out
+                .filter(|&to| rows.iter().any(|&row| goes(row, to)))
+                .count()
+        })
     }
 }
 
@@ -343,12 +358,14 @@ impl Shelves<'_> {
 fn a_market_that_sells_nothing_in_time_changes_no_comparison() {
     let mut sim = world_at(1);
     let mut outlets_and_none = [0; 2];
+    let mut skipped_sale_trips = 0;
     while sim.turn() < WEEKS_PER_YEAR {
         let mut shelves = Shelves::new(sim.context());
         for lot in shelves.lots.clone() {
             let left_out = shelves.left_out(lot);
             let tried = !shelves.rows(lot).is_empty();
             outlets_and_none[usize::from(left_out > 0)] += usize::from(tried);
+            skipped_sale_trips += shelves.skipped_sale_trips(lot);
         }
         sim.step().unwrap();
     }
@@ -356,10 +373,11 @@ fn a_market_that_sells_nothing_in_time_changes_no_comparison() {
         outlets_and_none.iter().all(|&lots| lots > 0),
         "{outlets_and_none:?}"
     );
+    assert!(skipped_sale_trips > 0, "no employed row skipped a trip");
 }
 
-#[test]
-fn a_lot_that_pays_rent_at_home_asks_every_destination() {
+/// A world whose markets all have an operator that charges the others storage rent.
+fn world_with_rent() -> Simulation {
     let (mut db, map) = definitions();
     db.config.market_storage_permille_per_week = 50;
     let builder = SimulationBuilder::new(db, map, 42);
@@ -368,6 +386,12 @@ fn a_lot_that_pays_rent_at_home_asks_every_destination() {
     for market in 0..world.get::<MarketStore>().market_count() as i32 {
         world.get_mut::<GroupTable>().add_wholesaler(market);
     }
+    sim
+}
+
+#[test]
+fn a_lot_that_pays_rent_at_home_asks_every_destination() {
+    let mut sim = world_with_rent();
     let mut paying_lots = 0;
     while paying_lots == 0 {
         assert!(sim.turn() < WEEKS_PER_YEAR, "no lot paid rent at home");
@@ -376,7 +400,7 @@ fn a_lot_that_pays_rent_at_home_asks_every_destination() {
         for lot in shelves.lots.clone() {
             let left_out = shelves.left_out(lot);
             let pays_with_dead_markets = |comparison: &mut Comparison<'_>| {
-                comparison.outlet_key().2
+                comparison.outlet_key().all
                     && comparison.destinations().any(|to| !comparison.sells(to))
             };
             if shelves.compare(lot, None, pays_with_dead_markets) {
@@ -385,4 +409,89 @@ fn a_lot_that_pays_rent_at_home_asks_every_destination() {
             }
         }
     }
+}
+
+impl Shelves<'_> {
+    /// Another lot on the shelf, taken as the market operator's own: it pays no rent there.
+    fn operators_lot(&self, paying: FacilityLot) -> Option<FacilityLot> {
+        let groups = self.ctx.world.get::<GroupTable>();
+        let operator = groups.market_operator(paying.origin)?;
+        let mut lots = self.lots.iter().copied();
+        let mut lot =
+            lots.find(|lot| lot.cell == paying.cell && lot.facility != paying.facility)?;
+        lot.group = operator;
+        lot.fill.owner = Account::Group(operator);
+        Some(lot)
+    }
+
+    /// Whether some row that both try has room for `paying`, but toward no outlet of `free`.
+    fn only_one_has_room(&mut self, paying: FacilityLot, free: FacilityLot) -> bool {
+        let both = self.rows(free);
+        self.rows(paying).into_iter().any(|(row, _)| {
+            let skips = false;
+            let mut has_room = |lot| self.ask(Asked { lot, row, skips }, None).0;
+            both.iter().any(|&(other, _)| other == row) && has_room(paying) && !has_room(free)
+        })
+    }
+
+    /// Compares the lots one after the other with one evaluator's scratch and screen: each comes
+    /// out as it does alone.
+    fn outcomes_stay_apart(&mut self, lots: [FacilityLot; 2]) {
+        let (scratch, mut screen) = (QuoteScratch::default(), RowScreen::default());
+        for lot in lots {
+            let alone = self.compare(lot, None, |comparison| outcome(comparison, None));
+            let shared = self.compare(lot, Some(&scratch), |comparison| {
+                outcome(comparison, Some(&mut screen))
+            });
+            assert_eq!(shared, alone, "lot of group {}", lot.group);
+        }
+    }
+}
+
+#[test]
+fn a_lot_that_pays_rent_and_one_that_does_not_share_what_an_evaluator_keeps() {
+    let mut sim = world_with_rent();
+    let mut telling_pairs = 0;
+    while telling_pairs == 0 {
+        assert!(sim.turn() < WEEKS_PER_YEAR, "no pair of lots could tell");
+        sim.step().unwrap();
+        let mut shelves = Shelves::new(sim.context());
+        for paying in shelves.lots.clone() {
+            let Some(free) = shelves.operators_lot(paying) else {
+                continue;
+            };
+            let pair = [paying, free];
+            let all = pair.map(|lot| shelves.compare(lot, None, |it| it.outlet_key().all));
+            if all != [true, false] || !shelves.only_one_has_room(paying, free) {
+                continue;
+            }
+            shelves.outcomes_stay_apart(pair);
+            shelves.outcomes_stay_apart([free, paying]);
+            telling_pairs += 1;
+        }
+    }
+}
+
+#[test]
+fn a_shorter_horizon_has_its_own_outlets() {
+    let sim = world_at(WEEKS_PER_QUARTER);
+    let mut shelves = Shelves::new(sim.context());
+    let mut outlets = |lot, horizon, scratch: Option<&QuoteScratch>| {
+        shelves.compare(lot, scratch, |comparison| {
+            comparison.horizon = horizon;
+            comparison.outlets().to_vec()
+        })
+    };
+    let horizons = [WEEKS_PER_QUARTER, WEEKS_PER_QUARTER / 2];
+    let mut differ = false;
+    for lot in stock(sim.context()) {
+        let scratch = QuoteScratch::default();
+        let alone = horizons.map(|horizon| outlets(lot, horizon, None));
+        assert_eq!(
+            horizons.map(|horizon| outlets(lot, horizon, Some(&scratch))),
+            alone
+        );
+        differ |= alone[0] != alone[1];
+    }
+    assert!(differ, "both horizons gave every lot the same outlets");
 }

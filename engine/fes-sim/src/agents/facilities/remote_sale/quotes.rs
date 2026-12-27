@@ -456,7 +456,9 @@ impl<'a> Comparison<'a> {
             let key = self.outlet_key();
             let fresh = || {
                 let destinations = self.destinations();
-                destinations.filter(|&to| key.2 || self.sells(to)).collect()
+                destinations
+                    .filter(|&to| key.all || self.sells(to))
+                    .collect()
             };
             self.scratch
                 .map_or_else(fresh, |scratch| scratch.outlets(key, fresh))
@@ -465,12 +467,18 @@ impl<'a> Comparison<'a> {
 
     /// What the outlets and the outside carriers' rooms toward them read of the lot.
     fn outlet_key(&self) -> OutletKey {
-        let (lot, ctx) = (self.lot, self.ctx);
-        let home = (lot.origin, lot.good);
+        let FacilityLot {
+            origin, good, fill, ..
+        } = self.lot;
         let all = self
             .retail
-            .can_lose(ctx, home, lot.fill.owner, self.currency);
-        (lot.origin, lot.good, all)
+            .can_lose(self.ctx, (origin, good), fill.owner, self.currency);
+        OutletKey {
+            origin,
+            good,
+            horizon: self.horizon,
+            all,
+        }
     }
 
     fn sells(&self, destination: i32) -> bool {
@@ -480,6 +488,13 @@ impl<'a> Comparison<'a> {
             self.retail
                 .sells(ctx, (destination, lot.good), weeks.max(1) + 1, self.horizon)
         })
+    }
+
+    /// The destinations the trips of the lot skip, because it can gain nothing there.
+    #[cfg(any(test, feature = "testing"))]
+    fn left_out(&self) -> impl Iterator<Item = i32> + '_ {
+        let outlets = self.outlets();
+        self.destinations().filter(|to| !outlets.contains(to))
     }
 
     /// How many distinct destinations the lot's comparison used (0 if it never asked).
@@ -653,9 +668,8 @@ impl<'a> Comparison<'a> {
     /// No outside load toward a destination that is no outlet gains the lot anything.
     #[cfg(feature = "testing")]
     fn assert_outside_gains_nothing_elsewhere(&self) {
-        let outlets = self.outlets();
-        let left_out = self.destinations().filter(|to| !outlets.contains(to));
-        for load in left_out.filter_map(|to| self.load(to, self.lot.fill.units)) {
+        let units = self.lot.fill.units;
+        for load in self.left_out().filter_map(|to| self.load(to, units)) {
             for &(row, _) in &self.rows.service {
                 let room = facility_carriage_room(self.ctx, load, row, self.inputs);
                 let units = room.min(load.units);
@@ -1005,6 +1019,21 @@ impl Comparison<'_> {
                 hire.load.units,
                 receipt,
             );
+        }
+        #[cfg(feature = "testing")]
+        self.assert_direct_gains_nothing_elsewhere(rows);
+    }
+
+    /// No direct trip toward a destination that is no outlet gains the lot anything.
+    #[cfg(feature = "testing")]
+    fn assert_direct_gains_nothing_elsewhere(&self, rows: &[i32]) {
+        for destination in self.left_out() {
+            let trip = |&row: &i32| self.direct(row, destination, true);
+            for (hire, receipt) in rows.iter().filter_map(trip) {
+                let units = hire.load.units;
+                let gain = receipt.net_of(self.local(units));
+                assert!(gain <= ExpectedProfit::ZERO, "{units} to {destination}");
+            }
         }
     }
 

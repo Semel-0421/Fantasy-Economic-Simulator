@@ -84,4 +84,31 @@ Profile of turns 286 and 494 after the change (about 135 samples each, so the sh
 - `FES_WORKERS` above 1 was not timed.
 - The other tests of the long profile and the other packages' tests were not run.
 
+## After the review (12-28, user's date)
+
+The review's blocker (F1) does not hold, as the lead found: `RowScreen` keeps the room toward every destination and never reads what `direct_row` returns. Three small things were ordered. None of them changes what the game build computes.
+
+- **The horizon is part of `OutletKey`**, which is now a struct with named fields. The other answers kept in `QuoteScratch` (the shelf's quotes) still have no horizon in their keys. One scratch must therefore still serve one horizon only, as it does today. Testing builds stop on a stale answer.
+- **The sale pass has its own check in testing builds**, `assert_direct_gains_nothing_elsewhere`: no direct trip on an employed row toward a destination that is no outlet gains the lot anything.
+- **New tests:**
+  - `a_shorter_horizon_has_its_own_outlets`. It failed before the key had the horizon.
+  - `a_lot_that_pays_rent_and_one_that_does_not_share_what_an_evaluator_keeps`: two lots on one shelf, compared in both orders with one scratch and one `RowScreen`; each comes out as it does alone. Only pairs count in which some row has room for the paying lot but toward no outlet of the other. The second lot is a real lot of the shelf that the test hands to the market operator, because no facility of an operator stands in the test world.
+  - `a_market_that_sells_nothing_in_time_changes_no_comparison` now also compares the sale pass's best sale.
+
+**Faults put in on purpose, to see the checks work:**
+
+| Fault | Caught by |
+|---|---|
+| `OutletKey` without `all` | the test with the two lots |
+| `RowScreen` keeps only the room toward outlets (the fault F1 supposed) | the test with the two lots, and three others |
+| The new check of the sale pass is handed the outlets too | 14 tests, at the first trip that gains |
+| Markets that sell in the last three weeks are left out as well | the comparison with every destination, not the new check: in the small test worlds no sale pass had a gaining trip there |
+
+**What was run**
+
+- Replays of the four saves again: 260 weeks, no hash differs.
+- `cargo fmt` and clippy (`fes-sim`, all targets and features, `-D warnings`): clean.
+- `cargo nextest run -p fes-sim --all-features`: 3,341 passed, 0 failed.
+- `scenario_s2::workshop_row_is_the_toolsmith_in_its_town` and the ten-year coinage test: passed. `write_web_fixtures` was not run.
+
 Files in `hiring-survey-speed/`: `weeks.csv` (hash, milliseconds and peak of each week), `openings.csv` (seconds and destinations of each opening). `before_1` and `after_1` are the first pair of runs, `before_2` and `after_2` the second.

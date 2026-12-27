@@ -1,6 +1,12 @@
 use super::*;
 
 const KEY: (i32, i32) = (7, 3);
+const OUTLETS: OutletKey = OutletKey {
+    origin: 0,
+    good: 9,
+    horizon: 13,
+    all: false,
+};
 const PRICED: Option<ExpectedProfit> = Some(ExpectedProfit::ZERO);
 
 fn priced() -> QuoteScratch {
@@ -23,13 +29,11 @@ fn another_shelf_or_facility_prices_the_load_again() {
 fn a_sale_forgets_the_shelf_and_the_service_rooms() {
     let mut scratch = priced();
     let rooms = |list: &[(i32, i32)]| ServiceRooms::from(list);
-    scratch.service_rooms((0, 9, false), || rooms(&[(7, 3)]));
+    scratch.service_rooms(OUTLETS, || rooms(&[(7, 3)]));
     scratch.after_sale();
     scratch.shelf.open(1, 4);
     assert_eq!(scratch.shelf.outside_return(KEY, || None), None);
-    assert!(scratch
-        .service_rooms((0, 9, false), || rooms(&[]))
-        .is_empty());
+    assert!(scratch.service_rooms(OUTLETS, || rooms(&[])).is_empty());
 }
 
 #[cfg(feature = "testing")]

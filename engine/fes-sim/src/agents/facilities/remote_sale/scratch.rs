@@ -14,8 +14,15 @@ use std::sync::Arc;
 /// Each (destination, room) an outside carrier offers, by destination and ascending room.
 pub(super) type ServiceRooms = Arc<[(i32, i32)]>;
 
-/// A lot's origin and good, and whether every destination is an outlet for it.
-pub(super) type OutletKey = (i32, i32, bool);
+/// What the outlets of a lot depend on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct OutletKey {
+    pub origin: i32,
+    pub good: i32,
+    pub horizon: i32,
+    /// Whether every destination is an outlet.
+    pub all: bool,
+}
 
 /// Known values by key; `fresh` may ask other memos, never the same key again.
 struct Memo<K, V>(RefCell<IntMap<K, V>>);

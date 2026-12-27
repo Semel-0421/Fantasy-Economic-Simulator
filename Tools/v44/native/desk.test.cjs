@@ -112,6 +112,46 @@ async function test(){
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
     await page.addScriptTag({path:path.join(__dirname,'moments.js')})
     await page.addScriptTag({path:path.join(__dirname,'world-people.js')})
+    // Reuse one stage and identical town names across maps, including a port without a sea route.
+    assert.deepEqual(await page.evaluate(async()=>{
+      const stage=document.getElementById('stage')
+      stage.parentElement.id='desk'
+      const atlas=createAtlas({stage,safe:String,button:()=>'',icon:()=>'',goodsIcon:()=>'',label:()=>''})
+      async function visit(key,terrain,{port=false,sea=port,specialties=[],large=false}={}){
+        const nodes=[{id:0,name:'Home',kind:terrain===5?'city':'village',key,port,specialties}]
+        const routes=sea?[{from:1,to:0,terrain:3}]:[]
+        const view={node:0,city:'Home',large,journey:{active:false},atlas:{nodes,routes,localListings:[]}}
+        const map_tiles={node:[0],terrain:[terrain],river:[false]}
+        await atlas.prepare(view,{rpc:async()=>({nodes,map_tiles})})
+        stage.dataset.view='city'
+        atlas.city(view)
+        const image=()=>getComputedStyle(stage).backgroundImage
+        const scene=image().match(/([\w-]+\.png)/)?.[1]
+        stage.dataset.view='market'
+        return [scene,image().includes('parcel.png')]
+      }
+      const results=[
+        await visit('aur_n1_r1_v9',0,{specialties:['produce','luneth']}),
+        await visit('aur_n1_r2_v9',1,{specialties:['livestock','varn']}),
+        await visit('aur_n1_r2_c2',5),await visit('aur_n1_r2_c1',5,{port:true}),
+        await visit('bor_n1_r1_c2',5,{port:true}),await visit('bor_n1_r1_c2',5,{port:true,sea:false}),
+        await visit('aur_n1_r2_c1_v1',2,{specialties:['fish','argen']}),
+        await visit('aur_n1_r2_c1_v2',2,{specialties:['fish']}),
+        await visit('aur_n1_r2_c1_v1',2,{specialties:['argen_plate']}),
+        await visit('aur_n1_r1_v9',0),await visit('aur_n1_r2_v9',1),
+        await visit('aur_n1_r1_v9',2,{specialties:['luneth']}),
+        await visit('aur_n1_r2_c2',5,{large:true}),await visit('k0n0r0c0v4',0)
+      ]
+      stage.parentElement.removeAttribute('id')
+      stage.replaceChildren()
+      return results
+    }),[
+      ['luneth-yard.png',true],['varn-pasture.png',false],['net-mending.png',false],
+      ['stone-quay.png',false],['shaded-pier.png',false],['town.png',false],
+      ['argen-yard.png',false],['woodland-lane.png',false],['forest-pixel.png',false],
+      ['meadow-pixel.png',false],['meadow-pixel.png',false],['forest-pixel.png',false],
+      ['coast-pixel.png',false],['meadow-pixel.png',false]
+    ])
     // Keep the exact suffix when today's three recommendations all bypass it.
     assert.deepEqual(await page.evaluate(async()=>{
       const a=createAtlas({})

@@ -1,6 +1,7 @@
 #desk #stage[data-view=market] {
   /* Puts the shopkeeper in the right column, above the order desk. */
-  background:linear-gradient(#2f1d3522,#30152866),url(art/shop.png) 0 -60px/2540px auto;
+  background:var(--parcel,none) 1453px 179px/140px auto no-repeat,
+    linear-gradient(#2f1d3522,#30152866),url(art/shop.png) 0 -60px/2540px auto;
   display:grid;
   grid-template-columns: 1.62fr 1fr;
   gap:20px;
@@ -72,13 +73,26 @@
 #desk #stage > section.paper {position:static;width:auto;height:auto;min-width:0}
 #desk #stage[data-view=ledger] {display:grid;padding:35px;background:url(art/shop.png) center/cover}
 #desk #stage[data-view=city] {
-  background:linear-gradient(90deg,#170c1c66,transparent 50%),var(--square,url(art/town.png)) center 34%/cover
+  background:linear-gradient(90deg,#170c1c66,transparent 50%),var(--square,url(art/town.png)) center var(--square-y,34%)/cover
 }
 #desk #stage[data-setting=town] {--square:url(assets/scenes/gate-pixel.png)}
 #desk #stage[data-setting=meadow] {--square:url(assets/scenes/meadow-pixel.png)}
 #desk #stage[data-setting=forest] {--square:url(assets/scenes/forest-pixel.png)}
 #desk #stage[data-setting=highland] {--square:url(assets/scenes/highland-pixel.png)}
 #desk #stage[data-setting=coast] {--square:url(assets/scenes/coast-pixel.png)}
+#desk #stage[data-setting=meadow][data-scenery=aur_n1_r1_v9][data-specialties~=luneth] {
+  --square:url(assets/scenes/luneth-yard.png);
+  --parcel:url(assets/scenes/parcel.png)
+}
+#desk #stage[data-setting=meadow][data-scenery=aur_n1_r2_v9][data-specialties~=varn] {--square:url(assets/scenes/varn-pasture.png)}
+#desk #stage[data-setting=forest][data-scenery=aur_n1_r2_c1_v1][data-specialties~=argen] {--square:url(assets/scenes/argen-yard.png)}
+#desk #stage[data-setting=forest][data-scenery=aur_n1_r2_c1_v2] {--square:url(assets/scenes/woodland-lane.png)}
+#desk #stage[data-setting=coast][data-scenery=aur_n1_r2_c2] {--square:url(assets/scenes/net-mending.png)}
+#desk #stage[data-setting=port][data-scenery=aur_n1_r2_c1] {--square:url(assets/scenes/stone-quay.png)}
+#desk #stage[data-setting=port][data-scenery=bor_n1_r1_c2] {
+  --square:url(assets/scenes/shaded-pier.png);
+  --square-y:40%
+}
 #desk .cityPanel {word-break:keep-all;overflow-wrap:anywhere;scrollbar-color:#a46d44 #eed2a0;scrollbar-width:thin}
 #desk .cityPanel:focus-visible {outline:4px solid #175953;outline-offset:-8px}
 #desk .cityPanel .localGoods {line-height:1.45;font-size:22px}

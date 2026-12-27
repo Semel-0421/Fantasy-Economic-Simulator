@@ -64,6 +64,7 @@ E는 C, D와 다른 파일을 건드리므로 나란히 할 수 있습니다. D,
 | | `purse_part: i64`(계정의 돈 가운데 가계의 몫) | - | R5 |
 | `LocalRule`(성향 계획) | `tax_year`, `tax_last: Vec<i64>` | 노드 | R11 |
 | `CargoLot` | `on_order: bool`. `mark: Option<LotMark>` | - | R3. R15 |
+| `InputLot` | `regional: bool` | - | R15 |
 | `LotBook` | `marks: BTreeMap<u64, LotMark>`, `custody`처럼 묶음의 순번으로 찾음 | - | R15 |
 
 ## 이 계획에서 정한 것
@@ -89,8 +90,8 @@ E는 C, D와 다른 파일을 건드리므로 나란히 할 수 있습니다. D,
 | Q-o | 징수형이 세금으로 읽는 것 (DC6) | 그 해에 그 가문의 지갑에 들어온 세금입니다. 한 해는 가문의 수입과 같은 때 닫습니다(P-n) |
 | Q-p | 은행에 남는 돈 (MH2) | 짐이 있으면 통행세, 유지비, 그 여행 동안의 대출 상환을 뺀 전부입니다. 팔면 새 돈이 들어옵니다. 짐이 없으면 도착지에서 돈이 필요하므로, 이득일 때 우편환으로 보내고 아니면 들고 갑니다. 지점이 있는 곳에서만, 나라 안에서만 합니다. 지점에 선 상단은 먼저 모두 되찾습니다. 연체한 상단은 돈을 들고 있어야 합니다. 그래야 빌려준 쪽이 찾을 수 있습니다 |
 | Q-q | 은행에 적는 때 | 여행은 나란히 계산됩니다. 돈은 습격을 뽑기 전에 상단의 현금에서 빠지고, 금고와 우편환은 계산이 끝난 뒤 행 순서로 적습니다 |
-| Q-r | 물건에 붙는 이름 | 이름과 생산자를 적은 표시입니다. 그래서 중간 상인이 팔 때도 PN6의 몫을 생산자에게 줄 수 있습니다. 보통 손님은 표시 없는 것을 먼저, 표시 있는 것을 나중에 보통 값으로 삽니다. 이름을 찾는 수요는 그다음이므로 PN7은 순서만으로 지켜지고, 필수품에만 확인을 하나 더합니다 |
-| Q-s | "모든 단계가 지역 안에" (PN1) | 물건 하나하나가 아니라 태그와 제조법으로 읽습니다. 그 상품이 지역의 특산물이거나 제조법 한 단계로 특산물에서 나오고, 조합원이 그 지역에서 만들면 됩니다. 조합원이 재료를 어디서 샀는지는 따라가지 않습니다. 그래서 빵집이 다른 지역 밀가루를 쓸 수도 있습니다. 설계서가 센 7~16가지도 같은 기준이었습니다 |
+| Q-r | 물건에 붙는 이름 | 이름과 생산자를 적은 표시입니다. 그래서 중간 상인이 팔 때도 PN6의 몫을 생산자에게 줄 수 있습니다. 보통 손님은 표시 없는 것을 먼저, 표시 있는 것을 나중에 보통 값으로 삽니다. 이름을 찾는 수요는 그다음입니다. 필수품은 이름을 받을 수 없으므로(PN1) PN7에는 확인이 필요 없습니다 |
+| Q-s | "모든 재료" (PN1, PN3) | 시험이 둘입니다. **상품**은 태그와 제조법으로 봅니다. 지역의 특산물이거나, 불러온 시대의 제조법이 같은 시험을 통과한 상품으로 그 지역에서 만들면 됩니다. 역할이 `in`인 줄은 통과 숯까지 모두 치고, `power` 태그의 상품과 `aid` 줄은 치지 않습니다. **묶음**은 생산자의 장부로 봅니다. 판 쪽이 그 지역의 시설이거나 자기 자신이면 `InputLot.regional`을 켭니다. 가계와 중간 상인은 다른 곳의 물건도 팔기 때문에 치지 않습니다. 재료를 판 쪽의 재료까지 보지는 않습니다 |
 | Q-t | 특허료 | 새 물가가 설 때까지 데이터에서 0입니다. 내는 과정은 만들고, 값을 넣어 시험합니다 |
 
 ## 검토 초점
@@ -304,8 +305,9 @@ pub struct RegionOrders { pub region: i32, pub ordered: i64, pub filled: i64, pu
 - 우선권이 있는 동안에는 조합원만 그 글을 맡습니다. 다른 모두에게는 `Take::MembersFirst(weeks)`이고, 상인과 흐름은 건너뜁니다. 플레이어는 그 길드에 든 시설이 있으면 조합원으로 셉니다.
 - 한 해를 닫을 때 폐쇄형 길드는 `기한이 지난 글 * 2 > 끝난 글`이면 `right_off`를 켜고, 아니면 끕니다.
 - 스타일이 없는 행(플레이어의 것)은 개방형으로 봅니다.
+- `seals_from`: 개방형은 `High`, 폐쇄형은 `Best`입니다(D20). 하등품과 중등품에 인장을 찍는 길드는 없습니다.
 
-- [ ] **1단계: 실패하는 시험:** `a_closed_guild_keeps_an_order_three_weeks_for_its_members`, `a_necessity_is_open_at_once_under_both_types`, `an_open_guild_has_no_first_right`, `it_gives_the_right_up_after_a_bad_year_and_takes_it_back`(5개 가운데 3개가 기한이 지나면 내놓고, 2개면 되찾음), `craft_shares_and_merchant_shares_are_drawn_apart`, `seals_start_at_the_middle_grade_or_above_it`, `the_view_shows_the_type`.
+- [ ] **1단계: 실패하는 시험:** `a_closed_guild_keeps_an_order_three_weeks_for_its_members`, `a_necessity_is_open_at_once_under_both_types`, `an_open_guild_has_no_first_right`, `it_gives_the_right_up_after_a_bad_year_and_takes_it_back`(5개 가운데 3개가 기한이 지나면 내놓고, 2개면 되찾음), `craft_shares_and_merchant_shares_are_drawn_apart`, `an_open_guild_seals_high_and_best_a_closed_one_best_only`, `the_view_shows_the_type`.
 - [ ] **2단계:** 실행이 실패합니다. **3단계:** 구현합니다. **4단계:** `one_board`, `dispositions_types`와 함께 통과합니다. **5단계:** 커밋 "Craft guilds are open or closed".
 
 ---
@@ -439,24 +441,26 @@ pub fn own_coins(world: &WorldState, merchant: usize) -> i64;                   
 
 ### 과제 R15: 이름과 인장 (PN1-PN3, PN6, PN8)
 
-**파일:** 새로 만들기 `agents/regional_guilds/names.rs`, `tests/protected_names.rs`. 고치기 `economy/markets/lots.rs`와 `lots/*`(표시, 견적의 순서), `agents/cargo.rs`, `agents/production/job/output.rs`(`emit`), `agents/merchants/{job_trip,flow_job,flow_requests,job_facility}.rs`, `commands/travel.rs`, `agents/facilities/remote_sale.rs`.
+**파일:** 새로 만들기 `agents/regional_guilds/names.rs`, `tests/protected_names.rs`. 고치기 `economy/markets/lots.rs`와 `lots/*`(표시, 견적의 순서), `agents/cargo.rs`, `agents/production/job/output.rs`(`emit`), `agents/production/job/purchase.rs`와 `agents/input_store.rs`(`InputLot.regional`), `agents/merchants/{job_trip,flow_job,flow_requests,job_facility}.rs`, `commands/travel.rs`, `agents/facilities/remote_sale.rs`.
 
 **인터페이스, 만드는 것:**
 
 ```rust
 pub struct Name { pub region: i32, pub good: i32, pub guild: i32, pub since: i32, pub weak_years: i32, pub lost: i32 } // -1: held
 pub struct LotMark { pub name: u16, pub maker: i32 }                     // name: row in GuildBooks.names, never removed
-pub fn may_be_named(db: &GameDatabase, statics: &NodeSpecialties, nodes: &NodeTable, region: i32, base: i32) -> bool; // Q-s
+pub fn may_be_named(db: &GameDatabase, statics: &NodeSpecialties, nodes: &NodeTable, region: i32, base: i32) -> bool; // PN1 points 1 and 3, Q-s
+pub fn seals(units: i64, regional: &[(i64, i64)]) -> i64; // (regional, used) per ingredient; units x the least share, rounded down
 pub(crate) fn review_names(ctx: &mut SimContext);                        // yearly, with the national review
 ```
 
-- 한 해의 수출: `merchant_freight`와 `venture_freight`의 닫힌 네 분기에서, 그 지역의 시장을 떠나 지역 밖 시장에 닿은 양이며 등급은 모두 더합니다. 시설 자신의 짐이 그 장부에 없으면 더합니다. `made`의 200천분율이면 이름을 얻습니다. 많이 내보낸 것이 먼저, 그다음 낮은 상품 번호이고, 한 지역이 한때에 갖는 이름은 둘까지입니다. 길드가 자기 나라의 국고에 특허료를 내며, 돈이 없으면 그 해에는 이름이 없습니다. 두 해 이어 기준의 절반에 못 미치면 잃습니다. 다시 얻으면 새 행입니다.
-- `emit`은 길드 조합원의 물건 가운데 `seals_from` 이상인 것에 표시를 붙입니다. 표시는 수레, 화물칸, 진열대, 흐름을 거치며 물건과 함께 갑니다. 묶음을 나누면 두 쪽 모두 표시를 갖고, 표시가 다른 묶음은 합치지 않습니다.
+- 한 해의 수출: `merchant_freight`와 `venture_freight`의 닫힌 네 분기에서, 그 지역의 시장을 떠나 지역 밖 시장에 닿은 양이며 상등품과 최상품만 셉니다(장부는 등급까지 적습니다). 시설 자신의 짐이 그 장부에 없으면 더합니다. 상등품과 최상품만 센 `made`의 200천분율이면 이름을 얻습니다. 많이 내보낸 것이 먼저, 그다음 낮은 상품 번호이고, 한 지역이 한때에 갖는 이름은 둘까지입니다. 길드가 자기 나라의 국고에 특허료를 내며, 돈이 없으면 그 해에는 이름이 없습니다. 두 해 이어 기준의 절반에 못 미치면 잃습니다. 다시 얻으면 새 행입니다.
+- `may_be_named`는 분류가 사치재나 준사치재이고, `capital`과 `treasure` 태그가 없고(주화 금속에는 `treasure`가 붙어 있습니다), Q-s에 맞는지를 봅니다.
+- `emit`은 길드 조합원의 물건 가운데 `seals_from` 이상인 것에, 산출 줄마다 많아야 `seals(..)`개까지 표시를 붙입니다. 나머지는 표시 없이 나갑니다. 재료 창고에서 `regional`이 다른 묶음은 합치지 않고, 쓰는 순서는 지금과 같습니다. 표시는 수레, 화물칸, 진열대, 흐름을 거치며 물건과 함께 갑니다. 묶음을 나누면 두 쪽 모두 표시를 갖고, 표시가 다른 묶음은 합치지 않습니다.
 - `quote`는 표시 없는 것을 먼저, 그다음 표시 있는 것을 저마다 순번대로 냅니다. 잃은 이름의 표시는 없는 것으로 봅니다.
 - 표시 있는 물건이 지역을 떠날 때 나르는 이가 생산자에게, 그것을 산 진열 가격의 `name.maker_permille`를 냅니다. 생산자가 없어졌으면 길드에 냅니다. 생산자 자신과 주문으로 가는 물건은 더 내지 않습니다.
 - 엔진은 지역과 상품을 보여 주고, 말은 클라이언트가 만듭니다(PN8).
 
-- [ ] **1단계: 실패하는 시험:** `a_specialty_or_what_is_made_from_one_may_be_named`(금속, 보물, 가계가 사지 않는 상품은 안 됨), `a_guild_earns_a_name_by_its_exports`(1_000개 가운데 199개면 아니고 200개면 얻음), `two_names_a_region_the_larger_exports_first`, `the_fee_goes_to_the_treasury_and_a_poor_guild_waits`, `two_weak_years_end_it_one_does_not`, `only_good_enough_units_are_sealed`, `the_mark_survives_cart_hold_shelf_split_and_save`, `ordinary_buyers_take_unmarked_units_first`, `the_maker_gets_its_part_when_goods_leave`(50에 10개면 50골드. 중간 상인을 거쳐도 같음), `a_lost_name_turns_goods_into_ordinary_ones`(검토 초점 5), `one_and_eight_workers_mark_the_same`.
+- [ ] **1단계: 실패하는 시험:** `only_luxuries_of_the_region_may_be_named`(지역 재료로 만든 에일, 가구, 비단은 됨. 빵, 벽돌, 주화 금속, 은그릇은 안 됨. 통을 만들 나무가 나지 않는 곳의 에일도 안 됨), `a_quarter_of_foreign_malt_costs_a_quarter_of_the_seals`(100개에 맥아 100 중 75가 지역산이면 75. 재료 하나가 0이면 0. 재료가 없는 원재료 특산물은 100), `a_dealer_proves_no_origin`, `a_guild_earns_a_name_by_its_exports`(상등품과 최상품 1_000개 가운데 199개면 아니고 200개면 얻음. 중등품 수출은 어디에도 세지 않음), `two_names_a_region_the_larger_exports_first`, `the_fee_goes_to_the_treasury_and_a_poor_guild_waits`, `two_weak_years_end_it_one_does_not`, `only_good_enough_units_are_sealed`, `the_mark_survives_cart_hold_shelf_split_and_save`, `ordinary_buyers_take_unmarked_units_first`, `the_maker_gets_its_part_when_goods_leave`(50에 10개면 50골드. 중간 상인을 거쳐도 같음), `a_lost_name_turns_goods_into_ordinary_ones`(검토 초점 5), `one_and_eight_workers_mark_the_same`.
 - [ ] **2단계:** 실행이 실패합니다. **3단계:** 구현합니다. **4단계:** `owned_lots`, `receipt_tags`, `flow_capacity`와 함께 통과합니다. **5단계:** 커밋 "Guilds earn names and seal their goods".
 
 ### 과제 R16: 수요와 프리미엄 (PN4, PN5, PN7)
@@ -466,11 +470,10 @@ pub(crate) fn review_names(ctx: &mut SimContext);                        // year
 **인터페이스, 만드는 것:** `pub fn premium(highest: i64, stock: i64, weekly_wish: i64, cover_weeks: i64) -> i64; // permille, 0..=highest; pub(crate) fn buy_names(ctx: &mut SimContext);`
 
 - 이름의 지역 밖에서, 진열된 이름마다: 원하는 양은 그 기본 상품의 보통 주간 수요의 `name.want_permille`이고, 돈은 지갑의 `cash - desired`이며, 싼 이름이 먼저입니다. 값은 진열 가격이고, 프리미엄은 같은 지급에서 묶음의 주인에게 갑니다. 한 상품에 이름이 여럿이면 원하는 양 하나를 나눕니다.
-- 공급이 900천분율에 못 미치는 곳의 필수품에는 이 수요가 없습니다.
 - 귀족 가문은 같은 등급이면 표시 있는 것을 먼저 사고 프리미엄을 냅니다.
 - 시장 화면 값에 이름, 재고, 프리미엄을 담습니다.
 
-- [ ] **1단계: 실패하는 시험:** `the_premium_falls_with_the_stock`(300, 20, 20, 4면 225. 재고 80이면 0, 200이면 0, 수요 0이면 0), `households_buy_a_name_from_what_is_left`(현금 1_200, desired 1_000이면 많아야 200), `it_comes_on_top_of_the_ordinary_wish`, `not_in_its_own_region`, `bread_with_a_name_costs_what_bread_costs_where_people_are_short`(899면 보통 값, 900이면 프리미엄), `two_named_cheeses_share_one_wish`, `a_house_prefers_the_name`, `coins_are_conserved_over_a_quarter`.
+- [ ] **1단계: 실패하는 시험:** `the_premium_falls_with_the_stock`(300, 20, 20, 4면 225. 재고 80이면 0, 200이면 0, 수요 0이면 0), `households_buy_a_name_from_what_is_left`(현금 1_200, desired 1_000이면 많아야 200), `it_comes_on_top_of_the_ordinary_wish`, `not_in_its_own_region`, `two_named_ales_share_one_wish`, `a_house_prefers_the_name`, `coins_are_conserved_over_a_quarter`.
 - [ ] **2단계:** 실행이 실패합니다. **3단계:** 구현합니다. **4단계:** `houses_consume`과 함께 통과합니다. **5단계:** 커밋 "A name is worth a premium".
 
 ---

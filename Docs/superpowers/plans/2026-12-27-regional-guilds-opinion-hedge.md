@@ -64,6 +64,7 @@ E touches other files than C and D and may run beside them. D, E, F and G may ea
 | | `purse_part: i64` (coins of the account that are the households') | - | R5 |
 | `LocalRule` (dispositions plan) | `tax_year`, `tax_last: Vec<i64>` | node | R11 |
 | `CargoLot` | `on_order: bool`; `mark: Option<LotMark>` | - | R3; R15 |
+| `InputLot` | `regional: bool` | - | R15 |
 | `LotBook` | `marks: BTreeMap<u64, LotMark>`, by lot sequence, like `custody` | - | R15 |
 
 ## Decided in this plan
@@ -89,8 +90,8 @@ The spec left these to the builder, or they came up while reading the code.
 | Q-o | What an extractor reads as tax (DC6) | the tax that reached the purse of this house in the year. The year closes as its income does (P-n) |
 | Q-p | Which coins stay at the bank (MH2) | with goods aboard: all but tolls, upkeep and loan payments of the trip; the sale brings new coins. Without goods: the group needs its coins there, so they go by money order when that pays, else in hand. Only at a branch, only inside the nation. Whoever stands at a branch takes all back first. A group with an overdue loan keeps its coins in hand, where the lender finds them |
 | Q-q | When the bank is booked | trips are worked out in parallel. The coins leave the group's cash before the encounter is drawn; the vault and the orders are booked after the job, in row order |
-| Q-r | A name on goods | a mark with the name and the maker, so that PN6 can pay the maker also when a dealer sells. Ordinary buyers take unmarked units first and marked ones after, at the ordinary price. The wish for the name comes after that, so PN7 holds by the order of things, with one check for necessities |
-| Q-s | "With every step in the region" (PN1) | read from tags and recipes, not from each unit: the good is a specialty of the region, or one recipe step makes it from one; and a member makes it there. Where a member bought its input is not tracked. So a baker may use foreign flour; the spec's own count (7 to 16 goods) used the same test |
+| Q-r | A name on goods | a mark with the name and the maker, so that PN6 can pay the maker also when a dealer sells. Ordinary buyers take unmarked units first and marked ones after, at the ordinary price. The wish for the name comes after that. No necessity can have a name (PN1), so PN7 needs no check |
+| Q-s | "Every ingredient" (PN1, PN3) | two tests. **For the good**, from tags and recipes: it is a specialty of the region, or a recipe of the loaded era makes it there from goods that pass the same test. All lines with role `in` count, barrels and charcoal too; goods with tag `power` and the `aid` line do not. **For the batch**, from the maker's books: `InputLot.regional` is set when the seller was a facility of the region or the maker itself; households and dealers do not count, since both also sell goods from elsewhere. The supplier's own inputs are not examined |
 | Q-t | Charter fee | 0 in the data until the new price level stands. The payment is built and tested with a value |
 
 ## Review focus
@@ -304,8 +305,9 @@ pub struct RegionOrders { pub region: i32, pub ordered: i64, pub filled: i64, pu
 - While it runs, only members take the entry: `Take::MembersFirst(weeks)` for everyone else, merchants and flows skip it. The player counts as a member with a facility in the guild.
 - At the year's close a closed guild sets `right_off` when `run out * 2 > ended`, else clears it.
 - A row without a style (the player's) is treated as open.
+- `seals_from`: open `High`, closed `Best` (D20). No guild seals Low or Mid.
 
-- [ ] **Step 1: failing tests:** `a_closed_guild_keeps_an_order_three_weeks_for_its_members`, `a_necessity_is_open_at_once_under_both_types`, `an_open_guild_has_no_first_right`, `it_gives_the_right_up_after_a_bad_year_and_takes_it_back` (3 of 5 run out: off; 2 of 5: on), `craft_shares_and_merchant_shares_are_drawn_apart`, `seals_start_at_the_middle_grade_or_above_it`, `the_view_shows_the_type`.
+- [ ] **Step 1: failing tests:** `a_closed_guild_keeps_an_order_three_weeks_for_its_members`, `a_necessity_is_open_at_once_under_both_types`, `an_open_guild_has_no_first_right`, `it_gives_the_right_up_after_a_bad_year_and_takes_it_back` (3 of 5 run out: off; 2 of 5: on), `craft_shares_and_merchant_shares_are_drawn_apart`, `an_open_guild_seals_high_and_best_a_closed_one_best_only`, `the_view_shows_the_type`.
 - [ ] **Step 2:** the run fails. **Step 3:** implement. **Step 4:** passes, with `one_board`, `dispositions_types`. **Step 5:** commit "Craft guilds are open or closed".
 
 ---
@@ -439,24 +441,26 @@ pub fn own_coins(world: &WorldState, merchant: usize) -> i64;                   
 
 ### Task R15: Names and seals (PN1-PN3, PN6, PN8)
 
-**Files:** create `agents/regional_guilds/names.rs`, `tests/protected_names.rs`; modify `economy/markets/lots.rs` and `lots/*` (marks, order of a quote), `agents/cargo.rs`, `agents/production/job/output.rs` (`emit`), `agents/merchants/{job_trip,flow_job,flow_requests,job_facility}.rs`, `commands/travel.rs`, `agents/facilities/remote_sale.rs`.
+**Files:** create `agents/regional_guilds/names.rs`, `tests/protected_names.rs`; modify `economy/markets/lots.rs` and `lots/*` (marks, order of a quote), `agents/cargo.rs`, `agents/production/job/output.rs` (`emit`), `agents/production/job/purchase.rs` and `agents/input_store.rs` (`InputLot.regional`), `agents/merchants/{job_trip,flow_job,flow_requests,job_facility}.rs`, `commands/travel.rs`, `agents/facilities/remote_sale.rs`.
 
 **Interfaces, produced:**
 
 ```rust
 pub struct Name { pub region: i32, pub good: i32, pub guild: i32, pub since: i32, pub weak_years: i32, pub lost: i32 } // -1: held
 pub struct LotMark { pub name: u16, pub maker: i32 }                     // name: row in GuildBooks.names, never removed
-pub fn may_be_named(db: &GameDatabase, statics: &NodeSpecialties, nodes: &NodeTable, region: i32, base: i32) -> bool; // Q-s
+pub fn may_be_named(db: &GameDatabase, statics: &NodeSpecialties, nodes: &NodeTable, region: i32, base: i32) -> bool; // PN1 points 1 and 3, Q-s
+pub fn seals(units: i64, regional: &[(i64, i64)]) -> i64; // (regional, used) per ingredient; units x the least share, rounded down
 pub(crate) fn review_names(ctx: &mut SimContext);                        // yearly, with the national review
 ```
 
-- Export of a year: the four closed quarters of `merchant_freight` and `venture_freight` from a market of the region to one outside, all grades; a facility's own loads are added where those books leave them out. Granted at 200 permille of `made`, larger export first, then lower good, two names a region held at once. The guild pays the fee to its nation's treasury; without the coins, no name that year. Lost after two years under half the line; a new grant is a new row.
-- `emit` marks units of the guild's members from `seals_from` on. The mark goes with the goods through carts, holds, shelves and flows; when a lot is split both parts keep it, lots with different marks do not merge.
+- Export of a year: the four closed quarters of `merchant_freight` and `venture_freight` from a market of the region to one outside, High and Best only (the books are kept by item); a facility's own loads are added where those books leave them out. Granted at 200 permille of `made`, which counts High and Best only, larger export first, then lower good, two names a region held at once. The guild pays the fee to its nation's treasury; without the coins, no name that year. Lost after two years under half the line; a new grant is a new row.
+- `may_be_named` asks for class luxury or semi, without the tags `capital` and `treasure` (coin metals carry the second), and for Q-s.
+- `emit` marks units of the guild's members from `seals_from` on, at most `seals(..)` of each output line; the rest stays unmarked. In the input store lots with different `regional` do not merge, and stored inputs are used in today's order. The mark goes with the goods through carts, holds, shelves and flows; when a lot is split both parts keep it, lots with different marks do not merge.
 - `quote` gives unmarked units first, then marked, each by sequence. A mark of a lost name counts as none.
 - When marked units leave the region the carrier pays the maker `name.maker_permille` of the shelf price at which they were bought; to the guild if the maker is gone. The maker itself and goods on an order pay nothing extra.
 - The engine shows region and good; the client makes the words (PN8).
 
-- [ ] **Step 1: failing tests:** `a_specialty_or_what_is_made_from_one_may_be_named` (not metals, treasure or a good no household buys), `a_guild_earns_a_name_by_its_exports` (199 of 1_000: no; 200: yes), `two_names_a_region_the_larger_exports_first`, `the_fee_goes_to_the_treasury_and_a_poor_guild_waits`, `two_weak_years_end_it_one_does_not`, `only_good_enough_units_are_sealed`, `the_mark_survives_cart_hold_shelf_split_and_save`, `ordinary_buyers_take_unmarked_units_first`, `the_maker_gets_its_part_when_goods_leave` (10 units at 50: 50 coins; through a dealer too), `a_lost_name_turns_goods_into_ordinary_ones` (Review focus 5), `one_and_eight_workers_mark_the_same`.
+- [ ] **Step 1: failing tests:** `only_luxuries_of_the_region_may_be_named` (ale, furniture and silk from regional goods: yes; bread, bricks, coin metal, plate: no; ale where the barrels' timber does not grow: no), `a_quarter_of_foreign_malt_costs_a_quarter_of_the_seals` (100 units, malt 75 of 100: 75; one ingredient at 0: 0; no ingredient, a raw specialty: 100), `a_dealer_proves_no_origin`, `a_guild_earns_a_name_by_its_exports` (High and Best: 199 of 1_000: no; 200: yes; Mid exports count nowhere), `two_names_a_region_the_larger_exports_first`, `the_fee_goes_to_the_treasury_and_a_poor_guild_waits`, `two_weak_years_end_it_one_does_not`, `only_good_enough_units_are_sealed`, `the_mark_survives_cart_hold_shelf_split_and_save`, `ordinary_buyers_take_unmarked_units_first`, `the_maker_gets_its_part_when_goods_leave` (10 units at 50: 50 coins; through a dealer too), `a_lost_name_turns_goods_into_ordinary_ones` (Review focus 5), `one_and_eight_workers_mark_the_same`.
 - [ ] **Step 2:** the run fails. **Step 3:** implement. **Step 4:** passes, with `owned_lots`, `receipt_tags`, `flow_capacity`. **Step 5:** commit "Guilds earn names and seal their goods".
 
 ### Task R16: Demand and premium (PN4, PN5, PN7)
@@ -466,11 +470,10 @@ pub(crate) fn review_names(ctx: &mut SimContext);                        // year
 **Interfaces, produced:** `pub fn premium(highest: i64, stock: i64, weekly_wish: i64, cover_weeks: i64) -> i64; // permille, 0..=highest; pub(crate) fn buy_names(ctx: &mut SimContext);`
 
 - Outside the region of the name, for each name on the shelf: wish `name.want_permille` of the ordinary weekly wish for that base good, coins `cash - desired` of the purse, cheaper names first. Price: the shelf price; the premium goes to the owner of the lot in the same payment. Several names of one good share the one wish.
-- A necessity in a place supplied under 900 permille: no such demand.
 - A noble house takes a marked unit before an unmarked one of the same grade and pays the premium.
 - The market view shows name, stock and premium.
 
-- [ ] **Step 1: failing tests:** `the_premium_falls_with_the_stock` (300, 20, 20, 4: 225; 80: 0; 200: 0; wish 0: 0), `households_buy_a_name_from_what_is_left` (cash 1_200, desired 1_000: at most 200 coins), `it_comes_on_top_of_the_ordinary_wish`, `not_in_its_own_region`, `bread_with_a_name_costs_what_bread_costs_where_people_are_short` (899: ordinary price; 900: premium), `two_named_cheeses_share_one_wish`, `a_house_prefers_the_name`, `coins_are_conserved_over_a_quarter`.
+- [ ] **Step 1: failing tests:** `the_premium_falls_with_the_stock` (300, 20, 20, 4: 225; 80: 0; 200: 0; wish 0: 0), `households_buy_a_name_from_what_is_left` (cash 1_200, desired 1_000: at most 200 coins), `it_comes_on_top_of_the_ordinary_wish`, `not_in_its_own_region`, `two_named_ales_share_one_wish`, `a_house_prefers_the_name`, `coins_are_conserved_over_a_quarter`.
 - [ ] **Step 2:** the run fails. **Step 3:** implement. **Step 4:** passes, with `houses_consume`. **Step 5:** commit "A name is worth a premium".
 
 ---

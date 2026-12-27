@@ -1,6 +1,6 @@
 # Regional craft guilds, one public request board, discontent of cities, and hedging merchants (design)
 
-Date: 2026-12-27. Status: **approved by the user on 2026-12-27** (second version; the first had notices without a reward, which the user removed, D19). Plan: `../plans/2026-12-27-regional-guilds-opinion-hedge.md`. Korean copy: `2026-12-27-regional-guilds-opinion-hedge-design.ko.md`.
+Date: 2026-12-27. Status: **approved by the user on 2026-12-27** (second version; the first had notices without a reward, which the user removed, D19). The user made the examination for names strict later that day (D20: CG6, PN1-PN3, PN7). Plan: `../plans/2026-12-27-regional-guilds-opinion-hedge.md`. Korean copy: `2026-12-27-regional-guilds-opinion-hedge-design.ko.md`.
 
 It adds to the approved `2026-12-27-participant-dispositions-design.md` (here: "the dispositions design") and is built in the same stage, right before the balance patch. Documents only until then.
 
@@ -24,6 +24,7 @@ What it is for: makers hear what households want before they make it. A player c
 | D17 | "의뢰 게시판은 모든 지역 길드의 통합게시판으로 운영 … 실질적으로 다른 마을에서 무엇을 원하는지 알 수 있는 정보 공개 수단으로서 사용해야함." | 12-27 |
 | D18 | "상인도 민간 은행 금융을 이용하게 만드는 헷지 전략을 쓰게 하는거지" | 12-27 |
 | D19 | "어떤 의뢰든 의뢰에는 보상이 따르게 만듬. 게시판은 최소 의뢰자 주변 마을 시세보다 높아야함." | 12-27 |
+| D20 | "길드 지역 특산품 조건을 까다롭게 심사한다는 설정으로 하자. 최소 상등품 이상에만 적용되도록 사치재 조건에 부합하는 상품만 가지도록해." | 12-27 |
 
 ## 3. The picture
 
@@ -103,8 +104,8 @@ Read for D13 and D14, mostly in search extracts, not whole works. Summaries in m
 
 | Type | First right of members on an order | Seals from | Its strength |
 |---|---|---|---|
-| Open (개방형) | none, open to all at once | the middle grade | many orders filled, many named goods, small premium |
-| Closed (폐쇄형) | 3 weeks | above the middle grade | few named goods, high premium |
+| Open (개방형) | none, open to all at once | High (상등품) and Best (최상품) | many orders filled, more named goods, small premium |
+| Closed (폐쇄형) | 3 weeks | Best only | few named goods, high premium |
 
   Reaction: a closed guild gives up its first right for the next year when more than half of the orders of last year ran out unfilled. **A necessity is open to everybody at once, whatever the type.** So no guild can hold back bread.
 
@@ -147,14 +148,18 @@ What the player reads (sketch, not a screen):
 
 ### 8.4 Protected names
 
-- **PN1 [User D14, form Draft] What can get one.** A good households buy that is a specialty of the region or is made there from one, with every step in the region. Coin metals and treasure are left out **[Call]**: their price belongs to the coin rules.
-- **PN2 [Draft] How a guild gets it.** At the yearly review, when its members sold at least 200 permille of last year's output of the good outside the region. At most **two names a region**, larger exports first. The guild pays a charter fee to the treasury once. The nation grants by this rule alone; no character has a say.
-  - Why so few: in today's data a region has 7 to 16 goods that would qualify by origin (median 12), and porridge or pickles would qualify in 47 of 50 regions. Without a limit a name would mean nothing.
-- **PN3 [Draft] The seal.** Only units of the grade in CG6 are sealed. A name is lost after two years in a row with exports under half the line.
+- **PN1 [User D14, D20, form Draft] A strict examination.** The guild lets a good pass only when all four points hold:
+  1. **Luxury.** Its class in the data is luxury or semi-luxury. No necessity ever gets a name. Building material (tag `capital`), coin metals and treasure are left out **[Call]**: nobody shows off a brick, and the price of metal belongs to the coin rules.
+  2. **Grade.** Only High and Best units. At these grades the data counts a semi-luxury as 90 and 100% luxury, so both classes meet the condition.
+  3. **Origin.** It is a specialty of the region, or a member makes it there and **every ingredient** comes from the region too, down to the raw good. Engine fuel (tag `power`) and tools (the aid of a recipe) are not ingredients; barrels and charcoal are.
+  4. **Proof.** It sells outside the region (PN2).
+- **PN2 [Draft] How a guild gets it.** At the yearly review, when its members sold at least 200 permille of last year's High and Best output of the good outside the region. At most **two names a region**, larger exports first. The guild pays a charter fee to the treasury once. The nation grants by this rule alone; no character has a say.
+  - How strict that is, counted from the map and the recipes: in the first era a region has 0 to 4 goods that can pass points 1 to 3 (median 1), and 16 of 50 regions have none. In the second era it is 0 to 10 (median 4) and one region has none; in the third 0 to 14 (median 5), in the fourth 0 to 19 (median 6). Under the older rule it was 7 to 16 in the first era, with porridge and pickles in 47 regions.
+- **PN3 [Draft] The seal.** The guild also examines each batch by the maker's books. An ingredient counts as regional when the maker grew it itself or bought it straight from a maker of the region; bought from a dealer it does not count **[Call]**, since goods on a shelf carry no origin. Of a batch, only that share gets the seal which its least regional ingredient has: 100 High units of ale, with malt three quarters regional and all else fully, give 75 seals. The books of the maltster himself are not examined **[Call]**. Only the grades of CG6 are sealed. A name is lost after two years in a row with exports under half the line.
 - **PN4 [Draft] Demand.** Outside its region a named good has a wish of its own: `name.want_permille` (100) of the place's ordinary wish, **on top of it**, paid from coins that are left when all other wishes are met. Noble houses count it among their better goods (N2). So the new demand comes out of savings, not out of new coins.
 - **PN5 [Draft] Premium.** Highest when there is little, none when the shelf holds four weeks of that wish: `highest x (1 - stock / (4 x weekly wish))`. Highest is 300 permille for a closed guild, 150 for an open one. Example: a wish of 20 a week and 20 on the shelf give 225 permille. This stays under what the study in section 6 found for foods.
 - **PN6 [Draft] The maker's part.** Whoever carries a named unit out of the region pays the maker 100 permille above the shelf price. Without it only traders would gain.
-- **PN7 [Draft] Never against the hungry.** Where the place is supplied under 900 permille and the good is a necessity, named units sell as ordinary ones at the ordinary price.
+- **PN7 [Draft, by PN1] Never against the hungry.** Since no necessity can have a name, a name never makes the food dearer that a place is short of. The check for short places that stood here is no longer needed.
 - **PN8 [Call]** The name is the region's name plus the good's, by one pattern per language. No new proper names.
 
 ### 8.5 Discontent of a city
@@ -205,7 +210,7 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 | Hungry town without savings, poor lord | orders what its coins pay for, or nothing; discontent rises, tax falls, an improver gives relief | slowly |
 | Two hungry neighbours | each reward stands above the other's market price; goods on order at one cannot be bought to fill the other's request, so they come from makers and from places that have enough | yes |
 | Closed guild, impatient buyers | orders run out; next year it gives up its first right | in cycles |
-| Two regions with a named cheese | both sell; the premium falls where both pile up | yes |
+| Two regions with a named ale | both sell; the premium falls where both pile up | yes |
 | Extractor on a busy road | toll up, discontent up, tax down, he turns back earlier than before | yes |
 | Toll lord and the other cities of his territory | they feel his toll in their tax and cannot change it | a wanted conflict |
 | Village beside a rich town, high tolls | people leave or are freed faster; the lord loses hands | yes |
@@ -217,7 +222,7 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 
 ### 8.10 Saves, cost, sameness
 
-- **Save [Call].** New section `agents.regional_guilds` (member dues, orders of the year, names, export of two years) and `agents.discontent` (figure per place, swing per nation and good). Requests get the receiving guild and "members first until"; lots get an optional name.
+- **Save [Call].** New section `agents.regional_guilds` (member dues, orders of the year, names, export of two years) and `agents.discontent` (figure per place, swing per nation and good). Requests get the receiving guild and "members first until"; lots get an optional name; the inputs a maker holds remember whether they are regional.
 - **Old saves [Call, corrected while the plan was written].** Nothing is merged. The engine refuses saves from before such a change already today, with a message, and this stage adds sections and data keys. The game is not released, so no converter is written.
 - **Cost [Call].** No more craft guilds than guild rows today, plus one merchant guild a region. The board is capped by RB3: 1,500 places x 4 would be 6,000 entries, under the 9,600 that slowed the first weeks of an earlier trial (DEC-139). At most 100 names. The least reward takes one price look per road of the place, for each entry each week. The vault table is searched row by row and needs an index before thousands of merchants use it.
 - **Same everywhere [Call].** Ordered maps, no hash order, no dependence on the number of workers. Every payment is a `transfer`.
@@ -256,7 +261,7 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 
 ## 10. How it is checked
 
-**Mechanical tests, short.** One guild per region and trade, one merchant guild per region; the opening sum is unchanged. An order's account always equals reward times units, also when its guild is out of cash. An entry without paid-in coins can be neither made nor loaded. Each week every entry that is not taken pays more than any market price at the place and its road neighbours, with the vectors 14, 16, 18 (19.8) and 100 at 20 without coins (80 at 25). Goods bought at the wanting place, or at a neighbour that has the same good on order, are refused; two hungry neighbours with goods only in their own markets lose no coins to carriers. A necessity is open to all in its first week under both types. An entry is visible on the continent the next week, and cannot be taken from 5 turns away. Vectors for the figure (the example above: 410 and 310), for collection (795 and 845), premium (225), pace and cover chance (60). Collected plus kept equals due. With the same books, money growth, minting and the base rate do not change with the figure. A named necessity in a short town sells at the ordinary price. Same result with 1 and 8 workers; save and load give the same week.
+**Mechanical tests, short.** One guild per region and trade, one merchant guild per region; the opening sum is unchanged. An order's account always equals reward times units, also when its guild is out of cash. An entry without paid-in coins can be neither made nor loaded. Each week every entry that is not taken pays more than any market price at the place and its road neighbours, with the vectors 14, 16, 18 (19.8) and 100 at 20 without coins (80 at 25). Goods bought at the wanting place, or at a neighbour that has the same good on order, are refused; two hungry neighbours with goods only in their own markets lose no coins to carriers. A necessity is open to all in its first week under both types. An entry is visible on the continent the next week, and cannot be taken from 5 turns away. Vectors for the figure (the example above: 410 and 310), for collection (795 and 845), premium (225), pace and cover chance (60). Collected plus kept equals due. With the same books, money growth, minting and the base rate do not change with the figure. No necessity, no middle grade and no good with a foreign ingredient gets a name or a seal; a batch from three quarters regional malt gets seals for three quarters. Same result with 1 and 8 workers; save and load give the same week.
 
 **For the balancing (long runs, asked for first).** Orders filled within the deadline. How often the ceiling gives way, and what facilities lose by the higher least reward. The mean figure of cities settles and does not climb year after year. Tax lost to discontent. Debasements are not more frequent than before. Share of named goods in household spending. Coins that merchants keep in vaults.
 
@@ -289,7 +294,7 @@ Settled in the plan (its table Q-a to Q-t):
 
 - **Numbers are guesses.** Nothing was simulated. The weights of the three causes and the cap of one half decide how hard the rule bites.
 - **Charter fee** has no value yet; it needs the new price level of the balancing.
-- **Later eras** were not counted for names; the figures in PN2 are for the first era's recipes.
+- **Names in the first era are rare.** 16 of 50 regions have nothing that can pass, and how much High and Best output there is has not been measured. If hardly any name comes about, the export line is the number to lower, not the examination.
 - **How many regions lack a trade** is not counted. There the merchant guild receives the orders.
 - **Whether spare household coins are enough** to pay for orders is not measured. If not, hungry places order little or nothing, and the board shows less than people want.
 - **How dear the least reward gets.** An earlier trial saw raw specialties at 3 to 7 times the maker's price in other cities (DEC-138). Next to such a market an order gets dear and small.

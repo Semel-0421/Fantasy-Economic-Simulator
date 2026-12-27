@@ -374,7 +374,8 @@ P9 built the player's banking; P9b added NPC loans, money totals, records, stati
   sales, whose margin locks part of the deposit (DEC-133). A seized facility belongs to
   `OwnerIds.Bank` until its auction closes; it keeps producing like an NPC facility. It cannot go bankrupt while held (DEC-109).
   Its shelf lots, reserved and agency lots too, do not hold the close: they stay in its name and pass with it, as
-  its cash does. A secured bill or a request in flight holds it. A new group takes the lots at their book cost
+  its cash does; of a facility seized for the player's loan the free ones at home go back into its warehouse
+  unless the player wins it (DEC-052). A secured bill or a request in flight holds it. A new group takes the lots at their book cost
   (0 where it is unknown), as it does the crops; the old group that buys back keeps its own cost lines. What the
   facility owes for the storage of its lots is a charge on them: the close neither settles it nor asks it of the
   buyer. A won bid starts the facility's tax year and its count of weeks in debt afresh. The sale settles any

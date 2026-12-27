@@ -1396,6 +1396,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-10-27
 - Decision: when the player loses a facility to bankruptcy, they can still take the goods out of its
   warehouse for a period; whatever is left after that is gone.
+- Amended 2026-12-27 (user): the facility's free goods on its own town's shelf go back into the warehouse when the player loses it, so they count among what the player left there. Goods that are reserved, under an agent or on another town's shelf stay and go with the facility.
 - Alternatives: lost with the facility (Claude's earlier draft, rejected) · sold, proceeds to the player
   (rejected) · sold, proceeds to the new operator (rejected)
 - Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), [SYS-INVENTORY](systems/SYS_INVENTORY.md)

@@ -2,7 +2,7 @@
 //! cleared after their claim (C# `ProductionSystem.GoBankrupt`, `ExpireWarehouseClaims`,
 //! `NpcLending.SeizeFacility`).
 use crate::agents::asset_prices::Refs;
-use crate::agents::cargo::warehouse_holder;
+use crate::agents::cargo::{warehouse_holder, CargoLot};
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::loans::find_npc_loan;
 use crate::agents::private_banks::lender::LenderId;
@@ -91,6 +91,28 @@ fn close_idle_fee_account(world: &mut WorldState, f: usize) {
     }
 }
 
+/// The player lost the facility: its free lots on its own town's shelf go back into its warehouse,
+/// at their cost and without a title, as what the player left there (DEC-052). The warehouse's
+/// room does not refuse them.
+pub(crate) fn return_shelf(world: &mut WorldState, f: usize) {
+    let (seller, holder) = (Account::Facility(f as i32), warehouse_holder(f as i32));
+    let market = world.get::<FacilityTable>().node[f] as usize;
+    let markets = world.get::<MarketStore>();
+    let start = markets.market_cell_start[market] as usize;
+    for cell in start..start + markets.market_cell_count[market] as usize {
+        let good = world.get::<MarketStore>().cell_good[cell];
+        let most = world.get::<CargoTable>().quantity_room(holder, good);
+        let markets = world.get_mut::<MarketStore>();
+        let lots = markets.withdraw_owned_with_basis(cell, seller, most);
+        let cargo = world.get_mut::<CargoTable>();
+        for lot in lots {
+            let lot = CargoLot::in_currency(lot.units, lot.basis, lot.basis_currency);
+            cargo.add_lot(holder, good, lot);
+        }
+    }
+    close_idle_fee_account(world, f);
+}
+
 fn take_over(ctx: &mut SimContext, f: usize) {
     let turn = ctx.turn();
     let facilities = ctx.world.get::<FacilityTable>();
@@ -135,7 +157,9 @@ fn take_over(ctx: &mut SimContext, f: usize) {
 /// warehouse stays theirs until `players_claim`.
 fn auction_off(ctx: &mut SimContext, f: usize, players_claim: Option<i32>) {
     let turn = ctx.turn();
-    if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
+    if players_claim.is_some() {
+        return_shelf(&mut ctx.world, f);
+    } else if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
         close_idle_fee_account(&mut ctx.world, f);
     }
     seize_facility(ctx, f);

@@ -14,7 +14,7 @@ use super::private_banks::deposits::{
     pay_from, player_accounts, player_deposit_in, spendable_in, take_claim,
 };
 use super::private_banks::lender::{reduce_loan, take_repayment, LenderId, Owed};
-use super::production::bankruptcy::restart_facility;
+use super::production::bankruptcy::{restart_facility, return_shelf};
 use super::requests::settle::leave_board;
 use super::requests::RequestBoard;
 use super::share_capital::Desk;
@@ -599,6 +599,9 @@ impl Bank<'_> {
     fn hand_over(&mut self, f: usize, group: i32, won: bool, for_player_loan: bool) {
         let config = &self.r.db.config;
         leave_board(self.world, self.events, self.turn, f);
+        if !won && for_player_loan {
+            return_shelf(self.world, f);
+        }
         let owner = if won { OWNER_PLAYER } else { OWNER_NPC };
         crate::stats::set_facility_title(self.world, f, owner, group);
         let facilities = self.world.get_mut::<FacilityTable>();
@@ -692,3 +695,5 @@ mod auction_rule_tests;
 mod auction_title_tests;
 #[cfg(test)]
 mod handover_tests;
+#[cfg(test)]
+mod lost_shelf_tests;

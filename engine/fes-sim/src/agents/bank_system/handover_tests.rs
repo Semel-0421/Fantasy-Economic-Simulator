@@ -19,11 +19,11 @@ use crate::stats::{Lane, TitleChange};
 use crate::world::node_currency;
 use crate::{SimClock, Simulation};
 
-const DEBT: i64 = 7;
+pub(super) const DEBT: i64 = 7;
 
 /// How a facility stands when it goes bankrupt.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Failing {
+pub(super) enum Failing {
     Player,
     Borrower,
     Independent,
@@ -32,7 +32,7 @@ enum Failing {
     Groupless,
 }
 
-const FAILING: [Failing; 5] = [
+pub(super) const FAILING: [Failing; 5] = [
     Failing::Player,
     Failing::Borrower,
     Failing::Independent,
@@ -41,12 +41,12 @@ const FAILING: [Failing; 5] = [
 ];
 
 impl Rig {
-    fn with_storage_fee() -> Self {
+    pub(super) fn with_storage_fee() -> Self {
         Self::with(|db| db.config.market_storage_permille_per_week = 7)
     }
 
     /// The facility back in private hands and without cash.
-    fn failing(mut self, how: Failing) -> Self {
+    pub(super) fn failing(mut self, how: Failing) -> Self {
         let f = self.f;
         let world = &mut self.sim.context_mut().world;
         world.get_mut::<AuctionTable>().remove_row_swap_back(0);
@@ -54,7 +54,7 @@ impl Rig {
         self
     }
 
-    fn owe_storage(&mut self) {
+    pub(super) fn owe_storage(&mut self) {
         let (cell, seller) = (self.cell, self.seller());
         let world = &mut self.sim.context_mut().world;
         let market = world.get::<MarketStore>().market_for_cell(cell);
@@ -63,12 +63,12 @@ impl Rig {
         markets.owe_storage(cell, seller, operator, DEBT);
     }
 
-    fn storage_owed(&self) -> i64 {
+    pub(super) fn storage_owed(&self) -> i64 {
         let markets = self.sim.world().get::<MarketStore>();
         markets.storage_owed(self.cell, self.seller())
     }
 
-    fn storage_written_off(&self) -> i64 {
+    pub(super) fn storage_written_off(&self) -> i64 {
         let accruals = self.sim.world().journal.accruals().iter();
         accruals
             .filter(|row| row.payee == self.seller() && row.kind == TransferKind::WriteOff)
@@ -98,7 +98,7 @@ impl Rig {
         assert_eq!(self.sim.save(), saved);
     }
 
-    fn order_week(&mut self) {
+    pub(super) fn order_week(&mut self) {
         OrderSystem.execute(self.sim.context_mut()).unwrap();
     }
 }
@@ -151,14 +151,16 @@ fn a_storage_debt_stays_with_the_lots_at_a_bankruptcy() {
         let bank_held = world.get::<FacilityTable>().owner[f] == OWNER_BANK;
         assert_eq!(bank_held, how != Failing::Independent, "{how:?}");
         assert_eq!(world.get::<FacilityTable>().negative_cash_weeks[f], 0);
-        assert_eq!(rig.stock(), stock);
-        assert_eq!(
-            (rig.storage_owed(), rig.storage_written_off()),
-            (DEBT, 0),
-            "{how:?}"
-        );
+        // A player's lots go back into the warehouse, and the debt ends with the last of them.
+        let (left, owed, ended) = match how {
+            Failing::Player => (0, 0, DEBT),
+            _ => (stock, DEBT, 0),
+        };
+        assert_eq!(rig.stock(), left, "{how:?}");
+        let debt = (rig.storage_owed(), rig.storage_written_off());
+        assert_eq!(debt, (owed, ended), "{how:?}");
         rig.reload();
-        assert_eq!(rig.storage_owed(), DEBT);
+        assert_eq!(rig.storage_owed(), owed);
     }
 }
 

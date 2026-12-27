@@ -232,7 +232,20 @@ async function test(){
     assert(await page.isVisible('#routeBook'),await page.evaluate(()=>[document.activeElement.id,document.querySelector('#siteResults')?.innerText,document.querySelector('#stage').innerText.slice(-150)].join(' / ')))
     await page.keyboard.press('Escape')
     assert(await search.isVisible())
-    await page.evaluate(()=>window.mapFixture.nodes.splice(2))
+    await page.evaluate(()=>{
+      window.mapFixture.nodes.splice(2)
+      window.testView.journey.place={tile:0}
+      window.testView.journey.roadCargo=[{good:1,name:'Salt & <Tea>',quantity:2}]
+    })
+    await page.click('#locate')
+    assert.equal(await page.textContent('#roadCargo option'),'Salt & <Tea> · 2개')
+    await page.click('#discardRoad')
+    assert.match(await page.textContent('dialog'),/Salt & <Tea> 1개/)
+    await page.click('#cancel')
+    await page.evaluate(()=>{
+      delete window.testView.journey.place
+      delete window.testView.journey.roadCargo
+    })
     await page.click('#locate')
     if(process.env.V44_REPORT_FIXTURE){
       const sample=JSON.parse(fs.readFileSync(process.env.V44_REPORT_FIXTURE,'utf8'))

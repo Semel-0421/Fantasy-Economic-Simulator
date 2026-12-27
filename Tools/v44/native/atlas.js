@@ -188,7 +188,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const ground=['평원','목초지','숲','구릉','산악','해안','수역'][tiles.terrain[tile]]
     const features=[ground,tiles.river[tile]?'강':'',land?.shore[tile]?'외해 인접':'',
       holder?place(holder.name||holder.key):'',grade?['','도로','포장도로','간선도로'][grade]:'',
-      land?.paving[tile]>0?'포장 '+land.paving[tile]+'/4':''].filter(Boolean)
+      grade>=2?'포장 '+land.paving[tile]+'/4':''].filter(Boolean)
     const works=(land?.works??[]).filter(work=>work.tiles.includes(tile)).map(work=>{
       const name=['농지','광산','항구','도로 공사','포장 공사','간선도로 공사'][work.kind]
       const nation=geography.nodes[work.holder?.Nation]

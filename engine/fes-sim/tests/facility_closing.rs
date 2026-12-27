@@ -32,7 +32,7 @@ const COST: InventoryBasis = InventoryBasis {
     tax: None,
 };
 
-/// A world at a new year whose books close facility `f`, which has goods in its store.
+/// A world at a new year whose books close facility `f`, which has unsold goods.
 struct Scene {
     sim: Simulation,
     f: usize,
@@ -40,8 +40,12 @@ struct Scene {
 }
 
 impl Scene {
+    /// The scene with a facility that has no crop, and goods in its store.
     fn new() -> Self {
-        Self::of(|sim, f| !sim.world().get::<StandingCrops>().is_standing(f))
+        Self::of(|sim, f| {
+            let inputs = sim.world().get::<InputStore>().slots(f);
+            !sim.world().get::<StandingCrops>().is_standing(f) && inputs.iter().any(|s| s.qty > 1)
+        })
     }
 
     /// The scene with a farm that has a crop.
@@ -67,13 +71,12 @@ impl Scene {
                     && facilities.group[f] >= 0
                     && !db.facilities[facilities.def_index[f] as usize].state_owned
                     && world.get::<NpcLoanTable>().find(f as i32).is_none()
-                    && world.get::<InputStore>().slots(f).iter().any(|s| s.qty > 1)
                     && markets
                         .titled_lots()
                         .any(|(_, lot)| lot.owner == Account::Facility(f as i32))
                     && wanted(&sim, f)
             })
-            .expect("a facility with inputs and unsold goods");
+            .expect("a facility of the wanted kind with unsold goods");
         let group = facilities.group[f];
         let mut scene = Self { sim, f, group };
         scene.hold(&[]);

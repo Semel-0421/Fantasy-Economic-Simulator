@@ -208,7 +208,7 @@ describe('financial reports', () => {
             quarterly_inventory_losses: [{ continent: 0, known_units: 2, unknown_units: 1, group_cost: '12' }] }];
         const issues = [
           { continent: 0, paper: 'Gazette' as const, turn: 3, articles: [] },
-          { continent: 0, paper: 'Optimist' as const, turn: 3, articles: [{ kind: 'Contract' as const, subject: 1, tone: 'positive' as const }] },
+          { continent: 0, paper: 'Optimist' as const, turn: 3, articles: [{ kind: 'Contract' as const, subject: 1, tone: 'positive' as const, nation: null }] },
         ];
         const bills = [{ market: 1, good: 2, outstanding: 60, due: 8, pledged: 4 }];
         panel.update(groups, issues, bills, date);

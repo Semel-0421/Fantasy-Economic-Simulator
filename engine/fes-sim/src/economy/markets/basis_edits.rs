@@ -20,11 +20,15 @@ impl MarketStore {
 
     /// The lots of `owner` go over to another group with it, at their book cost.
     pub(crate) fn hand_over(&mut self, owner: Account) {
-        self.for_each_basis(|holder, _, basis| {
+        let hand_over = |holder, _: Option<i32>, basis: &mut InventoryBasis| {
             if holder == owner {
                 *basis = basis.handed_over();
             }
-        });
+        };
+        match self.lots.kept_cells(owner).cloned() {
+            Some(cells) => self.for_each_basis_in(&cells, hand_over),
+            None => self.for_each_basis(hand_over),
+        }
     }
 
     /// `for_each_basis` on the lots of `cells` only, in the same order.

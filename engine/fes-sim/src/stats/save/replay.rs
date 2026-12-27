@@ -181,6 +181,7 @@ impl JournalCursor {
 pub(crate) fn apply_journal_observations(
     bytes: &[u8],
     journal: &mut Journal,
+    turn: i32,
 ) -> Result<(), SimError> {
     if bytes.is_empty() {
         return Ok(());
@@ -190,7 +191,7 @@ pub(crate) fn apply_journal_observations(
     if reader.remaining() != 0 || observations.start != Positions::of(journal) {
         return Err(invalid("replay journal observation position or length"));
     }
-    observations.validate()?;
+    observations.validate(turn)?;
     journal.records.extend(observations.records);
     journal.goods.extend(observations.goods);
     journal.accruals.extend(observations.accruals);
@@ -221,7 +222,7 @@ pub(crate) fn apply_journal_observations(
 }
 
 impl Observations {
-    fn validate(&self) -> Result<(), SimError> {
+    fn validate(&self, turn: i32) -> Result<(), SimError> {
         if self.carriage_links.iter().any(|(&index, links)| {
             offset(index, self.start.cash, &self.records).is_none()
                 || links.is_empty()
@@ -272,14 +273,28 @@ impl Observations {
         {
             return Err(invalid("invalid replay foreign household sale evidence"));
         }
-        if self.titles.iter().any(|change| !self.valid_title(change)) {
+        let at = |change: &TitleChange| [change.cash, change.accruals, change.goods];
+        let rises = |[was, now]: [[usize; 3]; 2]| was.iter().zip(now).all(|(was, now)| *was <= now);
+        if self
+            .titles
+            .iter()
+            .any(|change| change.turn != turn || !self.valid_title(change))
+            || !self
+                .titles
+                .windows(2)
+                .all(|pair| rises([at(&pair[0]), at(&pair[1])]))
+        {
             return Err(invalid("invalid replay change of title"));
         }
         Ok(())
     }
 
     fn valid_title(&self, change: &TitleChange) -> bool {
-        let within = |at: usize, start: usize, len: usize| (start..=start + len).contains(&at);
+        let within = |at: usize, start: usize, len: usize| {
+            start
+                .checked_add(len)
+                .is_some_and(|end| (start..=end).contains(&at))
+        };
         change.facility >= 0
             && within(change.cash, self.start.cash, self.records.len())
             && within(change.goods, self.start.goods, self.goods.len())
@@ -379,7 +394,7 @@ mod tests {
         let mut replayed = Journal::default();
         replayed.records.push(unrelated);
         replayed.goods.push(sale);
-        apply_journal_observations(&cursor.capture(&live), &mut replayed).unwrap();
+        apply_journal_observations(&cursor.capture(&live), &mut replayed, 13).unwrap();
         assert_eq!(replayed.records, live.records);
         assert_eq!(replayed.goods, live.goods);
         assert_eq!(replayed.accruals, live.accruals);
@@ -417,7 +432,7 @@ mod tests {
         let mut replayed = Journal::default();
         replayed.change_title(title(12, 4, 0));
         for observed in [first, next.capture(&live)] {
-            apply_journal_observations(&observed, &mut replayed).unwrap();
+            apply_journal_observations(&observed, &mut replayed, 13).unwrap();
         }
         assert_eq!(replayed.titles, live.titles);
         assert_eq!(replayed.titles.len(), 2);
@@ -425,8 +440,65 @@ mod tests {
         let last = JournalCursor::new(&live, 13);
         live.change_title(title(13, 4, 1));
         let past_the_end = last.capture(&live);
-        assert!(apply_journal_observations(&past_the_end, &mut replayed).is_err());
+        assert!(apply_journal_observations(&past_the_end, &mut replayed, 13).is_err());
         assert_eq!(replayed.titles.len(), 2);
+    }
+
+    #[test]
+    fn replay_refuses_changes_of_title_of_another_turn_or_out_of_order() {
+        let mut live = Journal::default();
+        let cursor = JournalCursor::new(&live, 13);
+        let posting = Record {
+            payer: Account::Merchant(0),
+            payee: Account::Group(0),
+            amount: 2,
+            kind: TransferKind::Transfer,
+            turn: 13,
+        };
+        live.records.extend([posting; 2]);
+        for cash in [1, 1, 2] {
+            live.change_title(TitleChange {
+                turn: 13,
+                facility: 4,
+                owner: 1,
+                group: 2,
+                cash,
+                accruals: 0,
+                goods: 0,
+            });
+        }
+        let apply = |live: &Journal, turn| {
+            apply_journal_observations(&cursor.capture(live), &mut Journal::default(), turn)
+        };
+        assert!(apply(&live, 13).is_ok());
+        assert!(apply(&live, 14).is_err());
+        live.titles.swap(0, 2);
+        assert!(apply(&live, 13).is_err());
+    }
+
+    #[test]
+    fn a_change_of_title_is_never_past_the_end_of_the_index_range() {
+        let mut live = Journal::default();
+        live.records.push(Record {
+            payer: Account::Merchant(0),
+            payee: Account::Group(0),
+            amount: 2,
+            kind: TransferKind::Transfer,
+            turn: 13,
+        });
+        let cursor = JournalCursor::new(&Journal::default(), 13);
+        let captured = cursor.capture(&live);
+        let mut observations = Observations::read(&mut Reader::new(&captured)).unwrap();
+        observations.start.cash = usize::MAX;
+        assert!(!observations.valid_title(&TitleChange {
+            turn: 13,
+            facility: 4,
+            owner: 1,
+            group: 2,
+            cash: usize::MAX,
+            accruals: 0,
+            goods: 0,
+        }));
     }
 
     #[test]
@@ -442,7 +514,7 @@ mod tests {
         });
         live.carriage_links.insert(1, vec![(0, 0)]);
         let mut replayed = Journal::default();
-        assert!(apply_journal_observations(&cursor.capture(&live), &mut replayed).is_err());
+        assert!(apply_journal_observations(&cursor.capture(&live), &mut replayed, 13).is_err());
         assert!(replayed.records.is_empty());
     }
 }

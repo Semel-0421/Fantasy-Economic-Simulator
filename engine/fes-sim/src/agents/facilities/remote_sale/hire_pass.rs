@@ -6,6 +6,10 @@
 //! order, leaving out the rows taken meanwhile. The queued hires and the recorded weeks are
 //! those of the staged pass for any worker count and batch size.
 //!
+//! A comparison names one load. While loads of a lot take rows, its rest is compared again before
+//! the next lot, so a lot is surveyed at most once more than it takes rows. A load without a row
+//! ends its lot: the rest sells at home sooner than that load would, so a trip gains it less.
+//!
 //! The rows under `queue_facility_hires/lot_loop/plan_direct` are CPU time over all workers;
 //! `queue_facility_hires/lot_loop/parallel_wall` is the elapsed time of the same surveys.
 use super::quotes::{DirectSurvey, HireEvaluator, HiringComparison, PassRows, QuoteInputs};
@@ -33,8 +37,9 @@ pub(super) struct HirePass {
 struct Applied {
     /// Rows a lot took; no later lot may take them.
     assigned: BTreeSet<i32>,
+    /// Every offered lot with its decision.
     #[cfg(test)]
-    trace: Vec<Option<HiringComparison>>,
+    trace: Vec<(crate::economy::markets::LotFill, Option<HiringComparison>)>,
     /// Lots surveyed with a row that an earlier lot of their batch then took.
     #[cfg(test)]
     redecided: usize,
@@ -54,16 +59,17 @@ impl Applied {
         survey.decide(&self.assigned)
     }
 
+    /// Queues what the lot chose. Returns the rest of a lot whose load took a row.
     fn apply(
         &mut self,
         ctx: &mut SimContext,
         lot: FacilityLot,
         candidate: Option<HiringComparison>,
-    ) -> Result<(), SimError> {
+    ) -> Result<Option<FacilityLot>, SimError> {
         #[cfg(test)]
-        self.trace.push(candidate.clone());
+        self.trace.push((lot.fill, candidate.clone()));
         let Some(candidate) = candidate else {
-            return Ok(());
+            return Ok(None);
         };
         if ctx.turn() > 0 {
             if let Some(weeks) = candidate.travel_weeks {
@@ -76,11 +82,12 @@ impl Applied {
             }
         }
         let Some((row, hire)) = candidate.hire else {
-            return Ok(());
+            return Ok(None);
         };
         self.assigned.insert(row);
+        let rest = lot.after_load(candidate.units);
         let Some(load) = hire else {
-            return Ok(());
+            return Ok(rest);
         };
         let mark = ctx.world.probe().timer();
         queue_facility_opening_hire(
@@ -100,7 +107,7 @@ impl Applied {
         ctx.world
             .probe()
             .stop("queue_facility_hires/lot_loop/opening_hire", mark);
-        Ok(())
+        Ok(rest)
     }
 }
 
@@ -182,15 +189,18 @@ impl HirePass {
             .probe()
             .count(Counter::HireLotsStaged, self.lots.len() as u64);
         for &lot in &self.lots {
-            let candidate = Self::staged_plan(ctx, &mut evaluator, rows, lot, &applied.assigned);
-            applied.apply(ctx, lot, candidate)?;
+            let mut offered = Some(lot);
+            while let Some(lot) = offered {
+                let assigned = &applied.assigned;
+                let candidate = Self::staged_plan(ctx, &mut evaluator, rows, lot, assigned);
+                offered = applied.apply(ctx, lot, candidate)?;
+            }
         }
         Ok(())
     }
 
     /// Batch by batch: the surveys on every worker, then the decisions in lot order.
     fn surveyed(&self, ctx: &mut SimContext, applied: &mut Applied) -> Result<(), SimError> {
-        #[cfg(feature = "testing")]
         let rows = self.inputs.rows();
         let chunks = self.lots.len().min(self.batch).div_ceil(self.chunk);
         let workers = ctx.services.fork_join.workers_for(chunks);
@@ -205,11 +215,16 @@ impl HirePass {
         for batch in self.lots.chunks(self.batch) {
             let surveys = self.survey(ctx, &mut evaluators, batch, &applied.assigned);
             let mark = ctx.world.probe().timer();
-            for (&lot, survey) in batch.iter().zip(surveys) {
+            let mut lots = batch.iter().copied().zip(surveys);
+            // The rest of a lot comes before the next lot.
+            let mut rest = None;
+            while let Some((lot, survey)) = rest.take().or_else(|| lots.next()) {
                 let candidate = survey.map(|survey| applied.decide(ctx, survey));
                 #[cfg(feature = "testing")]
                 shadow.check(ctx, rows, lot, &applied.assigned, candidate.as_ref());
-                applied.apply(ctx, lot, candidate)?;
+                let left = applied.apply(ctx, lot, candidate)?;
+                let taken = &applied.assigned;
+                rest = left.map(|lot| (lot, evaluators[0].survey(ctx, rows, lot, taken)));
             }
             ctx.world
                 .probe()

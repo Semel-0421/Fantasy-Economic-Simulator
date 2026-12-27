@@ -604,6 +604,9 @@ impl WorldState {
             // A snapshot with changed title coordinates also carries agents.contracts.
             let _ = self.get_mut::<CargoTable>().restore_titles(&titles);
         }
+        if s.key == "economy.mining_rights" {
+            self.count_older_mining_year();
+        }
         // Replays load recorded sections one at a time; the full load checks this after all of them.
         self.validate_mining_cells()
     }
@@ -651,6 +654,7 @@ impl WorldState {
                 self.restore_cargo_titles()?;
                 self.restore_open_budget()?;
                 self.restore_claim_columns();
+                self.count_older_mining_year();
                 self.validate_mining_cells()?;
                 self.validate_hq_relocations()
             }
@@ -670,6 +674,13 @@ impl WorldState {
             if bank.group_custody.is_empty() && bank.group_custody_nation.is_empty() {
                 bank.sync_claims(groups);
             }
+        }
+    }
+
+    fn count_older_mining_year(&mut self) {
+        let clock = self.try_get::<crate::SimClock>().cloned();
+        if let Some((clock, rights)) = clock.zip(self.try_get_mut::<MiningRights>()) {
+            rights.count_older_year(&clock);
         }
     }
 

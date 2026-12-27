@@ -393,7 +393,8 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-12-21
 - DEC-147 replaces numeric deposits and automatic extraction in the coinage design (DEC-146). Mines need national rights. The capital's annual price guides each metal's quota. The crown can buy output before storage or sale, then bid at the capital. Only purchased metal and melted pieces replenish starting bullion.
 - Households, nobles and the crown keep treasure without wear. Unsold lots remain the seller's wealth. A mint can melt jewellery and plate. Smiths must cover the metal in their pieces even in a short batch.
-- [Draft] Rights last 5 years. Pre-emption pays 80% of grade-adjusted par, market bids reach 95% and melting recovers 90%. See [data formats](02_Data_Formats.md) for all provisional settings and recipes.
+- A mine's first right costs a part of its share of a year's quota, at the pre-emption price. [Confirmed, user 2026-12-27] A renewal costs the same part of what the mine dug in the last whole year; a mine that dug nothing renews for nothing, so a mine without a right comes back after an idle year.
+- [Draft] Rights last 5 years and cost 10%. Pre-emption pays 80% of grade-adjusted par, market bids reach 95% and melting recovers 90%. See [data formats](02_Data_Formats.md) for all provisional settings and recipes.
 
 ### DEC-146 Annual coin ceiling and national mints
 - Date: 2026-12-21

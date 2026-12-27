@@ -9,9 +9,7 @@ use crate::agents::private_banks::lender::LenderId;
 use crate::agents::requests::settle::leave_board;
 use crate::agents::requests::RequestBoard;
 use crate::agents::share_capital::{note_bankruptcy_price, with_desk};
-use crate::agents::{
-    AuctionTable, CargoTable, FacilityTable, GroupTable, IncomeTaxState, NpcLoanTable,
-};
+use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::events::EventBus;
@@ -123,9 +121,10 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     }
     let group = facilities.group[f];
     let needed = start_cash(ctx, f).saturating_sub(facilities.cash[f]).max(0);
-    let cash = &ctx.world.get::<GroupTable>().cash;
-    let refills = group >= 0 && cash[group as usize] >= needed;
-    if !refills || find_npc_loan(&ctx.world, f as i32).is_some() {
+    let refilled = group >= 0
+        && find_npc_loan(&ctx.world, f as i32).is_none()
+        && with_desk(ctx, |desk| desk.refill_as_paid_issue(f, group, needed));
+    if !refilled {
         auction_off(ctx, f, None);
         return;
     }
@@ -136,7 +135,6 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     let claim_until = facilities.warehouse_claim_until[f];
     facilities.owner[f] = OWNER_NPC;
     facilities.mode[f] = MODE_AUTOMATED;
-    with_desk(ctx, |desk| desk.refill_as_paid_issue(f, group, needed));
     let money = ctx.world.get::<FacilityTable>().cash[f]
         + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
     restart_facility(ctx.world.get_mut::<IncomeTaxState>(), f, money);

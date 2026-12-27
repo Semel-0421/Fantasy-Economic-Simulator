@@ -83,7 +83,8 @@ faster than its cash at the risk of losing what it owns.
   NPC operator (DEC-039). A player's facility that goes bankrupt is auctioned the same way (DEC-145).
 - [Confirmed] So is a bankrupt NPC facility without a loan when its group cannot fill its cash, or it has no
   group (user, 2026-12-27): the bank of its nation auctions it with no loan to repay, and the proceeds are the
-  residual below; without a group its part stays with the bank. The old group may buy it back.
+  residual below; without a group its part stays with the bank. The old group may buy it back. A consolidation of its shares that is due
+  comes first and takes its remainders from the group; what the group holds after it decides.
 - [Confirmed] Each week from the closing turn on, the facility goes to the first that can pay (user,
   2026-12-27): the player's bid at the reserve or above; the family of its node; the richest family seated in
   its nation; the richest seated on its continent. A family is a private enterprise that is not the player's;

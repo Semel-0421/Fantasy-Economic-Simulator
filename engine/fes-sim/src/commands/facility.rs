@@ -18,7 +18,7 @@ use crate::agents::private_banks::lender::take_repayment;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
-use crate::stats::{set_facility_group, transfer, Account, TransferKind};
+use crate::stats::{set_facility_group, set_facility_title, transfer, Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::GuidanceAxis;
 
@@ -249,10 +249,9 @@ impl Command for BuyFacility {
         leave_board(&mut ctx.world, &mut ctx.events, turn, f);
         let company = player_company(ctx.world.get::<GroupTable>());
         let facilities = ctx.world.get_mut::<FacilityTable>();
-        facilities.owner[f] = OWNER_PLAYER;
         facilities.mode[f] = MODE_MANUAL;
         facilities.warehouse_claim_until[f] = -1;
-        set_facility_group(&mut ctx.world, f, company);
+        set_facility_title(&mut ctx.world, f, OWNER_PLAYER, company);
     }
 
     fn guidance(&self, ctx: &SimContext) -> Option<GuidanceSignal> {

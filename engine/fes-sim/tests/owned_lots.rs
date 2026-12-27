@@ -250,22 +250,40 @@ fn save_validates_the_actual_merchant_and_currency_of_its_lot() {
     }
 }
 
+/// A facility that produces always has output on the shelf: it fails with it (DEC-051), and the
+/// lots stay in its name.
 #[test]
-fn unpaid_consigned_output_preserves_the_failed_operators_wallet() {
+fn a_facility_with_unsold_output_goes_bankrupt_and_keeps_its_lots() {
     use fes_sim::agents::{
-        facilities::OWNER_PLAYER, production::bankruptcy::go_bankrupt, FacilityTable,
+        facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER},
+        production::bankruptcy::go_bankrupt,
+        AuctionTable, FacilityTable, GroupTable,
     };
-    let mut sim = common::build_sample(&[]);
-    let world = &mut sim.context_mut().world;
-    let f = 0;
-    let facility = world.get_mut::<FacilityTable>();
-    facility.owner[f] = OWNER_PLAYER;
-    facility.cash[f] = -5;
-    let seller = Account::Facility(f as i32);
-    assert!(world.get_mut::<MarketStore>().consign_owned(0, seller, 2));
-    go_bankrupt(sim.context_mut(), f);
-    let facility = sim.world().get::<FacilityTable>();
-    assert_eq!(facility.owner[f], OWNER_PLAYER);
-    assert_eq!(facility.cash[f], -5);
-    assert_eq!(sim.world().get::<MarketStore>().owned_by(0, seller), 2);
+    for (owner, successor) in [(OWNER_PLAYER, OWNER_BANK), (OWNER_NPC, OWNER_NPC)] {
+        let mut sim = common::build_sample(&[]);
+        let f = 0;
+        let world = &mut sim.context_mut().world;
+        let facilities = world.get_mut::<FacilityTable>();
+        (facilities.owner[f], facilities.cash[f]) = (owner, -5);
+        let group = facilities.group[f];
+        if owner == OWNER_NPC {
+            world.get_mut::<GroupTable>().cash[group as usize] = 1_000_000;
+        }
+        let seller = Account::Facility(f as i32);
+        assert!(world.get_mut::<MarketStore>().consign_owned(0, seller, 2));
+        let (gap, lots) = (common::coin_gap(&sim), sim.world().get::<MarketStore>());
+        let lots: Vec<_> = lots.titled_lots().collect();
+
+        go_bankrupt(sim.context_mut(), f);
+
+        let world = sim.world();
+        let facilities = world.get::<FacilityTable>();
+        assert_eq!(facilities.owner[f], successor);
+        assert_eq!(facilities.cash[f] > 0, owner == OWNER_NPC);
+        let auctioned = usize::from(owner == OWNER_PLAYER);
+        assert_eq!(world.get::<AuctionTable>().count(), auctioned);
+        let kept: Vec<_> = world.get::<MarketStore>().titled_lots().collect();
+        assert_eq!(kept, lots);
+        assert_eq!(common::coin_gap(&sim), gap);
+    }
 }

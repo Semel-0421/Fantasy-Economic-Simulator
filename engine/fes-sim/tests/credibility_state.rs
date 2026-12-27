@@ -307,6 +307,7 @@ fn week_51_arrears_of_an_indebted_nation_are_split_with_its_fund() {
     let carried = |sim: &Simulation| fiscal::fiscal(sim).remainder[0];
     let pledged = to_fund * 1000 + carried(&sim) - carried(&plain);
     let pledge = config(&sim).fiscal.pledge_permille;
+    assert!(pledge > 0);
     assert_eq!(pledged, paid * pledge, "the odd permille is carried");
 }
 
@@ -329,6 +330,7 @@ fn clean_years_earn_the_bonus_up_to_a_tenth() {
     let mut sim = build_sample(&[]);
     sound_snapshot(&mut sim);
     let step = config(&sim).credibility.bonus_step_permille;
+    assert!(step > 0);
     for year in 1..=30 {
         new_year(&mut sim);
         assert_eq!(cred(&sim).bonus[0], (year * step).min(100), "year {year}");
@@ -414,6 +416,7 @@ fn missed_payment_zeroes_the_fiscal_score() {
     cred_mut(&mut sim).behind_at_year_end[0] = 1;
     new_year(&mut sim);
     let (c, k) = (cred(&sim), &config(&sim).credibility);
+    assert!(k.fall_permille > 0 && k.bonus_step_permille > 0);
     assert_eq!(c.fiscal[0], 1000 - k.fall_permille);
     assert_eq!(c.base[0], 1000);
     assert_eq!(c.bonus[0], (50 + k.bonus_step_permille).min(100));
@@ -441,6 +444,7 @@ fn coin_base_does_not_rise_in_a_year_that_began_with_a_debasement() {
     assert_eq!(cred(&sim).debased_this_year[0], 0);
     new_year(&mut sim);
     let rise = config(&sim).credibility.rise_permille;
+    assert!(rise > 0);
     assert_eq!(cred(&sim).base[0], (800 + rise).min(1000));
 }
 

@@ -1,9 +1,9 @@
 //! Economy-flow spec 12.3: a village's output sells at its own node only when something there
 //! uses the good; otherwise it goes to the nearest ancestor that carries it, and the producer pays
 //! the road's per-unit charge for the hops.
-mod common;
+use crate::common;
 
-use common::{assert_conserved, build, build_sample, data_dir};
+use common::{assert_conserved, build, build_sample, build_written_roads, data_dir};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::{DataError, DataSource, FileDataSource};
@@ -107,10 +107,9 @@ fn village_good_used_locally_stays_local() {
         db.facilities
             .iter()
             .find(|d| {
-                db.recipes[d.recipe]
-                    .inputs
-                    .iter()
-                    .any(|l| l.good.base_index() == grain)
+                let r = &db.recipes[d.recipe];
+                let grain_line = |l: &fes_data::defs::RecipeLine| l.good.base_index() == grain;
+                r.inputs.iter().any(grain_line) && !r.outputs.iter().any(grain_line)
             })
             .expect("a grain user")
             .index
@@ -137,14 +136,38 @@ fn village_good_used_locally_stays_local() {
     assert_eq!(0, lines.haul[k]);
 }
 
+fn isolate_producer(sim: &mut Simulation, lines: &Lines, f: usize) {
+    for (id, level) in sim
+        .context_mut()
+        .world
+        .get_mut::<FacilityTable>()
+        .level
+        .iter_mut()
+        .enumerate()
+    {
+        if f != id {
+            *level = 0;
+        }
+    }
+    {
+        let markets = sim.context_mut().world.get_mut::<MarketStore>();
+        for a in lines.start[f]..lines.start[f + 1] {
+            if lines.is_input[a] != 0 && lines.cell[a] >= 0 {
+                common::clear_market_cell(markets, lines.cell[a] as usize);
+            }
+        }
+    }
+}
+
 #[test]
 fn producer_pays_the_hop_charge() {
     // Isolate haul accounting from utilisation wages (covered by utilisation_wages.rs).
-    let mut sim = build_sample(&[
+    let mut sim = build_written_roads(&[
         "facility.primary.upkeep,0",
         "facility.secondary.upkeep,0",
         "facility.tertiary.upkeep,0",
         "facility.dividend_permille,0",
+        "facility.aided_grade_up_permille,0",
     ]);
     let lines = lines_of(sim.context());
     // A village facility whose output cells no other line feeds, so what it made is what the
@@ -152,7 +175,9 @@ fn producer_pays_the_hop_charge() {
     let feeders = |cell: i32| {
         (0..lines.cell.len())
             .filter(|&k| {
-                lines.is_input[k] == 0 && (lines.cell[k] == cell || lines.up_cell[k] == cell)
+                lines.is_input[k] == 0
+                    && (lines.cell[k] == cell
+                        || (lines.specialty[k] != 0 && lines.up_cell[k] == cell))
             })
             .count()
     };
@@ -168,30 +193,22 @@ fn producer_pays_the_hop_charge() {
             let ks = outputs(f);
             ks.iter().any(|&k| lines.haul[k] > 0)
                 && ks.iter().all(|&k| {
-                    lines.cell[k] >= 0 && lines.up_good[k] < 0 && feeders(lines.cell[k]) == 1
+                    lines.cell[k] >= 0 && lines.specialty[k] == 0 && feeders(lines.cell[k]) == 1
                 })
         })
         .expect("a village facility nobody shares cells with");
-    // No aid to buy, so the cash moves only by the sales, the hauls and the upkeep.
-    {
-        let stock = &mut sim.context_mut().world.get_mut::<MarketStore>().stock;
-        for a in lines.start[f]..lines.start[f + 1] {
-            if lines.is_input[a] != 0 && lines.cell[a] >= 0 {
-                stock[lines.cell[a] as usize] = 0;
-            }
-        }
-    }
+    // Keep the deposit unfilled so the only outlays are its haul and payroll.
+    isolate_producer(&mut sim, &lines, f);
     let (cash0, node) = {
         let t = sim.world().get::<FacilityTable>();
         (t.cash[f], t.node[f])
     };
-    let before: Vec<(i64, i64, i64)> = outputs(f)
+    let before: Vec<(i64, i64)> = outputs(f)
         .iter()
         .map(|&k| {
             let m = sim.world().get::<MarketStore>();
             let cell = lines.cell[k] as usize;
             (
-                i64::from(m.price[cell]),
                 i64::from(m.good_base_price[lines.good[k] as usize]),
                 sim.world().get::<DemandForecast>().produced[cell],
             )
@@ -202,23 +219,26 @@ fn producer_pays_the_hop_charge() {
         .expect("production");
     let db = &sim.context().services.database;
     let c = &db.config;
-    let (mut gained, mut haul, mut wages) = (0, 0, 0);
-    for (&k, &(price, base_price, produced0)) in outputs(f).iter().zip(&before) {
+    let (mut haul, mut wages) = (0, 0);
+    for (&k, &(base_price, produced0)) in outputs(f).iter().zip(&before) {
         let cell = lines.cell[k] as usize;
         let units = sim.world().get::<DemandForecast>().produced[cell] - produced0;
-        let worth = units * price;
-        gained += worth - Fx::mul_int_raw(worth, c.trader_spread.raw());
+        assert_eq!(
+            units,
+            i64::from(
+                sim.world()
+                    .get::<MarketStore>()
+                    .owned_by(cell, fes_sim::stats::Account::Facility(f as i32))
+            )
+        );
         wages += Fx::mul_int_raw(units * base_price, c.facility_output_wage.raw());
         haul += units * i64::from(lines.haul[k]);
     }
-    assert!(gained > 0 && haul > 0, "it sold something away from home");
+    assert!(haul > 0, "the producer delivered goods away from home");
     let upkeep = wages;
-    let expected = cash0 + gained - haul - upkeep;
+    let expected = cash0 - haul - upkeep;
     let cash = sim.world().get::<FacilityTable>().cash[f];
-    assert_eq!(
-        expected, cash,
-        "node {node}: paid {gained}, haul {haul}, upkeep {upkeep}"
-    );
+    assert_eq!(expected, cash, "node {node}: haul {haul}, upkeep {upkeep}");
     assert_conserved(&sim, "after production");
 }
 

@@ -1,4 +1,4 @@
-use super::{external_balance, government_balance, sector_financial, sfc, Rows};
+use super::{external_balance, government_balance, sector_financial, sfc, Rows, LINES};
 use crate::stats::aggregate::Flows;
 use crate::stats::Sector::{S11, S12, S13, S14, S15, S2};
 use crate::stats::TransferKind::*;
@@ -133,5 +133,44 @@ fn posted_wage_reconciles_to_observed_cash_changes_in_each_scope() {
             let posted: i128 = rows.iter().map(|(_, cells)| cells[col]).sum();
             assert_eq!(posted - change, 0, "{scope:?} {:?}", SECTORS[col]);
         }
+    }
+}
+
+#[test]
+fn every_transfer_kind_has_one_cash_line() {
+    // Every code, not up to the first unused one: a package may leave a gap.
+    let kinds: Vec<_> = (0..=u8::MAX)
+        .filter_map(|code| {
+            crate::stats::read_kind_code(&mut fes_core::io::DotNetReader::new(&[code])).ok()
+        })
+        .collect();
+    assert!(kinds.contains(&RoadToll));
+    for kind in &kinds {
+        let lines = LINES.iter().filter(|(line, ..)| line == kind).count();
+        assert_eq!(lines, 1, "{kind:?}");
+    }
+    assert_eq!(kinds.len(), LINES.len());
+}
+
+#[test]
+fn partnership_kinds_are_internal_and_recovery_is_not() {
+    use crate::stats::aggregate::is_internal;
+    assert!(is_internal(ProfitShare) && is_internal(PartnerDistribution));
+    assert!(is_internal(InternalFunding) && !is_internal(EstateRecovery));
+}
+
+#[test]
+fn the_merchant_exit_kinds_survive_a_save() {
+    for (tag, kind) in [
+        (49, ProfitShare),
+        (50, PartnerDistribution),
+        (51, EstateRecovery),
+    ] {
+        let mut writer = fes_core::io::DotNetWriter::new(Vec::new());
+        crate::stats::write_kind_code(kind, &mut writer);
+        let bytes = writer.into_inner();
+        assert_eq!(bytes, [tag]);
+        let read = crate::stats::read_kind_code(&mut fes_core::io::DotNetReader::new(&bytes));
+        assert_eq!(read.ok(), Some(kind));
     }
 }

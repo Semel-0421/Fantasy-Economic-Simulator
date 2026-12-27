@@ -1,0 +1,2 @@
+# Task 2 · 90e7e04 above 409841e
+Codex in engine/. cargo nextest run --all-features -p fes-sim --test living_start with -E 'test(=living_start_free_mode)' passed 1/1 in 19.010s and --profile long --run-ignored only -j 3 passed 3/3 in 1036.660s. Identical first-year bankrupt/alive counts 0/348, 0/335, 0/339 for seeds 1–3. Logs D:/FES-target/test-restructure/t2/{year,thirty}.txt. fmt, typos, capped test Clippy (no living_start warnings), Copilot pass. Only MEMORY.md untracked. No push.

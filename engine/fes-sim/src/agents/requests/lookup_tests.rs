@@ -93,6 +93,7 @@ fn synthetic(nodes: usize) -> RequestBoard {
 }
 
 #[test]
+#[ignore = "long gate: builds a full-scale world, several seeds"]
 fn visible_from_matches_the_full_scan() {
     for (dir, seed) in [
         (free_data_dir(), 1),

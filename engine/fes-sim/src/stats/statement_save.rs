@@ -1,16 +1,6 @@
 use super::*;
 use crate::stats::facility_basis::FacilityBasis;
 
-impl Wire for (i32, i64) {
-    const MIN_BYTES: usize = i32::MIN_BYTES + i64::MIN_BYTES;
-    fn write(&self, w: &mut Writer) -> io::Result<()> {
-        self.0.write(w)?;
-        self.1.write(w)
-    }
-    fn read(r: &mut Reader) -> Result<Self, SimError> {
-        Ok((i32::read(r)?, i64::read(r)?))
-    }
-}
 wire_struct!(FacilityBasis {vintages:BTreeMap<usize,Vec<(i32,i64)>>});
 
 pub(super) fn valid_basis(basis: &FacilityBasis, world: &WorldState) -> bool {
@@ -31,7 +21,7 @@ pub(super) fn valid_basis(basis: &FacilityBasis, world: &WorldState) -> bool {
 }
 
 use crate::stats::disclosure::{Balance, CashFlow, RedFlags, Statement};
-use crate::stats::statement_history::{Filing, GroupHistory};
+use crate::stats::statement_history::{Filing, GroupHistory, GroupStatements};
 
 impl Wire for bool {
     const MIN_BYTES: usize = 1;
@@ -63,7 +53,7 @@ impl<T: Wire> Wire for Option<T> {
         }
     }
 }
-wire_struct!(Balance { cash:i64, inputs:Option<i64>, receivables:i64, ventures:Option<i64>, facilities:Option<i64>, bonds:i64, loans:i64, claims_due:i64, equity:Option<i64>, contract_advances:i64, advances_received:i64, bond_holdings:i64 });
+wire_struct!(Balance { cash:i64, inputs:Option<i64>, receivables:i64, ventures:Option<i64>, facilities:Option<i64>, bonds:i64, loans:i64, claims_due:i64, equity:Option<i64>, contract_advances:i64, advances_received:i64, bond_holdings:i64, outside_equity:Option<i64> });
 wire_struct!(CashFlow {
     operating: i64,
     investing: i64,
@@ -84,6 +74,61 @@ wire_struct!(Filing {
     public: bool
 });
 wire_struct!(GroupHistory {opening:Option<Statement>, opening_public:bool, default_pending:bool, last_default:Option<Statement>, quarters:Vec<Filing>, years:Vec<Filing>});
+use crate::stats::fraud::{FraudGroup, FraudState};
+wire_struct!(FraudGroup {
+    reserve_order: i64,
+    financing_order: i64,
+    reserve_gap: i64,
+    annual_financing: i64,
+    financing_exposure: i64,
+    year: i32
+});
+wire_struct!(FraudState { rows:BTreeMap<usize,FraudGroup> });
+
+pub(super) fn read_fraud(
+    r: &mut Reader,
+    world: &WorldState,
+    statements: &mut GroupStatements,
+) -> Result<FraudState, SimError> {
+    let fraud = FraudState::read(r)?;
+    statements.reported = BTreeMap::read(r)?;
+    if !valid_fraud(&fraud, statements, world) {
+        return Err(invalid("invalid disclosure fraud state"));
+    }
+    Ok(fraud)
+}
+
+fn valid_fraud(fraud: &FraudState, filings: &GroupStatements, world: &WorldState) -> bool {
+    let Some(groups) = world.try_get::<GroupTable>() else {
+        return false;
+    };
+    fraud.rows.iter().all(|(&g, row)| {
+        groups.is_player.get(g).is_some_and(|&p| p != 0)
+            && row.reserve_order >= 0
+            && row.financing_order >= 0
+            && row.reserve_gap >= 0
+            && row.annual_financing >= 0
+            && row.financing_exposure >= row.annual_financing
+            && row.year >= 0
+    }) && filings
+        .reported
+        .iter()
+        .all(|(&(g, year, quarter), reported)| {
+            groups.is_player.get(g).is_some_and(|&p| p != 0)
+                && (reported.year, reported.quarter) == (year, quarter)
+                && filings.rows.get(g).is_some_and(|row| {
+                    let retained = if quarter == 0 {
+                        &row.years
+                    } else {
+                        &row.quarters
+                    };
+                    retained.iter().any(|f| {
+                        f.public && (f.statement.year, f.statement.quarter) == (year, quarter)
+                    })
+                })
+        })
+}
+
 #[cfg(test)]
 #[test]
 fn rejects_facility_vintages_that_could_not_have_occurred() {

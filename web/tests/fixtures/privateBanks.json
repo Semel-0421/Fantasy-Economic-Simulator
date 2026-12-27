@@ -1,0 +1,393 @@
+{
+  "here": {
+    "node": 13,
+    "nation": 1,
+    "national_branch": true,
+    "national_open": false,
+    "custody": 0,
+    "policy_rate": 6554,
+    "policy_room": 0,
+    "policy_refused": "The national bank serves only a company.",
+    "postal": 98,
+    "trade": 99,
+    "postal_branch": true,
+    "trade_branch": true,
+    "post_office": true,
+    "main_bank": 98,
+    "pay_bank": -100,
+    "order_fee_permille": 10,
+    "order_destinations": [
+      12,
+      14,
+      15,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35
+    ]
+  },
+  "banks": [
+    {
+      "bank": 96,
+      "kind": 9,
+      "nation": 0,
+      "lender": -97,
+      "capital": 247478,
+      "book_capital": 250456,
+      "share_price": 1641388,
+      "shares_outstanding": 10000,
+      "share_event": 0,
+      "holders": [
+        [
+          -1,
+          5000
+        ],
+        [
+          -2147483647,
+          5000
+        ]
+      ],
+      "last_dividend": 454,
+      "share_cap": 5000,
+      "loan_rate": 6554,
+      "lendable": 122478,
+      "loans_out": 469,
+      "lending": 0,
+      "under_floor_weeks": 0,
+      "loan_room": 0,
+      "loan_refused": "There is no branch of that bank here.",
+      "demand_deposits": 0,
+      "terms": [
+        [
+          26,
+          5243
+        ],
+        [
+          52,
+          5243
+        ],
+        [
+          104,
+          5243
+        ]
+      ],
+      "term_lent_permille": 0,
+      "buckets": [
+        [
+          52,
+          796,
+          0
+        ]
+      ],
+      "fund_value": 790,
+      "fund_units": 790,
+      "unit_value": 65536,
+      "fund_fee_permille": 10,
+      "guarantee_reserve": 0,
+      "guaranteed_face": 0,
+      "policy": {
+        "term_margin_permille": 200,
+        "loan_rate_offset_permille": 0,
+        "dividend_permille": 500,
+        "invest_share_permille": 20
+      },
+      "policy_min": {
+        "term_margin_permille": 0,
+        "loan_rate_offset_permille": -200,
+        "dividend_permille": 0,
+        "invest_share_permille": 0
+      },
+      "policy_max": {
+        "term_margin_permille": 500,
+        "loan_rate_offset_permille": 200,
+        "dividend_permille": 1000,
+        "invest_share_permille": 100
+      },
+      "player": {
+        "deposit": 0,
+        "term_deposits": [],
+        "units": 0,
+        "units_value": 0,
+        "shares": 0,
+        "right": 0,
+        "right_price": 0,
+        "rights": [],
+        "last_dividend": 0,
+        "orders": []
+      }
+    },
+    {
+      "bank": 97,
+      "kind": 10,
+      "nation": 0,
+      "lender": -98,
+      "capital": 247054,
+      "book_capital": 250000,
+      "share_price": 1638400,
+      "shares_outstanding": 10000,
+      "share_event": 0,
+      "holders": [
+        [
+          -1,
+          10000
+        ]
+      ],
+      "last_dividend": 0,
+      "share_cap": 10000,
+      "loan_rate": 6554,
+      "lendable": 122054,
+      "loans_out": 446,
+      "lending": 0,
+      "under_floor_weeks": 0,
+      "loan_room": 0,
+      "loan_refused": "There is no branch of that bank here.",
+      "demand_deposits": 0,
+      "terms": [
+        [
+          26,
+          5243
+        ],
+        [
+          52,
+          5243
+        ],
+        [
+          104,
+          5243
+        ]
+      ],
+      "term_lent_permille": 0,
+      "buckets": [],
+      "fund_value": 0,
+      "fund_units": 0,
+      "unit_value": 65536,
+      "fund_fee_permille": 10,
+      "guarantee_reserve": 0,
+      "guaranteed_face": 0,
+      "policy": {
+        "term_margin_permille": 200,
+        "loan_rate_offset_permille": 0,
+        "dividend_permille": 500,
+        "invest_share_permille": 20
+      },
+      "policy_min": {
+        "term_margin_permille": 0,
+        "loan_rate_offset_permille": -200,
+        "dividend_permille": 0,
+        "invest_share_permille": 0
+      },
+      "policy_max": {
+        "term_margin_permille": 500,
+        "loan_rate_offset_permille": 200,
+        "dividend_permille": 1000,
+        "invest_share_permille": 100
+      },
+      "player": {
+        "deposit": 0,
+        "term_deposits": [],
+        "units": 0,
+        "units_value": 0,
+        "shares": 0,
+        "right": 0,
+        "right_price": 0,
+        "rights": [],
+        "last_dividend": 0,
+        "orders": []
+      }
+    },
+    {
+      "bank": 98,
+      "kind": 9,
+      "nation": 1,
+      "lender": -99,
+      "capital": 247480,
+      "book_capital": 250458,
+      "share_price": 1641401,
+      "shares_outstanding": 10000,
+      "share_event": 0,
+      "holders": [
+        [
+          -2,
+          5000
+        ],
+        [
+          -2147483647,
+          5000
+        ]
+      ],
+      "last_dividend": 452,
+      "share_cap": 5000,
+      "loan_rate": 6554,
+      "lendable": 122480,
+      "loans_out": 469,
+      "lending": 0,
+      "under_floor_weeks": 0,
+      "loan_room": 10000,
+      "loan_refused": "",
+      "demand_deposits": 0,
+      "terms": [
+        [
+          26,
+          5243
+        ],
+        [
+          52,
+          5243
+        ],
+        [
+          104,
+          5243
+        ]
+      ],
+      "term_lent_permille": 0,
+      "buckets": [
+        [
+          52,
+          637,
+          0
+        ]
+      ],
+      "fund_value": 630,
+      "fund_units": 630,
+      "unit_value": 65536,
+      "fund_fee_permille": 10,
+      "guarantee_reserve": 0,
+      "guaranteed_face": 0,
+      "policy": {
+        "term_margin_permille": 200,
+        "loan_rate_offset_permille": 0,
+        "dividend_permille": 500,
+        "invest_share_permille": 20
+      },
+      "policy_min": {
+        "term_margin_permille": 0,
+        "loan_rate_offset_permille": -200,
+        "dividend_permille": 0,
+        "invest_share_permille": 0
+      },
+      "policy_max": {
+        "term_margin_permille": 500,
+        "loan_rate_offset_permille": 200,
+        "dividend_permille": 1000,
+        "invest_share_permille": 100
+      },
+      "player": {
+        "deposit": 0,
+        "term_deposits": [],
+        "units": 0,
+        "units_value": 0,
+        "shares": 0,
+        "right": 0,
+        "right_price": 0,
+        "rights": [],
+        "last_dividend": 0,
+        "orders": [
+          [
+            12,
+            300
+          ]
+        ]
+      }
+    },
+    {
+      "bank": 99,
+      "kind": 10,
+      "nation": 1,
+      "lender": -100,
+      "capital": 247053,
+      "book_capital": 250000,
+      "share_price": 1638400,
+      "shares_outstanding": 10000,
+      "share_event": 0,
+      "holders": [
+        [
+          -2,
+          9900
+        ],
+        [
+          -2147483648,
+          100
+        ]
+      ],
+      "last_dividend": 0,
+      "share_cap": 10000,
+      "loan_rate": 6554,
+      "lendable": 122053,
+      "loans_out": 447,
+      "lending": 0,
+      "under_floor_weeks": 0,
+      "loan_room": 10000,
+      "loan_refused": "",
+      "demand_deposits": 20000,
+      "terms": [
+        [
+          26,
+          5243
+        ],
+        [
+          52,
+          5243
+        ],
+        [
+          104,
+          5243
+        ]
+      ],
+      "term_lent_permille": 0,
+      "buckets": [
+        [
+          27,
+          10000,
+          0
+        ]
+      ],
+      "fund_value": 5000,
+      "fund_units": 5000,
+      "unit_value": 65536,
+      "fund_fee_permille": 10,
+      "guarantee_reserve": 0,
+      "guaranteed_face": 0,
+      "policy": {
+        "term_margin_permille": 200,
+        "loan_rate_offset_permille": 0,
+        "dividend_permille": 500,
+        "invest_share_permille": 20
+      },
+      "policy_min": {
+        "term_margin_permille": 0,
+        "loan_rate_offset_permille": -200,
+        "dividend_permille": 0,
+        "invest_share_permille": 0
+      },
+      "policy_max": {
+        "term_margin_permille": 500,
+        "loan_rate_offset_permille": 200,
+        "dividend_permille": 1000,
+        "invest_share_permille": 100
+      },
+      "player": {
+        "deposit": 20000,
+        "term_deposits": [
+          [
+            27,
+            10000
+          ]
+        ],
+        "units": 5000,
+        "units_value": 5000,
+        "shares": 100,
+        "right": 0,
+        "right_price": 0,
+        "rights": [],
+        "last_dividend": 0,
+        "orders": []
+      }
+    }
+  ]
+}

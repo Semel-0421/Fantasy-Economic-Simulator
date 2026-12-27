@@ -43,7 +43,7 @@ describe('request board', () => {
     expect(takeQuantity('6.7', 20)).toBe(6);
   });
 
-  it('has every board string in all 20 other languages with the same parameters', () => {
+  it('has every board string in all 19 other languages with the same parameters', () => {
     const ids = Object.keys(en).filter((id) => id.startsWith('requests.')) as (keyof typeof en)[];
     expect(ids.length).toBe(12);
     const tokens = (text: string): string => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
@@ -52,8 +52,7 @@ describe('request board', () => {
       for (const id of ids) {
         const text = catalogue[id];
         expect(text, `${code} ${id}`).toBeTruthy();
-        // Nigerian Pidgin shares some short words with English.
-        if (code !== 'pcm') expect(text, `${code} ${id} is not the English text`).not.toBe(en[id]);
+        expect(text, `${code} ${id} is not the English text`).not.toBe(en[id]);
         expect(tokens(text as string), `${code} ${id}`).toBe(tokens(en[id]));
       }
     }

@@ -1,0 +1,27 @@
+HEAD d4904e7cd90e63954fac0b7137c9f9c1be456664
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+4
+model name	: Intel(R) Xeon(R) Processor @ 2.10GHz
+s1 seed 11 run 1 start 13:40:23 load 1.02 1.06 1.15
+s1 seed 11 run 1 exit 0 end 13:46:52 load 1.00 1.01 1.08
+s1 seed 11 run 2 start 13:46:52 load 1.00 1.01 1.08
+s1 seed 11 run 2 exit 0 end 13:53:15 load 1.00 1.00 1.04
+s1 seed 11 run 3 start 13:53:15 load 1.00 1.00 1.04
+s1 seed 11 run 3 exit 0 end 13:59:10 load 1.00 1.00 1.01
+fullscale seed 1 run 1 start 13:59:10 load 1.00 1.00 1.01
+fullscale seed 1 run 1 exit 0 end 14:07:06 load 1.00 1.00 1.00
+fullscale seed 1 run 2 start 14:07:06 load 1.00 1.00 1.00
+fullscale seed 1 run 2 exit 0 end 14:15:51 load 1.01 1.00 1.00
+fullscale seed 1 run 3 start 14:15:51 load 1.01 1.00 1.00
+fullscale seed 1 run 3 exit 0 end 14:24:46 load 1.00 1.00 1.00
+fullscale seed 2 run 1 start 14:25:04 load 0.78 0.95 0.98
+fullscale seed 2 run 1 exit 0 end 14:33:37 load 1.00 1.00 1.00
+fullscale seed 2 run 2 start 14:33:37 load 1.00 1.00 1.00
+fullscale seed 2 run 2 exit 0 end 14:41:59 load 1.04 1.01 1.00
+fullscale seed 2 run 3 start 14:41:59 load 1.04 1.01 1.00
+fullscale seed 2 run 3 exit 0 end 14:51:23 load 1.00 1.00 1.00
+v22.23.5
+wasm fullscale_seed1 start 14:53:44
+wasm fullscale_seed1 exit 0 end 15:00:26
+wasm s1_seed11 start 15:00:26
+wasm s1_seed11 exit 0 end 15:05:42

@@ -1,0 +1,37 @@
+Finished `test` profile [optimized] target(s) in 0.15s
+────────────
+ Nextest run ID 551ae231-d576-47da-aefd-907ed93e813f with nextest profile: long
+    Starting 2 tests across 1 binary (11 tests skipped)
+        SLOW [> 60.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        SLOW [> 60.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>120.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        SLOW [>120.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>180.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>180.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        SLOW [>240.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        SLOW [>240.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>300.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>300.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        SLOW [>360.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        SLOW [>360.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>420.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>420.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        SLOW [>480.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>480.000s] (───) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        PASS [ 527.707s] (1/2) fes-sim::scenario_restore restored_scenario_plays_the_same_s2
+        SLOW [>540.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>600.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>660.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>720.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>780.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>840.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>900.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>960.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>1020.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>1080.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>1140.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>1200.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        SLOW [>1260.000s] (───) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+        PASS [1270.173s] (2/2) fes-sim::scenario_restore restored_world_matches_for_a_year_s2
+────────────
+     Summary [1270.174s] 2 tests run: 2 passed (2 slow), 11 skipped

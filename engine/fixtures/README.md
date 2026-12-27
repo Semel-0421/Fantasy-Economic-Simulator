@@ -3,6 +3,10 @@
 Recorded by the Rust engine (`fes-golden record`) and checked by `fes-golden check`. Do not edit by hand.
 They began as exports of the C# reference simulation (frozen at `4bf3804`); C# parity ended 2026-11-15 and
 `primitives.json` is the only file kept from the C# era (it is data-free, so `record` never rewrites it).
+
+**Only `primitives.json` is here now.** The other files were removed on 2026-12-25, before the M3 merge, and are
+recorded again on the merged tree with `record --all`; the sections below describe what it writes.
+
 The sections below describe each file; the "C#" names in them are the field names the format kept.
 
 ## Record and check
@@ -121,3 +125,7 @@ The full-scale CSVs are in `<repo>/data/fullscale`.
   zero until classes are absorbed.
 - `systems.json`: `{systems, modules}`. `systems` is every system in pipeline order (`id, phase, order`);
   `modules` is `ModuleOrder.Sort` of the default modules (`id, requires`).
+
+## `written_roads/`
+
+Not a record: the small map of before the tile map (2026-12-25), whose land routes are written by hand and whose tiles hold no roads. `fes_core::testing::written_roads_data_dir` lays it over the free data, for tests of a set without the road columns.

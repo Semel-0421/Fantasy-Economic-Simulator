@@ -25,5 +25,25 @@
     0,
     0
   ],
+  "lender_lent": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "term_deposits": [
+    0,
+    0
+  ],
+  "fund_value": [
+    0,
+    0
+  ],
+  "bank_capital": [
+    0,
+    0
+  ],
   "records": []
 }

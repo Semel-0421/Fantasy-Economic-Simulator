@@ -43,7 +43,6 @@ ul { list-style: none; margin: 0; padding: 0; }
 .settings { margin-top: 1rem; }
 .settings summary { cursor: pointer; min-height: 32px; }
 .settings select { font: inherit; min-height: 44px; max-width: 100%; margin-inline-start: var(--space-2); }
-[dir="rtl"] .panel { transform-origin: right center; }
 
 .game { display: flex; flex-direction: column; min-height: 100vh; }
 .hud {

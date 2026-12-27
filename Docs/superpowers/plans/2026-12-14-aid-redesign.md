@@ -34,6 +34,7 @@
 3. A facility with cash for its inputs but not for the aid: it runs unaided and does not bid. Test in Task 1 part E.
 4. The week's subsidy room runs out part-way through the facilities: later ones pay full price and the profit test uses the full price. Test in Task 2 part C.
 5. A save written before stage 3: loads with customary groups and no policies, and a year runs. Test in Task 2 part A.
+   Since the stock market package old saves are refused whole; the test reads the two old sections on their own and checks the refusal.
 
 ---
 
@@ -217,7 +218,8 @@
 - Modify: `Docs/GDD/03_Decisions.md`, `Docs/GDD/CHANGELOG.md`, `Docs/GDD/02_Data_Formats.md`
 
 **Interfaces:**
-- Consumes: `DevelopmentState.{aid_policies, aid_runs, aid_aided}`, `state_excess`.
+- Consumes: `DevelopmentState.{aid_policies, aid_runs, aid_aided, aid_lined}`, `state_excess`.
+- Candidates (user 2026-12-22): for the mandate and the subsidy alike, only a necessity that a facility of the nation made last week as first output with a recipe that has an aid line (`aid_lined > 0`, counted beside `aid_runs`). The aided share is unchanged.
 - Produces: `pub struct AidPolicyEnacted { pub kind: u8, pub nation: i32, pub good: i32, pub turn: i32 }`, raised like `SubsidyEnacted`. Config `aid.mandate_price_permille` 1200.
 
 - [ ] **Step 1: Write the failing tests**:
@@ -227,6 +229,7 @@
   - `spare_money_subsidises_the_least_aided_necessity`: excess above the reserve target, no product subsidy enacted this year: an aid subsidy for the necessity with the lowest `aid_aided / aid_runs` among those with `aid_runs > 0` (ties: lower index); none when the excess is 0 or a product subsidy was enacted.
   - `expired_aid_policies_are_dropped`.
   - `a_good_with_a_live_policy_of_that_kind_is_skipped`.
+  - (user 2026-12-22) `an_aid_subsidy_goes_only_to_a_necessity_with_an_aid`, `an_aid_mandate_goes_only_to_a_necessity_with_an_aid`; in `save_load_run.rs`, `era_one_aid_policies_name_goods_with_an_aid` (era 1 of `data/free`).
 - [ ] **Step 2: Run** and see them fail. **Step 3: Implement** in the review that enacts product subsidies, after it.
 - [ ] **Step 4: Run** this part's tests and see them pass.
 

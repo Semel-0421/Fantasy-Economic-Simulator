@@ -1,0 +1,35 @@
+Finished `test` profile [optimized] target(s) in 0.18s
+────────────
+ Nextest run ID d816c579-73ce-4870-8ff2-c2761bb23b04 with nextest profile: default
+    Starting 29 tests across 3 binaries (1 test skipped)
+        PASS [   0.202s] ( 1/29) fes-sim::build step_without_state_changing_systems_only_advances_the_clock
+        PASS [   0.325s] ( 2/29) fes-sim::build load_then_save_is_identity
+        PASS [   0.176s] ( 3/29) fes-sim::prehistory opening::opening_without_home_merchants_records_zero_denominator
+        PASS [   0.769s] ( 4/29) fes-sim::build facilities_stand_on_the_map
+        PASS [   1.150s] ( 5/29) fes-sim::prehistory loading_after_prehistory_runs_no_steps
+        PASS [   0.815s] ( 6/29) fes-sim::prehistory opening_utilisation_is_recorded_without_prehistory
+        PASS [   2.262s] ( 7/29) fes-sim::build groups_build_matches_start_save
+        PASS [   2.261s] ( 8/29) fes-sim::build merchants_build_matches_start_save
+        PASS [   2.300s] ( 9/29) fes-sim::build facilities_build_matches_start_save
+        PASS [   2.368s] (10/29) fes-sim::build build_matches_turn0_world_hash
+        PASS [   0.787s] (11/29) fes-sim::prehistory player_arrives_after_prehistory
+        PASS [   1.935s] (12/29) fes-sim::prehistory opening_protection_starts_at_placement
+        PASS [   2.612s] (13/29) fes-sim::build genetics_build_matches_start_save
+        PASS [   2.909s] (14/29) fes-sim::build guild_memberships_build_matches_start_save
+        PASS [   0.637s] (15/29) fes-sim::prehistory zero_weeks_matches_today
+        PASS [   2.902s] (16/29) fes-sim::prehistory opening::opening_assignment_preserves_coins_title_vehicles_and_loan_balances
+        PASS [   1.320s] (17/29) fes-sim::prehistory prehistory_has_no_player_and_precedes_scenario_rules
+        PASS [   1.227s] (18/29) fes-sim::scenario_core free_mode_has_no_scenario_and_same_world
+        PASS [   1.343s] (19/29) fes-sim::prehistory save_after_arrival_resumes_identically
+        PASS [   1.436s] (20/29) fes-sim::prehistory scenario_warmup_runs_after_prehistory
+        PASS [   1.188s] (21/29) fes-sim::scenario_core statement_ties_to_the_coin_change
+        PASS [   6.960s] (22/29) fes-sim::prehistory calendar_keeps_running
+        PASS [   6.050s] (23/29) fes-sim::prehistory paused_opening_resumes_through_history_and_survives_load
+        PASS [   6.259s] (24/29) fes-sim::scenario_core scenario_turns_off_random_events_and_encounters
+        PASS [  11.621s] (25/29) fes-sim::build facilities_round_trips_start_save
+        PASS [  11.826s] (26/29) fes-sim::build merchants_round_trips_start_save
+        PASS [  11.868s] (27/29) fes-sim::build groups_round_trips_start_save
+        PASS [  11.879s] (28/29) fes-sim::build guild_memberships_round_trips_start_save
+        PASS [  12.432s] (29/29) fes-sim::build genetics_round_trips_start_save
+────────────
+     Summary [  12.433s] 29 tests run: 29 passed, 1 skipped

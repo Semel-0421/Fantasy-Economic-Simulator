@@ -1,11 +1,11 @@
 //! Runs a scenario's scripted events at the end of each week: triggers, deadline fallbacks and the
 //! effects, each mapped onto a system that already exists (market modifiers, encounters, shares,
 //! licences, the player's cart and coins).
-use super::defs::{Effect, EventDef, Goal, ScenarioDef, Trigger};
-use super::rules::ScenarioRules;
+use super::defs::{Effect, EventDef, FacilityKey, Goal, ScenarioDef, Trigger};
+use super::rules::{PendingRaid, ScenarioRules, UntoldRaid};
 use crate::agents::asset_prices::PLAYER_HOLDER;
 use crate::agents::banks::BankState;
-use crate::agents::cargo::{CargoTable, PLAYER_CART};
+use crate::agents::cargo::{CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::credit::BondTable;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::FacilityTable;
@@ -25,6 +25,13 @@ use std::collections::BTreeMap;
 
 /// Node and good keys of a scenario file, looked up in a built world.
 pub struct Keys<'a>(pub &'a SimContext);
+
+fn sale_cost(lot: CargoLot) -> (i64, Option<(i32, i64)>) {
+    let cost = lot
+        .basis_currency
+        .zip(lot.basis.and_then(|basis| basis.book_cost()));
+    (i64::from(lot.units), cost)
+}
 
 impl Keys<'_> {
     pub fn node(&self, key: &str) -> Result<i32, String> {
@@ -47,18 +54,65 @@ impl Keys<'_> {
 
     pub fn route(&self, from: &str, to: &str) -> Result<i32, String> {
         let routes = self.0.services.get::<RouteTable>();
-        match crate::commands::travel::find_route(routes, self.node(from)?, self.node(to)?) {
-            -1 => Err(format!("No route from '{from}' to '{to}'.")),
-            r => Ok(r),
-        }
+        routes
+            .trip(self.node(from)?, self.node(to)?, None)
+            .map(|route| route as i32)
+            .ok_or_else(|| format!("No route from '{from}' to '{to}'."))
     }
 
-    fn facility(&self, f: i32) -> Result<i32, String> {
-        let count = self.0.world.get::<FacilityTable>().count() as i32;
-        (0..count)
-            .contains(&f)
-            .then_some(f)
-            .ok_or_else(|| format!("Unknown facility {f}."))
+    /// The road a raid waits on. Elsewhere no journey would ever meet it.
+    fn raid_road(&self, from: &str, to: &str) -> Result<i32, String> {
+        let route = self.route(from, to)?;
+        let routes = self.0.services.get::<RouteTable>();
+        let entry = routes.entry(route as usize);
+        if routes.on_tiles() && !entry.is_some_and(|entry| entry.road) {
+            return Err(format!("No road from '{from}' to '{to}' for a raid."));
+        }
+        Ok(route)
+    }
+
+    /// The raid of an effect, if it is one.
+    fn raid(&self, effect: &Effect) -> Option<PendingRaid> {
+        let Effect::Raid {
+            from,
+            to,
+            loss_permille,
+        } = effect
+        else {
+            return None;
+        };
+        Some(PendingRaid {
+            from: self.node(from).ok()?,
+            to: self.node(to).ok()?,
+            loss_permille: *loss_permille,
+        })
+    }
+
+    /// The definition index of a facility kind.
+    pub fn kind(&self, key: &str) -> Result<i32, String> {
+        let mut kinds = self.0.services.database.facilities.iter();
+        let kind = kinds.find(|def| def.key == key);
+        kind.map(|def| def.index)
+            .ok_or_else(|| format!("Unknown facility kind '{key}'."))
+    }
+
+    /// The row of the one open facility the key names.
+    pub fn facility(&self, key: &FacilityKey) -> Result<i32, String> {
+        let node = self.node(&key.node)?;
+        let kind = self.kind(&key.kind)?;
+        let table = self.0.world.get::<FacilityTable>();
+        let mut rows = (0..table.count()).filter(|&f| {
+            let level = table.level[f];
+            table.node[f] == node
+                && table.def_index[f] == kind
+                && level > 0
+                && key.level.is_none_or(|wanted| wanted == level)
+        });
+        match (rows.next(), rows.count()) {
+            (Some(row), 0) => Ok(row as i32),
+            (Some(_), more) => Err(format!("{} facilities are {key}.", more + 1)),
+            (None, _) => Err(format!("There is no facility {key}.")),
+        }
     }
 
     /// A bond-desk issuer: `!nation` for a nation, else a company group.
@@ -92,23 +146,23 @@ impl Keys<'_> {
         }
     }
 
-    /// Checks every key and number an effect names.
+    /// Checks every key and number an effect names; its company is found by `Script::new`.
     pub fn check_effect(&self, e: &Effect) -> Result<(), String> {
         match e {
             Effect::OfferContract { good, node, .. } => self.good(good).and(self.node(node)),
-            Effect::Raid { from, to, .. } => self.route(from, to),
+            Effect::Raid { from, to, .. } => self.raid_road(from, to),
             Effect::PriceShock { node, good, .. } => self.good(good).and(self.node(node)),
             Effect::CompanyNews { percent, .. } if !(0..=100).contains(percent) => {
                 Err(format!("CompanyNews percent {percent} must be 0 to 100."))
             }
-            Effect::CompanyNews { facility, .. }
-            | Effect::CompanyOrders { facility, .. }
-            | Effect::Dividend { facility, .. } => self.facility(*facility),
             Effect::LicenceOffer { good, nation, .. } => self.good(good).and(self.node(nation)),
             Effect::BondIssue { issuer, .. } | Effect::Coupon { issuer, .. } => {
                 self.issuer(*issuer)
             }
-            Effect::Dialog(_) => Ok(0),
+            Effect::CompanyNews { .. }
+            | Effect::CompanyOrders { .. }
+            | Effect::Dividend { .. }
+            | Effect::Dialog(_) => Ok(0),
         }
         .map(|_| ())
     }
@@ -137,6 +191,8 @@ pub struct ScenarioContract {
 pub struct Script {
     events: Vec<EventDef>,
     fired: Vec<bool>,
+    /// The rows of the companies the effects name, found when the scenario starts.
+    companies: BTreeMap<FacilityKey, i32>,
     /// Actual payments, kept separately from each contract's promise for dialog substitution.
     paid: BTreeMap<String, i64>,
     pub contracts: Vec<ScenarioContract>,
@@ -158,9 +214,15 @@ impl Script {
         for objective in &def.objectives {
             keys.check_goal(&objective.goal)?;
         }
+        let effects = def.events.iter().flat_map(|e| &e.effects);
+        let companies = effects
+            .filter_map(Effect::company)
+            .map(|key| Ok((key.clone(), keys.facility(key)?)))
+            .collect::<Result<_, String>>()?;
         Ok(Self {
             events: def.events.clone(),
             fired: vec![false; def.events.len()],
+            companies,
             paid: BTreeMap::new(),
             contracts: Vec::new(),
             home,
@@ -183,6 +245,27 @@ impl Script {
             for effect in self.events[i].effects.clone() {
                 self.apply(ctx, &id, &effect, contract.as_deref(), out);
             }
+        }
+        self.close_untold_roads(ctx);
+    }
+
+    /// The roads whose raid the player must hear of first, from the events that wait for the
+    /// player at a place.
+    pub(super) fn close_untold_roads(&self, ctx: &mut SimContext) {
+        let keys = Keys(ctx);
+        let waiting = self.events.iter().zip(&self.fired).filter(|(_, &f)| !f);
+        let untold = waiting.flat_map(|(event, _)| {
+            let stop = match &event.trigger {
+                Trigger::PlayerAt(node) => keys.node(node).ok(),
+                _ => None,
+            };
+            let raids = event.effects.iter().filter_map(|e| keys.raid(e));
+            stop.into_iter()
+                .flat_map(move |stop| raids.clone().map(move |raid| UntoldRaid { stop, raid }))
+        });
+        let untold = untold.collect();
+        if let Some(rules) = ctx.services.try_get_mut::<ScenarioRules>() {
+            rules.untold_raids = untold;
         }
     }
 
@@ -219,12 +302,22 @@ impl Script {
     }
 
     /// Accepts an offered contract that is still open.
-    pub fn accept(&mut self, id: &str) -> Result<(), String> {
+    pub fn accept(&mut self, ctx: &mut SimContext, id: &str) -> Result<(), String> {
         let c = self
             .contracts
             .iter_mut()
             .find(|c| c.id == id && !c.delivered && !c.expired)
             .ok_or_else(|| format!("No open contract '{id}'."))?;
+        if c.accepted {
+            return Ok(());
+        }
+        if ctx.player_weeks() >= c.deadline_week {
+            return Err(format!("The deadline for contract '{id}' has passed."));
+        }
+        let node = ctx.world.household_account_node(c.node);
+        if !crate::stats::reserve_contract_cash(&mut ctx.world, node, c.reward) {
+            return Err("The contract buyer cannot fund the promised reward.".into());
+        }
         c.accepted = true;
         Ok(())
     }
@@ -234,11 +327,13 @@ impl Script {
     fn deliver(&mut self, ctx: &mut SimContext, week: i32, out: &mut Vec<SimEventRecord>) {
         let turn = ctx.turn();
         for c in self.contracts.iter_mut() {
-            if !c.accepted || c.delivered || c.expired {
+            if c.delivered || c.expired {
                 continue;
             }
-            if week > c.deadline_week {
-                c.expired = true;
+            if c.expire(ctx, week) {
+                continue;
+            }
+            if !c.accepted {
                 continue;
             }
             let p = ctx.world.get::<PlayerState>();
@@ -252,10 +347,20 @@ impl Script {
             {
                 continue;
             }
-            ctx.world
-                .get_mut::<CargoTable>()
-                .change(PLAYER_CART, c.good, -c.quantity);
-            let (paid, continent) = pay_reward(ctx, c.node, c.reward);
+            let sold =
+                ctx.world
+                    .get_mut::<CargoTable>()
+                    .take_with_basis(PLAYER_CART, c.good, c.quantity);
+            let node = release_reward(ctx, c.node, c.reward);
+            let continent = ctx.services.get::<NodeTable>().continent[c.node as usize];
+            let paid = transfer(
+                &mut ctx.world,
+                Account::Households(node),
+                Account::Player(continent),
+                c.reward,
+                TransferKind::Purchase,
+            );
+            assert_eq!(paid, c.reward);
             record_goods(
                 &mut ctx.world,
                 GoodsRecord {
@@ -267,6 +372,12 @@ impl Script {
                     turn,
                 },
             );
+            // A zero-quantity contract posts no goods, so it has no sale costs to note.
+            if paid > 0 && c.quantity > 0 {
+                ctx.world
+                    .journal
+                    .note_player_sale_costs(sold.into_iter().map(sale_cost));
+            }
             c.delivered = true;
             self.paid.insert(c.id.clone(), paid);
             out.push(SimEventRecord::ScenarioDialog {
@@ -305,12 +416,11 @@ impl Script {
             Effect::Dialog(text) => (self.dialog(text, contract), 0, -1),
             Effect::BondIssue { text, .. } => (text.clone(), 0, -1),
             Effect::OfferContract { .. } => (self.offer(ctx, e), 0, -1),
-            Effect::Raid {
-                from,
-                to,
-                loss_permille,
-            } => {
-                raid(ctx, from, to, *loss_permille);
+            Effect::Raid { .. } => {
+                if let Some(raid) = Keys(ctx).raid(e) {
+                    let rules = ctx.services.get_mut::<ScenarioRules>();
+                    rules.pending_raids.push(raid);
+                }
                 return;
             }
             Effect::PriceShock { text, .. } => {
@@ -322,7 +432,7 @@ impl Script {
                 percent,
                 text,
             } => {
-                company_news(ctx, *facility, *percent);
+                company_news(ctx, self.companies[facility], *percent);
                 (text.clone(), 0, -1)
             }
             Effect::CompanyOrders {
@@ -330,12 +440,12 @@ impl Script {
                 coins,
                 text,
             } => {
-                let f = *facility as usize;
-                let node = ctx.world.get::<FacilityTable>().node[f];
+                let facility = self.companies[facility];
+                let node = ctx.world.get::<FacilityTable>().node[facility as usize];
                 transfer(
                     &mut ctx.world,
                     Account::Households(node),
-                    Account::Facility(*facility),
+                    Account::Facility(facility),
                     *coins,
                     TransferKind::Purchase,
                 );
@@ -346,7 +456,7 @@ impl Script {
                 per_share,
                 text,
             } => {
-                let (paid, c) = dividend(ctx, *facility, *per_share);
+                let (paid, c) = dividend(ctx, self.companies[facility], *per_share);
                 (text.clone(), paid, c)
             }
             Effect::Coupon {
@@ -425,40 +535,23 @@ fn company_news(ctx: &mut SimContext, facility: i32, percent: i32) {
     );
 }
 
-/// Pays a contract's reward at the destination: from its households first, the rest from its
-/// nation's reserve, never more than they hold. Returns (paid, continent).
-fn pay_reward(ctx: &mut SimContext, node: i32, reward: i64) -> (i64, i32) {
-    let nodes = ctx.services.get::<NodeTable>();
-    let continent = nodes.continent[node as usize];
-    let player = Account::Player(continent);
-    let mut paid = transfer(
-        &mut ctx.world,
-        Account::Households(node),
-        player,
-        reward,
-        TransferKind::Purchase,
-    );
-    let nation = ctx.services.get::<NodeBanks>().nation_of(nodes, node);
-    if nation >= 0 && paid < reward {
-        let budget = ctx.world.get::<BankState>().spendable(nation as usize);
-        paid += transfer(
-            &mut ctx.world,
-            Account::BankReserve(nation),
-            player,
-            (reward - paid).min(budget),
-            TransferKind::Purchase,
-        );
+impl ScenarioContract {
+    fn expire(&mut self, ctx: &mut SimContext, week: i32) -> bool {
+        if week <= self.deadline_week {
+            return false;
+        }
+        if self.accepted {
+            release_reward(ctx, self.node, self.reward);
+        }
+        self.expired = true;
+        true
     }
-    (paid, continent)
 }
 
-fn raid(ctx: &mut SimContext, from: &str, to: &str, loss_permille: i32) {
-    if let Ok(route) = Keys(ctx).route(from, to) {
-        ctx.services
-            .get_mut::<ScenarioRules>()
-            .pending_raids
-            .push((route, loss_permille));
-    }
+fn release_reward(ctx: &mut SimContext, node: i32, reward: i64) -> i32 {
+    let owner = ctx.world.household_account_node(node);
+    crate::stats::release_contract_cash(&mut ctx.world, owner, reward);
+    owner
 }
 
 fn price_shock(ctx: &mut SimContext, e: &Effect) {

@@ -1,0 +1,40 @@
+Finished `test` profile [optimized] target(s) in 0.45s
+────────────
+ Nextest run ID 35cd7792-fc2a-4cc3-8493-053ea23b4a76 with nextest profile: default
+    Starting 16 tests across 4 binaries
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [> 60.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [> 60.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>120.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>120.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>120.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>120.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>120.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>120.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>180.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>180.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>180.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>180.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>180.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>180.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>240.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>240.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>240.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>240.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>240.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>240.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>300.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>300.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>300.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>300.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>300.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>300.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing
+        SLOW [>360.000s] (─────) fes-sim::scenario_s1 a_player_who_learns_of_the_order_at_the_town_still_delivers_in_time
+        SLOW [>360.000s] (─────) fes-sim::scenario_s1 ignoring_everything_ends_with_an_honest_statement
+        SLOW [>360.000s] (─────) fes-sim::scenario_s1 golden_path_reaches_three_times_the_starting_coins
+        SLOW [>360.000s] (─────) fes-sim::scenario_s3 golden_path_sells_abroad_under_licence
+        SLOW [>360.000s] (─────) fes-sim::scenario_s2 golden_path_profits_from_the_orders_the_dividend_and_the_coupon
+        SLOW [>360.000s] (─────) fes-sim::preview_fullscale repeated_previews_with_queued_orders_change_nothing

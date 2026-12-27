@@ -1,19 +1,24 @@
 //! The player's banking (C# `BankCommands.cs`).
 use super::support::{
-    branch, fail, is_at, local_coins, local_continent, nodes, player, refs, run_cap, short_margin,
+    branch, fail, fail_code, free_deposit, is_at, local_coins, local_continent, nodes, player,
+    player_has_company, refs,
 };
-use crate::agents::balance_sheet::credit_limit;
+use crate::agents::balance_sheet::credit_limit_at;
 use crate::agents::bank_system::{interest, LoanRepaid};
-use crate::agents::banks::change_deposit;
-use crate::agents::banks::{AuctionTable, BankState, LoanTable};
+use crate::agents::banks::{
+    pay_from_deposit, pay_into_deposit, AuctionTable, BankState, LoanTable,
+};
 use crate::agents::facilities::FacilityTable;
 use crate::agents::finance::FinanceState;
-use crate::commands::{Command, CommandResult};
+use crate::agents::private_banks::lender::{
+    has_the_rest, lendable, loan_rate, pay_out_loan, reduce_loan, take_repayment, LenderId,
+};
+use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
+use crate::stats::bond_evidence::record_player_loan;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::NodeBanks;
-use fes_core::Fx;
 
 /// The player borrowed from a bank (C# `LoanTaken`); `nation_node` is the lender's nation node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,9 +41,23 @@ pub struct CoinsExchanged {
     pub fee: i64,
 }
 
-/// C# `LoanTable.Find`.
-pub fn find_loan(loans: &LoanTable, nation: usize) -> Option<usize> {
-    (0..loans.count()).find(|&r| loans.nation[r] == nation as i32)
+/// The player's loan from `lender`, if any (C# `LoanTable.Find`).
+pub fn find_loan(loans: &LoanTable, lender: LenderId) -> Option<usize> {
+    (0..loans.count()).find(|&r| loans.lender[r] == lender.0)
+}
+
+/// The nation of a lender with a branch where the player is. The national bank serves only a
+/// company.
+fn lender_branch(ctx: &SimContext, lender: LenderId) -> Result<usize, CommandResult> {
+    let nation = match lender.group() {
+        Some(_) => branch(ctx).map_err(fail)?,
+        None => company_branch(ctx)?,
+    };
+    if lender.nation(&ctx.world) == nation as i32 {
+        Ok(nation)
+    } else {
+        Err(fail("There is no branch of that bank here."))
+    }
 }
 
 /// C# `AuctionTable.Find`.
@@ -50,6 +69,20 @@ fn nation_node(ctx: &SimContext, nation: usize) -> i32 {
     ctx.services
         .get::<NodeBanks>()
         .nation_node(nodes(ctx), nation as i32)
+}
+
+/// The nation of the national-bank branch the player is at, which serves companies alone.
+fn company_branch(ctx: &SimContext) -> Result<usize, CommandResult> {
+    let nation = branch(ctx).map_err(fail)?;
+    if player_has_company(&ctx.world) {
+        Ok(nation)
+    } else {
+        Err(fail_code(
+            Code::NeedsCompany,
+            &[],
+            "The national bank serves only a company.",
+        ))
+    }
 }
 
 /// Pays local coins into (positive) or takes them out of (negative) the account at the branch
@@ -64,69 +97,33 @@ impl Command for BankTransfer {
         if self.amount == 0 || self.amount == i64::MIN {
             return fail("Amount must not be zero.");
         }
-        let nation = match branch(ctx) {
+        let nation = match company_branch(ctx) {
             Ok(n) => n,
-            Err(e) => return fail(e),
+            Err(refusal) => return refusal,
         };
-        let bank = ctx.world.get::<BankState>();
         if self.amount > 0 {
             return if local_coins(ctx) >= self.amount {
                 CommandResult::Ok
             } else {
-                fail("Not enough cash.")
+                fail_code(Code::NoFunds, &[], "Not enough cash.")
             };
         }
-        if bank.player_deposit[nation] < -self.amount {
-            return fail("The account does not hold that much.");
+        // Open purchases have first call on the deposit.
+        let deposit = free_deposit(ctx, nation);
+        if deposit < -self.amount {
+            return fail_code(Code::NoFunds, &[], "The account does not hold that much.");
         }
-        let share = ctx.services.database.config.short_open_share;
-        if bank.player_deposit[nation] + self.amount < short_margin(ctx, nation, share) {
-            return fail("The deposit holds the margin on short sales.");
-        }
-        let finance = ctx.world.get::<FinanceState>();
-        if finance.event_of(nation) == crate::agents::finance::event_kind::BANK_RUN {
-            if finance.last_withdraw_turn[nation] == ctx.turn() {
-                return fail("During a bank run, one withdrawal a week.");
-            }
-            let cap = run_cap(ctx, nation);
-            if -self.amount > cap {
-                return fail(format!(
-                    "During a bank run, at most {cap} can be withdrawn."
-                ));
-            }
-        }
-        if bank.reserve[nation] >= -self.amount {
-            CommandResult::Ok
-        } else {
-            fail("The bank cannot pay that out now.")
-        }
+        CommandResult::Ok
     }
 
     fn apply(&self, ctx: &mut SimContext) {
         let Ok(nation) = branch(ctx) else { return };
-        let player = Account::Player(local_continent(ctx) as i32);
-        let reserve = Account::BankReserve(nation as i32);
-        let change = if self.amount > 0 {
-            transfer(
-                &mut ctx.world,
-                player,
-                reserve,
-                self.amount,
-                TransferKind::Deposit,
-            )
+        let (nation, player) = (nation as i32, Account::Player(local_continent(ctx) as i32));
+        let (world, amount) = (&mut ctx.world, self.amount);
+        if amount > 0 {
+            pay_into_deposit(world, nation, player, amount, TransferKind::Deposit);
         } else {
-            -transfer(
-                &mut ctx.world,
-                reserve,
-                player,
-                -self.amount,
-                TransferKind::Withdraw,
-            )
-        };
-        change_deposit(&mut ctx.world, nation as i32, change, false);
-        if self.amount < 0 {
-            let turn = ctx.turn();
-            ctx.world.get_mut::<FinanceState>().last_withdraw_turn[nation] = turn;
+            pay_from_deposit(world, nation, player, -amount, TransferKind::Withdraw);
         }
     }
 }
@@ -219,10 +216,37 @@ impl Command for Exchange {
     }
 }
 
-/// Borrows from the bank of the branch the player is at (C# `TakeLoanCommand`, DEC-037, DEC-046).
+/// Why `lender` lends the player nothing now, whatever the amount: no branch of it where the
+/// player stands (travelling included), its loan still open, or a credit crunch.
+pub fn loan_refusal(ctx: &SimContext, lender: LenderId) -> Result<(), CommandResult> {
+    let nation = lender_branch(ctx, lender)?;
+    if find_loan(ctx.world.get::<LoanTable>(), lender).is_some() {
+        return Err(fail("This bank's loan is not repaid yet."));
+    }
+    if ctx.world.get::<FinanceState>().event_of(nation)
+        == crate::agents::finance::event_kind::CREDIT_CRUNCH
+    {
+        return Err(fail("A credit crunch: the bank makes no new loans."));
+    }
+    Ok(())
+}
+
+/// Borrows from a lender with a branch where the player is (C# `TakeLoanCommand`, DEC-037,
+/// DEC-046).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TakeLoan {
+    /// A `LenderId`.
+    pub lender: i32,
     pub amount: i64,
+}
+
+impl TakeLoan {
+    fn in_the_bank(&self, ctx: &SimContext, last_week: Option<i32>) -> bool {
+        let (world, lender) = (&ctx.world, LenderId(self.lender));
+        let config = &ctx.services.database.config;
+        lendable(world, refs(ctx), lender, last_week) >= self.amount
+            && has_the_rest(world, config, lender, last_week, self.amount)
+    }
 }
 
 impl Command for TakeLoan {
@@ -230,22 +254,16 @@ impl Command for TakeLoan {
         if self.amount <= 0 {
             return fail("Amount must be positive.");
         }
-        let nation = match branch(ctx) {
-            Ok(n) => n,
-            Err(e) => return fail(e),
-        };
-        if find_loan(ctx.world.get::<LoanTable>(), nation).is_some() {
-            return fail("This bank's loan is not repaid yet.");
+        let lender = LenderId(self.lender);
+        if let Err(refusal) = loan_refusal(ctx, lender) {
+            return refusal;
         }
-        if ctx.world.get::<FinanceState>().event_of(nation)
-            == crate::agents::finance::event_kind::CREDIT_CRUNCH
-        {
-            return fail("A credit crunch: the bank makes no new loans.");
-        }
-        if ctx.world.get::<BankState>().reserve[nation] < self.amount {
+        let last_week = Some(ctx.turn() + ctx.services.database.config.loan_term_weeks);
+        if !self.in_the_bank(ctx, last_week) {
             return fail("The bank has no coins left to lend.");
         }
-        if credit_limit(&ctx.world, refs(ctx), local_continent(ctx) as i32) >= self.amount {
+        let continent = local_continent(ctx) as i32;
+        if credit_limit_at(&ctx.world, refs(ctx), continent, lender) >= self.amount {
             CommandResult::Ok
         } else {
             fail("Not enough collateral.")
@@ -253,46 +271,44 @@ impl Command for TakeLoan {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Ok(nation) = branch(ctx) else { return };
-        let term = ctx.services.database.config.loan_term_weeks;
-        let rate = Fx::from_raw(ctx.world.get::<FinanceState>().loan_rate[nation]);
-        let balance = self.amount + interest(rate, self.amount, term);
-        let weekly = (balance + i64::from(term) - 1) / i64::from(term);
+        let lender = LenderId(self.lender);
+        let Ok(nation) = lender_branch(ctx, lender) else {
+            return;
+        };
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        let term = db.config.loan_term_weeks;
+        let last_week = Some(ctx.turn() + term);
+        if !self.in_the_bank(ctx, last_week) {
+            return;
+        }
+        let rate = loan_rate(&ctx.world, lender);
+        let interest = interest(rate, self.amount, term);
         let player = Account::Player(local_continent(ctx) as i32);
-        transfer(
-            &mut ctx.world,
-            Account::BankReserve(nation as i32),
-            player,
-            self.amount,
-            TransferKind::Loan,
-        );
+        let money = (self.amount, interest);
+        let owed = pay_out_loan(&mut ctx.world, &db.config, lender, player, money, last_week);
+        let weekly = (owed.balance + i64::from(term) - 1) / i64::from(term);
         let loans = ctx.world.get_mut::<LoanTable>();
-        loans.nation.push(nation as i32);
-        loans.balance.push(balance);
-        loans.weekly_payment.push(weekly);
-        loans.due.push(0);
-        loans.overdue_weeks.push(0);
-        crate::stats::bond_evidence::record_player_loan(
-            &mut ctx.world,
-            nation as i32,
-            self.amount,
-            balance - self.amount,
-            0,
-            0,
-        );
-        let nation_node = nation_node(ctx, nation);
+        loans.add(self.lender, owed.balance, weekly);
+        *loans.interest.last_mut().expect("the new loan") = interest;
+        *loans.rate.last_mut().expect("the new loan") = rate;
+        *loans.capital_part.last_mut().expect("the new loan") = owed.capital_part;
+        let (world, nation) = (&mut ctx.world, nation as i32);
+        record_player_loan(world, nation, self.amount, interest, 0, 0);
+        let nation_node = nation_node(ctx, nation as usize);
         ctx.events.publish(LoanTaken {
             nation_node,
             amount: self.amount,
-            balance,
+            balance: owed.balance,
             weekly_payment: weekly,
         });
     }
 }
 
-/// Pays off part or all of the loan of the branch's bank (C# `RepayLoanCommand`).
+/// Pays off part or all of the loan of a lender with a branch here (C# `RepayLoanCommand`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepayLoan {
+    /// A `LenderId`.
+    pub lender: i32,
     pub amount: i64,
 }
 
@@ -301,11 +317,11 @@ impl Command for RepayLoan {
         if self.amount <= 0 {
             return fail("Amount must be positive.");
         }
-        let nation = match branch(ctx) {
-            Ok(n) => n,
-            Err(e) => return fail(e),
-        };
-        if find_loan(ctx.world.get::<LoanTable>(), nation).is_none() {
+        let lender = LenderId(self.lender);
+        if let Err(refusal) = lender_branch(ctx, lender) {
+            return refusal;
+        }
+        if find_loan(ctx.world.get::<LoanTable>(), lender).is_none() {
             return fail("No loan with this bank.");
         }
         if local_coins(ctx) >= self.amount {
@@ -316,38 +332,29 @@ impl Command for RepayLoan {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Ok(nation) = branch(ctx) else { return };
-        let Some(r) = find_loan(ctx.world.get::<LoanTable>(), nation) else {
+        let lender = LenderId(self.lender);
+        let Ok(nation) = lender_branch(ctx, lender) else {
             return;
         };
-        let want = self.amount.min(ctx.world.get::<LoanTable>().balance[r]);
+        let loans = ctx.world.get::<LoanTable>();
+        let Some(r) = find_loan(loans, lender) else {
+            return;
+        };
+        let owed = loans.owed(r);
         let player = Account::Player(local_continent(ctx) as i32);
-        let paid = transfer(
-            &mut ctx.world,
-            player,
-            Account::BankReserve(nation as i32),
-            want,
-            TransferKind::Repay,
-        );
+        let paid = take_repayment(&mut ctx.world, owed, player, self.amount);
+        let db = std::sync::Arc::clone(&ctx.services.database);
+        reduce_loan::<LoanTable>(&mut ctx.world, &db.config, r, paid);
         let loans = ctx.world.get_mut::<LoanTable>();
-        loans.balance[r] -= paid;
-        loans.due[r] = (loans.due[r] - paid).max(0);
         if loans.due[r] == 0 {
             loans.overdue_weeks[r] = 0;
         }
         let left = loans.balance[r];
-        crate::stats::bond_evidence::record_player_loan(
-            &mut ctx.world,
-            nation as i32,
-            0,
-            0,
-            paid,
-            0,
-        );
+        record_player_loan(&mut ctx.world, nation as i32, 0, 0, paid.balance, 0);
         if left > 0 {
             return;
         }
-        ctx.world.get_mut::<LoanTable>().remove_row_swap_back(r);
+        crate::agents::banks::retire_player_loan(&mut ctx.world, r);
         let nation_node = nation_node(ctx, nation);
         let turn = ctx.turn();
         ctx.events.publish(LoanRepaid { nation_node, turn });

@@ -47,14 +47,14 @@ export const scenarioEs: Record<string, string> = {
     'k0n0 paga el cupón especial del 8 % sobre los bonos que aún tengas.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'Quedan dos semanas. Conserva tus inversiones o vende para obtener efectivo. Tu riqueza final cuenta las acciones a precio de mercado y los bonos a valor nominal.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'Empiezas en k0n0r0c0 con 30000 monedas. Compra aquí {solith_jewellery} y véndela en k0n1r0c0, donde escasea. Primero compra aquí la licencia de comercio internacional por 300 monedas. Viaja por k0n0r0, k0n0, k0, k0n1 y k0n1r0 hasta k0n1r0c0 y compra la licencia de esa nación para {solith_jewellery} antes de vender.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'Empiezas en k0n0r0c0 con 30000 monedas. Compra aquí {solith_jewellery} y véndela en k0n1r0c1, donde escasea. Primero compra aquí la licencia de comercio internacional por 300 monedas. Viaja por k0n0r0, k0n0, k0, k0n1 y k0n1r0 hasta k0n1r0c1 y compra la licencia de esa nación para {solith_jewellery} antes de vender.',
   'Earn your first coin of net profit.':
     'Gana tu primera moneda de beneficio neto.',
   'Earn 3,000 coins of net profit after licence costs.':
     'Gana 3000 monedas de beneficio neto tras los costes de licencias.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'A k0n1 le faltan estas joyas y pagará mucho más por ellas durante las próximas semanas. Los comerciantes tienen efectivo limitado: espera vender solo una docena de unidades por semana.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'A k0n1 le faltan estas joyas y pagará mucho más por ellas durante las próximas semanas.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'Hay bandidos vigilando el camino de k0 a k0n1. Los guardias reducen un 70 % la probabilidad de ataque. El seguro reembolsa el 80 % del valor de la carga perdida.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

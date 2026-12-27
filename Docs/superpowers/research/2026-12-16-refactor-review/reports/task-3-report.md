@@ -1,0 +1,4 @@
+# Task 3 · fae90e2 above 90e7e04
+
+Codex with fresh independent register review. See unsaved-state.md and R-88/89 in plan3-impl. LOD 1/2 only, completed weeks, no queued commands. Mode 0 unverified. Raw sections, events and live values matched after correcting writer cadence for defense purchases and merchant row collection. Applied command count and scenario-start check added after reviewer hold. Recheck PASS.
+engine/ cargo nextest run --all-features -p fes-sim --test save_continuation 2/2 in 46.133s, --profile long --run-ignored only 1/1 in 210.871s. D:/FES-target/test-restructure/t3/live-final.txt and year-final.txt. fmt pass, strict all-target Clippy 101 same 70 by file/message, typos only Lod, max edited Rust 995 lines. Copilot PASS on 29 explicit paths. Only MEMORY.md untracked. No push.

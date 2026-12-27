@@ -47,14 +47,14 @@ export const scenarioFr: Record<string, string> = {
     'k0n0 verse le coupon spécial de 8 % sur les obligations que vous détenez encore.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.':
     'Il reste deux semaines. Gardez vos placements ou vendez pour obtenir des pièces. Votre fortune finale compte les actions au cours du marché et les obligations à leur valeur nominale.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'Vous commencez à k0n0r0c0 avec 30 000 pièces. Achetez ici {solith_jewellery} et revendez-les à k0n1r0c0, où elles sont rares. Achetez d\'abord ici la licence de commerce international pour 300 pièces. Voyagez par k0n0r0, k0n0, k0, k0n1 et k0n1r0 jusqu\'à k0n1r0c0, puis achetez la licence de cette nation pour {solith_jewellery} avant de vendre.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'Vous commencez à k0n0r0c0 avec 30 000 pièces. Achetez ici {solith_jewellery} et revendez-les à k0n1r0c1, où elles sont rares. Achetez d\'abord ici la licence de commerce international pour 300 pièces. Voyagez par k0n0r0, k0n0, k0, k0n1 et k0n1r0 jusqu\'à k0n1r0c1, puis achetez la licence de cette nation pour {solith_jewellery} avant de vendre.',
   'Earn your first coin of net profit.':
     'Gagnez votre première pièce de bénéfice net.',
   'Earn 3,000 coins of net profit after licence costs.':
     'Gagnez 3 000 pièces de bénéfice net après déduction du coût des licences.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1 manque de ces bijoux et les paiera beaucoup plus cher ces prochaines semaines. Les marchands ont peu de trésorerie : comptez ne vendre qu\'une douzaine d\'unités par semaine.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1 manque de ces bijoux et les paiera beaucoup plus cher ces prochaines semaines.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'Des brigands guettent la route de k0 à k0n1. Les gardes réduisent de 70 % le risque d\'attaque. L\'assurance rembourse 80 % de la valeur de la cargaison perdue.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

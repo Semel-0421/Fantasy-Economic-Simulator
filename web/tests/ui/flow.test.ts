@@ -49,9 +49,8 @@ describe('web flow', () => {
     expect(errors).toEqual([]);
   });
 
-  it('says so and returns to the menu when the simulation fails to load', async () => {
+  it('says so and returns to the menu when no engine is connected', async () => {
     const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
-    await context.route('**/*.wasm', (route) => route.abort());
     const page = await context.newPage();
     await page.goto(url);
     await page.click('#free-mode');
@@ -70,7 +69,7 @@ describe('web flow', () => {
       const w = window as unknown as { __long: number[] };
       w.__long = [];
       new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__long.push(e.duration))).observe({ entryTypes: ['longtask'] });
-      // Capture the handler's state before a fast Worker turn can finish during Playwright's click wait.
+      // Capture the handler's state before a fast turn can finish during Playwright's click wait.
       document.getElementById('next')!.addEventListener('click', () => {
         const next = document.querySelector<HTMLButtonElement>('#next')!;
         Object.assign(window, { __busy: { busy: next.getAttribute('aria-busy'), disabled: next.disabled, label: next.textContent } });

@@ -33,5 +33,8 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
             "config.csv: start.history_events_min needs >= 0 and <= start.history_events_max.",
         ));
     }
+    if c.start_history_events_max > 16 {
+        return Err(bad("config.csv: start.history_events_max needs <= 16."));
+    }
     Ok(())
 }

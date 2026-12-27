@@ -1,13 +1,54 @@
 //! Sample-world helpers shared by the merchant tests (C# `TestWorlds`).
 // Kept: each integration test binary includes this module and uses only some of its helpers.
 #![allow(dead_code)]
-use fes_core::testing::flat_free_data_dir;
-use fes_data::database::CONFIG_FILE;
-use fes_data::{DataError, DataSource, FileDataSource};
+use fes_core::testing::{flat_free_data_dir, written_roads_data_dir};
+use fes_data::database::{GameDatabase, CONFIG_FILE};
+use fes_data::{DataError, DataSource, FileDataSource, MapDef};
+use fes_sim::agents::facilities::FacilityTable;
+use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
+mod market_offer;
+#[allow(unused_imports)]
+pub use market_offer::{clear_market_cell, market_seller, set_market_offer, set_owner_offer};
+pub mod bank_kit;
+pub mod banks;
+pub mod coinage;
+pub mod credibility;
+pub mod crisis;
+pub mod fiscal;
+pub mod future;
+pub mod land;
+pub mod metals;
+pub mod on_tiles;
+pub mod opening_ledger;
+pub mod pressed;
 pub mod price_gap;
+pub mod seasons;
+pub mod shared_world;
+pub mod sovereign_lots;
+pub mod trade_market;
+pub mod trails;
+
+/// The open facilities that are the only one of their kind in their place: the row, and the key a
+/// scenario file names it by.
+pub fn named_facilities(sim: &Simulation) -> Vec<(usize, String)> {
+    let ctx = sim.context();
+    let table = ctx.world.get::<FacilityTable>();
+    let same = |a: usize, b: usize| {
+        (table.node[a], table.def_index[a]) == (table.node[b], table.def_index[b])
+    };
+    let open = || (0..table.count()).filter(|&row| table.level[row] > 0);
+    open()
+        .filter(|&row| open().filter(|&other| same(row, other)).count() == 1)
+        .map(|row| {
+            let node = ctx.services.get::<NodeTable>().key_of(table.node[row]);
+            let kind = &ctx.services.database.facilities[table.def_index[row] as usize].key;
+            (row, format!(r#"(node: "{node}", kind: "{kind}")"#))
+        })
+        .collect()
+}
 
 /// The shipped free-mode data with the living start off: small-map tests keep the flat start.
 pub fn data_dir() -> PathBuf {
@@ -36,9 +77,18 @@ impl DataSource for Sample {
 
 /// C# `TestWorlds.SampleConfig`: the shipped config with these `key,value` rows replaced.
 pub fn sample_config(lines: &[&str]) -> Sample {
-    let inner = FileDataSource::new(data_dir());
+    flat_config(data_dir(), lines)
+}
+
+/// `sample_config` over the sample map `fixtures/written_roads`: for rules of written land routes
+/// and trails, and for scenes that need the places of that map.
+pub fn written_roads_config(lines: &[&str]) -> Sample {
+    flat_config(written_roads_data_dir(), lines)
+}
+
+fn flat_config(dir: PathBuf, lines: &[&str]) -> Sample {
+    let inner = FileDataSource::new(dir);
     let base = inner.read_text(CONFIG_FILE).expect("config.csv");
-    let mut kept: Vec<&str> = base.lines().collect();
     // Small-map unit tests keep the flat start (living-start spec 7.1) unless they ask for the
     // living start with their own `world.sized_start` or `world.prehistory_weeks` row.
     let mut all: Vec<&str> = ["world.sized_start,0", "world.prehistory_weeks,0"]
@@ -49,7 +99,18 @@ pub fn sample_config(lines: &[&str]) -> Sample {
         })
         .collect();
     all.extend_from_slice(lines);
-    let lines = &all[..];
+    with_rows(inner, &base, &all)
+}
+
+/// The shipped free data as the game starts it, with these `key,value` rows replaced.
+pub fn free_config(lines: &[&str]) -> Sample {
+    let inner = FileDataSource::new(fes_core::testing::free_data_dir());
+    let base = inner.read_text(CONFIG_FILE).expect("config.csv");
+    with_rows(inner, &base, lines)
+}
+
+fn with_rows(inner: FileDataSource, base: &str, lines: &[&str]) -> Sample {
+    let mut kept: Vec<&str> = base.lines().collect();
     for line in lines {
         let prefix = format!("{},", line.split(',').next().unwrap_or(""));
         kept.retain(|l| !l.starts_with(&prefix));
@@ -81,6 +142,33 @@ pub fn build(source: &dyn DataSource, seed: u64) -> Simulation {
 /// C# `TestWorlds.BuildSample`.
 pub fn build_sample(lines: &[&str]) -> Simulation {
     build(&sample_config(lines), 42)
+}
+
+/// Whether NPC merchant row `a` trades for itself: no trading company or carrier has it.
+pub fn on_own_account(world: &fes_sim::WorldState, a: usize) -> bool {
+    use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+    use fes_sim::agents::{facilities::OWNER_NPC, AgentTable, GroupTable};
+    let agents = world.get::<AgentTable>();
+    let kind = world.get::<GroupTable>().kind.get(agents.group[a] as usize);
+    agents.owner[a] == OWNER_NPC && !matches!(kind, Some(&(KIND_TRADING_COMPANY | KIND_CARRIER)))
+}
+
+/// `build_sample` over the map of `written_roads_config`.
+pub fn build_written_roads(lines: &[&str]) -> Simulation {
+    build(&written_roads_config(lines), 42)
+}
+
+/// `build_sample` with goods that never spoil.
+pub fn build_unspoiled(lines: &[&str]) -> Simulation {
+    let source = sample_config(lines);
+    let mut db = GameDatabase::load(&source).expect("database");
+    fes_sim::testing::stop_spoilage(&mut db);
+    let map = MapDef::load(&source).expect("map");
+    SimulationBuilder::new(db, map, 42)
+        .with_default_modules()
+        .expect("modules")
+        .build()
+        .expect("build")
 }
 
 /// C# `MoneyLedger.ContinentMoney(sim.World, continent)`.
@@ -132,4 +220,35 @@ pub fn quiet_merchants(sim: &mut Simulation) {
     agents
         .mode
         .fill(fes_sim::agents::facilities::MODE_AUTOMATED + 1);
+}
+
+/// Per continent, money less coin supply: the coins the staging handed out, which play must keep.
+pub fn coin_gap(sim: &Simulation) -> Vec<i64> {
+    let supply = &sim
+        .world()
+        .get::<fes_sim::economy::CurrencyState>()
+        .coin_supply;
+    let gap = |(c, coins): (usize, &i64)| continent_money(sim, c) - coins;
+    supply.iter().enumerate().map(gap).collect()
+}
+
+/// A debt of a merchant row for its own upkeep, `age` weeks old.
+#[allow(dead_code)]
+pub fn owe_upkeep(sim: &mut Simulation, row: usize, age: i32, outstanding: i64) {
+    use fes_sim::agents::intermediation::{Debt, DebtKind};
+    use fes_sim::agents::{AgentTable, ContractTable};
+    use fes_sim::stats::Account;
+    let home = sim.world().get::<AgentTable>().home[row];
+    let nodes = sim.context().services.get::<fes_sim::world::NodeTable>();
+    let debt = Debt {
+        debtor: Account::Merchant(row as i32),
+        creditor: Account::Households(Account::Households(home).node(sim.world())),
+        currency: fes_sim::world::node_currency(nodes, home),
+        kind: DebtKind::OwnUpkeep,
+        accrual_turn: sim.context().turn() - age,
+        row: Some(row as i32),
+        outstanding,
+    };
+    let table = sim.context_mut().world.get_mut::<ContractTable>();
+    table.intermediation.debts.push(debt);
 }

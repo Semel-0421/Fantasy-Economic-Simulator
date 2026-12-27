@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["fes-core", "fes-save", "fes-data", "fes-golden", "fes-sim", "fes-wasm"]
+members = ["fes-core", "fes-save", "fes-data", "fes-golden", "fes-sim"]
 
 [workspace.package]
 edition = "2021"
@@ -15,6 +15,21 @@ serde = { version = "1", features = ["derive"] }
 cognitive_complexity = "deny"
 too_many_lines = "deny"
 excessive_nesting = "deny"
+
+# Line tables keep panic backtraces readable; full debug info made each test binary's PDB about
+# 200 MB and its link the build's peak memory.
+# Tests step large worlds for many turns, 3-10x slower unoptimised. opt-level 1 keeps
+# debug-assertions and overflow-checks on; dependencies build fully optimised once.
+[profile.dev]
+debug = "line-tables-only"
+opt-level = 1
+
+[profile.test]
+debug = "line-tables-only"
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
 
 [profile.release]
 opt-level = 3

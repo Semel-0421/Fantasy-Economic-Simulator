@@ -2,7 +2,8 @@
 use crate::defs::{GoodStage, GoodTags};
 use crate::{CsvTable, DataError};
 
-const TAG_NAMES: [(&str, GoodTags); 9] = [
+const TAG_NAMES: [(&str, GoodTags); 10] = [
+    ("treasure", GoodTags::TREASURE),
     ("consumer", GoodTags::CONSUMER),
     ("capital", GoodTags::CAPITAL),
     ("power", GoodTags::POWER),

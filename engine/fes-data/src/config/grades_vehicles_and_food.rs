@@ -1,6 +1,8 @@
 //! C# `ApplyGradesVehiclesAndFood`.
 
 use super::reader::{bad, Reader, GRADES};
+/// A thousand times the carriage; a capacity divides, so it is never nothing.
+const MOST_VEHICLE_FACTOR: i64 = 1_000_000;
 use super::SimulationConfig;
 use crate::DataError;
 
@@ -34,21 +36,24 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     )?;
     c.merchant_flow_share = r.permille("merchants.flow_permille", c.merchant_flow_share)?;
     for k in 0..c.merchant_vehicle_capacity.len() {
-        c.merchant_vehicle_capacity[k] = r.permille(
+        c.merchant_vehicle_capacity[k] = r.permille_within(
             &format!("merchants.vehicle{k}.capacity_permille"),
             c.merchant_vehicle_capacity[k],
+            (1, MOST_VEHICLE_FACTOR),
         )?;
         c.merchant_vehicle_cash_times[k] = r.int(
             &format!("merchants.vehicle{k}.cash_times"),
             c.merchant_vehicle_cash_times[k],
         )?;
-        c.merchant_vehicle_cost[k] = r.permille(
+        c.merchant_vehicle_cost[k] = r.permille_within(
             &format!("merchants.vehicle{k}.cost_permille"),
             c.merchant_vehicle_cost[k],
+            (0, MOST_VEHICLE_FACTOR),
         )?;
-        c.merchant_vehicle_danger[k] = r.permille(
+        c.merchant_vehicle_danger[k] = r.permille_within(
             &format!("merchants.vehicle{k}.danger_permille"),
             c.merchant_vehicle_danger[k],
+            (0, MOST_VEHICLE_FACTOR),
         )?;
         c.merchant_vehicle_premium[k] = r.permille(
             &format!("merchants.vehicle{k}.premium_permille"),

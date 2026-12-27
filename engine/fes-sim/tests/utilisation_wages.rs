@@ -1,5 +1,5 @@
 //! Economy-flow 13.4: fixed wages follow market handovers, including unpaid handovers.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::Fx;

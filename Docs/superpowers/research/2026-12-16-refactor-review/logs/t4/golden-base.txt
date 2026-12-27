@@ -1,0 +1,230 @@
+Compiling serde_core v1.0.229
+   Compiling typenum v1.20.1
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.1
+   Compiling indexmap v2.14.2
+   Compiling generic-array v0.14.7
+   Compiling zmij v1.0.23
+   Compiling foldhash v0.2.0
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.18
+   Compiling cfg-if v1.0.5
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling adler2 v2.0.1
+   Compiling simd-adler32 v0.3.10
+   Compiling digest v0.10.7
+   Compiling miniz_oxide v0.9.1
+   Compiling crc32fast v1.5.4
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling flate2 v1.1.11
+   Compiling serde_json v1.0.154
+   Compiling fes-core v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-core)
+   Compiling fes-data v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-data)
+   Compiling fes-save v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-save)
+   Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+   Compiling fes-golden v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-golden)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 13s
+     Running `D:/FES-target/test-restructure/native\debug\fes-golden.exe check --fixtures fixtures`
+run Default_Seed1_ThirtyYears
+  data hash: match
+  round trip: match
+  agents.asset_markets: ported-equal
+  agents.auctions: ported-equal
+  agents.banks: ported-equal
+  agents.bill_room: ported-equal
+  agents.bills: ported-equal
+  agents.bonds: ported-equal
+  agents.cargo: ported-equal
+  agents.contracts: ported-equal
+  agents.demand_forecast: ported-equal
+  agents.development: ported-equal
+  agents.facilities: ported-equal
+  agents.finance: ported-equal
+  agents.groups: ported-equal
+  agents.guidance: ported-equal
+  agents.guild_memberships: ported-equal
+  agents.income_tax: ported-equal
+  agents.input_store: ported-equal
+  agents.labor: ported-equal
+  agents.land: ported-equal
+  agents.licenses: ported-equal
+  agents.loans: ported-equal
+  agents.margin: ported-equal
+  agents.merchant_genetics: ported-equal
+  agents.merchants: ported-equal
+  agents.migration: ported-equal
+  agents.nobles: ported-equal
+  agents.npc_loans: ported-equal
+  agents.orders: ported-equal
+  agents.player: ported-equal
+  agents.policy: ported-equal
+  agents.purses: ported-equal
+  agents.requests: ported-equal
+  agents.shares: ported-equal
+  agents.ship: ported-equal
+  agents.short_licences: ported-equal
+  agents.shorts: ported-equal
+  agents.trader_loans: ported-equal
+  agents.ventures: ported-equal
+  core.clock: ported-equal
+  economy.currency: ported-equal
+  economy.household_cash: ported-equal
+  economy.households: ported-equal
+  economy.markets: ported-equal
+  economy.modifiers: ported-equal
+  stats.history: not-ported
+  world.roads: ported-equal
+  world.start_mark: ported-equal
+run Default_Seed2
+  data hash: match
+  round trip: match
+  agents.asset_markets: ported-equal
+  agents.auctions: ported-equal
+  agents.banks: ported-equal
+  agents.bill_room: ported-equal
+  agents.bills: ported-equal
+  agents.bonds: ported-equal
+  agents.cargo: ported-equal
+  agents.contracts: ported-equal
+  agents.demand_forecast: ported-equal
+  agents.development: ported-equal
+  agents.facilities: ported-equal
+  agents.finance: ported-equal
+  agents.groups: ported-equal
+  agents.guidance: ported-equal
+  agents.guild_memberships: ported-equal
+  agents.income_tax: ported-equal
+  agents.input_store: ported-equal
+  agents.labor: ported-equal
+  agents.land: ported-equal
+  agents.licenses: ported-equal
+  agents.loans: ported-equal
+  agents.margin: ported-equal
+  agents.merchant_genetics: ported-equal
+  agents.merchants: ported-equal
+  agents.migration: ported-equal
+  agents.nobles: ported-equal
+  agents.npc_loans: ported-equal
+  agents.orders: ported-equal
+  agents.player: ported-equal
+  agents.policy: ported-equal
+  agents.purses: ported-equal
+  agents.requests: ported-equal
+  agents.shares: ported-equal
+  agents.ship: ported-equal
+  agents.short_licences: ported-equal
+  agents.shorts: ported-equal
+  agents.trader_loans: ported-equal
+  agents.ventures: ported-equal
+  core.clock: ported-equal
+  economy.currency: ported-equal
+  economy.household_cash: ported-equal
+  economy.households: ported-equal
+  economy.markets: ported-equal
+  economy.modifiers: ported-equal
+  stats.history: not-ported
+  world.roads: ported-equal
+  world.start_mark: ported-equal
+run Default_Seed3
+  data hash: match
+  round trip: match
+  agents.asset_markets: ported-equal
+  agents.auctions: ported-equal
+  agents.banks: ported-equal
+  agents.bill_room: ported-equal
+  agents.bills: ported-equal
+  agents.bonds: ported-equal
+  agents.cargo: ported-equal
+  agents.contracts: ported-equal
+  agents.demand_forecast: ported-equal
+  agents.development: ported-equal
+  agents.facilities: ported-equal
+  agents.finance: ported-equal
+  agents.groups: ported-equal
+  agents.guidance: ported-equal
+  agents.guild_memberships: ported-equal
+  agents.income_tax: ported-equal
+  agents.input_store: ported-equal
+  agents.labor: ported-equal
+  agents.land: ported-equal
+  agents.licenses: ported-equal
+  agents.loans: ported-equal
+  agents.margin: ported-equal
+  agents.merchant_genetics: ported-equal
+  agents.merchants: ported-equal
+  agents.migration: ported-equal
+  agents.nobles: ported-equal
+  agents.npc_loans: ported-equal
+  agents.orders: ported-equal
+  agents.player: ported-equal
+  agents.policy: ported-equal
+  agents.purses: ported-equal
+  agents.requests: ported-equal
+  agents.shares: ported-equal
+  agents.ship: ported-equal
+  agents.short_licences: ported-equal
+  agents.shorts: ported-equal
+  agents.trader_loans: ported-equal
+  agents.ventures: ported-equal
+  core.clock: ported-equal
+  economy.currency: ported-equal
+  economy.household_cash: ported-equal
+  economy.households: ported-equal
+  economy.markets: ported-equal
+  economy.modifiers: ported-equal
+  stats.history: not-ported
+  world.roads: ported-equal
+  world.start_mark: ported-equal
+run NoBills
+  data hash: match
+  round trip: match
+  agents.asset_markets: ported-equal
+  agents.auctions: ported-equal
+  agents.banks: ported-equal
+  agents.bill_room: ported-equal
+  agents.bills: ported-equal
+  agents.bonds: ported-equal
+  agents.cargo: ported-equal
+  agents.contracts: ported-equal
+  agents.demand_forecast: ported-equal
+  agents.development: ported-equal
+  agents.facilities: ported-equal
+  agents.finance: ported-equal
+  agents.groups: ported-equal
+  agents.guidance: ported-equal
+  agents.guild_memberships: ported-equal
+  agents.income_tax: ported-equal
+  agents.input_store: ported-equal
+  agents.labor: ported-equal
+  agents.land: ported-equal
+  agents.licenses: ported-equal
+  agents.loans: ported-equal
+  agents.margin: ported-equal
+  agents.merchant_genetics: ported-equal
+  agents.merchants: ported-equal
+  agents.migration: ported-equal
+  agents.nobles: ported-equal
+  agents.npc_loans: ported-equal
+  agents.orders: ported-equal
+  agents.player: ported-equal
+  agents.policy: ported-equal
+  agents.purses: ported-equal
+  agents.requests: ported-equal
+  agents.shares: ported-equal
+  agents.ship: ported-equal
+  agents.short_licences: ported-equal
+  agents.shorts: ported-equal
+  agents.trader_loans: ported-equal
+  agents.ventures: ported-equal
+  core.clock: ported-equal
+  economy.currency: ported-equal
+  economy.household_cash: ported-equal
+  economy.households: ported-equal
+  economy.markets: ported-equal
+  economy.modifiers: ported-equal
+  stats.history: not-ported
+  world.roads: ported-equal
+  world.start_mark: ported-equal
+summary: 184 ported, 4 not ported, 0 different

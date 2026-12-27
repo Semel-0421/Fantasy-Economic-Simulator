@@ -1,0 +1,8 @@
+1. **BLOCKER:** The supplied evidence does not include sizes for `Docs/superpowers/plans/2026-12-16-test-suite-restructure.ko.md` or `Docs/superpowers/plans/2026-12-16-test-suite-restructure.md`, so the 5 MB check for the full commit range is unverified.
+
+
+
+Changes    +0 -0
+AI Credits 0.29 (18s)
+Tokens     ↑ 20.0k (20.0k written) • ↓ 731 (653 reasoning)
+Resume     copilot --resume=3edb1c42-6324-4c49-bba2-da1f7e3946d5

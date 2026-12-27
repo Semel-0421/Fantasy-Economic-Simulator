@@ -48,12 +48,12 @@ export const scenarioKo: Record<string, string> = {
     '2주 남았어요. 투자를 유지하거나 팔아서 현금으로 바꾸세요. 최종 재산에서 주식은 시가, 채권은 액면가로 계산해요.',
 
   // s3_licences_abroad.ron
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    '30,000코인으로 k0n0r0c0에서 시작해요. 여기서 {solith_jewellery} 상품을 사서, 그 상품이 귀한 k0n1r0c0에서 파세요. 먼저 여기서 국제 무역 면허를 300코인에 사세요. k0n0r0, k0n0, k0, k0n1, k0n1r0 순서로 거쳐 k0n1r0c0까지 간 다음, 팔기 전에 그 나라의 {solith_jewellery} 판매 면허를 사세요.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    '30,000코인으로 k0n0r0c0에서 시작해요. 여기서 {solith_jewellery} 상품을 사서, 그 상품이 귀한 k0n1r0c1에서 파세요. 먼저 여기서 국제 무역 면허를 300코인에 사세요. k0n0r0, k0n0, k0, k0n1, k0n1r0 순서로 거쳐 k0n1r0c1까지 간 다음, 팔기 전에 그 나라의 {solith_jewellery} 판매 면허를 사세요.',
   'Earn your first coin of net profit.': '처음으로 순이익 내기',
   'Earn 3,000 coins of net profit after licence costs.': '면허 비용을 빼고 순이익 3,000코인 벌기',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'k0n1에 이 장신구가 모자라서 앞으로 몇 주 동안 훨씬 비싸게 사 줘요. 상인들의 돈이 한정돼 있어서, 한 주에 12개 정도밖에 못 팔아요.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'k0n1에 이 장신구가 모자라서 앞으로 몇 주 동안 훨씬 비싸게 사 줘요.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.':
     'k0에서 k0n1까지 가는 길을 도적이 노리고 있어요. 호위를 쓰면 습격 확률이 70% 줄어요. 보험은 잃은 화물 값의 80%를 돌려줘요.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':

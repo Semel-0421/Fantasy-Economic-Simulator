@@ -1,0 +1,29 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 1m 41s
+────────────
+ Nextest run ID 0cc4e09c-7a9b-4095-ab2a-f682a6aae278 with nextest profile: default
+    Starting 2 tests across 1 binary (1 test skipped)
+        PASS [   8.078s] (1/2) fes-sim::save_continuation the_comparison_names_the_section_of_a_moved_coin
+        FAIL [  11.819s] (2/2) fes-sim::save_continuation copies_made_in_mid_quarter_and_at_a_quarter_opening_match
+  stdout ───
+
+    running 1 test
+    test copies_made_in_mid_quarter_and_at_a_quarter_opening_match ... FAILED
+
+    failures:
+
+    failures:
+        copies_made_in_mid_quarter_and_at_a_quarter_opening_match
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 11.79s
+
+  stderr ───
+
+    thread 'copies_made_in_mid_quarter_and_at_a_quarter_opening_match' (51244) panicked at fes-sim\tests\save_continuation.rs:36:37:
+    mode 1, cut 39, Difference { turn: 40, what: "DefenseSystem.paid" }
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [  11.838s] 2 tests run: 1 passed, 1 failed, 1 skipped
+        FAIL [  11.819s] (2/2) fes-sim::save_continuation copies_made_in_mid_quarter_and_at_a_quarter_opening_match
+error: test run failed

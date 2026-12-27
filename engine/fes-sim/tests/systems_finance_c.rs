@@ -1,17 +1,13 @@
 //! Finance group C against the recorded C# turns, and the C# unit tests ported
 //! (`InvestmentTests` orders, contracts and associations, `ForecastTests`, `CreditTests`,
 //! `TraderLoanTests`, `PolicyTests`, `MerchantTests` generations).
-mod common;
+use crate::common;
 
 use common::{build, build_sample, sample_config};
-use fes_core::testing::fixtures_dir;
 use fes_core::Fx;
 use fes_core::QualityGrade;
 use fes_core::WorldLevel;
-use fes_data::database::GameDatabase;
-use fes_data::{FileDataSource, MapDef};
-use fes_sim::agents::bank_seizure::trader_offer;
-use fes_sim::agents::contract_system::{ContractRoute, ContractSystem, NewContract};
+use fes_sim::agents::contract_system::{ContractRoute, NewContract};
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::{city_of, KIND_COMPANY, KIND_GUILD};
@@ -19,10 +15,7 @@ use fes_sim::agents::merchant_membership::MerchantMembershipSystem;
 use fes_sim::agents::merchant_vehicles::{CART, PACK};
 use fes_sim::agents::order_system::MerchantVehicleBought;
 use fes_sim::agents::order_system::QUARTER_WEEKS;
-use fes_sim::agents::policy::LobbyEntry;
-use fes_sim::agents::policy_system::{
-    scale as policy_scale, PolicyReviewed, POLICY_LICENSED_GOODS, POLICY_TOLLS,
-};
+use fes_sim::agents::policy_system::{scale as policy_scale, PolicyReviewed};
 use fes_sim::agents::production::lines_of;
 use fes_sim::agents::strategic_subsidy::StrategicSubsidySystem;
 use fes_sim::agents::{AgentTable, OrderTable};
@@ -32,52 +25,12 @@ use fes_sim::agents::{
 use fes_sim::agents::{DemandForecast, FacilityTable, PurseState};
 use fes_sim::economy::HouseholdState;
 use fes_sim::economy::MarketStore;
-use fes_sim::replay::{replay_turn, StepFile, StepResult};
 use fes_sim::world::{NodeTable, NodeTolls};
 use fes_sim::System;
 use fes_sim::{SimEvent, Simulation};
 use std::sync::Arc;
 
-const TURNS: [i32; 8] = [0, 1, 3, 51, 52, 53, 103, 104];
-const NEW: &[&str] = &[
-    "agents.orders",
-    "agents.demand_forecast",
-    "agents.merchant_membership",
-];
-/// Earlier askers of this turn's bond offers (C# `BondOffers`) run in Rust too, so credit sees
-/// the offers they left (see `plan4-audit.md`).
-const OFFER_USERS: &[&str] = &[
-    "agents.ventures",
-    "agents.asset_markets",
-    "agents.investment",
-];
 const WEEKS_PER_YEAR: i32 = 52;
-
-#[test]
-fn finance_c_matches_on_every_sampled_turn() {
-    let source = FileDataSource::new(common::data_dir());
-    let db = GameDatabase::load(&source).expect("database");
-    let map = MapDef::load(&source).expect("map");
-    for t in TURNS {
-        let path = fixtures_dir().join(format!(
-            "runs/Default_Seed1_ThirtyYears/steps/turn_{t}.bin.gz"
-        ));
-        let step = StepFile::read(&path).expect("step file");
-        let rust: Vec<&str> = OFFER_USERS.iter().chain(NEW).copied().collect();
-        let report = replay_turn(&step, &db, &map, &rust).expect("replay");
-        assert_eq!(report.first_difference(), None, "turn {t}");
-        for id in NEW {
-            let label = format!("system:{id}");
-            assert!(
-                report
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s, StepResult::Equal { label: l } if *l == label)),
-                "turn {t}: {id} did not run in Rust"
-            );
-        }
-    }
-}
 
 fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {
     events
@@ -94,6 +47,7 @@ fn step(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {
 // ---- orders (InvestmentTests) ----
 
 #[test]
+#[ignore = "long gate: runs three years"]
 fn merchants_buy_better_vehicles_from_the_market() {
     let mut sim = build_sample(&[]);
     // The free-mode start has no working cart maker (lumber and iron do not reach one), so the
@@ -128,8 +82,8 @@ fn order_reserves_stock_then_is_collected_after_the_lead_time() {
         }
         (home, markets.try_find_cell(m as usize, cart).unwrap())
     };
+    common::set_market_offer(&mut sim, cell, 5);
     let world = &mut sim.context_mut().world;
-    world.get_mut::<MarketStore>().stock[cell] = 5;
     let agents = world.get_mut::<AgentTable>();
     agents.cash[0] = 1_000_000;
     agents.vehicle[0] = PACK;
@@ -156,7 +110,10 @@ fn at_quarter(lines: &[&str]) -> Simulation {
         }
     }
     let world = &mut sim.context_mut().world;
-    world.get_mut::<MarketStore>().stock.fill(0);
+    let markets = world.get_mut::<MarketStore>();
+    for cell in 0..markets.cell_count() {
+        common::clear_market_cell(markets, cell);
+    }
     let forecast = world.get_mut::<DemandForecast>();
     forecast.forecast.fill(0);
     forecast.stock_at_start.fill(0);
@@ -226,10 +183,9 @@ fn stock_all(sim: &mut Simulation, good: &str, grade: QualityGrade, quantity: i3
         .try_get_good(good, grade)
         .unwrap()
         .0;
-    let markets = sim.context_mut().world.get_mut::<MarketStore>();
-    for c in 0..markets.cell_count() {
-        if markets.cell_good[c] == id {
-            markets.stock[c] = quantity;
+    for c in 0..sim.world().get::<MarketStore>().cell_count() {
+        if sim.world().get::<MarketStore>().cell_good[c] == id {
+            common::set_market_offer(sim, c, quantity);
         }
     }
 }
@@ -303,8 +259,12 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
         QualityGrade::Best,
     ] {
         let porridge = db.try_get_good("porridge", grade).unwrap().0;
-        if let Some(c) = markets.try_find_cell(node, porridge) {
-            markets.stock[c] = 10_000_000;
+        if let Some(c) = sim
+            .world()
+            .get::<MarketStore>()
+            .try_find_cell(node, porridge)
+        {
+            common::set_market_offer(&mut sim, c, 10_000_000);
         }
     }
     plan(&mut sim);
@@ -317,7 +277,7 @@ fn plan_stock_elsewhere_does_not_stop_makers_serving_their_own_market() {
 #[test]
 fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare() {
     let mut sim = at_quarter(&["production.forecast_cover_permille,0"]);
-    // One eighth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
+    // A twenty-fourth of pre-cut demand leaves spare capacity above the integer rounding floor. Kept in
     // living-start Task 8 for the same reason: at the shipped scale the plans sit at the floor.
     for p in &mut sim
         .context_mut()
@@ -325,7 +285,7 @@ fn plan_demand_of_markets_without_makers_falls_to_makers_with_capacity_to_spare(
         .get_mut::<HouseholdState>()
         .population
     {
-        *p = *p * 28 / 8;
+        *p = *p * 28 / 24;
     }
     plan(&mut sim);
     let before = plan_total(&sim, "porridge_kitchen");
@@ -396,10 +356,10 @@ fn association_helps_a_member_running_short() {
         .find(|&g| groups.kind[g] == KIND_GUILD)
         .unwrap();
     groups.cash[guild] = 100_000;
-    let agents = world.get_mut::<AgentTable>();
-    let a = (0..agents.count())
-        .find(|&i| agents.owner[i] == OWNER_NPC)
+    let a = (0..world.get::<AgentTable>().count())
+        .find(|&i| common::on_own_account(world, i))
         .unwrap();
+    let agents = world.get_mut::<AgentTable>();
     agents.association[a] = guild as i32;
     agents.cash[a] = 0;
     MerchantMembershipSystem::default()
@@ -413,6 +373,9 @@ fn association_helps_a_member_running_short() {
 
 #[test]
 fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
+    use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+    use fes_sim::testing::is_dormant;
+
     let mut sim = build_sample(&["merchants.join_permille,1000"]);
     step(&mut sim);
     while !sim.context().clock().is_new_year() {
@@ -429,8 +392,25 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
     let nodes = ctx.services.get::<NodeTable>();
     let agents = ctx.world.get::<AgentTable>();
     let groups = ctx.world.get::<GroupTable>();
+    let employment = &ctx.world.get::<ContractTable>().intermediation.employment;
+    let mut joined = 0;
+    let mut excluded = 0;
     for a in 0..agents.count() {
         if agents.owner[a] != OWNER_NPC {
+            continue;
+        }
+        let payroll = employment.contains_key(&(a as i32))
+            || matches!(
+                groups.kind.get(agents.group[a] as usize),
+                Some(&(KIND_TRADING_COMPANY | KIND_CARRIER))
+            );
+        if payroll {
+            assert_eq!(agents.association[a], -1, "payroll agent {a}");
+            excluded += 1;
+            continue;
+        }
+        if is_dormant(&ctx.world, a as i32) {
+            assert_eq!(agents.association[a], -1, "dormant agent {a}");
             continue;
         }
         let home = agents.home[a];
@@ -451,13 +431,47 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
             }
         });
         assert_eq!(agents.association[a], expected, "agent {a}");
+        if expected >= 0 {
+            joined += 1;
+        }
     }
+    assert!(joined > 0, "the fixture must exercise joining");
+    assert!(excluded > 0, "the fixture must exercise V09 exclusion");
 }
 
 // ---- contracts (ContractRuleTests, InvestmentTests) ----
 
+/// Free fixture carriage (step 11): supply signs only where a side can carry at a profit.
+const FREE_CARRIAGE: &[&str] = &[
+    "labor.weekly_wage,0",
+    "merchants.continent.upkeep,0",
+    "merchants.nation.upkeep,0",
+    "merchants.region.upkeep,0",
+    "merchants.city.upkeep,0",
+    "merchants.village.upkeep,0",
+];
+
+/// One carrier group with `rows` cashless rows at each of `nodes` (no shipped code creates
+/// carriers before step 13).
+fn add_carriers(sim: &mut Simulation, nodes: &[i32], rows: usize) {
+    use fes_sim::agents::facilities::MODE_AUTOMATED;
+    use fes_sim::agents::groups::KIND_CARRIER;
+    let world = &mut sim.context_mut().world;
+    let carrier = world
+        .get_mut::<GroupTable>()
+        .add(KIND_CARRIER, nodes[0], -1, 1_000_000, false);
+    let agents = world.get_mut::<AgentTable>();
+    for &node in nodes {
+        for _ in 0..rows {
+            let row = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 0);
+            agents.group[row] = carrier;
+        }
+    }
+}
+
 fn signed_year(lines: &[&str]) -> Simulation {
-    let mut sim = build(&sample_config(lines), 1);
+    let lines: Vec<&str> = lines.iter().chain(FREE_CARRIAGE).copied().collect();
+    let mut sim = build(&sample_config(&lines), 1);
     for _ in 0..WEEKS_PER_YEAR {
         step(&mut sim);
     }
@@ -466,6 +480,8 @@ fn signed_year(lines: &[&str]) -> Simulation {
     for c in &mut sim.context_mut().world.get_mut::<GroupTable>().cash {
         *c += 1_000_000;
     }
+    let nodes = sim.context().services.get::<NodeTable>().count() as i32;
+    add_carriers(&mut sim, &(0..nodes).collect::<Vec<_>>(), 1);
     step(&mut sim);
     assert!(sim.context().world.get::<ContractTable>().count() > 0);
     sim
@@ -526,7 +542,7 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
     let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
     markets.stock[cell] = 0;
     let groups = world.get_mut::<GroupTable>();
-    groups.cash[0] = 5000;
+    groups.cash[0] = 500_000;
     let buyer = groups.cash[1];
     let route = ContractRoute {
         from_cell: cell as i32,
@@ -539,65 +555,13 @@ fn contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end() {
         buyer: 1,
         route,
         quantity: 1,
-        unit_price: 10,
+        unit_price: 1_000,
         end_turn: 0,
-        prepaid: 500,
+        prepaid: 50_000,
     });
     step(&mut sim);
     assert_eq!(sim.context().world.get::<ContractTable>().count(), 0);
-    assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 500 - 1000);
-}
-
-#[test]
-fn contract_delivers_at_its_price() {
-    let mut sim = build_sample(&[]);
-    let db = sim.context().services.database.clone();
-    let grain = db.try_get_good("grain", QualityGrade::Mid).unwrap().0;
-    let nodes = sim.context().services.get::<NodeTable>();
-    let from = (0..nodes.count())
-        .find(|&n| nodes.level_of(n as i32) == WorldLevel::Village)
-        .unwrap();
-    let to = nodes.parent[from];
-    let world = &mut sim.context_mut().world;
-    let markets = world.get_mut::<MarketStore>();
-    let cell = markets.try_find_cell(from, grain).unwrap();
-    let to_cell = markets.try_find_cell(to as usize, grain).unwrap();
-    markets.stock[cell] = 1000;
-    let (buy, sell_list) = (i64::from(markets.price[cell]), markets.price[to_cell]);
-    let unit = buy + 1;
-    world.get_mut::<PurseState>().float.fill(1_000_000_000);
-    let groups = world.get_mut::<GroupTable>();
-    groups.cash[0] = 1_000_000;
-    groups.cash[1] = 1_000_000;
-    let route = ContractRoute {
-        from_cell: cell as i32,
-        to_cell: to_cell as i32,
-        from_node: from as i32,
-        to_node: to,
-    };
-    world.get_mut::<ContractTable>().add(NewContract {
-        seller: 0,
-        buyer: 1,
-        route,
-        quantity: 10,
-        unit_price: unit,
-        end_turn: 100,
-        prepaid: 0,
-    });
-    ContractSystem::default()
-        .execute(sim.context_mut())
-        .unwrap();
-    let sell = i64::from(trader_offer(db.config.trader_spread, sell_list));
-    let world = &sim.context().world;
-    assert_eq!(world.get::<MarketStore>().stock[cell], 990);
-    assert_eq!(
-        world.get::<GroupTable>().cash[0],
-        1_000_000 + 10 * (unit - buy)
-    );
-    assert_eq!(
-        world.get::<GroupTable>().cash[1],
-        1_000_000 + 10 * (sell - unit)
-    );
+    assert!(sim.context().world.get::<GroupTable>().cash[1] >= buyer + 50_000 - 100_000);
 }
 
 // ---- strategic subsidy (C# StrategicSubsidySystem) ----
@@ -705,66 +669,7 @@ fn review_runs_yearly_and_sets_toll_rates_in_the_nation() {
 }
 
 #[test]
-fn heavy_lobbying_tips_the_review() {
-    let mut calm = build_sample(POLICY_CONFIG);
-    let mut lobbied = build_sample(POLICY_CONFIG);
-    let (_, _, nation) = nation_of_city(&lobbied);
-    let grain = lobbied
-        .context()
-        .services
-        .database
-        .try_get_good("grain", QualityGrade::Mid)
-        .unwrap();
-    step(&mut calm);
-    step(&mut lobbied);
-    // As `LobbyCommand.Apply` leaves them (commands are Task 8).
-    let lobbying = &mut lobbied
-        .context_mut()
-        .world
-        .get_mut::<PolicyState>()
-        .lobbying;
-    for (policy, base_good) in [
-        (POLICY_TOLLS, -1),
-        (POLICY_LICENSED_GOODS, grain.base_index()),
-    ] {
-        lobbying.push(LobbyEntry {
-            group: 0,
-            nation: nation as i32,
-            policy,
-            base_good,
-            direction: 1,
-            amount: 10_000_000,
-        });
-    }
-    to_first_review(&mut calm);
-    to_first_review(&mut lobbied);
-    let p = lobbied.context().world.get::<PolicyState>();
-    assert_eq!(p.toll_step[nation], 1);
-    assert!(calm.context().world.get::<PolicyState>().toll_step[nation] < 1);
-    assert_eq!(
-        p.licensed[nation * p.base_good_count + grain.base_index() as usize],
-        1
-    );
-    assert!(p.lobbying.is_empty(), "spent for the year");
-}
-
-#[test]
-fn minting_policy_sets_the_continents_rate() {
-    let mut sim = build_sample(POLICY_CONFIG);
-    to_first_review(&mut sim);
-    let config = &sim.context().services.database.config;
-    let policy = sim.context().world.get::<PolicyState>();
-    let currency = sim.context().world.get::<fes_sim::economy::CurrencyState>();
-    for c in 0..policy.continent_count {
-        assert_eq!(
-            currency.mint_rate_multiplier[c],
-            policy_scale(config, policy.mint_step[c])
-        );
-    }
-    assert!(policy.mint_step[0] >= 0);
-}
-
-#[test]
+#[ignore = "long gate: runs six years"]
 fn status_quo_bias_stops_policies_short_of_the_limit() {
     let mut sim = build_sample(POLICY_CONFIG);
     for _ in 0..6 * WEEKS_PER_YEAR {

@@ -30,13 +30,13 @@ export const scenarioDe: Record<string, string> = {
   'Two weeks until the special 8% coupon. Buy more bonds, keep your cash, or sell. Check how much you can invest before placing an order.': 'Noch zwei Wochen bis zum besonderen Kupon von 8 %. Kaufe mehr Anleihen, behalte dein Bargeld oder verkaufe. Prüfe, wie viel du investieren kannst, bevor du eine Order aufgibst.',
   'k0n0 pays the special 8% coupon on the bonds you still hold.': 'k0n0 zahlt den besonderen Kupon von 8 % auf die Anleihen, die du noch hältst.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.': 'Noch zwei Wochen. Behalte deine Anlagen oder verkaufe sie gegen Bargeld. Dein Endvermögen zählt Aktien zum Marktpreis und Anleihen zum Nennwert.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'Du startest in k0n0r0c0 mit 30.000 Münzen. Kaufe hier {solith_jewellery} und verkaufe es in k0n1r0c0, wo es knapp ist. Kaufe zuerst hier die internationale Handelslizenz für 300 Münzen. Reise über k0n0r0, k0n0, k0, k0n1 und k0n1r0 nach k0n1r0c0 und kaufe dort vor dem Verkauf die Lizenz dieser Nation für {solith_jewellery}.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'Du startest in k0n0r0c0 mit 30.000 Münzen. Kaufe hier {solith_jewellery} und verkaufe es in k0n1r0c1, wo es knapp ist. Kaufe zuerst hier die internationale Handelslizenz für 300 Münzen. Reise über k0n0r0, k0n0, k0, k0n1 und k0n1r0 nach k0n1r0c1 und kaufe dort vor dem Verkauf die Lizenz dieser Nation für {solith_jewellery}.',
   'Earn your first coin of net profit.': 'Erziele deine erste Münze Nettogewinn.',
   'Earn 3,000 coins of net profit after licence costs.':
     'Erziele 3.000 Münzen Nettogewinn nach Lizenzkosten.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'In k0n1 ist dieser Schmuck knapp, und dort wird in den nächsten Wochen viel mehr dafür gezahlt. Die Händler haben begrenztes Bargeld: Rechne damit, nur etwa ein Dutzend Einheiten pro Woche zu verkaufen.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'In k0n1 ist dieser Schmuck knapp, und dort wird in den nächsten Wochen viel mehr dafür gezahlt.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.': 'Auf der Straße von k0 nach k0n1 beobachten Räuber die Reisenden. Wachen senken die Überfallchance um 70 %. Die Versicherung erstattet 80 % des Werts verlorener Fracht.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':
     'Kaufe vor dem Verkauf die Lizenz von k0n1 für diesen Schmuck. Ohne sie können dir die Händler diese Ware nicht abkaufen.',

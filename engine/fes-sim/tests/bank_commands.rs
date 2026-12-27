@@ -1,8 +1,10 @@
 //! The command cases of C# `BankTests`: deposits, purchases from the deposit, exchange, loans,
 //! the auction guard and the bank state surviving save and load. Merchants are idle, as in C#.
-mod common;
+use crate::common;
 
+use common::banks::{assert_full_reserve, found_player_company};
 use common::sample_with_config;
+use fes_core::Fx;
 use fes_sim::agents::asset_prices::{facility_value, Refs};
 use fes_sim::agents::balance_sheet::{collateral_value, credit_limit};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_BANK, OWNER_PLAYER};
@@ -10,9 +12,14 @@ use fes_sim::agents::{AuctionTable, BankState, LoanTable, MerchantSystem, Player
 use fes_sim::commands::bank::{BankTransfer, Exchange, RepayLoan, TakeLoan};
 use fes_sim::commands::bonds::SellBond;
 use fes_sim::commands::trade::BuyGoods;
+use fes_sim::economy::coinage::Coinage;
 use fes_sim::economy::{CurrencyState, MarketStore};
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
-use fes_sim::{Command, CommandResult, SimEventRecord, Simulation, SimulationBuilder, TurnReport};
+use fes_sim::{
+    Command, CommandResult, SimContext, SimEventRecord, Simulation, SimulationBuilder, TurnReport,
+};
+use std::sync::{Arc, Mutex};
 
 const CITY: &str = "aur_n1_r1_c1";
 const VILLAGE: &str = "aur_n1_r1_c1_v1";
@@ -66,10 +73,6 @@ fn deposit_of(sim: &Simulation, nation: usize) -> i64 {
     sim.world().get::<BankState>().player_deposit[nation]
 }
 
-fn reserve_of(sim: &Simulation, nation: usize) -> i64 {
-    sim.world().get::<BankState>().reserve[nation]
-}
-
 fn named(report: &TurnReport, name: &str) -> usize {
     report.events.iter().filter(|e| e.name() == name).count()
 }
@@ -85,6 +88,45 @@ fn turn(sim: &mut Simulation, cmds: Vec<Box<dyn Command>>) -> TurnReport {
     sim.step().expect("step")
 }
 
+#[derive(Debug)]
+struct ObserveReserve {
+    nation: usize,
+    observations: Arc<Mutex<Vec<i64>>>,
+}
+
+impl Command for ObserveReserve {
+    fn validate(&self, _: &SimContext) -> CommandResult {
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let reserve = ctx.world.get::<BankState>().reserve[self.nation];
+        self.observations.lock().unwrap().push(reserve);
+    }
+}
+
+fn turn_with_reserve_delta(
+    sim: &mut Simulation,
+    nation: usize,
+    mut cmds: Vec<Box<dyn Command>>,
+) -> (TurnReport, i64) {
+    let observations = Arc::new(Mutex::new(Vec::new()));
+    let observe = || {
+        Box::new(ObserveReserve {
+            nation,
+            observations: observations.clone(),
+        })
+    };
+    cmds.insert(0, observe());
+    cmds.push(observe());
+    let report = turn(sim, cmds);
+    let observations = observations.lock().unwrap();
+    let [before, after] = observations.as_slice() else {
+        panic!("expected bank reserve observations before and after commands");
+    };
+    (report, after - before)
+}
+
 fn own_city_facility(sim: &mut Simulation) -> usize {
     let city = node(sim, CITY);
     let t = sim.context_mut().world.get_mut::<FacilityTable>();
@@ -96,13 +138,14 @@ fn own_city_facility(sim: &mut Simulation) -> usize {
 }
 
 #[test]
-fn deposits_are_made_at_branches_and_earn_interest() {
+fn deposits_are_made_at_branches_into_custody() {
     let mut sim = quiet(42);
     place_at(&mut sim, CITY, 200_000);
+    found_player_company(&mut sim);
     let nation = nation_of(&sim, CITY);
-    let reserve = reserve_of(&sim, nation);
-    let report = turn(
+    let (report, reserve_delta) = turn_with_reserve_delta(
         &mut sim,
+        nation,
         vec![
             Box::new(BankTransfer { amount: 100_000 }),
             Box::new(BankTransfer { amount: -200_000 }), // more than the account holds
@@ -110,17 +153,9 @@ fn deposits_are_made_at_branches_and_earn_interest() {
     );
     assert_eq!(1, rejected(&report));
     assert_eq!(100_000, local_coins(&sim));
-    let rate = sim
-        .context()
-        .services
-        .database
-        .config
-        .deposit_interest_per_year;
-    assert_eq!(
-        100_000 + rate.mul_int(100_000) / 52,
-        deposit_of(&sim, nation)
-    );
-    assert_eq!(reserve + 100_000, reserve_of(&sim, nation));
+    assert_eq!(100_000, deposit_of(&sim, nation));
+    assert_full_reserve(&sim, "after the deposit");
+    assert_eq!(reserve_delta, 0, "the state's own coins stay");
 
     turn(&mut sim, vec![Box::new(BankTransfer { amount: -40_000 })]);
     assert_eq!(140_000, local_coins(&sim));
@@ -136,16 +171,26 @@ fn purchases_at_a_branch_can_be_paid_from_the_deposit() {
     for _ in 0..3 {
         sim.step().expect("step");
     }
-    place_at(&mut sim, CITY, 5_000);
+    place_at(&mut sim, CITY, 500_000);
+    found_player_company(&mut sim);
     let nation = nation_of(&sim, CITY);
-    turn(&mut sim, vec![Box::new(BankTransfer { amount: 5_000 })]);
+    turn(&mut sim, vec![Box::new(BankTransfer { amount: 500_000 })]);
     let city = node(&sim, CITY) as usize;
     let (good, cell) = {
         let markets = sim.world().get::<MarketStore>();
         let cell = markets.market_cell_start[city] as usize;
         (markets.cell_good[cell], cell)
     };
-    sim.context_mut().world.get_mut::<MarketStore>().stock[cell] = 100;
+    let seller = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::agents::GroupTable>()
+        .add_wholesaler(city as i32);
+    assert!(sim
+        .context_mut()
+        .world
+        .get_mut::<MarketStore>()
+        .consign_owned(cell, fes_sim::stats::Account::Group(seller), 100));
     let deposit = deposit_of(&sim, nation);
     let report = turn(
         &mut sim,
@@ -167,13 +212,7 @@ fn purchases_at_a_branch_can_be_paid_from_the_deposit() {
     assert_eq!(2, trades[0].filled);
     assert_eq!(0, local_coins(&sim));
     let left = deposit - 2 * i64::from(trades[0].price);
-    let rate = sim
-        .context()
-        .services
-        .database
-        .config
-        .deposit_interest_per_year;
-    assert_eq!(left + rate.mul_int(left) / 52, deposit_of(&sim, nation));
+    assert_eq!(left, deposit_of(&sim, nation));
 }
 
 #[test]
@@ -235,13 +274,42 @@ fn limits(sim: &Simulation) -> (i64, i64) {
     )
 }
 
+/// C1b: what the week's debt service needs is paid before the state lends (rule A5).
+#[test]
+fn a_loan_cannot_take_the_weeks_debt_service() {
+    use common::fiscal::{drain_wallet, fiscal, pay_wallet, push_player_state_bond, service_due};
+    let mut sim = quiet(42);
+    place_at(&mut sim, CITY, 0);
+    found_player_company(&mut sim);
+    own_city_facility(&mut sim);
+    let nation = nation_of(&sim, CITY);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<Coinage>().path_target.fill(0);
+    push_player_state_bond(&mut sim, nation, 50_000_000);
+    let due = service_due(&sim, nation, &[]) / 52;
+    drain_wallet(&mut sim, nation);
+    // Half of the excess may be lent; the service needs more than the other half.
+    pay_wallet(&mut sim, nation, due * 3 / 2, TransferKind::InternalFunding);
+    let (lender, amount) = (nation as i32, due * 7 / 10);
+    assert!(limits(&sim).1 >= amount, "the collateral is enough");
+    let loan = TakeLoan { lender, amount };
+    assert_eq!(loan.validate(sim.context()), CommandResult::Ok);
+    let report = turn(&mut sim, vec![Box::new(loan)]);
+    assert_eq!(rejected(&report), 1);
+    assert_eq!(fiscal(&sim).arrears[nation], 0);
+}
+
 #[test]
 fn loans_are_limited_by_collateral_and_the_reserve() {
     let mut sim = quiet(42);
     place_at(&mut sim, CITY, 0);
+    common::banks::fund_national_bank(&mut sim, 100_000_000);
+    found_player_company(&mut sim);
     let nation = nation_of(&sim, CITY);
     assert_eq!(0, limits(&sim).1);
-    let report = turn(&mut sim, vec![Box::new(TakeLoan { amount: 100 })]);
+    let lender = nation as i32;
+    let borrow = |amount| Box::new(TakeLoan { lender, amount });
+    let report = turn(&mut sim, vec![borrow(10_000)]);
     assert_eq!(1, rejected(&report), "nothing to pledge");
 
     let f = own_city_facility(&mut sim);
@@ -255,13 +323,13 @@ fn loans_are_limited_by_collateral_and_the_reserve() {
     let ltv = sim.context().services.database.config.loan_to_value;
     assert_eq!(ltv.mul_int(value), limit);
 
-    let reserve = reserve_of(&sim, nation);
-    let report = turn(
+    let (report, reserve_delta) = turn_with_reserve_delta(
         &mut sim,
+        nation,
         vec![
-            Box::new(TakeLoan { amount: limit + 1 }),
-            Box::new(TakeLoan { amount: 2_000 }),
-            Box::new(TakeLoan { amount: 100 }), // one loan per bank
+            borrow(limit + 1),
+            borrow(200_000),
+            borrow(10_000), // one loan per bank
         ],
     );
     assert_eq!(2, rejected(&report));
@@ -275,14 +343,34 @@ fn loans_are_limited_by_collateral_and_the_reserve() {
         .collect();
     assert_eq!(1, taken.len());
     let weekly = taken[0].weekly_payment;
-    assert_eq!(2_000 + 200, taken[0].balance); // 10% a year over a 52-week term
-    assert_eq!((2_200 + 51) / 52, weekly);
+    let owed = 200_000 + Fx::from_permille(100).mul_int(200_000); // 10% a year over a 52-week term
+    assert_eq!(owed, taken[0].balance);
+    assert_eq!((owed + 51) / 52, weekly);
     // The first instalment is collected in the same turn, from the coins just borrowed.
-    assert_eq!(2_000 - weekly, local_coins(&sim));
-    assert_eq!(reserve - 2_000 + weekly, reserve_of(&sim, nation));
+    assert_eq!(200_000 - weekly, local_coins(&sim));
+    assert_eq!(reserve_delta, -200_000);
+    let player = Account::Player(continent_of(&sim, node(&sim, CITY)) as i32);
+    let repayment: i64 = sim
+        .world()
+        .journal
+        .records()
+        .iter()
+        .filter(|entry| {
+            entry.turn == report.turn
+                && entry.payer == player
+                && matches!(
+                    (entry.kind, entry.payee),
+                    (TransferKind::Repay, Account::BankReserve(n))
+                        | (TransferKind::Interest, Account::CrownPurse(n))
+                        if n == nation as i32
+                )
+        })
+        .map(|entry| entry.amount)
+        .sum();
+    assert_eq!(repayment, weekly);
     let loans = sim.world().get::<LoanTable>();
     assert_eq!(1, loans.count());
-    assert_eq!(2_200 - weekly, loans.balance[0]);
+    assert_eq!(owed - weekly, loans.balance[0]);
     assert_eq!(0, loans.overdue_weeks[0]);
     let balance = loans.balance[0];
 
@@ -291,11 +379,20 @@ fn loans_are_limited_by_collateral_and_the_reserve() {
 
 fn repay_and_run_dry(sim: &mut Simulation, nation: usize, balance: i64) {
     let continent = continent_of(sim, node(sim, CITY));
-    sim.context_mut().world.get_mut::<PlayerState>().coins[continent] = 10_000;
-    let report = turn(sim, vec![Box::new(RepayLoan { amount: balance })]);
+    sim.context_mut().world.get_mut::<PlayerState>().coins[continent] = 1_000_000;
+    let lender = nation as i32;
+    let repay = RepayLoan {
+        lender,
+        amount: balance,
+    };
+    let report = turn(sim, vec![Box::new(repay)]);
     assert_eq!(1, named(&report, "LoanRepaid"));
-    sim.context_mut().world.get_mut::<BankState>().reserve[nation] = 10;
-    let report = turn(sim, vec![Box::new(TakeLoan { amount: 100 })]);
+    sim.context_mut().world.get_mut::<BankState>().reserve[nation] = 1_000;
+    let borrow = TakeLoan {
+        lender,
+        amount: 10_000,
+    };
+    let report = turn(sim, vec![Box::new(borrow)]);
     assert_eq!(1, rejected(&report), "the bank's reserve is too small");
 }
 
@@ -318,7 +415,7 @@ fn a_facility_held_for_auction_cannot_go_bankrupt() {
     t.negative_cash_weeks[f] = weeks;
     let a = w.get_mut::<AuctionTable>();
     a.facility.push(f as i32);
-    a.nation.push(0);
+    a.lender.push(0);
     a.closes_turn.push(closes);
     a.reserve_price.push(1);
     a.player_bid.push(0);
@@ -334,13 +431,19 @@ fn a_facility_held_for_auction_cannot_go_bankrupt() {
 #[test]
 fn bank_state_survives_save_and_load() {
     let mut sim = quiet(42);
-    place_at(&mut sim, CITY, 5_000);
+    place_at(&mut sim, CITY, 500_000);
+    common::banks::fund_national_bank(&mut sim, 100_000_000);
+    found_player_company(&mut sim);
     own_city_facility(&mut sim);
+    let lender = nation_of(&sim, CITY) as i32;
     turn(
         &mut sim,
         vec![
-            Box::new(BankTransfer { amount: 1_000 }),
-            Box::new(TakeLoan { amount: 1_000 }),
+            Box::new(BankTransfer { amount: 100_000 }),
+            Box::new(TakeLoan {
+                lender,
+                amount: 100_000,
+            }),
         ],
     );
     let services = &sim.context().services;
@@ -359,6 +462,7 @@ fn bank_state_survives_save_and_load() {
 fn preview_answers_like_the_commands_phase_without_applying() {
     let mut sim = quiet(42);
     place_at(&mut sim, CITY, 1_000);
+    found_player_company(&mut sim);
     let hash = sim.world_hash();
     assert_eq!(
         CommandResult::Ok,
@@ -366,7 +470,7 @@ fn preview_answers_like_the_commands_phase_without_applying() {
     );
     assert!(matches!(
         sim.preview(&BankTransfer { amount: 2_000 }),
-        CommandResult::Error(_)
+        CommandResult::Rejected(_)
     ));
     assert!(matches!(
         sim.preview(&SellBond {

@@ -512,11 +512,24 @@ const groups = {
     await desk.page.selectOption('#choice',String(at))
     await desk.page.fill('#units','20')
     await c.commit()
+    const scenario = fs.readFileSync(path.join(__dirname,'../../../data/scenarios/s2_shares_and_bonds.ron'),'utf8')
+    const authored = /\(id:\s*"dividend",\s*trigger:\s*Week\((\d+)\),\s*effects:\s*\[\s*Dividend\(.*?per_share:\s*(\d+),\s*text:\s*("(?:[^"\\]|\\.)*")\)/s.exec(scenario)
+    assert(authored,'the authored Chapter 2 dividend is missing')
+    const [,dividendWeek,perShare,text] = authored
+    let payout
+    for(let before=await desk.view();before.story.statement.weeks<7;before=await desk.view()){
+      if(before.story.statement.weeks+1===Number(dividendWeek)){
+        const holding = (await atlas.rpc('mapListings')).find(row=>row.id===workshop.id)
+        assert.equal(holding?.held,20)
+        payout = {text:JSON.parse(text),turn:before.week,coins:(BigInt(perShare)*BigInt(holding.held)).toString()}
+      }
+      await c.week()
+    }
+    assert(payout,'the authored dividend week was not played')
     const news = []
-    while((await desk.view()).story.statement.weeks<7) await c.week()
     const beforeSale=await desk.view()
     news.push(...beforeSale.story.events.map(e=>[e.text.slice(0,60),e.coins]))
-    assert(beforeSale.story.events.some(e=>e.text.startsWith('The workshop pays ') && BigInt(e.coins??0)>0),JSON.stringify(news))
+    assert.deepEqual(beforeSale.story.events.filter(e=>e.text===payout.text),[payout],JSON.stringify(news))
     await c.counter('SellShare',20)
     const saleIndex=beforeSale.actions.find(a=>a.op==='SellShare').options.findIndex(o=>o.args.facility===workshop.id)
     assert(saleIndex>=0,'the held workshop shares are not listed for sale')

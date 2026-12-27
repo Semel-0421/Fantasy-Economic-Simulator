@@ -1,26 +1,175 @@
-//! Exercise published chapter routes through the existing weekly command interface.
-use crate::{journey, story};
+//! Exercise the authored chapter objectives through the native client.
+use crate::{
+    journey,
+    session::{Request, Session},
+    story,
+};
 use fes_data::money::LEAST_BOND_PART;
 use fes_sim::{
     Simulation,
-    agents::{
-        asset_prices::PLAYER_HOLDER,
-        cargo::{CargoTable, PLAYER_CART},
-        facilities::FacilityTable,
-        player::PlayerState,
-        securities::ShareTable,
-    },
-    commands::{
-        Command,
-        bonds::BuyBond,
-        journey::PlannedJourney,
-        licenses::{BuyLicense, BuyTradeLicense},
-        securities::BuyShare,
-        trade::{BuyGoods, SellGoods},
-    },
+    agents::{asset_prices::PLAYER_HOLDER, facilities::FacilityTable, securities::ShareTable},
+    commands::{Command, bonds::BuyBond, securities::BuyShare},
     scenario::defs::{Effect, Trigger},
-    world::{Criterion, NodeTable},
+    world::NodeTable,
 };
+use serde_json::{Value, json};
+
+struct Chapter {
+    session: Session,
+    _directory: tempfile::TempDir,
+    key: Value,
+    version: Value,
+    request_id: u64,
+    view: Value,
+}
+
+impl Chapter {
+    fn open(id: u8) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let mut chapter = Self {
+            session: Session::new(directory.path().join("free-p4-v2.slot")),
+            _directory: directory,
+            key: Value::Null,
+            version: json!(0),
+            request_id: 0,
+            view: Value::Null,
+        };
+        let hello = chapter.send("hello", json!({}));
+        assert_eq!(hello["ok"], true);
+        chapter.key = hello["session"].clone();
+        chapter.view = chapter.call("storyStart", json!({"id":id}));
+        chapter
+    }
+
+    fn send(&mut self, op: &str, payload: Value) -> Value {
+        self.request_id += 1;
+        let request: Request = serde_json::from_value(json!({
+            "id":self.request_id,"session":self.key,"version":self.version,"op":op,"payload":payload
+        }))
+        .unwrap();
+        let mut reply = self.session.handle(request);
+        self.version = reply["version"].take();
+        reply
+    }
+
+    fn call(&mut self, op: &str, payload: Value) -> Value {
+        let mut reply = self.send(op, payload);
+        assert_eq!(reply["ok"], true, "{op}: {}", reply["error"]);
+        reply["value"].take()
+    }
+
+    fn turn(&mut self, op: &str, payload: Value) {
+        let week = self.view["week"].as_i64().unwrap();
+        self.view = self.call(op, payload);
+        assert_eq!(self.view["week"], week + 1, "{op} at week {week}");
+    }
+
+    fn advance(&mut self) {
+        self.turn("advance", json!({}));
+    }
+
+    fn good(&self, name: &str) -> &Value {
+        self.view["goods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is missing at {}", self.view["city"]))
+    }
+
+    fn trade(&mut self, side: &str, name: &str, quantity: i64) -> Option<i64> {
+        let payload = json!({"good":self.good(name)["good"],"qty":quantity,"side":side});
+        let version = self.version.clone();
+        let quote = self.send("preview", payload.clone());
+        assert_eq!(self.version, version);
+        if quote["ok"] == false
+            && side == "sell"
+            && matches!(
+                quote["error"]["code"].as_str(),
+                Some("no_bidder" | "no_demand")
+            )
+        {
+            return None;
+        }
+        assert_eq!(quote["ok"], true, "{side} {name}: {}", quote["error"]);
+        self.turn(side, payload);
+        let row = self.view["ledger"].as_array().unwrap().last().unwrap();
+        assert_eq!(row["qty"], quote["value"]["qty"]);
+        Some(row["qty"].as_i64().unwrap())
+    }
+
+    fn licence(&mut self, op: &str, matches: impl Fn(&Value) -> bool) {
+        let action = self.view["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["op"] == op)
+            .unwrap();
+        let index = action["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|option| matches(&option["args"]))
+            .unwrap_or_else(|| panic!("{op} is unavailable at {}", self.view["city"]));
+        let payload = json!({"op":op,"index":index});
+        let version = self.version.clone();
+        self.call("previewCounter", payload.clone());
+        assert_eq!(self.version, version);
+        self.turn("counter", payload);
+    }
+
+    fn hop(&mut self, destination: &str, guards: bool) {
+        let target = self.view["atlas"]["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == destination)
+            .unwrap()["id"]
+            .clone();
+        let plans = self.call(
+            "mapRoutes",
+            json!({"destination":target,"guards":guards,"insurance":guards}),
+        );
+        // The chapter Route Book ranks stops by cost, then quotes each leg's recommended way.
+        let edges = plans[2]["edges"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no route from {} to {destination}", self.view["city"]));
+        for edge in edges {
+            let route = &self.view["atlas"]["routes"][edge.as_u64().unwrap() as usize];
+            assert_eq!(route["from"], self.view["node"]);
+            let stop = route["to"].clone();
+            let payload = json!({"destination":stop,"guards":guards,"insurance":guards});
+            let quote = self.call("previewTravel", payload.clone());
+            assert_eq!(quote["affordable"], true, "{destination}: {quote}");
+            assert!(quote["refusal"].is_null(), "{destination}: {quote}");
+            self.turn("travel", payload);
+            let departure = self.view["ledger"].as_array().unwrap().last().unwrap();
+            assert_eq!(departure["arrivalWeek"], quote["arrivalWeek"]);
+            while self.view["journey"]["active"] == true {
+                self.advance();
+            }
+            assert_eq!(self.view["node"], stop);
+        }
+        assert_eq!(self.view["node"], target);
+    }
+
+    fn win(&mut self, id: u8) {
+        while self.view["story"]["ended"] == false {
+            self.advance();
+        }
+        let chapter = story::definition(id).unwrap();
+        assert_eq!(self.view["story"]["ended"], true);
+        assert_eq!(self.view["story"]["statement"]["weeks"], chapter.weeks);
+        let objectives = self.view["story"]["objectives"].as_array().unwrap();
+        assert_eq!(objectives.len(), chapter.objectives.len());
+        for (actual, authored) in objectives.iter().zip(chapter.objectives) {
+            assert_eq!(actual["id"], authored.id);
+            assert_eq!(actual["done"], true, "{actual}");
+        }
+        assert_eq!(self.send("advance", json!({}))["ok"], false);
+    }
+}
+
 fn order(s: &mut Simulation, c: impl Command + 'static) {
     assert_eq!(
         s.preview_queued(&c).error,
@@ -32,56 +181,6 @@ fn order(s: &mut Simulation, c: impl Command + 'static) {
 }
 fn tick(s: &mut Simulation) {
     journey::advance(s).unwrap();
-}
-fn hop(s: &mut Simulation, key: &str, guards: bool) {
-    let destination = s
-        .context()
-        .services
-        .get::<NodeTable>()
-        .try_find(key)
-        .unwrap()
-        .0;
-    order(
-        s,
-        PlannedJourney {
-            destination,
-            way: Criterion::Cost,
-            order: Criterion::ALL,
-            guards,
-            insurance: guards,
-        },
-    );
-    let departure = journey::advance(s).unwrap();
-    assert!(
-        departure["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|event| { event["kind"] == "departure" && event["destination"] == destination })
-    );
-    while journey::view(s.context())["active"] == true {
-        tick(s)
-    }
-    assert_eq!(s.world().get::<PlayerState>().node, destination);
-}
-fn good(s: &Simulation, name: &str) -> i32 {
-    s.context()
-        .services
-        .database
-        .goods
-        .iter()
-        .position(|g| g.key() == format!("{name}@mid"))
-        .unwrap() as i32
-}
-fn buy(s: &mut Simulation, good: i32, quantity: i32) {
-    order(
-        s,
-        BuyGoods {
-            good,
-            quantity,
-            pay_from_deposit: false,
-        },
-    )
 }
 fn finish(s: &mut Simulation, id: u8) {
     let weeks = story::definition(id).unwrap().weeks;
@@ -96,51 +195,35 @@ fn finish(s: &mut Simulation, id: u8) {
 }
 #[test]
 fn first_venture() {
-    let mut s = story::start(1).unwrap();
-    let produce = good(&s, "produce");
-    let tools = good(&s, "hand_tools");
-    buy(&mut s, produce, 40);
-    hop(&mut s, "k0n0r1c1", false);
-    assert_eq!(
-        s.world()
-            .get::<CargoTable>()
-            .quantity_of(PLAYER_CART, produce),
-        40
-    );
-    s.accept_contract("order").unwrap();
-    let accepted = story::view(&s);
-    s.accept_contract("order").unwrap();
-    assert_eq!(story::view(&s), accepted);
-    for _ in 0..8 {
-        if s.preview_queued(&SellGoods {
-            good: produce,
-            quantity: 1,
-        })
-        .error
-        .is_none()
-        {
+    let mut c = Chapter::open(1);
+    let (produce, tools) = ("produce@mid", "hand_tools@mid");
+    assert_eq!(c.trade("buy", produce, 40), Some(40));
+    c.hop("k0n0r1c1", false);
+    assert_eq!(c.good(produce)["holding"], 40);
+    let contract = json!({"contract":"order"});
+    let before = c.view["week"].clone();
+    c.view = c.call("contract", contract.clone());
+    assert_eq!(c.view["week"], before);
+    assert_eq!(c.view["story"]["contracts"][0]["accepted"], true);
+    let accepted = c.view["story"].clone();
+    c.view = c.call("contract", contract);
+    assert_eq!(c.view["story"], accepted);
+    for waited in 0.. {
+        if let Some(sold) = c.trade("sell", produce, 40) {
+            assert_eq!(sold, 40);
             break;
         }
-        tick(&mut s);
+        assert!(waited < 8, "produce never sold");
+        c.advance();
     }
-    order(
-        &mut s,
-        SellGoods {
-            good: produce,
-            quantity: 40,
-        },
-    );
-    buy(&mut s, tools, 6);
-    hop(&mut s, "k0n0r1c0", false);
-    let cart = s.world().get::<CargoTable>();
-    assert_eq!(cart.quantity_of(PLAYER_CART, produce), 0);
-    assert_eq!(cart.quantity_of(PLAYER_CART, tools), 6);
-    hop(&mut s, "k0n0r1c4", true);
-    tick(&mut s);
-    assert_eq!(story::view(&s)["contracts"][0]["delivered"], true);
-    finish(&mut s, 1);
-    let objectives = s.objectives();
-    assert!(objectives.iter().all(|goal| goal.done), "{objectives:?}");
+    assert_eq!(c.trade("buy", tools, 6), Some(6));
+    c.hop("k0n0r1c0", false);
+    assert_eq!(c.good(produce)["holding"], 0);
+    assert_eq!(c.good(tools)["holding"], 6);
+    c.hop("k0n0r1c4", true);
+    c.advance();
+    assert_eq!(c.view["story"]["contracts"][0]["delivered"], true);
+    c.win(1);
 }
 #[test]
 fn investments() {
@@ -265,40 +348,46 @@ fn investments() {
 }
 #[test]
 fn foreign_trade() {
-    const CARGO: i32 = 8;
-    let mut s = story::start(3).unwrap();
-    let g = good(&s, "solith_jewellery");
-    order(&mut s, BuyTradeLicense { kind: -1 });
-    buy(&mut s, g, CARGO);
+    const CARGO: i64 = 8;
+    let mut c = Chapter::open(3);
+    let good = "solith_jewellery@mid";
+    c.licence("BuyTradeLicense", |args| args["kind"] == -1);
+    assert_eq!(c.trade("buy", good, CARGO), Some(CARGO));
     for to in ["k0n1r1c1", "k0n1r1c0", "k0n1r0c4", "k0n1r0c1"] {
-        hop(&mut s, to, true)
+        c.hop(to, true);
     }
-    let cargo = |s: &Simulation| s.world().get::<CargoTable>().quantity_of(PLAYER_CART, g);
     assert_eq!(
-        cargo(&s),
+        c.good(good)["holding"],
         CARGO,
         "the protected cargo must reach the foreign market"
     );
-    order(&mut s, BuyLicense { good: g });
-    while !s.scenario_ended() {
-        let quantity = cargo(&s);
-        if quantity == 0 {
-            break;
+    let jewellery: Vec<Value> = c.view["goods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            row["name"]
+                .as_str()
+                .unwrap()
+                .starts_with("solith_jewellery@")
+        })
+        .map(|row| row["good"].clone())
+        .collect();
+    c.licence("BuyLicense", |args| jewellery.contains(&args["good"]));
+    let mut remaining = CARGO;
+    while c.view["story"]["ended"] == false && remaining > 0 {
+        if let Some(sold) = c.trade("sell", good, remaining) {
+            remaining -= sold;
+        } else {
+            c.advance();
         }
-        let sell = SellGoods { good: g, quantity };
-        if s.preview_queued(&sell).error.is_none() {
-            s.queue(Box::new(sell));
-        }
-        tick(&mut s)
     }
     assert_eq!(
-        cargo(&s),
-        0,
+        remaining, 0,
         "licensed jewellery must sell before the ending"
     );
-    finish(&mut s, 3);
-    let objectives = s.objectives();
-    assert!(objectives.iter().all(|goal| goal.done), "{objectives:?}");
+    assert_eq!(c.good(good)["holding"], 0);
+    c.win(3);
 }
 
 #[test]

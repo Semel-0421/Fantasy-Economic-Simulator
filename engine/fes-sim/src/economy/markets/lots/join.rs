@@ -23,12 +23,21 @@ pub(crate) fn join_deliveries(ctx: &mut SimContext) {
 }
 
 impl StoredLot {
-    fn terms(&self) -> (Account, i32, Option<i32>) {
-        (self.owner, self.intake_price, self.basis_currency)
+    /// A lot without an intake price pays no storage and is no collateral: it joins only its like.
+    fn terms(&self) -> (Account, bool, Option<i32>) {
+        (self.owner, self.intake_price > 0, self.basis_currency)
     }
 
-    /// Takes in a later lot of equal terms with its whole cost; false, with nothing changed, when
-    /// the terms or the kinds of cost differ.
+    /// The mean intake price of two lots by their units, to the nearest coin.
+    fn mean_price(&self, later: &StoredLot) -> i32 {
+        let value = |lot: &StoredLot| i64::from(lot.intake_price) * i64::from(lot.units);
+        let units = i64::from(self.units) + i64::from(later.units);
+        let mean = (value(self) + value(later) + units / 2) / units;
+        i32::try_from(mean).expect("a mean lies between its two prices")
+    }
+
+    /// Takes in a later lot of equal terms with its whole cost, at the mean of their intake prices;
+    /// false, with nothing changed, when the terms or the kinds of cost differ.
     fn take_in(&mut self, later: &StoredLot) -> bool {
         if self.terms() != later.terms() {
             return false;
@@ -38,6 +47,7 @@ impl StoredLot {
         let Some((units, basis)) = units.zip(basis) else {
             return false;
         };
+        self.intake_price = self.mean_price(later);
         (self.units, self.basis) = (units, basis);
         true
     }

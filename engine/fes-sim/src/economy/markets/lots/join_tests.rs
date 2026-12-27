@@ -82,6 +82,33 @@ fn deliveries_of_a_quarter_become_one_lot_with_their_whole_cost() {
     assert_eq!(market.lots.physical_units(0), 8);
 }
 
+/// The mean by units: 78/7, 21/2 and 125/8 coins are rounded to the nearest, a half up.
+#[test]
+fn deliveries_at_different_prices_join_at_their_mean_price() {
+    for (deliveries, price) in [
+        ([(3, 10), (4, 12)], 11),
+        ([(1, 10), (1, 11)], 11),
+        ([(5, 13), (3, 20)], 16),
+        ([(i32::MAX - 1, i32::MAX), (1, 1)], i32::MAX - 1),
+    ] {
+        let mut market = market(10);
+        for (units, price) in deliveries {
+            market.price[0] = price;
+            assert!(market.consign_owned_with_basis(0, A, units, cost(9, 5, 1)));
+        }
+        join(&mut market);
+        let lots: Vec<_> = market.titled_lots().map(|(_, lot)| lot).collect();
+        let [lot] = lots[..] else {
+            panic!("{deliveries:?}: {lots:?}");
+        };
+        let units: i32 = deliveries.iter().map(|delivery| delivery.0).sum();
+        assert_eq!((lot.units, lot.intake_price), (units, price));
+        assert_eq!((lot.sequence, lot.basis), (0, Some(cost(18, 10, 2))));
+        let saved = bytes(&market);
+        assert!(bytes(&read(&saved, market.version())) == saved);
+    }
+}
+
 #[test]
 fn the_deliveries_of_an_owner_sell_in_the_place_of_the_first() {
     let mut market = stocked(&[(A, 3), (B, 2), (A, 4), (B, 5), (A, 6)]);
@@ -115,7 +142,7 @@ fn the_households_keep_their_priority() {
 }
 
 #[test]
-fn lots_of_another_price_currency_or_kind_of_cost_stay_apart() {
+fn lots_without_a_price_of_another_currency_or_kind_of_cost_stay_apart() {
     type Terms = (i32, Option<InventoryBasis>, Option<i32>);
     let group_only = InventoryBasis {
         group: Some((0, 1)),
@@ -128,7 +155,7 @@ fn lots_of_another_price_currency_or_kind_of_cost_stay_apart() {
     let (paid, tax_only) = (cost(1, 1, 1), InventoryBasis::tax_only(0, 1));
     let free = InventoryBasis::FREE;
     let pairs: [[Terms; 2]; 8] = [
-        [(10, None, None), (11, None, None)],
+        [(0, None, None), (11, None, None)],
         [(10, Some(paid), None), (10, Some(paid), Some(0))],
         [(10, Some(paid), Some(1)), (10, Some(paid), Some(0))],
         [(10, None, None), (10, Some(free), None)],

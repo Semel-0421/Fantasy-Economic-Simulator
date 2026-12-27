@@ -500,3 +500,73 @@ The timers are in the scratch merge only. Seconds of the year:
 A close with everything read again takes 0.05 ms in year 3; part 3 had about 17 ms. Nearly all of the 17 ms was the walk over all shelf lots, as part 1b supposed. The largest single part left is reading the buyers again, 0.02 ms a close. There is nothing here worth optimising.
 
 The rest of `agents.banks` is lending (0.18 s) and serving loans (0.08 s).
+
+# Part 3c: after the review
+
+Model: Opus. The repair of the three findings on part 3. Commits after `678e7e05`: `f06bdf75` (F1, F2), `0ca29108` (F3), `4f4e812d` (the rest of F1). No rule, value, document or save version changed.
+
+## In short
+
+- **F1 is repaired,** and the same fault existed for families: **a family's cash can fall between its check and the payment.** The old code stopped the game there too. See F1.
+- **F2 and F3 are repaired** as ordered.
+- The client needs nothing new.
+
+## F1: the arrears leave the buyer's hands first
+
+`agents/bank_system.rs`, `close`. Bid and arrears are now taken together, before `distribute_auction_proceeds`:
+
+1. The arrears are read (`buyers_contribution`), and `gather` brings bid plus arrears from the player's deposits into their purse. It has no assert.
+2. The bid is paid. Then `reserve_order_cash` takes the arrears out of the buyer's hands. They wait there, outside every balance the write-off can draw on.
+3. After the change of title, `hand_over` pays the arrears from what was held and gives back what is not needed. The posting is still made after the change of title, so it falls into the same books and the same tax week as before.
+
+The two asserts left in `close` (`paid == price`, `held || contribution == 0`) read a balance checked just before, and no coin moves in between.
+
+**Why a family needs the same hold.** The order asked for one line on why a family's cash cannot fall. It can. A bank's fund that is short of the facility must buy the share back at the write-off. For the coins it sells its other holdings (`share_capital/companies.rs`, `pay_for_short` → `private_banks/fund.rs:492` → `private_banks/invest.rs:49`). If it holds shares of another facility of the buying family, the family buys them back from its own cash (`asset_prices.rs:438`). The old code then failed with `left 0, right 28321`. This holds for every family, the old group buying back included, so all of them go through the same hold.
+
+**A purse below zero.** `player_means` counted it as nothing, but a payment nets it. The deposits then gave too little. Both now read the purse as it is.
+
+## F2: the reserve
+
+`agents/banks.rs`, `reserve_at`: the steps end when one does not lower the reserve, and `closes_turn` is subtracted saturating.
+
+## F3: titles in a step record
+
+`stats/save/replay.rs`: `valid_title` adds with `checked_add`. A step record is refused when a change of title is not of the record's turn, or when a posting index falls from one change to the next. Equal indexes are allowed: two facilities can change hands with no posting between them.
+
+## What the reviewer could not read
+
+- **`GroupTable` holds no removed group.** Rows are never removed (`agents/groups.rs:107`). A group changes its kind only as a company (`agents/intermediation/hiring/succession.rs:234, 717, 954`), and `AuctionBuyers::build` takes only private enterprises that are not the player's (`agents/bank_system/auction_buyers.rs:33`).
+- **No private enterprise gets a negative `node` in the game.** Each one is founded at a real node: `agents/groups.rs:367, 382`, `agents/money_ledger.rs:204`, `agents/state_projects.rs:615`, `agents/subsidies.rs:376`, `agents/intermediation/hiring/lifecycle.rs:960`. Loading a save does not check the column, as far as I found, so a forged save could hold one. That is older than part 3, and I left it.
+- **An NPC family is never a short seller.** A short is opened in two places only: for the player (`commands/securities.rs:658`) and for a bank's fund (`agents/private_banks/fund_shorts.rs:219`). Everything else lowers, rescales or removes a row.
+
+## Tests
+
+| Test | Failed before with |
+|---|---|
+| `the_arrears_leave_the_players_hands_before_the_write_off_closes_their_short` (nothing carried, 25 coins carried) | `left 10, right 0: the means were read before` |
+| – the same, with a purse of −5 | `held \|\| contribution == 0` (checked by putting the old reading back) |
+| `a_familys_payment_leaves_its_hands_before_a_fund_offers_it_its_own_share` | `left 0, right 28321` |
+| `the_reserve_can_be_read_at_any_turn` | `attempt to subtract with overflow` |
+| `the_reserve_falls_by_steps_to_its_floor` (a cut of 0) | passed, after 3.9 s of empty steps |
+| `a_change_of_title_is_never_past_the_end_of_the_index_range` | `attempt to add with overflow` |
+| `replay_refuses_changes_of_title_of_another_turn_or_out_of_order` | not refused, for the turn and for the order apart |
+
+In the first test the deposit is the player's only means: it covers the margin, the bid and the arrears to the coin. Coins are equal before and after, and the player ends with 0.
+
+## Checks
+
+On `4f4e812d`:
+
+```
+fmt      exit 0
+clippy   exit 0   (workspace, all targets, all features, -D warnings)
+tests of bank_system
+     Summary [   5.506s] 46 tests run: 46 passed, 1486 skipped
+default suite (workspace, all features)
+     Summary [ 814.838s] 3512 tests run: 3512 passed (3 slow), 96 skipped
+```
+
+## Not done
+
+- No long run: the rule and its values are the same.
+- No check of the group table's `node` column at load (see above).

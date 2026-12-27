@@ -48,7 +48,7 @@ raw materials propagate to finished goods, and each node's specialties give ever
 - [Confirmed] Unpaid debt leads to seizure of collateral facilities after a grace period (DEC-033,
   DEC-037).
 - [Confirmed] A seized facility is auctioned (the player may bid); with no winning bid it goes to a new NPC
-  operator (DEC-039).
+  operator (DEC-039), a family of its node, its nation or its continent, in this order (SYS-BANKING).
 - [Confirmed] Facilities pay a weekly upkeep (wages), which can push cash below zero (DEC-051).
 - [Confirmed] A facility whose cash stays below zero for 5 consecutive weeks goes bankrupt (DEC-051).
 - [Confirmed] When the player loses a facility, they can still empty its warehouse for a period; what is

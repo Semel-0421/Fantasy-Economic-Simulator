@@ -81,6 +81,16 @@ faster than its cash at the risk of losing what it owns.
 - [Confirmed] After a grace period, an unpaid loan leads to seizure of the collateral (DEC-037, DEC-038).
 - [Confirmed] A seized facility is auctioned; the player may bid. With no winning bid it is sold to a new
   NPC operator (DEC-039). A player's facility that goes bankrupt is auctioned the same way (DEC-145).
+- [Confirmed] Each week from the closing turn on, the facility goes to the first that can pay (user,
+  2026-12-27): the player's bid at the reserve or above; the family of its node; the richest family seated in
+  its nation; the richest seated on its continent. A family is a private enterprise that is not the player's;
+  guilds, companies and nobles do not buy here. It needs the coins for the reserve and its new manager's
+  starting cash, and an asking price above that sum. Equal cash: the lowest group id.
+- [Confirmed] While nobody buys, the reserve falls in steps down to a floor (user, 2026-12-27). A family pays
+  the lowered reserve, the player the bid. No family is founded for an auction, no facility is removed, and
+  the bank ends no auction by itself.
+- [Confirmed] A winning bid also brings a facility cash below zero to zero (user, 2026-12-27). The arrears are
+  read at the close. If the player cannot pay both, the bid does not win that week and stays in the auction.
 - [Confirmed] Proceeds left after repaying the debt are the residual: they are paid to the facility's holders by
   share, and its shares are cancelled (DEC-145; before it they went to the bank, DEC-039).
 - [Draft] Interest rates, fee rate, loan-to-value ratio, term and grace period start as placeholder
@@ -199,7 +209,8 @@ faster than its cash at the risk of losing what it owns.
 
 - [Draft] Placeholders: starting reserves 10% of each continent's coin supply split over its nations;
   exchange fee 3%; loan interest 10% a year, 52-week term, loan-to-value 50%;
-  grace 4 weeks; auction 2 weeks with a reserve price of 80% of the facility's value; facility values
+  grace 4 weeks; auction 2 weeks with a first reserve of 80% of the facility's value, which then falls every
+  4 weeks by 10% of the reserve before, down to 30% of the first and never below 1 coin; facility values
   3,000 / 8,000 / 5,000 per tier and level (`bank.*`, `facility.<tier>.value`).
 - [Draft] Claude's proposals, built in P9:
   - Deposits sit in the bank's custody, beside the state's reserve, so a withdrawal needs the balance alone
@@ -215,8 +226,9 @@ faster than its cash at the risk of losing what it owns.
     branches), then the ship, then shares and land (DEC-130), then facilities, until the debt is covered. Cargo is sold at the nearest market; what
     exceeds the debt goes to the bank. Debt left after all assets stays owed. Only auctions for the
     player's own loan count as covering it.
-  - A winning bid is paid when the auction closes, from the coins and then the deposits of the
-    facility's continent; without a winning bid an NPC buys at the reserve price.
+  - A winning bid is paid when the auction closes, and the arrears with it, from the coins and then the
+    deposits of the facility's continent, never from the margin of a short sale; without a winning bid a
+    family buys at the reserve of that week.
 - [Draft] Claude's proposals, built in P9b:
   - A nation's money total is the positive cash held at its nodes (player, merchant groups, facilities,
     interest groups) plus its bank's reserve and the deposits it keeps. Coins
@@ -362,8 +374,11 @@ P9 built the player's banking; P9b added NPC loans, money totals, records, stati
   its cash does. A secured bill or a request in flight holds it. A new group takes the lots at their book cost
   (0 where it is unknown), as it does the crops; the old group that buys back keeps its own cost lines. What the
   facility owes for the storage of its lots is a charge on them: the close neither settles it nor asks it of the
-  buyer. A won bid starts the facility's tax year and its count of weeks in debt afresh, but settles no negative
-  cash. The week's company-tax postings belong to whoever held the facility when each was made.
+  buyer. A won bid starts the facility's tax year and its count of weeks in debt afresh. The sale settles any
+  arrears (DEC-109), for the player too: they are paid in as the owner's contribution, before the tax year
+  starts. `AuctionTable` stores the first reserve; `reserve_at` gives that of a turn to the close, the bid check
+  and the sum a player's loan expects. A family that buys away from its seat runs the facility as any group with
+  a seat elsewhere does. The week's company-tax postings belong to whoever held the facility when each was made.
 - `NpcLoanTable` (persistent, with a borrower lookup) holds NPC loans; `BankSystem` services them and lends
   to NPCs below zero each week (a managed scan, about 0.3 ms per full-scale turn). `NpcLending` holds the
   shared lending and seizure steps; `AuctionTable` (version 2) marks whether a sale repays the player's

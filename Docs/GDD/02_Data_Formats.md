@@ -312,7 +312,8 @@ changing a default in code does.
 | bank.initial_reserve_permille, bank.exchange_fee_permille | 100, 30 | starting reserves (share of coin supply), exchange fee ([Draft]) |
 | bank.loan_interest_permille, bank.loan_term_weeks, bank.loan_to_value_permille, bank.grace_weeks | 100, 52, 500, 4 | loans ([Draft]) |
 | statutory.<kind>_permille | 1000 each | a kind of debt's share of the base rate (`bank.loan_interest_permille`): the yearly interest of such a debt while it is unpaid after the week it was due, 0 for none. The kinds: wage, toll, company_tax, company_tax_refund, severance_tax, upkeep, route_fee, advance_refund, shipper_damages, consignor_damages, partner_capital, insurance_claim, commission ([Draft]) |
-| bank.auction_weeks, bank.auction_reserve_permille | 2, 800 | auction of seized facilities ([Draft]) |
+| bank.auction_weeks, bank.auction_reserve_permille | 2, 800 | auction of seized facilities: weeks to the closing turn, first reserve as a share of the facility's value ([Draft]) |
+| bank.auction_cut_weeks, bank.auction_cut_permille, bank.auction_floor_permille | 4, 100, 300 | an auction past its closing turn: every so many weeks (at least 1) the reserve falls by this share of the reserve before, down to the floor, a share of the first reserve (both 0 to 1000) ([Draft]) |
 | bank.state_reserve_target_permille, bank.state_spending_permille | 2000, 20 | reserve target as a multiple of the nation's share of the initial reserve share of the coin supply; weekly share of the reserve above it spent as public wages ([Draft]) |
 | facility.dividend_buffer_weeks, facility.dividend_permille | 26, 100 | weeks of costs a facility keeps; weekly share of the cash above it paid as dividends ([Draft] values from DEC-061) |
 | groups.payout_permille | 800, sample data 500 (DEC-112) | share of its dividends a group passes to its home node's households ([Draft]) |

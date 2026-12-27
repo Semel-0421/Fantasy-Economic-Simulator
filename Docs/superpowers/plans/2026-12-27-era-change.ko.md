@@ -1,6 +1,6 @@
 > **짓는 때:** 시간 증가 수리의 3단계가 닫히기 전에는 아무것도 짓지 않습니다. 묶음 A가 모든 시대를 한 번에 불러와, 그 단계의 관문이 재는 시간과 메모리를 움직이기 때문입니다. 그 뒤, N2 말고는 1시대 규칙을 바꾸지 않는 묶음 A와 B는 기다리는 네 계획(성향, 지역 길드, 위엄, 건축 경쟁)보다 먼저 짓는 것이 가장 좋고, 묶음 C부터 H까지는 그 계획들 다음, 밸런스 패치 바로 앞입니다. 날은 상위 세션이 정합니다. 그때까지는 문서일 뿐입니다. **[검토 3]**
 >
-> **상태:** 연구 체계가 들어간 설계를 사용자가 승인하고 상위 세션의 검토를 통과한 뒤, 2026-12-27에 새로 썼습니다. 이 계획에 대한 상위 세션의 검토(12-28)는 네 가지에서 막았습니다. 그 네 가지와 나머지 지적을 고쳐 넣었고, 고친 곳마다 **[검토 3]**을 붙였으며 끝에 목록이 있습니다. 다음: 상위 세션이 이곳들을 보고, 그다음 반론 검토를 한 번 받습니다. 영어 원본: `2026-12-27-era-change.md`. 코드 블록은 원본과 같습니다.
+> **상태:** 연구 체계가 들어간 설계를 사용자가 승인하고 상위 세션의 검토를 통과한 뒤, 2026-12-27에 새로 썼습니다. 이 계획에 대한 상위 세션의 검토(12-28)는 네 가지에서 막았습니다. 그 네 가지와 나머지 지적을 고쳐 넣었고, 고친 곳마다 **[검토 3]**을 붙였으며 끝에 목록이 있습니다. 상위 세션의 두 번째 확인에서 네 가지는 고쳐졌고, 고칠 곳 일곱이 더 나왔습니다. 그곳에는 **[검토 4]**를 붙였고 목록도 따로 있습니다. 다음: 상위 세션이 그 일곱 곳을 읽고, 그다음 반론 검토를 한 번 받습니다. 영어 원본: `2026-12-27-era-change.md`. 코드 블록은 원본과 같습니다.
 
 # 플레이 중 시대 변화: 구현 계획
 
@@ -82,7 +82,7 @@
 |---|---|---|
 | `TradeState`, `agents.eras` | 기본 재화별 `in_trade`, `figure`(1시대 시작 때 1000). 시장 칸별 `wishes`(이번 분기에 찾았지만 없던 기계). 곡선 | 2, 11, 10, 23 |
 | `Research`, `agents.research` | 낸 사람과 `finished`가 있는 점수. 연구가 있는 연구소. 권리, 거저 쌓이는 점수, 다른 국가의 사용권. 국가가 고른 항목. 기술 수준 | 2, 13, 14, 17, 16, 18 |
-| `FacilityTable`, 버전 6 | `method`, `method_turn`. `due`, `closed`. `opened` | 4. 20. 22 |
+| `FacilityTable`, 버전 6 | `method`, `method_turn`. `due`, `closed` **[검토 4]** | 4. 20 |
 | `StandingCrops`, 그대로 | `Closing`의 네 번째 값 `WhenFree` **[검토 3]** | 20 |
 | `LandState`, 버전 2. `world.works`, 다음 버전 | `closed: Vec<ClosedPlot>`. `Work.facility` | 21 |
 | `MarketStore`, 저장하지 않고 `TradeState`에서 채움 | `good_in_trade`, `good_usual_price`. 고정값 `good_full_demand`(모두 등급별 재화 번호) | 2, 11 |
@@ -154,9 +154,9 @@
 | 37 | 다른 국가에서 산 사용권(R14) | 집단이 영원히 갖고, 작업장의 국가가 그 항목을 끝내지 못한 곳이면 어디서나 통합니다. 로열티는 산 권리를 따릅니다. 그 권리가 끝나면 더는 내지 않습니다 |
 | 38 | 품질 | 점수를 저장하고 수준은 거기서 나옵니다. 한도는 집단 자신의 장소가 속한 국가에 묻습니다 |
 | 39 | 첫 에테르 광산(A2) | "허락되는" 곳은 `site_on_land`에 이 종류만 물었을 때 받아 주는 곳입니다: 광맥, 땅, `state_max_per_node` 안의 자리. "낼 수 있다"는 `state_excess >= cost_of`이며 `start_next`에서 이 사업에만 묻습니다. 나머지는 지금의 `spendable` 그대로입니다 **[검토 3]** |
-| 40 | 닫을 차례가 된 작업장(X2) | 두 가지를 나눕니다 **[검토 3]**. `due`는 마지막으로 표시된 주입니다. 닫기, 압류, 판매를 거쳐도 행에 남으며 X3가 이것을 셉니다. 지금 떠나는 중인지는 지금 있는 `Closing`에 적습니다. 새로 맡는 것은 없고, 형편이 나아져도 취소되지 않습니다. 경매나 구매로 주인이 바뀌면 상태는 지워지고 주는 남습니다 |
+| 40 | 닫을 차례가 된 작업장(X2) | 두 가지를 나눕니다 **[검토 3]**. `due`는 마지막으로 표시된 주입니다. 이 규칙이 그 행을 표시했다는 뜻이며, 닫기, 압류, 판매를 거쳐도 행에 남습니다. X3는 그런 행 가운데 아직 떠나는 중이거나 닫은 것이 있는지 묻습니다 **[검토 4]**. 지금 떠나는 중인지는 지금 있는 `Closing`에 적습니다. 새로 맡는 것은 없고, 형편이 나아져도 취소되지 않습니다. 경매나 구매로 주인이 바뀌면 상태는 지워지고 주는 남습니다 |
 | 41 | **땅을 가져오기**(X2) | 새 작업장은 `used`에서 그 땅의 자리를 이어받고, 도시의 새 땅은 `used`를 올립니다. `offered`는 조건과 땅값의 희소함을 묻는 곳에서 닫은 땅도 파는 땅으로 셉니다. 가계의 재산은 `free` 그대로. 닫은 땅에는 장부 가치가 없고(상각과 함께 사라짐), 판 값은 그 주의 이득이며 `Purchase`로 냅니다 |
-| 42 | **국가와 닫은 땅** | 국가 사업은 지금처럼 새 땅을 열고(`state_projects` 606-609) 닫은 땅을 가져가지 않습니다. 농지가 닫은 농장의 타일에 설 때만, 타일과 땅을 함께 가져갑니다. 보조금 작업장은 지금 빈 땅을 가져가므로(`subsidies` 390-392) X2를 따릅니다 **[검토 3]** |
+| 42 | **국가와 닫은 땅** | 국가 사업은 지금처럼 새 땅을 열고(`state_projects` 606-609) 닫은 땅을 가져가지 않습니다. 농지가 닫은 농장의 타일에 설 때만, 타일과 땅을 함께 가져갑니다. `state_land_max`에 닿은 마을에서는 그 타일에만 설 수 있습니다 **[검토 4]**. 보조금 작업장은 지금 빈 땅을 가져가므로(`subsidies` 390-392) X2를 따릅니다 **[검토 3]** |
 | 43 | **사라진 전 주인**(상위 세션의 메모 c) | 과제 21을 보십시오. 땅은 규칙이 집단의 재화를 보내는 곳으로 갑니다. 새 규칙도, 사용자에게 물을 것도 없습니다 |
 | 44 | 어느 행을 다시 쓰나(X5) | 닫은 지 2년이 지났고, 땅이 팔렸고, 가리키는 표가 없는 행 가운데 `closed`가 가장 작은 것, 그다음 번호가 작은 것. `last_era() > 1`일 때만 |
 
@@ -300,12 +300,12 @@ impl SimulationBuilder { pub fn from_data_in(source: &dyn DataSource, span: EraS
 
 ### 과제 4: 작업장마다 자기 방식을 돌리기(M1, M8, S1, S3)
 
-**파일:** 고침 `S/agents/facilities.rs`, `S/agents/production/{lines,lines_cache,mod,seed}.rs`, `S/agents/{input_store,demand_forecast,credit_system,asset_prices,contract_system,policy_system,groups,investment}.rs`, `S/agents/start/{crops,balances}.rs`, `S/agents/start/history/effects.rs`, `S/economy/mining_rights.rs`. 만듦 `tests/methods.rs`.
+**파일:** 고침 `S/agents/{columns,facilities}.rs`, `S/agents/production/{lines,lines_cache,mod,seed}.rs`, `S/agents/{input_store,demand_forecast,credit_system,asset_prices,contract_system,policy_system,groups,investment}.rs`, `S/agents/start/{crops,balances}.rs`, `S/agents/start/history/effects.rs`, `S/economy/mining_rights.rs`. 만듦 `tests/methods.rs`.
 
 **인터페이스, 만드는 것:**
 
 ```rust
-// native_table!, version 6: since 6 { method: u8 = 1 } since 6 { method_turn: i32 = -1 }
+// columns.rs: native_table! takes any number of `since` blocks. Version 6: since 6 { method: u8 = 1 } since 6 { method_turn: i32 = -1 }
 pub struct NewFacility { /* today's fields */ pub method: u8, pub method_turn: i32 }
 impl FacilityTable {
     pub fn recipe_of<'d>(&self, db: &'d GameDatabase, f: usize) -> &'d RecipeDef;      // the one way to a workshop's recipe
@@ -317,6 +317,7 @@ pub struct SeedSite { /* today's fields */ pub method: u8 }  // new_at takes it;
 
 - 시설 `f`를 아는 곳은 모두 `recipe_of`를 씁니다: 생산 줄, 캐시, 씨앗, 재료 창고, 예측, 필요 현금, 가치, 계약, 보조재 자리, `site_capacity`. 종류만 아는 곳은 그 장소에서 쓸 수 있는 가장 새 시대로 `method(..)`를 씁니다.
 - 투자자도 서 있는 작업장을 볼 때는 같습니다 **[검토 3]**: 확장(`weigh_expansions` 491)과, 용도 변경 전의 작업장이 버는 것(`weigh_new_uses` 539)은 그 행의 레시피를 읽습니다. 새 작업장과 새 용도 쪽은 종류만 압니다.
+- `native_table!`(`columns.rs` 116)은 지금 열 하나짜리 `since` 묶음을 하나만 받습니다. 이제 몇 개든 받으며, 적힌 차례대로 저장하고 읽습니다. 지금 하나를 쓰는 표 넷은 바뀌지 않습니다. 이 과제가 열 둘, 과제 20이 둘을 더합니다 **[검토 4]**.
 - 방식은 캐시 열쇠(`LinesKey`와 `KeyView`의 `facility_method: Vec<u8>`), 쌍둥이 열쇠(`first_of: IntMap<(i32, i32, u8), _>`), `add_facility`, `lines_of_one`에 들어갑니다. `database_inputs`는 모든 방식을 적습니다.
 
 - [ ] **1단계: 실패하는 시험.** `methods.rs`, 세계 (1, 2), 2시대를 끝낸 상태, 방식은 손으로 정함:
@@ -330,6 +331,7 @@ pub struct SeedSite { /* today's fields */ pub method: u8 }  // new_at takes it;
 #[test] fn a_sold_workshop_keeps_its_method()                   // auction to another group: method, method_turn and output as before
 #[test] fn an_expansion_weighs_the_method_that_runs()          // two bakeries of one group, one on bakery_e2: gain of a level by its own recipe; the same for the earnings before a new use
 #[test] fn methods_come_back_from_a_save()
+#[test] fn several_added_columns_come_back_in_order()          // in columns.rs, a table with three `since` blocks: written and read; from the version before: each its own default
 ```
 
 - [ ] **2~4단계:** `cargo nextest run -p fes-sim --all-features methods`, 전체 시험, "바뀐 것 없음". **5단계:** 커밋 "Eras: a workshop runs its own method".
@@ -449,6 +451,7 @@ pub struct MethodView { pub era: u8, pub running: bool, pub gain: i64, pub royal
 ```rust
 // S/agents/plots.rs: today's four ways to take a plot become one. Task 13 adds the research house, Task 21 the closed plots
 pub(crate) enum Plot { Town { price: i64 } }
+impl Plot { pub(crate) fn cost(&self) -> i64; }                 // all the founder needs for it: what every money check before a founding asks
 pub(crate) fn plot_for(world: &WorldState, (nodes, config): (&NodeTable, &SimulationConfig), node: i32, buyer: Account) -> Option<Plot>;
 pub(crate) fn take_plot(world: &mut WorldState, plot: Plot, node: i32, buyer: Account, kind: TransferKind) -> i64;   // coins paid
 /// The best method open to a new workshop of `def` at the site (decisions 9 and 15).
@@ -488,7 +491,7 @@ impl MethodShares {
 - 후보: 지금 방식이 아니고 재료가 손에 있는(결정 12) `usable` 방식. 이득: `weekly_gain`에 결정 10을 더한 것, 검약형은 `AidUse::Never`. 고르기: 결정 9. 이 묶음에서는 끝난 항목에 권리가 없으므로 `right_over`가 참입니다.
 - 돈: 예비금을 넘는 자기 돈, 그다음 투자자가 하는 대로 회사채(`offered`, `CompanyRooms::room`, `raise`). 검약형과 국가는 회사채를 쓰지 않습니다. 전부가 아니면 아무 일도 없습니다.
 - 기계가 모자람: 결정 11. `demand_forecast`가 `wishes`를 그 칸의 `industry`에 더하고 비웁니다.
-- `MethodShares`는 행에서 만들며, 많아야 한 주에 한 번, 처음 묻는 쪽이 만듭니다(`of_week`). 만든 주를 적어 서비스에 두고, 저장하지 않으며, 다른 주에는 쓰지 않습니다. 연구(`LATE + 4`), 이 검토(14), 세금(15)이 그 하나를 함께 쓰므로, 한 주의 모두가 그 주에 처음 물었을 때의 비율을 봅니다 **[검토 3]**. 더 오래 갖고 있으면 불러온 세계의 비율이 계속 돈 세계와 달라집니다. 화면용 보기는 자기 것을 만듭니다.
+- `MethodShares`는 행에서 만들며, 많아야 한 주에 한 번, 처음 묻는 쪽이 만듭니다(`of_week`). 만든 주를 적어 서비스에 두고, 저장하지 않으며, 다른 주에는 쓰지 않습니다. 연구(`LATE + 4`, 과제 14부터), 이 검토(14), 세금(15, 과제 20부터)이 그 하나를 함께 쓰므로, 한 주의 모두가 그 주에 처음 물었을 때의 비율을 봅니다 **[검토 3]**. 더 오래 갖고 있으면 불러온 세계의 비율이 계속 돈 세계와 달라집니다. 화면용 보기는 자기 것을 만듭니다.
 
 - [ ] **1단계: 실패하는 시험:**
 
@@ -508,7 +511,7 @@ impl MethodShares {
 #[test] fn the_players_command_goes_first()                      // one place left under M5, command and a due review in the same week: the player changes, the owner does not
 #[test] fn a_solith_mine_under_a_full_quota_sees_no_gain()       // share == today's yearly output: no change; share twice that: change
 #[test] fn one_and_eight_workers_agree()                         // 60 weeks from a finished era 2, equal save bytes; assert_conserved each week
-#[test] fn the_shares_are_built_once_a_week()                    // probe: 1 in a week with looks, research and tax; anew the week after
+#[test] fn the_shares_are_built_once_a_week()                    // probe: 1 in a week with several looks; anew the week after. Research and tax join in Tasks 14 and 20
 #[test] fn a_save_between_two_reviews_goes_on_the_same()         // at weeks 5 and 13 of a quarter
 ```
 
@@ -626,7 +629,7 @@ PlayerCommand::{FoundResearchHouse, RaiseResearchHouse { slot: u8 }, StartResear
 
 ### 과제 14: 권리(R10~R13, M6, S5)
 
-**파일:** 만듦 `S/agents/research/rights.rs`, `tests/research_rights.rs`. 고침 `S/agents/research.rs`(`may_use`), `S/agents/eras/{review,change}.rs`, `S/agents/recipe_profit.rs`, `S/agents/production/{job,job/crop,upkeep,first_costs}.rs`, `S/agents/{income_tax,asset_prices}.rs`, `S/agents/intermediation/hiring/succession.rs`(`mark_closed` 951), `S/commands/research.rs`, `S/stats/{journal,save,cash_tables}.rs`, `S/stats/macro_accounts/lines.rs`, 과제 13의 소식 파일.
+**파일:** 만듦 `S/agents/research/rights.rs`, `tests/research_rights.rs`. 고침 `S/agents/research.rs`(`may_use`), `S/agents/eras/{review,change}.rs`, `S/agents/recipe_profit.rs`, `S/agents/production/{mod,job,job/crop,upkeep,first_costs}.rs`, `S/agents/{income_tax,asset_prices}.rs`, `S/agents/intermediation/hiring/succession.rs`(`mark_closed` 951), `S/commands/research.rs`, `S/stats/{journal,save,cash_tables}.rs`, `S/stats/macro_accounts/lines.rs`, 과제 13의 소식 파일.
 
 **인터페이스, 만드는 것:**
 
@@ -647,9 +650,9 @@ PlayerCommand::SellRight { nation: i32, tech: TechId }
 ```
 
 - 이제 `may_use`: 끝나지 않음: `None`(다른 국가의 것은 과제 17). 끝났고 권리가 없거나 묻는 쪽이 `free`에 있음: `Free`. 국가의 권리이거나 판 권리: `Royalty`. 혼자 쓰는 권리: `None`, 다만 국가의 광산(`is_mine(def)`, 국가나 그 국영 기업이 물을 때)은 `Royalty`. 그래서 `may_use`가 종류를 받습니다. 국영 기업의 다른 작업장은 다른 모두처럼 막힙니다(N1) **[검토 3]**. 이미 그 방식으로 도는 작업장에는 다시 묻지 않고, `owed_to`에 따라 냅니다.
-- 한 주의 로열티: 결정 35. 작업장은 자기가 돌리는 방식의 항목에만 냅니다. `RecipeSite`는 `Terms`로 받으므로 검토, 세우기, 미리보기가 모두 셉니다. `ResearchSystem`은 R11의 선택 전에 `MethodShares::of_week`를 받습니다 **[검토 3]**.
+- 한 주의 로열티: 결정 35. `Upkeep`에 필요한 것은 새 필드이며, `production/mod.rs`가 그것을 만드는 곳(638-652)에서 채웁니다 **[검토 4]**. 작업장은 자기가 돌리는 방식의 항목에만 냅니다. `RecipeSite`는 `Terms`로 받으므로 검토, 세우기, 미리보기가 모두 셉니다. `ResearchSystem`은 R11의 선택 전에 `MethodShares::of_week`를 받습니다 **[검토 3]**.
 - 플레이어가 아닌 주인의 R11: 권리가 시작될 때, 그리고 혼자 쓰는 동안 새해마다. 로열티: 업종 전체에 대한 결정 32. 잃는 것: 자기 작업장마다 그 항목의 이득에 (1 - 첫 산출물의 칸에서 자기 능력의 비율)을 곱한 것.
-- 끝: `ResearchSystem`의 처음에 `until <= turn`. 행이 사라지고, `gifts[tech]`가 켜지고, 그 항목의 낸 사람 목록이 지워집니다. 권리 없이 끝난 항목은 끝날 권리가 없으므로 `gifts`를 켜고 낸 사람 목록도 바로 지웁니다 **[검토 3]**. 새해마다 그 항목을 끝내지 못한 모든 국가에 `points * gift / 1000`을 `ResearchTree::gift`로 줍니다. 누구의 이름도 아니고 R9도 곱하지 않으므로, 10분의 1은 그대로 10분의 1입니다 **[검토 3]**.
+- 끝: `ResearchSystem`의 처음에 `until <= turn`. 행이 사라지고, `gifts[tech]`가 켜지고, 그 항목의 낸 사람 목록이 지워집니다. 권리 없이 끝난 항목은 끝날 권리가 없으므로 `gifts`를 켜고 낸 사람 목록도 바로 지웁니다 **[검토 3]**. 권리가 없는 항목은 두 가지입니다 **[검토 4]**: 아무도 10분의 1을 내지 않은 채 다 찬 항목(R13의 선물로 찼으면 `gifts`는 이미 켜져 있고, 아니면 조금씩 낸 사람이 열보다 많은 경우), 그리고 시작 전 시대의 항목(과제 12). 뒤의 것은 모든 국가가 이미 끝냈으므로 선물할 일이 없습니다. 새해마다 그 항목을 끝내지 못한 모든 국가에 `points * gift / 1000`을 `ResearchTree::gift`로 줍니다. 누구의 이름도 아니고 R9도 곱하지 않으므로, 10분의 1은 그대로 10분의 1입니다 **[검토 3]**.
 - `group_ended`는 `mark_closed`에서 부릅니다. 지금은 연구할 수 있는 집단이 사라지는 일이 없으므로 시험이 손으로 끝냅니다.
 - 세금: 결정 36, `collect`에서 작업장 다음, 지금의 `pay`로. 국채 한도는 세금만 읽으므로 국고로 가는 로열티는 한도를 움직이지 않습니다.
 - 가치(S5) **[검토 3]**: `asset_prices::weekly_earnings`가 그 작업장이 한 주에 낼 로열티를 뺍니다. 그래서 부르는 값과 주가가 함께 내려가고, 권리가 끝나면 다시 오릅니다. 집단은 주식을 내지 않으므로, 집단이 받은 것은 결정 36의 배당으로만 주인들에게 갑니다.
@@ -660,6 +663,7 @@ PlayerCommand::SellRight { nation: i32, tech: TechId }
 #[test] fn the_largest_giver_holds_it_for_five_years()            // A 15_000, B 7_500, C 2_499, state 1: holder A, free [A, B]; week 259: runs; week 260: over
 #[test] fn equal_points_go_to_the_lower_number_and_the_state_is_last()
 #[test] fn a_node_filled_by_the_gift_alone_is_free_at_once()      // no right, no royalty, over() is true, its list of givers is empty
+#[test] fn the_choice_of_the_holder_takes_the_shares_of_the_week() // probe of Task 10: a week with the choice of R11 and looks: 1
 #[test] fn a_kept_patent_stops_the_new_way_and_not_the_old()      // neighbour: NotOpen(Kept), no new type founded; its old method and bread go on; its workshop already on the method goes on and pays
 #[test] fn a_sold_right_and_the_states_let_everybody_in()
 #[test] fn the_royalty_is_a_twentieth_at_the_usual_price()        // 100 units at 40: 200 coins, after the wages, before the dividend; B pays nothing
@@ -746,7 +750,7 @@ pub(crate) fn state_points(excess: i64, private_lead: Option<(i64, i64)>, rules:
 
 ### 과제 17: 다른 국가의 사용권(R14)
 
-**파일:** 만듦 `S/agents/research/abroad.rs`, `tests/research_abroad.rs`. 고침 `S/agents/research.rs`(`may_use`), `S/agents/eras/{review,change}.rs`, `S/agents/production/upkeep.rs`, `S/commands/research.rs`.
+**파일:** 만듦 `S/agents/research/abroad.rs`, `tests/research_abroad.rs`. 고침 `S/agents/research.rs`(`may_use`), `S/agents/eras/{review,change}.rs`, `S/agents/production/{mod,upkeep}.rs`, `S/commands/research.rs`.
 
 **인터페이스, 만드는 것:**
 
@@ -763,7 +767,7 @@ PlayerCommand::BuyUse { nation: i32, tech: TechId }
 - 검토(과제 10)에서, 작업장의 국가가 끝내지 못한 항목의 방식도 `best_offer`가 있으면 후보가 됩니다. 첫 값은 비용에 들어가고 `carry_out`이 가장 먼저 냅니다. `MethodChange`에 `entry: Option<Offer>`를 더합니다. 집단이 없으면 제안도 없습니다.
 - 첫 값: `항목의 점수 * 200 * entry_fee / 1000`. `royalties`: 작업장의 주간 로열티에 권리가 남은 주를 곱한 것. 둘 다 그 주의 환율로 사는 쪽의 주화로 견줍니다.
 - `pay_across`는 세계, `NodeTable`, 설정만 받고 `Services`는 받지 않습니다. 예산(`ExchangeBudget::take`, `put_back`)과 환율은 세계에, 수수료는 설정에 있고, 나머지 둘은 `Upkeep`이 갖고 있습니다. 그래서 주화가 다른 로열티도 결정 35의 자리, 곧 `Upkeep::run`에서 배당 전에 냅니다 **[검토 3]**. `pay_exactly`나 `convert_and_pay`는 있는 그대로 쓰고, 주화가 같으면 `transfer`입니다. 환전 수수료는 사는 쪽이 냅니다.
-- 국가가 항목을 끝내지 못한 곳의 `may_use`: 샀고 그 권리가 아직 있으면 `Royalty { nation }`, 샀고 끝났으면 `Free`, 아니면 `None`. 국가가 끝낸 곳에서는 산 것을 더는 보지 않습니다.
+- 국가가 항목을 끝내지 못한 곳의 `may_use`: 샀고 그 권리가 아직 있으면 `Royalty { nation }`, 샀고 끝났으면 `Free`, 아니면 `None`. 국가가 끝낸 곳에서는 산 것을 더는 보지 않습니다. 이것이 R14의 마지막 문장("사는 쪽의 국가가 그 항목을 끝내면 다른 국가에 내던 로열티는 끝나고, 그날부터 그곳의 권리를 따릅니다")이며, 사는 쪽이 자기 국가에 둔 작업장을 말합니다. 같은 주인이 제삼국에 둔 작업장은 사용권을 그대로 갖고, 파는 쪽의 권리가 끝날 때까지 냅니다(결정 37) **[검토 4]**.
 - `abroad`는 끝없이 늘지 않습니다 **[검토 3]**: 집단이 끝나면 그 줄이 사라지고, 모든 국가가 그 항목을 끝낸 다음 새해에도 사라집니다(`finished(-1, tech)`). 그때는 아무도 그것을 물을 수 없습니다. 사는 쪽의 국가가 끝낸 것만으로는 모자랍니다. 결정 37에 따라 그 사용권은 제삼국의 작업장에 여전히 쓰입니다.
 
 - [ ] **1단계: 실패하는 시험.** `research_abroad.rs`:
@@ -777,7 +781,7 @@ PlayerCommand::BuyUse { nation: i32, tech: TechId }
 #[test] fn no_exchange_no_use()                                   // the exchange can change one coin less than the fee: nothing paid, no change; its next look asks again
 #[test] fn a_royalty_the_exchange_cannot_carry_is_not_owed()      // 200 due, 120 can be changed: 120
 #[test] fn the_use_outlives_the_right()                           // after the end: no royalty, a second bakery of the owner may change too
-#[test] fn at_home_the_right_of_the_place_counts()                // own nation finishes the node, a rival holds and sells: royalty to the rival, none abroad; the rival keeps: the owner's bakery on the method goes on
+#[test] fn at_home_the_right_of_the_place_counts()                // own nation finishes the node, a rival holds and sells: royalty to the rival, none abroad; the rival keeps: the owner's bakery on the method goes on; its bakery in a third nation without the node pays the seller abroad as before
 #[test] fn a_use_is_forgotten_when_nobody_can_ask_for_it()        // buyer's nation finished, a third not: stays, and serves a bakery there; all finished: gone at the new year; group ended: gone
 #[test] fn a_use_comes_back_from_a_save()
 ```
@@ -864,7 +868,7 @@ pub(crate) fn is_leaving(world: &WorldState, f: usize) -> bool;   // closing.rs:
 
 - 표시: `close_after_losses`가 센 작업장을 그해의 손실과 함께 넘깁니다. 마지막 작업장이 세금을 낸 다음 `mark_due`가 받습니다: `loss_years >= left_loss_years`, 민간의 것, 플레이어의 것이 아님, 이미 떠나는 중이 아님, `last_era() > 1`, 그리고 `left_behind`. X1의 둘째 까닭은 과제 6의 `used`가 `left_use_permille`보다 작은 것입니다.
 - 같은 주 **[검토 3]**: `agents.eras`는 세금보다 먼저 돌았습니다. 그래서 `income_tax`가 표시한 바로 다음, 새해의 장부를 열기 전에, 표시된 것 가운데 `can_close`인 곳을 스스로 닫습니다. `close_after_losses`의 끝부분을 `Taxer`의 함수로 빼서 둘이 함께 씁니다. `MethodShares::of_week`는 `Taxer`를 만들기 전에 받습니다.
-- X3: 지난 52주 안에 `due`가 적힌 행이 없는 장소에서만. `due`는 작업장이 어떻게 되든 행에 남으므로, 그 뒤에 닫거나 압류되거나 팔린 곳도 셉니다 **[검토 3]**.
+- X3는 표시가 아니라 닫기를 셉니다 **[검토 4]**: `due`가 있는 그 장소의 행 가운데 아직 떠나는 중이거나 지난 52주 안에 닫은 것(`turn - closed < 52`)이 `era.closures_per_place`보다 적을 때만 새로 표시합니다. 그래서 대출을 기다리는 작업장이 있으면 그 장소는 기다리고, 52주는 그 작업장이 닫은 날부터 셉니다. 압류되거나 팔린 작업장은 새 주인 밑에서 계속 일합니다. 닫은 것이 아니므로 세지 않습니다.
 - 아직 닫을 수 없는 곳에 표시가 하는 일은 지금 있는 `Closing`에 적으며, 네 번째 값 `WhenFree`를 더합니다 **[검토 3]**:
 
 | 닫을 차례가 된 작업장 | `Closing` | 닫을 때까지 |
@@ -888,12 +892,14 @@ pub(crate) fn is_leaving(world: &WorldState, f: usize) -> bool;   // closing.rs:
 #[test] fn an_older_way_than_half_of_its_trade_closes_it()        // third year of loss, 501 permille of its trade newer: closed at the new year; 500: open
 #[test] fn a_farm_nobody_needs_closes()                           // `used` 299 permille: closed; 300: open
 #[test] fn a_type_without_a_newer_way_is_not_behind()             // its trade is newer, the type has no method of that era
-#[test] fn one_a_place_and_the_greatest_loss_first()              // three due at a village: one now, one 52 weeks later
+#[test] fn one_a_place_and_the_greatest_loss_first()              // three due at a village, all free to close: one now, one 52 weeks later, one 52 weeks after that
+#[test] fn a_long_wait_counts_from_its_closing()                  // marked in week 0, held by a loan, closed in week 30: nobody marked in week 52, the next in week 104; still held in week 52: nobody either
 #[test] fn it_does_not_turn_into_another_trade()                  // repurposable stays 0; its goods go to its owner, its cash to its shareholders
 #[test] fn a_loan_makes_it_wait_and_it_takes_no_new_one()         // a bakery, due with 10 weeks of loan left: no new loan, contract, request, carriage or expansion; it works on; closed in the week the loan is paid
-#[test] fn an_unpaid_loan_leads_to_the_auction()                  // four weeks over: seized as today; the buyer's workshop is not leaving, `due` stays, no second one is marked there within 52 weeks
+#[test] fn an_unpaid_loan_leads_to_the_auction()                  // four weeks over: seized as today; the buyer's workshop is not leaving, `due` stays; it has not closed, so another may be marked there at the next new year
 #[test] fn a_new_kind_of_owner_clears_the_state_too()             // a workshop without group, bought: not leaving, `due` stays
 #[test] fn it_closes_in_the_week_of_the_tax()                     // free at the new year: marked and closed that week, the tax of the year paid first
+#[test] fn the_tax_takes_the_shares_of_the_week()                 // probe of Task 10: a new year with research, looks and marking: 1
 #[test] fn what_it_earned_since_the_new_year_is_taxed()           // due with a loan, profit 100_000, free in week 20: closed that week, company tax on 100_000 paid, the rest to its holders
 #[test] fn a_farm_brings_its_crop_in_first()
 #[test] fn a_farm_with_crop_and_loan_sows_no_more()               // crop in: AtYearEnd, nothing sown; the loan gone in week 30: closed that week, not at the year's end
@@ -916,7 +922,7 @@ pub(crate) fn is_leaving(world: &WorldState, f: usize) -> bool;   // closing.rs:
 pub struct ClosedPlot { pub node: i32, pub since: i32, pub owner: Account, pub facility: i32 /* -1: a research house */ }
 LandState.closed: Vec<ClosedPlot>                              // in the order of closing; "agents.land", version 2
 impl LandState { pub fn offered(&self, n: usize) -> i32; }     // free(n) + closed plots there
-pub(crate) enum Plot { Own { at: usize }, Former { at: usize, price: i64 }, Town { price: i64 } }   // plot_for picks in this order
+pub(crate) enum Plot { Own { at: usize }, Former { at: usize, price: i64, fee: i64 }, Town { price: i64 } }   // plot_for picks in this order; cost() of Former: price + the exchange's fee
 pub(crate) fn plot_closed(world: &mut WorldState, node: i32, owner: Account, facility: i32);
 pub(crate) fn pass_on(world: &mut WorldState, from: Account, to: Account);              // decision 43
 Work.facility: i32                                             // "world.works": the workshop that stands on it, -1 none
@@ -927,7 +933,10 @@ Sold::{Lot { cell: i32, sequence: u64 }, Plot { facility: i32 }}   // merchants/
 - 조건(`investment` 638, 718, `subsidies` 438, `places` 212, `house_quote`)과 `fundamental`의 희소함에는 `free` 대신 `offered`. 가계의 재산(`asset_markets` 377-387)은 `free` 그대로입니다.
 - `world.works`는 `Work.facility` 때문에 버전 3, 건축 경쟁이 아직 합쳐지지 않았으면 2가 됩니다 **[검토 3]**. 가문이 세운 농장의 지분 행(성향 계획 과제 10)은 그 계획대로 닫거나 경매될 때 사라지고, 땅은 다른 곳처럼 `heir_of`를 따릅니다.
 - `take_plot`: `Own`은 아무것도 내지 않고, `Former`는 그날의 `land_price`를 땅 주인에게 냅니다. 둘 다 목록에서 빼고 `used`는 그대로 둡니다. `BuyPlot`은 `player_plots`로 옮기고 `used`를 내립니다.
-- 타일: `open_facility`가 `Work.facility`를 적습니다. 땅이 목록에 있는 동안 `free_land`는 그 타일을 빈 것으로 셉니다. 누가 땅을 가져가든 그 시설물은 사라집니다(`TileWorks`). 그 위의 농지 사업은 결정 42. 그때 `opening_costs`에 땅값이 들어가고, `open_facility`는 `land_level`, `plots`, `used`를 그대로 둡니다. 닫은 농장이 셋 모두에 이미 들어 있기 때문입니다. 그러지 않으면 마을이 농장을 갈아 세우기만 해도 `state_land_max`에 닿습니다 **[검토 3]**.
+- 타일: `open_facility`가 `Work.facility`를 적습니다. 농장의 땅이 목록에 있는 동안 `free_land`는 그 타일을 빈 것으로 세되, 농지에만 내줍니다(`fits`). 다른 타일은 그 땅을 누가 가져간 뒤에야 빕니다 **[검토 4]**. 누가 땅을 가져가든 그 시설물은 사라집니다(`TileWorks`). 그 위의 농지 사업은 결정 42. 그때 `opening_costs`에 땅값이 들어가고, `open_facility`는 `land_level`, `plots`, `used`를 그대로 둡니다. 닫은 농장이 셋 모두에 이미 들어 있기 때문입니다. 그러지 않으면 마을이 농장을 갈아 세우기만 해도 `state_land_max`에 닿습니다 **[검토 3]**.
+- `state_land_max`에 닿은 마을 **[검토 4]**: 지금 `neediest_land`(389)는 타일을 보기도 전에 그 마을을 건너뜁니다. 이제 `free_land`가 그런 곳에서는 닫은 농장의 타일만 내놓으므로, `some_type_fits`와 `site_on_land`의 타일 고르기도 그것만 봅니다. `neediest_land`가 단계를 묻는 것은 타일이 없는 데이터에서만 남습니다. 단계는 오르지 않습니다.
+- `land_level`은 마을 땅이 얼마나 개발되었는지이며(DEC-072: 그곳의 모든 1차 작업장의 생산을 올림) 농장의 수가 아닙니다 **[검토 4]**. 그래서 농장이 닫아도, 농장이 아닌 작업장이 그 땅을 가져가도 내려가지 않습니다. 한도에 닿은 마을에서는 그 땅에 다시 농장이 서지 않습니다.
+- 그런 타일에 계획된 농장은 땅을 잡아 둡니다 **[검토 4]**: 문을 열거나 포기할 때까지 `plot_for`는 그 땅을 건너뛰고 `offered`는 세지 않습니다. 그러지 않으면 그사이 다른 사람이 땅을 가져가서, 농장이 새 땅에 열리고 단계가 오르게 됩니다.
 
 **사라진 전 주인(결정 43).** 지금은 작업장을 가질 수 있는 집단이 사라지는 일이 없습니다. 사라지는 것은 운송업자와 무역 회사뿐이고, 둘 다 작업장을 세우거나 사지 않습니다. 그래서 이것은 그런 일이 생기는 날을 위한 규칙이며, 그런 재산을 이미 다루는 규칙에서 가져옵니다. *가진 것은 채권자를 위해 팔리거나, 소유권과 함께 넘어갑니다.* 땅도 재화처럼 재산이므로 같은 길로 갑니다. 재화가 넘어가는 자리마다 그 옆에서 호출 하나를 합니다.
 
@@ -941,6 +950,8 @@ Sold::{Lot { cell: i32, sequence: u64 }, Plot { facility: i32 }}   // merchants/
 
 시험 빌드에서 `mark_closed`는 닫은 집단의 이름으로 남은 땅이 없는지 확인합니다. 땅이 주화가 다른 사람에게 가 있으면 세우는 쪽이 `pay_across`(과제 17)로 전부 내고, 환전 수수료도 그 위에 냅니다(`FeePayer::Payer`. 지금의 모든 정액 지급과 R14처럼). 전 주인은 그날의 땅값을 온전히 받습니다 **[검토 3]**. 그 주에 바꿀 수 없으면 그 땅은 그 주에 건너뜁니다.
 
+고르기 전의 돈 확인도 그 수수료를 셉니다 **[검토 4]**: `plot_for`가 수수료를 `Plot::Former`에 넣고, 투자자(638, 718), 보조금(358, 479), `opening_costs`, `house_quote`, `places`는 땅값과 수수료를 합친 `Plot::cost()`를 묻습니다. 환전소가 그 주에 바꿀 수 있는 양은 아무것도 옮기지 않고 읽습니다(`ExchangeBudget::available_in_world`). 땅값은 건물값보다 먼저 냅니다. 그사이 다른 사람이 환전소를 다 썼으면 아무것도 내지 않고, 그 주에는 세우지 않습니다.
+
 - [ ] **1단계: 실패하는 시험.** `plots.rs`:
 
 ```rust
@@ -950,13 +961,16 @@ Sold::{Lot { cell: i32, sequence: u64 }, Plot { facility: i32 }}   // merchants/
 #[test] fn a_full_town_can_be_built_on_again()                    // free 0, one closed: `offered` 1, investor, subsidy and research house may found; the price is that of one plot for sale
 #[test] fn the_players_purchase_takes_it_too()                    // BuyPlot: former owner paid, player_plots + 1, used - 1
 #[test] fn a_workshop_without_group_leaves_it_to_the_households()
-#[test] fn a_closed_farms_tile_is_free_again()                    // the state's next farmland may stand there: it pays the plot; land_level, plots and used as before, so a village at state_land_max can still renew a farm
+#[test] fn a_closed_farms_tile_is_free_again()                    // the state's next farmland may stand there: it pays the plot; land_level, plots and used as before
+#[test] fn a_village_at_the_cap_renews_a_farm_and_opens_none()    // land_level == state_land_max: a closed farm on the list: farmland on its tile, level as before; none closed, or its plot gone to a bakery: no project, level as before
+#[test] fn no_mine_stands_on_the_tile_of_a_closed_farm()          // nor anything on that of a closed mine while its plot is on the list
+#[test] fn a_planned_farm_keeps_its_plot()                        // from the plan to the opening `offered` is 0 and a founder gets no plot; given up: 1 again
 #[test] fn a_closed_house_leaves_its_plot_the_same_way()
 #[test] fn every_way_of_closing_leaves_it()                       // left behind, after its crop, a worked-out mine in the history before week 0
 #[test] fn an_estate_of_a_company_sells_and_pays_its_debts()      // KIND_COMPANY_ESTATE: the price is in `pay_retained` by rank
 #[test] fn a_plot_passes_to_the_heir_with_the_goods()             // transfer_company_title: Merchant(row) is paid at the sale
 #[test] fn a_bankrupt_merchants_estate_waits_for_its_plot()       // inherit_goods: end_idle leaves the estate; sale: receipt to its batch, creditors paid, then it ends
-#[test] fn between_two_coins_the_exchange_pays_the_former_owner() // the day's price in full to the owner, the exchange's fee from the founder; it cannot this week: the founder gets the next plot
+#[test] fn between_two_coins_the_exchange_pays_the_former_owner() // the day's price in full to the owner, the exchange's fee from the founder; one coin short of price and fee: not chosen; the exchange cannot this week: the next plot
 #[test] fn no_closed_company_owns_a_plot()                        // after mark_closed
 #[test] fn plots_come_back_from_a_save()
 ```
@@ -965,7 +979,7 @@ Sold::{Lot { cell: i32, sequence: u64 }, Plot { facility: i32 }}   // merchants/
 
 ### 과제 22: 닫은 행을 다시 씀(X5)
 
-**파일:** 만듦 `S/agents/facilities/rows.rs`, `S/agents/facilities/rows_tests.rs`, `tests/rows_again.rs`. 고침 `S/agents/facilities.rs`(`opened`), `D/config/eras.rs`, `S/agents/{investment,subsidies,state_projects}.rs`(1094, 402, 638, 그리고 성향 계획의 `open_farm`), 아래 표마다 그 구조체 옆에 함수들(필드가 비공개이기 때문입니다).
+**파일:** 만듦 `S/agents/facilities/rows.rs`, `S/agents/facilities/rows_tests.rs`, `tests/rows_again.rs`. 고침 `D/config/eras.rs`, `S/agents/{investment,subsidies,state_projects}.rs`(1094, 402, 638, 그리고 성향 계획의 `open_farm`), 아래 표마다 그 구조체 옆에 함수들(필드가 비공개이기 때문입니다).
 
 **인터페이스, 만드는 것:**
 
@@ -976,9 +990,9 @@ pub(crate) struct RowTable {
     pub clear: fn(&mut WorldState, usize),                     // as for a row that never was; asserts for the first group
     #[cfg(any(test, feature = "testing"))] pub dump: fn(&WorldState, usize) -> String,   // all it holds of the row, the row number itself written as "f"
 }
-// native_table!: since 6 { opened: i32 = -1 }                 the turn a row was used again
 pub(crate) const ROW_TABLES: &[RowTable];
-pub(crate) const NOT_BY_ROW: &[&str];                          // keys of all other save sections
+pub(crate) enum NoRow { Fields(fn(&WorldState)), Reason(&'static str) }   // names every field of the section and does nothing else; or why that is not needed
+pub(crate) const NOT_BY_ROW: &[(&str, NoRow)];                 // all other save sections by key
 pub(crate) fn reusable_row(world: &WorldState, turn: i32) -> Option<usize>;             // the longest closed that qualifies
 /// Every founding in play goes through here: a row to use again, else a new one.
 pub(crate) fn open_row(world: &mut WorldState, services: &Services, new: NewFacility, title: (i32, i32)) -> usize;
@@ -986,8 +1000,8 @@ pub(crate) fn open_row(world: &mut WorldState, services: &Services, new: NewFaci
 
 - 다시 쓰는 행의 `open_row`: 모든 표의 `clear`, 그다음 `FacilityTable::add`와 같은 코드로 열들, 그다음 `set_facility_title`(그래서 `TitleChange`와 `OwnerChange`가 옛 기록과 새 기록을 가름), `restart_facility`. 새 행은 지금 길 그대로입니다. 시작(`start/spawn.rs`, `facilities.rs` 185, 248, 287)은 `add`를 그대로 씁니다.
 - `reusable_row` **[검토 3]**는 먼저 쉬는 기간이 지났고 땅이 팔린 닫은 행을 찾습니다. 그런 행이 있을 때만 첫 묶음의 표를 하나씩 한 번 훑습니다(`referred`가 자기가 가리키는 행을 모두 표시). 행마다 훑지 않습니다. 설정은 `era.row_rest_years`가 2보다 작으면 거절합니다.
-- 새 열 `opened`는 행을 다시 쓴 주이고, 첫 삶이면 -1입니다. 주가 적힌 기록이 `opened`보다 오래되었으면 전 작업장의 것입니다 **[검토 3]**.
-- 맵이 많은 구역은 그래도 하나를 숨길 수 있습니다 **[검토 3]**: `referred`, `clear`, `dump`는 자기 구역을 `..` 없이 모든 필드의 이름으로 풀어 씁니다. 그래서 나중에 더한 필드는, 누군가 어디에 속하는지 정하기 전에는 컴파일되지 않습니다.
+- 플레이어의 영수증에는 그 행의 번호가 끝까지 남지만, 작업장으로 영수증을 찾는 곳은 없습니다. `views/receipt`는 번호로 하나를 찾아 플레이어 자신의 금액만 보여 줍니다. 그래서 두 삶을 가를 것이 필요 없고, 여기 있던 열 `opened`는 뺐습니다 **[검토 4]**.
+- 맵이 많은 구역은 그래도 하나를 숨길 수 있습니다 **[검토 3]**: `referred`, `clear`, `dump`는 자기 구역을 `..` 없이 모든 필드의 이름으로 풀어 쓰고, 그 안의 구조체도 맵이 나올 때까지 똑같이 풉니다. `ContractTable.intermediation`과 그 안에 든 것이 그렇습니다 **[검토 4]**. 그래서 나중에 더한 필드는, 누군가 어디에 속하는지 정하기 전에는 컴파일되지 않습니다. `NOT_BY_ROW`의 구역도 똑같이 풀거나(`NoRow::Fields`), "국가마다 숫자 하나"처럼 풀지 않는 까닭을 적습니다(`NoRow::Reason`) **[검토 4]**.
 - 아래 목록은 12-27에 엔진의 표에서 만들었고, 상위 세션의 검토가 빠진 아홉 곳을 찾아 지금은 들어 있습니다. 그러니 만드는 사람은 그때의 코드로 모든 표를 다시 읽습니다. 빠뜨렸거나 나중에 생긴 구역은 `every_save_section_is_listed`가 막습니다.
 
 **행에 아직 걸린 것이 있음: 기다립니다(`referred`).** `clear`는 남은 것이 없음을 확인합니다. 표에 나머지를 지운다고 적힌 곳은 예외입니다.
@@ -1005,8 +1019,8 @@ pub(crate) fn open_row(world: &mut WorldState, services: &Services, new: NewFaci
 | 9 | `MiningRights` | 유효한 채굴권(`is_valid`). 효력이 끝난 행은 아무것도 막지 않습니다: 광산이 닫은 다음 주에 `drop_gone_mines`가 없애고, `clear`가 나머지를 지웁니다 **[검토 3]** |
 | 10 | `StandingCrops` | 서 있는 작물, 수확을 기다리는 닫기 |
 | 11 | `LandState.closed`, `TileWorks` | 아직 팔리지 않은 땅, `Work.facility` |
-| 12 | `BillRoom.secured` **[검토 3]** | `Account::Facility`인 `SecuredBill.borrower` |
-| 13 | `TermFunding` **[검토 3]** | 빌린 쪽. 대출과 함께 있습니다 |
+| 12 | `BillRoom.secured` **[검토 3]** | `Account::Facility`인 `SecuredBill.borrower`. `lender`는 언제나 집단이며, 저장이 다른 것을 받지 않습니다 **[검토 4]** |
+| 13 | `TermFunding`, `TermDeposits` **[검토 3]** | 빌린 쪽. 대출과 함께 있습니다. `TermDeposits.holder`도 `Account`입니다. 지금 예금하는 작업장은 없지만 저장은 받을 수 있으므로 함께 묻습니다 **[검토 4]** |
 | 14 | `BillTable.holder` **[검토 3]** | `bill_holder_facility(f)`, `stats/disclosure` 434에서 읽음. 지금은 시험 말고 더하는 곳이 없습니다 |
 | 15 | `MoneyOrders.from` **[검토 3]** | `Account::Facility`. 지금은 플레이어만 보냅니다 |
 
@@ -1014,7 +1028,7 @@ pub(crate) fn open_row(world: &mut WorldState, services: &Services, new: NewFaci
 
 | # | 표 | 행에 대해 담는 것 |
 |---|---|---|
-| 16 | `FacilityTable` | 모든 열. `method`, `method_turn`, `due`, `closed`, `loss_years`, `repurposable`, `warehouse_claim_until`, `negative_cash_weeks`도. `opened`는 적습니다 |
+| 16 | `FacilityTable` | 모든 열. `method`, `method_turn`, `due`, `closed`, `loss_years`, `repurposable`, `warehouse_claim_until`, `negative_cash_weeks`도 |
 | 17 | `StandingCrops.fields` | 밭의 상태 |
 | 18 | `InputStore.rows` | 칸 |
 | 19 | `IncomeTaxState` | `facility_start`, `facility_dividends` |
@@ -1031,7 +1045,7 @@ pub(crate) fn open_row(world: &mut WorldState, services: &Services, new: NewFaci
 | 25 | `ShareHistory` | 그 행의 가격과 주식 수가 새로 시작하고, 옛 해는 지웁니다 |
 | 26 | `HistoryLog.applied` | 0주 전의 기록이며 살아 있는 작업장을 위해 읽지 않습니다. 그대로 두고, 그 시험이 그렇게 말합니다 |
 | 27 | `stats.history`의 운송 손실(`CarryingLossKey.owner`) **[검토 3]** | 열쇠에 집단도 있으므로 숫자는 전 주인에게 남습니다 |
-| 28 | `ReceiptBook` **[검토 3]** | 영수증에 주가 있습니다. `opened` 전의 것은 전 작업장의 것이며, 작업장별로 영수증을 보여 주는 곳은 그것을 뺍니다 |
+| 28 | `ReceiptBook` **[검토 3]** | 영수증 번호로만 찾고 행으로는 찾지 않습니다. 그대로 두며, 이것을 까닭으로 `NOT_BY_ROW`에 적습니다 **[검토 4]** |
 
 목록에 없는 것: `metal_year.preempted`(국가별), 그리고 매주나 불러올 때 새로 만드는 것(`LinesKey`, `IdleWeek`, `InvestmentSystem`, 예측의 제작자 목록, `AidWeek`, `EconomicsMemo`).
 
@@ -1040,10 +1054,10 @@ pub(crate) fn open_row(world: &mut WorldState, services: &Services, new: NewFaci
 ```rust
 row_table_tests!(ROW_TABLES);                                     // one test a line of the table above: fill the table for a row, close it, wait two years, found: dump equals that of the same workshop in an appended row
 #[test] fn a_reference_keeps_the_row()                            // one case a table of the first group: with it None, without it Some(f); a lapsed mining right does not keep it
-#[test] fn every_save_section_is_listed()                         // names of ROW_TABLES and NOT_BY_ROW == keys of the save, no more, no less
+#[test] fn every_save_section_is_listed()                         // names of ROW_TABLES and NOT_BY_ROW == keys of the save, no more, no less; no reason is empty
 #[test] fn the_row_closed_longest_after_two_years()               // week 103: None; 104: Some; plot unsold: None
 #[test] fn old_payments_stay_with_the_old_owner()                 // statements of the former group for the year before: equal before and after
-#[test] fn an_old_receipt_names_the_former_workshop()             // receipt of week 10, row used again in week 200: not in the list of the new workshop; one of week 201 is
+#[test] fn an_old_receipt_stays_as_it_was()                       // the player bought from the workshop in week 10, row used again in week 200: views::receipt by its id gives the same before and after
 #[test] fn the_tables_are_asked_only_when_a_row_has_rested()      // probe: no closed row, or none two years old: 0 passes; 50 such rows: one pass a table
 #[test] fn a_share_price_starts_anew()                            // history of the row: no year before the founding
 #[test] fn the_table_does_not_grow()                              // 30 closings and foundings by hand, two years apart: count() as at the start
@@ -1153,7 +1167,25 @@ pub struct TechLine { pub tech: TechId, pub open: bool, pub points: i64, pub of:
 | R15 | 과제 10, 17, 20, 22 | `MethodShares`는 한 주에 하나. 표마다 한 번 훑기. 싼 조건 먼저. `abroad` 정리 |
 | R16 | "기다리는 계획과 함께 쓰는 곳" | 표, 그리고 `world.works`의 버전 |
 | N1, N2, N3 | 과제 3, 20, 9 | 메모리는 리눅스에서. `level > 0`. 국가가 세울 때도 M5 |
-| 빠진 표 아홉, 필드별 확인 | 과제 22 | 3, 9, 12~15, 20, 27, 28행, 열 `opened` |
+| 빠진 표 아홉, 필드별 확인 | 과제 22 | 3, 9, 12~15, 20, 27, 28행 |
 | 결정 31 | 결정 27, 31, 과제 15, 25 | 뺌 |
 
 **검토와 다르게 한 곳:** (가) R15는 사는 쪽의 국가가 항목을 끝내면 다른 국가의 사용권을 지우자고 했습니다. 결정 37에 따라 그 사용권은 제삼국의 작업장에도 쓰이므로, 모든 국가가 끝냈을 때나 집단이 끝났을 때 지웁니다. (나) B3의 판정은 닫을 차례가 된 농장이 지금의 `AtYearEnd` 농장처럼 기다린다는 것인데, 그 농장은 한 해에 한 번만 묻습니다. X2는 정리되는 첫 주라고 하므로, 닫을 차례가 된 곳은 매주 묻습니다.
+
+## 상위 세션의 두 번째 확인 뒤에 바뀐 것
+
+문서: `rust-port`의 `.superpowers/sdd/2026-12-27-era-change/plan-review-2.md`, `d5a277f8`의 계획을 읽은 것입니다. 일곱 가지를 먼저 코드에서 찾아보았고, 모두 맞습니다.
+
+| 지적 | 곳 | 한 일 |
+|---|---|---|
+| F1 | 과제 21, 결정 42 | 한도에 닿은 마을은 닫은 농장의 타일에 농장을 다시 세울 뿐, 다른 것은 못 함. `land_level`의 뜻 |
+| F2 | 과제 20, 결정 40 | X3는 닫기를 셈. 떠나는 곳이 닫을 때까지 기다리고, 그 뒤 52주 |
+| F3 | 과제 10, 14, 20 | `MethodShares`를 만든 횟수는 검토, 연구, 세금의 차례로 시험 |
+| F4 | 과제 4, 14, 17 | `native_table!`이 더한 열을 여럿 받음. `columns.rs`와 `production/mod.rs`를 파일 목록에 |
+| F5 | 과제 22 | 필드별 확인은 맵까지 내려가고 `NOT_BY_ROW`도 다룸. 어음의 빌려준 쪽과 정기 예금의 주인도 정리(12, 13행) |
+| F6 | 과제 22 | 작업장으로 찾는 곳이 없으므로, 시험은 영수증이 그대로인지 물음 |
+| F7 | 과제 9, 21 | 돈을 확인하는 모든 곳에 환전 수수료를 넣은 `Plot::cost()` |
+| R14의 마지막 문장 | 과제 17 | 이름을 밝히고 누구를 말하는지 적음 |
+| 권리 없는 항목 | 과제 14 | 밝혀 적음 |
+
+**상위 세션이 말하지 않았지만 함께 바뀐 셋:** (가) F1: 계획된 농장은 문을 열 때까지 땅을 잡아 두고, 닫은 농장의 타일에는 농지만 섭니다. 그러지 않으면 결국 단계가 오르거나 땅 하나를 두 번 셉니다. (나) F2: 압류되어 팔린 작업장은 닫은 것이 아니므로 더는 그 장소를 막지 않습니다. 판정에서 나오는 결과이며, 앞의 시험을 뒤집습니다. (다) F6: 열 `opened`를 읽는 곳이 달리 없어서 뺐습니다.

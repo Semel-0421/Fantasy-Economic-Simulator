@@ -14,6 +14,10 @@ This M3 client builds on the isolated integration of M2 480d61a4 and V44 b805224
 
 ## Windows
 
+For the opening, place the approved 45-second game file at `Tools/opening/out/opening.webm` or set `FES_OPENING_WEBM` to its local path. Use FFmpeg on PATH and fetch the LFS originals in `Tools/opening/public/title` and `Tools/opening/public/fonts/grenzegotisch`. The UI build copies the film and extracts its last frame. A source export includes the captions, font and title art. Supply the film separately.
+
+Without the file, the default development build warns and keeps the earlier title for source previews. An explicitly configured missing file fails the build. Run `node smoke.cjs <debug-executable> opening` to check the embedded opening in a temporary Windows profile. This check requires the film.
+
 Use MSVC Rust, rustfmt, Clippy, WebView2, Edge, Node 22+ and LFS originals. From Tools/v44/native run:
 
 ~~~powershell

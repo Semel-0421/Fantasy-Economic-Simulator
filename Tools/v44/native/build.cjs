@@ -16,6 +16,10 @@ const controllers = [...html.matchAll(/<script src="([\w.-]+\.js)"><\/script>/g)
   .map(match=>match[1]).filter(file=>!['paths.js','sprites.js','translate.js','names.js','adapter.js'].includes(file))
 let shell = html.replace('</head>','<link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="atlas7.css"><link rel="stylesheet" href="insights.css"><link rel="stylesheet" href="story.css"><link rel="stylesheet" href="preferences.css"></head>')
 for (const file of controllers) shell = shell.replace(`<script src="${file}"></script>`,'')
+if(require('./film-assets.cjs')(out)){
+  shell=shell.replace('</head>','<link rel="stylesheet" href="opening-film.css"></head>')
+    .replace('</body>','<script src="opening-film.js"></script></body>')
+}
 shell = shell.replace('<script src="paths.js">','<script src="money.js"></script><script src="english.js"></script><script src="paths.js">')
 write('index.html',shell.replace('</body>',`<script src="portraits.js"></script><script src="preferences.js"></script><script src="statistics.js"></script><script src="insights.js"></script><script src="story.js"></script><script src="banking.js"></script><script src="counter.js"></script><script src="listing.js"></script><script src="company.js"></script><script src="journey.js"></script><script src="locals.js"></script><script src="world-people.js"></script><script src="people-en.js"></script><script src="places.js"></script><script src="terrain.js"></script><script src="world-map.js"></script><script src="atlas.js"></script><script src="moments.js"></script><script src="desk.js" data-offline="${controllers.join(' ')}"></script></body>`))
 for (const file of ['money.js','english.js','locals.js','world-people.js','people-en.js','story.js','story.css','statistics.js','insights.js','insights.css','portraits.js','preferences.js','preferences.css','atlas7.css','desk.css','desk.js','places.js','terrain.js','world-map.js','atlas.js','journey.js','listing.js','company.js','banking.js','counter.js','moments.js']) fs.copyFileSync(path.join(__dirname,file),output(file))

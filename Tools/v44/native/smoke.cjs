@@ -57,14 +57,17 @@ async function run(saved,mode='trade'){
     assert(/^\d+$/.test(port) && endpoint.startsWith('/devtools/browser/'))
     browser=await chromium.connectOverCDP('ws://127.0.0.1:'+port+endpoint)
     const context=browser.contexts()[0]
-    if(mode==='installed')await context.setOffline(true)
+    if(mode==='installed'||mode==='opening')await context.setOffline(true)
     const page=context.pages()[0] || await context.waitForEvent('page')
     page.setDefaultTimeout(120000)
     page.on('pageerror', e=>console.error(e.message))
     page.on('console',m=>{if(m.type()==='error') console.error(m.text().slice(0,200))})
     try {
-      await page.waitForSelector('#desk:not(.entering) #start:enabled, .help43')
+      await page.waitForSelector('#openingFilm, #desk:not(.entering) #start:enabled, .help43')
       assert.equal(new URL(page.url()).hostname,'tauri.localhost')
+      if(mode==='opening')return await require('./film.test.cjs').checkFilm(page)
+      if(await page.isVisible('#openingFilm'))await page.keyboard.press('Escape')
+      await page.waitForSelector('#desk:not(.entering) #start:enabled, .help43')
       assert(await page.locator('#start').isEnabled({timeout:2000}))
       const read=async()=>{
         await page.locator('main:not([inert])').waitFor()
@@ -89,6 +92,7 @@ async function run(saved,mode='trade'){
         await page.focus('#start')
       }
       if(mode==='installed'){
+        assert.match(await page.locator('#stage').evaluate(el=>getComputedStyle(el).backgroundImage),/film\/last\.png/)
         await page.click('#start')
         await ready()
         const opening=await read()
@@ -837,10 +841,10 @@ async function run(saved,mode='trade'){
 }
 async function check(){
   const modes=process.env.FES_ENCOUNTERS==='1'?['encounters']:process.argv.slice(3)
-  for(const mode of modes.length?modes:['trade','route','contract','company','services','overview','chapter','safety']){
+  for(const mode of modes.length?modes:['opening','trade','route','contract','company','services','overview','chapter','safety']){
     if(path.basename(path.dirname(exe))==='release' && mode!=='installed')throw Error('Release checks must use installed mode')
     const saved=await run(null,mode)
-    if(!['installed','world','species'].includes(mode))await run(saved,mode)
+    if(!['installed','world','species','opening'].includes(mode))await run(saved,mode)
   }
 }
 let completed=false

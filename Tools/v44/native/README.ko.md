@@ -14,6 +14,10 @@
 
 ## Windows 실행
 
+승인된 45초 게임용 영상을 `Tools/opening/out/opening.webm`에 두거나 `FES_OPENING_WEBM`에 로컬 파일 경로를 지정한다. PATH에 FFmpeg를 추가하고 `Tools/opening/public/title`과 `Tools/opening/public/fonts/grenzegotisch`의 LFS 원본을 받는다. 화면 빌드가 영상을 복사하고 마지막 프레임을 추출한다. 소스 내보내기에 자막, 글꼴, 제목 그림이 포함된다. 영상은 따로 준비한다.
+
+기본 경로에 영상이 없으면 개발 빌드는 경고 후 기존 시작 화면으로 미리보기를 제공한다. 명시한 경로에 영상이 없으면 빌드가 실패한다. 임시 Windows 프로필에서 내장 영상을 검사하려면 `node smoke.cjs <디버그 실행 파일> opening`을 실행한다. 이 검사에는 영상이 필요하다.
+
 MSVC용 Rust, rustfmt, Clippy, WebView2, Edge, Node 22 이상과 LFS 원본이 필요하다. Tools/v44/native에서 실행한다.
 
 ~~~powershell

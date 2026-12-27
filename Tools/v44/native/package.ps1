@@ -1,6 +1,10 @@
 # Run after node build.cjs and cargo build --release --locked.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
+$film = 'dist/film/opening.webm'
+if (!(Test-Path -LiteralPath $film -PathType Leaf) -or (Get-Item -LiteralPath $film).Length -eq 0) {
+    throw "Release requires $film"
+}
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
 $game = (Resolve-Path (Join-Path $target 'release/fes-v44-shell.exe')).Path

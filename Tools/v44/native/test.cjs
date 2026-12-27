@@ -17,7 +17,9 @@ for(const file of localArt){
 }
 const files = fs.readdirSync(dir, {recursive:true}).map(f => f.replaceAll('\\','/')).filter(f=>!localArt.includes(f))
 assert(!files.some(f=>/\.wasm$|engine43|legacy|\.csv$|\.ron$|\.cjs$/.test(f)))
-assert.equal(files.filter(f=>f.endsWith('.png')&&!f.startsWith('advisors/')&&!f.startsWith('locals/')).length,378)
+assert.equal(files.filter(f=>f.endsWith('.png')&&!f.startsWith('advisors/')&&!f.startsWith('locals/')&&!f.startsWith('film/')).length,378)
+if(files.includes('film/opening.webm'))assert.deepEqual(files.filter(f=>f.startsWith('film/')&&f.endsWith('.png')).sort(),
+  ['film/end-en.png','film/last.png','film/logo-edge.png','film/logo.png'])
 for(const scene of ['meadow','forest','highland','coast','post','exchange','auction']){
   const png=fs.readFileSync(path.join(dir,'assets/scenes/'+scene+'-pixel.png'))
   assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1672,941],scene)

@@ -125,7 +125,7 @@ Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`.
 | `economy.currency` | 4 | Currency state without a mint multiplier |
 | `agents.policy` | 2 | No mint step. Lobby kind 3 is unused and other kinds retain their numbers |
 | `economy.markets` | 14 | Lots can belong to nobles and nations. A bullion offer represents the same units as its lot |
-| `economy.mining_rights` | 1 | Rights by mine and quotas by nation and metal |
+| `economy.mining_rights` | 2 | Rights by mine, with the units dug this year and last year, and quotas by nation and metal. Version 1 lacks last year's units and is read with each mine's share in their place |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
 | `stats.history` | 27 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 27 loads. All other versions are refused without conversion. |
@@ -312,7 +312,8 @@ changing a default in code does.
 | bank.initial_reserve_permille, bank.exchange_fee_permille | 100, 30 | starting reserves (share of coin supply), exchange fee ([Draft]) |
 | bank.loan_interest_permille, bank.loan_term_weeks, bank.loan_to_value_permille, bank.grace_weeks | 100, 52, 500, 4 | loans ([Draft]) |
 | statutory.<kind>_permille | 1000 each | a kind of debt's share of the base rate (`bank.loan_interest_permille`): the yearly interest of such a debt while it is unpaid after the week it was due, 0 for none. The kinds: wage, toll, company_tax, company_tax_refund, severance_tax, upkeep, route_fee, advance_refund, shipper_damages, consignor_damages, partner_capital, insurance_claim, commission ([Draft]) |
-| bank.auction_weeks, bank.auction_reserve_permille | 2, 800 | auction of seized facilities ([Draft]) |
+| bank.auction_weeks, bank.auction_reserve_permille | 2, 800 | auction of seized facilities: weeks to the closing turn, first reserve as a share of the facility's value ([Draft]) |
+| bank.auction_cut_weeks, bank.auction_cut_permille, bank.auction_floor_permille | 4, 100, 300 | an auction past its closing turn: every so many weeks (at least 1) the reserve falls by this share of the reserve before, down to the floor, a share of the first reserve (both 0 to 1000) ([Draft]) |
 | bank.state_reserve_target_permille, bank.state_spending_permille | 2000, 20 | reserve target as a multiple of the nation's share of the initial reserve share of the coin supply; weekly share of the reserve above it spent as public wages ([Draft]) |
 | facility.dividend_buffer_weeks, facility.dividend_permille | 26, 100 | weeks of costs a facility keeps; weekly share of the cash above it paid as dividends ([Draft] values from DEC-061) |
 | groups.payout_permille | 800, sample data 500 (DEC-112) | share of its dividends a group passes to its home node's households ([Draft]) |
@@ -335,7 +336,7 @@ changing a default in code does.
 | price.adjust_permille, price.max_step_permille, price.anchor_permille, price.stock_pressure_permille, price.min | 250, 150, 20, 250, 1 | pricing |
 | currency.coin_supply, currency.standard_fineness_permille | 5000000, 1000 | starting supply setting and standard fineness |
 | currency.k_permille, coinage.coins_per_solith, coinage.coins_per_argen, mint.bullion_years_permille | 30, 100, 80, 1500 | [Draft] annual path growth, pars per fine unit and years of bullion in thousandths |
-| mining.right_fee_permille, mining.right_years | 100, 5 | [Draft] fee share and term |
+| mining.right_fee_permille, mining.right_years | 100, 5 | [Draft] fee of a right, as a part of the pre-emption value of the mine's share of a year's quota (first right) or of what it dug in the last whole year (renewal), and term |
 | mining.quota_step_permille, mining.quota_low_permille, mining.quota_min_permille | 100, 800, 300 | [Draft] quota step, low price relative to par and minimum share of capacity |
 | mint.preempt_permille, mint.wallet_floor_permille, mint.market_bid_permille | 800, 500, 950 | [Draft] first refusal relative to par, wallet floor relative to target and market bid relative to par |
 | treasure.melt_permille, treasure.noble_permille, treasure.crown_permille, treasure.noble_keep_weeks | 900, 100, 50, 8 | [Draft] recovery, noble and crown spending shares and weeks of cash a noble keeps |

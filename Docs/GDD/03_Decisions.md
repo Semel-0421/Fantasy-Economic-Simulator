@@ -393,7 +393,8 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-12-21
 - DEC-147 replaces numeric deposits and automatic extraction in the coinage design (DEC-146). Mines need national rights. The capital's annual price guides each metal's quota. The crown can buy output before storage or sale, then bid at the capital. Only purchased metal and melted pieces replenish starting bullion.
 - Households, nobles and the crown keep treasure without wear. Unsold lots remain the seller's wealth. A mint can melt jewellery and plate. Smiths must cover the metal in their pieces even in a short batch.
-- [Draft] Rights last 5 years. Pre-emption pays 80% of grade-adjusted par, market bids reach 95% and melting recovers 90%. See [data formats](02_Data_Formats.md) for all provisional settings and recipes.
+- A mine's first right costs a part of its share of a year's quota, at the pre-emption price. [Confirmed, user 2026-12-27] A renewal costs the same part of what the mine dug in the last whole year; a mine that dug nothing renews for nothing, so a mine without a right comes back after an idle year.
+- [Draft] Rights last 5 years and cost 10%. Pre-emption pays 80% of grade-adjusted par, market bids reach 95% and melting recovers 90%. See [data formats](02_Data_Formats.md) for all provisional settings and recipes.
 
 ### DEC-146 Annual coin ceiling and national mints
 - Date: 2026-12-21
@@ -1396,6 +1397,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-10-27
 - Decision: when the player loses a facility to bankruptcy, they can still take the goods out of its
   warehouse for a period; whatever is left after that is gone.
+- Amended 2026-12-27 (user): the facility's free goods on its own town's shelf go back into the warehouse when the player loses it, so they count among what the player left there. Goods that are reserved, under an agent or on another town's shelf stay and go with the facility.
 - Alternatives: lost with the facility (Claude's earlier draft, rejected) · sold, proceeds to the player
   (rejected) · sold, proceeds to the new operator (rejected)
 - Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), [SYS-INVENTORY](systems/SYS_INVENTORY.md)
@@ -1510,6 +1512,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-10-27
 - Decision: a seized facility is auctioned and the player may bid; with no winning bid it is sold to a new
   NPC operator. Proceeds left after repaying the debt go to the bank, not the former owner.
+- Amended 2026-12-27 (user): without a winning bid the family of the node buys, then the richest family seated in the nation, then the richest on the continent; while nobody buys, the reserve falls in steps to a floor. A winning bid also brings a facility cash below zero to zero, else it does not win that week. A bankrupt NPC facility without a loan whose group cannot fill its cash is auctioned too. Details in SYS-BANKING; the step, the cut and the floor are [Draft].
 - Alternatives: immediate sale to an NPC (rejected) · bank holds it for buy-back (rejected) · leftover to the
   former owner (recommended, rejected)
 - Impact: [SYS-BANKING](systems/SYS_BANKING.md), [SYS-PRODUCTION](systems/SYS_PRODUCTION.md)

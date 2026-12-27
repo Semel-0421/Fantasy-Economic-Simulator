@@ -83,7 +83,11 @@ impl Rig {
     }
 
     pub fn with(change: impl FnOnce(&mut GameDatabase)) -> Self {
-        let (mut db, map) = definitions();
+        Self::on(map(), change)
+    }
+
+    pub fn on(map: MapDef, change: impl FnOnce(&mut GameDatabase)) -> Self {
+        let (mut db, _) = definitions();
         change(&mut db);
         let mut sim = SimulationBuilder::new(db, map, 42)
             .with_default_modules()
@@ -152,6 +156,10 @@ impl Rig {
     }
 
     pub fn close_due(&mut self) {
+        self.with_bank(|bank| bank.close_due_auctions());
+    }
+
+    pub fn with_bank<R>(&mut self, ask: impl FnOnce(&mut Bank) -> R) -> R {
         let ctx = self.sim.context_mut();
         let r = Refs {
             db: &ctx.services.database,
@@ -159,7 +167,7 @@ impl Rig {
             banks: ctx.services.get::<NodeBanks>(),
         };
         let turn = ctx.turn();
-        Bank {
+        ask(&mut Bank {
             world: &mut ctx.world,
             events: &mut ctx.events,
             offers: &mut BondOffers::default(),
@@ -168,8 +176,7 @@ impl Rig {
             schedule: &ctx.schedule,
             turn,
             spent_loans: 0,
-        }
-        .close_due_auctions();
+        })
     }
 
     pub fn sold(&self) -> bool {
@@ -188,6 +195,7 @@ impl Rig {
             &world.get::<PlayerState>().coins,
             &bank.reserve,
             &bank.international_reserve,
+            &bank.national_custody,
         ]
         .into_iter()
         .flatten()
@@ -208,7 +216,7 @@ impl Rig {
             .collect()
     }
 
-    fn assert_held(&mut self) {
+    pub fn assert_held(&mut self) {
         let opening = self.sim.world().hash();
         self.close_due();
         assert!(!self.sold());

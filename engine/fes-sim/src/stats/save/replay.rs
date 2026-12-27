@@ -5,7 +5,8 @@ use super::{
     invalid, Accrual, ForeignFlow, ForeignHouseholdSale, FreightDelivery, GoodsRecord, Journal,
     Reader, Record, TransferKind, Wire, Writer,
 };
-use crate::{economy::markets::InventoryBasis, stats::Account, SimError};
+use crate::stats::{journal::TitleChange, Account};
+use crate::{economy::markets::InventoryBasis, SimError};
 use std::{collections::BTreeMap, io};
 
 /// Absolute posting positions keep links valid across both skipped and executed steps.
@@ -13,6 +14,9 @@ use std::{collections::BTreeMap, io};
 pub(crate) struct JournalCursor {
     start: Positions,
     inventory: usize,
+    turn: i32,
+    /// Changes of title made in `turn` so far.
+    titles: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,6 +30,16 @@ wire_struct!(Positions {
     cash: usize,
     goods: usize,
     accruals: usize,
+});
+
+wire_struct!(TitleChange {
+    turn: i32,
+    facility: i32,
+    owner: i32,
+    group: i32,
+    cash: usize,
+    accruals: usize,
+    goods: usize,
 });
 
 struct HouseholdSale {
@@ -72,6 +86,7 @@ struct Observations {
     freight_services: BTreeMap<usize, FreightDelivery>,
     external_inventory: Vec<InventoryCost>,
     household_sales: Vec<HouseholdSale>,
+    titles: Vec<TitleChange>,
 }
 
 wire_struct!(Observations {
@@ -84,22 +99,31 @@ wire_struct!(Observations {
     freight_services: BTreeMap<usize, FreightDelivery>,
     external_inventory: Vec<InventoryCost>,
     household_sales: Vec<HouseholdSale>,
+    titles: Vec<TitleChange>,
 });
 
-impl JournalCursor {
-    pub(crate) fn new(journal: &Journal) -> Self {
+impl Positions {
+    fn of(journal: &Journal) -> Self {
         Self {
-            start: Positions {
-                cash: journal.records.len(),
-                goods: journal.goods.len(),
-                accruals: journal.accruals.len(),
-            },
+            cash: journal.records.len(),
+            goods: journal.goods.len(),
+            accruals: journal.accruals.len(),
+        }
+    }
+}
+
+impl JournalCursor {
+    pub(crate) fn new(journal: &Journal, turn: i32) -> Self {
+        Self {
+            start: Positions::of(journal),
             inventory: journal.external_inventory_costs.len(),
+            turn,
+            titles: journal.title_changes(turn).count(),
         }
     }
 
     pub(crate) fn capture(&self, journal: &Journal) -> Vec<u8> {
-        if *self == Self::new(journal) {
+        if *self == Self::new(journal, self.turn) {
             return Vec::new();
         }
         // Each observed system appends postings. The archive fold runs separately in Rust.
@@ -142,6 +166,11 @@ impl JournalCursor {
                     },
                 })
                 .collect(),
+            titles: journal
+                .title_changes(self.turn)
+                .skip(self.titles)
+                .copied()
+                .collect(),
         };
         let mut writer = Writer::new(Vec::new());
         observations.write(&mut writer).expect("writing to Vec");
@@ -158,7 +187,7 @@ pub(crate) fn apply_journal_observations(
     }
     let mut reader = Reader::new(bytes);
     let observations = Observations::read(&mut reader)?;
-    if reader.remaining() != 0 || observations.start != JournalCursor::new(journal).start {
+    if reader.remaining() != 0 || observations.start != Positions::of(journal) {
         return Err(invalid("replay journal observation position or length"));
     }
     observations.validate()?;
@@ -184,6 +213,9 @@ pub(crate) fn apply_journal_observations(
             .foreign_household_sales
             .insert(journal.foreign.len(), sale);
         journal.foreign.push(flow);
+    }
+    for change in observations.titles {
+        journal.change_title(change);
     }
     Ok(())
 }
@@ -240,7 +272,18 @@ impl Observations {
         {
             return Err(invalid("invalid replay foreign household sale evidence"));
         }
+        if self.titles.iter().any(|change| !self.valid_title(change)) {
+            return Err(invalid("invalid replay change of title"));
+        }
         Ok(())
+    }
+
+    fn valid_title(&self, change: &TitleChange) -> bool {
+        let within = |at: usize, start: usize, len: usize| (start..=start + len).contains(&at);
+        change.facility >= 0
+            && within(change.cash, self.start.cash, self.records.len())
+            && within(change.goods, self.start.goods, self.goods.len())
+            && within(change.accruals, self.start.accruals, self.accruals.len())
     }
 
     fn valid_sale(&self, evidence: &HouseholdSale) -> bool {
@@ -296,7 +339,7 @@ mod tests {
             paid: vec![0],
             received: vec![0],
         });
-        let cursor = JournalCursor::new(&live);
+        let cursor = JournalCursor::new(&live, 13);
         assert!(cursor.capture(&live).is_empty());
 
         let origin = Account::InternationalReserve(0);
@@ -353,9 +396,43 @@ mod tests {
     }
 
     #[test]
+    fn replay_brings_each_change_of_title_after_the_cursor() {
+        let title = |turn, facility, cash| TitleChange {
+            turn,
+            facility,
+            owner: 1,
+            group: 2,
+            cash,
+            accruals: 0,
+            goods: 0,
+        };
+        let mut live = Journal::default();
+        live.change_title(title(12, 4, 0));
+        let start = JournalCursor::new(&live, 13);
+        live.change_title(title(13, 4, 0));
+        let first = start.capture(&live);
+        let next = JournalCursor::new(&live, 13);
+        assert!(next.capture(&live).is_empty());
+        live.change_title(title(13, 4, 0));
+        let mut replayed = Journal::default();
+        replayed.change_title(title(12, 4, 0));
+        for observed in [first, next.capture(&live)] {
+            apply_journal_observations(&observed, &mut replayed).unwrap();
+        }
+        assert_eq!(replayed.titles, live.titles);
+        assert_eq!(replayed.titles.len(), 2);
+
+        let last = JournalCursor::new(&live, 13);
+        live.change_title(title(13, 4, 1));
+        let past_the_end = last.capture(&live);
+        assert!(apply_journal_observations(&past_the_end, &mut replayed).is_err());
+        assert_eq!(replayed.titles.len(), 2);
+    }
+
+    #[test]
     fn replay_rejects_a_link_past_the_new_posting_tail() {
         let mut live = Journal::default();
-        let cursor = JournalCursor::new(&live);
+        let cursor = JournalCursor::new(&live, 13);
         live.records.push(Record {
             payer: Account::Merchant(0),
             payee: Account::Group(0),

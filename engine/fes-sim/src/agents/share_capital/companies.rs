@@ -875,14 +875,18 @@ impl Desk<'_> {
     }
 
     /// The group pays `coins` into its facility as a paid issue to itself at the price, after a
-    /// consolidation if one is due (K9, third case).
-    pub fn refill_as_paid_issue(&mut self, f: usize, group: i32, coins: i64) {
+    /// consolidation if one is due (K9, third case). That one takes its remainders from the group
+    /// and stays; false when the group then lacks the coins, and nothing is paid in.
+    pub fn refill_as_paid_issue(&mut self, f: usize, group: i32, coins: i64) -> bool {
         if coins <= 0 {
-            return;
+            return true;
         }
         self.fit();
         let issuer = ShareIssuer::Facility(f as i32);
         self.regroup(issuer);
+        if Account::Group(group).spendable(self.world).unwrap_or(0) < coins {
+            return false;
+        }
         let price = share_price(self.world, self.r, f);
         let paid = transfer(
             self.world,
@@ -891,8 +895,8 @@ impl Desk<'_> {
             coins,
             TransferKind::Transfer,
         );
-        assert_eq!(paid, coins, "the group has the refill");
         self.change_count(issuer, ShareChange::PaidIssue, paid / price, (paid, 0));
+        true
     }
 }
 

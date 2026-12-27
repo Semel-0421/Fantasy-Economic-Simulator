@@ -163,7 +163,13 @@ impl Recorder {
 
     fn read_mine_weeks(&mut self, before: &MiningRights, now: &MiningRights, turn: i32) {
         let week = turn % WEEKS_PER_YEAR;
-        for row in 0..now.facility.len() {
+        // The last week's step closes the year.
+        let year = if week == WEEKS_PER_YEAR - 1 {
+            &now.dug_last_year
+        } else {
+            &now.dug
+        };
+        for (row, &dug) in year.iter().enumerate() {
             let allowance = weekly_cap(
                 now.share[row],
                 i64::from(now.share_weeks[row]),
@@ -172,11 +178,10 @@ impl Recorder {
             if allowance == 0 {
                 continue;
             }
-            // The year's count starts at zero in its first week.
             let was = before.row(now.facility[row] as usize);
-            let was = was.filter(|_| week > 0).map_or(0, |r| before.dug[r]);
+            let was = was.map_or(0, |r| before.dug[r]);
             let weeks = self.weeks.entry(now.nation[row] as usize).or_default();
-            weeks.full += i64::from(now.dug[row] - was >= allowance);
+            weeks.full += i64::from(dug - was >= allowance);
             weeks.all += 1;
         }
     }

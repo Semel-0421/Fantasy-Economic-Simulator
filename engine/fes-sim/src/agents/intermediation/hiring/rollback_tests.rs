@@ -3,13 +3,14 @@
 use super::*;
 use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::intermediation::partnership::entry::found_partner;
+use crate::agents::intermediation::tax::{TaxJurisdictionPeriod, TaxPeriodKey};
 use crate::agents::requests::{NewRequest, Poster, Request};
 use crate::agents::{CargoTable, FacilityTable, InputStore};
 use crate::economy::HouseholdCash;
 use crate::probe::Counter;
 use crate::stats::Accrual;
 use crate::testing::{probed, Counters};
-use crate::world::RollbackRegion;
+use crate::world::{NodeBanks, RollbackRegion};
 use crate::Simulation;
 use fes_core::QualityGrade;
 
@@ -17,7 +18,7 @@ fn counted(ctx: &mut SimContext) -> (Result<(), SimError>, Counters) {
     probed(ctx, crate::pipeline::begin_turn)
 }
 
-/// Restores by site; `None` when the build has no probe.
+/// A counter of the opening; `None` when the build has no probe.
 fn restores(counters: &Counters, site: Counter) -> Option<u64> {
     cfg!(feature = "probe").then(|| counters[site.label()])
 }
@@ -271,12 +272,54 @@ fn queue_hires(ctx: &mut SimContext, rows: &[i32]) -> i32 {
     employer
 }
 
+/// Gives the employer the coins for a second hire, and a tax that takes them after both hires
+/// were found payable.
+fn owe_a_hire_in_tax(ctx: &mut SimContext, employer: i32) {
+    let home = ctx.world.get::<GroupTable>().node[employer as usize];
+    let price = ctx.world.get::<GroupTable>().cash[employer as usize];
+    ctx.world.get_mut::<GroupTable>().cash[employer as usize] += price;
+    let period = TaxPeriodKey {
+        taxpayer: Account::Group(employer),
+        start_turn: 0,
+    };
+    let terms = TaxJurisdictionPeriod {
+        nation: ctx
+            .services
+            .get::<NodeBanks>()
+            .nation_of(ctx.services.get::<NodeTable>(), home),
+        currency: currency(ctx, employer),
+        rate_permille: 200,
+        end_turn: None,
+    };
+    let ledger = &mut ctx.world.get_mut::<ContractTable>().company_tax;
+    assert!(ledger.open_period(period, terms));
+    ledger.owe_quarter(12, period, price);
+}
+
+/// An employer that can pay for one of two hires is told so before the opening's costly part.
+#[test]
+fn a_second_hire_beyond_the_employers_coins_is_refused_in_the_first_pass() {
+    for mode in [1, 2] {
+        let mut sim = seeded_fixture(mode);
+        let ctx = sim.context_mut();
+        let employer = queue_hires(ctx, &[1, 0]);
+        let (opened, counters) = counted(ctx);
+        opened.unwrap();
+        assert_eq!(payroll_employer(&ctx.world, 0), Some(employer));
+        assert_eq!(payroll_employer(&ctx.world, 1), None);
+        let passes = restores(&counters, Counter::OpeningApplyRounds);
+        assert!(passes.is_none_or(|count| count == 1), "{passes:?}");
+        assert!(reload(&sim).save() == sim.save());
+    }
+}
+
 #[test]
 fn a_declined_hire_replays_the_opening_from_the_rollback_point() {
     for mode in [1, 2] {
         let mut sim = seeded_fixture(mode);
         let ctx = sim.context_mut();
         let employer = queue_hires(ctx, &[1, 0]);
+        owe_a_hire_in_tax(ctx, employer);
         let (opened, counters) = counted(ctx);
         opened.unwrap();
         assert_eq!(payroll_employer(&ctx.world, 0), Some(employer));
@@ -295,7 +338,8 @@ fn a_repeated_opening_settles_once() {
     let opened = |rows: &[i32]| {
         let mut sim = seeded_fixture(1);
         let ctx = sim.context_mut();
-        queue_hires(ctx, rows);
+        let employer = queue_hires(ctx, rows);
+        owe_a_hire_in_tax(ctx, employer);
         let member = 2;
         let home = ctx.world.get::<AgentTable>().home[0];
         let groups = ctx.world.get_mut::<GroupTable>();

@@ -273,11 +273,18 @@ fn a_consideration_is_paid_exactly_with_a_dear_coin() {
     let mut held = [1_000, 0];
     for amount in [99, 100, 101] {
         for post in [false, true] {
-            let paid = pay_consideration(ctx, payer, receiver, amount, post);
-            assert!(paid, "{amount}");
+            let source = (amount + 2) / 3;
+            let cost = source + fee.mul_int(source);
             if post {
-                let source = (amount + 2) / 3;
-                held = [held[0] - source - fee.mul_int(source), held[1] + amount];
+                assert!(pay_consideration(ctx, payer, receiver, amount), "{amount}");
+                held = [held[0] - cost, held[1] + amount];
+            } else {
+                let ask = |promised| consideration_cost(ctx, payer, receiver, amount, promised);
+                let spare = held[0] - cost;
+                assert_eq!(
+                    [0, spare, spare + 1].map(ask),
+                    [Some(cost), Some(cost), None]
+                );
             }
             let cash = &ctx.world.get::<GroupTable>().cash;
             assert_eq!([payer, receiver].map(|group| cash[group as usize]), held);
@@ -286,9 +293,8 @@ fn a_consideration_is_paid_exactly_with_a_dear_coin() {
     let bank = ctx.world.get_mut::<BankState>();
     bank.international_reserve[pair[1]] = 99;
     ctx.world.exchange_budget = None;
-    for post in [false, true] {
-        assert!(!pay_consideration(ctx, payer, receiver, 100, post));
-    }
+    assert_eq!(consideration_cost(ctx, payer, receiver, 100, 0), None);
+    assert!(!pay_consideration(ctx, payer, receiver, 100));
     let cash = &ctx.world.get::<GroupTable>().cash;
     assert_eq!([payer, receiver].map(|group| cash[group as usize]), held);
 }

@@ -127,6 +127,58 @@ test('bank orders send only the selected bank, option and exact input',()=>{
   assert.match(counter.summary(row),/4좌 중 2좌 환매.*펀드 좌수 4 → 2/)
 })
 
+function bidForm(funds,lot){
+  const {counter,view,fields}=setup(0)
+  view.actions.push({op:'Bid',title:'경매 입찰',note:'',...funds,
+    input:{key:'amount',label:'입찰액',min:1},options:[
+      {label:'시설 #2 · 최소 501 코인 · 내 입찰 500 코인',args:{facility:2},reserve:'500',minimum:'501',next:{weeks:2,reserve:'450'},...lot}
+    ]})
+  fields.choice={value:'0',focus(){}}
+  fields.units={dataset:{}}
+  fields.selection={}
+  fields.bidTotal={}
+  counter.reset(4)
+  counter.render(view)
+  return {counter,fields}
+}
+
+for(const [name,funds] of [['null',{available:null}],['missing',{}],['numeric',{available:1}],['fractional',{available:'0.5'}]]){
+  test('auction still totals the bid with '+name+' funds',()=>{
+    const {fields}=bidForm(funds,{arrears:'1'})
+    assert.match(fields.selection.innerHTML,/인출 가능 예금 —/)
+    assert.equal(fields.bidTotal.textContent,'마감 시 필요액 5 골드 2 실버')
+    fields.units.value='6 골드'
+    fields.units.oninput()
+    assert.equal(fields.bidTotal.textContent,'마감 시 필요액 6 골드 1 실버')
+  })
+}
+
+test('auction counts missing or malformed arrears as zero and keeps signed funds',()=>{
+  for(const lot of [{},{arrears:null},{arrears:'0x10'}]){
+    const {counter,fields}=bidForm({available:'-25'},lot)
+    assert.match(fields.selection.innerHTML,/현재 현금 부족분 0 실버/)
+    assert.match(fields.bidTotal.textContent,/^마감 시 필요액 5 골드 1 실버 · .*자금이 부족/)
+    assert.equal(counter.payload().value,'501')
+  }
+})
+
+test('auction coverage updates in silver without blocking bids above available funds',()=>{
+  const {counter,fields}=bidForm({available:'9007199254740992'},{arrears:'1'})
+  assert.match(fields.selection.innerHTML,/현재 최저가 5 골드.*2주 후 4 골드 50 실버/)
+  assert.match(fields.selection.innerHTML,/현재 현금 부족분 1 실버/)
+  assert.equal(fields.units.value,'5 골드 1 실버')
+  const enter=value=>{
+    fields.units.value=value
+    fields.units.oninput()
+    return fields.bidTotal.textContent
+  }
+  assert.equal(enter('90,071,992,547,409 골드 91 실버'),'마감 시 필요액 90,071,992,547,409 골드 92 실버')
+  assert.match(enter('90,071,992,547,409 골드 92 실버'),/93 실버.*자금이 부족.*입찰할 수 있습니다/)
+  assert.equal(counter.payload().value,'9007199254740992')
+  assert.doesNotMatch(enter('5 골드'),/필요액/)
+  assert.throws(()=>counter.payload(),/금액/)
+})
+
 test('bond forms show and fill the snapshot minimum while keeping exact input digits',()=>{
   const {counter,view,fields,stage}=setup(0)
   view.actions.push(...['BuyBond','SellBond','BuyShare','SellShare'].map(op=>({op,title:op,note:'',

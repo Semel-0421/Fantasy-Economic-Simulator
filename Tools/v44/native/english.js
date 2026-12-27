@@ -262,7 +262,11 @@
     '면허 발급지에서 국외 운송 면허를 1년간 취득하거나 갱신합니다.':'Where licences are issued, get or renew a one-year licence to carry goods abroad.','선박 구입':'Buy ship',
     '항구에서 한 척만 보유할 수 있습니다. 압류선은 가격이 다를 수 있습니다.':'Bought in a port. You can own only one ship. A seized ship may have a different price.','선박 정가':'List price','선박 매각':'Sell ship','선박이 정박한 항구에서 매각합니다.':'Sold in the port where it is docked.',
     '정책 로비':'Lobby','회사 설립 후 현지 정부에 정책 변경을 요청합니다. 비용을 지불해도 변경이 보장되지 않습니다.':'Once you have a company, ask the local government for a policy change. Paying does not guarantee it.','도로 포장':'Pave road',
-    '인접한 육로를 포장합니다. 공사 기간은 #주입니다.':'Paves a road from this town. The work takes # weeks.','경매 입찰':'Auction bid','현지 압류 시설에 입찰합니다. 기존 입찰액보다 높은 금액을 입력하세요.':'Bid for a seized business here. Enter more than the current bid.',
+    '인접한 육로를 포장합니다. 공사 기간은 #주입니다.':'Paves a road from this town. The work takes # weeks.','경매 입찰':'Auction bid',
+    '낙찰되면 입찰액과 시설의 현금 부족분을 함께 냅니다. 부족분은 마감 전까지 바뀔 수 있습니다.':'You pay your bid plus the cash shortfall if you win. The shortfall can change before closing.',
+    '현재 최저가 #':'Reserve now #','유찰 시 #주 후 #':'If unsold, # in # weeks','현재 현금 부족분 #':'Cash shortfall today #',
+    '이 대륙의 소지금과 인출 가능 예금 {}':'Available on this continent (cash and free deposits) {}','마감 시 필요액 #':'Due at closing #',
+    '지금은 자금이 부족하지만 입찰할 수 있습니다. 마감 시 자금을 확인합니다.':'You can still bid, but you need more funds by closing.',
     '공시 조정':'Adjust reports','회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0 실버를 입력하면 해제합니다.':'With a company you can adjust its reports, but you may be caught. Enter 0 silver to stop.',
     '이번 주 거래를 시작할 수 없습니다.':'Trading cannot start this week.','예금 사용 여부를 확인하세요.':'Check whether to use your deposit.','품목을 확인하세요.':'Check the goods.','영수증 번호를 확인하세요.':'Check the receipt number.',
     '거래를 처리할 수 없습니다.':'The trade could not be processed.','거래 영수증을 확인할 수 없습니다.':'The trade receipt could not be checked.','{} #개':'{} ×#','{} #주 → #주':'{} # → #','펀드 좌수':'Fund units','보유 주식':'Shares held','{} #':'{} #',
@@ -377,7 +381,7 @@
     '신청한 좌수로는 환매 대금이 발생하지 않습니다.':'That many units would pay out nothing.'
   })
   // The old templates still translate legacy wire labels. Formatted amounts supply their own units.
-  const swapped=new Set(['#코인 × #개','# × #개',
+  const swapped=new Set(['#코인 × #개','# × #개','유찰 시 #주 후 #',
     '국제은행에서 현지 통화와 교환합니다. 환산액 #당 수수료 #'])
   for(const [key,value] of Object.entries(table)){
     const display=key.replace(/(#|\{\}) ?코인/g,'$1')

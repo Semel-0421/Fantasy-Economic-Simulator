@@ -1,10 +1,10 @@
 # Era change during play: knowledge opens, owners change their workshops one by one (design)
 
-Date: 2026-12-27. Status: **direction approved by the user on 2026-12-27; this document waits for the user's approval.** Nothing is built before that. Korean copy: `2026-12-27-era-change-design.ko.md`. Research behind it: `../research/2026-12-27-era-change-research.md` ("the research").
+Date: 2026-12-27. Status: **approved by the user on 2026-12-27** in the session that wrote it ("설계 승인"; the way itself before that: "추천안으로 설계 진행해"). A review on the same day, after the approval, found errors and three points that touch earlier decisions or a goal of this document. What was changed for it is marked **[Review]**; the three points are asked again in section 15, and nothing that depends on them is built before the answer. Korean copy: `2026-12-27-era-change-design.ko.md`. Research behind it: `../research/2026-12-27-era-change-research.md` ("the research").
 
 It carries out what the industry structure design of 2026-11-14 left to a later design (`2026-11-14-industry-structure-design.md`, lines 38-39: shared research, an advantage for the first developer, the era setting of free mode).
 
-Marks: **[User date]** the user said it. **[Rec]** my recommended answer to a question of the research (section 9 there), taken as decided so that the design is whole; approving this document confirms it. **[Draft]** a rule proposed here. **[Call]** a technical or small choice of the planner. Every number is a placeholder in a data file, set in the balancing. Code was read at `0a4e7868`; nothing was run. Code paths are under `engine/fes-sim/src/` unless another folder is named. Figures in 5.2 were worked out from the data tables at base prices.
+Marks: **[User date]** the user said it. **[Rec]** my recommended answer to a question of the research (section 9 there), confirmed by the approval, except where section 15 asks again. **[Draft]** a rule proposed here. **[Call]** a technical or small choice of the planner. Every number is a placeholder in a data file, set in the balancing. Code was read at `0a4e7868`; nothing was run. Code paths are under `engine/fes-sim/src/` unless another folder is named. Figures in 5.2 were worked out from the data tables at base prices.
 
 ## 1. Intent and why
 
@@ -22,8 +22,8 @@ Success is: over a long game the player can name the year the mill gears came, t
 | E4 | A workshop keeps its type and changes its recipe by era; the change is slow, because what the new way needs is scarce at first | [User 11-14] for the first half; lines 91-93 and 190-193 |
 | E5 | Era 2 comes after about 10 years of play at the earliest; most workshops follow over 10 to 15 years. Eras 3 and 4 belong to long games. This design aims at the later end, 15 years (5.3) | [Rec] question 1 |
 | E6 | The first developer is a nation: it knows the next era a few years before the others | [Rec] question 2 |
-| E7 | Aether is dug by private owners who buy the right | [Rec] question 3 |
-| E8 | Workshops that were left behind close in the end | [Rec] question 4, **narrowed here**, see 7.8 |
+| E7 | Aether is dug by private owners who buy the right | [Rec] question 3, **asked again**: it meets DEC-055 |
+| E8 | Workshops that were left behind close in the end | [Rec] question 4, **narrowed here**, see 7.8. The change of use is **asked again**: it widens DEC-125 |
 | E9 | A game may start in a later era | [Rec] question 5 |
 
 Earlier words that bind this design: nothing touches money growth, the base rate, minting or the bond rule (D10 of the dispositions design); no coin is created outside minting.
@@ -39,7 +39,7 @@ Earlier words that bind this design: nothing touches money growth, the base rate
         ▼
  the toolsmith changes first ──► mill gears on the shelf ──► others buy gears and change
         │                              ▲        │
-        │                              └─ more toolsmiths (gears are dear)
+        │                              └─ more toolsmiths (gears are dear, N3)
         ▼
  new workshops: paper, glass ... ──► first soap on a shelf ──► households start to want soap
         │
@@ -93,7 +93,7 @@ The way itself (E1) was picked by the user from three in the research. Inside it
 | | Approach | Trade-off |
 |---|---|---|
 | A | Profit only, with a high cost of change | No new rule. The cost would have to be 15 times higher, for many types far more, to slow anything, and then only the rich change at all |
-| **B** | **Machines and hands: a change uses up machine goods of the new era, and a place can only rebuild so many workshops a year** | One more purchase and one limit. The pace follows a supply that grows by itself, so it starts slow and gathers speed; the merchant has something to carry |
+| **B** | **Machines and hands: a change uses up machine goods of the new era, and a place can only rebuild so many workshops a year** | One more purchase and one limit. The pace follows the supply of machines, so it starts slow and gathers speed; the merchant has something to carry. That supply does not grow by itself: it needs N3 **[Review]** |
 | C | A timetable: every year a fixed share of workshops changes | Exact pace, no causes; nothing for the player to do |
 
 **Picked: B [Draft].** It is what the 11-14 design described, and it reuses the way a farm buys its first seed.
@@ -102,7 +102,7 @@ The way itself (E1) was picked by the user from three in the research. Inside it
 
 ### 7.1 Loading
 
-- **L1 [Call]** `load_at_era(source, last)` now means "everything up to era `last`". A type keeps all its recipes up to there, its **methods**; today it keeps one. With `last` = 1 nothing changes in numbers or results, so scenarios, tests and tools of era 1 stay as they are. Only the data hash changes once, because two data files change (section 8 and A1).
+- **L1 [Call]** Loading takes two eras: `start`, in use in week 0, and `last`, the last one held. A type keeps all its recipes up to there, its **methods**; today it keeps one. With `last` = 1 nothing changes in numbers or results (one exception: N2), so scenarios, tests and tools of era 1 stay as they are. Only the data hash changes once, because two data files change (section 8 and A1).
 - **L2 [Call]** Free mode loads `last` = 4. The hash holds `last` when it is 2 to 4, as today, so a save never opens with the wrong set of eras. Older saves are refused, as before.
 - **L3 [Call]** If the measurement of step 1 (section 11) says that four eras are too heavy, free mode starts with `last` = 2 (189,000 market cells in the large world instead of 260,500; today 145,500). The rules are the same; eras 3 and 4 then come with a later version and a new game.
 - **L4 [Call]** A cell of a good that is not in trade yet (U1) is skipped by the weekly loops, so that it costs memory but hardly time.
@@ -117,14 +117,14 @@ The way itself (E1) was picked by the user from three in the research. Inside it
 
 ### 7.3 Goods that do not exist yet
 
-- **U1 [Draft]** A good has three states. **Unknown:** in no list, not founded, not planned, not placed at the start. **Known:** it may be made, where the nation knows its era. **In trade:** the week after the first unit stood on any shelf in the world, households everywhere begin to want it.
+- **U1 [Draft]** A good has three states. **Unknown:** in no list, not founded, not planned, not placed at the start. **Known:** it may be made, where the nation knows its era. **In trade:** the week after the first unit stood on any shelf in the world, households everywhere begin to want it. A good made to order (cart, furniture, wagon) never stands on a shelf first; it is in trade the week after the first open workshop that makes it exists.
 - **U2 [Draft]** Until then its price stays at the usual price and no town asks for it. So no price climbs for a good that nobody can sell, and the first maker finds a world that wants it.
 - **U3 [Call]** Merchants start with the best vehicle whose good is *known*; the rule for it exists and reads what is loaded (`merchants.era_start_vehicle`). The wagon is an era 2 good.
 
 ### 7.4 A workshop changes its method
 
 - **M1 [Draft]** Every workshop has a method, the era of the recipe it runs. Except for the player's, it looks at its method once a year, in the week that fits its number, so that the reviews and the purchases are spread over the year.
-- **M2 [Draft]** It weighs every method its nation knows, older ones too, with today's prices where it buys and sells, and its owner's habit with aids. A method is out when the shelves within reach do not hold four weeks of every input it cannot run without. So an owner whose fuel has failed may go back to the old way.
+- **M2 [Draft]** It weighs every method its nation knows, older ones too, with today's prices where it buys and sells, and its owner's habit with aids. A method is out when the shelves within reach do not hold four weeks of every input it cannot run without. So an owner whose fuel has failed may go back to the old way. A mine of a coin metal counts only what its right lets it dig **[Review]**: under a full quota the new way brings it nothing.
 - **M3 [Draft] What a change costs.** (a) Building work: half the price of a new workshop, times its level, paid to the households of the place, as a change of use today. (b) Machines: `machine_units` of the era's machine good, times its level, bought from the shelves within reach and built in.
 
 | Era | Machine good | Units | At the base price |
@@ -135,7 +135,7 @@ The way itself (E1) was picked by the user from three in the research. Inside it
 
   Even with the machines every change would pay for itself within two years at base prices. So the machines do not slow by their price but by their number: there are few, and the price rises until only those who gain most still buy.
 - **M4 [Draft] Who needs no machines.** A workshop whose new method makes the machine good itself (the toolsmith in era 2), a change back to an older method, and a type that appears first in this era. Without this the first gear could never be made.
-- **M5 [Draft] Hands.** At one place at most `changes_per_place` (2) workshops change in 52 weeks, new workshops of an older type on a later method included. This is the backstop that holds the pace even when gears are plenty.
+- **M5 [Draft] Hands.** At one place at most `changes_per_place` (2) workshops change in 52 weeks, new workshops of an older type on a later method included. This is the backstop that holds the pace even when gears are plenty. The player's workshops count too. A command of the player is carried out at the start of the week, before the owners look, so the player is never last in line.
 - **M6 [Draft] The three habits** (those that exist, drawn per owner):
 
 | Habit | Changes when |
@@ -150,22 +150,27 @@ The way itself (E1) was picked by the user from three in the research. Inside it
 
 ### 7.5 New workshops
 
-- **N1 [Draft]** Whoever founds a workshop (investor, subsidy, state farm project, player) picks the method that earns most among those known there. A type older than the era needs the machines of M3 as well; otherwise founding would be cheaper than changing.
-- **N2 [Call]** Planning is kept per market cell *and* recipe, so that the old and the new bakery of a town each have their own plan. This also settles the open point of 12-26 (hunting lodge and butchery both sell meat).
+- **N1 [Draft]** An owner who founds a workshop (investor, player) picks the method that earns most among those known there. A type older than the era needs the machines of M3 as well; otherwise founding would be cheaper than changing. **[Review]** What the state founds with its own money (subsidised workshops, farmland) starts with the type's first method, as today, and buys no machines; its owner changes it later from its own coins. **Asked again** in section 15.
+- **N2 [Call]** Planning is kept per market cell *and* recipe, so that the old and the new bakery of a town each have their own plan. This also settles the open point of 12-26 (hunting lodge and butchery both sell meat). It is the one change of this design that era 1 feels, so it is built and shown on its own.
+- **N3 [Draft, Review] Makers of machines.** A workshop whose method makes a machine good beside something else is planned and founded by the machine good alone. What else it makes counts in its profit only while less than 26 weeks of it lie unsold.
+
+Why N3 is needed: the toolsmith of era 2 makes 12 hand tools and 6 mill gears in one run, and no method of era 2 uses hand tools. Today its plan is the average over both, so with hand tools unwanted it would run at a third just when gears are wanted most, and an investor founds no second one while hand tools lie unsold. With N3 it runs for the gears. With hand tools worth nothing it still earns 17,500 a week at base prices, and a new one (500,000) pays for itself within seven months.
 
 ### 7.6 Usual prices follow the cost of making
 
 Each good has one base price for all eras. It pulls the market price (2% a week), sets part of the wages, and an investor builds only at or above it. If goods become cheaper to make and the base price stays, the market is pulled up for ever and, once prices do fall, nobody invests again.
 
-- **P1 [Draft]** The **usual price** of a good is its base price times a cost figure, 1000 at the start of era 1. Once a year the figure moves by three tenths of the way toward the average cost of the methods in use, weighted by what they make.
+- **P1 [Draft]** The **usual price** of a good is its base price times a cost figure, 1000 at the start of era 1. Once a year the figure moves by three tenths of the way toward the average cost of the methods in use, weighted by what they make. The figure of a good nobody makes that year stays. A run with two outputs has one cost, and both goods get the same figure from it.
 - **P2 [Call]** The cost of a method is its inputs and aids at their usual prices, plus what a run of the type's first recipe leaves above its inputs at base prices, over what the run makes. The second part is the same in every era: the same hands, the same building. So wages per run stay as they are while goods get cheaper: people gain because bread falls, not because wages rise.
 - **P3 [Draft]** The usual price is used by the pull on the market price, the wage on output, the investor's gate, the worth of a workshop and the state's view of what is dear. How much households want at a price still goes by the old base price. So cheaper bread is eaten more, and the coins that are left buy other things.
 - **P4 [Call]** The figure is one for the world, is stored as an integer per good, and is never under 100.
 - **P5** It looks at methods only, never at money. The price index still follows money only. **D10 holds.**
+- **P6 [Draft, Review]** Solith and argen keep their base price, whatever a mine costs. Their price stands against the mint's fixed par: if it fell with the cost, each year's quota would shrink (`economy/mining_rights.rs:353`), and an era would reach into minting. DEC-147 holds.
+- **Open:** jewellery and plate are made of these metals and are kept as treasure. By P1 their price falls too (jewellery to a little over half in era 4, about 48,000, with metal for 20,000 in it). Whether a treasure should lose value that way is looked at in the balancing.
 
 ### 7.7 The first aether
 
-- **A1 [Rec E7]** An aether mine is private and stands only on a vein (4 villages in the small world, 43 in the large one).
+- **A1 [Rec E7, asked again]** An aether mine is private and stands only on a vein (4 villages in the small world, 43 in the large one). This changes DEC-055, by which state enterprises hold the strategic goods; `facilities.csv` marks the mine as strategic and the state's.
 - **A2 [Draft]** Its owner buys a right from the nation and renews it as solith and argen mines do; the fee is the same share of a year's output, counted at the usual price. There is no quota: aether is no coin metal.
 - **A3** With this the chain starts by itself (5.1): the mine pays at the usual price, a refinery follows where stone lies on the shelf, workshops follow where fuel does. One mine feeds about three refineries, and these about 70 workshops.
 - **A4 [Call]** State mine projects look at ordinary ore only.
@@ -174,9 +179,10 @@ Each good has one base price for all eras. It pulls the market price (2% a week)
 
 The research recommended switching the old closing rule on again. Its own record speaks against that: with it, 38 to 90 of about 500 workshops were left after 30 years, whether it closed after 2, 3, 5 or 10 years of loss (DEC-120, measured in November on an older economy). Losses are common for other reasons. So:
 
-- **X1 [Rec E8, form Draft]** The general rule stays off. A private workshop is **left behind** when it lost money three years running, and either uses an older method than half of its trade in its nation, or its market can use less than 300 permille of what it can make.
-- **X2 [Draft]** First it may **change its use**, once, at today's price for that. Today only a workshop bought out of a bankruptcy may. So the farm that is no longer needed grows fibre, and the toolsmith whose hand tools nobody buys does something else.
+- **X1 [Rec E8, form Draft]** The general rule stays off. A private workshop is **left behind** when it lost money three years running, and either uses an older method than half of its trade in its nation, or its market can use less than 300 permille of what it can make: what the last quarterly forecast wants from all makers of that recipe at that market, over what they can make, before the forecast's least plan.
+- **X2 [Draft, asked again]** First it may **change its use**, once, at today's price for that. Today only a workshop bought out of a bankruptcy may (DEC-125). So the farm that is no longer needed grows fibre, and the toolsmith whose hand tools nobody buys does something else.
 - **X3 [Draft]** Two years later, still left behind and still losing, it closes by the existing rule: goods and coins to its owner, the plot free.
+- **X4 [Call, Review]** The player's workshops are never closed or changed by these rules. They count in every share (K1, M6, X1).
 
 ### 7.9 State, guilds, banks
 
@@ -193,7 +199,7 @@ The research recommended switching the old closing rule on again. Its own record
 
 ### 7.11 Starting in a later era; scenarios
 
-- **B1 [Rec E9]** A free game chooses its first era. Everything up to it is known everywhere, in trade, and in use in every workshop; usual prices start at the cost of that era. The years of K1 count from the start.
+- **B1 [Rec E9]** A free game chooses its first era. Everything up to it is known everywhere, in trade, and in use in every workshop; usual prices start at the cost of that era. The years of K1 count from the start. **[Review]** In era 3 or 4 aether mines stand on veins from week 0 with a right, spread as the solith mines are; refineries and stocks of fuel come from the start's own sizing, like those of every input. A workshop on a continent where nobody makes its fuel starts with the newest method that needs none. **Open:** whether that fuel is enough for the 47 types that burn it in era 3; it is the first check of such a start.
 - **B2 [Call]** The scenarios load `last` = 1 and never change era.
 
 ### 7.12 What the player does and sees
@@ -210,14 +216,14 @@ The research recommended switching the old closing rule on again. Its own record
 | `fes-data` `database.rs`, `defs.rs` | `FacilityDef.recipe` becomes `methods`, up to four; `def.method(era)` gives the recipe. With the field gone, the compiler lists every reader |
 | `eras.csv` | new columns: `known_after_years`, `used_permille`, `lead_years`, `machine_good`, `machine_units` |
 | New `agents/eras/` | `EraState` (what is known where, what is in trade), `EraOpening` (K1, K2), `MethodReview` (M1 to M9), `LeftBehind` (X1 to X3) |
-| `FacilityTable` | two columns: `method`, `method_turn`; `recipe_of(db, f)` is the one way to a workshop's recipe |
+| `FacilityTable` | three columns: `method`, `method_turn`, `left_since`; `recipe_of(db, f)` is the one way to a workshop's recipe |
 | `agents/investment.rs` | the profit of a recipe at a site moves into a type of its own, used by investor, review and player preview alike |
 | `agents/production/first_costs.rs` | machines beside seed and right: the same quote, the same purchase |
 | `agents/production/lines.rs`, `lines_cache.rs` | the method joins the key of the cached lines and of the copy for twins; without it a changed workshop would go on with its old lines |
-| `agents/demand_forecast.rs` | plan per cell and recipe; its list of makers is already kept that way |
+| `agents/demand_forecast.rs` | plan per cell and recipe; its list of makers is already kept that way. Makers of machines by the machine good (N3) |
 | `MarketStore` | `good_usual_price` beside `good_base_price`; `good_base_demand` is 0 until a good is in trade; four readers that go to the data directly are moved to it (`agents/order_system.rs:545`, `agents/demand_forecast.rs:49`, `agents/merchants/needs.rs:115`, `agents/requests/town.rs:65`) |
 | New `economy/usual_prices.rs` | P1, P2 |
-| `economy/mining_rights.rs` | a third mineral, without quota |
+| `economy/mining_rights.rs` | a third mineral, without quota; a private aether mine must not count as farmland in `agents/state_projects.rs` |
 | Statistics, views, client | 7.10, 7.12 |
 
 ## 9. Saves, determinism, cost
@@ -239,7 +245,7 @@ The research recommended switching the old closing rule on again. Its own record
 
 If prices fall too fast, the levers are, in this order: `changes_per_place`, `machine_units`, `known_after_years`. Not money.
 
-Runs of the large world longer than a few weeks need the user's yes, as always.
+Every run over years needs the user's yes first, in the small world too **[Review]**; so does a run of the large world longer than a few weeks. All numbers above are targets of the balancing and stand in config; the user need not fix them.
 
 ## 11. Order of work
 
@@ -254,6 +260,8 @@ Steps 1 and 2 change no result of era 1 and touch many files that the approved p
 
 ## 12. Where it meets other approved designs
 
+- **DEC-137** (only era 1 is loaded into a world) is superseded for free mode; the scenarios keep it. **[Review]**
+- **DEC-055** (state enterprises hold strategic goods) and **DEC-125** (a change of use only after a bankruptcy) are changed only if the user says so in section 15. **[Review]**
 - **Guilds, names of origin** (`plans/2026-12-27-regional-guilds-opinion-hedge.md`, Q-s): "a recipe of the loaded era" must become "a method known in the nation", since all eras will be loaded.
 - **Dispositions:** no new disposition and no new byte. The aid habit does the work.
 - **Building race:** its line 241 says that a mod's switch stands in the save "as the era does". From now on that is true: the era is in the save.
@@ -261,7 +269,7 @@ Steps 1 and 2 change no result of era 1 and touch many files that the approved p
 
 ## 13. Risks
 
-- **Machines stay scarce for ever,** because workshops also use a gear a week as an aid. One toolsmith makes six a week. If too few new toolsmiths are founded, the change stalls. The check over 40 years shows it; the lever is the output of the toolsmith.
+- **Machines stay scarce.** One toolsmith makes six gears a week, and a workshop also uses up about one a week as an aid. What speaks for the change: at base prices the aid stops paying when a gear costs about 4 times its usual price (median of 43 types), while a change still pays for itself within 8 years at about 24 times (median of 53; the lowest, the goldsmith, at 1.4). So when gears are short their price should rise until they go into changes rather than daily use, and draw new toolsmiths by N3. **This is worked out from tables, not played.** The check over 40 years shows it. The lever is the recipe: more gears and fewer hand tools, which would otherwise pile up unsold.
 - **Too much food.** When all farms change, far fewer are needed (the research, 2.4). X2 moves some to other uses, but people in farm villages may lose income faster than towns take them in. This is the largest unknown of the whole design.
 - **A rush in the first year.** Several investors may found the same new workshop on hope. That happens today too; there is no brake for it here.
 - **The first nation stays first.** It has the most new workshops, so it may win every era. Four years are a small lead. If one nation wins all, K2 can count growth instead of level.
@@ -270,10 +278,38 @@ Steps 1 and 2 change no result of era 1 and touch many files that the approved p
 
 Names of types and files, the layout of the save sections, how the skipped cells are marked, the exact arithmetic of P2 for recipes with two outputs, texts of the news, and the grouping of commits. Any rule that turns out impossible goes back to the planner.
 
-## 15. What the user confirms with this document
+## 15. The questions that are the user's
 
-1. The five recommended answers E5 to E9.
-2. **Changed against the research:** the brake is machines and hands, not profit (5.2, 7.4).
-3. **Changed against the research:** the closing rule is not switched on for all; only workshops left behind change their use or close (7.8).
-4. **New:** the spread is meant to take about 15 years, the later end of the recommended 10 to 15, since a faster one lets prices fall too quickly (5.3).
-5. **New:** usual prices follow the cost of making (7.6), and prices may fall by up to 3% a year while an era spreads. No money is added against it.
+**Answered by the approval of 2026-12-27.** They are written out so that they can be taken back.
+
+| Question | Answer | Other options |
+|---|---|---|
+| How fast do eras come? | era 2 after about 10 years, spread over about 15 | faster (prices fall quicker), slower |
+| Who has the advantage of the first developer? | a nation knows the era 4 years earlier | a person or a company |
+| How many workshops of one town may change in a year? | a small number (2), as a backstop | no limit |
+| May a game start in a later era? | yes | no |
+| Do prices follow the cost of making? | yes, and no money is added against the fall | base prices stay |
+
+**Asked again**, because the document did not say what they change.
+
+| # | Question | Options | Recommended, and why |
+|---|---|---|---|
+| Q1 | Who digs for aether? | (a) private owners who pay the nation for the right; (b) the state alone, as DEC-055 has it, with a rule that makes it build the first mine | (a). Without such a rule (b) never starts era 3: a state builds a mine when its ore is dear, and aether nobody asks for yet is not dear |
+| Q2 | What becomes of a workshop left behind? | (a) it may change its use once and closes two years later if that did not help; (b) it only closes; (c) it stays for ever | (a). It widens DEC-125. With (b) farm villages lose their work faster, with (c) farms nobody needs stay for ever |
+| Q3 | May state money pay for the machines of a new era? | (a) no: what the state founds starts the old way; (b) yes, in what it founds anyway | (a). It is what section 4 promises |
+
+## 16. Small points settled after the approval
+
+All **[Call]**. The first three were found while planning, the others by the review.
+
+| Point | Settled |
+|---|---|
+| Gain of a new method that makes more (M2) | It counts no more sales than the market takes. A market that already has enough gives nothing for a bigger harvest, so not every farm of a full region changes |
+| An owner who would change but finds too few machines (M3) | The missing number shows as demand at the nearest market that carries them, so that their makers plan for it |
+| A change back after an input failed (M5, M7) | It is never refused for rest or for lack of a place, but it takes one of the year's places |
+| Several nations meet K1 | The most industrious learns it, by K2; a tie goes to the lower number |
+| The first nation declines or loses its workshops | Nothing is taken back; the others learn on the date set by the opening |
+| Nations without the player | All nations follow the same rules; nobody decides for one, and the player's own has no privilege |
+| A place outside every nation | It knows an era when all nations do |
+| Highest level of a workshop | One number for the whole world and all eras, as today (`facility.max_level`). `facility_level_cap` in `eras.csv` is read only when a world is laid out. If eras ever differ in it, the method of the workshop decides |
+| What a save must tell before the data is loaded | Its header holds the data hash; the client finds the pair of eras that gives this hash. No pair fits: refused, as today |

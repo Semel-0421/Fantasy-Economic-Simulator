@@ -129,7 +129,7 @@ impl Site {
     }
 }
 
-mod hiring;
+pub(super) mod hiring;
 mod sale;
 #[cfg(test)]
 #[path = "quotes_tests.rs"]

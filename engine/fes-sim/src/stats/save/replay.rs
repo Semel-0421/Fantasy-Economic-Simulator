@@ -347,10 +347,9 @@ mod tests {
             live.external_inventory_costs
         );
         assert_eq!(replayed.foreign, live.foreign[1..]);
-        assert_eq!(
-            replayed.foreign_household_commissions().collect::<Vec<_>>(),
-            vec![(&sale, 0, 2)]
-        );
+        let fees = replayed.foreign_household_commissions();
+        let fees = fees.map(|(at, currency, fee)| (replayed.goods[at], currency, fee));
+        assert_eq!(fees.collect::<Vec<_>>(), [(sale, 0, 2)]);
     }
 
     #[test]

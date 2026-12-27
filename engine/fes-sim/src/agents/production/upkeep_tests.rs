@@ -165,7 +165,8 @@ fn a_seasonal_farm_keeps_a_year_of_costs() {
     let mut db = GameDatabase::load(&source).unwrap();
     let nodes = crate::world::build_nodes(&MapDef::load(&source).unwrap(), &db.config).unwrap();
     db.config.dividend_buffer_weeks = 4;
-    let dividend = |seasonal: i64, cash: i64| {
+    let dividend_over = |floor: i64, seasonal: i64, cash: i64| {
+        let saving = FeeSaving { part: 0, floor };
         let mut world = payroll_world(1, cash);
         world.get_mut::<FacilityTable>().owner[0] = OWNER_NPC;
         Upkeep {
@@ -177,7 +178,7 @@ fn a_seasonal_farm_keeps_a_year_of_costs() {
             output_capacity: &[0],
             handed: &[0],
             seasonal_cost: &[seasonal],
-            fee_savings: &BTreeMap::new(),
+            fee_savings: &BTreeMap::from([(0, saving)]),
             group_dividend: &mut [],
             bankrupt: &mut Vec::new(),
             refunds: &mut Vec::new(),
@@ -185,8 +186,16 @@ fn a_seasonal_farm_keeps_a_year_of_costs() {
         .run(&mut world);
         world.get::<IncomeTaxState>().facility_dividends[0]
     };
+    let dividend = |seasonal, cash| dividend_over(0, seasonal, cash);
     let year = 10 * i64::from(WEEKS_PER_YEAR);
     assert_eq!(dividend(10, year), 0);
     assert!(dividend(10, year + 1_000) > 0);
     assert!(dividend(0, year) > 0);
+
+    // What a mine saves for its right only raises the reserve.
+    let more = dividend(10, year + 1_000);
+    assert_eq!(dividend_over(year - 1, 10, year), 0);
+    assert_eq!(dividend_over(year - 1, 10, year + 1_000), more);
+    assert_eq!(dividend_over(year + 500, 10, year + 500), 0);
+    assert_eq!(dividend_over(year + 500, 10, year + 1_500), more);
 }

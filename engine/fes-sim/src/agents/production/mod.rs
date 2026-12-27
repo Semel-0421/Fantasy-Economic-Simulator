@@ -629,7 +629,7 @@ impl System for ProductionSystem {
         let mark = ctx.world.probe().timer();
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
-        let fee_savings = fee_savings(&ctx.world, &ctx.services);
+        let fee_savings = fee_savings(ctx);
         let mut offers = std::mem::take(ctx.services.get_mut::<super::credit::BondOffers>());
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
@@ -669,7 +669,9 @@ impl System for ProductionSystem {
         let mark = ctx.world.probe().timer();
         #[cfg(feature = "testing")]
         bankruptcy::Listed::record(&mut ctx.services, &bankrupt, turn);
-        bankruptcy::go_bankrupt_all(ctx, &bankrupt);
+        for f in bankrupt {
+            bankruptcy::go_bankrupt(ctx, f);
+        }
         expire_warehouse_claims(ctx);
         ctx.world
             .probe()

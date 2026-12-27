@@ -133,6 +133,14 @@ pub struct ReceiptBook {
     requests: BTreeMap<u64, RequestRecord>,
 }
 
+#[cfg(feature = "probe")]
+impl ReceiptBook {
+    pub(crate) fn census(&self, census: &mut crate::probe::census::Census) {
+        census.count("receipts.receipts", self.receipts.len());
+        census.count("receipts.requests", self.requests.len());
+    }
+}
+
 impl ReceiptBook {
     pub fn get(&self, id: ReceiptId) -> Option<&TradeReceipt> {
         self.receipts.get(&id.0)

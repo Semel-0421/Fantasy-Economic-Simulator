@@ -189,6 +189,15 @@ impl InventoryBasis {
         })
     }
 
+    /// The cost at which goods go over to another owner: their book cost, an unknown one as 0. What
+    /// the earlier owner carried or could still deduct stays behind.
+    pub(crate) fn handed_over(self) -> Self {
+        Self {
+            book: Self::or_free(Some(self)).book,
+            ..Self::FREE
+        }
+    }
+
     /// Two known costs as one, for the owner of the newer. What an earlier owner paid is handed
     /// over at its book cost: neither its carried cost nor its tax line goes on, as an input lot's
     /// does not (`tax_cost_raw`).

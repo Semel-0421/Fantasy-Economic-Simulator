@@ -247,12 +247,7 @@ impl StandingCrops {
     /// its book cost.
     pub(crate) fn hand_over(&mut self, facility: usize) {
         self.set_closing(facility, Closing::NotDue);
-        self.for_each_basis(facility, |basis| {
-            *basis = InventoryBasis {
-                book: basis.book,
-                ..InventoryBasis::FREE
-            };
-        });
+        self.for_each_basis(facility, |basis| *basis = basis.handed_over());
     }
 
     pub(crate) fn for_each_basis(

@@ -8,7 +8,8 @@ use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::columns::{read_list, write_col};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::production::job::capacity_output;
-use crate::agents::production::lines_of;
+use crate::agents::production::lines::Lines;
+use crate::agents::production::lines_cache::shared_lines;
 use crate::agents::production::seed::SeedSite;
 use crate::agents::production::upkeep::dividend_buffer;
 use crate::agents::requests::post::economics;
@@ -24,6 +25,7 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade};
 use fes_data::database::GameDatabase;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The base goods of the coin metals, by metal index.
 pub const METAL_KEYS: [&str; 2] = ["solith", "argen"];
@@ -497,21 +499,46 @@ pub fn offer(
     quoted.if_affordable(world, services, facility)
 }
 
+/// What a mine keeps back from its dividends for its next right.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FeeSaving {
+    /// On top of its dividend buffer.
+    pub part: i64,
+    /// The cash a dividend leaves at least: all that the renewal asks in the right's last year.
+    pub floor: i64,
+}
+
 /// What each mine that holds or held a right keeps of its next fee: the part that the passed
 /// weeks of the running term make. After a lapse that is the whole fee; a right renewed ahead
-/// saves nothing until its new term starts.
-pub(crate) fn fee_savings(world: &WorldState, services: &Services) -> BTreeMap<usize, i64> {
-    let term = services.database.config.mining_right_years * WEEKS_PER_YEAR;
-    let turn = world.get::<SimClock>().turn;
-    let rights = world.get::<MiningRights>();
-    let saved = |row: usize| {
-        let facility = rights.facility[row] as usize;
-        let passed = (term - (rights.expires_turn[row] - turn)).clamp(0, term);
-        let fee = quote(world, services, facility).ok()?.fee;
-        let saved = i128::from(fee) * i128::from(passed) / i128::from(term);
-        Some((facility, saved as i64))
-    };
-    (0..rights.facility.len()).filter_map(saved).collect()
+/// saves nothing until its new term starts. In a year's first week this is already the new year's
+/// fee, which the renewal asks from the next week on.
+pub(crate) fn fee_savings(ctx: &mut SimContext) -> BTreeMap<usize, FeeSaving> {
+    let term = ctx.services.database.config.mining_right_years * WEEKS_PER_YEAR;
+    let turn = ctx.turn();
+    let rights = ctx.world.get::<MiningRights>();
+    let held = |(&facility, &end): (&i32, &i32)| (facility as usize, end - turn);
+    let held: Vec<_> = rights
+        .facility
+        .iter()
+        .zip(&rights.expires_turn)
+        .map(held)
+        .collect();
+    let mut lines = None;
+    let mut savings = BTreeMap::new();
+    for (facility, left) in held {
+        let Ok(RightOffer { fee, .. }) = quote(&ctx.world, &ctx.services, facility) else {
+            continue;
+        };
+        let passed = (term - left).clamp(0, term);
+        let part = (i128::from(fee) * i128::from(passed) / i128::from(term)) as i64;
+        let floor = if (1..=WEEKS_PER_YEAR).contains(&left) {
+            early_renewal_cash(ctx, facility, fee, &mut lines)
+        } else {
+            0
+        };
+        savings.insert(facility, FeeSaving { part, floor });
+    }
+    savings
 }
 
 /// G3: buys or renews the mine's right; its owner pays the nation's wallet.
@@ -645,8 +672,14 @@ impl System for MiningRightsSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         drop_gone_mines(ctx);
+        let mut lines = None;
         for (facility, _) in mines(&ctx.world, &ctx.services.database) {
-            renew_or_lapse(ctx, facility);
+            renew_or_lapse(ctx, facility, &mut lines);
+        }
+        #[cfg(feature = "testing")]
+        if let Some(lines) = lines {
+            let fresh = crate::agents::production::lines_of(ctx);
+            assert_eq!(*lines, fresh, "a sale of rights changes no line");
         }
         let SimContext {
             world, services, ..
@@ -678,28 +711,39 @@ fn drop_gone_mines(ctx: &mut SimContext) {
     }
 }
 
-/// Whether the mine keeps its dividend buffer, at the costs of a full week, after it pays the fee.
-fn can_spare_fee(ctx: &SimContext, facility: usize) -> bool {
+/// What a mine holds to renew before its right ends: the fee, and its dividend buffer at the costs
+/// of a full week. `lines` is filled by the first mine that asks: a sale moves only coins and
+/// rights, so it holds for the whole pass.
+fn early_renewal_cash(
+    ctx: &mut SimContext,
+    facility: usize,
+    fee: i64,
+    lines: &mut Option<Arc<Lines>>,
+) -> i64 {
+    let lines = lines.get_or_insert_with(|| shared_lines(ctx));
     let (world, db) = (&ctx.world, &ctx.services.database);
-    let Ok(offer) = offer(world, &ctx.services, facility) else {
-        return false;
-    };
     let (facilities, markets) = (world.get::<FacilityTable>(), world.get::<MarketStore>());
-    let week = economics(db, facilities, markets, &lines_of(ctx), facility);
-    let buffer = dividend_buffer(&db.config, week.upkeep + week.inputs);
-    facilities.cash[facility] - offer.fee >= buffer
+    let week = economics(db, facilities, markets, lines, facility);
+    fee.saturating_add(dividend_buffer(&db.config, week.upkeep + week.inputs))
+}
+
+fn can_spare_fee(ctx: &mut SimContext, facility: usize, lines: &mut Option<Arc<Lines>>) -> bool {
+    offer(&ctx.world, &ctx.services, facility).is_ok_and(|offer| {
+        let asked = early_renewal_cash(ctx, facility, offer.fee, lines);
+        ctx.world.get::<FacilityTable>().cash[facility] >= asked
+    })
 }
 
 /// An NPC mine buys the next right in the last year of the one it has when it can spare the fee,
 /// and at its end, or without one, when it can pay; the player uses `BuyMiningRight`.
-fn renew_or_lapse(ctx: &mut SimContext, facility: usize) {
+fn renew_or_lapse(ctx: &mut SimContext, facility: usize, lines: &mut Option<Arc<Lines>>) {
     let npc = ctx.world.get::<FacilityTable>().owner[facility] != OWNER_PLAYER;
     let turn = ctx.world.get::<SimClock>().turn;
     let rights = ctx.world.get::<MiningRights>();
     let left = rights
         .row(facility)
         .map_or(0, |row| rights.expires_turn[row] - turn);
-    if left > WEEKS_PER_YEAR || left > 0 && !(npc && can_spare_fee(ctx, facility)) {
+    if left > WEEKS_PER_YEAR || left > 0 && !(npc && can_spare_fee(ctx, facility, lines)) {
         return;
     }
     let SimContext {

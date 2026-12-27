@@ -248,7 +248,7 @@ fn assert_replacement_settled(rig: &Rig, id: i32, destination: i32) {
     let services: Vec<_> = world
         .journal
         .freight_services()
-        .map(|(entry, delivery)| (delivery.contract, delivery.dispatch, entry.amount))
+        .map(|(_, entry, delivery)| (delivery.contract, delivery.dispatch, entry.amount))
         .collect();
     assert_eq!(
         services,

@@ -369,6 +369,128 @@ fn a_right_that_ends_is_renewed_with_the_fee_alone() {
     assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + TERM);
 }
 
+/// The two mines of the flat start that held the fee, were refused for the buffer and paid the fee
+/// out: one never held both, one came short of it by little for a while.
+#[test]
+fn a_mine_refused_only_for_its_buffer_keeps_what_the_renewal_asks() {
+    let weeks = 8;
+    let renewed_after = |held: &dyn Fn(i64) -> i64, found: i64| {
+        let mut sim = world();
+        let mine = mines(&sim, SOLITH)[0];
+        let (first, whole) = (sim.turn(), SOLITH_FEE + buffer_of(&sim, mine));
+        let end = first + weeks;
+        end_right(&mut sim, mine, end);
+        set_facility_cash(&mut sim, mine, held(whole));
+        let mut renewed = None;
+        for turn in first..=end {
+            if turn == first + 3 {
+                move_coins(&mut sim, Account::Facility(mine as i32), mine, found);
+            }
+            idle_week(&mut sim, mine, turn);
+            step(&mut sim);
+            let ends = read(&sim).expires_turn[row(&sim, mine)];
+            renewed = renewed.or((ends > end).then_some(turn - first));
+            let paid = sim.world().get::<IncomeTaxState>().facility_dividends[mine];
+            assert!(renewed.is_some() || paid == 0, "a dividend from the fee");
+        }
+        assert_conserved(&sim, "a mine that saves for its right");
+        renewed
+    };
+    let half = |whole| (whole + SOLITH_FEE) / 2;
+    assert_eq!(renewed_after(&half, 0), Some(weeks), "with the fee alone");
+    let short = renewed_after(&|whole| whole - 90_000, 160_000);
+    assert_eq!(short, Some(3), "with what it kept and earned");
+    let poor = renewed_after(&|_| SOLITH_FEE - 1, 0);
+    assert_eq!(poor, None, "it never holds the fee");
+}
+
+/// The fee the mine paid in these events, if it renewed.
+fn fee_paid(events: &[SimEventRecord]) -> Option<i64> {
+    events.iter().find_map(|event| match event {
+        SimEventRecord::MiningRightGranted(granted) => Some(granted.fee),
+        _ => None,
+    })
+}
+
+fn dividends(sim: &Simulation, mine: usize) -> i64 {
+    sim.world().get::<IncomeTaxState>().facility_dividends[mine]
+}
+
+#[test]
+fn a_mine_keeps_all_that_the_renewal_asks_only_in_its_last_year() {
+    let week_with = |left: i32, short: i64| {
+        let mut sim = world();
+        let mine = mines(&sim, SOLITH)[0];
+        let (turn, buffer) = (sim.turn(), buffer_of(&sim, mine));
+        end_right(&mut sim, mine, turn + left);
+        set_facility_cash(&mut sim, mine, SOLITH_FEE + buffer - short);
+        idle_week(&mut sim, mine, turn);
+        let events = step(&mut sim);
+        (sim, mine, fee_paid(&events))
+    };
+    let (sim, mine, paid) = week_with(YEAR + 1, 1);
+    assert_eq!(paid, None);
+    assert!(
+        dividends(&sim, mine) > 0,
+        "before its last year the part that passed"
+    );
+    let (sim, mine, paid) = week_with(YEAR, 1);
+    assert_eq!((paid, dividends(&sim, mine)), (None, 0));
+
+    let (mut sim, mine, paid) = week_with(YEAR, 0);
+    assert_eq!(paid, Some(SOLITH_FEE));
+    let (turn, buffer) = (sim.turn(), buffer_of(&sim, mine));
+    let before = dividends(&sim, mine);
+    set_facility_cash(&mut sim, mine, buffer + 700);
+    idle_week(&mut sim, mine, turn);
+    step(&mut sim);
+    assert!(
+        dividends(&sim, mine) > before,
+        "the dividends go on after the renewal"
+    );
+}
+
+/// The renewal of a year's first week asks the old year's fee, the dividend after it keeps the new
+/// one: no mine loses its right by it.
+#[test]
+fn a_mine_renews_across_a_year_that_changes_its_fee() {
+    for (price, permille) in [(7_500, 900), (11_000, 1_100)] {
+        let mut sim = world();
+        halve_quotas(&mut sim);
+        let mine = mines(&sim, SOLITH)[0];
+        let (key, end) = (key_of(&sim, mine), YEAR + 3);
+        end_right(&mut sim, mine, end);
+        let r = rights(&mut sim);
+        (r.price_sum[key], r.price_weeks[key]) = (price * i64::from(YEAR), YEAR);
+        set_turn(&mut sim, YEAR);
+        let (old, buffer) = (SOLITH_FEE / 2, buffer_of(&sim, mine));
+        let (new, held) = (old * permille / 1_000, old + buffer - 1);
+        set_facility_cash(&mut sim, mine, held);
+
+        idle_week(&mut sim, mine, YEAR);
+        assert_eq!(fee_paid(&step(&mut sim)), None, "a coin short of it");
+        let above = (held - new - buffer).max(0);
+        let share = sim.context().services.database.config.dividend_share;
+        let of_mine = |r: &&Record| r.payer == Account::Facility(mine as i32) && r.turn == YEAR;
+        let records = sim.world().journal.records().iter().filter(of_mine);
+        let paid = records.filter(|r| r.kind == TransferKind::Dividend);
+        let paid: i64 = paid.map(|r| r.amount).sum();
+        assert_eq!(paid, share.mul_int(above), "at {price}");
+        assert_eq!(paid > 0, permille < 1_000);
+
+        let mut renewed = None;
+        for turn in YEAR + 1..=end {
+            idle_week(&mut sim, mine, turn);
+            let fee = fee_paid(&step(&mut sim));
+            renewed = renewed.or(fee.map(|fee| (turn, fee)));
+            assert!(renewed.is_some() || dividends(&sim, mine) == 0);
+        }
+        let when = if permille < 1_000 { YEAR + 1 } else { end };
+        assert_eq!(renewed, Some((when, new)), "at {price}");
+        assert_conserved(&sim, "a year with another fee");
+    }
+}
+
 #[test]
 fn savings_for_the_largest_fee_stay_in_range() {
     let mut sim = world();

@@ -8,30 +8,17 @@ use crate::agents::{CargoTable, FacilityTable, InputStore};
 use crate::economy::HouseholdCash;
 use crate::probe::Counter;
 use crate::stats::Accrual;
+use crate::testing::{probed, Counters};
 use crate::world::RollbackRegion;
 use crate::Simulation;
 use fes_core::QualityGrade;
-use std::collections::BTreeMap;
-
-type Counters = BTreeMap<&'static str, u64>;
-
-fn probed<R>(ctx: &mut SimContext, run: impl FnOnce(&mut SimContext) -> R) -> (R, Counters) {
-    ctx.world.probe().open();
-    let result = run(ctx);
-    #[cfg(feature = "probe")]
-    let counters = ctx.world.probe().counters().into_iter().collect();
-    #[cfg(not(feature = "probe"))]
-    let counters = Counters::new();
-    ctx.world.probe().close();
-    (result, counters)
-}
 
 fn counted(ctx: &mut SimContext) -> (Result<(), SimError>, Counters) {
     probed(ctx, crate::pipeline::begin_turn)
 }
 
 /// Restores by site; `None` when the build has no probe.
-fn restores(counters: &BTreeMap<&'static str, u64>, site: Counter) -> Option<u64> {
+fn restores(counters: &Counters, site: Counter) -> Option<u64> {
     cfg!(feature = "probe").then(|| counters[site.label()])
 }
 
@@ -451,7 +438,7 @@ fn hold_stock(ctx: &mut SimContext, company: i32, home: i32) -> (usize, i32) {
     (facility, good)
 }
 
-fn assert_only_typed_undos(counters: &BTreeMap<&'static str, u64>, stocked: bool) {
+fn assert_only_typed_undos(counters: &Counters, stocked: bool) {
     assert!(restores(counters, Counter::RestoreClosing).is_none_or(|count| count == 1));
     assert!(restores(counters, Counter::CheckpointUndos).is_none_or(|count| count >= 1));
     // Every byte copied of these sections is a typed undo's: none was copied whole.

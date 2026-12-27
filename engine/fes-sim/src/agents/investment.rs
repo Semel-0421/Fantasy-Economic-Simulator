@@ -1,7 +1,8 @@
 //! `agents.investment` (C# `InvestmentSystem`, `FacilityExpansion`, `FacilityRepurpose` in
 //! `FacilityInvestment.cs`, DEC-080, DEC-097, DEC-125, DEC-128, DEC-135): once a year the richest
 //! group that may act at each node takes the projects paying back fastest, an expansion, a change of
-//! use or a new facility, raising corporate bonds for what its own money lacks.
+//! use or a new facility, raising corporate bonds for what its own money lacks. The families
+//! seated in another town follow it, for their own facilities there alone.
 use super::asset_prices::land_price;
 use super::bond_desk::{offered, raise, CompanyRooms};
 use super::credit::{BondOffers, CreditStats};
@@ -343,22 +344,79 @@ impl Investor<'_> {
         self.site(node, Cow::Owned(used))
     }
 
+    /// The town's own investor takes its turn, then each family that owns here from afar.
     fn invest_at(&mut self, node: i32, nation_node: i32) {
+        if !is_land(self.nodes, node) {
+            return;
+        }
+        self.take_turn(|i| i.invest(node, nation_node));
+        for owner in self.far_owners(node) {
+            self.take_turn(|i| i.invest_for(owner, node));
+        }
+    }
+
+    /// One owner's projects of the year at one node.
+    fn take_turn(&mut self, mut project: impl FnMut(&mut Self) -> bool) {
         for _ in 0..self.db.config.investment_projects_per_node {
-            if !self.invest(node, nation_node) {
+            if !project(self) {
                 break;
             }
         }
     }
 
     fn invest(&mut self, node: i32, nation_node: i32) -> bool {
-        if !is_land(self.nodes, node) {
-            return false;
-        }
         let group = self.richest_at(node, nation_node);
-        if group < 0 {
-            return false;
+        group >= 0 && self.invest_for(group, node)
+    }
+
+    /// The families seated elsewhere that hold a working facility at the node, by id.
+    fn far_owners(&self, node: i32) -> Vec<i32> {
+        let facilities = self.world.get::<FacilityTable>();
+        let here = &self.sys.facilities_at[node as usize];
+        let mut owners: Vec<i32> = here
+            .iter()
+            .map(|&f| f as usize)
+            .filter(|&f| facilities.level[f] > 0 && facilities.owner[f] == OWNER_NPC)
+            .map(|f| facilities.group[f])
+            .filter(|&group| self.is_far_family(group, node))
+            .collect();
+        owners.sort_unstable();
+        owners.dedup();
+        owners
+    }
+
+    fn is_far_family(&self, group: i32, node: i32) -> bool {
+        let groups = self.world.get::<GroupTable>();
+        usize::try_from(group).is_ok_and(|g| {
+            groups.kind[g] == KIND_PRIVATE_ENTERPRISE
+                && groups.is_player[g] == 0
+                && groups.node[g] != node
+        })
+    }
+
+    /// The project at the node that pays `group` back fastest within `cash`; its `def` is -1 when
+    /// there is none. A far family founds nothing.
+    fn best_project(&self, node: i32, group: i32, cash: i64) -> Project {
+        let mut best = Project {
+            facility: -1,
+            def: -1,
+            ..Project::default()
+        };
+        let founds = !self.is_far_family(group, node);
+        let seeds = self.seed_costs(node, group, cash);
+        let count = self.weigh_expansions(node, group, cash, &mut best);
+        self.weigh_new_uses(node, group, cash, &seeds, &mut best);
+        if founds {
+            let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
+            // Planned land projects hold their places (DEC-135); at the cap only primaries (DEC-139) may still be founded.
+            let full = count + planned >= self.db.config.investment_max_per_node;
+            self.weigh_new_facilities(node, cash, full, &seeds, &mut best);
         }
+        best
+    }
+
+    /// Carries out the best project of `group` at the node, if it can pay for one.
+    fn invest_for(&mut self, group: i32, node: i32) -> bool {
         let g = group as usize;
         let db = self.db;
         let config = &db.config;
@@ -373,18 +431,7 @@ impl Investor<'_> {
             let offer = offered(self.offers, self.world, config, self.turn, nation, group);
             cash += room.min(offer);
         }
-        let mut best = Project {
-            facility: -1,
-            def: -1,
-            ..Project::default()
-        };
-        let seeds = self.seed_costs(node, group, cash);
-        let count = self.weigh_expansions(node, group, cash, &mut best);
-        self.weigh_new_uses(node, group, cash, &seeds, &mut best);
-        let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
-        // Planned land projects hold their places (DEC-135); at the cap only primaries (DEC-139) may still be founded.
-        let full = count + planned >= config.investment_max_per_node;
-        self.weigh_new_facilities(node, cash, full, &seeds, &mut best);
+        let best = self.best_project(node, group, cash);
         if best.def < 0 || !self.seed_still_quoted(node, &best) {
             return false;
         }
@@ -644,11 +691,14 @@ impl Investor<'_> {
     }
 
     /// The seed every project of the group at the node with seed would buy first, priced in
-    /// reach; only for the projects whose other costs `cash` covers.
+    /// reach; only for the projects whose other costs `cash` covers, and none for the
+    /// new facilities a far family does not found.
     fn seed_costs(&self, node: i32, group: i32, cash: i64) -> SeedCosts {
         let mut seeds = SeedCosts::default();
         if cash > 0 {
-            self.new_seed_costs(node, cash, &mut seeds);
+            if !self.is_far_family(group, node) {
+                self.new_seed_costs(node, cash, &mut seeds);
+            }
             self.use_seed_costs(node, group, cash, &mut seeds);
         }
         seeds
@@ -1067,6 +1117,8 @@ pub(crate) fn found_facility(
 mod aid_tests;
 #[cfg(test)]
 mod cap_tests;
+#[cfg(test)]
+mod far_owner_tests;
 #[cfg(test)]
 mod margin_tests;
 #[cfg(test)]

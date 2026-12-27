@@ -698,7 +698,7 @@ pub fn interest(yearly_rate: Fx, amount: i64, term_weeks: i32) -> i64 {
 mod statistics_tests;
 
 #[cfg(test)]
-mod auction_rule_tests;
+pub(crate) mod auction_rule_tests;
 #[cfg(test)]
 mod auction_title_tests;
 #[cfg(test)]

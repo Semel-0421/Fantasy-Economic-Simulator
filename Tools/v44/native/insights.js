@@ -185,9 +185,13 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     const controls=close+scopeField+periodField
     const week=report.release_week+1
     const status=macroStatus[report.status]
-    if(status)return [`<div class="macroControls">${controls}</div>`,[
-      [macroDate(report),scopeName(scope),language(...status),language(week+'주차 공표 예정','Scheduled release: week '+week)]
-    ]]
+    if(status){
+      const schedule=report.status==='Running'||report.status==='Compiling'?
+        language(week+'주차 공표 예정','Scheduled release: week '+week):''
+      return [`<div class="macroControls">${controls}</div>`,[
+        [macroDate(report),scopeName(scope),language(...status),schedule]
+      ]]
+    }
     const amountNote=scope.kind==='world'?language('세계 기준 통화','World reference currency'):language('현지 통화','Local currency')
     const releaseNote=report.release_week===undefined?'':' · '+language(week+'주차 공표','Released in week '+week)
     return [`<div class="macroControls">${controls}<span>${amountNote}${releaseNote}</span></div>`,report.lines.map(line=>{

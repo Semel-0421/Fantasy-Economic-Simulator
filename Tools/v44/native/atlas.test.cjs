@@ -4,19 +4,23 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 
-async function refreshesRoutes(withLand, failOnce=false){
+function atlasFixture(withLand){
   const element = {
-    dataset:{},style:{},classList:{toggle(){}},insertAdjacentHTML(){},
-    addEventListener(){},append(){},querySelector(){return this},querySelectorAll(){return []}
+    dataset:{},style:{},classList:{toggle(){}},insertAdjacentHTML(_,html){this.legend=html},
+    addEventListener(type,callback){if(type==='pointerover')this.pointerover=callback},
+    append(){},querySelector(){return this},querySelectorAll(){return []}
   }
   element.parentElement=element
-  const stage={...element,querySelector(){return element}}
+  const caption={},search={addEventListener(){}},results={}
+  const sections={'#siteCaption':caption,'#siteSearch':search,'#siteResults':results}
+  const stage={...element,querySelector(id){return sections[id]??element}}
   const sandbox={
     document:{getElementById(){return null}},
     window:{v44Money:{format:String}},
     generateWorldMap:async view=>({
       width:400,height:300,period:0,canvas:{},boundaries:{},seed:'fixture',
       points:new Map(view.atlas.nodes.map(n=>[n.id,{...n,x:100+n.id*20,y:100}])),
+      tilePoint:withLand?tile=>Number.isInteger(tile)?{x:100+tile*20,y:100}:null:null,
       routePoint:withLand?([x,y])=>({x,y}):null
     }),
     worldSegments:(a,b)=>[[a,b]],
@@ -27,6 +31,11 @@ async function refreshesRoutes(withLand, failOnce=false){
   const source=fs.readFileSync(path.join(__dirname,'atlas.js'),'utf8')
   const createAtlas=vm.runInContext(source+'\ncreateAtlas',sandbox)
   const atlas=createAtlas({stage,button:()=>'',icon:()=>'',safe:String,locals:()=>[]})
+  return {atlas,stage,element,caption,search,results}
+}
+
+async function refreshesRoutes(withLand, failOnce=false){
+  const {atlas,stage,element}=atlasFixture(withLand)
   const nodes=[{id:0,name:'Start',kind:'city',continent:0,level:0},{id:1,name:'End',kind:'city'},
     {id:2,name:'Harbor',kind:'city'}]
   const view={story:withLand?null:{id:1},node:0,city:'Start',board:{},journey:{active:false,localContinent:0},
@@ -74,8 +83,36 @@ async function refreshesRoutes(withLand, failOnce=false){
     atlas.map(road)
     assert.match(stage.innerHTML,/id="siteInfo"/)
     assert.doesNotMatch(stage.innerHTML,/id="guards"|id="insurance"|기본 29|경로 비교/)
+    assert.match(element.legend,/이어진 선은 도로 · 점은 시설과 공사/)
   }
   assert.deepEqual(calls,failOnce?['geography','atlasState','atlasState']:['geography','atlasState'])
+}
+
+async function marksCurrentSettlement(){
+  const {atlas,stage,element,caption,search,results}=atlasFixture(true)
+  const nodes=[{id:0,name:'Start',kind:'city',tile:0},{id:1,name:'End',kind:'city',tile:1}]
+  const town={node:0,city:'Start',board:{},week:1,onTheRoad:false,
+    journey:{active:false,localContinent:0},settlement:{market:{}},atlas:{nodes,routes:[]}}
+  const planned={...town,onTheRoad:true,journey:{...town.journey,active:true,destination:1}}
+  const bare={...town,onTheRoad:true}
+  const actual={}
+  for(const [name,view,tile] of [['town',town,0],['planned',planned,0],['bare',bare,null]]){
+    await atlas.prepare(view,{rpc:async()=>({nodes,player_place:tile==null?null:{tile}})})
+    atlas.select(null)
+    atlas.map(view)
+    element.pointerover({target:{closest:()=>({dataset:{node:'0'}})}})
+    const marker=/id="site0"[^>]*class="[^"]*\bhere"/.test(stage.innerHTML)
+    const status=caption.innerHTML.split(' · ')[0]
+    if(view.journey.active){actual[name]={marker,status};continue}
+    search.value='시장'
+    search.oninput({})
+    actual[name]={marker,status,marketResult:/data-node="0"/.test(results.innerHTML)}
+  }
+  assert.deepEqual(actual,{
+    town:{marker:true,status:'현 위치 #0',marketResult:true},
+    planned:{marker:false,status:'도시 #0'},
+    bare:{marker:false,status:'도시 #0',marketResult:false}
+  })
 }
 
 function roadMasks(){
@@ -99,11 +136,12 @@ function roadMasks(){
 ;(async()=>{
   let failed=0
   try{roadMasks()}catch(error){failed++;console.error(error.stack)}
+  try{await marksCurrentSettlement()}catch(error){failed++;console.error(error.stack)}
   try{
     await refreshesRoutes(true)
     await refreshesRoutes(false)
     await refreshesRoutes(false,true)
   }catch(error){failed++;console.error(error.message.slice(0,240))}
   assert.equal(failed,0)
-  console.log('PASS atlas direction masks, live route geometry and fees, and empty paths')
+  console.log('PASS atlas settlement projection, legend, direction masks, live route geometry and fees, and empty paths')
 })().catch(error=>{console.error(error.message.slice(0,240));process.exitCode=1})

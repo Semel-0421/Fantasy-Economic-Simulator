@@ -2,14 +2,15 @@ const assert=require('node:assert/strict')
 const test=require('node:test')
 const vm=require('node:vm')
 const fs=require('node:fs')
-const counterSource=['journey.js','counter.js'].map(name=>fs.readFileSync(__dirname+'/'+name,'utf8')).join('\n')+'\ncreateCounter'
-function setup(company,english=false,rpc){
-  const createCounter=vm.runInNewContext(counterSource,{
+const counterSource=['journey.js','counter.js','atlas.js'].map(name=>fs.readFileSync(__dirname+'/'+name,'utf8')).join('\n')+'\n({createCounter,createAtlas})'
+function setup(company,english=false,rpc,useAtlas=false){
+  const {createCounter,createAtlas}=vm.runInNewContext(counterSource,{
     window:{english,v44Money:require('./money.js'),gamePort:{rpc,reasonText:code=>'사유 '+code}}
   })
   const stage={},fields={privateBank:{focus(){}},group:{focus(){}},place:{value:'0',focus(){}},placeActions:{}}
   const counter=createCounter({stage,button:()=>'',byId:id=>fields[id],safe:String,number:String,
-    atlas:{place:n=>n.replace('Aurelia City','아우렐리아 도시'),area:(level,i)=>english?'Continent '+i:(level==null?'노드':['대륙','나라'][level])+'명'+i}})
+    atlas:useAtlas?createAtlas({stage,safe:String}):
+      {place:n=>n.replace('Aurelia City','아우렐리아 도시'),area:(level,i)=>english?'Continent '+i:(level==null?'노드':['대륙','나라'][level])+'명'+i}})
   const view={journey:{active:false},balance:'1',holdings:{company,facilities:[]},
     settlement:{market:true,bankBranch:0,places:[{kind:'bank',key:'bank:0',actions:[
       {action:'deposit',code:'needs_company'},{action:'withdraw',code:null}]}]},
@@ -255,8 +256,8 @@ test('short positions show per-position proceeds and only one margin per bank',(
   view.shortBook={positions:[position,{...position,asset:11}],margins:[
     {bank:4,margin:'499',marginRequired:'600',callLine:'500',coverTurn:12,underCallLine:true}
   ],terms:{},markets:[]}
-  view.actions.push({op:'SellShort',title:'???',note:'',input:{key:'count',label:'??',min:1},
-    options:[{label:'?? #10',max:3}]})
+  view.actions.push({op:'SellShort',title:'공매도',note:'면허와 예금 증거금이 필요합니다. 주가가 오르면 손실이 발생합니다.',
+    input:{key:'count',label:'수량(주)',min:1},options:[{label:'시설 #10 · 주당 200 · 보유 0주 · 무역은행 #4',max:3}]})
   fields.choice={value:'0',focus(){}}
   fields.selection={}
   fields.units={}
@@ -266,7 +267,9 @@ test('short positions show per-position proceeds and only one margin per bank',(
   assert.match(stage.innerHTML,/공매도 대금 5 골드 · 진입 단가 2 골드 50 실버/)
   assert.match(stage.innerHTML,/추가 대차 한도 3주/)
   assert.match(stage.innerHTML,/13주차 진행 시 강제 상환/)
-  assert.match(fields.selection.innerHTML,/최대 3주/)
+  assert.match(stage.innerHTML,/<h2>공매도<\/h2>/)
+  assert.match(stage.innerHTML,/<label>수량\(주\)<input required id="units"/)
+  assert.match(fields.selection.innerHTML,/^시설 #10 .*최대 3주$/)
   assert.equal(fields.units.max,3)
 })
 
@@ -278,6 +281,7 @@ test('hoard receipt shows the quoted price, fee and exact total',()=>{
   assert.match(receipt,/가격 90,071,992,547,409 골드 90 실버 · 수수료 3 실버/)
   assert.match(receipt,/지불 합계 90,071,992,547,409 골드 93 실버/)
   assert.match(counter.receipt({...row,kind:'SellHoard',price:'100',fee:'3',total:'97'},false),/수령 합계 97 실버/)
+  assert.match(counter.summary({...row,target:'국가 0 · 순도 999‰ · 비축 5030 코인'}),/나라명0 · 순도 999‰ · 비축 50 골드 30 실버/)
 })
 
 test('share sale preview and ledger distinguish buyers and leave the unfilled shares held',()=>{
@@ -293,7 +297,9 @@ test('share sale preview and ledger distinguish buyers and leave the unfilled sh
   }
   const full={...row,shareSale:{...row.shareSale,requested:5,remaining:0}}
   assert.doesNotMatch(counter.summary(full),/보유 유지/)
-  const english=setup(0,true).counter.summary(row)
-  assert.match(english,/Requested 8 shares · Filled 5 shares · Company 3 shares · Households 2 shares/)
-  assert.match(english,/Kept 3 shares unsold · Per share 10 gold 6 silver · Continent 0 proceeds 50 gold 30 silver/)
+  const english=setup(0,true,undefined,true).counter
+  for(const output of [english.receipt(row,false),english.summary(row)]){
+    assert.match(output,/Requested 8 shares · Filled 5 shares · Company 3 shares · Households 2 shares/)
+    assert.match(output,/Kept 3 shares unsold · Per share 10 gold 6 silver · Continent 0 proceeds 50 gold 30 silver/)
+  }
 })

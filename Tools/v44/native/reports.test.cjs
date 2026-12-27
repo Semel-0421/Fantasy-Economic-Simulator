@@ -65,10 +65,14 @@ const calendar=[
   {year:1,quarter:0,release_week:54,status:'Running'}
 ]
 api.showMacro([{kind:'world',name:null,releases:[],calendar}])
+api.render(v)
+assert.match(stage.innerHTML,/공표할 자료가 없습니다\./)
+assert.doesNotMatch(stage.innerHTML,/공표 예정/)
 sandbox.window.english=true
 api.render(v)
+assert.match(stage.innerHTML,/No figures available/)
+assert.doesNotMatch(stage.innerHTML,/Scheduled release/)
 for(const [index,expected] of [
-  [0,/No figures available.*Scheduled release: week 16/],
   [1,/Figures are being compiled.*Scheduled release: week 29/],
   [2,/Period still in progress.*Scheduled release: week 42/],
   [3,/Period still in progress.*Scheduled release: week 55/]

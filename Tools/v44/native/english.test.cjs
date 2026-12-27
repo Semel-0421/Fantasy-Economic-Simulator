@@ -89,18 +89,39 @@ const region=fs.readFileSync(__dirname+'/src/region.rs','utf8')
 const disclosure=region.match(/"op":"SetDisclosure","title":"[^"]+","note":"([^"]+)"/)[1]
 const hint=disclosure.match(/([\d ]+[가-힣]*)(?:을|를) 입력하면 해제합니다\.$/)[1].trim()
 const reset=t(disclosure).match(/Enter (.+) to stop\.$/)[1]
-const {parse}=require('./money.js')
+const {parse,marked}=require('./money.js')
 assert.equal(parse(hint,0),'0','the advertised Korean reset amount is accepted')
 assert.equal(parse(reset,0),'0','the advertised English reset amount is accepted')
+const hoardAmount='비축 5030 코인'
+assert.doesNotMatch(t(hoardAmount),/^Hoard .+ coins?$/i,'hoard labels use the currency formatter')
+assert.equal(t(marked(hoardAmount,false)),'Hoard 50 gold 30 silver')
 const inputLabels=fs.readdirSync(__dirname+'/src').filter(file=>file.endsWith('.rs')).flatMap(file=>{
   const code=fs.readFileSync(__dirname+'/src/'+file,'utf8')
   return [...code.matchAll(/\{"key"\s*:\s*"\w+"\s*,\s*"label"\s*:\s*"([^"]+)"\s*,\s*"min"\s*:/g)]
     .map(([,label])=>[file,label])
 })
 assert(inputLabels.length>0,'the native action sources expose literal input labels')
+const bank=fs.readFileSync(__dirname+'/src/bank.rs','utf8')
+const bankFields=[
+  ...bank.matchAll(/\badd\(\s*"[^"]+"\s*,\s*(?:"[^"]+"|&format!\("[^"]+"\))\s*,\s*"([^"]+)"/g),
+  ...bank.matchAll(/"field"\s*:\s*"([^"]+)"/g)
+]
+assert(bankFields.length>0,'the bank order source exposes literal fields')
+inputLabels.push(...bankFields.map(([,label])=>['src/bank.rs',label]))
+for(const file of ['company.js','desk.js','journey.js']){
+  const source=fs.readFileSync(__dirname+'/'+file,'utf8')
+  const labels=[
+    ...source.matchAll(/<label(?:\s+[^<>]*)?>(?:<input[^<>]*>)?\s*([가-힣][^<>{}\r\n]*)(?=<)/g),
+    ...source.matchAll(/\b(?:select|amount)\('[^']+',\s*'([^']+)'\s*,/g)
+  ]
+  assert(labels.length>0,file+' exposes literal form labels')
+  inputLabels.push(...labels.map(([,label])=>[file,label.trim()]))
+}
 for(const [file,label] of inputLabels){
+  const translated=t(label)
   assert.doesNotMatch(label,/코인/,file)
-  assert.doesNotMatch(t(label),/\bcoins?\b/i,file)
+  assert.doesNotMatch(translated,/\bcoins?\b/i,file)
+  assert.doesNotMatch(translated,/[가-힣]/,file)
 }
 // Every Korean text the engine side and the refusals can send has English.
 const left=[]
@@ -109,7 +130,9 @@ for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.
   for(const [,double,single] of code.matchAll(file.endsWith('.rs')?/"((?:[^"\\]|\\.)*)"/g:/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)){
     // counter.js puts the names of nations and continents in before the text is drawn.
     const text=(double??single).replace(/\{[^}]*\}/g,'7').replace(/(대륙|국가) 7/g,'Aurelia').trim()
-    if(/[가-힣]/.test(text) && /[가-힣]/.test(t(text))) left.push(file+': '+t(text))
+    // The counter formats the old coin marker on money labels before translation.
+    const translated=t(file==='src/money.rs'?marked(text,false):text)
+    if(/[가-힣]/.test(text) && /[가-힣]/.test(translated)) left.push(file+': '+translated)
   }
 }
 assert.deepEqual(left,[])

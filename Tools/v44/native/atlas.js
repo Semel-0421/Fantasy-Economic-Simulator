@@ -112,7 +112,10 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   function area(level,i){
     const nodes=level==null?geography?.nodes:geography?.nodes.filter(n=>n.level===level)
     const name=nodes?.[i]?.name
-    return name?place(name):kindLabel[level===0?'continent':'nation']+' '+i
+    if(name)return place(name)
+    const continent=level===0
+    const fallback=window.english?(continent?'Continent':'Nation'):kindLabel[continent?'continent':'nation']
+    return fallback+' '+i
   }
   const wallet=(v,i)=>area(0,i)
 
@@ -323,9 +326,10 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     lines.push(...highlight)
     const width=world?.width??1600,height=world?.height??745
     const currentTile=world?.tilePoint?.(playerPlace?.tile)
+    const currentSettlement=inTown && (!currentTile || points.get(node)?.tile===playerPlace.tile)?node:null
     const markers=[...points.values()].map(p=>{
       const label=place(p.name)+(ports.has(p.id)?' · 항구':'')
-      const atTown=p.id===node && inTown && (!currentTile||p.tile===playerPlace.tile)
+      const atTown=p.id===currentSettlement
       return `<button ${moving?'disabled':''} id="site${p.id}" data-node="${p.id}" aria-label="${label}" aria-pressed="${p.id===destination}"
         style="left:${p.x}px;top:${p.y}px" class="site ${p.kind} ${ports.has(p.id)?'port ':''}${atTown?'here':''}">
         <img alt="" src="assets/map/towns/${p.kind}.png"><span>${!world && atTown?'현 위치 · ':''}${short(p.name)}</span></button>`
@@ -410,14 +414,14 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         <div id="siteCaption"></div><span class="borderKey">국경</span><span class="regionKey">지역 경계</span>
         <span class="roadKey"><img alt="" src="assets/map/caravans/cart.png">육로</span>
         <span class="seaKey"><img alt="" src="assets/map/caravans/boat.png">해로</span>
-        <span class="chosenKey">선택 경로</span>${world.tilePoint?'<span>바닥 막대는 도로 · 점은 시설과 공사</span>':''}</div>`)
+        <span class="chosenKey">선택 경로</span>${world.tilePoint?'<span>이어진 선은 도로 · 점은 시설과 공사</span>':''}</div>`)
       const caption=stage.querySelector('#siteCaption')
       const describe=p=>{
         if(!p)return
         const nation=all.get(p.nationId)?.name||p.nation
         const region=all.get(p.regionId)?.name||p.region
         const area=[...new Set([nation,region].filter(name=>name && name!==p.name))].map(place)
-        const status=p.id===node&&(!currentTile||p.tile===playerPlace.tile)?'현 위치':p.id===destination?'목적지':kindLabel[p.kind]
+        const status=p.id===currentSettlement?'현 위치':p.id===destination?'목적지':kindLabel[p.kind]
         caption.innerHTML=[status+' #'+p.id,place(p.name),ports.has(p.id)?'항구':'',...area].filter(Boolean).join(' · ')
       }
       const update=e=>{
@@ -442,7 +446,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         const sorted=atlas.nodes.slice().sort((a,b)=>Number(targets.has(b.id))-Number(targets.has(a.id)))
         const index=sorted.map(n=>{
           const geo=geography?.nodes[n.id]
-          const here=n.id===node?view.settlement:null
+          const here=n.id===currentSettlement?view.settlement:null
           const sites=publicSites(view,n.id,geo,here)
           if(ports.has(n.id))sites.add('항구')
           if(n.internationalBank)sites.add('국제은행')

@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(replayed.foreign, live.foreign[1..]);
         assert_eq!(
             replayed.foreign_household_commissions().collect::<Vec<_>>(),
-            vec![(&sale, 0, 2)]
+            vec![(0, 0, 2)]
         );
     }
 

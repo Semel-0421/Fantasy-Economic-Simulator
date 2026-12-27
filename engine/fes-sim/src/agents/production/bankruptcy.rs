@@ -10,10 +10,11 @@ use crate::agents::requests::RequestBoard;
 use crate::agents::share_capital::{note_bankruptcy_price, with_desk};
 use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
 use crate::context::SimContext;
+use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::seasons::crops::{Closing, StandingCrops};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
-use crate::stats::Account;
+use crate::stats::{set_facility_title, Account};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use std::sync::Arc;
 
@@ -78,6 +79,15 @@ pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
     }
 }
 
+/// Writes off what the facility owes its market, unless it still has a lot on a shelf: a storage
+/// debt is a charge on the lots and passes with them.
+fn close_idle_fee_account(world: &mut WorldState, f: usize) {
+    let seller = Account::Facility(f as i32);
+    if !world.get::<MarketStore>().has_title(seller) {
+        MarketStore::close_market_fee_account(world, seller);
+    }
+}
+
 fn take_over(ctx: &mut SimContext, f: usize) {
     let db = Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
@@ -88,10 +98,7 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     }
     if crate::agents::loans::find_npc_loan(&ctx.world, f as i32).is_some() {
         if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
-            crate::economy::MarketStore::close_market_fee_account(
-                &mut ctx.world,
-                Account::Facility(f as i32),
-            );
+            close_idle_fee_account(&mut ctx.world, f);
         }
         seize_facility(ctx, f);
         let facilities = ctx.world.get_mut::<FacilityTable>();
@@ -119,10 +126,7 @@ fn take_over(ctx: &mut SimContext, f: usize) {
         previous_group,
     );
     leave_board(&mut ctx.world, &mut ctx.events, turn, f);
-    crate::economy::MarketStore::close_market_fee_account(
-        &mut ctx.world,
-        Account::Facility(f as i32),
-    );
+    close_idle_fee_account(&mut ctx.world, f);
     let facilities = ctx.world.get_mut::<FacilityTable>();
     let claim_until = facilities.warehouse_claim_until[f];
     facilities.owner[f] = OWNER_NPC;
@@ -147,10 +151,7 @@ fn take_over(ctx: &mut SimContext, f: usize) {
 /// repay (K9); what the player left in its warehouse stays theirs until `claim_until`.
 fn auction_players_facility(ctx: &mut SimContext, f: usize, claim_until: i32) {
     let turn = ctx.turn();
-    crate::economy::MarketStore::close_market_fee_account(
-        &mut ctx.world,
-        Account::Facility(f as i32),
-    );
+    close_idle_fee_account(&mut ctx.world, f);
     seize_facility(ctx, f);
     let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.loss_years[f] = 0;
@@ -216,8 +217,8 @@ pub fn seize_facility_in(
     if let Some(crops) = world.try_get_mut::<StandingCrops>() {
         crops.set_closing(f, Closing::NotDue);
     }
+    set_facility_title(world, f, OWNER_BANK, group);
     let facilities = world.get_mut::<FacilityTable>();
-    facilities.owner[f] = OWNER_BANK;
     facilities.mode[f] = MODE_AUTOMATED;
     let cash = facilities.cash[f];
     facilities.negative_cash_weeks[f] = 0;

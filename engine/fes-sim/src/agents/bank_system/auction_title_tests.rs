@@ -24,16 +24,21 @@ fn definitions() -> (GameDatabase, MapDef) {
 }
 
 /// A bank-held facility with a due auction, a funded local family and unsold output on the shelf.
-struct Rig {
-    sim: Simulation,
-    f: usize,
-    cell: usize,
-    family: usize,
+pub(super) struct Rig {
+    pub sim: Simulation,
+    pub f: usize,
+    pub cell: usize,
+    pub family: usize,
 }
 
 impl Rig {
-    fn new() -> Self {
-        let (db, map) = definitions();
+    pub fn new() -> Self {
+        Self::with(|_| {})
+    }
+
+    pub fn with(change: impl FnOnce(&mut GameDatabase)) -> Self {
+        let (mut db, map) = definitions();
+        change(&mut db);
         let mut sim = SimulationBuilder::new(db, map, 42)
             .with_default_modules()
             .unwrap()
@@ -92,15 +97,15 @@ impl Rig {
         }
     }
 
-    fn seller(&self) -> Account {
+    pub fn seller(&self) -> Account {
         Account::Facility(self.f as i32)
     }
 
-    fn markets(&mut self) -> &mut MarketStore {
+    pub fn markets(&mut self) -> &mut MarketStore {
         self.sim.context_mut().world.get_mut::<MarketStore>()
     }
 
-    fn close_due(&mut self) {
+    pub fn close_due(&mut self) {
         let ctx = self.sim.context_mut();
         let r = Refs {
             db: &ctx.services.database,
@@ -121,13 +126,13 @@ impl Rig {
         .close_due_auctions();
     }
 
-    fn sold(&self) -> bool {
+    pub fn sold(&self) -> bool {
         let world = self.sim.world();
         world.get::<AuctionTable>().count() == 0
             && world.get::<FacilityTable>().owner[self.f] == OWNER_NPC
     }
 
-    fn coins(&self) -> i64 {
+    pub fn coins(&self) -> i64 {
         let world = self.sim.world();
         let bank = world.get::<BankState>();
         [
@@ -144,12 +149,12 @@ impl Rig {
     }
 
     /// The facility's units of the rigged good on the shelf.
-    fn stock(&self) -> i32 {
+    pub fn stock(&self) -> i32 {
         let markets = self.sim.world().get::<MarketStore>();
         markets.title_units(self.cell, self.seller())
     }
 
-    fn shelf(&self) -> Vec<(usize, LotFill)> {
+    pub fn shelf(&self) -> Vec<(usize, LotFill)> {
         self.sim
             .world()
             .get::<MarketStore>()

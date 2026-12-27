@@ -40,13 +40,13 @@ pub(crate) use journal::{
     distribute_proceeds_as, distribute_sale_proceeds, hold_opening_buyer_cash, pay_from_proceeds,
     refund_opening_buyer_cash, refund_opening_cash, release_contract_cash, release_order_cash,
     relocation_transfer, reserve_contract_cash, reserve_opening_cash, reserve_order_cash,
-    set_facility_group,
+    set_facility_group, set_facility_title,
 };
 pub use journal::{
     record_goods, transfer, Accrual, ForeignFlow, GoodsRecord, Journal, PlayerSaleCost, Record,
     TransferKind,
 };
-pub(crate) use journal::{transfer_from_buffer, transfer_to_buffer, WeekStart};
+pub(crate) use journal::{transfer_from_buffer, transfer_to_buffer, Lane, TitleChange, WeekStart};
 #[cfg(feature = "testing")]
 pub(crate) use save::{apply_journal_observations, JournalCursor};
 #[cfg(feature = "probe")]

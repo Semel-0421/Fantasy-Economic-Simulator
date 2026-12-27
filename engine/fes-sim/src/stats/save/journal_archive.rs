@@ -632,7 +632,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
             .journal
             .freight_services()
             .collect::<Vec<_>>(),
-        [(&entry, &delivery)]
+        [(0, &entry, &delivery)]
     );
     loaded.step().unwrap();
     let loaded = reload(&loaded);
@@ -646,7 +646,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
         .unwrap();
     assert_eq!(
         period.journal.freight_services().collect::<Vec<_>>(),
-        [(&entry, &delivery)]
+        [(0, &entry, &delivery)]
     );
 }
 

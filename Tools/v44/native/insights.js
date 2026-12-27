@@ -1,0 +1,247 @@
+function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
+  const money=value=>window.v44Money.format(value,Boolean(window.english))
+  const tabs=['주간','월간','연간','현지 거래가','지역 비교','경제 지표','기업 공시','신문','연대기','상단 이동']
+  const macroLabels={
+    market_output:['시장 산출','Market output'],
+    own_account_output:['자가 산출','Own-account output'],
+    government_output:['정부 산출(원가)','Government output at cost'],
+    construction:['건설(원가)','Construction at cost'],
+    intermediate:['중간 투입(차감)','Intermediate inputs (deduction)'],
+    gdp:['GDP(생산 측)','GDP (production approach)'],
+    wages:['임금','Wages'],
+    public_wages:['공공 임금','Public wages'],
+    wages_from_excess:['공공 임금 중 초과 준비금 지출','Public wages funded by excess reserves'],
+    wages_to_towns:['공공 임금 중 도시 공공 근로','Public wages for town works'],
+    wages_from_bonds:['공공 임금 중 국채 발행 재원','Public wages funded by bond issues'],
+    wages_for_roads:['공공 임금 중 도로 유지','Public wages for road maintenance'],
+    construction_pay:['건설 보수','Construction pay'],
+    own_account_income:['자가 생산 소득','Own-account income'],
+    dividends:['배당','Dividends'],
+    retained_and_margin:['유보 이익과 유통 마진','Retained earnings and trade margins'],
+    real_gdp:['실질 GDP(2년 차 가격)','Real GDP at year-two prices'],
+    goods_deflator:['재화 디플레이터','Goods deflator'],
+    gdp_deflator:['GDP 디플레이터','GDP deflator'],
+    product_subsidy:['생산 보조금','Production subsidy'],
+    aid_subsidy:['보조재 보조금','Aid goods subsidy'],
+    subsidy_paid:['보조금 지급액','Subsidies paid'],
+    shipper_toll:['화물 통행세','Freight levy'],
+    road_toll:['도로 통행료','Road tolls'],
+    company_tax:['법인세(환급 차감)','Company tax net of refunds'],
+    tax_households:['가계 세금','Household taxes'],
+    tax_merchants:['상인 세금','Merchant taxes'],
+    tax_other:['기타 세금','Other taxes'],
+    service_wages:['가사 고용 임금','Domestic service wages'],
+    company_dividends:['회사 간 배당','Dividends between companies'],
+    passed_on_dividends:['가계가 넘긴 배당','Dividends passed on by households'],
+    transport_bought_in:['운송업이 산 투입','Inputs bought by transport firms'],
+    unpriced_output_units:['가격 없는 산출 수량','Units of unpriced output'],
+    unpriced_input_units:['가격 없는 투입 수량','Units of unpriced inputs'],
+    m0:['발행 주화 M0(주간 평균)','M0 issued coins (weekly average)'],
+    m1:['M1(주간 평균)','M1 (weekly average)'],
+    m2:['M2(주간 평균)','M2 (weekly average)'],
+    real_balances:['실질 잔고(2년 차 바구니 가격)','Real balances at year-two basket prices'],
+    velocity:['유통 속도','Velocity of money'],
+    cambridge_k:['마셜 k','Cambridge k'],
+    inflation:['공표 물가 상승률','Published inflation rate'],
+    loan_nominal:['명목 대출 금리','Nominal loan rate'],
+    loan_real:['실질 대출 금리','Real loan rate'],
+    bond_nominal:['명목 채권 적용 금리','Nominal bond rate'],
+    bond_real:['실질 채권 적용 금리','Real bond rate'],
+    dln_money:['M1 로그 변화','Change in log M1'],
+    dln_velocity:['유통 속도 로그 변화','Change in log velocity'],
+    dln_real_gdp:['실질 GDP 로그 변화','Change in log real GDP'],
+    dln_deflator:['GDP 디플레이터 로그 변화','Change in log GDP deflator'],
+    quantity_residual:['화폐수량식 잔차','Quantity equation residual'],
+    dln_cpi:['2년 차 바구니 물가 로그 변화','Change in log year-two basket prices'],
+    quantity_residual_cpi:['화폐수량식 잔차(바구니 물가)','Quantity equation residual (basket prices)']
+  }
+  const kinds={CropFailure:'흉작',WorkedOutMine:'광산 고갈',NewRoad:'도로 개통',Boom:'호황',
+    StateDecision:'정부 결정',Contract:'계약',Bankruptcy:'파산',FraudDetected:'부정 적발',
+    OfficeRelease:'통계 발표',Disclosure:'기업 공시',RedFlag:'위험 신호',FraudRumour:'부정 의혹',ContractBroken:'계약 파기'}
+  const papers={Gazette:'관보',Optimist:'낙관지',Pessimist:'비관지'}
+  const tones={positive:'긍정',negative:'부정',neutral:'중립'}
+  const rate=bps=>number(bps/100)+'%'
+  function moneyRows(m){
+    if(!m)return []
+    const scope=atlas.area(0,m.continent),issuer=id=>atlas.area(1,id)
+    const s=m.standard,c=m.supply
+    const rows=[['현지 현금',scope,window.v44Money.cash(m.cash,Boolean(window.english)),'']]
+    if(s)rows.push(['표준 주화',issuer(s.issuer),'순도 '+number(s.fineness)+'‰',
+      '품질 '+rate(s.qualityBps)+' · 신뢰 '+rate(s.trustBps)+' · 표준 할증 '+rate(s.premiumBps)])
+    if(c){
+      const target=Number(c.target),circulating=Number(c.circulating)
+      const bar=target>0?` <meter aria-label="화폐 공급" min="0" max="${target}" value="${Math.max(0,Math.min(circulating,target))}"></meter>`:''
+      rows.push(['화폐 공급','유통 '+money(c.circulating)+bar,'목표 '+money(c.target),'차이 '+money(c.gap)])
+      for(const i of c.issued)rows.push(['발행 주화',issuer(i.issuer),'순도 '+number(i.fineness)+'‰',money(i.amount)])
+    }
+    for(const n of m.nations){
+      rows.push(['국가별 주조',issuer(n.nation),'주조액 '+money(n.minted),
+        n.mintGain==null?'':'주조 차익 '+money(n.mintGain)+' · 금속 매입 '+money(n.spentOnMetal)])
+      rows.push(['보유 금속',issuer(n.nation),'솔리스 '+number(n.solith)+' · 아르젠 '+number(n.argen),'목표 '+money(n.bullionTarget)])
+      if(n.credit){
+        const c=n.credit
+        rows.push(['주화·재정 신용',issuer(n.nation),'주화 '+rate(c.coinBps)+' · 재정 '+rate(c.fiscalBps),
+          [c.debased?'순도 저하':'',c.recoining?'재주조 중':'',c.paused?'재주조 중단':''].filter(Boolean).join(' · ')])
+      }
+    }
+    return rows
+  }
+  let tab=0,page=0,focusId='',marketId=null
+  let macro=null,macroScope=0,macroPeriod=0
+  function period(week){
+    const year=Math.floor((week-1)/52)+1,w=(week-1)%52
+    const quarter=Math.floor(w/13),inQuarter=w%13
+    const month=quarter*3+1+(inQuarter>=4?1:0)+(inQuarter>=8?1:0)
+    return [week+'주차',year+'년 '+month+'월',year+'년'][tab]
+  }
+  function contents(v){
+    const data=v.insights,site=id=>trips.site(v,id)
+    // The large world numbers its continents, the small one names them.
+    const area=c=>typeof c==='number'?atlas.area(0,c):atlas.place(c)
+    const nodes=new Map(v.atlas.nodes.map(n=>[n.id,n]))
+    const cancelled=new Set(v.ledger.filter(r=>r.action==='cancelPurchase' && r.cancelledReceipt!=null).map(r=>r.cancelledReceipt))
+    const trades=v.ledger.filter(r=>!r.action && ['buy','sell'].includes(r.side)
+      && !(r.side==='buy' && cancelled.has(r.receipt))).reverse()
+    const date=r=>r.year+'년'+(r.quarter?' '+r.quarter+'분기':' 연간')
+    if(tab<3){
+      const groups=new Map()
+      for(const r of trades){
+        const stamp=period(r.orderWeek),currency=nodes.get(r.from)?.continent
+        const area=currency??('거래지 #'+r.from)
+        const key=JSON.stringify([stamp,area])
+        if(!groups.has(key)) groups.set(key,{stamp,area,count:0,buy:0n,sell:0n})
+        const group=groups.get(key)
+        group.count++
+        group[r.side]+=BigInt(r.total)
+      }
+      return ['상품 체결 주 기준 · 월은 분기마다 4·4·5주 · 수수료 반영 · 판매 수령액은 이익과 다릅니다.',
+        [...groups.values()].map(r=>[r.stamp+' · '+area(r.area),'체결 '+r.count+'건', '매입 지출 '+money(r.buy),'판매 수령 '+money(r.sell)])]
+    }
+    if(tab===3){
+      const rows=trades.filter(r=>inSettlement(v) && r.from===v.node)
+        .flatMap(r=>r.fills.map(fill=>({...r,fill})))
+      return ['현재 정착지에서 직접 체결한 가격 · 수수료 제외 · 여행 중에는 조회할 수 없습니다.',
+        rows.map(r=>[label(r),site(r.from)+' · '+area(nodes.get(r.from)?.continent??'통화 미상'),r.orderWeek+'주차', (r.side==='buy'?'매입':'판매')+' 단가 '+money(r.fill.price)])]
+    }
+    if(tab===4){
+      const names=new Map((v.goods??[]).map(g=>[g.good,g]))
+      const markets=(v.knownQuotes??[]).filter(m=>marketId===null || m.node===marketId)
+      const rows=markets.flatMap(m=>{
+        const live=inSettlement(v) && m.node===v.node
+        const stamp=live?'실시간':m.weeksAgo+'주 전'
+        const where=site(m.node)+' · '+area(nodes.get(m.node)?.continent??'통화 #'+m.currency)
+        return m.prices.map(p=>({...p,stamp,area:where}))
+      }).sort((a,b)=>a.good-b.good)
+      const hint=marketId===null?
+        (inSettlement(v)?'현재 마을은 실시간 시세, 다른 마을은 마지막으로 확인한 시세입니다.':'여행 중에는 마지막으로 확인한 시세만 표시됩니다.'):
+        site(marketId)+' 시세 · 지역 비교를 다시 누르면 모든 마을이 표시됩니다.'
+      return [hint,rows.map(r=>[names.has(r.good)?label(names.get(r.good)):'상품 #'+r.good,r.area,r.stamp,money(r.price)])]
+    }
+    if(tab===5) return ['보유 기업이 열람할 수 있는 지역별 발표 자료입니다.',
+      [...moneyRows(v.money),...data.economy.map(r=>{
+        const wages=r.metric.endsWith('(주화)')
+        return [date(r),atlas.place(r.region)+' · 기업 #'+r.group,safe(r.metric.replace(/\(주화\)$/, '')),wages?money(r.amount):number(r.amount)]
+      })]]
+    if(tab===6) return ['접촉한 기업의 최신 공개 보고서와 보유 기업의 결산 자료.',
+      data.reports.map(r=>[(r.owned?'보유 ':'')+'기업 #'+r.group+' · '+date(r),'현금 '+money(r.cash),'대출 '+money(r.loans),'발행 채권 '+money(r.bonds)])]
+    if(tab===7) return ['현재 열람 가능한 신문입니다. 논조와 의혹은 각 신문의 보도 내용입니다.',
+      data.news.map(r=>[r.week+'주차 · '+papers[r.paper],atlas.area(0,r.continent),kinds[r.kind]??safe(r.kind),(r.subject==null?'':'대상 #'+r.subject+' · ')+(tones[r.tone]??safe(r.tone))])]
+    if(tab===8) return ['상단이 도착하기 전에 일어난 지역 사건입니다.',
+      data.history.map(r=>['기록 턴 '+r.turn,site(r.place),kinds[r.kind]??safe(r.kind),'']) ]
+    return ['지도에서 공개된 이동 경로와 도착 예정일입니다.',
+      data.routes.map(r=>[site(r.from),'→',site(r.to),r.arrival+'주차 예정'])]
+  }
+  const language=(ko,en)=>window.english?en:ko
+  const macroDate=({year,quarter})=>quarter?language(year+'년 '+quarter+'분기','Year '+year+' Q'+quarter):language(year+'년 연간','Year '+year+' annual')
+  const macroStatus={
+    Running:['집계 기간이 진행 중입니다.','Period still in progress'],
+    Compiling:['공표 자료를 집계하고 있습니다.','Figures are being compiled'],
+    NoFigures:['공표할 자료가 없습니다.','No figures available']
+  }
+  const scopeName=({kind,name})=>kind==='world'?language('세계','World'):atlas.place(name)
+  const options=(items,selected,label)=>items.map((item,i)=>
+    `<option value="${i}"${i===selected?' selected':''}>${label(item)}</option>`).join('')
+  function macroValue({value,unit}){
+    if(unit==='coins')return money(value)
+    if(unit==='units')return number(value)
+    if(unit!=='permille' && unit!=='ratio_q16')return safe(value)+' '+safe(unit)
+    const denominator=unit==='permille'?10n:65536n
+    const amount=BigInt(value),absolute=amount<0n?-amount:amount
+    // A Q16 fraction has an exact decimal expansion with at most 16 places.
+    const fraction=(absolute%denominator*10_000_000_000_000_000n/denominator)
+      .toString().padStart(16,'0').replace(/0+$/,'')
+    return (amount<0n?'-':'')+number((absolute/denominator).toString())+
+      (fraction?'.'+fraction:'')+(unit==='permille'?'%':'')
+  }
+  function macroContents(){
+    const close=button('closeMacroReports',language('공표 보고서 닫기','Close published reports'))
+    const scope=macro[macroScope]
+    if(!scope)return [close,[]]
+    const periods=[...scope.releases,...(scope.calendar??[]).filter(period=>period.status!=='Released')]
+    const report=periods[macroPeriod]
+    if(!report)return [close,[]]
+    const scopeField=`<label>${language('범위','Scope')} <select id="macroScope">${options(macro,macroScope,scopeName)}</select></label>`
+    const periodField=`<label>${language('기간','Period')} <select id="macroPeriod">${options(periods,macroPeriod,macroDate)}</select></label>`
+    const controls=close+scopeField+periodField
+    const week=report.release_week+1
+    const status=macroStatus[report.status]
+    if(status){
+      const schedule=report.status==='Running'||report.status==='Compiling'?
+        language(week+'주차 공표 예정','Scheduled release: week '+week):''
+      return [`<div class="macroControls">${controls}</div>`,[
+        [macroDate(report),scopeName(scope),language(...status),schedule]
+      ]]
+    }
+    const amountNote=scope.kind==='world'?language('세계 기준 통화','World reference currency'):language('현지 통화','Local currency')
+    const releaseNote=report.release_week===undefined?'':' · '+language(week+'주차 공표','Released in week '+week)
+    return [`<div class="macroControls">${controls}<span>${amountNote}${releaseNote}</span></div>`,report.lines.map(line=>{
+      const name=macroLabels[line.key]
+      return [macroDate(report),scopeName(scope),name?language(...name):safe(line.key),macroValue(line)]
+    })]
+  }
+  function render(v,focus){
+    const published=tab===5 && macro!==null
+    const [hint,rows]=published?macroContents():contents(v)
+    const pages=Math.max(1,Math.ceil(rows.length/5))
+    page=Math.min(page,pages-1)
+    stage.innerHTML=`<section class="paper insights">
+      <nav aria-label="자료 선택">${tabs.map((t,i)=>button('reportTab'+i,t)).join('')}</nav>
+      <h2>${published?language('공표 보고서','Published reports'):tabs[tab]}${tab<3?' 거래 요약':''} <small>${number(rows.length)}건</small></h2>
+      ${published?hint:`<p>${hint} ${tab===5?button('macroReports',language('공표 보고서','Published reports')):''}</p>`}
+      <div class="reportRows">${rows.slice(page*5,page*5+5).map(row=>'<div>'+row.map(cell=>'<span>'+cell+'</span>').join('')+'</div>').join('')||`<p>${published?language('공표된 보고서가 없습니다.','No reports have been published.'):'아직 열람할 수 있는 기록이 없습니다.'}</p>`}</div>
+      <div class="reportPages">${button('reportPrev','이전',page===0)} ${page+1} / ${pages} ${button('reportNext','다음',page+1===pages)}</div>
+    </section>`
+    if(published){
+      for(const id of ['macroScope','macroPeriod']){
+        const field=byId(id)
+        if(!field)continue
+        field.onchange=()=>{
+          if(id==='macroScope'){macroScope=Number(field.value);macroPeriod=0}
+          else macroPeriod=Number(field.value)
+          page=0
+          render(v,id)
+        }
+      }
+    }
+    const active=byId('reportTab'+tab)
+    active.setAttribute('aria-current','page')
+    const next=byId(focusId||focus)
+    ;(next&&!next.disabled?next:active).focus()
+    focusId=''
+  }
+  function click(target){
+    const id=target.closest('button')?.id
+    if(/^reportTab\d$/.test(id)){tab=Number(id.at(-1));page=0;marketId=null;macro=null}
+    else if(id==='closeMacroReports'){macro=null;page=0;focusId='macroReports';return true}
+    else if(id==='reportPrev') page=Math.max(0,page-1)
+    else if(id==='reportNext') page++
+    else return false
+    focusId=id
+    return true
+  }
+  return {render,click,
+    market(id){tab=4;page=0;marketId=id;focusId='reportTab4'},
+    showMacro(releases){macro=releases;macroScope=macroPeriod=page=0;focusId='closeMacroReports'},
+    reset(){tab=page=0;focusId='';marketId=null;macro=null}
+  }
+}

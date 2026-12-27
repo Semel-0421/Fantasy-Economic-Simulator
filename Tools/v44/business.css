@@ -1,0 +1,18 @@
+#stage .biz44 h2 {margin:0 0 12px;font:30px pixel}
+#stage .biz44 .entry{height:74px;justify-content:flex-start;padding-inline:16px;font:23px pixel}
+.biz44 .tabs44{display:flex;gap:6px;margin-bottom:10px}
+.biz44 .bizTab,.biz44 .step44{flex:1;background:#f9df9d;color:#50243a;border:2px solid #985c41;font:22px pixel;padding:9px 4px}
+.biz44 .bizTab[aria-pressed=true],.biz44 .step44:hover{background:#176760;color:#fff2bb}
+.biz44 .badge44{padding:9px 12px;background:#175a53;color:#fff7cd;font:21px pixel;margin:8px 0}
+.biz44 .form44{font:21px/1.28 pixel;margin-top:14px}
+.biz44 .form44 label{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:54px;border-bottom:2px solid #d7ab7b}
+.biz44 .choice44{display:flex;align-items:center;width:65%;gap:4px}
+.biz44 .choice44 select,#stage .biz44 input{flex:1;min-width:0;max-width:100%;background:#fff9df;color:#41263b;border:2px solid #ae7852;padding:6px;font:21px pixel}
+#stage .biz44 input{max-width:50%;text-align:right}
+.biz44 .choice44 .step44{flex:0 0 34px;padding:3px}
+.biz44 .help44{margin:10px 0;color:#693e33;word-break:keep-all;font:19px/1.35 pixel}
+.biz44 .note44{position:absolute;bottom:71px;left:40px;right:40px;font:18px/1.18 pixel;word-break:keep-all;color:#8b2935}
+.biz44 .bottom span{margin-inline:10px}
+.biz44 .bottom{display:flex;gap:12px;align-items:center}
+
+#stage .biz44 .form44 .detail{border-bottom:2px solid #bc875973;padding:13px 4px;font:22px pixel}

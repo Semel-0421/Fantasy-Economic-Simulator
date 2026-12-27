@@ -1,0 +1,8 @@
+{"id":15,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":9,"ok":true,"value":{
+  "id":16,"week":26,"marketKey":"aur_n1_r1_c1_v1","good":5,"side":"sell",
+  "requested":2,"filled":2,
+  "fills":[{"units":2,"unitPrice":5,"currency":0}],
+  "gross":10,"buyerCosts":0,"sellerCharges":1,"tax":0,"net":9,
+  "wallet":[{"currency":0,"amount":9}],
+  "deposit":0,"basis":null,"status":"closed"
+}}

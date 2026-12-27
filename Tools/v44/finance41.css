@@ -1,0 +1,7 @@
+#stage .bondMode25 .chartTitle25 span { font-weight: bold; font-size: 23px }
+#stage .bondMode25 .chartTitle25 strong { margin-left: auto; font-size: 19px }
+#stage .bondMode25 tbody tr:first-child > * { font-weight: bold; box-shadow: inset 0 -1px #997048 }
+#stage .bondMode25 .summary25 { font-size: 18px }
+#stage .bondMode25 :is(button,input):focus { outline: 3px solid #146157; outline-offset: 1px }
+#stage .bondMode25 .metrics25 button:focus { outline-color: #ffd676 }
+#stage .bondMode25 tbody :is(td,th) { line-height: 20px; padding-block: 0 }

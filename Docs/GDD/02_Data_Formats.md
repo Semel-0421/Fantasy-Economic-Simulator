@@ -112,10 +112,10 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 
 | Section | Version | Contents |
 |---|---|---|
-| `agents.contracts` | 14 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Only version 14 loads. |
+| `agents.contracts` | 16 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Version 16 adds, at the end, the damages and delay penalties that open carriages could not pay (first week unpaid, interest of each) (an unpaid agency commission is a debt of the consignor in the debt list). Version 15 loads too: what is unpaid then counts as late from the week of loading. A save is refused when the amount of a debt (for a custody claim the whole of it, with the part already paid) or the delay penalty of a carriage is above 140,737,488,355,327 (interest stops there too), when such a penalty is negative, when a version 16 agency holds a commission balance or a version 15 debt list a commission, or when the late damages of a carriage are of a week to come or its cargo is still aboard. |
 | `stats.merchant_exits` | 1 | Counters since the start: bankruptcies and dismissals by cause, write-offs by rank and bearer, recoveries, dormant weeks, calls, distributions, working shares |
 
-Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`. Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`. Group kind 11 is the estate of a merchant.
+Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`. Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`, 13 `Claim` (the unpaid part of an insurance claim), 14 `Commission` (an unpaid agency commission). Group kind 11 is the estate of a merchant.
 
 ## Coinage and metal save sections (DEC-146, DEC-147)
 
@@ -311,6 +311,7 @@ changing a default in code does.
 | guild.hall_max_weight, guild.hall_max_size | 1000, 800 | a member's guild hall warehouse |
 | bank.initial_reserve_permille, bank.exchange_fee_permille | 100, 30 | starting reserves (share of coin supply), exchange fee ([Draft]) |
 | bank.loan_interest_permille, bank.loan_term_weeks, bank.loan_to_value_permille, bank.grace_weeks | 100, 52, 500, 4 | loans ([Draft]) |
+| statutory.<kind>_permille | 1000 each | a kind of debt's share of the base rate (`bank.loan_interest_permille`): the yearly interest of such a debt while it is unpaid after the week it was due, 0 for none. The kinds: wage, toll, company_tax, company_tax_refund, severance_tax, upkeep, route_fee, advance_refund, shipper_damages, consignor_damages, partner_capital, insurance_claim, commission ([Draft]) |
 | bank.auction_weeks, bank.auction_reserve_permille | 2, 800 | auction of seized facilities ([Draft]) |
 | bank.state_reserve_target_permille, bank.state_spending_permille | 2000, 20 | reserve target as a multiple of the nation's share of the initial reserve share of the coin supply; weekly share of the reserve above it spent as public wages ([Draft]) |
 | facility.dividend_buffer_weeks, facility.dividend_permille | 26, 100 | weeks of costs a facility keeps; weekly share of the cash above it paid as dividends ([Draft] values from DEC-061) |
@@ -387,6 +388,7 @@ Events (`event_record.rs`; samples in `web/tests/fixtures/events.json`):
 | `BankRecapitalised` | bank, nation, anew, shares, coins, turn | a bank under its floor is recapitalised; `anew` when every old share was cancelled |
 | `LoanWrittenOff` | bearer (0 the national bank, 1 a private bank's capital, 2 its time depositors), nation, bank (-1 for the national bank), amount, turn | once a week for each bearer and bank that bore a write-off |
 | `FundRedemptionShort` | bank, households, units_asked, units_paid, turn | a fund paid a redemption in part: one for the player's, one a fund and week for the households' |
+| `SharesSold` | facility, requested, to_group, to_households, price, coins, continent, turn | the player sold facility shares (`SellShare`): how many of those offered each side took, at one price, and what the player got (DEC-129); a queued command's preview lists the same in `share_sales` |
 
 Player commands: `PrivateBankTransfer`, `SetMainBank`, `SendMoneyOrder`, `OpenTermDeposit`, `BuyFundUnits`,
 `RedeemFundUnits`, `BuyBankShare`, `SellBankShare`, `SetBankPolicy`, `TakeUpRight`; `TakeLoan` and `RepayLoan`

@@ -100,7 +100,8 @@ pub(crate) fn rank_of(kind: DebtKind) -> PayRank {
         | DebtKind::EmployerRouteFee
         | DebtKind::Toll
         | DebtKind::OwnUpkeep
-        | DebtKind::OwnRouteFee => PayRank::Operating,
+        | DebtKind::OwnRouteFee
+        | DebtKind::Commission => PayRank::Operating,
         DebtKind::SpinOff => PayRank::Capital,
     }
 }

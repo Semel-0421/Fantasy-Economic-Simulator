@@ -112,7 +112,7 @@ fn books(table: &mut ContractTable) {
 #[test]
 fn the_section_round_trips_both_books() {
     let mut table = ContractTable::default();
-    assert_eq!(table.version(), 15);
+    assert_eq!(table.version(), 16);
     assert_eq!(reread(&table), table);
     books(&mut table);
     let restored = reread(&table);
@@ -627,4 +627,62 @@ fn payroll_reload_services_departed_row_without_repeating_the_current_week() {
     assert_eq!(world.journal.records().len(), 1);
     let bytes = restored.save();
     assert_eq!(reload(&restored, &bytes).save(), bytes);
+}
+
+/// The save of `sim` as the version before the weeks of late agreements wrote it.
+pub(crate) fn before_late_weeks(sim: &Simulation) -> Vec<u8> {
+    let (header, mut sections) = fes_save::read_save(&sim.save()).unwrap();
+    let mut contracts = sections.iter_mut().filter(|s| s.key == "agents.contracts");
+    let section = contracts.next().unwrap();
+    let mut tail = DotNetWriter::new(Vec::new());
+    let table = sim.world().get::<ContractTable>();
+    table.write_late_weeks(&mut tail);
+    let kept = section.bytes.len() - tail.into_inner().len();
+    section.bytes.truncate(kept);
+    section.version = BEFORE_LATE_WEEKS;
+    fes_save::write_save(&header, &sections)
+}
+
+/// Every store of debts that bear interest, with the largest debt a save may hold and one more.
+#[test]
+fn a_save_with_a_debt_past_the_largest_amount_is_refused() {
+    use crate::agents::intermediation::interest::MOST_OWED;
+    use crate::agents::intermediation::partnership::CapitalDebt;
+    use crate::agents::intermediation::{Debt, DebtKind};
+    let mut sim = crate::stats::journal_tests::seeded_fixture();
+    let mut holds = |outstanding: i64, capital: bool| {
+        let table = sim.context_mut().world.get_mut::<ContractTable>();
+        let parties = (Account::Group(0), Account::Group(1));
+        table.intermediation.debts.clear();
+        table.partnership.capital_debts.clear();
+        if capital {
+            table.partnership.capital_debts.push(CapitalDebt {
+                debtor: parties.0,
+                creditor: parties.1,
+                currency: 0,
+                made: 0,
+                taken_over: None,
+                before_successor: false,
+                outstanding,
+            });
+        } else {
+            table.intermediation.debts.push(Debt {
+                debtor: parties.0,
+                creditor: parties.1,
+                currency: 0,
+                kind: DebtKind::Commission,
+                accrual_turn: 0,
+                row: None,
+                outstanding,
+            });
+        }
+        let services = &sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        Simulation::load(db, map, &sim.save()).is_ok()
+    };
+    for capital in [false, true] {
+        assert!(holds(MOST_OWED, capital));
+        assert!(!holds(MOST_OWED + 1, capital));
+        assert!(!holds(i64::MAX, capital));
+    }
 }

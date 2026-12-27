@@ -1,6 +1,6 @@
 //! Whole-coin carriage settlement amounts in the principal currency.
 
-use crate::agents::intermediation::{DeadlineValue, LossCause};
+use crate::agents::intermediation::{CarriageProgress, CarriageTerms, DeadlineValue, LossCause};
 use fes_core::Fx;
 
 /// Floor the earned freight for one escrow leg or the additional deposit for replacement units.
@@ -132,6 +132,42 @@ pub fn deadline_damages(units: i32, value: &DeadlineValue) -> Option<i64> {
     let value_at_destination = i128::from(units) * i128::from(value.unit_price);
     let exact = value_at_destination.checked_mul(i128::from(value.to_principal_raw))?;
     i64::try_from(exact / i128::from(Fx::ONE_RAW)).ok()
+}
+
+impl CarriageTerms {
+    /// The units the carrier answers for: neither delivered, held, robbed, allowed nor replaced.
+    pub(crate) fn missing_units(&self, original_held: i32) -> i32 {
+        let raids = self.losses.iter();
+        let raids = raids.filter(|loss| loss.cause == LossCause::Raid);
+        let replaced = self
+            .replacement
+            .as_ref()
+            .filter(|extra| extra.cause != LossCause::Raid)
+            .map_or(0, |extra| extra.delivered_units);
+        let raided: i64 = raids.map(|loss| i64::from(loss.units)).sum();
+        let settled = [
+            self.delivered_units,
+            original_held,
+            self.allowance_units,
+            replaced,
+        ];
+        let settled = settled.map(i64::from).iter().sum::<i64>() + raided;
+        let signed = i64::from(self.signed_units.max(0));
+        (signed - settled).clamp(0, signed) as i32
+    }
+
+    /// Damages and delay penalty still to pay on an open carriage that holds no goods any more.
+    pub(crate) fn unpaid_liability(
+        &self,
+        value: Option<&DeadlineValue>,
+        progress: &CarriageProgress,
+    ) -> (i64, i64) {
+        let damages = value.and_then(|value| deadline_damages(self.missing_units(0), value));
+        (
+            damages.map_or(0, |damages| (damages - progress.damages_paid).max(0)),
+            (self.penalty - progress.penalties_paid).max(0),
+        )
+    }
 }
 
 #[cfg(test)]

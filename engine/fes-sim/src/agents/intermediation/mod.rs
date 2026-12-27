@@ -6,6 +6,7 @@ pub(crate) mod creditor_payment;
 pub(crate) mod custody;
 pub mod expected_profit;
 pub(crate) mod hiring;
+pub(crate) mod interest;
 // Unused parts wait for the next tasks of the package.
 #[allow(dead_code)]
 pub mod partnership;

@@ -7,7 +7,8 @@ mod metals;
 pub(crate) use coinage::current_supply;
 pub use coinage::{CoinageView, ContinentCoinage, IssuedRow, NationCoinage};
 pub use credibility::{
-    credibility, ContinentMoney, CredibilityView, HoardRow, MoneyRow, NationCredibility,
+    buy_hoard_quote, credibility, sell_hoard_quote, ContinentMoney, CredibilityView, HoardCounter,
+    HoardQuote, HoardRow, MoneyRow, NationCredibility,
 };
 pub use fiscal::{FiscalView, NationFiscal};
 pub(crate) use metals::current_metals;
@@ -19,6 +20,8 @@ mod publications;
 mod receipt;
 mod seasons;
 mod settlement;
+mod shorts;
+pub use shorts::ShortView;
 mod statistics;
 mod stock_market;
 pub(crate) use stock_market::is_listed;
@@ -38,10 +41,14 @@ pub use publications::{
 pub use receipt::{receipt, ReceiptView};
 pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
 pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
-pub use statistics::{macro_release, MacroLineView, MacroView};
+pub use statistics::{
+    macro_calendar, macro_period, macro_release, MacroLineView, MacroPeriodView, MacroStatus,
+    MacroView,
+};
 pub use stock_market::{
-    exchange, exchange_of, share_income, stock_markets, unified_exchanges, ListingView,
-    MarginTerms, ShareIncomeView, StockMarketView,
+    exchange, exchange_of, share_income, stock_markets, unified_exchanges, venture_exchange,
+    venture_exchange_of, ListingView, MarginTerms, ShareIncomeView, StockMarketView,
+    VentureListingView,
 };
 pub use trade_board::{trade_board, TradeBoard};
 pub use trails::{map_tiles, MapLandView, MapTilesView, MapWorkHolder, MapWorkView};
@@ -58,7 +65,7 @@ use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
 use crate::agents::player::PlayerState;
 use crate::agents::private_banks::PrivateBanks;
-use crate::agents::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
+use crate::agents::securities::{AssetMarkets, ShareTable, VentureTable};
 use crate::agents::share_capital::{outstanding, ShareCapital, ShareIssuer};
 use crate::agents::ship::PlayerShip;
 use crate::agents::AgentTable;
@@ -177,7 +184,10 @@ pub struct LoanView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PurseView {
+    /// On the road the settlement last left or passed.
     pub node: i32,
+    /// On a tile without a settlement or on a trip.
+    pub on_the_road: bool,
     pub local_continent: i32,
     /// Coins per continent currency.
     pub coins: Vec<i64>,
@@ -299,8 +309,7 @@ impl HoldingView {
 pub struct SharesView {
     pub shares: Vec<HoldingView>,
     pub ventures: Vec<HoldingView>,
-    /// Shorts, with the group id of the private bank holding the margin.
-    pub shorts: Vec<(HoldingView, i32)>,
+    pub shorts: Vec<ShortView>,
 }
 
 /// One license (C# `LicenseInfo`); a negative `base_good` is a trade licence kind.
@@ -343,6 +352,7 @@ pub fn purse(ctx: &SimContext) -> PurseView {
     let bonds = ctx.world.get::<BondTable>();
     PurseView {
         node: p.node,
+        on_the_road: p.is_travelling(),
         local_continent: nodes.continent[p.node as usize],
         coins: p.coins.clone(),
         travel_destination: p.travel_destination,
@@ -441,29 +451,10 @@ pub fn shares(ctx: &SimContext) -> SharesView {
             HoldingView::of(world, r, issuer, (v.player_shares[i], price))
         })
         .collect();
-    let s = world.get::<ShortTable>();
-    let shorts = (0..s.count())
-        .filter(|&i| s.seller[i] == PLAYER_HOLDER) // the player's rows only
-        .map(|i| {
-            let venture = s.venture[i] != 0;
-            let price = if venture {
-                venture_price(world, &r.db.config, s.asset[i] as usize)
-            } else {
-                share_price(world, r, s.asset[i] as usize)
-            };
-            let issuer = if venture {
-                ShareIssuer::Venture(s.asset[i])
-            } else {
-                ShareIssuer::Facility(s.asset[i])
-            };
-            let holding = HoldingView::of(world, r, issuer, (s.shares[i], price));
-            (holding, s.bank[i])
-        })
-        .collect();
     SharesView {
         shares,
         ventures,
-        shorts,
+        shorts: shorts::shorts(ctx, r),
     }
 }
 
@@ -529,7 +520,8 @@ pub struct MapRouteView {
     /// `RouteTerrain` as its number: 0 road, 1 mountain, 2 river, 3 sea, 4 trail.
     pub terrain: u8,
     pub trail: bool,
-    /// A trail's tiles `(q, r)` from start to end, both included; empty for other routes.
+    /// The tiles `(q, r)` of a route over land, from start to end, both included. Empty for a
+    /// water route and in a map whose tiles hold no roads: the map data has no path for it.
     pub tiles: Vec<[i32; 2]>,
 }
 
@@ -674,6 +666,8 @@ pub struct PostingView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BoardView {
+    /// On a tile without a settlement or on a trip: no request can be taken, so none is listed.
+    pub on_the_road: bool,
     pub requests: Vec<RequestView>,
     pub lot: Option<LotView>,
     pub facilities: Vec<PostingView>,
@@ -689,15 +683,17 @@ fn own_request(ctx: &SimContext, poster: crate::agents::requests::Poster) -> boo
     }
 }
 
-/// Requests within reach of the player's node (board order), the player's lot and the player's
+/// Requests within reach of the town the player stands in (board order), the player's lot and the player's
 /// facilities with their opt-in flag.
 pub fn requests(ctx: &SimContext) -> BoardView {
     use crate::agents::requests::{request_id, Poster, RequestBoard};
     let board = ctx.world.get::<RequestBoard>();
     let turn = ctx.turn();
+    let on_the_road = ctx.world.get::<PlayerState>().is_travelling();
     let requests = board
         .requests()
         .iter()
+        .filter(|_| !on_the_road)
         .filter(|q| q.open > 0 && !q.closed && turn < q.deadline)
         .filter(|q| !own_request(ctx, q.poster))
         .filter_map(|q| {
@@ -737,6 +733,7 @@ pub fn requests(ctx: &SimContext) -> BoardView {
         })
         .collect();
     BoardView {
+        on_the_road,
         requests,
         lot,
         facilities: postings,

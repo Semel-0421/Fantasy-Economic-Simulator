@@ -4,6 +4,7 @@
 use crate::agents::credit::{BondOffers, CreditStats};
 use crate::agents::player::PlayerState;
 use crate::commands::player_command::PlayerCommand;
+use crate::commands::securities::SharesSold;
 use crate::commands::trade::{ConsignmentChanged, GoodsTraded};
 use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
@@ -22,19 +23,26 @@ pub struct CommandPreview {
     pub error: Option<RejectReason>,
     pub purse: PurseView,
     pub cargo: CargoView,
-    /// (good, stock) of the market where the player then stands.
+    /// (good, stock) of the market where the player then stands; empty when `purse.on_the_road`.
     pub stock: Vec<(i32, i32)>,
     pub consignments: Vec<ConsignmentView>,
     pub trades: Vec<GoodsTraded>,
     pub consignment_changes: Vec<ConsignmentChanged>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub share_sales: Vec<SharesSold>,
 }
 
 /// The player's position now, with `error` as the command's answer.
 pub fn position(ctx: &SimContext, error: Option<RejectReason>) -> CommandPreview {
-    let node = ctx.world.get::<PlayerState>().node as usize;
+    let player = ctx.world.get::<PlayerState>();
+    let (node, on_the_road) = (player.node as usize, player.is_travelling());
     let markets = ctx.world.get::<MarketStore>();
     let goods = ctx.services.database.goods.len() as i32;
     let stock = (0..goods)
+        .filter(|_| !on_the_road)
         .filter_map(|g| {
             markets
                 .try_find_cell(node, g)
@@ -49,6 +57,7 @@ pub fn position(ctx: &SimContext, error: Option<RejectReason>) -> CommandPreview
         consignments: views::consignments(ctx),
         trades: Vec::new(),
         consignment_changes: Vec::new(),
+        share_sales: Vec::new(),
     }
 }
 
@@ -193,6 +202,7 @@ impl Simulation {
         let mut out = position(ctx, error);
         out.trades = ctx.events.pending_since(trade_start).copied().collect();
         out.consignment_changes = ctx.events.pending_since(trade_start).copied().collect();
+        out.share_sales = ctx.events.pending_since(trade_start).copied().collect();
         for s in &world {
             ctx.world
                 .load_section(s)

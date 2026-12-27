@@ -83,6 +83,17 @@ pub(crate) struct Relocations {
     next_stock: i32,
 }
 
+#[cfg(feature = "probe")]
+impl Relocations {
+    pub(crate) fn census(&self, census: &mut crate::probe::census::Census) {
+        census.count("relocations.moves", self.moves.len());
+        census.count("relocations.returns", self.returns.len());
+        census.count("relocations.wallets", self.wallets.len());
+        let changes = self.history.values().map(Vec::len);
+        census.count("relocations.history", changes.sum());
+    }
+}
+
 impl Relocations {
     pub(crate) fn is_empty(&self) -> bool {
         self.wallets.is_empty()

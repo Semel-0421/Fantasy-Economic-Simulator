@@ -563,6 +563,17 @@ impl CargoTable {
         self
     }
 
+    #[cfg(feature = "probe")]
+    pub(crate) fn census(&self, census: &mut crate::probe::census::Census) {
+        census.room::<[i32; 3]>("cargo.rows", self.count(), self.holder.capacity());
+        let (mut lots, mut room) = (0, 0);
+        for row in self.basis.0.values() {
+            lots += row.len();
+            room += row.capacity();
+        }
+        census.room::<CargoLot>("cargo.basis_lots", lots, room);
+    }
+
     pub fn holders(&self) -> &[i32] {
         &self.holder
     }

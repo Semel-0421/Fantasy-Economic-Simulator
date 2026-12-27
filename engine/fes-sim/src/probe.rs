@@ -13,6 +13,9 @@
 //! Labels: top-level rows are `begin:*` and `finish:*`; sub-timers contain a `/` and are nested
 //! inside a top-level row or a system row, so a profiler sums only labels without `/`. The
 //! opening assignment (`SimulationBuilder::pause_before_prehistory`) is probed too: `opening:*`.
+#[cfg(feature = "probe")]
+pub(crate) mod census;
+
 use crate::context::SimContext;
 use crate::world::WorldState;
 #[cfg(feature = "probe")]

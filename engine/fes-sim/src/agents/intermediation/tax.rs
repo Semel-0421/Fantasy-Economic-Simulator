@@ -192,6 +192,25 @@ impl CompanyTaxLedger {
         true
     }
 
+    #[cfg(feature = "probe")]
+    pub(crate) fn census(&self, census: &mut crate::probe::census::Census) {
+        let open = self.periods.values().filter(|p| p.end_turn.is_none());
+        census.split("company_tax.periods", self.periods.len(), open.count());
+        census.room::<TaxAccrual>(
+            "company_tax.accruals",
+            self.accruals.len(),
+            self.accruals.capacity(),
+        );
+        census.count("company_tax.vehicle_books", self.vehicle_books.len());
+        census.count("company_tax.quarter_payments", self.quarter_payments.len());
+        census.count(
+            "company_tax.allotment_periods",
+            self.allotment.periods.len(),
+        );
+        let rates = self.rates.values().map(Vec::len);
+        census.count("company_tax.rates", rates.sum());
+    }
+
     pub fn period_at(&self, taxpayer: Account, turn: i32) -> Option<TaxPeriodKey> {
         let (key, period) = self.last_period_before(taxpayer, turn)?;
         period.covers(key, turn).then_some(key)

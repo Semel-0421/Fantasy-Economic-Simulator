@@ -631,6 +631,7 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
             .world()
             .journal
             .freight_services()
+            .map(|(_, entry, delivery)| (entry, delivery))
             .collect::<Vec<_>>(),
         [(&entry, &delivery)]
     );
@@ -645,7 +646,11 @@ fn freight_service_stays_distinct_from_escrow_cash_through_active_and_archived_s
         .unwrap()
         .unwrap();
     assert_eq!(
-        period.journal.freight_services().collect::<Vec<_>>(),
+        period
+            .journal
+            .freight_services()
+            .map(|(_, entry, delivery)| (entry, delivery))
+            .collect::<Vec<_>>(),
         [(&entry, &delivery)]
     );
 }

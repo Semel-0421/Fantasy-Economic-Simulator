@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-28
+- DEC-152 amended by the user (decided 2026-12-23, left out of the design documents until now): one pan-continental stock market that lists every share, beside stock markets that each cover only their own continent. Target design; the engine is not changed. Its premium and NPC access are open.
+
 ## 2026-12-27
 - DEC-039 amended by the user: an auction nobody wins goes to wider buyers (node, nation, continent) at a reserve that falls while nobody buys; the player's winning bid settles the facility's cash below zero; a bankrupt NPC facility whose group cannot fill its cash is auctioned. New config keys `bank.auction_cut_weeks`, `bank.auction_cut_permille`, `bank.auction_floor_permille`. Values are placeholders.
 - DEC-080 amended by the user: every family expands its facilities or changes their use, each year after the town's own investor, in its own town and in others; only the town's investor founds new ones. No new config key. DEC-125 follows.

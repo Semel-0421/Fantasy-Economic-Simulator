@@ -134,6 +134,11 @@ See SYS-STATE-ECONOMY (DEC-070, DEC-071). Measured income per head is after the 
 - [Confirmed] A stock exchange per nation and a property market per node: shares and land trade at their fundamental
   value times the market's premium, which households' margin credit, new idle money and the last quarter's change
   move, and which is pulled back toward one.
+- [Confirmed, user 2026-12-20] As built: one stock market per continent in place of the exchange per nation and the
+  continental exchange for ventures below (DEC-152). Property markets stay one per node.
+- [Confirmed, user 2026-12-23 and 2026-12-28] Target, not built: one pan-continental stock market that lists every
+  share, and beside it stock markets that each cover only their own continent. Until then the continent's market stands
+  in for it and the banks assist with the share business. Its premium and NPC access are open (DEC-152).
 - [Confirmed] Each quarter a market publishes its price over the fundamental, leverage, credit growth and its bank's
   cover; it heats and bursts on published lines, never by chance.
 - [Confirmed] Trading ventures at ports with a route across the sea buy a far port's good and sell it at home, and pay

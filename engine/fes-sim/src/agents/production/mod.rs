@@ -669,7 +669,9 @@ impl System for ProductionSystem {
         let mark = ctx.world.probe().timer();
         #[cfg(feature = "testing")]
         bankruptcy::Listed::record(&mut ctx.services, &bankrupt, turn);
-        bankruptcy::go_bankrupt_all(ctx, &bankrupt);
+        for f in bankrupt {
+            bankruptcy::go_bankrupt(ctx, f);
+        }
         expire_warehouse_claims(ctx);
         ctx.world
             .probe()

@@ -244,7 +244,7 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   function bidTerms(lot,available){
     const units=byId('units'), total=byId('bidTotal')
     const silver=value=>typeof value==='string'&&/^[+-]?\d+$/.test(value)?BigInt(value):null
-    const funds=silver(available), arrears=silver(lot.arrears)??0n
+    const funds=silver(available), arrears=silver(lot.arrears)
     units.dataset.moneyMinimum=lot.minimum
     units.value=window.v44Money.format(lot.minimum)
     const cut=lot.next?' · 유찰 시 '+number(lot.next.weeks)+'주 후 '+money(lot.next.reserve):''
@@ -253,8 +253,8 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
     units.oninput=()=>{
       const bid=window.v44Money.parse(units.value,lot.minimum)
       if(bid==null){total.textContent='';return}
-      const due=BigInt(bid)+arrears
-      total.textContent='마감 시 필요액 '+money(due)+(funds!=null&&due>funds?
+      const due=BigInt(bid)+(arrears??0n)
+      total.textContent='마감 시 필요액 '+money(due)+(arrears==null?' · 부족분 미포함':'')+(funds!=null&&due>funds?
         ' · 지금은 자금이 부족하지만 입찰할 수 있습니다. 마감 시 자금을 확인합니다.':'')
     }
     units.oninput()

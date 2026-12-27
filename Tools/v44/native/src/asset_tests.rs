@@ -55,6 +55,62 @@ fn restore(game: &Game) -> Result<Game, String> {
     Ok(loaded)
 }
 
+#[test]
+fn owned_crop_matches_the_engine_by_good_and_grade_even_away_from_town() -> Result<(), String> {
+    use fes_sim::{seasons::crops::StandingCrops, views};
+
+    let mut game = Game::new()?;
+    let ctx = game.0.context();
+    let sites = ctx.world.get::<FacilityTable>();
+    let crops = ctx.world.get::<StandingCrops>();
+    let f = (0..sites.count())
+        .find(|&f| sites.owner[f] == OWNER_NPC && !crops.lines(f).is_empty())
+        .expect("a seeded farm");
+    let before = crate::holdings::holdings(ctx, Some(sites.node[f]), true);
+    let find = |h: Value| {
+        h["facilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|site| site["id"] == f)
+            .unwrap()
+            .clone()
+    };
+    assert!(find(before).get("crops").is_none());
+    fixture(
+        &mut game,
+        |ctx, f| ctx.world.get_mut::<FacilityTable>().owner[f] = OWNER_PLAYER,
+        f,
+    )?;
+    let ctx = game.0.context();
+    let farm = find(crate::holdings::holdings(ctx, None, true));
+    let rows = views::crop_view(ctx, f as i32);
+    assert!(!rows.is_empty());
+    let shown = farm["crops"].as_array().expect("owned crop");
+    assert_eq!(shown.len(), rows.len());
+    for (row, item) in rows.iter().zip(shown) {
+        let good = &ctx.services.database.goods[item["good"].as_u64().unwrap() as usize];
+        assert_eq!(good.id.base_index(), row.good);
+        assert_eq!(good.grade() as u8, row.grade);
+        assert_eq!(item["name"], good.key());
+        assert_eq!(item["growing"], row.growing.to_string());
+        assert_eq!(item["target"], row.target.to_string());
+        assert_eq!(item["released"], row.released.to_string());
+    }
+    let replay = find(crate::holdings::holdings(ctx, None, false));
+    assert!(replay.get("crops").is_none());
+    assert_eq!(farm["stock"], replay["stock"]);
+    let snapshot = json!({"holdings":{"facilities":[replay]}});
+    let mut shown = snapshot.clone();
+    let mut purchase = json!({"view":snapshot,"outcome":{}});
+    crate::crops::chapter_reply(ctx, &mut shown);
+    crate::crops::chapter_reply(ctx, &mut purchase);
+    assert_eq!(shown["holdings"]["facilities"][0]["crops"], farm["crops"]);
+    assert_eq!(purchase["view"], shown);
+    assert!(snapshot["holdings"]["facilities"][0].get("crops").is_none());
+    Ok(())
+}
+
 fn local_site(game: &Game, eligible: impl Fn(usize) -> bool) -> usize {
     let ctx = game.0.context();
     let table = ctx.world.get::<FacilityTable>();

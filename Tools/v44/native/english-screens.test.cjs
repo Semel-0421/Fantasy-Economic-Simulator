@@ -93,6 +93,12 @@ async function test(){
           }
         }
         await tour('trader',holdings)
+        firm.reset('owned',2)
+        firm.render({...v,onTheRoad:true,holdings:{...holdings,facilities:[
+          site(2,{owned:true,node:1,crops:[{name:'grain@best',growing:'1024',released:'11',target:'32'}]})
+        ]}},'')
+        await look('farm on the road')
+        expectText('Crop','Growing','Harvest received / total','1,024','11 / 32')
         isMine=()=>true
         for(const rightThrough of [null,20,79]) await tour('mine '+rightThrough,{...holdings,company:1,companyCash:'5',headquarters:0,cart:[],uses:[],
           facilities:[site(1,{owned:true,rightThrough,stock:[]}),site(2,{claim:true,node:1})]})

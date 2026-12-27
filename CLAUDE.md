@@ -1,6 +1,12 @@
 # Claude Code
 
-Read `AGENTS.md` and `Docs/superpowers/agent-rules.md`. Reply to the user in Korean. Claude Code is the **Planner**: write and review plans, check finished work against them, and dispatch implementation to Codex and pre-merge reviews to the Antigravity CLI (`agy`). Orca may be used again (user, 2026-12-21). Do not implement plan tasks yourself unless the user asks.
+@AGENTS.md
+
+The rules above are loaded from `AGENTS.md`; follow them from the first step. Read `Docs/superpowers/agent-rules.md` too. Reply to the user in Korean. Claude Code is the **Planner**: write and review plans, check finished work against them, and dispatch implementation to Codex and pre-merge reviews to the Antigravity CLI (`agy`). Orca may be used again (user, 2026-12-21). Do not implement plan tasks yourself unless the user asks.
+
+## First step of a cloud session
+
+When `CLAUDE_CODE_REMOTE` is `true`, read the work board before any other tool call, whatever the task is, questions and read-only checks included: `add_repo` for `Semel-0421/fes-work-board` (read access, no clone), then the `gh api` command in `AGENTS.md`. Once per session. Tell the user about it only if active work overlaps the task or the board could not be read.
 
 ## Reviews (user, 2026-12-23)
 

@@ -4,7 +4,7 @@
 //! cargo, shelf lots, cash), and a lot without one changes nothing. So a window of lots is
 //! surveyed on several threads against the same world, and the calling thread applies the
 //! surveys in lot order. At the first lot with a chosen sale, the rest of the window is
-//! discarded and surveyed again from the next lot, against the world after that sale, with
+//! discarded and surveyed again from the rest of the sold lot on, against the world after that sale, with
 //! fresh evaluators forked from the pass inputs (which the sale updated). Every lot is therefore
 //! decided against exactly the world, commitments and lookups the sequential pass gives it, for
 //! any worker count and window size.
@@ -107,8 +107,11 @@ impl SalePass {
             let free = self.unstocked(ctx, next, window);
             if free == 0 {
                 since += 1;
-                window = self.window_after_stage(ctx, next, &mut since, window, (least, most))?;
-                next += 1;
+                let sale = self.staged(ctx, next)?;
+                if sale.is_some() {
+                    window = std::mem::take(&mut since).clamp(least, most);
+                }
+                next = sale.unwrap_or(next + 1);
                 continue;
             }
             let width = if window <= self.serial_window {
@@ -117,19 +120,19 @@ impl SalePass {
                 workers
             };
             let surveys = self.survey(ctx, next, free, width);
-            let (used, changed) = self.apply_surveys(ctx, next, free, surveys)?;
+            let (used, sale) = self.apply_surveys(ctx, next, surveys)?;
             let probe = ctx.world.probe();
             probe.count(Counter::SaleLotsDiscarded, (free - used) as u64);
             if used < free {
                 probe.count(Counter::SaleResurveys, 1);
             }
             since += used;
-            window = if changed {
+            window = if sale.is_some() {
                 std::mem::take(&mut since).clamp(least, most)
             } else {
                 (window * 2).min(most)
             };
-            next += used;
+            next = sale.unwrap_or(next + used);
         }
         ctx.world
             .probe()
@@ -150,46 +153,30 @@ impl SalePass {
         self.fresh = self.fresh.max(width);
     }
 
-    /// How many lots from `next`, at most `window`, may be surveyed unstaged: their market
-    /// holders carry none of their goods.
-    /// The window after staging lot `next`: the lots applied since the last chosen sale when
-    /// staging chose one, else unchanged.
-    fn window_after_stage(
-        &mut self,
-        ctx: &mut SimContext,
-        next: usize,
-        since: &mut usize,
-        window: usize,
-        (least, most): (usize, usize),
-    ) -> Result<usize, SimError> {
-        if self.staged(ctx, next)? {
-            Ok(std::mem::take(since).clamp(least, most))
-        } else {
-            Ok(window)
-        }
-    }
-
-    /// Applies the surveyed lots in order up to the first chosen sale; returns how many lots were
-    /// used (`free` when none was chosen) and whether a sale was chosen.
+    /// Applies the surveyed lots from `next` in order up to the first chosen sale; returns how
+    /// many were used and where to go on after a chosen sale.
     fn apply_surveys(
         &mut self,
         ctx: &mut SimContext,
         next: usize,
-        free: usize,
         surveys: Vec<Option<Option<Choice>>>,
-    ) -> Result<(usize, bool), SimError> {
+    ) -> Result<(usize, Option<usize>), SimError> {
+        let free = surveys.len();
         for (offset, survey) in surveys.into_iter().enumerate() {
-            let lot = self.lots[next + offset];
+            let at = next + offset;
             let choice = survey.expect("only lots after a chosen sale are skipped");
             #[cfg(feature = "testing")]
-            self.shadow.check(ctx, &self.inputs, lot, choice.as_ref());
-            if self.apply(ctx, lot, choice)? {
-                return Ok((offset + 1, true));
+            self.shadow
+                .check(ctx, &self.inputs, self.lots[at], choice.as_ref());
+            if let Some(after) = self.apply(ctx, at, choice)? {
+                return Ok((offset + 1, Some(after)));
             }
         }
-        Ok((free, false))
+        Ok((free, None))
     }
 
+    /// How many lots from `next`, at most `window`, may be surveyed unstaged: their market
+    /// holders carry none of their goods.
     fn unstocked(&self, ctx: &SimContext, next: usize, window: usize) -> usize {
         let cargo = ctx.world.get::<CargoTable>();
         self.lots[next..]
@@ -199,11 +186,11 @@ impl SalePass {
             .count()
     }
 
-    /// The lot at `next` compared staged in the cargo table, then applied; true when it had a
-    /// chosen sale. The shadow compares inside the same staging, so testing builds stage the
-    /// lot as often as release builds: staging then unstaging is no exact restore here, since
-    /// unstaging takes the holder's oldest title.
-    fn staged(&mut self, ctx: &mut SimContext, next: usize) -> Result<bool, SimError> {
+    /// The lot at `next` compared staged in the cargo table, then applied like `apply`. The shadow
+    /// compares inside the same staging, so testing builds stage the lot as often as release
+    /// builds: staging then unstaging is no exact restore here, since unstaging takes the holder's
+    /// oldest title.
+    fn staged(&mut self, ctx: &mut SimContext, next: usize) -> Result<Option<usize>, SimError> {
         let lot = self.lots[next];
         ctx.world.probe().count(Counter::SaleLotsStaged, 1);
         let mark = ctx.world.probe().timer();
@@ -219,7 +206,7 @@ impl SalePass {
             choice
         });
         ctx.world.probe().stop("facility_remote_sale/staged", mark);
-        self.apply(ctx, lot, choice)
+        self.apply(ctx, next, choice)
     }
 
     /// The best sales of `count` lots from `next`, in lot order, on `width` evaluators; `None`
@@ -270,18 +257,20 @@ impl SalePass {
         choices
     }
 
-    /// Sells the lot by its chosen sale; true when the lot had one, so the world may have
-    /// changed and every evaluator is forked again before its next use. The caller has
-    /// shadow-checked the choice.
+    /// Sells the lot at `at` by its chosen sale; the caller has shadow-checked the choice. `None`
+    /// when it had none; else the lot to go on with: a sale fills one vehicle or one buyer's
+    /// purse, so the rest of the lot is offered again. The world may have changed by then, so
+    /// every evaluator is forked again before its next use.
     fn apply(
         &mut self,
         ctx: &mut SimContext,
-        lot: FacilityLot,
+        at: usize,
         choice: Option<Choice>,
-    ) -> Result<bool, SimError> {
+    ) -> Result<Option<usize>, SimError> {
         if choice.is_none() {
-            return Ok(false);
+            return Ok(None);
         }
+        let lot = self.lots[at];
         #[cfg(test)]
         {
             self.choices += 1;
@@ -296,7 +285,12 @@ impl SalePass {
         #[cfg(feature = "testing")]
         self.shadow.after_sale(sold);
         self.fresh = 0;
-        Ok(true)
+        let rest = sold.then(|| lot.on_shelf(ctx)).flatten();
+        debug_assert!(rest.is_none_or(|rest| rest.fill.units < lot.fill.units));
+        Ok(Some(rest.map_or(at + 1, |rest| {
+            self.lots[at] = rest;
+            at
+        })))
     }
 }
 

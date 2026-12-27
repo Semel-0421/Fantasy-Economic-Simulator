@@ -167,6 +167,8 @@ pub(super) struct HireLoad {
 pub(super) struct HiringComparison {
     pub hire: Option<(i32, Option<HireLoad>)>,
     pub travel_weeks: Option<i32>,
+    /// The units of the compared load; the rest of the lot is another load. 0 without one.
+    pub units: i32,
 }
 
 #[derive(Clone, Default)]

@@ -1,6 +1,6 @@
 # Era change during play: knowledge opens, owners change their workshops one by one (design)
 
-Date: 2026-12-27. Status: **the research system and what follows from it wait for the user's approval; nothing is built before that.** The design was approved on 2026-12-27 ("설계 승인"). On the same day the user answered three open points and brought in research (section 17), and picked its form ("추천안으로 설계"). This version carries that out. **New:** 7.2, 7.7, 7.8 and section 15. **Changed by it:** sections 1 to 4, 6, rules M2, M6, M9 and N1, 7.9 to 7.12, and sections 8 to 17. **As approved before:** loading (7.1), goods that do not exist yet (7.3), machines and hands (the rest of 7.4), N2, N3 and usual prices (7.6). Korean copy: `2026-12-27-era-change-design.ko.md`. Research behind it: `../research/2026-12-27-era-change-research.md` ("the research").
+Date: 2026-12-27. Status: **approved by the user on 2026-12-27, the research system included, with one change: a right lasts 5 years. The lead session reviews it next, by the user's order; nothing is built before the plan has passed its own reviews.** The first approval was on the same day ("설계 승인"). After it the user answered three open points and brought in research (section 17), and picked its form ("추천안으로 설계"). This version carries that out. **New:** 7.2, 7.7, 7.8 and section 15. **Changed by it:** sections 1 to 4, 6, rules M2, M6, M9 and N1, 7.9 to 7.12, and sections 8 to 17. **As approved before:** loading (7.1), goods that do not exist yet (7.3), machines and hands (the rest of 7.4), N2, N3 and usual prices (7.6). Korean copy: `2026-12-27-era-change-design.ko.md`. Research behind it: `../research/2026-12-27-era-change-research.md` ("the research").
 
 It carries out what the industry structure design of 2026-11-14 left to a later design (`2026-11-14-industry-structure-design.md`, lines 38-41: research, an advantage for the first developer, the era setting of free mode, the quality track of the upgrades).
 
@@ -37,7 +37,7 @@ Earlier words that bind this design: nothing touches money growth, the base rate
  money of the state ───────────┼──► one bar of points for each trade and era, in each nation
  other research houses ────────┘                    │ full
                                                     ▼
-              the largest giver holds the right for 10 years
+              the largest giver holds the right for 5 years
                 ├─ the state, or an owner who sells: everybody may use it and pays a royalty
                 └─ an owner who keeps it: nobody else in that nation may
                                                     │
@@ -52,7 +52,7 @@ Earlier words that bind this design: nothing touches money growth, the base rate
  more goods from the same hands ──► cheaper goods ──► the old way earns less ──► change, or close
 ```
 
-**A life of one bakery.** Year 8: the research of the tool trade is finished. The state gave most, so every toolsmith of the kingdom may make mill gears and pays the treasury a twentieth of what it makes. Year 13: a company finishes the food trade and keeps it. Its own bakeries bake half as much bread again from the same flour. The bakery next door goes on the old way, for bread itself is nobody's right. Year 16: the company would earn more by selling, so now everybody may. The owner next door, a calculating one, buys 26 gears, pays the builders, and gives the company its twentieth. Year 23: the right has ended. The customary owner follows and pays nobody. The thrifty one waits until it has the coins itself.
+**A life of one bakery.** Year 8: the research of the tool trade is finished. The state gave most, so every toolsmith of the kingdom may make mill gears and pays the treasury a twentieth of what it makes. Year 13: a company finishes the food trade and keeps it. Its own bakeries bake half as much bread again from the same flour. The bakery next door goes on the old way, for bread itself is nobody's right. Year 15: the company would earn more by selling, so now everybody may. The owner next door, a calculating one, buys 26 gears, pays the builders, and gives the company its twentieth. Year 18: the right has ended. The customary owner follows and pays nobody. The thrifty one waits until it has the coins itself.
 
 ## 4. Goals, non-goals, anti-goals
 
@@ -152,10 +152,10 @@ How it is done follows Capitalism Lab: a house, a time chosen beforehand, points
 
 **The right**
 
-- **R10 [User]** When the bar is full, the node is finished in that nation for ever, and the largest giver holds the **right** for 10 years. Whoever gave at least a tenth of the points uses it free of charge **[Draft]**.
+- **R10 [User]** When the bar is full, the node is finished in that nation for ever, and the largest giver holds the **right** for 5 years **[User 12-27, a value before the balancing]**. Whoever gave at least a tenth of the points uses it free of charge **[Draft]**.
 - **R11 [User, choice Draft]** If the state holds it, everybody in the nation may use it and pays the treasury. A private holder has a patent. It **keeps** it, and then nobody else there may take up the new methods or found the new types; or it **sells** the use to everybody. A holder may go from keeping to selling at each new year, never back. An owner other than the player keeps it as long as the gain of its own workshops is greater than the royalties it could have (both as in R8).
 - **R12 [User, form Draft] The royalty** is 50 permille of what a workshop makes by the method, counted at the usual price and paid each week beside the wage on output. The old way stays free for everybody: a patent never takes a good off the shelf that was there before. A workshop that already runs the method when a right begins or when it changes hands may go on and pays. The state's own mines are never shut out; they pay too.
-- **R13 [User, form Draft] The end.** After 10 years the right ends, the state's as well, and everybody in the nation uses the node free of charge. From then on every nation that has not finished it gets a tenth of its points each year for nothing, in nobody's name. If a holder closes or goes bankrupt, the state holds the right until its end.
+- **R13 [User, form Draft] The end.** After 5 years the right ends, the state's as well, and everybody in the nation uses the node free of charge. From then on every nation that has not finished it gets a tenth of its points each year for nothing, in nobody's name. If a holder closes or goes bankrupt, the state holds the right until its end.
 - **R14 [User, form Draft] Abroad.** An owner in a nation without the node may buy its use for its own workshops from a holder that sells: an entry fee of a tenth of what the node costs, then the same royalty, until that right ends. If its own nation finishes the node, the right of the place counts from that day.
 
 **Quality**
@@ -171,7 +171,7 @@ How it is done follows Capitalism Lab: a house, a time chosen beforehand, points
 | Points of a node | era 2: tools 80,000, others 25,000; era 3 half as much again, era 4 double | with three houses at work in a nation: the first node after 5 to 8 years, era 2 entered about year 15, its last nodes about year 25 |
 | Extra for the time | none, 5%, 15%, 30% for 1, 2, 4, 8 years | patience pays, but only at the end |
 | Quality | 25,000 points for 100 permille | about 8% more for goods of middle grade, since the next grade sells at 1.8 times the price (food: 2.5 times, but few buy it); it costs as much as a node of era 2 |
-| Right, royalty | 10 years, 50 permille | at base prices and full work a workshop owes 300,000 to 500,000 coins a year in most trades, and a node of era 2 costs 5,000,000. So by R8 a trade needs about five workshops in the nation to draw a private owner; in play, where workshops run and earn less, more |
+| Right, royalty | 5 years **[User]**, 50 permille | at base prices and full work a workshop owes 300,000 to 500,000 coins a year in most trades, and a node of era 2 costs 5,000,000. So by R8 a trade needs about ten workshops in the nation to draw a private owner, and tools of era 2, with 80,000 points, about 26; in play, where workshops run and earn less, more |
 
 A trade with few workshops will hardly draw a private owner, and power, which has none before era 3, never will. That is what the state's part is for (R7).
 
@@ -343,7 +343,7 @@ Steps 1 and 2 change no result of era 1 and touch many files that the approved p
 - **Machines stay scarce.** One toolsmith makes six gears a week, and a workshop also uses up about one a week as an aid. What speaks for the change: at base prices the aid stops paying when a gear costs about 4 times its usual price (median of 43 types), while a change still pays for itself within 8 years at about 24 times (median of 53; the lowest, the goldsmith, at 1.4). So when gears are short their price should rise until they go into changes rather than daily use, and draw new toolsmiths by N3. **This is worked out from tables, not played.** The check over 40 years shows it. The lever is the recipe: more gears and fewer hand tools, which would otherwise pile up unsold.
 - **Too much food.** When all farms change, far fewer are needed (the research, 2.4). They close and their plots go to others, one a year and place (X3), but people in farm villages may still lose income faster than towns take them in. This is the largest unknown of the whole design.
 - **A rush in the first year.** Several investors may found the same new workshop on hope. That happens today too; there is no brake for it here.
-- **Too few researchers.** A nation has two companies and the enterprises of its towns, and most of these are poor. Then the state does the work alone and at its own pace. The levers are the pay per point and the state's share.
+- **Too few researchers.** A nation has two companies and the enterprises of its towns, and most of these are poor. Then the state does the work alone and at its own pace. A right of 5 years makes this more likely than one of 10, for it brings half as much. The levers are, in this order: the "twice the cost" of R8, the pay per point, the points of a node, the state's share.
 - **Quality first.** Quality pays at once, a node only years later, so owners may take all quality first. The limit of 100 permille per era ends that.
 - **A trunk that is kept.** If a private owner keeps tools, era 2, only its own toolsmiths make gears and all other trades wait. Gears may come from abroad, others who gave a tenth may make them, and by R11 it sells once royalties bring more. If the runs still show a standstill, the trunk nodes (first column of R2) may only be sold, never kept.
 - **Coins gather at holders.** Royalties flow from many workshops to few groups. They leave again as dividends, wages of research and new workshops; the runs watch how much lies still.
@@ -364,12 +364,12 @@ Names of types and files, the layout of the save sections, how the skipped cells
 | May a game start in a later era? | yes | no |
 | Do prices follow the cost of making? | yes, and no money is added against the fall | base prices stay |
 
-**What I filled in for the research.** The user's words leave these open; approving the design approves them.
+**What I filled in for the research.** The user's words left these open. Approved on 2026-12-27 except F2, which the user set.
 
 | # | Point | In this design | Other ways |
 |---|---|---|---|
 | F1 | Who gets the right when several gave points | the largest giver; whoever gave a tenth uses it free (R10) | royalties shared by points |
-| F2 | How long a right lasts | 10 years, for the state as well; then free in that nation (R13) | the state's royalty never ends |
+| F2 | How long a right lasts | **settled by the user: 5 years**, before the balancing. For the state as well; then free in that nation (R13) | the state's royalty never ends |
 | F3 | How much a royalty is | 5% of what is made by the new way (R12) | a yearly fee per workshop |
 | F4 | What the state researches | what nobody works on, first what most others wait for; elsewhere it helps without overtaking the private leader (R7) | the state competes for every right |
 | F5 | How the backward catch up | faster points, a use bought abroad, and a gift after the right has ended somewhere (R9, R13, R14) | no gift: who does not research stays behind |
@@ -407,5 +407,6 @@ All **[Call]**. The first three were found while planning, the others by the rev
 | Q3 | "시대와 연구는 민간과 국가가 병렬로 이뤄짐. 국가 주도 연구는 해당 연구트리에 포인트를 더해주며 기술 발전을 가속시킴. 그러므로 그 국가에서 연구가 됐다면 국가지원이라는 설정에 맞게 국가의 자산으로 살 수 있음." | E3, E11, R6, R7, N1 |
 | Added | "연구는 민간이 주도적으로 이루고 연구의 성과는 직접적으로 이익을 얻어야만함. 그 예로 국가가 완성하면 국가는 해당 연구를 사용하는 시설로부터 로열티를 얻거나 하는 방식임, 민간이 완성하면 민간은 특허권으로 같은 상품을 생산하지 못하게 일정기간 독점하는 특허를 갖거나 로열티 판매의 수입이 생김. 연구 시스템은 품질도 향상됨. 연구 방식은 캐피탈리즘 랩을 중점으로, 테크트리는 문명 시리즈를 참고함." | E6, E10, 7.2 |
 | Form | "추천안으로 설계", to the choice of three ways in section 6 | way 2: R1, R15 |
+| Approval | "권리권 행사 기간은 5년으로 함. 선 밸런싱임. 이 외에는 승인함. 상위 세션에 설계 검토 받음" | R10, R13, F2. 5 years is a value set before the balancing, which may still move it. Everything else stands. The lead session reviews the design |
 
 Sources for the two models, read on 2026-12-27: Capitalism Lab (`www.capitalismlab.com`: technology research, new product research list, tech-focused AI companies): a project runs 6 months to 10 years and a longer one gives more; whoever is behind gains more; who finds buying cheaper than research buys the technology; new products have others before them; quality comes from technology and material together. Civilization VI (fan sources): a tree by eras in which each node names those before it.

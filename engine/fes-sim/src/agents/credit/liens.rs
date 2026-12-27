@@ -5,6 +5,7 @@ use super::BillRoom;
 use crate::agents::merchants::exits::estate::{estate_groups, note_receipt, Receipt};
 use crate::economy::markets::{LotBook, LotFill};
 use crate::economy::MarketStore;
+use crate::probe::Counter;
 use crate::stats::{pay_from_proceeds, Account, Journal, Record, TransferKind};
 use crate::world::WorldState;
 use std::collections::BTreeSet;
@@ -53,6 +54,7 @@ pub struct Liens {
 
 impl Liens {
     pub fn take(world: &mut WorldState) -> Self {
+        world.probe().count(Counter::LiensTaken, 1);
         let bills = world
             .try_get_mut::<BillRoom>()
             .map_or_else(Vec::new, |room| std::mem::take(&mut room.secured));
@@ -168,7 +170,7 @@ impl Liens {
 pub(crate) fn settle_liens(world: &mut WorldState, seller: Account, lot: PaidLot) {
     note_receipt(world, seller, lot.into());
     let lots = &world.get::<MarketStore>().lots;
-    if !lots.has_unpaid_liens() {
+    if !lots.has_unpaid_lien(lot.cell, lot.sequence) {
         return;
     }
     let mut liens = Liens::take(world);
@@ -176,3 +178,7 @@ pub(crate) fn settle_liens(world: &mut WorldState, seller: Account, lot: PaidLot
     pay_from_proceeds(world, seller, lot.net, &legs);
     liens.restore(world);
 }
+
+#[cfg(test)]
+#[path = "liens_tests.rs"]
+mod liens_tests;

@@ -42,6 +42,6 @@ describe('scenario translations', () => {
     const fill = (s: string): string => s.replace(/\{(\w+)\}/g, (_, key: string) => values[key]!);
     // The engine fills {good} as {key}; the translation keeps the mark so display text can name it.
     expect(korean(fill(offer))).toBe(fill(scenarioCatalogues.ko[offer]!));
-    expect(korean('Delivery complete. Promised 1500 coins; you received 0 coins.')).toContain('0');
+    expect(korean('Delivery complete. Promised 1,500 gold; you received 0 silver.')).toMatch(/^납품.*1,500 gold.*0 silver/);
   });
 });

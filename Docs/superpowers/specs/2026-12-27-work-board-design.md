@@ -11,15 +11,16 @@ User decisions (2026-12-27):
 - The board shows summaries only. Full detail is looked up in git by whoever needs it.
 - GitHub is the main place to look. Push conditions are relaxed so that work is found easily, cloud sessions included.
 - PC session state is also published to a private repository, so that cloud sessions know which work is active.
+- Client source code may be public (a Linux version is planned later). So it follows the same push rule as everything else, and no guard is built. Builds are still not published.
 
 Non-goals: sending messages or orders, showing whole conversations, live state of cloud sessions, a history of past states.
-Anti-goals: agents having to report by hand; private client code or personal data reaching the public repository; extra review or CI cost.
+Anti-goals: agents having to report by hand; secrets or personal data reaching the public repository; extra review or CI cost.
 
 ## Facts checked (2026-12-27)
 
 - Recent `engine` and `pr-review` runs all come from pull requests. The review bot also reacts to pull requests only. A push to a branch without a pull request started neither.
 - The agent rules require a review and the user's yes before every push, and forbid Codex to push. The user already dropped the yes on 2026-12-22, but the files were not changed.
-- `codex/v44-m3-fit` and `codex/v44-m3-design` have 70 and 75 unpushed commits and contain the native client (`Tools/v44/`). `origin` is public. The private client repository exists but is not a remote of this checkout.
+- `codex/v44-m3-fit` and `codex/v44-m3-design` have 70 and 75 unpushed commits with the newest native client (`Tools/v44/`). A search of them found no key, mail address or personal path. Cloud sessions cannot see this work until it is pushed.
 - `git status` took up to 7 s per folder, so it cannot run every 2 s.
 
 ## Approaches
@@ -35,17 +36,14 @@ Anti-goals: agents having to report by hand; private client code or personal dat
 1. **Work branches.** Every agent, Codex included, pushes its own work branch after each commit. No review, no approval, no pull request. Half-finished work is allowed; the commit subject then starts with `WIP:`.
 2. **Commit body.** One or two lines: why, and what is left. This is what makes a search useful.
 3. **Unchanged.** Code is reviewed before it is merged into `rust-port`. A branch with an open pull request is pushed once per finished unit, because each push spends the Gemini quota. A builder therefore works on its work branch and moves the `review/*` branch only when a unit is ready. No force-push. No secrets, personal data or personal paths.
-4. **Client code** goes to the private repository only, through a second remote named `client`.
-5. **Guard.** The local `pre-push` hook, before its Git LFS step, refuses a push to the public repository when an outgoing commit touches `Tools/v44/`. It checks the destination URL, not the remote's name. If it cannot work out the range, it refuses.
-6. Files to change: `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md` and its Korean copy.
+4. Files to change: `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md` and its Korean copy.
 
-First use: push the existing unpushed branches after a check of each range; the two client branches go to `client`.
+First use: push the existing unpushed branches after a check of each range for secrets and personal data. The two client branches are included.
 
 ## Part 2: looking things up
 
 - **On the PC:** all worktrees share one repository, so any branch is readable at once, pushed or not.
 - **In the cloud:** `git fetch`, then `git for-each-ref --sort=-committerdate --count=20 refs/remotes/origin`, then `git log` and `git show`. The reason and scope of a package are in its GitHub issue, as today. This recipe goes into `agent-rules.md`.
-- Cloud sessions cannot reach the private client unless the user connects that repository to them.
 
 ## Part 3: the board
 
@@ -71,18 +69,17 @@ An extension of the existing `multi-cli-mcp` program: Python standard library, n
 
 ## Part 4: private status board
 
-- **Place.** A new private repository used for nothing else, separate from the client repository, so that access to it shows no client code. One issue; its body is overwritten.
+- **Place.** A new private repository used for nothing else (`fes-work-board`). One issue; its body is overwritten.
 - **Published.** App, session title, working or idle, branch, last commit id, time of the update. Built from this fixed list of fields, never by removing fields from the full snapshot.
-- **Never published.** Requests, answers, file names, paths, conversation records, client code.
+- **Never published.** Requests, answers, file names, paths, conversation records.
 - **When.** Only when the state changed, at most once every 2 min; otherwise the time alone every 10 min. A reader treats a body older than 15 min as "PC off or board stopped".
 - **Safety.** Before each write the program checks that the repository is private, and stops publishing if it is not. A failed write is shown on the page and does not stop the board.
 - **Rule for agents.** Nothing read from the status board is copied into a public commit, issue or pull request. This goes into `agent-rules.md`.
-- **First a trial.** It is not proven that one cloud session can read both the game repository and this one. One cloud session tries it before this part is built. If it fails, this part is dropped and the rest is unchanged.
+- **Reading it from the cloud** (tried on 2026-12-27). A cloud session attaches the repository with its `add_repo` tool (read access), then reads `gh api repos/Semel-0421/fes-work-board/issues/1`. The GitHub issue tool and `gh issue view` did not work. Whether each new session must attach it again is not known; the recipe assumes so.
 
 ## Checks
 
 - Collector: small fixtures per source, including a broken record and a dead process.
-- Guard: refuses a client commit to the public URL under any remote name, allows it to the private one, allows ordinary commits.
 - Status board: the published body holds only the listed fields, also when a title or a request contains a path; nothing is written when the repository is not private.
 - By hand: start and end one turn in Claude, Codex and Antigravity and see the card change within 5 s. Push one work branch and see that no CI run and no review request starts.
 
@@ -94,4 +91,4 @@ An extension of the existing `multi-cli-mcp` program: Python standard library, n
 
 ## Left to the builder
 
-Port, file layout inside `multi-cli-mcp`, page styling, how the page is started at login. Order: Part 1 guard first, then the rules, then the first pushes, then the board, then the status board if the trial passed.
+Port, file layout inside `multi-cli-mcp`, page styling, how the page is started at login. Order: rules, first pushes, board, private status board.

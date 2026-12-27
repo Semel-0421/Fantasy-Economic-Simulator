@@ -294,7 +294,8 @@ impl ExchangeBudget {
                 payment.fee_rate.mul_int(fee_base)
             },
         };
-        let funds = payment.payer.spendable(world).unwrap_or(0) - promised;
+        let funds = payment.payer.spendable(world).unwrap_or(0);
+        let funds = funds.saturating_sub(promised);
         let available = self.available(payment.pair);
         let balance = |account: Account| account.spendable(world);
         Self::exact_fill_fits(payment, &fill, funds, available, balance).then_some(fill)

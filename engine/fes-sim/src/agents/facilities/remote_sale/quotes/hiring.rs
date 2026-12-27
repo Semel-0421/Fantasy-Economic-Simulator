@@ -168,6 +168,11 @@ impl Bar {
 /// The best market gain of any direct trip, with its travel weeks.
 type Compared = Option<(ExpectedProfit, i32)>;
 
+#[cfg(feature = "testing")]
+fn gained<T>(best: Option<(ExpectedProfit, T)>) -> Option<(ExpectedProfit, T)> {
+    best.filter(|(gain, _)| *gain > ExpectedProfit::ZERO)
+}
+
 /// One load size a row can carry for the lots of a shelf, with its best trips. The lot's place in
 /// the queue moves the home sale of a load, equally for every trip of that size, so which trip of
 /// a size is best is the same for every lot.
@@ -211,7 +216,7 @@ impl<T> BestTrip<T> {
 }
 
 impl Comparison<'_> {
-    /// Offers the row's best trip; whether any destination had room.
+    /// Offers the row's best trip; whether it had room toward any outlet.
     fn direct_row(
         &self,
         (row, employed): (i32, bool),
@@ -250,12 +255,12 @@ impl Comparison<'_> {
         !loads.is_empty()
     }
 
-    /// The row's best trips by load size, over every destination it has room toward.
+    /// The row's best trips by load size, over every outlet it has room toward.
     fn row_loads(&self, row: i32, employed: bool, skips: bool) -> RowLoads {
         let probe = self.ctx.world.probe();
         probe.count(Counter::HireRowLoadsBuilt, 1);
         let mut loads: Vec<LoadTrips> = Vec::new();
-        for (at, destination) in self.destinations().enumerate() {
+        for (at, &destination) in self.outlets().iter().enumerate() {
             probe.count(Counter::PlanDirectDestinations, 1);
             let Some((load, trip)) = self.direct_trip(row, destination, employed) else {
                 continue;
@@ -295,7 +300,8 @@ impl Comparison<'_> {
             })
     }
 
-    /// The best trips found by comparing each destination's gain for this lot, one after another.
+    /// The best trips found by comparing the gain for this lot at every destination, outlet or
+    /// not, one after another. Trips that gain nothing are never read, so they may differ.
     #[cfg(feature = "testing")]
     fn assert_best_trips(
         &self,
@@ -324,8 +330,10 @@ impl Comparison<'_> {
                 best_direct = Some((gain, hire));
             }
         }
+        let [market, best_market] = [market, best_market].map(gained);
         assert_eq!(market, best_market, "row {row} market trip");
         let best_direct = best_direct.as_ref().map(|(gain, hire)| (*gain, hire));
+        let [direct, best_direct] = [direct, best_direct].map(gained);
         assert_eq!(direct, best_direct, "row {row} direct trip");
     }
 

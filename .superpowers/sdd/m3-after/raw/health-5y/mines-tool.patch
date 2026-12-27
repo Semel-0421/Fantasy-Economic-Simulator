@@ -1,0 +1,26 @@
+diff --git a/engine/fes-sim/src/economy/mining_rights.rs b/engine/fes-sim/src/economy/mining_rights.rs
+index 085d984..c06c1b9 100644
+--- a/engine/fes-sim/src/economy/mining_rights.rs
++++ b/engine/fes-sim/src/economy/mining_rights.rs
+@@ -788,3 +788,21 @@ impl Component for MiningRights {
+         }
+     }
+ }
++
++/// Read-only: `facility,nation,metal,row expires,fee,cash,spendable,buffer,share,dug,quota,open quota,open capacity,capacity`.
++pub fn diagnose(ctx: &SimContext) -> Vec<String> {
++    let (world, services) = (&ctx.world, &ctx.services);
++    let db = &services.database;
++    let (facilities, markets, rights) = (world.get::<FacilityTable>(), world.get::<MarketStore>(), world.get::<MiningRights>());
++    mines(world, db).into_iter().map(|(f, metal)| {
++        let row = rights.row(f);
++        let q = quote(world, services, f);
++        let (fee, share, cap, key) = q.map_or((-1, -1, -1, 0), |o| (o.fee, o.share, o.capacity, MiningRights::key(o.nation, o.metal)));
++        let week = economics(db, facilities, markets, &lines_of(ctx), f);
++        let buffer = dividend_buffer(&db.config, week.upkeep + week.inputs);
++        let spend = owner_account(world, services, f).spendable(world).unwrap_or(-1);
++        format!("M,{f},{},{metal},{},{fee},{},{spend},{buffer},{share},{},{},{},{},{cap}", key / METALS,
++            row.map_or(-1, |r| rights.expires_turn[r]), facilities.cash[f], row.map_or(0, |r| rights.dug[r]),
++            rights.quota[key], rights.open_quota[key], rights.open_capacity[key])
++    }).collect()
++}

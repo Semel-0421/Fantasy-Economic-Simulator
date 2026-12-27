@@ -1,0 +1,8 @@
+{"id":12,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":9,"ok":true,"value":{
+  "good":5,"price":6,"currency":0,"stock":40,
+  "buyMax":20,"buyLimit":null,
+  "cartOrdinary":3,
+  "cancellable":[{"receipt":17,"units":10,"refund":60}],
+  "saleable":3,"bids":[{"price":5,"units":2},{"price":4,"units":1}],
+  "sellLimit":null,"weekOpen":true
+}}

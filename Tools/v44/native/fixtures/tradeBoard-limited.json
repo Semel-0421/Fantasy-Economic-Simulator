@@ -1,0 +1,9 @@
+{"id":14,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":9,"ok":true,"value":{
+  "good":5,"price":6,"currency":0,"stock":40,
+  "buyMax":0,"buyLimit":"cart_full",
+  "cartOrdinary":0,
+  "cancellable":[{"receipt":17,"units":10,"refund":60}],
+  "saleable":0,"bids":[],
+  "sellLimit":{"code":"cancel_instead","args":{},"text":"This cargo was bought this turn: cancel the purchase instead."},
+  "weekOpen":true
+}}

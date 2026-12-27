@@ -289,7 +289,7 @@
     '인접한 육로를 포장합니다. 공사 기간은 #주입니다.':'Paves a road from this town. The work takes # weeks.','경매 입찰':'Auction bid',
     '낙찰되면 입찰액과 시설의 현금 부족분을 함께 냅니다. 부족분은 마감 전까지 바뀔 수 있습니다.':'You pay your bid plus the cash shortfall if you win. The shortfall can change before closing.',
     '현재 최저가 #':'Reserve now #','유찰 시 #주 후 #':'If unsold, # in # weeks','현재 현금 부족분 #':'Cash shortfall today #',
-    '이 대륙의 소지금과 인출 가능 예금 #':'Available on this continent (cash and free deposits) #','마감 시 필요액 #':'Due at closing #',
+    '이 대륙의 소지금과 인출 가능 예금 {}':'Available on this continent (cash and free deposits) {}','마감 시 필요액 #':'Due at closing #',
     '지금은 자금이 부족하지만 입찰할 수 있습니다. 마감 시 자금을 확인합니다.':'You can still bid, but you need more funds by closing.',
     '공시 조정':'Adjust reports','회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0 실버를 입력하면 해제합니다.':'With a company you can adjust its reports, but you may be caught. Enter 0 silver to stop.',
     '이번 주 거래를 시작할 수 없습니다.':'Trading cannot start this week.','예금 사용 여부를 확인하세요.':'Check whether to use your deposit.','품목을 확인하세요.':'Check the goods.','영수증 번호를 확인하세요.':'Check the receipt number.',

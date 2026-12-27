@@ -22,6 +22,7 @@ for(const [korean,english] of [
   ['현금 1,511 코인','Cash 1,511'],
   ['현금 15 골드 11 실버','Cash 15 gold 11 silver'],
   ['현금 500골드 0실버','Cash 500 gold 0 silver'],
+  ['이 대륙의 소지금과 인출 가능 예금 —','Available on this continent (cash and free deposits) —'],
   ['예상 잔액 0골드 30실버','Leaves 0 gold 30 silver'],
   ['현지 매입 수요 · 1 gold 76 silver × 1개','Local buyers · 1 unit at 1 gold 76 silver'],
   ['순이익 -50 골드 30 실버','Net profit -50 gold 30 silver'],

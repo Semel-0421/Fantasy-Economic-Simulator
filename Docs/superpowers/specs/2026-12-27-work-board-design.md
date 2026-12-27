@@ -1,6 +1,6 @@
 # Work board and open pushes: design
 
-Status: waiting for the user's approval (2026-12-27). Korean copy: `2026-12-27-work-board-design.ko.md`.
+Status: approved by the user (2026-12-27), private status board included. Korean copy: `2026-12-27-work-board-design.ko.md`.
 
 ## Intent
 
@@ -10,6 +10,7 @@ User decisions (2026-12-27):
 
 - The board shows summaries only. Full detail is looked up in git by whoever needs it.
 - GitHub is the main place to look. Push conditions are relaxed so that work is found easily, cloud sessions included.
+- PC session state is also published to a private repository, so that cloud sessions know which work is active.
 
 Non-goals: sending messages or orders, showing whole conversations, live state of cloud sessions, a history of past states.
 Anti-goals: agents having to report by hand; private client code or personal data reaching the public repository; extra review or CI cost.
@@ -66,12 +67,23 @@ An extension of the existing `multi-cli-mcp` program: Python standard library, n
 - **Warnings.** Two sessions working in one folder; commits not pushed for over an hour.
 - **Tool.** `work_board` in the hub: the same snapshot as compact JSON, with repository, branch and commit so the reader can go to git. If the board is not running, the tool collects once by itself.
 - **Failure.** Each source fails alone: its cards are marked "cannot read" with the time of the last good read, never shown as idle.
-- Session titles, requests and answers stay on the PC. Nothing is published by the program.
+- Requests, answers and conversation records stay on the PC. The program publishes only what Part 4 lists.
+
+## Part 4: private status board
+
+- **Place.** A new private repository used for nothing else, separate from the client repository, so that access to it shows no client code. One issue; its body is overwritten.
+- **Published.** App, session title, working or idle, branch, last commit id, time of the update. Built from this fixed list of fields, never by removing fields from the full snapshot.
+- **Never published.** Requests, answers, file names, paths, conversation records, client code.
+- **When.** Only when the state changed, at most once every 2 min; otherwise the time alone every 10 min. A reader treats a body older than 15 min as "PC off or board stopped".
+- **Safety.** Before each write the program checks that the repository is private, and stops publishing if it is not. A failed write is shown on the page and does not stop the board.
+- **Rule for agents.** Nothing read from the status board is copied into a public commit, issue or pull request. This goes into `agent-rules.md`.
+- **First a trial.** It is not proven that one cloud session can read both the game repository and this one. One cloud session tries it before this part is built. If it fails, this part is dropped and the rest is unchanged.
 
 ## Checks
 
 - Collector: small fixtures per source, including a broken record and a dead process.
 - Guard: refuses a client commit to the public URL under any remote name, allows it to the private one, allows ordinary commits.
+- Status board: the published body holds only the listed fields, also when a title or a request contains a path; nothing is written when the repository is not private.
 - By hand: start and end one turn in Claude, Codex and Antigravity and see the card change within 5 s. Push one work branch and see that no CI run and no review request starts.
 
 ## Risks
@@ -82,4 +94,4 @@ An extension of the existing `multi-cli-mcp` program: Python standard library, n
 
 ## Left to the builder
 
-Port, file layout inside `multi-cli-mcp`, page styling, how the page is started at login. Order: Part 1 guard first, then the rules, then the first pushes, then the board.
+Port, file layout inside `multi-cli-mcp`, page styling, how the page is started at login. Order: Part 1 guard first, then the rules, then the first pushes, then the board, then the status board if the trial passed.

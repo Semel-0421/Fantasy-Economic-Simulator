@@ -501,7 +501,7 @@ pub fn offer(
 
 /// What a mine keeps back from its dividends for its next right.
 #[derive(Clone, Copy, Default)]
-pub struct FeeSaving {
+pub(crate) struct FeeSaving {
     /// On top of its dividend buffer.
     pub part: i64,
     /// The cash a dividend leaves at least: all that the renewal asks in the right's last year.
@@ -510,7 +510,8 @@ pub struct FeeSaving {
 
 /// What each mine that holds or held a right keeps of its next fee: the part that the passed
 /// weeks of the running term make. After a lapse that is the whole fee; a right renewed ahead
-/// saves nothing until its new term starts.
+/// saves nothing until its new term starts. In a year's first week this is already the new year's
+/// fee, which the renewal asks from the next week on.
 pub(crate) fn fee_savings(ctx: &mut SimContext) -> BTreeMap<usize, FeeSaving> {
     let term = ctx.services.database.config.mining_right_years * WEEKS_PER_YEAR;
     let turn = ctx.turn();

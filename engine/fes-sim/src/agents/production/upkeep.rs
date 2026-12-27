@@ -40,7 +40,7 @@ pub struct Upkeep<'a> {
     /// A full week's costs of a seasonal facility, else 0.
     pub seasonal_cost: &'a [i64],
     /// By facility: what a mine keeps for its next right.
-    pub fee_savings: &'a BTreeMap<usize, FeeSaving>,
+    pub(crate) fee_savings: &'a BTreeMap<usize, FeeSaving>,
     /// Per group: dividends received this week.
     pub group_dividend: &'a mut [i64],
     pub bankrupt: &'a mut Vec<usize>,

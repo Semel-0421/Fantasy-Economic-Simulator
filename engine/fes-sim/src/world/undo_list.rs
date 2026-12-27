@@ -21,6 +21,13 @@ struct Removal<T> {
     removed: Vec<(usize, T)>,
 }
 
+#[cfg(feature = "probe")]
+impl<T> UndoList<T> {
+    pub(crate) fn capacity(&self) -> usize {
+        self.items.capacity()
+    }
+}
+
 impl<T> Default for UndoList<T> {
     fn default() -> Self {
         Vec::new().into()

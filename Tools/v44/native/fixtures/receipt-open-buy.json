@@ -1,0 +1,8 @@
+{"id":13,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":9,"ok":true,"value":{
+  "id":17,"week":27,"marketKey":"aur_n1_r1_c1_v1","good":5,"side":"buy",
+  "requested":10,"filled":10,
+  "fills":[{"units":10,"unitPrice":6,"currency":0}],
+  "gross":60,"buyerCosts":0,"sellerCharges":0,"tax":0,"net":-60,
+  "wallet":[{"currency":0,"amount":-60}],
+  "deposit":0,"basis":{"amount":60,"currency":0},"status":"open"
+}}

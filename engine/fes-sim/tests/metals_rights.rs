@@ -369,6 +369,41 @@ fn a_right_that_ends_is_renewed_with_the_fee_alone() {
     assert_eq!(read(&sim).expires_turn[row(&sim, mine)], 3 + TERM);
 }
 
+/// The two mines of the flat start that held the fee, were refused for the buffer and paid the fee
+/// out: one never held both, one came short of it by little for a while.
+#[test]
+fn a_mine_refused_only_for_its_buffer_keeps_what_the_renewal_asks() {
+    let weeks = 8;
+    let renewed_after = |held: &dyn Fn(i64) -> i64, found: i64| {
+        let mut sim = world();
+        let mine = mines(&sim, SOLITH)[0];
+        let (first, whole) = (sim.turn(), SOLITH_FEE + buffer_of(&sim, mine));
+        let end = first + weeks;
+        end_right(&mut sim, mine, end);
+        set_facility_cash(&mut sim, mine, held(whole));
+        let mut renewed = None;
+        for turn in first..=end {
+            if turn == first + 3 && found > 0 {
+                set_facility_cash(&mut sim, mine, whole + found);
+            }
+            idle_week(&mut sim, mine, turn);
+            step(&mut sim);
+            let ends = read(&sim).expires_turn[row(&sim, mine)];
+            renewed = renewed.or((ends > end).then_some(turn - first));
+            let paid = sim.world().get::<IncomeTaxState>().facility_dividends[mine];
+            assert!(renewed.is_some() || paid == 0, "a dividend from the fee");
+        }
+        assert_conserved(&sim, "a mine that saves for its right");
+        renewed
+    };
+    let half = |whole| (whole + SOLITH_FEE) / 2;
+    assert_eq!(renewed_after(&half, 0), Some(weeks), "with the fee alone");
+    let short = renewed_after(&|whole| whole - 90_000, 100_000);
+    assert_eq!(short, Some(3), "as soon as it holds both");
+    let poor = renewed_after(&|_| SOLITH_FEE - 1, 0);
+    assert_eq!(poor, None, "it never holds the fee");
+}
+
 #[test]
 fn savings_for_the_largest_fee_stay_in_range() {
     let mut sim = world();

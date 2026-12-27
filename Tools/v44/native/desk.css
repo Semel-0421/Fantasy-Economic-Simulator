@@ -284,7 +284,12 @@ html[lang=en] #desk dialog:has(#travel) {width:min(820px,94vw)}
 }
 #desk #stage:is([data-department=guild],[data-department=policy]) {--room:url(assets/scenes/guild-pixel.png)}
 #desk #stage[data-department=land] {--room:url(assets/scenes/cart-pixel.png)}
-#desk #stage[data-department=auction] {--room:url(assets/scenes/stall-pixel.png)}
+#desk #stage[data-department=auction] {
+  --room:url(assets/scenes/auction-pixel.png);
+  /* Keep the gavel and deed below the taller English list. */
+  background-position:38% top;
+  background-size:cover,124% auto
+}
 #desk #stage:is([data-department=stocks],[data-department=fleet]) {--room:url(assets/scenes/exchange-pixel.png)}
 #desk #stage:has([data-office=post][aria-pressed=true],.postOffice) {--room:url(assets/scenes/post-pixel.png)}
 #desk #stage[data-department=accounts] {--room:url(assets/scenes/ledger-pixel.png)}

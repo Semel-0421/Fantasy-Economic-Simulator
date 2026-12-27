@@ -32,13 +32,13 @@ async function check(){
       stage.id='stage'
       stage.dataset.view='services'
       document.getElementById('desk').append(stage)
-      return ['guild','bank','land','stocks','accounts','town','private'].map(department=>{
+      return ['guild','bank','land','auction','stocks','accounts','town','private'].map(department=>{
         stage.dataset.department=department
         if(department==='private')stage.innerHTML='<h2 class="postOffice"></h2>'
         return getComputedStyle(stage).backgroundImage
       })
     })
-    for(const [i,name] of ['guild','finance','cart','exchange','ledger','gate','post'].entries())
+    for(const [i,name] of ['guild','finance','cart','auction','exchange','ledger','gate','post'].entries())
       assert(rooms[i].includes('scenes/'+name+'-pixel.png'),name+' missing behind the counter')
     console.log('Counters keep their own rooms with the full style cascade')
     // The sprite fills the centre, so backgroundColor alone cannot establish contrast.

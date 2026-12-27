@@ -208,7 +208,12 @@ impl Session {
             Err("시장 정보가 변경되었습니다.".into())
         };
         match result {
-            Ok(value) => {
+            Ok(mut value) => {
+                if self.progress.is_some()
+                    && let Some(game) = &self.live
+                {
+                    crate::crops::chapter_reply(game.0.context(), &mut value);
+                }
                 reply["ok"] = json!(true);
                 reply["value"] = value;
                 reply["version"] = json!(self.version);

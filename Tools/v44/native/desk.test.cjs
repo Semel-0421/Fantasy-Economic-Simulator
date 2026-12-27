@@ -361,6 +361,21 @@ async function test(){
     await page.click('#claims')
     assert.equal(await page.locator('#direction').count(),0)
     await preview({kind:'MoveCargo',facility:6,good:1,to_warehouse:false,quantity:'1'})
+    await page.evaluate(()=>window.testView.holdings.facilities[0].crops=[
+      {name:'곡물@mid',growing:'9007199254740993',released:'3',target:'17'},
+      {name:'곡물@high',growing:'21',released:'0',target:'0'}
+    ])
+    await page.click('#owned')
+    const crops=page.locator('.firmDesk table')
+    assert.deepEqual(await crops.locator('th').allTextContents(),['작물','재배 중','수확 입고량 / 확정량'])
+    assert.deepEqual(await crops.locator('td').allTextContents(),
+      ['곡물 · 중급','9,007,199,254,740,993','3 / 17','곡물 · 상급','21','0 / 0'])
+    await page.selectOption('#operation','MoveCargo')
+    await checkLayout()
+    await page.click('#fac1')
+    assert.equal(await crops.count(),0)
+    await page.evaluate(()=>delete window.testView.holdings.facilities[0].crops)
+    await page.click('#claims')
     // The last valid week is stored, so a right lapses in the week after it.
     for(const [rightThrough,text] of [[0,'1주차에 만료'],[1,'1주차까지 유효']]){
       await page.evaluate(rightThrough=>Object.assign(window.testView.holdings.facilities[0],{key:'solith_mine',rightThrough}),rightThrough)

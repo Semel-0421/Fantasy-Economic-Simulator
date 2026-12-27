@@ -18,6 +18,9 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     return value
   }
   const title=x=>facilityName(x.key)+' #'+x.id
+  const cropTable=rows=>!rows?.length?'':`<div tabindex="0" style="max-height:148px;overflow:auto">
+    <table><thead><tr><th>작물</th><th>재배 중</th><th>수확 입고량 / 확정량</th></tr></thead>
+    <tbody>${rows.map(row=>`<tr><td>${label(row)}</td><td>${number(row.growing)}</td><td>${number(row.released)} / ${number(row.target)}</td></tr>`).join('')}</tbody></table></div>`
   let tab,kind,out,shown
   const list=createListing({button,rowId:'fac',pageIds:['facPrev','facNext'],hint:'시설 · 위치 검색',most:7,
     text:x=>title(x)+' · '+trips.site(shown,x.node),
@@ -114,6 +117,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     }
     stage.querySelector('.firmDesk').innerHTML=`<h2>${f?title(f):overview?'상회 운영':'시설 관리'}</h2>
       ${f?.owned?`<p>${modes[f.mode]??'방식 미확인'} · 의뢰 ${f.requests?'허용':'중단'} · 창고 ${f.stock.length}종</p>
+      ${cropTable(f.crops)}
       ${isMine(f.key)&&!v.story?`<p>광업권 ${f.rightThrough==null?'없음':(f.rightThrough<v.week?number(f.rightThrough+1)+'주차에 만료':number(f.rightThrough)+'주차까지 유효')}</p>`:''}
       ${local?'':'<p>입출고와 자금 이동은 현지에서 가능합니다.</p>'}`:''}
       ${!inTown&&f?.stock.length?'<ul>'+f.stock.map(x=>'<li>'+label(x)+' · '+number(x.qty)+'개</li>').join('')+'</ul>':''}

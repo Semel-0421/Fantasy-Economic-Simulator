@@ -14,7 +14,7 @@ use fes_sim::{
 use serde_json::{Value, json};
 
 // Scenario replay compares whole views, so older progress files must not gain a field.
-pub fn holdings(ctx: &SimContext, here: Option<i32>, show_rights: bool) -> Value {
+pub fn holdings(ctx: &SimContext, here: Option<i32>, show_details: bool) -> Value {
     let db = &ctx.services.database;
     let groups = ctx.world.get::<GroupTable>();
     let company = usize::try_from(player_company(groups)).ok();
@@ -55,13 +55,16 @@ pub fn holdings(ctx: &SimContext, here: Option<i32>, show_rights: bool) -> Value
             "requests":owned && board.is_opted_in(f as i32), "stock":stock
         });
         // The expiry is exclusive and turns start at zero, so it is the last displayed week.
-        if show_rights
+        if show_details
             && owned
             && let Some(row) = rights.row(f)
         {
             site["rightThrough"] = json!(rights.expires_turn[row]);
         }
         facilities.push(site);
+    }
+    if show_details {
+        crate::crops::attach(ctx, &mut facilities);
     }
     let uses: Vec<_> = db.facilities.iter().map(|def| &def.key).collect();
     json!({

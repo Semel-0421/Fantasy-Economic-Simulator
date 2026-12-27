@@ -10,8 +10,13 @@ async function checkFilm(page){
   await page.emulateMedia({reducedMotion:'no-preference'})
   await page.addInitScript(()=>{
     window.filmEvents=[]
+    document.addEventListener('keydown',e=>{if(e.repeat)window.filmEvents.push('repeat')},true)
     for(const name of ['playing','ended','error'])
-      document.addEventListener(name,e=>{if(e.target.tagName==='VIDEO')window.filmEvents.push(name)},true)
+      document.addEventListener(name,e=>{
+        if(e.target.tagName!=='VIDEO')return
+        window.filmEvents.push(name)
+        if(name==='playing')e.target.dataset.playing='1'
+      },true)
     document.addEventListener('timeupdate',e=>{
       if(e.target.tagName!=='VIDEO'||!e.target.isConnected)return
       const t=e.target.currentTime,film=e.target.parentElement
@@ -24,25 +29,37 @@ async function checkFilm(page){
     },true)
   })
   const events=()=>page.evaluate(()=>window.filmEvents)
-  const restart=async(language,motion=true)=>{
-    await page.evaluate(({language,motion,profileKey})=>{
-      localStorage.removeItem(profileKey)
+  const flag=()=>page.evaluate(key=>localStorage.getItem(key),profileKey)
+  const restart=async(language,{motion=true,reset=true}={})=>{
+    await page.evaluate(({language,motion,profileKey,reset})=>{
+      if(reset)localStorage.removeItem(profileKey)
       localStorage.setItem('v44-plan4-options',JSON.stringify({language,motion,music:0}))
-    },{language,motion,profileKey})
+    },{language,motion,profileKey,reset})
     await page.reload({waitUntil:'domcontentloaded'})
     await page.waitForSelector('#openingFilm video, '+menu)
   }
+  const playing=()=>page.waitForSelector('#openingFilm video[data-playing="1"]')
   const atMenu=async()=>{
     await page.waitForSelector(menu,{timeout:12000})
     assert.equal(await page.locator('video').count(),0)
     assert.match(await page.locator('#stage').evaluate(el=>getComputedStyle(el).backgroundImage),/film\/last\.png/)
     assert.equal(await page.locator('#start').evaluate(el=>document.activeElement===el),true)
   }
+  const skipByKey=async key=>{
+    await page.keyboard.down(key)
+    await atMenu()
+    await page.keyboard.down(key)
+    await page.keyboard.up(key)
+    assert(!(await events()).includes('repeat'),key+' repeated into the menu')
+    await atMenu()
+  }
   for(const language of ['ko','en']){
     await restart(language)
     const film=page.locator('#openingFilm')
     assert.equal(await film.count(),1,language+' first launch must play')
     assert(!await page.isVisible('#start'))
+    await playing()
+    assert.equal(await flag(),'1')
     const boxes=await film.evaluate(async el=>{
       await document.fonts.ready
       const v=el.querySelector('video')
@@ -59,10 +76,13 @@ async function checkFilm(page){
     assert(Math.abs(boxes.width*9-boxes.height*16)<2)
     assert.deepEqual(boxes.lines,captions.map(({id,box})=>({id,box,fits:true})))
     if(language==='ko'){
-      await page.keyboard.press('Enter')
-      await atMenu()
+      for(const key of ['Alt','Control','Shift','Meta']){
+        await page.keyboard.press(key)
+        assert(await film.isVisible(),key+' must not skip')
+      }
+      await skipByKey('Enter')
       assert(!(await events()).includes('ended'))
-      console.log('PASS Korean boxes and key skip')
+      console.log('PASS Korean autoplay with sound before input, boxes, modifiers and held Enter')
     }else{
       assert.equal(await film.locator('[data-line=end] img').getAttribute('src'),'film/end-en.png')
       assert.equal(await film.locator('.title43 img').getAttribute('src'),'film/logo.png')
@@ -83,18 +103,57 @@ async function checkFilm(page){
   await page.reload({waitUntil:'domcontentloaded'})
   await atMenu()
   assert.deepEqual(await events(),[])
-  await restart('ko',false)
+  await restart('ko',{motion:false})
   await atMenu()
   assert.deepEqual(await events(),[])
+  assert.equal(await flag(),null)
+  await restart('ko',{reset:false})
+  await playing()
+  await skipByKey('Space')
   await restart('en')
   await page.locator('#openingFilm').click()
   await atMenu()
-  console.log('PASS same profile, motion off and click skip')
+  console.log('PASS same profile, motion off then on, held Space and click skip')
+
+  await page.addInitScript(()=>{
+    HTMLVideoElement.prototype.play=()=>{
+      window.filmEvents.push('refused')
+      return Promise.reject(new Error('Playback refused'))
+    }
+  })
+  await restart('ko')
+  await atMenu()
+  assert.deepEqual(await events(),['refused'])
+  assert.equal(await flag(),null)
+  await page.addInitScript(()=>{
+    Object.defineProperty(document,'fonts',{get(){
+      window.filmEvents.push('caption failure')
+      throw Error('Font API unavailable')
+    }})
+  })
+  await restart('ko')
+  await atMenu()
+  assert.deepEqual(await events(),['caption failure'])
+  assert.equal(await flag(),null)
+  console.log('PASS refused playback and caption failure return to a usable menu without marking the film seen')
 }
 
 module.exports={checkFilm}
 
+function checkMissingReleaseFilm(){
+  if(process.platform!=='win32')return
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'v44-package-'))
+  try{
+    fs.copyFileSync(path.join(__dirname,'package.ps1'),path.join(dir,'package.ps1'))
+    assert.throws(()=>require('node:child_process').execFileSync('powershell.exe',
+      ['-NoProfile','-NonInteractive','-File','package.ps1'],
+      {cwd:dir,env:{...process.env,CARGO_TARGET_DIR:dir},windowsHide:true,stdio:'pipe'}),
+      /Release requires dist\/film\/opening\.webm/)
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+}
+
 async function chromiumCheck(){
+  checkMissingReleaseFilm()
   const dir=path.join(__dirname,'dist')
   const file=path.join(dir,'film/opening.webm')
   const source=process.env.FES_OPENING_WEBM||path.resolve(__dirname,'../../opening/out/opening.webm')

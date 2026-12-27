@@ -50,7 +50,6 @@ window.v44Opening=async function(root,stage){
   if(lang==='en')title.replaceChildren(artwork('logo-edge',titleText))
   try{
     if(localStorage.getItem(seen)==='1')return
-    localStorage.setItem(seen,'1')
   }catch{return}
   if(document.body.classList.contains('still')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
 
@@ -61,41 +60,48 @@ window.v44Opening=async function(root,stage){
   const heading=title.cloneNode(true)
   if(lang==='en')heading.replaceChildren(artwork('logo',titleText))
   layer.append(video,heading)
-  stage.hidden=true
-  root.append(layer)
-  const draw=cues.map(cue=>caption(layer,cue,lang))
-  function paint(seconds){
-    const frame=Math.round(seconds*60)
-    heading.hidden=frame<2610
-    for(const update of draw)update(frame)
-  }
-  paint(0)
   await new Promise(resolve=>{
     const keys=new AbortController()
+    const swallow=e=>{e.preventDefault();e.stopImmediatePropagation()}
     function finish(event){
-      if(!layer.isConnected)return
-      event?.preventDefault()
-      event?.stopImmediatePropagation()
+      if(keys.signal.aborted)return
+      if(event?.type==='keydown'){
+        if(['Alt','AltGraph','Control','Shift','Meta'].includes(event.key))return
+        const repeat=e=>{if(e.repeat)swallow(e)}
+        window.addEventListener('keydown',repeat,true)
+        window.addEventListener('keyup',()=>window.removeEventListener('keydown',repeat,true),{capture:true,once:true})
+      }
+      if(event)swallow(event)
       keys.abort()
-      video.pause()
       layer.remove()
-      video.removeAttribute('src')
-      video.load()
       stage.hidden=false
       resolve()
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
     }
     for(const type of ['keydown','click'])window.addEventListener(type,finish,{capture:true,signal:keys.signal})
+    video.addEventListener('playing',()=>{
+      try{localStorage.setItem(seen,'1')}catch{}
+    },{once:true,signal:keys.signal})
     video.onended=()=>finish()
     video.onerror=()=>finish()
-    function tick(_,metadata){
-      if(!layer.isConnected)return
-      paint(metadata?.mediaTime??video.currentTime)
-      if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(tick)
-      else requestAnimationFrame(tick)
-    }
-    // The film's own mix is independent of the game's music and effects settings.
-    video.src='film/opening.webm'
-    tick()
-    video.play().catch(()=>finish())
+    try{
+      stage.hidden=true
+      root.append(layer)
+      const draw=cues.map(cue=>caption(layer,cue,lang))
+      function tick(_,metadata){
+        if(keys.signal.aborted)return
+        const frame=Math.round((metadata?.mediaTime??video.currentTime)*60)
+        heading.hidden=frame<2610
+        for(const update of draw)update(frame)
+        if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(tick)
+        else requestAnimationFrame(tick)
+      }
+      // The film's own mix is independent of the game's music and effects settings.
+      video.src='film/opening.webm'
+      tick()
+      video.play().catch(()=>finish())
+    }catch{finish()}
   })
 }

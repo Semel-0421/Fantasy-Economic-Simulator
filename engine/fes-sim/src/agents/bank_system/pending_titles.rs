@@ -1,21 +1,20 @@
-//! The facility accounts that still hold a title, read once for a pass over the auctions.
+//! The facilities whose bills and flights hold up a handover, read once for a pass over the
+//! auctions. Their shelf lots do not: they stay in the facility's name and pass with it.
 use crate::agents::requests::{Poster, RequestBoard};
 use crate::agents::BillRoom;
-use crate::economy::MarketStore;
 use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::WorldState;
 
-/// Where a facility's title sits, in the order the close looks for it.
+/// What holds up a facility's handover, in the order the close looks for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TitleSource {
-    Lot,
     Bill,
     Flight,
 }
 
 impl TitleSource {
-    const ALL: [Self; 3] = [Self::Lot, Self::Bill, Self::Flight];
+    const ALL: [Self; 2] = [Self::Bill, Self::Flight];
 
     const fn bit(self) -> u8 {
         1 << self as u8
@@ -23,7 +22,6 @@ impl TitleSource {
 
     pub(super) const fn hit_counter(self) -> Counter {
         match self {
-            Self::Lot => Counter::PendingTitleLotHits,
             Self::Bill => Counter::PendingTitleBillHits,
             Self::Flight => Counter::PendingTitleFlightHits,
         }
@@ -31,15 +29,14 @@ impl TitleSource {
 
     const fn row_counter(self) -> Counter {
         match self {
-            Self::Lot => Counter::PendingTitleLotRows,
             Self::Bill => Counter::PendingTitleBillRows,
             Self::Flight => Counter::PendingTitleFlightRows,
         }
     }
 }
 
-/// Derived from the shelves, the secured bills and the request flights; stale once any of them
-/// changes, so the owner drops it then.
+/// Derived from the secured bills and the request flights; stale once either changes, so the owner
+/// drops it then.
 #[derive(Default)]
 pub(super) struct PendingTitles {
     /// By facility row, the sources that name it.
@@ -53,9 +50,6 @@ impl PendingTitles {
             Account::Facility(f) => Some(f),
             _ => None,
         };
-        // Only the owner of each lot matters: no `LotFill` or custody record is read.
-        let owners = world.get::<MarketStore>().lot_owners();
-        titles.read(world, TitleSource::Lot, owners.map(facility));
         let bills = world.get::<BillRoom>().secured.iter();
         titles.read(
             world,
@@ -113,9 +107,7 @@ impl PendingTitles {
     pub(super) fn scan(world: &WorldState, f: usize) -> Option<TitleSource> {
         let prior = Account::Facility(f as i32);
         let poster = Poster::Facility(f as i32);
-        if world.get::<MarketStore>().has_title(prior) {
-            Some(TitleSource::Lot)
-        } else if world.get::<BillRoom>().owes(prior) {
+        if world.get::<BillRoom>().owes(prior) {
             Some(TitleSource::Bill)
         } else if world
             .get::<RequestBoard>()
@@ -143,8 +135,7 @@ mod tests {
             titles.mark(TitleSource::Bill, [Some(5), Some(3)].into_iter()),
             2
         );
-        assert_eq!(titles.mark(TitleSource::Lot, [Some(3)].into_iter()), 1);
-        assert_eq!(titles.first(3), Some(TitleSource::Lot));
+        assert_eq!(titles.first(3), Some(TitleSource::Bill));
         assert_eq!(titles.first(5), Some(TitleSource::Bill));
         assert_eq!(titles.first(4), None);
         assert_eq!(titles.first(99), None);

@@ -4,11 +4,12 @@
 //! be surveyed before the earlier lots are decided: the survey keeps each row's best trip, and
 //! `DirectSurvey::decide` picks among the rows still free. A strict maximum over trips in row
 //! order names the same trip whether or not it is first taken row by row.
+use super::super::scratch::RowLoads;
 #[cfg(test)]
 use super::QuoteInputs;
 use super::{
-    Choice, Comparison, FacilityLot, HireLoad, HiringComparison, Method, PassRows, QuoteScratch,
-    QuoteView, Site,
+    CarriageLoad, Choice, Comparison, FacilityLot, FacilityTrip, HireLoad, HiringComparison,
+    Method, PassRows, QuoteScratch, QuoteView, Site,
 };
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::intermediation::agency::FacilityRetailQuotes;
@@ -20,6 +21,7 @@ use crate::probe::Counter;
 use crate::type_map::IntMap;
 use crate::world::RoadDistances;
 use crate::SimContext;
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 /// Takes the direct trips of one lot that beat its other sales, in row and destination order.
@@ -165,69 +167,165 @@ impl Bar {
 /// The best market gain of any direct trip, with its travel weeks.
 type Compared = Option<(ExpectedProfit, i32)>;
 
+/// One load size a row can carry for the lots of a shelf, with its best trips. The lot's place in
+/// the queue moves the home sale of a load, equally for every trip of that size, so which trip of
+/// a size is best is the same for every lot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::agents::facilities::remote_sale) struct LoadTrips {
+    units: i32,
+    market: BestTrip<i32>,
+    /// The best trip priced for a hire; `None` for a row that takes no offer.
+    direct: Option<BestTrip<HireLoad>>,
+}
+
+/// The first trip of the greatest return, at its place among the destinations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BestTrip<T> {
+    receipt: ExpectedProfit,
+    at: usize,
+    trip: T,
+}
+
+impl<T> BestTrip<T> {
+    /// Trips come by place, so an equal return keeps the earlier one.
+    fn keep_better(&mut self, next: Self) {
+        if next.receipt > self.receipt {
+            *self = next;
+        }
+    }
+
+    /// The trip of the greatest gain over the home sale of its load; the first place wins a tie.
+    fn first_of<'a>(
+        trips: impl Iterator<Item = (i32, &'a Self)>,
+        local: impl Fn(i32) -> ExpectedProfit,
+    ) -> Option<(ExpectedProfit, &'a T)>
+    where
+        T: 'a,
+    {
+        trips
+            .map(|(units, best)| (best.receipt.net_of(local(units)), best))
+            .max_by_key(|&(gain, best)| (gain, Reverse(best.at)))
+            .map(|(gain, best)| (gain, &best.trip))
+    }
+}
+
 impl Comparison<'_> {
-    /// Offers the row's trips; the destinations tried and whether any had room.
+    /// Offers the row's best trip; whether any destination had room.
     fn direct_row(
         &self,
         (row, employed): (i32, bool),
         bar: &Bar,
         compared: &mut Compared,
         offers: &mut impl DirectOffers,
-    ) -> (u64, bool) {
-        let probe = self.ctx.world.probe();
-        let mut destinations = 0u64;
-        let mut capacity = false;
-        // `offers` takes no offer while a row's trips are compared, so its answer holds.
+    ) -> bool {
         let skips = offers.skips(row);
-        for destination in self.destinations() {
+        let loads = self
+            .quotes()
+            .row_loads((row, self.lot.fill.units, skips), || {
+                self.row_loads(row, employed, skips)
+            });
+        let local = |units| self.local(units);
+        let market = loads.iter().map(|load| (load.units, &load.market));
+        let market = BestTrip::first_of(market, local).map(|(gain, &weeks)| (gain, weeks));
+        let direct = loads
+            .iter()
+            .filter_map(|load| Some((load.units, load.direct.as_ref()?)));
+        let direct = BestTrip::first_of(direct, local);
+        #[cfg(feature = "testing")]
+        self.assert_best_trips((row, employed, skips), market, direct);
+        if let Some((gain, weeks)) = market {
+            if gain > ExpectedProfit::ZERO && compared.is_none_or(|(best, _)| gain > best) {
+                *compared = Some((gain, weeks));
+            }
+        }
+        if let Some((gain, hire)) = direct.filter(|&(gain, _)| bar.passes(gain)) {
+            offers.offer(RowBest {
+                row,
+                employed,
+                gain,
+                hire: hire.clone(),
+            });
+        }
+        !loads.is_empty()
+    }
+
+    /// The row's best trips by load size, over every destination it has room toward.
+    fn row_loads(&self, row: i32, employed: bool, skips: bool) -> RowLoads {
+        let probe = self.ctx.world.probe();
+        probe.count(Counter::HireRowLoadsBuilt, 1);
+        let mut loads: Vec<LoadTrips> = Vec::new();
+        for (at, destination) in self.destinations().enumerate() {
             probe.count(Counter::PlanDirectDestinations, 1);
-            destinations += 1;
             let Some((load, trip)) = self.direct_trip(row, destination, employed) else {
                 continue;
             };
-            capacity = true;
-            let mark = probe.timer();
-            let local = self.local(load.units);
-            let market_gain = self
-                .quotes()
-                .trip_market((row, destination, load.units), || {
-                    self.retail(load.units, trip.variable_delivery())
-                })
-                .net_of(local);
-            probe.stop(
-                "queue_facility_hires/lot_loop/plan_direct/market_gain",
-                mark,
-            );
-            if market_gain > ExpectedProfit::ZERO
-                && compared.is_none_or(|(gain, _)| market_gain > gain)
-            {
-                *compared = Some((market_gain, trip.delivery.weeks - 1));
+            let units = load.units;
+            let market = BestTrip {
+                receipt: self.trip_market(row, load, trip),
+                at,
+                trip: trip.delivery.weeks - 1,
+            };
+            let direct = (!skips)
+                .then(|| self.priced_direct(row, load, trip))
+                .flatten()
+                .map(|(trip, receipt)| BestTrip { receipt, at, trip });
+            match loads.iter_mut().find(|known| known.units == units) {
+                Some(known) => {
+                    known.market.keep_better(market);
+                    match (&mut known.direct, direct) {
+                        (Some(best), Some(direct)) => best.keep_better(direct),
+                        (best, direct) => *best = best.take().or(direct),
+                    }
+                }
+                None => loads.push(LoadTrips {
+                    units,
+                    market,
+                    direct,
+                }),
             }
-            #[cfg(feature = "testing")]
-            assert_eq!(skips, offers.skips(row), "row {row} skip changed");
+        }
+        loads.into()
+    }
+
+    fn trip_market(&self, row: i32, load: CarriageLoad, trip: FacilityTrip) -> ExpectedProfit {
+        self.quotes()
+            .trip_market((row, load.destination, load.units), || {
+                self.retail(load.units, trip.variable_delivery())
+            })
+    }
+
+    /// The best trips found by comparing each destination's gain for this lot, one after another.
+    #[cfg(feature = "testing")]
+    fn assert_best_trips(
+        &self,
+        (row, employed, skips): (i32, bool, bool),
+        market: Compared,
+        direct: Option<(ExpectedProfit, &HireLoad)>,
+    ) {
+        let (mut best_market, mut best_direct) = (None, None);
+        for destination in self.destinations() {
+            let Some((load, trip)) = self.direct_trip(row, destination, employed) else {
+                continue;
+            };
+            let local = self.local(load.units);
+            let gain = self.trip_market(row, load, trip).net_of(local);
+            if best_market.is_none_or(|(best, _)| gain > best) {
+                best_market = Some((gain, trip.delivery.weeks - 1));
+            }
             if skips {
                 continue;
             }
-            let mark = probe.timer();
-            let compared_direct = self.priced_direct(row, load, trip);
-            probe.stop(
-                "queue_facility_hires/lot_loop/plan_direct/compare_direct",
-                mark,
-            );
-            let Some((hire, receipt)) = compared_direct else {
+            let Some((hire, receipt)) = self.priced_direct(row, load, trip) else {
                 continue;
             };
             let gain = receipt.net_of(local);
-            if bar.passes(gain) {
-                offers.offer(RowBest {
-                    row,
-                    employed,
-                    gain,
-                    hire,
-                });
+            if best_direct.as_ref().is_none_or(|(best, _)| gain > *best) {
+                best_direct = Some((gain, hire));
             }
         }
-        (destinations, capacity)
+        assert_eq!(market, best_market, "row {row} market trip");
+        let best_direct = best_direct.as_ref().map(|(gain, hire)| (*gain, hire));
+        assert_eq!(direct, best_direct, "row {row} direct trip");
     }
 
     /// Offers the trips of every row the lot's group may take on. A row that `screen` knows has
@@ -250,16 +348,13 @@ impl Comparison<'_> {
         };
         for &(row, employed) in &plan.tried {
             let row_mark = probe.timer();
-            let (destinations, capacity) =
-                self.direct_row((row, employed), bar, &mut compared, offers);
-            if capacity {
+            if self.direct_row((row, employed), bar, &mut compared, offers) {
                 probe.stop(
                     "queue_facility_hires/lot_loop/plan_direct/row_with_capacity",
                     row_mark,
                 );
             } else {
                 probe.count(Counter::PlanDirectRowsZero, 1);
-                probe.count(Counter::PlanDirectZeroRowDestinations, destinations);
                 probe.stop(
                     "queue_facility_hires/lot_loop/plan_direct/row_zero_capacity",
                     row_mark,
@@ -267,18 +362,11 @@ impl Comparison<'_> {
             }
         }
         probe.count(Counter::HireRowsSkipped, plan.skipped);
-        let mut screened = Screened::default();
-        if !plan.screened.is_empty() {
-            let destinations = self.destinations().count() as u64;
-            for &(row, employed) in &plan.screened {
-                #[cfg(feature = "testing")]
-                self.assert_no_room(row, employed);
-                #[cfg(not(feature = "testing"))]
-                let _ = (row, employed);
-                screened.add(destinations);
-            }
+        probe.count(Counter::HireRowsScreenedOut, plan.screened.len() as u64);
+        #[cfg(feature = "testing")]
+        for &(row, employed) in &plan.screened {
+            self.assert_no_room(row, employed);
         }
-        screened.record(self);
         compared
     }
 
@@ -343,38 +431,6 @@ impl Comparison<'_> {
                 "screened row {row} has room {cap} from {origin} to {destination}, good {good}"
             );
         }
-    }
-}
-
-/// Rows a lot passed over for want of room, counted as the trips they would have tried.
-#[derive(Default)]
-struct Screened {
-    rows: u64,
-    destinations: u64,
-}
-
-impl Screened {
-    fn add(&mut self, destinations: u64) {
-        self.rows += 1;
-        self.destinations += destinations;
-    }
-
-    /// Adds the counters each of the rows' trips and the rows themselves would have added.
-    fn record(&self, comparison: &Comparison<'_>) {
-        if self.rows == 0 {
-            return;
-        }
-        let probe = comparison.ctx.world.probe();
-        let trips = self.destinations;
-        let (calls, zeros) = comparison.site.trip_counters();
-        probe.count(Counter::HireRowsScreenedOut, self.rows);
-        probe.count(Counter::PlanDirectRowsZero, self.rows);
-        probe.count(Counter::PlanDirectZeroRowDestinations, trips);
-        probe.count(Counter::PlanDirectDestinations, trips);
-        probe.count(Counter::DirectTrip, trips);
-        probe.count(calls, trips);
-        probe.count(zeros, trips);
-        probe.count(Counter::DirectTripZeroCapacity, trips);
     }
 }
 
@@ -636,3 +692,7 @@ impl HireEvaluator {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "hiring_tests.rs"]
+mod tests;

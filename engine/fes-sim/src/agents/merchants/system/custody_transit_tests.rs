@@ -793,7 +793,7 @@ fn aggregate_blocked_intake_retries_after_reload_without_penalty() {
         .world()
         .journal
         .freight_services()
-        .map(|(entry, delivery)| {
+        .map(|(_, entry, delivery)| {
             (
                 entry.week,
                 delivery.contract,

@@ -8,7 +8,7 @@ use crate::agents::{
 };
 use crate::economy::fiscal::Fiscal;
 use crate::economy::hoards::{HouseholdHoards, PlayerHoards};
-use crate::economy::HouseholdCash;
+use crate::economy::{HouseholdCash, MarketStore};
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
 use crate::seasons::crops::StandingCrops;
 use crate::{SimClock, WorldState};
@@ -201,6 +201,29 @@ pub(super) struct OwnerChange {
     pub goods: usize,
 }
 
+/// Who held a facility before it changed hands in `turn`, and the first posting after it.
+pub(crate) struct TitleChange {
+    pub turn: i32,
+    pub facility: i32,
+    pub owner: i32,
+    pub group: i32,
+    cash: usize,
+    accruals: usize,
+    goods: usize,
+}
+
+impl TitleChange {
+    /// Whether the posting at `index` of `lane` was made before the change.
+    pub(crate) fn follows(&self, lane: Lane, index: usize) -> bool {
+        index
+            < match lane {
+                Lane::Cash => self.cash,
+                Lane::Goods => self.goods,
+                Lane::Accrual => self.accruals,
+            }
+    }
+}
+
 /// First posting index for the receiving group in each lane.
 pub(super) struct MerchantOwnerChange {
     pub merchant: i32,
@@ -239,6 +262,9 @@ pub struct Journal {
     pub(super) rate_spans: Vec<RateSpan>,
     pub(super) ownership: Vec<OwnerChange>,
     pub(super) merchant_ownership: Vec<MerchantOwnerChange>,
+    /// The facilities that changed hands in the newest turn with such a change. Not saved: the
+    /// week's tax books are read before a save.
+    pub(super) titles: Vec<TitleChange>,
     pub(super) relocation_locations: BTreeMap<Account, Vec<RelocationLocation>>,
     pub(super) relocation_cash_posted: bool,
     pub(super) goods_currencies: BTreeMap<usize, i32>,
@@ -326,7 +352,7 @@ impl Journal {
     /// Commission withheld in market currency on behalf of a foreign lot owner.
     pub(crate) fn foreign_household_commissions(
         &self,
-    ) -> impl Iterator<Item = (&GoodsRecord, i32, i64)> {
+    ) -> impl Iterator<Item = (usize, i32, i64)> + '_ {
         self.foreign_household_sales
             .iter()
             .filter_map(|(&index, sale)| {
@@ -334,7 +360,7 @@ impl Journal {
                 let commission = self.records[sale.first_charge..flow.paid[0]]
                     .iter()
                     .find(|entry| entry.kind == TransferKind::MarketCommission)?;
-                Some((&self.goods[sale.goods], flow.origin, commission.amount))
+                Some((sale.goods, flow.origin, commission.amount))
             })
     }
 
@@ -435,11 +461,16 @@ impl Journal {
         }
     }
 
+    /// The changes of title of `turn`, in order.
+    pub(crate) fn title_changes(&self, turn: i32) -> impl Iterator<Item = &TitleChange> {
+        self.titles.iter().filter(move |change| change.turn == turn)
+    }
+
     /// Earned freight in posting order, including original currency and dispatch evidence.
-    pub fn freight_services(&self) -> impl Iterator<Item = (&Accrual, &FreightDelivery)> {
+    pub fn freight_services(&self) -> impl Iterator<Item = (usize, &Accrual, &FreightDelivery)> {
         self.freight_services
             .iter()
-            .map(|(&index, delivery)| (&self.accruals[index], delivery))
+            .map(|(&index, delivery)| (index, &self.accruals[index], delivery))
     }
 
     /// Transfer between actual cash slots borrowed by a simulation job.
@@ -537,6 +568,7 @@ impl Journal {
         debug_assert!(
             other.ownership.is_empty()
                 && other.merchant_ownership.is_empty()
+                && other.titles.is_empty()
                 && other.relocation_locations.is_empty()
                 && !other.relocation_cash_posted
                 && other.rate_spans.is_empty()
@@ -610,6 +642,7 @@ impl Journal {
         self.rate_spans.clear();
         self.ownership.clear();
         self.merchant_ownership.clear();
+        self.titles.clear();
         self.relocation_locations.clear();
         self.relocation_cash_posted = false;
         self.goods_currencies.clear();
@@ -637,6 +670,29 @@ impl Journal {
     }
 }
 
+/// Gives a facility to `owner` (its owner kind) and `group`.
+pub(crate) fn set_facility_title(world: &mut WorldState, facility: usize, owner: i32, group: i32) {
+    let turn = world.get::<SimClock>().turn;
+    let facilities = world.get_mut::<FacilityTable>();
+    let previous = std::mem::replace(&mut facilities.owner[facility], owner);
+    let held_by = facilities.group[facility];
+    if (previous, held_by) != (owner, group) {
+        let journal = &mut world.journal;
+        journal.titles.retain(|change| change.turn == turn);
+        journal.titles.push(TitleChange {
+            turn,
+            facility: facility as i32,
+            owner: previous,
+            group: held_by,
+            cash: journal.records.len(),
+            accruals: journal.accruals.len(),
+            goods: journal.goods.len(),
+        });
+    }
+    set_facility_group(world, facility, group);
+}
+
+/// The facility's crops and shelf lots go over to another group at their book cost.
 pub(crate) fn set_facility_group(world: &mut WorldState, facility: usize, group: i32) {
     let current = &mut world.get_mut::<FacilityTable>().group[facility];
     if *current != group {
@@ -651,6 +707,9 @@ pub(crate) fn set_facility_group(world: &mut WorldState, facility: usize, group:
         });
         if let Some(crops) = world.try_get_mut::<StandingCrops>() {
             crops.hand_over(facility);
+        }
+        if let Some(markets) = world.try_get_mut::<MarketStore>() {
+            markets.hand_over(Account::Facility(facility as i32));
         }
     }
 }

@@ -20,7 +20,7 @@ fn assert_one_earning(world: &WorldState, expected: &OneEarning) {
     } = *expected;
     let evidence: Vec<_> = world.journal.freight_services().collect();
     assert_eq!(evidence.len(), 1);
-    let (entry, delivery) = evidence[0];
+    let (_, entry, delivery) = evidence[0];
     assert_eq!(
         (entry.week, entry.payer, entry.payee, entry.amount),
         (0, shipper, Account::Group(carrier), 10)
@@ -187,7 +187,7 @@ fn freight_evidence(rig: &Rig) -> Vec<(i32, i64, i64)> {
         .world()
         .journal
         .freight_services()
-        .map(|(entry, delivery)| (entry.week, entry.amount, delivery.unallocated_fee))
+        .map(|(_, entry, delivery)| (entry.week, entry.amount, delivery.unallocated_fee))
         .collect()
 }
 

@@ -362,6 +362,25 @@ impl MarketStore {
         })
     }
 
+    #[cfg(feature = "probe")]
+    pub(crate) fn census(&self, census: &mut crate::probe::census::Census) {
+        let cells = self.lots.cells.values();
+        let (mut lots, mut room) = (0, 0);
+        for cell in cells {
+            lots += cell.entries.len();
+            room += cell.entries.capacity();
+        }
+        census.room::<StoredLot>("markets.shelf_lots", lots, room);
+        census.count("markets.lot_cells", self.lots.cells.len());
+        let agency = self.lots.custody.values().map(BTreeMap::len);
+        census.count("markets.agency_lots", agency.sum());
+        census.count("markets.pledges", self.lots.pledges.len());
+        census.count("markets.reservations", self.lots.reservations.len());
+        census.count("markets.foreign_sales", self.lots.foreign_sales.len());
+        census.count("markets.commission_carry", self.commission_carry.len());
+        self.storage.census(census);
+    }
+
     pub(crate) fn title_units(&self, cell: usize, owner: Account) -> i32 {
         self.lots.cells.get(&cell).map_or(0, |lots| {
             lots.entries

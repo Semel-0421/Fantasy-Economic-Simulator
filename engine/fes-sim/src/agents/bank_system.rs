@@ -402,7 +402,7 @@ impl Bank<'_> {
     }
 
     /// Keep a seized facility in custody until a bidder can pay. Returns whether it was handed
-    /// over; a refusal leaves the world as it was.
+    /// over; a refusal leaves the world as it was. Its shelf lots pass with it, as its cash does.
     fn close(&mut self, a: usize, titles: &PendingTitles) -> bool {
         let auctions = self.world.get::<AuctionTable>();
         let (f, lender) = (auctions.facility[a] as usize, LenderId(auctions.lender[a]));
@@ -577,9 +577,9 @@ impl Bank<'_> {
             family_at_node(self.world, node)
         };
         leave_board(self.world, self.events, self.turn, f);
-        crate::stats::set_facility_group(self.world, f, group);
+        let owner = if won { OWNER_PLAYER } else { OWNER_NPC };
+        crate::stats::set_facility_title(self.world, f, owner, group);
         let facilities = self.world.get_mut::<FacilityTable>();
-        facilities.owner[f] = if won { OWNER_PLAYER } else { OWNER_NPC };
         facilities.mode[f] = if won { MODE_MANUAL } else { MODE_AUTOMATED };
         facilities.repurposable[f] = 1; // taken over by others (DEC-125)
                                         // What the player left in the warehouse stays theirs for a while (DEC-052).
@@ -588,23 +588,23 @@ impl Bank<'_> {
         } else if for_player_loan {
             facilities.warehouse_claim_until[f] = self.turn + config.lost_warehouse_weeks;
         }
-        if won {
-            return;
+        if !won {
+            // The buyer pays the price, and its new manager's starting cash, from its cash
+            // (DEC-061).
+            let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
+            let start = config.facility_start_cash[tier];
+            let need = start.saturating_sub(facilities.cash[f]).max(0);
+            let paid = transfer(
+                self.world,
+                Account::Group(group),
+                Account::Facility(f as i32),
+                need,
+                TransferKind::Transfer,
+            );
+            assert_eq!(paid, need);
         }
-        // The buyer pays the price, and its new manager's starting cash, from its cash (DEC-061).
-        let old_cash = facilities.cash[f];
-        let tier = self.r.db.facilities[facilities.def_index[f] as usize].tier as usize;
-        let start = config.facility_start_cash[tier];
-        let need = start.saturating_sub(old_cash).max(0);
-        let paid = transfer(
-            self.world,
-            Account::Group(group),
-            Account::Facility(f as i32),
-            need,
-            TransferKind::Transfer,
-        );
-        assert_eq!(paid, need);
-        let money = old_cash + paid + self.world.get::<RequestBoard>().escrow_of(f as i32);
+        let money = self.world.get::<FacilityTable>().cash[f]
+            + self.world.get::<RequestBoard>().escrow_of(f as i32);
         restart_facility(self.world.get_mut::<IncomeTaxState>(), f, money);
         self.world.get_mut::<FacilityTable>().negative_cash_weeks[f] = 0;
     }
@@ -667,3 +667,8 @@ pub fn interest(yearly_rate: Fx, amount: i64, term_weeks: i32) -> i64 {
 #[cfg(test)]
 #[path = "bank_statistics_tests.rs"]
 mod statistics_tests;
+
+#[cfg(test)]
+mod auction_title_tests;
+#[cfg(test)]
+mod handover_tests;

@@ -46,7 +46,7 @@ Weeks 1 to 260 only; the 20 weeks of prehistory are left out. "Employees" are me
 | Argen, with a right | 31 | 1,664,000 | 3,601,487 | 17 |
 | Argen, without | 200 | 1,664,000 | 1,392,533 | 0 |
 
-- **Why they lapse:** `renew_or_lapse` (`economy/mining_rights.rs`) renews ahead when a mine keeps its dividend buffer after the fee, and on the last day when it can pay the fee at all. In week 156, with two years left, 14 of 457 mines held the fee.
+- **Why they lapse:** `renew_or_lapse` (`economy/mining_rights.rs`) renews ahead when a mine keeps its dividend buffer after the fee, and on the last day when it can pay the fee at all. In week 156, 84 weeks before the end, 14 of 457 mines held the fee.
 - **The fee is counted on the full share, but the mines dig far less.** In the first 20 weeks of year 4 the solith mines dug 31,732 of a yearly share of 568,256 (6 %), the argen mines 43,085 of 594,490 (7 %). An even pace would be 38 %.
 - **They hardly recover.** From week 240 to 260 the cash of the 416 rose by 1.5 % in all. The nearest one lacks 4,236 coins, so single mines may come back.
 - The 10-year run of the game build should show the same lapse at week 241, and what it does to coinage afterwards. This run ends 19 weeks after it.

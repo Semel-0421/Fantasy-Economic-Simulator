@@ -622,6 +622,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const port=node?.port??sea
     const products=specialties(node)
     if(window.v44Places)stage.dataset.setting=window.v44Places.setting(here,geography,port)
+    // Maps share display names. Only a matching port flag and sea route justify a boarding scene.
+    stage.dataset.scenery=!view.large && node?.port===sea ? node.key??'' : ''
+    stage.dataset.specialties=node?.specialties?.join(' ')??''
     stage.innerHTML=`<div class="townSign ${port?'coast':here.kind}">
       <img alt="" src="assets/map/towns/${here.kind}.png">
       <div><small>${kindLabel[here.kind]}${sea?' · 바닷길 연결':port?' · 항구':''}${(node?.international??here.internationalBank)?' · 국제은행':''}</small>

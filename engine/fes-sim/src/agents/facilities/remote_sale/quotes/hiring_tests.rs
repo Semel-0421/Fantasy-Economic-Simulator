@@ -1,10 +1,14 @@
 use super::super::super::{definitions, stock};
 use super::*;
 use crate::agents::intermediation::tax::TaxAmount;
+use crate::agents::GroupTable;
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
+use crate::economy::MarketStore;
 use crate::{Simulation, SimulationBuilder};
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 fn coins(n: i64) -> ExpectedProfit {
     let revenue = TaxAmount::from_coins(n);
@@ -268,6 +272,7 @@ fn unpriced_trips_hide_no_other(comparison: &mut Comparison<'_>, asked: (i32, bo
     let (known, unknown): (Vec<_>, Vec<_>) = comparison.destinations().partition(priced);
     for order in [[&*unknown, &*known], [&*known, &*unknown]] {
         comparison.destinations = Cow::<[i32]>::Owned(order.concat()).into();
+        comparison.outlets = OnceCell::from(Arc::from(order.concat()));
         let sizes = trips_by_load(comparison, asked);
         let loads = comparison.row_loads(row, employed, false);
         assert_eq!(loads.len(), sizes.len());
@@ -299,5 +304,85 @@ fn a_destination_left_to_outside_carriage_hides_no_priced_trip_of_the_same_load(
         }
         assert!(sim.turn() < WEEKS_PER_YEAR, "no row had both kinds of trip");
         sim.step().unwrap();
+    }
+}
+
+/// The best sale without a hire, the best market gain of a trip and every row's offer.
+type Outcome = (Option<Choice>, Compared, Vec<RowBest>);
+
+fn outcome(comparison: &Comparison<'_>) -> Outcome {
+    let mut best = None;
+    comparison.non_direct(&mut best);
+    let mut offers = Offered {
+        skips: false,
+        rows: Vec::new(),
+    };
+    let compared = comparison.direct_rows(&Bar::of(best.as_ref()), None, &mut offers);
+    (best, compared, offers.rows)
+}
+
+impl Shelves<'_> {
+    /// Checks a lot against the same comparison over every destination; returns how many
+    /// destinations are no outlet for it.
+    fn left_out(&mut self, lot: FacilityLot) -> usize {
+        let (kept, left_out) = self.compare(lot, None, |comparison| {
+            let left_out = comparison.destination_list().len() - comparison.outlets().len();
+            (outcome(comparison), left_out)
+        });
+        let full = self.compare(lot, None, |comparison| {
+            let all: Vec<_> = comparison.destinations().collect();
+            comparison.outlets = OnceCell::from(Arc::from(all));
+            outcome(comparison)
+        });
+        assert_eq!(kept, full);
+        left_out
+    }
+}
+
+#[test]
+fn a_market_that_sells_nothing_in_time_changes_no_comparison() {
+    let mut sim = world_at(1);
+    let mut outlets_and_none = [0; 2];
+    while sim.turn() < WEEKS_PER_YEAR {
+        let mut shelves = Shelves::new(sim.context());
+        for lot in shelves.lots.clone() {
+            let left_out = shelves.left_out(lot);
+            let tried = !shelves.rows(lot).is_empty();
+            outlets_and_none[usize::from(left_out > 0)] += usize::from(tried);
+        }
+        sim.step().unwrap();
+    }
+    assert!(
+        outlets_and_none.iter().all(|&lots| lots > 0),
+        "{outlets_and_none:?}"
+    );
+}
+
+#[test]
+fn a_lot_that_pays_rent_at_home_asks_every_destination() {
+    let (mut db, map) = definitions();
+    db.config.market_storage_permille_per_week = 50;
+    let builder = SimulationBuilder::new(db, map, 42);
+    let mut sim = builder.with_default_modules().unwrap().build().unwrap();
+    let world = &mut sim.context_mut().world;
+    for market in 0..world.get::<MarketStore>().market_count() as i32 {
+        world.get_mut::<GroupTable>().add_wholesaler(market);
+    }
+    let mut paying_lots = 0;
+    while paying_lots == 0 {
+        assert!(sim.turn() < WEEKS_PER_YEAR, "no lot paid rent at home");
+        sim.step().unwrap();
+        let mut shelves = Shelves::new(sim.context());
+        for lot in shelves.lots.clone() {
+            let left_out = shelves.left_out(lot);
+            let pays_with_dead_markets = |comparison: &mut Comparison<'_>| {
+                comparison.outlet_key().2
+                    && comparison.destinations().any(|to| !comparison.sells(to))
+            };
+            if shelves.compare(lot, None, pays_with_dead_markets) {
+                assert_eq!(left_out, 0);
+                paying_lots += 1;
+            }
+        }
     }
 }

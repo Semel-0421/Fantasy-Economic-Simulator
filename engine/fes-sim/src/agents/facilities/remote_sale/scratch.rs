@@ -14,6 +14,9 @@ use std::sync::Arc;
 /// Each (destination, room) an outside carrier offers, by destination and ascending room.
 pub(super) type ServiceRooms = Arc<[(i32, i32)]>;
 
+/// A lot's origin and good, and whether every destination is an outlet for it.
+pub(super) type OutletKey = (i32, i32, bool);
+
 /// Known values by key; `fresh` may ask other memos, never the same key again.
 struct Memo<K, V>(RefCell<IntMap<K, V>>);
 
@@ -139,9 +142,10 @@ pub(super) struct QuoteScratch {
     /// Destination unit value in the owner's currency, by (destination, good, currency).
     unit_values: Memo<(i32, i32, i32), Option<i64>>,
     pub(super) shelf: ShelfQuotes,
+    outlets: Memo<OutletKey, Arc<[i32]>>,
     /// The room of an outside carrier's row reads only the row's own holder, its commitments and
     /// its assigned destination, never the lot (its owner, units, value or staged title).
-    service_rooms: Memo<(i32, i32), ServiceRooms>,
+    service_rooms: Memo<OutletKey, ServiceRooms>,
     /// The origin's automated rows a group employs, in row order, by (origin, group).
     employed_rows: RefCell<IntMap<(i32, i32), Vec<i32>>>,
 }
@@ -159,6 +163,7 @@ impl QuoteScratch {
     /// policy systems). Testing builds compare every kept unit value with a fresh one.
     pub(super) fn after_sale(&mut self) {
         self.rooms.get_mut().clear();
+        self.outlets.clear();
         self.service_rooms.clear();
         self.shelf.clear();
         self.employed_rows.get_mut().clear();
@@ -172,10 +177,14 @@ impl QuoteScratch {
         self.unit_values.get(key, fresh)
     }
 
-    /// The rooms of the origin's outside carriers for a good, by (origin, good).
+    pub(super) fn outlets(&self, key: OutletKey, fresh: impl Fn() -> Arc<[i32]>) -> Arc<[i32]> {
+        self.outlets.get(key, fresh)
+    }
+
+    /// The rooms of the origin's outside carriers toward the outlets of a lot.
     pub(super) fn service_rooms(
         &self,
-        key: (i32, i32),
+        key: OutletKey,
         fresh: impl Fn() -> ServiceRooms,
     ) -> ServiceRooms {
         self.service_rooms.get(key, fresh)

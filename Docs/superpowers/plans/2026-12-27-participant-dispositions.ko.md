@@ -87,7 +87,7 @@ P1~P4가 사용자가 직접 말한 것입니다. P2, P5, P6은 다른 파일을
 | P-c | 영토의 통행세를 세는 법 | 지급에 적힌 장소로 셉니다: `ancestor_at(place, Region)`. 통행세와 특산물 가산세를 함께 셉니다. 늦게 낸 통행세는 어느 영토에도 세지 않고 전액 국고에 남습니다 |
 | P-d | 영주가 몫을 받는 법 | 국고에서 매주 한 번 이체, 새 `TransferKind::TollPart`. `is_tax_outflow`가 이것을 알아보므로 순세금과 국채 한도에서 빠집니다(A2) |
 | P-e | 가문의 수입으로 세는 장부 종류 | 세금(지금 데이터에서 꺼져 있는 `CompanyTaxDistribution`도), 봉신이나 가계가 보낸 모든 `Transfer`(원조, 그리고 주민이 자유를 얻으려고 내는 돈, `emancipate`), 통행세 몫, 배당, 이자. 세지 않는 것: 판 펀드 지분, 상환받은 채권, 돌려받은 대출, 판 보물 |
-| P-f | 가문이 시장에서 원하는 것 | 기본 상품 가운데 `luxury`, 그다음 `semi`, N3이 허락하면 `necessity`. 예산을 똑같이 나누고 좋은 등급부터 삽니다 |
+| P-f | 가문이 시장에서 원하는 것 | 기본 상품 가운데 `luxury`, 그다음 `semi`, N3이 허락하면 `necessity`. 예산을 똑같이 나누고 좋은 등급부터 삽니다. 한 개도 못 살 만큼 작은 몫은 다음 기본 상품으로 넘깁니다. 진열대가 비어서 못 쓴 돈은 넘기지 않고 매수 희망만 남깁니다 |
 | P-g | 가문이 포장하는 도로 | 자기 장소에서 시작해 도시나 마을로 가고, 자기 땅에 아직 포장되지 않은 타일이 있는 첫 경로. 그 경로의 그런 타일 가운데 앞의 3개 |
 | P-h | 징수형에게 도로가 남는 때 | 공사비와 8년 유지비가, 지난해 통행세 몫 x 포장으로 줄어드는 이동 주의 비율의 8배 이하일 때 |
 | P-i | 은행 자신의 방침 | 이미 있는 열 `PrivateBanks.policy`가 NPC 은행의 유형 방침을 담습니다. 새 상태는 없고, 은행을 넘겨받은 플레이어는 거기서 시작합니다 |
@@ -194,6 +194,7 @@ pub fn needs(world: &WorldState, config: &SimulationConfig, house: i32) -> i64; 
     // purse 10_000 at 2%: outflow 200; goods budget 120; wages exactly 80; purse falls by 80 + paid
 #[test] fn it_takes_no_necessity_while_the_place_lacks_them()   // met 899 of 1000: no necessity bought; met == wanted: allowed
 #[test] fn it_buys_the_better_grade_first()
+#[test] fn a_small_part_goes_on_to_the_next_good()             // 600 for two goods at 700 and 550: one of the second
 #[test] fn an_empty_market_leaves_a_bid_and_the_coins()         // input_bid rises, purse falls by wages only
 #[test] fn the_royal_house_buys_in_the_capital()
 #[test] fn a_place_without_people_keeps_nothing_and_does_not_panic()  // income_last 0: keep == 0

@@ -87,7 +87,7 @@ The spec left these to the builder, or they came up while reading the code. None
 | P-c | How a territory's toll is counted | by the place in the payment: `ancestor_at(place, Region)`. Toll and specialty surcharge both count. A toll paid late counts for no territory and stays with the treasury whole |
 | P-d | How the lord gets his part | one weekly transfer from the treasury, new `TransferKind::TollPart`; `is_tax_outflow` names it, so that net tax and the bond limit lose it (A2) |
 | P-e | Which journal kinds are income of a house | tax (also `CompanyTaxDistribution`, off in today's data), every `Transfer` from a vassal or from households (aid, and what villagers pay for their freedom, `emancipate`), toll part, dividend, interest. Not: fund units sold, bonds redeemed, loans repaid, treasure sold |
-| P-f | What a house wants on its market | base goods of class `luxury`, then `semi`, then `necessity` when N3 allows; an equal part of the budget for each; the best grade first |
+| P-f | What a house wants on its market | base goods of class `luxury`, then `semi`, then `necessity` when N3 allows; an equal part of the budget for each; the best grade first. A part too small for one unit goes on to the next base good; coins that meet an empty shelf do not, they leave a bid |
 | P-g | Which road a house paves | the first route by row that starts at its place, leads to a town and still has an unpaved tile in the land of its place; of it, the first 3 such tiles |
 | P-h | When a road pays for an extractor | cost and 8 years of upkeep are at most 8 times (last year's toll part x the share of the route's travel weeks that the paving saves) |
 | P-i | A bank's own policy | the existing column `PrivateBanks.policy` holds the type's policy of a bank run by an NPC. No new state; a player who takes the bank over starts from it |
@@ -194,6 +194,7 @@ pub fn needs(world: &WorldState, config: &SimulationConfig, house: i32) -> i64; 
     // purse 10_000 at 2%: outflow 200; goods budget 120; wages exactly 80; purse falls by 80 + paid
 #[test] fn it_takes_no_necessity_while_the_place_lacks_them()   // met 899 of 1000: no necessity bought; met == wanted: allowed
 #[test] fn it_buys_the_better_grade_first()
+#[test] fn a_small_part_goes_on_to_the_next_good()             // 600 for two goods at 700 and 550: one of the second
 #[test] fn an_empty_market_leaves_a_bid_and_the_coins()         // input_bid rises, purse falls by wages only
 #[test] fn the_royal_house_buys_in_the_capital()
 #[test] fn a_place_without_people_keeps_nothing_and_does_not_panic()  // income_last 0: keep == 0

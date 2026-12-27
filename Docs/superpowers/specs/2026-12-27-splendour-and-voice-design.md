@@ -1,10 +1,10 @@
 # Splendour: the rich show off, compete, and are heard (design)
 
-Date: 2026-12-27. Status: **draft, waits for the user's approval.** Korean copy: `2026-12-27-splendour-and-voice-design.ko.md`. A build plan follows after the approval.
+Date: 2026-12-27. Status: **approved by the user on 2026-12-27.** Korean copy: `2026-12-27-splendour-and-voice-design.ko.md`. Build plan: `../plans/2026-12-27-splendour-and-voice.md`; where it says it corrects or narrows this text (S-c, S-m, S-p), the plan holds.
 
 It adds to two approved designs of the same day: `2026-12-27-participant-dispositions-design.md` ("the dispositions design", rules C, I, N, G, O, V) and `2026-12-27-regional-guilds-opinion-hedge-design.md` ("the guild design", rules CG, PN, DC). It is built in the same stage, right before the balance patch. Documents only until then.
 
-Marks: **[User date]** the user said it. **[Draft]** a rule proposed here, for the user to accept or change. **[Call]** a technical or small choice of the planner. Every number is a placeholder in a data file, set in the balancing. Code was read at `a77712a0`; nothing was run.
+Marks: **[User date]** the user said it. **[Draft]** a rule proposed here and approved with this text. **[Call]** a technical or small choice of the planner. Every number is a placeholder in a data file, set in the balancing. Code was read at `a77712a0`; nothing was run.
 
 ## 1. Intent and why
 

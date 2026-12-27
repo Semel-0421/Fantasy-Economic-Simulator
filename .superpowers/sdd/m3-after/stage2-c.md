@@ -423,3 +423,80 @@ fmt and clippy (`-D warnings`, workspace, all targets and features) clean. Wasm 
 - B.1, the index by owner: with the Seasons session. I had written it but not committed it, and took it out again.
 - The bank ending an auction, the mining fee: no rule, not in this order.
 - One seed, three years.
+
+---
+
+# Part 3b: with the joined shelf lots
+
+Model: Opus. Part 3 (`678e7e05`) and part 2 of the Seasons session (`c8394f9c`, `origin/claude/eager-planck-4wbhpn`) in one local scratch merge. The merge is not pushed, and no code of either package changed.
+
+## In short
+
+- **The two join without a conflict.** The default suite passes and the coins stay whole.
+- **A close no longer takes long.** `agents.banks` takes 0.31 s of year 3 instead of 16.02 s.
+- **One fault, before the merge into `rust-port`:** the Seasons tip should fail clippy. See "The fault".
+
+## 1. Conflicts
+
+None. Git joined the three files both sides change by itself: `Docs/GDD/02_Data_Formats.md`, `Docs/GDD/CHANGELOG.md` and `engine/fes-sim/tests/owned_lots.rs`. The second package to join has nothing to resolve by hand, as long as neither changes again.
+
+I also read the shared ground for a conflict git cannot see, and found none. `return_shelf` takes only free lots off the shelf, and lots are joined at the end of the week, after every close. The change of title and `has_title` go through the index by owner.
+
+## 2. The default suite
+
+3,527 passed, 96 skipped by their own marks, 832 s, on the merge without any other change. fmt clean.
+
+### The fault
+
+`cargo clippy --workspace --all-targets --all-features -- -D warnings` stops at `engine/fes-sim/src/pipeline.rs:289`: `finish_turn` has 81 lines of code, the limit is 80 (`too_many_lines`). The mining fee (`d7d4520a`) and the joined lots (`finish:join_lots`) each added a line. The file is the same at `c8394f9c`, so part 3 has no share in it. I ran clippy on the merge only, not on `c8394f9c` itself. I fixed nothing.
+
+## 3. Three years of the large set
+
+Game build, seed 1, one worker, timers on. Coin gap 0 in every week, and the saves of all three year ends load to the same bytes.
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| Closed in the year (part 3) | 415 (405) | 895 (843) | 922 (922) |
+| – by the family of the node | 68 (75) | 94 (75) | 21 (35) |
+| – by a family of the nation | 324 (313) | 649 (603) | 503 (469) |
+| – by a family of the continent | 23 (17) | 152 (165) | 398 (418) |
+| Open at the year end | 54 (59) | 86 (128) | 139 (255) |
+| Due at the year end | 40 (40) | 71 (104) | 123 (237) |
+| Rows at the floor at the year end | 0 (0) | 0 (0) | 4 (39) |
+| Refused: no cash | 12 (46) | 384 (627) | 5,617 (9,826) |
+| Refused: asking price | 311 (321) | 644 (500) | 132 (79) |
+| Refused: no family, pending title, reserve abroad | 0 | 0 | 0 |
+| Bankruptcies | 244 (263) | 406 (507) | 554 (616) |
+| – with a bank loan | 125 (82) | 189 (152) | 203 (161) |
+| – by A.7 | 69 (120) | 97 (194) | 175 (283) |
+| Shelf lots | 246,970 (445,654) | 279,007 (693,155) | 324,878 (920,536) |
+| – of facilities held by a bank | 1,587 (3,105) | 1,870 (7,063) | 3,514 (16,952) |
+| Cash of all 1,500 families, millions | 410.8 (397.9) | 253.3 (240.5) | 175.1 (158.4) |
+| Facilities whose family sits elsewhere / such families | 328 / 117 (320 / 116) | 1,040 / 308 (991 / 343) | 1,670 / 610 (1,625 / 648) |
+| `agents.banks`, seconds | 0.22 (3.18) | 0.28 (10.38) | 0.31 (16.02) |
+| The year, seconds | 59.9 (85.6) | 64.4 (110.4) | 73.2 (143.3) |
+
+The economy differs from part 3 for two reasons I did not separate: joined lots round differently, and the runs of part 3 were made before the mining fee came in from `rust-port`. It is one seed.
+
+The seconds were not taken side by side: part 3 ran earlier on this shared machine. The drop of `agents.banks` is far too large to come from that. The drop of a whole year can partly.
+
+## 4. Where the time of a close goes
+
+The timers are in the scratch merge only. Seconds of the year:
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| All auctions (`bank/auctions`) | 0.017 | 0.038 | 0.046 |
+| – titles read again | 0.000 | 0.000 | 0.000 |
+| – buyers read again | 0.007 | 0.015 | 0.017 |
+| – refused rows | 0.000 | 0.001 | 0.002 |
+| – the closes | 0.009 | 0.022 | 0.026 |
+| – – proceeds | 0.006 | 0.014 | 0.016 |
+| – – – of it the write-off of the shares | 0.004 | 0.011 | 0.012 |
+| – – change of title | 0.002 | 0.005 | 0.008 |
+| – – – of it the shelf lots | 0.002 | 0.005 | 0.007 |
+| Joining the lots at the end of the week (`finish:join_lots`) | 0.418 | 0.388 | 0.450 |
+
+A close with everything read again takes 0.05 ms in year 3; part 3 had about 17 ms. Nearly all of the 17 ms was the walk over all shelf lots, as part 1b supposed. The largest single part left is reading the buyers again, 0.02 ms a close. There is nothing here worth optimising.
+
+The rest of `agents.banks` is lending (0.18 s) and serving loans (0.08 s).

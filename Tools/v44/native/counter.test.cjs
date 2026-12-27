@@ -153,13 +153,14 @@ for(const [name,funds] of [['null',{available:null}],['missing',{}],['numeric',{
   })
 }
 
-test('auction counts missing or malformed arrears as zero and keeps signed funds',()=>{
+test('auction distinguishes unknown arrears from zero and totals only known amounts',()=>{
   for(const lot of [{},{arrears:null},{arrears:'0x10'}]){
     const {counter,fields}=bidForm({available:'-25'},lot)
-    assert.match(fields.selection.innerHTML,/현재 현금 부족분 0 실버/)
+    assert.match(fields.selection.innerHTML,/현재 현금 부족분 —/)
     assert.match(fields.bidTotal.textContent,/^마감 시 필요액 5 골드 1 실버 · .*자금이 부족/)
     assert.equal(counter.payload().value,'501')
   }
+  assert.match(bidForm({},{arrears:'0'}).fields.selection.innerHTML,/현재 현금 부족분 0 실버/)
 })
 
 test('auction coverage updates in silver without blocking bids above available funds',()=>{

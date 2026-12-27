@@ -31,13 +31,13 @@ export const scenarioTr: Record<string, string> = {
   'Two weeks until the special 8% coupon. Buy more bonds, keep your cash, or sell. Check how much you can invest before placing an order.': '%8 özel kupona iki hafta var. Daha fazla tahvil al, nakdini sakla ya da sat. Emir vermeden önce ne kadar yatırım yapabileceğini kontrol et.',
   'k0n0 pays the special 8% coupon on the bonds you still hold.': 'Ulus: k0n0. Hâlâ elinde olan tahvillere %8 özel kupon öder.',
   'Two weeks remain. Keep your investments or sell for cash. Your final wealth counts shares at market price and bonds at face value.': 'İki hafta kaldı. Yatırımlarını sakla ya da nakde çevirmek için sat. Son servetin hisseleri piyasa fiyatından, tahvilleri nominal değerden sayar.',
-  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c0, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c0, then buy that nation\'s licence for {solith_jewellery} before you sell.':
-    'Başlangıç yeri: k0n0r0c0. 30.000 sikkeyle başlarsın. Burada şu malı al: {solith_jewellery}. Kıt olduğu şu şehirde sat: k0n1r0c0. Önce burada 300 sikkeye uluslararası ticaret lisansını al. Güzergâh: k0n0r0, k0n0, k0, k0n1, k0n1r0; varış k0n1r0c0. Satmadan önce o ulusun şu mala ait lisansını satın al: {solith_jewellery}.',
+  'Start in k0n0r0c0 with 30,000 coins. Buy {solith_jewellery} here and sell it in k0n1r0c1, where it is scarce. First buy the international trade licence here for 300 coins. Travel through k0n0r0, k0n0, k0, k0n1 and k0n1r0 to k0n1r0c1, then buy that nation\'s licence for {solith_jewellery} before you sell.':
+    'Başlangıç yeri: k0n0r0c0. 30.000 sikkeyle başlarsın. Burada şu malı al: {solith_jewellery}. Kıt olduğu şu şehirde sat: k0n1r0c1. Önce burada 300 sikkeye uluslararası ticaret lisansını al. Güzergâh: k0n0r0, k0n0, k0, k0n1, k0n1r0; varış k0n1r0c1. Satmadan önce o ulusun şu mala ait lisansını satın al: {solith_jewellery}.',
   'Earn your first coin of net profit.': 'İlk net kâr sikkeni kazan.',
   'Earn 3,000 coins of net profit after licence costs.':
     'Lisans maliyetlerinden sonra 3.000 sikke net kâr elde et.',
-  'k0n1 is short of this jewellery and will pay much more for it over the next weeks. Traders have limited cash: expect to sell only about a dozen units in a week.':
-    'Şu ulusta bu mücevherler kıt: k0n1. Önümüzdeki haftalarda bunlar için çok daha fazla ödeyecek. Tüccarların nakdi sınırlı: haftada yalnızca yaklaşık bir düzine adet satmayı bekle.',
+  'k0n1 is short of this jewellery and will pay much more for it over the next weeks.':
+    'Şu ulusta bu mücevherler kıt: k0n1. Önümüzdeki haftalarda bunlar için çok daha fazla ödeyecek.',
   'Robbers are watching the road from k0 to k0n1. Guards reduce the attack chance by 70%. Insurance refunds 80% of lost cargo value.': 'k0 ile k0n1 arasındaki yolu haydutlar gözetliyor. Muhafızlar saldırı ihtimalini %70 azaltır. Sigorta, kaybedilen yükün değerinin %80 kadarını geri öder.',
   'Buy the k0n1 licence for this jewellery before selling. Traders cannot buy this good from you without it.':
     'Satmadan önce bu mücevherler için şu ulusun lisansını satın al: k0n1. Lisans olmadan tüccarlar bu malı senden alamaz.',

@@ -2,13 +2,14 @@
 //! house that holds it; a house with no purse falls back on its lord, and a town nobody can pay for
 //! posts nothing. Deliveries go into the town's market stock and a refund goes back to the house
 //! that paid.
-mod common;
+use crate::common;
 
 use common::{assert_saved_and_loaded, build_sample};
 use fes_sim::agents::nobles::{fief_purse, NobleState};
 use fes_sim::agents::requests::settle::{deliver_to_poster, sweep};
 use fes_sim::agents::requests::town::{anchor_price, reward_cap as town_reward_cap};
 use fes_sim::agents::requests::{Poster, Request, RequestBoard};
+use fes_sim::economy::pricing::fresh::FreshGroups;
 use fes_sim::economy::{CurrencyState, MarketStore};
 use fes_sim::world::NodeTable;
 use fes_sim::Simulation;
@@ -170,6 +171,88 @@ fn hungry_town_posts_paid_by_its_house() {
 }
 
 #[test]
+fn available_titled_necessities_end_the_towns_shortage_streak() {
+    use fes_sim::agents::requests::post::RequestSystem;
+    use fes_sim::stats::Account;
+    use fes_sim::System;
+    let mut sim = started(&SHORT);
+    fund_houses(&mut sim, 1_000_000);
+    let mut posting = RequestSystem::default();
+    posting.execute(sim.context_mut()).unwrap();
+    let q = town_requests(&sim)
+        .into_iter()
+        .find(|q| {
+            sim.world()
+                .get::<RequestBoard>()
+                .short_weeks(q.node, q.good)
+                > 0
+        })
+        .expect("a town with a current shortage");
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(q.node as usize, q.good)
+        .unwrap();
+    let owner = Account::Households(Account::Households(q.node).node(sim.world()));
+    assert!(sim
+        .context_mut()
+        .world
+        .get_mut::<MarketStore>()
+        .consign_owned(cell, owner, 1_000_000));
+    posting.execute(sim.context_mut()).unwrap();
+    assert_eq!(
+        sim.world()
+            .get::<RequestBoard>()
+            .short_weeks(q.node, q.good),
+        0
+    );
+}
+
+/// A noble's lot of the town's necessity counts in its offer as the request fill would buy it
+/// (Plan 4m Task 3A).
+#[test]
+fn a_nobles_lot_ends_the_towns_shortage_streak() {
+    use fes_sim::agents::requests::post::RequestSystem;
+    use fes_sim::economy::markets::consign_sovereign;
+    use fes_sim::stats::Account;
+    use fes_sim::System;
+    let mut sim = started(&SHORT);
+    fund_houses(&mut sim, 1_000_000);
+    let mut posting = RequestSystem::default();
+    posting.execute(sim.context_mut()).unwrap();
+    let q = town_requests(&sim)
+        .into_iter()
+        .find(|q| {
+            sim.world()
+                .get::<RequestBoard>()
+                .short_weeks(q.node, q.good)
+                > 0
+        })
+        .expect("a town with a current shortage");
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(q.node as usize, q.good)
+        .unwrap();
+    let price = sim.world().get::<MarketStore>().price[cell];
+    let houses = nobles(&sim).cash.len() as i32;
+    assert!((0..houses).any(|id| consign_sovereign(
+        sim.context_mut(),
+        cell,
+        Account::Noble(id),
+        1_000_000,
+        price
+    )));
+    posting.execute(sim.context_mut()).unwrap();
+    assert_eq!(
+        sim.world()
+            .get::<RequestBoard>()
+            .short_weeks(q.node, q.good),
+        0
+    );
+}
+
+#[test]
 fn delivery_goes_into_the_market_stock() {
     let mut sim = started(&SHORT);
     fund_houses(&mut sim, 1_000_000);
@@ -188,16 +271,18 @@ fn delivery_goes_into_the_market_stock() {
         .get::<MarketStore>()
         .try_find_cell(q.node as usize, q.good)
         .unwrap();
-    let stock = i64::from(sim.world().get::<MarketStore>().stock[cell]);
+    let owner = fes_sim::stats::Account::Households(q.node);
+    let owner = fes_sim::stats::Account::Households(owner.node(sim.world()));
+    let stock = i64::from(sim.world().get::<MarketStore>().owned_by(cell, owner));
     let take = (q.open / 2).max(1);
     let d = deliver_to_poster(&mut sim.context_mut().world, r, take);
     assert_eq!(d.units, take);
     assert_eq!(d.overflow, 0);
     assert_eq!(d.coins, q.reward * take);
     assert_eq!(
-        i64::from(sim.world().get::<MarketStore>().stock[cell]),
+        i64::from(sim.world().get::<MarketStore>().owned_by(cell, owner)),
         stock + take,
-        "the goods are in the market's stock"
+        "the town households own the delivered relief"
     );
     let after = sim.world().get::<RequestBoard>().requests()[r];
     assert_eq!(after.open, q.open - take);
@@ -337,4 +422,41 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
     }
     assert!(rose, "an unfilled reward rose");
     assert!(capped, "and stopped at the cap");
+}
+
+/// With bare shelves of preserved food its whole group is wanted fresh, so a short town posts for
+/// the fresh good and never for the preserved one.
+#[test]
+fn a_town_does_not_ask_for_a_preserved_good_nobody_wishes_for() {
+    let mut sim = started(&SHORT);
+    common::quiet_merchants(&mut sim);
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    fund_houses(&mut sim, 1_000_000);
+    let wanted = |sim: &Simulation, node: i32, good: i32| {
+        let markets = sim.world().get::<MarketStore>();
+        let cell = markets.try_find_cell(node as usize, good).unwrap();
+        let groups = sim.world().get::<FreshGroups>();
+        groups.portion(cell).map(|part| part.necessity)
+    };
+    let (mut fresh, mut unwanted) = (0, 0);
+    for _ in 0..4 {
+        sim.step().unwrap();
+        for q in town_requests(&sim)
+            .iter()
+            .filter(|q| q.posted == sim.turn() - 1)
+        {
+            let part = wanted(&sim, q.node, q.good);
+            assert_ne!(part, Some(0), "{}", db.goods[q.good as usize].base_key);
+            fresh += i32::from(part.is_some());
+        }
+        let markets = sim.world().get::<MarketStore>();
+        let groups = sim.world().get::<FreshGroups>();
+        unwanted += (0..markets.cell_count())
+            .filter(|&c| groups.portion(c).is_some_and(|part| part.necessity == 0))
+            .count();
+    }
+    assert!(
+        fresh > 0 && unwanted > 0,
+        "{fresh} posted, {unwanted} unwanted"
+    );
 }

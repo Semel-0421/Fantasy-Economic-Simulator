@@ -1,0 +1,9 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 1m 10s
+────────────
+ Nextest run ID 42c9fc80-351c-4453-a8c9-f95b44670906 with nextest profile: default
+    Starting 2 tests across 1 binary (1 test skipped)
+        PASS [   8.041s] (1/2) fes-sim::save_continuation the_comparison_names_the_section_of_a_moved_coin
+        PASS [  47.675s] (2/2) fes-sim::save_continuation copies_made_in_mid_quarter_and_at_a_quarter_opening_match
+────────────
+     Summary [  47.675s] 2 tests run: 2 passed, 1 skipped

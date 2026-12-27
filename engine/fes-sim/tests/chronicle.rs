@@ -1,5 +1,5 @@
 //! The arrival chronicle is a read-only list of applied, rather than planned, history.
-mod common;
+use crate::common;
 use fes_sim::agents::start::demand::regions;
 use fes_sim::agents::start::history::{apply_due, HistoryEvent, HistoryKind, HistoryLog};
 use fes_sim::world::NodeTable;

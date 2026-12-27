@@ -7,7 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { LANGUAGES } from '../src/i18n/languages.ts';
 import { en } from '../src/i18n/en.ts';
 
-const screenshots = new Set(['ko', 'ar', 'ur', 'ja', 'zh-Hans', 'hi', 'de', 'ru']);
+const screenshots = new Set(['ko', 'ja', 'zh-Hans', 'zh-Hant', 'th', 'de', 'ru', 'uk']);
 const requested = process.argv.slice(2);
 if (requested.some(code => !LANGUAGES.some(language => language.code === code))) throw new Error('Unknown language code');
 const languages = LANGUAGES.filter(language => !requested.length || requested.includes(language.code));

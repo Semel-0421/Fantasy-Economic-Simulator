@@ -1,0 +1,4 @@
+Finished `release` profile [optimized] target(s) in 0.14s
+     Running `D:/FES-target/test-restructure/native\release\fes-golden.exe check --fixtures fixtures --runs --run Default_Seed3`
+run Default_Seed3
+  all 261 comparisons match; final hash match

@@ -1,4 +1,5 @@
-//! Policy as the yearly reviews left it (C# `PolicyState.cs`, `agents.policy`, version 1).
+//! Policy as the yearly reviews left it (C# `PolicyState.cs`, `agents.policy`, version 2: the
+//! minting step is gone, Plan 4b).
 use super::columns::{read_col, read_list, write_col};
 use super::development::checked_count;
 use crate::world::Component;
@@ -21,11 +22,9 @@ pub struct LobbyEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicyState {
     pub nation_count: usize,
-    pub continent_count: usize,
     pub base_good_count: usize,
     pub toll_step: Vec<i32>,
     pub license_price_step: Vec<i32>,
-    pub mint_step: Vec<i32>,
     /// Per (nation row, base good): 1 when selling it needs a license. Row `nation_count` holds
     /// the goods.csv flags for nodes outside any nation.
     pub licensed: Vec<u8>,
@@ -37,7 +36,7 @@ pub struct PolicyState {
 }
 
 impl PolicyState {
-    pub fn new(nation_count: usize, continent_count: usize, db: &GameDatabase) -> Self {
+    pub fn new(nation_count: usize, db: &GameDatabase) -> Self {
         let bases = db.base_good_count();
         let mut licensed = Vec::with_capacity((nation_count + 1) * bases);
         for _row in 0..=nation_count {
@@ -48,11 +47,9 @@ impl PolicyState {
         }
         Self {
             nation_count,
-            continent_count,
             base_good_count: bases,
             toll_step: vec![0; nation_count],
             license_price_step: vec![0; nation_count],
-            mint_step: vec![0; continent_count],
             licensed,
             last_worth: Vec::new(),
             lobbying: Vec::new(),
@@ -67,13 +64,12 @@ impl Component for PolicyState {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.toll_step);
         write_col(w, &self.license_price_step);
-        write_col(w, &self.mint_step);
         write_col(w, &self.licensed);
         write_col(w, &self.last_worth);
         let _ = w.write_i32(self.lobbying.len() as i32);
@@ -88,10 +84,12 @@ impl Component for PolicyState {
         write_col(w, &self.last_influence);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        if version != 2 {
+            return Err(IoError::InvalidLength);
+        }
         read_col(r, &mut self.toll_step)?;
         read_col(r, &mut self.license_price_step)?;
-        read_col(r, &mut self.mint_step)?;
         read_col(r, &mut self.licensed)?;
         read_list(r, &mut self.last_worth)?;
         self.lobbying.clear();

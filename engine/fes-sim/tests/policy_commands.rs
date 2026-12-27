@@ -1,6 +1,6 @@
 //! The command cases of C# `PolicyTests`: lobbying in the company's name, heavy lobbying tipping
 //! the review (and the licence it makes necessary), and licence prices following the step.
-mod common;
+use crate::common;
 
 use common::sample_with_config;
 use fes_core::{GuidanceAxis, QualityGrade, WorldLevel};
@@ -8,10 +8,11 @@ use fes_sim::agents::licenses::LicenseTable;
 use fes_sim::agents::policy::PolicyState;
 use fes_sim::agents::policy_system::scale;
 use fes_sim::agents::policy_system::{POLICY_LICENSED_GOODS, POLICY_TOLLS};
-use fes_sim::agents::{BankState, PlayerState};
+use fes_sim::agents::PlayerState;
 use fes_sim::commands::facility::FoundCompany;
 use fes_sim::commands::licenses::{license_price, BuyLicense, Lobby};
 use fes_sim::commands::trade::player_may_sell;
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, Simulation, SimulationBuilder, TurnReport};
 
@@ -115,22 +116,30 @@ fn lobbying_is_done_in_the_companys_name_inside_the_nation() {
     );
     assert_eq!(4, count(&report, "CommandRejected"));
 
-    let reserve = sim.world().get::<BankState>().reserve[index];
+    let treasury = Account::BankReserve(index as i32);
+    let nodes = sim.context().services.get::<NodeTable>();
+    let payer = Account::Player(nodes.continent[node(&sim, CITY) as usize]);
+    let journal_start = sim.world().journal.records().len();
     let report = turn(&mut sim, vec![lobby(nation, POLICY_TOLLS, 1, 400, -1)]);
     assert_eq!(0, count(&report, "CommandRejected"));
     assert_eq!(1, count(&report, "Lobbied"));
     assert_eq!(10_000 - 400, local_coins(&sim));
-    // The week's NPC loans aside.
-    assert!(sim.world().get::<BankState>().reserve[index] >= reserve + 400 - 1_000);
+    let fees: Vec<_> = sim.world().journal.records()[journal_start..]
+        .iter()
+        .filter(|record| record.payer == payer && record.kind == TransferKind::Fee)
+        .map(|record| (record.payee, record.amount))
+        .collect();
+    assert_eq!(fees, [(treasury, 400)]);
     assert_eq!(1, sim.world().get::<PolicyState>().lobbying.len());
 }
 
 #[test]
+#[ignore = "long gate: Two worlds run 52 weeks to the first review"]
 fn heavy_lobbying_tips_the_review() {
     let mut calm = build();
     let mut lobbied = build();
     let (nation, index) = nation_of(&lobbied, CITY);
-    place_at(&mut lobbied, CITY, 100_000_000);
+    place_at(&mut lobbied, CITY, 10_000_000_000);
     let found = found_company(&lobbied);
     turn(&mut lobbied, vec![found]);
     calm.step().expect("step");
@@ -141,12 +150,12 @@ fn heavy_lobbying_tips_the_review() {
         .try_get_good("grain", QualityGrade::Mid)
         .expect("grain");
     for cmd in [
-        lobby(nation, POLICY_TOLLS, 1, 10_000_000, -1),
+        lobby(nation, POLICY_TOLLS, 1, 1_000_000_000, -1),
         lobby(
             nation,
             POLICY_LICENSED_GOODS,
             1,
-            10_000_000,
+            1_000_000_000,
             grain.base_index(),
         ),
     ] {
@@ -166,7 +175,7 @@ fn heavy_lobbying_tips_the_review() {
     assert!(policy.lobbying.is_empty(), "spent for the year");
 
     // Wheat now needs a license in that nation only; the player can buy one there.
-    place_at(&mut lobbied, CITY, 10_000);
+    place_at(&mut lobbied, CITY, 1_000_000);
     let may_sell = |sim: &Simulation| {
         player_may_sell(
             sim.context(),
@@ -175,10 +184,10 @@ fn heavy_lobbying_tips_the_review() {
         )
     };
     assert!(!may_sell(&lobbied));
-    place_at(&mut lobbied, OTHER_NATION_CITY, 10_000);
+    place_at(&mut lobbied, OTHER_NATION_CITY, 1_000_000);
     let other = nation_of(&lobbied, OTHER_NATION_CITY).1;
     assert_eq!(licensed(&lobbied, other), !may_sell(&lobbied));
-    place_at(&mut lobbied, CITY, 10_000);
+    place_at(&mut lobbied, CITY, 1_000_000);
     let report = turn(&mut lobbied, vec![Box::new(BuyLicense { good: grain.0 })]);
     assert_eq!(0, count(&report, "CommandRejected"));
     assert!(may_sell(&lobbied));

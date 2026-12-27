@@ -28,7 +28,7 @@ describe('turn flow', () => {
   });
 
   it('resolves event good and place ids for the player log', () => {
-    const line = describeEvent({ GoodsTraded: { good: 4, market: 9, requested: 2, filled: 2, price: 30, bought: true, turn: 1 } },
+    const line = describeEvent({ GoodsTraded: { good: 4, market: 9, requested: 2, filled: 2, price: 30, price_continent: null, bought: true, turn: 1 } },
       (field, value) => field === 'good' ? 'Golden wheat (mid)' : field === 'market' ? 'Ashford' : String(value));
     expect(line.detail).toContain('good Golden wheat (mid)');
     expect(line.detail).toContain('market Ashford');

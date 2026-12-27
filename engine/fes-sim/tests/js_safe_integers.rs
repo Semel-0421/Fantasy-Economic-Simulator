@@ -2,13 +2,12 @@
 //! This plays `Default_Seed1_ThirtyYears` and checks that no coin balance and no integer in a
 //! serialized view or event ever reaches that limit.
 #![cfg(feature = "serde")]
-use fes_core::testing::fixtures_dir;
 use fes_core::testing::free_data_dir;
 use fes_core::NodeId;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::FacilityTable;
 use fes_sim::economy::pricing::market_view;
-use fes_sim::full_run::RunFixture;
 use fes_sim::{views, Simulation, SimulationBuilder};
 use serde::Serialize;
 use serde_json::Value;
@@ -46,6 +45,15 @@ fn market_max(sim: &Simulation, node: NodeId) -> u64 {
     max_int(&Value::Array(quotes))
 }
 
+fn crop_max(sim: &Simulation) -> u64 {
+    let ctx = sim.context();
+    let facilities = ctx.world.get::<FacilityTable>().count() as i32;
+    (0..facilities)
+        .map(|f| largest(&views::crop_view(ctx, f)))
+        .max()
+        .unwrap_or(0)
+}
+
 fn views_max(sim: &Simulation) -> u64 {
     let ctx = sim.context();
     let purse = views::purse(ctx);
@@ -64,6 +72,9 @@ fn views_max(sim: &Simulation) -> u64 {
         largest(&views::shares(ctx)),
         largest(&views::licences(ctx)),
         largest(&views::statement(ctx)),
+        largest(&views::calendar_view(ctx, node.0)),
+        largest(&views::forecast_view(ctx, node.0)),
+        crop_max(sim),
         market_max(sim, node),
     ]
     .into_iter()
@@ -72,18 +83,26 @@ fn views_max(sim: &Simulation) -> u64 {
 }
 
 #[test]
+fn a_new_worlds_views_hold_only_js_safe_integers() {
+    let source = FileDataSource::new(free_data_dir());
+    let sim = SimulationBuilder::from_data(&source, 1)
+        .and_then(SimulationBuilder::build)
+        .expect("build");
+    assert!(!views::calendar_view(sim.context(), 0).is_empty());
+    assert!(views_max(&sim) < LIMIT);
+}
 
+#[test]
+#[ignore = "long gate: 30-year replay; web still reads numbers as JS numbers"]
 fn serialized_integers_stay_below_2_pow_53_over_thirty_years() {
     let source = FileDataSource::new(free_data_dir());
     let db = GameDatabase::load(&source).expect("database");
     let map = MapDef::load(&source).expect("map");
-    let run =
-        RunFixture::load(&fixtures_dir().join("runs/Default_Seed1_ThirtyYears")).expect("fixture");
-    let mut sim = SimulationBuilder::new(db, map, run.seed)
+    let mut sim = SimulationBuilder::new(db, map, 1)
         .with_default_modules()
         .and_then(SimulationBuilder::build)
         .expect("build");
-    let turns = run.turns.last().map_or(0, |t| t.turn);
+    let turns = 30 * 52;
     let mut max = views_max(&sim);
     for turn in 0..turns {
         let report = sim.step().expect("step");

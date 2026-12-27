@@ -25,9 +25,9 @@ describe('growth presentation', () => {
   });
   it('counts sales, payouts and delivered contracts, not purchases', () => {
     const r = report([
-      { GoodsTraded: { market: 1, good: 3, bought: false, requested: 30, filled: 30, price: 12, turn: 9 } },
-      { GoodsTraded: { market: 1, good: 4, bought: true, requested: 5, filled: 5, price: 9, turn: 9 } },
-      { GoodsTraded: { market: 1, good: 5, bought: false, requested: 5, filled: 0, price: 9, turn: 9 } },
+      { GoodsTraded: { market: 1, good: 3, bought: false, requested: 30, filled: 30, price: 12, price_continent: null, turn: 9 } },
+      { GoodsTraded: { market: 1, good: 4, bought: true, requested: 5, filled: 5, price: 9, price_continent: null, turn: 9 } },
+      { GoodsTraded: { market: 1, good: 5, bought: false, requested: 5, filled: 0, price: 9, price_continent: null, turn: 9 } },
       { ScenarioDialog: { event: 'dividend', text: 'The workshop pays a dividend.', coins: 490, continent: 0, turn: 9 } },
       { ScenarioDialog: { event: 'rumour', text: 'Rumour.', coins: 0, continent: 0, turn: 9 } },
       'Other',

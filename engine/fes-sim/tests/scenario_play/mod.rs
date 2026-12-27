@@ -7,11 +7,11 @@ use fes_core::QualityGrade;
 use fes_data::FileDataSource;
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::player::PlayerState;
+use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::trade::{BuyGoods, SellGoods};
-use fes_sim::commands::travel::Travel;
 use fes_sim::commands::{Command, CommandResult};
 use fes_sim::scenario::{ScenarioDef, StatementView};
-use fes_sim::world::NodeTable;
+use fes_sim::world::{Criterion, NodeTable};
 use fes_sim::{SimEventRecord as E, Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
@@ -26,14 +26,15 @@ pub fn def(name: &str) -> ScenarioDef {
     ScenarioDef::parse(&text).expect("parse scenario")
 }
 
-/// The scenario running on the full-scale world.
+/// Each caller arrives in a private copy of the run's pre-arrival world.
 pub fn start(def: ScenarioDef) -> Simulation {
-    let source = FileDataSource::new(fullscale_data_dir());
-    SimulationBuilder::from_data(&source, 1)
-        .expect("builder")
-        .scenario(def)
-        .build()
-        .expect("build")
+    let bytes = shared_world::shared(&def.id, || warm(def.clone()).snapshot().expect("snapshot"));
+    let began = std::time::Instant::now();
+    let key = def.id.clone();
+    let world = restore(def, &bytes);
+    drop(bytes);
+    eprintln!("{key} restore_s={:.6}", began.elapsed().as_secs_f64());
+    world.arrive().expect("arrive")
 }
 
 pub fn node(sim: &Simulation, key: &str) -> i32 {
@@ -101,16 +102,20 @@ pub fn sell(sim: &mut Simulation, good: i32, quantity: i32) {
     order(sim, Box::new(SellGoods { good, quantity }));
 }
 
+/// The cheapest journey to a place.
+pub fn journey(sim: &Simulation, to: &str, guards: bool, insurance: bool) -> PlannedJourney {
+    PlannedJourney {
+        destination: node(sim, to),
+        way: Criterion::Cost,
+        order: Criterion::ALL,
+        guards,
+        insurance,
+    }
+}
+
 pub fn go(sim: &mut Simulation, to: &str, guards: bool, insurance: bool) {
-    let destination = node(sim, to);
-    order(
-        sim,
-        Box::new(Travel {
-            destination,
-            guards,
-            insurance,
-        }),
-    );
+    let journey = journey(sim, to, guards, insurance);
+    order(sim, Box::new(journey));
 }
 
 /// Presses Next week; panics on a rejected command.
@@ -135,8 +140,7 @@ pub fn arrive(sim: &mut Simulation, all: &mut Vec<E>) {
     panic!("still travelling");
 }
 
-/// Presses Next week until the traders here can pay for one unit of `good` (their purse is refilled
-/// every fourth week in the full-scale world and is empty in between); at most 8 weeks.
+/// Waits up to eight weeks for an executable bid for one unit of `good`.
 pub fn until_traders_pay(sim: &mut Simulation, good: i32, all: &mut Vec<E>) {
     for _ in 0..8 {
         if sim
@@ -148,7 +152,7 @@ pub fn until_traders_pay(sim: &mut Simulation, good: i32, all: &mut Vec<E>) {
         }
         all.extend(week(sim));
     }
-    panic!("the traders never had money");
+    panic!("no executable bid for good {good} in eight weeks");
 }
 
 /// Presses Next week until the scenario ends; returns the events.
@@ -195,4 +199,44 @@ pub fn dialogs(events: &[E]) -> Vec<(String, i64)> {
             _ => None,
         })
         .collect()
+}
+
+mod drivers;
+pub(crate) use crate::common::shared_world;
+// The preview benchmark includes the module without running a golden path.
+#[allow(unused_imports)]
+pub use drivers::*;
+use fes_sim::WarmedSimulation;
+
+pub fn warm(def: ScenarioDef) -> WarmedSimulation {
+    let source = FileDataSource::new(fullscale_data_dir());
+    SimulationBuilder::from_data(&source, 1)
+        .expect("builder")
+        .scenario(def)
+        .pause_before_prehistory()
+        .expect("pause")
+        .warm_up()
+        .expect("warm up")
+}
+
+pub fn restore(def: ScenarioDef, bytes: &[u8]) -> WarmedSimulation {
+    let source = FileDataSource::new(fullscale_data_dir());
+    let db = fes_data::database::GameDatabase::load(&source).expect("database");
+    let map = fes_data::MapDef::load(&source).expect("map");
+    WarmedSimulation::restore(db, map, def, bytes).expect("restore")
+}
+
+/// Publish the cut but keep playing the original, uninterrupted world.
+pub fn start_fresh(def: ScenarioDef) -> Simulation {
+    let key = def.id.clone();
+    let began = std::time::Instant::now();
+    let world = warm(def);
+    let bytes = world.snapshot().expect("snapshot");
+    eprintln!(
+        "built {key} build_s={:.6} lock_wait_s=0 fresh",
+        began.elapsed().as_secs_f64()
+    );
+    shared_world::publish(&key, &bytes);
+    drop(bytes);
+    world.arrive().expect("arrive")
 }

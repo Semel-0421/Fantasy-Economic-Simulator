@@ -1,14 +1,16 @@
-// Types of everything that crosses the Worker boundary. Each is inferred from a schema that
+// Types of everything that crosses the engine boundary. Each is inferred from a schema that
 // tests/types.test.ts checks against JSON the engine writes (engine/fes-sim/tests/web_fixtures.rs),
 // so a change to a Rust serde shape fails a test here. Rust i32/i64/u8 and raw Fx values are all
 // plain numbers; tuples are arrays; an enum is its name or `{Name: body}` (the serde default).
 import { arr, bool, type Infer, lit, num, obj, opt, str, tag, tup } from './schema';
 
+const bankPolicy = obj({ term_margin_permille: num, loan_rate_offset_permille: num, dividend_permille: num, invest_share_permille: num });
+
 export const playerCommandSchema = tag({
   BankTransfer: obj({ amount: num }),
   Exchange: obj({ from_continent: num, to_continent: num, amount: num }),
-  TakeLoan: obj({ amount: num }),
-  RepayLoan: obj({ amount: num }),
+  TakeLoan: obj({ lender: num, amount: num }),
+  RepayLoan: obj({ lender: num, amount: num }),
   Bid: obj({ facility: num, amount: num }),
   BuyBond: obj({ issuer: num, amount: num }),
   SellBond: obj({ issuer: num, amount: num }),
@@ -24,6 +26,7 @@ export const playerCommandSchema = tag({
   SellPlot: null,
   BuyLicense: obj({ good: num }),
   BuyTradeLicense: obj({ kind: num }),
+  BuyMiningRight: obj({ facility: num }),
   BuyShip: null,
   SellShip: null,
   Lobby: obj({ nation: num, policy: num, direction: num, amount: num, base_good: num }),
@@ -35,12 +38,27 @@ export const playerCommandSchema = tag({
   CoverShort: obj({ venture: bool, asset: num, count: num }),
   BuyGoods: obj({ good: num, quantity: num, pay_from_deposit: bool }),
   SellGoods: obj({ good: num, quantity: num }),
+  ConsignGoods: obj({ good: num, quantity: num }),
+  WithdrawConsignment: obj({ good: num, quantity: num }),
   MoveCargo: obj({ facility: num, good: num, quantity: num, to_warehouse: bool }),
   Travel: obj({ destination: num, guards: bool, insurance: bool }),
   BuyVentureShare: obj({ venture: num, count: num }),
   SellVentureShare: obj({ venture: num, count: num }),
   TakeRequest: obj({ request: num, quantity: num }),
+  SetDisclosure: obj({ group: num, method: lit('InputStock', 'BadBills', 'EarlyContractRevenue', 'FinancingAsOperating', 'InsuranceReserve', 'VentureAtCost'), amount: num }),
   SetFacilityRequests: obj({ facility: num, on: bool }),
+  PrivateBankTransfer: obj({ bank: num, amount: num }),
+  SetMainBank: obj({ nation: num, bank: num }),
+  SendMoneyOrder: obj({ to_node: num, amount: num }),
+  OpenTermDeposit: obj({ bank: num, term_weeks: num, amount: num }),
+  BuyFundUnits: obj({ bank: num, coins: num }),
+  BuyHoard: obj({ bank: num, coins: num }),
+  SellHoard: obj({ bank: num, issuer: num, fineness: num, coins: num }),
+  RedeemFundUnits: obj({ bank: num, units: num }),
+  BuyBankShare: obj({ bank: num, count: num }),
+  SellBankShare: obj({ bank: num, count: num }),
+  SetBankPolicy: obj({ bank: num, policy: bankPolicy }),
+  TakeUpRight: obj({ issuer_kind: num, issuer: num, count: num }),
 });
 export type PlayerCommand = Infer<typeof playerCommandSchema>;
 
@@ -63,16 +81,26 @@ const tripQuote = obj({
 const poster = tag({ Facility: num, Town: num });
 const edgeTurn = obj({ from: num, to: num, turn: num });
 const yearOnly = obj({ year: num });
+const goodsTraded = obj({ market: num, good: num, bought: bool, requested: num, filled: num, price: num, price_continent: opt(num), turn: num });
+const consignmentChanged = obj({ market: num, good: num, requested: num, change: num, pending: num });
 
 export const simEventSchema = tag({
   AuctionClosed: obj({ facility: num, won_by_player: bool, price: num, turn: num }),
+  FraudDetected: obj({ group: num, turn: num }),
+  /** A bank was given new capital: by an issue, or (anew) founded again after its shares were cancelled. */
+  BankRecapitalised: obj({ bank: num, nation: num, anew: bool, shares: num, coins: num, turn: num }),
   BondDefaulted: obj({ group: num, turn: num }),
   BondTraded: obj({ issuer: num, face: num }),
   CargoMoved: obj({ facility: num, good: num, to_warehouse: bool, requested: num, moved: num }),
   CoinsExchanged: obj({ from_continent: num, to_continent: num, paid: num, received: num, fee: num }),
+  ConsignmentChanged: consignmentChanged,
+  PlayerConsignmentSettled: obj({ market: num, good: num, filled: num, proceeds: num, operator_fee: num, continent: num, turn: num }),
   CollateralSeized: obj({ nation_node: num, kind: collateralKind, facility: num, value: num, turn: num }),
-  CurrencyMinted: obj({ continent: num, year: num }),
+  CurrencyMinted: obj({ continent: num, year: num, coins: num }),
+  Debased: obj({ nation: num, old_fineness: num, new_fineness: num, year: num }),
   EmancipationEnacted: obj({ nation: num, year: num }),
+  EmergencyEnded: obj({ nation: num, kind: num, year: num }),
+  EmergencyStarted: obj({ nation: num, kind: num, year: num }),
   FacilityBankrupt: obj({ facility: num, was_player_owned: bool, warehouse_claim_until: num, turn: num }),
   FacilityClosed: obj({ facility: num, turn: num }),
   FacilityExpanded: obj({ facility: num, level: num }),
@@ -80,7 +108,9 @@ export const simEventSchema = tag({
   FacilityRepurposed: obj({ facility: num, def_index: num }),
   FinancialEventEnded: obj({ nation: num, kind: num, turn: num }),
   FinancialEventStarted: obj({ nation: num, kind: num, turn: num }),
-  GoodsTraded: obj({ market: num, good: num, bought: bool, requested: num, filled: num, price: num, turn: num }),
+  GoodsTraded: goodsTraded,
+  /** A fund could not pay a redemption in full; one event a fund and week for the households. */
+  FundRedemptionShort: obj({ bank: num, households: bool, units_asked: num, units_paid: num, turn: num }),
   GuildJoined: obj({ guild: num, expires_turn: num, fee: num }),
   GuildMembershipExpired: obj({ guild: num, turn: num }),
   HouseholdsUpdated: yearOnly,
@@ -94,13 +124,20 @@ export const simEventSchema = tag({
   MarginCalled: obj({ nation_node: num, shortfall: num, sale_turn: num }),
   MarketBurst: obj({ kind: assetMarketKind, node: num, premium: num, turn: num }),
   MarketHeated: obj({ kind: assetMarketKind, node: num, premium: num, turn: num }),
+  /** Principal given up in a week. bearer: 0 the national bank (bank -1), 1 a private bank's capital, 2 its time depositors. */
+  LoanWrittenOff: obj({ bearer: num, nation: num, bank: num, amount: num, turn: num }),
   MerchantBankrupt: obj({ merchant: num, turn: num }),
   MerchantVehicleBought: obj({ agent: num, vehicle: num }),
-  MintingPolicyChanged: obj({ continent: num, step: num }),
+  MiningRightGranted: obj({ facility: num, nation: num, metal: num, expires_turn: num, fee: num }),
+  MiningRightLapsed: obj({ facility: num, nation: num, metal: num }),
+  NationMinted: obj({ nation: num, continent: num, year: num, coins: num, solith: num, argen: num }),
   NobleContractBroken: obj({ vassal: num, lord: num, turn: num }),
   NpcLoanDefaulted: obj({ facility: num, merchant: num, nation_node: num, turn: num }),
   PeopleMigrated: obj({ from: num, to: num, people: num }),
   PlayerArrived: obj({ node: num, turn: num }),
+  RecoinageCompleted: obj({ nation: num, year: num }),
+  RecoinageStarted: obj({ nation: num, year: num }),
+  StandardCoinChanged: obj({ continent: num, issuer: num, fineness: num, year: num }),
   PolicyReviewed: obj({
     nation: num,
     year: num,
@@ -115,12 +152,13 @@ export const simEventSchema = tag({
   RequestPosted: obj({ poster, node: num, good: num, quantity: num, reward: num, deadline: num, turn: num }),
   RoadBuilt: edgeTurn,
   RoadLost: edgeTurn,
+  ShareCountChanged: obj({ issuer_kind: num, issuer: num, change: num, count: num, player_coins: num, turn: num }),
   ShortCalled: obj({ nation: num, shortfall: num, cover_turn: num }),
   ShortsCovered: obj({ nation: num, cost: num, lent: num, turn: num }),
   StateProjectFinished: obj({ kind: num, node: num, turn: num }),
   StatisticsPublished: yearOnly,
   SubsidyEnacted: obj({ nation: num, good: num, turn: num }),
-  SupplyContractBroken: obj({ seller: num, buyer: num }),
+  SupplyContractBroken: obj({ seller: num, buyer: num, responsible: num, undelivered: num, unpaid: num }),
   SupplyContractSigned: obj({ seller: num, buyer: num, quantity: num, unit_price: num }),
   TripEncounter: obj({ destination: num, loss: num, loss_value: num, refund: num, turn: num }),
   TripStarted: obj({ destination: num, arrival_turn: num, paid: tripQuote, turn: num }),
@@ -138,8 +176,101 @@ export type SimEventRecord = Infer<typeof simEventSchema>;
 export const turnReportSchema = obj({ turn: num, events: arr(simEventSchema) });
 export type TurnReport = Infer<typeof turnReportSchema>;
 
-const holding = obj({ venture: bool, asset: num, count: num, price: num });
+/** Ordered by exercise priority, each entry is [count, raw Fx price, lapse turn]. */
+const rights = arr(tup(num, num, num));
+/** right_price is raw Fx; change is the ShareChange of the last year, else 0. */
+const holding = obj({
+  venture: bool, asset: num, count: num, price: num, outstanding: num, change: num, right: num, right_price: num, rights,
+});
+const shareChange = obj({
+  issuer_kind: num, issuer: num, group: num, change: num, turn: num, shares: num, coins: num, proceeds: num,
+  loan_repaid: num, residual: num, price_before: num, holders_loss: num, short_shares: num, short_gain: num,
+  short_realised: num,
+});
+const postings = arr(tup(str, num));
+const filing = obj({
+  year: num, quarter: num,
+  balance: obj({
+    cash: num, inputs: opt(num), receivables: num, ventures: opt(num), facilities: opt(num),
+    bond_holdings: num, contract_advances: num, bonds: num, loans: num, claims_due: num,
+    advances_received: num, equity: opt(num), outside_equity: opt(num),
+  }),
+  income: obj({ cash_received: postings, cash_paid: postings, accrued_income: postings, accrued_expense: postings }),
+  cash_flow: obj({ operating: num, investing: num, financing: num, unclassified: num }),
+  flags: obj({ receivables_outrun_revenue: opt(bool), input_turnover_falling: opt(bool), quarter_end_spike: opt(bool) }),
+});
+/** Each pair is [solith, argen]. */
+const metalPair = tup(num, num);
+
 export const viewSchemas = {
+  coinage: obj({
+    continents: arr(obj({
+      continent: num, path_target: num, coin_supply: num, gap: num,
+      issued: arr(obj({ issuer: num, fineness: num, coins: num })),
+    })),
+    nations: arr(obj({
+      nation: num, continent: num, bullion_solith: num, bullion_argen: num, bullion_target: num,
+      struck_solith: num, struck_argen: num, minted_coins: num,
+    })),
+  }),
+  metals: obj({
+    nations: arr(obj({
+      nation: num, continent: num, rights: metalPair, quota: metalPair, dug: metalPair, dug_fine: metalPair,
+      preempted: metalPair, released: metalPair, bought: metalPair, melted: metalPair, sold: metalPair, struck: metalPair,
+      opening: metalPair, bullion: metalPair, offered: metalPair, carry: metalPair, bullion_target: num,
+      spent_on_metal: num, minted_coins: num, mint_gain: num,
+    })),
+    continents: arr(obj({
+      continent: num, price_sum: metalPair, price_weeks: metalPair, par: metalPair, brought_in: metalPair, taken_out: metalPair,
+    })),
+    treasure: arr(obj({ nation: num, holder_kind: num, metal: num, units: num, fine: num, wealth: num })),
+    world: arr(obj({
+      metal: num, start: num, outside_coins: num, dug: num, made: num,
+      working_loss: num, melt_loss: num, other_out: num, struck: num,
+    })),
+  }),
+  credibility: obj({
+    nations: arr(obj({
+      nation: num, continent: num, coin: num, bonus: num, fiscal: num, fiscal_score: num,
+      bond_spread: num, spread_before_relief: num, national: num, custody_share: num, net_yield: num, loss_rate: num,
+      behind_weeks: num, group_custody: num, player_custody: num, placeable: num, player_cut: num, debt_netted: num,
+      fineness: num, deficit_years: num, clean_years: num, debased_this_year: bool, recoining: bool, recoinage_paused: bool,
+      emergency_kind: num, emergency_year: num,
+      bill_from_excess: num, bill_from_grant: num, bill_from_bonds: num, bill_from_wallet: num, bill_dropped: num,
+      metal_receipts: num, remint_gain: num, recoin_metal: num, remint_gain_year: num, recoin_metal_year: num,
+      sold_solith: num, sold_argen: num, sold_pieces: num,
+    })),
+    continents: arr(obj({
+      continent: num, standard_issuer: num, standard_fineness: num, standard_premium: num, quality: num, trust: num,
+      risk_markup: bool, over_path: num,
+      rows: arr(obj({ issuer: num, fineness: num, circulating: num, hoarded: num, premium: num })),
+    })),
+    player_hoards: arr(obj({ continent: num, issuer: num, fineness: num, coins: num, premium: num, value: num })),
+    hoard_fee_permille: num, risk_permille: num,
+  }),
+  consignments: arr(obj({ market: num, good: num, quantity: num, available: num, pledged: num })),
+  playerBills: arr(obj({ market: num, good: num, outstanding: num, due: num, pledged: num })),
+  companyFilings: arr(obj({
+    group: num, owned: bool, can_adjust: bool, quarterly: opt(filing), annual: opt(filing),
+    quarterly_inventory: opt(arr(obj({
+      continent: num, known_units: num, unknown_units: num, group_cost: str,
+      internal_margin: str, evidenced_sale_units: num, evidenced_cost_of_sales: str,
+    }))),
+    quarterly_inventory_losses: opt(arr(obj({
+      continent: num, known_units: num, unknown_units: num, group_cost: str,
+    }))),
+    quarterly_intragroup_reconciliation: opt(obj({ unmatched: num, missing_basis: num })),
+    quarterly_share_changes: opt(arr(shareChange)),
+  })),
+  newspapers: arr(obj({
+    continent: num, paper: lit('Gazette', 'Optimist', 'Pessimist'), turn: num,
+    articles: arr(obj({
+      subject: opt(num), kind: lit('StateDecision', 'Contract', 'Bankruptcy', 'FraudDetected', 'OfficeRelease',
+        'Disclosure', 'RedFlag', 'FraudRumour', 'ContractBroken', 'Debasement', 'RecoinageStarted',
+        'RecoinageCompleted', 'StandardCoinChanged', 'EmergencyStarted', 'EmergencyEnded'),
+      tone: lit('positive', 'neutral', 'negative'), nation: opt(num),
+    })),
+  })),
   chronicle: arr(obj({ kind: lit('CropFailure', 'WorkedOutMine', 'NewRoad', 'Boom'), place: num, turn: num })),
   start_mark: num,
   purse: obj({
@@ -149,7 +280,7 @@ export const viewSchemas = {
     travel_destination: num,
     arrival_turn: num,
     deposits: arr(num),
-    loans: arr(obj({ nation: num, balance: num, weekly_payment: num, due: num, overdue_weeks: num })),
+    loans: arr(obj({ lender: num, nation: num, balance: num, weekly_payment: num, due: num, overdue_weeks: num })),
     bonds: arr(tup(num, num)),
   }),
   cargo: obj({
@@ -186,7 +317,88 @@ export const viewSchemas = {
     continent_total: arr(num),
     price_index: arr(num),
     inflation: arr(num),
+    /** Loans owed to each lender, three a nation: the national bank, the postal bank, the trade bank. */
+    lender_lent: arr(num),
+    /** A nation's two private banks together: time deposits owed, fund value, capital. */
+    term_deposits: arr(num),
+    fund_value: arr(num),
+    bank_capital: arr(num),
     records: arr(tup(num, arr(num))),
+  }),
+  /**
+   * The bank counters of the player's node and every private bank (two a nation: group kind 9
+   * postal, 10 trade). A bank id is its group id, -1 for none; `lender` is the id loan commands take. Rates
+   * and prices are raw Fx. lending: 0 open, 1 credit crunch, 2 resting. share_event: 0 none,
+   * else the kind of the share count change of the last year.
+   */
+  privateBanks: obj({
+    here: obj({
+      node: num,
+      nation: num,
+      national_branch: bool,
+      national_open: bool,
+      custody: num,
+      policy_rate: num,
+      policy_room: num,
+      policy_refused: str,
+      postal: num,
+      trade: num,
+      postal_branch: bool,
+      trade_branch: bool,
+      post_office: bool,
+      main_bank: num,
+      pay_bank: opt(num),
+      order_fee_permille: num,
+      order_destinations: arr(num),
+    }),
+    banks: arr(
+      obj({
+        bank: num,
+        kind: num,
+        nation: num,
+        lender: num,
+        capital: num,
+        book_capital: num,
+        share_price: num,
+        shares_outstanding: num,
+        share_event: num,
+        holders: arr(tup(num, num)),
+        last_dividend: num,
+        share_cap: num,
+        loan_rate: num,
+        lendable: num,
+        loans_out: num,
+        lending: num,
+        under_floor_weeks: num,
+        loan_room: num,
+        loan_refused: str,
+        demand_deposits: num,
+        terms: arr(tup(num, num)),
+        term_lent_permille: num,
+        buckets: arr(tup(num, num, num)),
+        fund_value: num,
+        fund_units: num,
+        unit_value: num,
+        fund_fee_permille: num,
+        guarantee_reserve: num,
+        guaranteed_face: num,
+        policy: bankPolicy,
+        policy_min: bankPolicy,
+        policy_max: bankPolicy,
+        player: obj({
+          deposit: num,
+          term_deposits: arr(tup(num, num)),
+          units: num,
+          units_value: num,
+          shares: num,
+          right: num,
+          right_price: num,
+          rights,
+          last_dividend: num,
+          orders: arr(tup(num, num)),
+        }),
+      }),
+    ),
   }),
   /** Price is raw Fx (whole coins << 16); offer is what traders pay per unit on a sale, in coins. */
   market: obj({ quotes: arr(obj({ good: num, price: num, stock: num, offer: num })) }),
@@ -241,16 +453,22 @@ export const viewSchemas = {
   ),
 } as const;
 
-/** `WasmSim.preview_queued`: the position once this week's queued commands and this one apply. */
+/** The position once this week's queued commands and this one apply. */
 export const commandPreviewSchema = obj({
-  error: opt(str),
+  error: opt(obj({ code: str, args: arr(tup(str, num)), text: str })),
   purse: viewSchemas.purse,
   cargo: viewSchemas.cargo,
   stock: arr(tup(num, num)),
+  consignments: viewSchemas.consignments,
+  trades: arr(goodsTraded),
+  consignment_changes: arr(consignmentChanged),
 });
 
+export type CommandPreview = Infer<typeof commandPreviewSchema>;
+export type TradeFill = Infer<typeof goodsTraded>;
+export type ConsignmentChange = Infer<typeof consignmentChanged>;
 export type ViewName = keyof typeof viewSchemas;
 export type Views = { [K in ViewName]: Infer<(typeof viewSchemas)[K]> };
 
-/** `{result: "Ok"}` or `{result: "Error", message}` as the wasm `preview` returns it. */
+/** `{result: "Ok"}` or `{result: "Error", message}` as the engine's `preview` returns it. */
 export type CommandResult = { result: 'Ok' } | { result: 'Error'; message: string };

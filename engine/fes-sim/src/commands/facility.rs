@@ -1,17 +1,20 @@
 //! The player's facilities (C# `FacilityCommands.cs`, `ExpandFacilityCommand`,
 //! `RepurposeFacilityCommand`).
-use super::support::{fail, is_at, local_coins, local_continent, nodes, player, refs, site_check};
+use super::support::{
+    fail, fail_code, is_at, local_coins, local_continent, nodes, player, refs, site_check,
+};
 use crate::agents::asset_prices::asking_price;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::IncomeTaxState;
 use crate::agents::groups::{GroupTable, KIND_COMPANY};
 use crate::agents::guidance::GuidanceSignal;
-use crate::agents::input_store::sell_unused_store;
+use crate::agents::input_store::consign_unused_store;
 use crate::agents::investment::{
-    expansion_cost, expansion_possible, may_stand, repurpose_cost, FacilityExpanded,
+    expansion_cost, expansion_possible, has_crop, may_stand, repurpose_cost, FacilityExpanded,
     FacilityRepurposed,
 };
 use crate::agents::loans::NpcLoanTable;
+use crate::agents::private_banks::lender::take_repayment;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
@@ -165,6 +168,37 @@ impl Command for BuyFacility {
         if facilities.owner[f] != OWNER_NPC {
             return fail("Facility is not for sale.");
         }
+        let seller = facilities.group[f];
+        let groups = ctx.world.get::<GroupTable>();
+        if seller < 0
+            || groups.node.get(seller as usize).is_none_or(|&seat| {
+                nodes(ctx).continent[seat as usize]
+                    != nodes(ctx).continent[facilities.node[f] as usize]
+            })
+        {
+            return fail("The seller has no eligible local settlement account.");
+        }
+        if ctx
+            .world
+            .get::<crate::agents::BillRoom>()
+            .owes(Account::Facility(self.facility))
+            || !ctx
+                .world
+                .get::<crate::economy::MarketStore>()
+                .can_transfer_facility_title(self.facility)
+            || ctx
+                .world
+                .get::<crate::agents::RequestBoard>()
+                .flights()
+                .iter()
+                .any(|flight| {
+                    flight.poster == crate::agents::requests::Poster::Facility(self.facility)
+                })
+        {
+            return fail(
+                "The current operator must settle its bills, reserved deliveries and storage fees first.",
+            );
+        }
         let node = facilities.node[f];
         if !is_at(ctx, node) {
             return fail("The player is not at the facility.");
@@ -177,7 +211,11 @@ impl Command for BuyFacility {
             return fail("The seller asks more.");
         }
         if coins_at(ctx, node) < self.price {
-            return fail("Not enough cash.");
+            return fail_code(
+                crate::commands::RejectCode::NoFunds,
+                &[],
+                "Not enough cash.",
+            );
         }
         CommandResult::Ok
     }
@@ -191,23 +229,15 @@ impl Command for BuyFacility {
         let loans = ctx.world.get::<NpcLoanTable>();
         if let Some(loan) = loans.find(self.facility) {
             let repaid = self.price.min(loans.balance[loan]);
-            let nation = loans.nation[loan];
-            let paid = transfer(
-                &mut ctx.world,
-                payer,
-                Account::BankReserve(nation),
-                repaid,
-                TransferKind::Repay,
-            );
+            let owed = loans.owed(loan);
+            let paid = take_repayment(&mut ctx.world, owed, payer, repaid).balance;
             proceeds -= paid;
-            crate::agents::bank_npc::close_npc_loan(&mut ctx.world, loan, paid);
+            let db = std::sync::Arc::clone(&ctx.services.database);
+            crate::agents::bank_npc::close_npc_loan(&mut ctx.world, &db.config, loan, paid);
         }
         let seller = ctx.world.get::<FacilityTable>().group[f];
-        let seller = if seller >= 0 {
-            Account::Group(seller)
-        } else {
-            Account::Households(node)
-        };
+        crate::economy::MarketStore::transfer_facility_title(ctx, self.facility, seller);
+        let seller = Account::Group(seller);
         transfer(
             &mut ctx.world,
             payer,
@@ -388,6 +418,9 @@ impl Command for RepurposeFacility {
         if facilities.repurposable[f] == 0 {
             return fail("The facility may not change its use.");
         }
+        if has_crop(&ctx.world, f) {
+            return fail("The facility may not change its use before its harvest is in.");
+        }
         let db = &ctx.services.database;
         let possible = self.target(ctx).map(|t| &db.facilities[t]).filter(|def| {
             def.index != facilities.def_index[f] && may_stand(def, nodes(ctx), facilities.node[f])
@@ -422,7 +455,7 @@ impl Command for RepurposeFacility {
         ctx.world
             .get_mut::<FacilityTable>()
             .change_use(f, def.index);
-        sell_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
+        consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
         let turn = ctx.turn();
         withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);
         ctx.events.publish(FacilityRepurposed {

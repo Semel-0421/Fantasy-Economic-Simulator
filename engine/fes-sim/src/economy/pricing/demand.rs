@@ -54,6 +54,17 @@ pub struct WeeklyWish {
     pub met: i64,
 }
 
+impl WeeklyWish {
+    /// The wish with the units eaten at home put back, for a tally that takes them off again.
+    pub fn with_home(self, home: i64) -> Self {
+        Self {
+            units: self.units + home,
+            wanted: self.wanted + home,
+            met: self.met + home,
+        }
+    }
+}
+
 /// C# `HouseholdDemand.CellBase`: the base weekly demand of a cell and its anchor price.
 pub fn cell_base(
     base_demand: i32,
@@ -182,7 +193,7 @@ fn weekly_on(
     if weekly_at_anchor == 0 {
         return WeeklyWish::default();
     }
-    let anchor = anchor.max(1);
+    let anchor = anchor.max(fes_data::money::LEAST_ANCHOR);
     let excess = ((i64::from(price) - anchor) << FB) / anchor;
     let ratio = (i64::from(price) << FB) / anchor;
     let necessity_share = Fx::ONE_RAW - luxury_share;
@@ -207,6 +218,29 @@ fn weekly_on(
         wanted: Fx::round_shift(weekly_at_anchor.wrapping_mul(necessity_at_anchor)),
         met: Fx::round_shift(weekly_at_anchor.wrapping_mul(necessity_part)),
         units: Fx::round_shift(weekly_at_anchor.wrapping_mul(necessity_part + luxury_part)),
+    }
+}
+
+/// The wish of a cell whose units at the anchor price are settled, `(necessity, luxury)`.
+pub fn weekly_settled(
+    p: &DemandParams,
+    memo: Option<&mut CurveMemo>,
+    (necessity, luxury): (i64, i64),
+    price: i32,
+    anchor: i64,
+) -> WeeklyWish {
+    let ratio = (i64::from(price) << FB) / anchor;
+    let excess = ((i64::from(price) - anchor) << FB) / anchor;
+    let curve = match memo {
+        Some(memo) => memo.factor(p, ratio),
+        None => necessity_factor(p, ratio),
+    };
+    let met = Fx::round_shift(necessity.wrapping_mul(curve));
+    let fine = factor(p.luxury_elasticity_raw, excess, p.max_cheap_raw);
+    WeeklyWish {
+        wanted: necessity,
+        met,
+        units: met + Fx::round_shift(luxury.wrapping_mul(fine)),
     }
 }
 
@@ -239,38 +273,10 @@ pub fn constant_elasticity(
 /// log2 of the price ratio where the curve needs it (between nothing and the choke), else zero.
 pub fn log_of_ratio(ratio_raw: i64, choke_raw: i64) -> i64 {
     if ratio_raw > 0 && ratio_raw < choke_raw {
-        log2(ratio_raw)
+        Fx::from_raw(ratio_raw).log2().raw()
     } else {
         0
     }
-}
-
-/// log2 of a positive raw Fx, as raw Fx: the whole part from the top bit, the fraction by
-/// repeated squaring.
-fn log2(x_raw: i64) -> i64 {
-    debug_assert!(x_raw > 0);
-    // The index of the top set bit (the C# shift loop, in one instruction).
-    let top = 63 - x_raw.leading_zeros() as i32;
-    let mut result = i64::from(top - FB as i32) << FB;
-    let mut y = if top >= Q30 as i32 {
-        x_raw >> (top - Q30 as i32)
-    } else {
-        x_raw << (Q30 as i32 - top)
-    };
-    for bit in (0..FB).rev() {
-        // 1.0 squares to itself and sets no further bit: the rest of the loop would not change
-        // the result (an exact power of two, such as a price at its anchor).
-        if y == 1i64 << Q30 {
-            break;
-        }
-        y = y.wrapping_mul(y) >> Q30;
-        if y < 2i64 << Q30 {
-            continue;
-        }
-        y >>= 1;
-        result += 1i64 << bit;
-    }
-    result
 }
 
 /// 2^(2^-i) in Q30.
@@ -341,28 +347,7 @@ fn exp2(y_raw: i64) -> i64 {
 /// C# `DemandCurve.QuintileSensitivity`: the square root of one fifth over the quintile's income
 /// share, so the poor give up necessities first.
 pub fn quintile_sensitivity(income_share: Fx) -> Fx {
-    sqrt(Fx::from_raw(
-        Fx::from_permille(200).raw() * Fx::ONE_RAW / income_share.raw().max(1),
-    ))
-}
-
-fn sqrt(value: Fx) -> Fx {
-    let mut target = (value.raw().max(0) as u64) << FB;
-    let mut root = 0u64;
-    let mut bit = 1u64 << 62;
-    while bit > target {
-        bit >>= 2;
-    }
-    while bit != 0 {
-        if target >= root + bit {
-            target -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    Fx::from_raw(root as i64)
+    Fx::from_raw(Fx::from_permille(200).raw() * Fx::ONE_RAW / income_share.raw().max(1)).sqrt()
 }
 
 #[cfg(test)]
@@ -403,18 +388,74 @@ mod tests {
         result
     }
 
+    /// Raw ratios over the whole range a price gives, and every one up to 300,000.
+    fn ratios() -> impl Iterator<Item = i64> {
+        let spread = std::iter::successors(Some(1i64), |x| Some(x * 17 / 16 + 1));
+        let near = |x: i64| [-1i64, 0, 1, 7, 12345].map(|d| x + d);
+        let spread = spread.take_while(|&x| x < 1i64 << 40).flat_map(near);
+        spread.filter(|&v| v > 0).chain(1..300_000)
+    }
+
     #[test]
-    fn log2_matches_the_reference_loop() {
-        let mut x = 1i64;
-        while x < 1i64 << 40 {
-            let near = [-1i64, 0, 1, 7, 12345].map(|d| x + d);
-            for v in near.into_iter().filter(|&v| v > 0) {
-                assert_eq!(log2(v), log2_reference(v), "log2({v})");
-            }
-            x = x * 17 / 16 + 1;
+    fn log_of_ratio_is_the_core_log2() {
+        for v in ratios() {
+            assert_eq!(log_of_ratio(v, i64::MAX), Fx::from_raw(v).log2().raw());
         }
-        for v in 1..300_000i64 {
-            assert_eq!(log2(v), log2_reference(v), "log2({v})");
+        assert_eq!(log_of_ratio(0, 5), 0);
+        assert_eq!(log_of_ratio(5, 5), 0);
+    }
+
+    /// The ported loop cuts off below the last raw step; the core rounds to the nearest.
+    #[test]
+    fn the_core_log2_is_the_ported_loop_or_one_raw_step_over_it() {
+        let mut seen = [false; 2];
+        for v in ratios() {
+            let over = Fx::from_raw(v).log2().raw() - log2_reference(v);
+            assert!((0..=1).contains(&over), "log2({v}) is {over} over");
+            seen[over as usize] = true;
+        }
+        assert_eq!(seen, [true; 2]);
+    }
+
+    /// The bit loop as first ported, which `Fx::sqrt` replaced.
+    fn sqrt_reference(value: Fx) -> Fx {
+        let mut target = (value.raw().max(0) as u64) << FB;
+        let mut root = 0u64;
+        let mut bit = 1u64 << 62;
+        while bit > target {
+            bit >>= 2;
+        }
+        while bit != 0 {
+            if target >= root + bit {
+                target -= root + bit;
+                root = (root >> 1) + bit;
+            } else {
+                root >>= 1;
+            }
+            bit >>= 2;
+        }
+        Fx::from_raw(root as i64)
+    }
+
+    /// Every argument `quintile_sensitivity` can pass is below one fifth times 2^32.
+    fn sqrt_inputs() -> impl Iterator<Item = i64> {
+        let mut rng = fes_core::DetRandom::new(20261222);
+        let seeded = (0..200_000).map(move |_| {
+            let v = rng.next_u64();
+            (v >> (16 + v % 48)) as i64
+        });
+        let shares = (0..=Fx::ONE_RAW)
+            .map(|share| Fx::from_permille(200).raw() * Fx::ONE_RAW / share.max(1));
+        seeded
+            .chain(shares)
+            .chain([-1, i64::MIN, 0, 1, (1 << 48) - 1])
+    }
+
+    #[test]
+    fn fx_sqrt_matches_the_reference_loop() {
+        for raw in sqrt_inputs() {
+            let v = Fx::from_raw(raw);
+            assert_eq!(v.sqrt(), sqrt_reference(v), "sqrt raw {raw}");
         }
     }
 

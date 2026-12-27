@@ -29,7 +29,7 @@ impl<T: Any + Debug + Send + Sync> SimEvent for T {
     }
 }
 
-type Handler = Box<dyn FnMut(&dyn Any, &mut SimContext) -> Result<(), SimError> + Send>;
+type Handler = Box<dyn FnMut(&dyn Any, &mut SimContext) -> Result<(), SimError> + Send + Sync>;
 
 #[derive(Default)]
 pub struct EventBus {
@@ -51,7 +51,7 @@ impl EventBus {
     /// The handler may change the world, publish events or subscribe more handlers while it runs.
     pub fn subscribe<E: SimEvent>(
         &mut self,
-        mut handler: impl FnMut(&E, &mut SimContext) -> Result<(), SimError> + Send + 'static,
+        mut handler: impl FnMut(&E, &mut SimContext) -> Result<(), SimError> + Send + Sync + 'static,
     ) {
         let wrapped: Handler = Box::new(move |e, ctx| match e.downcast_ref::<E>() {
             Some(e) => handler(e, ctx),
@@ -63,6 +63,13 @@ impl EventBus {
             .push(wrapped);
     }
 
+    /// True when a handler is subscribed to `E`.
+    pub fn subscribed<E: SimEvent>(&self) -> bool {
+        self.handlers
+            .get(&TypeId::of::<E>())
+            .is_some_and(|h| !h.is_empty())
+    }
+
     pub fn publish<E: SimEvent>(&mut self, e: E) {
         self.pending.push(Arc::new(e));
     }
@@ -70,6 +77,17 @@ impl EventBus {
     /// Number of published events not yet delivered.
     pub(crate) fn pending_len(&self) -> usize {
         self.pending.len()
+    }
+
+    pub(crate) fn pending_since<T: SimEvent>(&self, start: usize) -> impl Iterator<Item = &T> {
+        self.pending[start..]
+            .iter()
+            .filter_map(|event| event.as_ref().as_any().downcast_ref())
+    }
+
+    /// Removes and returns the events published after the first `start` (immediate trades).
+    pub(crate) fn take_pending_since(&mut self, start: usize) -> Vec<Arc<dyn SimEvent>> {
+        self.pending.split_off(start)
     }
 
     /// Drops the events published after the first `len` (a preview's scratch events).
@@ -127,6 +145,9 @@ impl SimContext {
             result = (list[h])(payload, self);
             if let Some(added) = self.events.handlers.remove(&type_id) {
                 list.extend(added);
+            }
+            if result.is_ok() && list.len() > MAX_CASCADE {
+                result = Err(SimError::Invalid("Event handler limit exceeded.".into()));
             }
             if result.is_err() {
                 break;

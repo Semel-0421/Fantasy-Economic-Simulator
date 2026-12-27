@@ -1,0 +1,4 @@
+Finished `release` profile [optimized] target(s) in 0.18s
+     Running `D:/FES-target/test-restructure/native\release\fes-golden.exe check --fixtures fixtures --runs --run NoBills`
+run NoBills
+  all 261 comparisons match; final hash match

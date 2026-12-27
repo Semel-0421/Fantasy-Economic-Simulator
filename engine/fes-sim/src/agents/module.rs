@@ -12,6 +12,7 @@ use super::{add_finance_and_state_tables, add_securities_tables, add_society_tab
 use crate::clock::SimClock;
 use crate::error::SimError;
 use crate::module::{Module, SimBuilder};
+use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::Account;
 use crate::world::NodeTable;
 use std::sync::Arc;
@@ -39,7 +40,8 @@ impl Module for AgentsModule {
             PlayerState::new(nodes)
         } else {
             PlayerState::at_start(nodes, &db.config, seed)?
-        };
+        }
+        .with_tiles(&b.services.map);
         let player_coins = player.coins.iter_mut().map(std::mem::take).collect();
         b.world.add(player)?;
         seed_column(&mut b.world, Account::Player, player_coins);
@@ -65,7 +67,14 @@ impl Module for AgentsModule {
         let group_cash = groups.cash.iter_mut().map(std::mem::take).collect();
         let continents = nodes.continent_count();
         b.world.add(super::InputStore::at_start(&facilities, &db))?;
+        b.world
+            .add(crate::seasons::crops::StandingCrops::default())?;
+        let cells = b.world.get::<crate::economy::MarketStore>().cell_count();
+        b.world
+            .add(crate::seasons::sold_out::WeekDemand::new(cells))?;
         b.world.add(super::RequestBoard::default())?;
+        b.world.add(super::receipts::ReceiptBook::default())?;
+        b.world.add(super::known_quotes::KnownQuotes::default())?;
         b.world.add(facilities)?;
         b.world.add(merchants)?;
         b.world.add(groups)?;
@@ -73,11 +82,23 @@ impl Module for AgentsModule {
         seed_column(&mut b.world, Account::Merchant, merchant_cash);
         seed_column(&mut b.world, Account::Group, group_cash);
         b.world.add(GuildMembershipTable::default())?;
+        b.world.add(MerchantExitStats::default())?;
         add_society_tables(b)?;
         b.world.add(MerchantGenetics::new(continents))?;
         let nodes = b.services.get::<NodeTable>();
-        super::start::balances::seed(&mut b.world, nodes, &db)?;
+        let calendar = b.services.get();
+        super::start::crops::seed(&mut b.world, calendar, &db);
+        super::start::balances::seed(&mut b.world, nodes, b.services.get(), calendar, &db)?;
+        super::private_banks::found(b)?;
+        let nodes = b.services.get::<NodeTable>();
         seed_money(&mut b.world, nodes, &db.config);
+        crate::economy::coinage::set_up_coinage(&mut b.world, &db.config, seed);
+        crate::economy::credibility::set_up_credibility(&mut b.world);
+        crate::economy::mining_rights::set_up_rights(&mut b.world, &b.services);
+        crate::economy::metal_flows::set_up_metal_flows(&mut b.world, &db.config, seed);
+        b.world
+            .get_mut::<GroupTable>()
+            .draw_habits(seed, &db.config);
         register_systems(b)
     }
 }
@@ -85,18 +106,24 @@ impl Module for AgentsModule {
 fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::TravelSystem))?;
     b.add_system(Box::new(super::MerchantSystem::default()))?;
+    b.add_system(Box::new(crate::seasons::spoilage::StoreSpoilageSystem))?;
     b.add_system(Box::new(super::ProductionSystem))?;
     b.add_system(Box::new(super::requests::RequestSystem::default()))?;
     b.add_system(Box::new(super::HouseholdSpendingSystem))?;
     b.add_system(Box::new(super::HomeSurplusSystem))?;
     b.add_system(Box::new(super::bank_system::BankSystem))?;
+    b.add_system(Box::new(super::private_banks::system::PrivateBankSystem))?;
     b.add_system(Box::new(super::roads::RoadSystem))?;
+    if b.services.get::<crate::world::RouteTable>().on_tiles() {
+        b.add_system(Box::new(super::tile_works::TileWorksSystem))?;
+    }
     b.add_system(Box::new(super::state_spending::StateSpendingSystem))?;
     b.add_system(Box::new(super::labor_market::LaborMarketSystem::default()))?;
     b.add_system(Box::new(super::defense::DefenseSystem::default()))?;
     b.add_system(Box::new(super::ventures::VentureSystem))?;
     b.add_system(Box::new(super::asset_markets::AssetMarketSystem::default()))?;
     b.add_system(Box::new(super::finance_system::FinanceSystem))?;
+    b.add_system(Box::new(super::facilities::remote_sale::FacilityRemoteSale))?;
     b.add_system(Box::new(super::shorts::ShortSystem))?;
     b.add_system(Box::new(super::income_tax::IncomeTaxSystem))?;
     b.add_system(Box::new(super::nobles::NobleSystem))?;
@@ -122,7 +149,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
         super::strategic_subsidy::StrategicSubsidySystem::default(),
     ))?;
     b.add_system(Box::new(super::credit_system::CreditSystem::default()))?;
-    b.add_system(Box::new(super::trader_loans::TraderLoanSystem))?;
+    b.add_system(Box::new(super::debt_service::DebtServiceSystem))?;
     b.add_system(Box::new(super::policy_system::PolicySystem))?;
     b.add_system(Box::new(
         super::merchant_generation::MerchantGenerationSystem::default(),

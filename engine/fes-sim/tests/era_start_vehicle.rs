@@ -1,6 +1,6 @@
 //! Merchant plan Task 2: with `merchants.era_start_vehicle` on, a group starts on the best
 //! vehicle the era has loaded, so a wagon class in era 1 starts on a cart.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_sim::agents::merchant_vehicles::{vehicle_good, CART, WAGON};

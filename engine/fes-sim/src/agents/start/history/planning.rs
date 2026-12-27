@@ -17,7 +17,7 @@ pub(super) fn plan(ctx: &SimContext) -> HistoryLog {
     }
     let routes = ctx.services.get::<RouteTable>();
     let mut adjacent = vec![Vec::new(); regions.len()];
-    for r in 0..routes.count() {
+    for r in (0..routes.count()).filter(|&r| !routes.is_trail(r)) {
         if let (Some(a), Some(b)) = (
             region_of[routes.from[r] as usize],
             region_of[routes.to[r] as usize],

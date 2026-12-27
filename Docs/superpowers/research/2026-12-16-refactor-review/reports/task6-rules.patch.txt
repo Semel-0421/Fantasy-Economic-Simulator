@@ -1,0 +1,71 @@
+```diff
+diff --git a/Docs/superpowers/agent-rules.ko.md b/Docs/superpowers/agent-rules.ko.md
+index ca17f12..213d78a 100644
+--- a/Docs/superpowers/agent-rules.ko.md
++++ b/Docs/superpowers/agent-rules.ko.md
+@@ -96,6 +96,17 @@
+
+ 17. 게임 실행 중에는 AI나 네트워크를 호출하지 않습니다. 에이전트는 API 키나 계정 비밀 값을 다루지 않습니다.
+
++### Rust 테스트
++
++engine/에서 cargo nextest run --all-features를 사용한다. 13번 규칙은 유지한다. 대규모 테스트용 임시 월드에만 FES_SHARED_WORLD_ROOT를 설정한다(로컬 C:/FES-large-tests). 빌드 결과는 D:에 둔다.
++
++- 매 단계 커밋 전에는 --profile quick을 실행하고 변경 코드와 직전 실패 검사를 --ignore-default-filter -E '<대상>'으로 추가 실행한다.
++- 5단계마다, 푸시 전, fes-core·공용 테스트 도우미·data/·설정·파이프라인 변경 시에는 전체 검사를 실행한다. 새 실패가 생기면 직전 전체 검사 이후 단계에서 해당 검사만 다시 실행해 원인을 찾는다.
++- 계획 종료와 푸시 전에는 --profile long --run-ignored only를 실행한다. CI의 cargo test --all-features는 무시된 검사를 건너뛰므로 장기 검사는 로컬에서 수행한다.
++- 견적 경로 변경 시 순환 검사 후 장기 검사에 -E 'test(every_facility_quote_matches) | test(rotation_catches_the_faults)'를 붙인다. 대상은 intermediation/carriage/, intermediation/agency*, facilities/remote_sale*, demand_forecast.rs, economy/markets/lots*, 도로 거리, 조우 규칙과 이들이 참조하는 data/ 및 fes-data/src/config/의 운송·대리·위험·임금·통행료·가격 설정이다.
++- 저장·시작 경로 변경 시 save_continuation 후 장기 검사에 -E 'binary(=save_continuation) | binary(=scenario_restore)'를 붙인다. 대상은 fes-save, simulation.rs, builder*, pipeline.rs, events.rs, Component 읽기·쓰기, stats/save*, start/history.rs, scenario/, System·서비스·WorldState 필드, tests/common/, data/scenarios/, 지도·시설 데이터 및 lod.mode, world.prehistory_weeks, world.sized_start다.
++- 판단하기 어려우면 관련 장기 검사도 실행한다.
++
+ ## 4. Copilot 점검 내용
+ - **빠른 점검 (커밋 묶음 전):**
+   - 올린 파일 경로
+@@ -103,7 +114,7 @@
+   - 공동 작성자 줄이 있는지
+   - 작업 상태에 예상 밖의 변경이 없는지 (`Packages/`, `ProjectSettings/`의 커밋하지 않은 변경은 사용자가 일부러 둔 Unity 업데이트 파일이라 목록에만 적고 차단 사유로 보지 않습니다)
+ - **전체 점검 (푸시 전):** 빠른 점검에 다음을 더합니다. 같은 커밋에 대해 이미 기록된 결과는 다시 돌리지 않고 그대로 씁니다.
+-  - Rust 서식, 경고, 테스트
++  - Rust 서식, 경고, 테스트와 3절의 전체·장기 검사
+   - wasm 컴파일
+   - 파일 길이
+   - 규칙 13의 `fes-golden check` 명령
+diff --git a/Docs/superpowers/agent-rules.md b/Docs/superpowers/agent-rules.md
+index 985f3f3..e197343 100644
+--- a/Docs/superpowers/agent-rules.md
++++ b/Docs/superpowers/agent-rules.md
+@@ -59,12 +59,31 @@ Rule: record the configured model and effort when they can be seen; mark unknown
+ **Safety**
+ 17. The game makes no AI or network calls at runtime. Development tools may use the network the user set up, but no agent handles API keys or account secrets; the user creates them.
+
++### Rust test gates
++
++Run from engine/ with cargo nextest run --all-features. Keep rule 13 unchanged. Only large test snapshots use FES_SHARED_WORLD_ROOT (locally C:/FES-large-tests). Keep Cargo targets on D:.
++
++| Gate | When | Content |
++|---|---|---|
++| Quick | Every plan step, before its commit | `--profile quick`, then the tests of changed code and the tests that failed last time with `--ignore-default-filter -E '<tests>'`, because the quick profile hides some of them |
++| Full | Every 5 steps, before a push, and at any step that changes `fes-core`, shared test helpers, `data/`, config or the pipeline | `cargo nextest run --all-features` |
++| Long | End of a plan and before a push | `--profile long --run-ignored only` |
++| Long, quote part | A step that changes a **quote** path below | the rotation test, then the long profile with `-E 'test(every_facility_quote_matches) \| test(rotation_catches_the_faults)'` |
++| Long, save part | A step that changes a **save or start-up** path below | `save_continuation`, then the long profile with `-E 'binary(=save_continuation) \| binary(=scenario_restore)'` |
++
++  Paths that need a part of the long gate:
++  - **quotes:** `intermediation/carriage/`, `intermediation/agency*`, `facilities/remote_sale*`, `demand_forecast.rs`, `economy/markets/lots*`, road distances, encounter rules, and the code and data they read: carriage, agency, risk, wage, toll and price settings in `data/` and `fes-data/src/config/`;
++  - **save and start-up:** `fes-save`, `simulation.rs`, `builder*`, `pipeline.rs`, `events.rs`, any `Component` `read`/`write`, `stats/save*`, `start/history.rs`, `scenario/`, a new or changed field of a `System`, a service or `WorldState`, `tests/common/`, `data/scenarios/`, map and facility data, and the settings `lod.mode`, `world.prehistory_weeks`, `world.sized_start`.
++
++
++When unsure, run the affected long subset. For a new full failure rerun just that test on intervening steps since the previous full run to locate the regression. CI keeps cargo test --all-features and skips ignored tests. The long gate is a local duty.
++
+ ## 4. Copilot checks
+
+ **Commit-batch check (fast)** — staged paths only; no forbidden files (rule 10) in the staged set or the commit range; trailers present (rule 11); `git status --short` clean of surprises. Unstaged changes under `Packages/` and `ProjectSettings/` are Unity update files the user keeps local on purpose: list them, never block on them.
+
+ **Pre-push gate (full)** — the commit-batch check, plus:
+-- in `engine/`: `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`; `cargo check -p fes-sim --target wasm32-unknown-unknown` (needs that target installed); `bash scripts/check_file_length.sh`; the commands of rule 13.
++- in `engine/`: full and long gates of §3, `cargo fmt --check`; `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test --all-features`; `cargo check -p fes-sim --target wasm32-unknown-unknown` (needs that target installed); `bash scripts/check_file_length.sh`; the commands of rule 13.
+ - in `web/`: `npm run lint`; `npm run typecheck`; `npm test`; `npm run build`.
+ - the bench of rule 16 if the push contains engine changes.
+ - Results already recorded for the same commit and tree may be reused, not re-run.
+
+```

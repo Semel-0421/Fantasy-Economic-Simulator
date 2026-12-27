@@ -53,6 +53,7 @@ fn new_config_keys_have_defaults_and_validate() {
         "start.balance_spread_permille,1001\n",
         "start.history_events_min,-1\n",
         "start.history_events_min,5\n",
+        "start.history_events_max,17\n",
     ] {
         let table = CsvTable::parse("config.csv", &format!("key,value\n{rows}")).unwrap();
         assert!(SimulationConfig::load(Some(&table)).is_err(), "{rows}");

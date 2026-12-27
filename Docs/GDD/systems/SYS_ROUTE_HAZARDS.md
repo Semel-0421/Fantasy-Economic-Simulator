@@ -13,13 +13,13 @@ Routes differ by more than length: seas, rivers and mountains are hard to cross,
 Choosing a route trades speed and cost against risk.
 
 ## Rules
-- [Confirmed] Hard terrain adds travel turns and cost (DEC-025).
+- [Confirmed] Hard terrain adds travel turns and cost (DEC-025). **[amended 2026-12-25, approved by the user]** From the tile map on the added time and cost come from the tiles crossed (tile design, 7.3).
 - [Confirmed] Sea and river routes need a ship (DEC-025).
 - [Confirmed] Bandits, monsters and similar dangers occur as random encounters (DEC-023).
-- [Confirmed] One encounter roll per trip (DEC-026).
-- [Confirmed] Danger depends on route terrain, regional safety and cargo value (DEC-026).
+- [Confirmed] One encounter roll per trip (DEC-026). **[amended 2026-12-25, approved by the user]** From the tile map on this holds for planned movement; free movement rolls once per week of movement (tile design, 7.6).
+- [Confirmed] Danger depends on route terrain, regional safety and cargo value (DEC-026). **[amended 2026-12-25, approved by the user]** From the tile map on danger is counted by the time spent on each kind of ground, times the factor of the region that holds the tile, and paving halves it on paved tiles by the steps of its condition (tile design, 7.6).
 - [Confirmed] A loss hits cash or cargo, chosen at random; loss ratios are config values (DEC-026).
-- [Confirmed] Countermeasures: hiring guards and merchant-guild insurance (DEC-026).
+- [Confirmed] Countermeasures: hiring guards and merchant-guild insurance (DEC-026). **[amended 2026-12-25, approved by the user]** From the tile map on insurance is sold only for a planned way that is road from end to end, and in free movement guards are hired for the week (tile design, 7.4 and 7.6).
 - [Confirmed] NPC merchants in detailed regions roll encounters; far regions apply the expected loss to
   their trade flows (DEC-026).
 - [Draft] Terrain multipliers, safety values, loss ratios, guard and insurance prices start as placeholder
@@ -56,6 +56,8 @@ Choosing a route trades speed and cost against risk.
 danger = base(route.terrain) * safety_factor(region) * value_factor(cargo_value) * (1 - guard_reduction)
 loss   = cash * cash_loss_ratio  or  cargo * cargo_loss_ratio   (insurance refunds part of the loss)
 ```
+
+**[amended 2026-12-25, approved by the user]** From the tile map on the danger of a way is the sum over its tiles of the time share of a week, the danger of the ground and the region's factor (tile design, 7.6).
 
 ## Unity implementation notes
 Implemented in P8.

@@ -1,10 +1,12 @@
 //! Interest groups and the player's guild memberships, and the starting groups and owners (C#
 //! `Groups.cs`: `GroupTable`, `GuildMembershipTable`, `GroupDirectory`, `GroupSetup`).
 use super::columns::native_table;
-use super::facilities::{FacilityTable, OWNER_BANK, OWNER_PLAYER};
+use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use super::merchants::AgentTable;
-use crate::world::NodeTable;
-use fes_core::{IndustryTier, WorldLevel};
+use crate::stats::{inventory::owner_group, Account};
+use crate::world::{NodeTable, WorldState};
+use fes_core::det::det_hash;
+use fes_core::{DetRandom, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
 use fes_data::SimulationConfig;
@@ -15,10 +17,95 @@ pub const KIND_COMPANY: u8 = 0;
 pub const KIND_GUILD: u8 = 1;
 pub const KIND_STATE_ENTERPRISE: u8 = 2;
 pub const KIND_PRIVATE_ENTERPRISE: u8 = 3;
+pub const KIND_WHOLESALER: u8 = 4;
+pub const KIND_TRADING_COMPANY: u8 = 5;
+pub const KIND_CARRIER: u8 = 6;
+/// A liquidated company keeps its account ID for history and surviving receivables.
+pub const KIND_CLOSED_COMPANY: u8 = 7;
+/// A memberless company that still has assets or claims to settle.
+pub const KIND_COMPANY_ESTATE: u8 = 8;
+/// The two private banks of a nation (Plan 4a): its cash is a bank's own capital.
+pub const KIND_POSTAL_BANK: u8 = 9;
+pub const KIND_TRADE_BANK: u8 = 10;
+/// What a bankrupt merchant left: it sells its goods and pays its creditors, nothing else.
+pub const KIND_MERCHANT_ESTATE: u8 = 11;
+
+pub fn is_bank(kind: u8) -> bool {
+    matches!(kind, KIND_POSTAL_BANK | KIND_TRADE_BANK)
+}
+
+pub(crate) fn business_blocked(world: &WorldState, actor: Account) -> bool {
+    let non_company_actor = match actor {
+        Account::Facility(row) => world
+            .try_get::<FacilityTable>()
+            .is_some_and(|facilities| facilities.owner.get(row as usize) != Some(&OWNER_NPC)),
+        Account::Merchant(row) => world
+            .try_get::<AgentTable>()
+            .is_some_and(|agents| agents.owner.get(row as usize) != Some(&OWNER_NPC)),
+        _ => false,
+    };
+    if non_company_actor {
+        return false;
+    }
+    owner_group(world, actor).is_some_and(|group| {
+        world
+            .try_get::<GroupTable>()
+            .is_some_and(|groups| groups.blocks_new_business(group))
+    })
+}
+
+/// Configured opening cash for established groups; unfunded kinds start at zero.
+pub fn group_start_cash(config: &SimulationConfig, kind: u8) -> i64 {
+    match kind {
+        KIND_COMPANY | KIND_GUILD | KIND_STATE_ENTERPRISE | KIND_PRIVATE_ENTERPRISE => {
+            config.group_start_cash[kind as usize]
+        }
+        _ => 0,
+    }
+}
+
+/// An owner's habit toward aids (aid redesign 5.3): buys when the profit test passes.
+pub const HABIT_CALCULATING: u8 = 0;
+/// Buys whenever the aid is in stock and affordable.
+pub const HABIT_CUSTOMARY: u8 = 1;
+/// Never buys an aid.
+pub const HABIT_FRUGAL: u8 = 2;
+/// A row whose habit is not drawn yet; `GroupTable::draw_habits` draws it.
+pub const HABIT_UNDRAWN: u8 = u8::MAX;
+
+/// A group's habit from the world seed and its row, by the configured shares in the order
+/// calculating, customary, frugal.
+pub fn draw_habit(seed: u64, group: i32, config: &SimulationConfig) -> u8 {
+    let stream = det_hash::of("agents.groups.aid_habit");
+    let roll = DetRandom::for_key(seed, 0, stream, group, 0).next_fx01();
+    if roll < config.aid_habit_calculating {
+        HABIT_CALCULATING
+    } else if roll < config.aid_habit_calculating + config.aid_habit_customary {
+        HABIT_CUSTOMARY
+    } else {
+        HABIT_FRUGAL
+    }
+}
+
+/// State enterprises, guilds and the player keep custom, and an estate buys nothing; every other
+/// kind is drawn.
+fn habit_on_add(kind: u8, player: bool) -> u8 {
+    if player
+        || matches!(
+            kind,
+            KIND_STATE_ENTERPRISE | KIND_GUILD | KIND_MERCHANT_ESTATE
+        )
+    {
+        HABIT_CUSTOMARY
+    } else {
+        HABIT_UNDRAWN
+    }
+}
 
 native_table! {
-    /// Economic interest groups (C# `GroupTable`, version 1). Rows are never removed.
-    GroupTable, "agents.groups", 1,
+    /// Economic interest groups (C# `GroupTable`, version 1; version 2 adds the aid habit, and an
+    /// older save reads every group as customary). Rows are never removed.
+    GroupTable, "agents.groups", 2,
     {
         kind: u8,
         node: i32,
@@ -26,6 +113,7 @@ native_table! {
         cash: i64,
         is_player: u8,
     }
+    since 2 { aid_habit: u8 = HABIT_CUSTOMARY }
 }
 
 native_table! {
@@ -38,6 +126,40 @@ native_table! {
 }
 
 impl GroupTable {
+    /// An estate and a closed company only settle what is left; a bank takes no part in the
+    /// ordinary groups' business.
+    pub(crate) fn blocks_new_business(&self, group: i32) -> bool {
+        self.kind.get(group as usize).is_some_and(|&kind| {
+            matches!(
+                kind,
+                KIND_COMPANY_ESTATE | KIND_CLOSED_COMPANY | KIND_MERCHANT_ESTATE
+            ) || is_bank(kind)
+        })
+    }
+
+    /// The market node's inventory owner starts with stock and no issued coins.
+    pub fn add_wholesaler(&mut self, node: i32) -> i32 {
+        self.add(KIND_WHOLESALER, node, -1, 0, false)
+    }
+
+    /// The first wholesaler of a market node: what is owed for storage there is owed to it.
+    pub(crate) fn market_operator(&self, node: i32) -> Option<i32> {
+        (0..self.count())
+            .find(|&group| self.kind[group] == KIND_WHOLESALER && self.node[group] == node)
+            .map(|group| group as i32)
+    }
+
+    /// Find a home private enterprise without seeding any cash.
+    pub(crate) fn unfunded_private_at(&self, node: i32) -> Option<i32> {
+        (0..self.count())
+            .rfind(|&id| {
+                self.kind[id] == KIND_PRIVATE_ENTERPRISE
+                    && self.node[id] == node
+                    && self.is_player[id] == 0
+            })
+            .map(|id| id as i32)
+    }
+
     /// C# `GroupTable.Add`; returns the new row.
     pub fn add(&mut self, kind: u8, node: i32, category: i32, cash: i64, player: bool) -> i32 {
         self.kind.push(kind);
@@ -45,7 +167,18 @@ impl GroupTable {
         self.category.push(category);
         self.cash.push(cash);
         self.is_player.push(u8::from(player));
+        self.aid_habit.push(habit_on_add(kind, player));
         self.count() as i32 - 1
+    }
+
+    /// Draws the habit of every row added since the last call. A habit depends only on the seed
+    /// and the row, so drawing it here equals drawing it when the row was added.
+    pub fn draw_habits(&mut self, seed: u64, config: &SimulationConfig) {
+        for (g, habit) in self.aid_habit.iter_mut().enumerate() {
+            if *habit == HABIT_UNDRAWN {
+                *habit = draw_habit(seed, g as i32, config);
+            }
+        }
     }
 
     /// C# `GroupSetup.Found`: each nation's state enterprise and companies, then one guild per city
@@ -292,5 +425,29 @@ impl crate::pipeline::System for GroupSystem {
             ctx.events.publish(GuildMembershipExpired { guild, turn });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_cash_preserves_configured_kinds_and_unfunded_groups() {
+        let mut config = SimulationConfig::defaults();
+        config.group_start_cash = [11, 22, 33, 44];
+        for (kind, expected) in [
+            (KIND_COMPANY, 11),
+            (KIND_GUILD, 22),
+            (KIND_STATE_ENTERPRISE, 33),
+            (KIND_PRIVATE_ENTERPRISE, 44),
+            (KIND_WHOLESALER, 0),
+            (KIND_TRADING_COMPANY, 0),
+            (KIND_CARRIER, 0),
+            (KIND_POSTAL_BANK, 0),
+            (KIND_TRADE_BANK, 0),
+        ] {
+            assert_eq!(group_start_cash(&config, kind), expected);
+        }
     }
 }

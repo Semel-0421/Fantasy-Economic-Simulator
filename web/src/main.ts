@@ -1,5 +1,5 @@
 import { t as i18nText, applyLanguage } from './i18n';
-// Entry point: main menu, then a free-mode or scenario game on the simulation Worker.
+// Entry point: main menu, then a free-mode or scenario game on the simulation engine.
 import './ui/fonts.css';
 import '@fontsource/atkinson-hyperlegible/latin-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-700.css';
@@ -33,6 +33,7 @@ import { dialogs, type Dialogs } from './ui/dialog';
 import { scenarioDialogs, scenarioEnd, scenarioPanel, type ScenarioPanel } from './ui/scenario';
 import { renderResults } from './ui/results';
 import { nextScenario, scenarioNodeKeys, SCENARIOS } from './data/scenarios';
+import { reportsPanel } from './ui/reports';
 import { bondsPanel, exchangePanel, licencePanel, type BondsPanel, type ExchangePanel, type LicencePanel } from './ui/finance';
 import { gainsOf, presentGrowth } from './ui/growth';
 import { finishWeek } from './ui/week_end';
@@ -51,27 +52,9 @@ let mapScreen: MapScreen | null = null;
 let hudScreen: Hud | null = null;
 let guideCleanup: (() => void) | null = null;
 
-function showFullscaleBench(): void {
-  const out = Object.assign(document.createElement('pre'), { id: 'bench-result', textContent: 'Running full-scale benchmark...' });
-  app.replaceChildren(out);
-  void SimBridge.fullscaleBench().then(
-    (result) => {
-      out.textContent = [
-        `average ms: ${result.averageMs.toFixed(3)}`,
-        `worst ms: ${result.worstMs.toFixed(3)} (turn ${result.worstTurn})`,
-        `hash after turn 11: ${result.hashAfter11}`,
-        `C# hash match: ${result.hashMatches ? 'yes' : 'no'} (expected ${result.expectedHash11})`,
-        `browser user agent: ${navigator.userAgent}`,
-      ].join('\n');
-    },
-    (error: unknown) => {
-      out.textContent = `Benchmark failed: ${message(error)}`;
-    },
-  );
-}
-
 /** The screens of one running game that refresh from views. */
 interface Screens {
+  reports: ReturnType<typeof reportsPanel>;
   hud: Hud;
   dateLabel: DateLabel;
   travel: TravelPanel;
@@ -132,7 +115,9 @@ async function showMenu(notice = ''): Promise<void> {
 async function resume(slot: Slot): Promise<void> {
   try {
     const bytes = await (saves as SaveStore).read(slot);
-    await begin(SimBridge.load(bytes), undefined, (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world', false);
+    // Read before loading: nothing handles a failed load until `begin` awaits it.
+    const mapSeed = (await (saves as SaveStore).mapSeedOf(slot)) ?? 'world';
+    await begin(SimBridge.load(bytes), undefined, mapSeed, false);
   } catch {
     await showMenu(BROKEN_MESSAGE);
   }
@@ -157,13 +142,15 @@ function buildScreens(game: SimBridge, hud: Hud, map: MapData, goods: Views['goo
   const goodName = (g: number): string => (goods[g] ? goodLabel(goods[g].key) : i18nText("main.good", { arg1: g }));
   const orders = orderActions(game, hud);
   const townOf = (n: number): string => map.nodes[n]?.name ?? i18nText("main.place", { arg1: n });
+  const continentName = (id: number): string => map.nodes.find((n) => n.level === 0 && n.continent === id)?.name ?? String(id);
   return {
     hud,
     dateLabel,
     travel,
     map,
     goodName,
-    market: marketPanel(goodName, orders, (g) => goods[g]?.key ?? ''),
+    market: marketPanel(goodName, { ...orders, preview: (command) => game.previewOrder(command) }, (g) => goods[g]?.key ?? '', townOf, continentName),
+    reports: reportsPanel(orders, { good: goodName, town: townOf, currency: continentName, marketCurrency: (n) => map.nodes[n]?.continent ?? -1 }),
     exchange: exchangePanel(townOf, orders),
     bonds: bondsPanel(orders),
     licences: licencePanel(goods, goodName, orders, { csv: game.sourceFiles['goods.csv'] ?? '', scenario: game.scenarioSource, nation: townOf, dateLabel }),
@@ -273,7 +260,7 @@ async function begin(starting: Promise<SimBridge>, scenarioNumber?: number, mapS
   if (info && scenarioNumber !== undefined) addScenarioScreen(game, screens, info, scenarioNumber);
   hud.panels.market.append(screens.market.node, screens.requests.node);
   hud.panels.cargo.append(screens.cargo.node);
-  hud.panels.finance.append(screens.purse.node, screens.exchange.node, screens.bonds.node, screens.licences.node);
+  hud.panels.finance.append(screens.purse.node, screens.reports.node, screens.exchange.node, screens.bonds.node, screens.licences.node);
   const teachingTargets = await mountMap(game, hud, map, select, scenarioNumber);
   await refresh(game, screens);
   await showChronicle(game, hud, map, arriving);
@@ -316,8 +303,13 @@ async function showResults(game: SimBridge, s: Screens): Promise<void> {
   }, SCENARIOS.find((entry) => entry.n === scenario.n)?.targetProfit);
 }
 
+function legacyReportView(error: unknown): never[] {
+  if (/Unknown view '(companyFilings|newspapers)'/.test(message(error))) return [];
+  throw error;
+}
+
 async function refresh(game: SimBridge, s: Screens): Promise<void> {
-  const [turn, purse, cargo, exchange, licences, caravans, board] = await Promise.all([
+  const [turn, purse, cargo, exchange, licences, caravans, board, filings, issues, consignments, bills] = await Promise.all([
     game.turn(),
     game.view('purse'),
     game.view('cargo'),
@@ -325,14 +317,19 @@ async function refresh(game: SimBridge, s: Screens): Promise<void> {
     game.view('licences'),
     game.view('caravans'),
     game.view('requests'),
+    game.view('companyFilings').catch(legacyReportView),
+    game.view('newspapers').catch(legacyReportView),
+    game.view('consignments'),
+    game.view('playerBills'),
   ]);
   const market = await game.view('market', purse.node);
   s.hud.setState(turn, purse.coins, purse.local_continent, s.map.nodes.filter((node) => node.level === 0).sort((a, b) => a.continent - b.continent).map((node) => node.name));
-  s.market.update(s.map.nodes[purse.node]?.name ?? '', market.quotes, new Map(cargo.cart));
+  s.market.update(purse.node, purse.local_continent, market.quotes, new Map(cargo.cart), consignments);
   s.cargo.update(cargo);
   s.requests.update(board);
   s.purse.update(purse);
   s.exchange.update(exchange);
+  s.reports.update(filings ?? [], issues ?? [], bills, s.dateLabel);
   s.bonds.update(purse);
   s.licences.update(licences);
   mapScreen?.setCaravans(caravans);
@@ -352,7 +349,7 @@ async function nextWeek(game: SimBridge, s: Screens): Promise<void> {
   hud.setBusy(true);
   mapScreen?.moveCaravans(true);
   try {
-    const before = localCoins(await game.view('purse'));
+    const beforePurse = await game.view('purse');
     const { report, saveError } = await playTurn({ bridge: game, saves, mode: s.scenario ? 'scenario' : 'free' });
     hud.addTurn(report.turn, report.events.map((event) => describeEvent(event, (field, value) => {
       if (typeof value !== 'number' || value < 0) return String(value);
@@ -364,9 +361,12 @@ async function nextWeek(game: SimBridge, s: Screens): Promise<void> {
     for (const reason of rejectionsIn(report)) hud.addMessage(i18nText("main.order-refused", { arg1: reason }));
     if (saveError) hud.addMessage(i18nText("main.autosave-failed", { arg1: saveError }));
     await refresh(game, s);
+    s.reports.recordTrades(report, s.dateLabel(report.turn));
     mapScreen?.moveCaravans(false);
-    const gains = gainsOf(report, s.goodName);
-    const after = localCoins(await game.view('purse'));
+    const purse = await game.view('purse');
+    const gains = gainsOf(report, s.goodName, { continent: purse.local_continent, marketCurrency: (n) => s.map.nodes[n]?.continent ?? -1 });
+    const before = beforePurse.coins[purse.local_continent] ?? 0;
+    const after = purse.coins[purse.local_continent] ?? 0;
     await finishWeek({
       ended: s.scenario !== undefined && scenarioEnd(report) !== null,
       present: async () => {
@@ -387,8 +387,6 @@ async function nextWeek(game: SimBridge, s: Screens): Promise<void> {
   }
 }
 
-const localCoins = (p: { coins: number[]; local_continent: number }): number => p.coins[p.local_continent] ?? 0;
-
 async function saveNow(game: SimBridge, hud: Hud, slot: Slot): Promise<void> {
   try {
     if (!saves) throw new Error(i18nText("main.saving-is-unavailable-in-this-browser"));
@@ -404,8 +402,6 @@ if (launch.get('pilot') === 'harbor') {
   void import('./pilot/harbor').then(({ renderHarbor }) => renderHarbor(app)).catch((e: unknown) => {
     app.textContent = message(e);
   });
-} else if (launch.get('bench') === 'fullscale') {
-  showFullscaleBench();
 } else {
   setVolume(readVolume());
   setMusic(readMusic());

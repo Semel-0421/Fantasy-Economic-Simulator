@@ -1,5 +1,5 @@
 //! Terrain tags on facilities: placement, the primary fallback, repurposing and exclusive goods.
-mod common;
+use crate::common;
 
 use common::{build, data_dir};
 use fes_core::WorldLevel;
@@ -8,6 +8,7 @@ use fes_data::{DataError, DataSource, FileDataSource, MapDef};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::investment::may_stand;
 use fes_sim::commands::facility::RepurposeFacility;
+use fes_sim::seasons::crops::StandingCrops;
 use fes_sim::world::{build_nodes, NodeTable};
 use fes_sim::{Command, CommandResult, Simulation};
 use std::collections::HashMap;
@@ -154,6 +155,8 @@ fn repurpose_refused_without_terrain() {
         t.repurposable[f] = 1;
         t.level[f] = 2;
     }
+    // Its field is empty: a standing crop would be refused before the terrain is asked.
+    *sim.context_mut().world.get_mut::<StandingCrops>() = StandingCrops::default();
     sim.context_mut()
         .world
         .get_mut::<fes_sim::agents::player::PlayerState>()
@@ -222,8 +225,20 @@ fn exclusive_good_spawns_on_tagged_villages() {
             assert_eq!(nodes.level_of(table.node[f]), WorldLevel::Village);
             at.push(table.node[f]);
         }
+        at.sort_unstable();
         at.dedup();
-        assert_eq!(at.len(), 1, "{}: one village carries the tag", def.key);
+        let tags = def.terrain_mask & db.exclusive_tag_mask();
+        let villages = (0..nodes.count())
+            .filter(|&n| {
+                nodes.level_of(n as i32) == WorldLevel::Village && nodes.tag_mask[n] & tags != 0
+            })
+            .count();
+        assert_eq!(
+            at.len(),
+            per.min(villages),
+            "{}: spread across tagged villages",
+            def.key
+        );
     }
 }
 

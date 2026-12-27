@@ -8,12 +8,12 @@
 //! profit. Buying a share moves money into holdings and so changes nothing; its price moving does,
 //! and lands in `other` (negative when the holdings gained).
 use crate::agents::asset_prices::{share_price, Refs, PLAYER_HOLDER};
-use crate::agents::banks::BankState;
 use crate::agents::credit::BondTable;
 use crate::agents::credit_system::BOND_PLAYER_HOLDER;
 use crate::agents::facilities::FacilityTable;
 use crate::agents::groups::GroupTable;
 use crate::agents::player::PlayerState;
+use crate::agents::private_banks::deposits::{player_accounts, player_deposit_in};
 use crate::agents::securities::ShareTable;
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -108,13 +108,19 @@ impl StatementLedger {
         match e {
             SimEventRecord::GoodsTraded(t) => {
                 let value = i64::from(t.filled) * i64::from(t.price);
-                let value = to_home(value, nodes.continent[t.market as usize] as usize);
+                let paid_in = t
+                    .price_continent
+                    .unwrap_or(nodes.continent[t.market as usize]);
+                let value = to_home(value, paid_in as usize);
                 let into = if t.bought {
                     &mut self.purchases
                 } else {
                     &mut self.revenue
                 };
                 *into += value;
+            }
+            SimEventRecord::PlayerConsignmentSettled(sale) => {
+                self.revenue += to_home(sale.proceeds, sale.continent as usize);
             }
             SimEventRecord::TripStarted(s) => {
                 let q = s.paid;
@@ -123,6 +129,21 @@ impl StatementLedger {
                 self.travel +=
                     to_home(q.fee + q.passage, fc) + to_home(q.toll, q.toll_continent as usize);
                 self.protection += to_home(q.guards + q.insurance, fc);
+            }
+            SimEventRecord::PlayerWalked(walk) => {
+                let currency = walk.currency as usize;
+                self.trip_continent = currency;
+                self.travel += to_home(walk.carriage + walk.base_fee, currency);
+                self.protection += to_home(walk.guards, currency);
+            }
+            SimEventRecord::JourneyStarted(trip) => {
+                let currency = trip.currency as usize;
+                self.trip_continent = currency;
+                self.travel += to_home(trip.carriage + trip.base_fee, currency);
+                self.protection += to_home(trip.guards + trip.insurance, currency);
+            }
+            SimEventRecord::TollPaid(toll) => {
+                self.travel += to_home(toll.coins, toll.currency as usize);
             }
             SimEventRecord::TripEncounter(x) => {
                 self.losses += to_home(x.loss_value - x.refund, self.trip_continent);
@@ -174,15 +195,11 @@ pub fn money(ctx: &SimContext, home: usize) -> i64 {
         .enumerate()
         .map(|(c, &v)| currency.convert(v, c, home))
         .sum();
-    let deposits: i64 = ctx
-        .world
-        .get::<BankState>()
-        .player_deposit
-        .iter()
-        .enumerate()
-        .map(|(n, &v)| {
-            let node = banks.nation_node(nodes, n as i32);
-            currency.convert(v, nodes.continent[node as usize] as usize, home)
+    let deposits: i64 = (0..banks.nation_count(nodes))
+        .map(|n| {
+            let held = player_accounts(&ctx.world, n).map(|a| player_deposit_in(&ctx.world, a));
+            let continent = nodes.continent[banks.nation_node(nodes, n) as usize];
+            currency.convert(held.iter().sum(), continent as usize, home)
         })
         .sum();
     coins + deposits

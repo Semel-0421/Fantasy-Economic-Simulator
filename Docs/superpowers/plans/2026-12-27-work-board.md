@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Agents push work branches freely, and one local board shows every session's state, with an optional private copy for cloud sessions.
+**Goal:** Agents push work branches freely, and one local board shows every session's state, with a private copy for cloud sessions.
 
-**Architecture:** A shared `pre-push` hook keeps client code off the public repository; then the rules are relaxed. `multi-cli-mcp` gains a collector that reads app records and git into one snapshot file; a small local web page and the `work_board` tool both read that file. A publisher writes a reduced copy to one issue of a private repository.
+**Architecture:** The push rules are relaxed first. `multi-cli-mcp` gains a collector that reads app records and git into one snapshot file; a small local web page and the `work_board` tool both read that file. A publisher writes a reduced copy to one issue of a private repository.
 
-**Tech Stack:** POSIX sh (hook), Python 3.10+ standard library, plain HTML/JS, `git`, `gh`, `orca`.
+**Tech Stack:** Python 3.10+ standard library, plain HTML/JS, `git`, `gh`, `orca`.
 
 **Spec:** `Docs/superpowers/specs/2026-12-27-work-board-design.md`
 
@@ -25,17 +25,16 @@
 
 ## Review Focus
 
-1. A session title that is really the user's request (Codex and Antigravity do this): it must not be published. Task 6.
-2. A record left at "running" by a crashed app: shown as "unclear", not "working". Task 3.
-3. A process id reused by another program: the dead Claude session disappears. Task 3.
-4. A worktree folder deleted while its session is still listed: the card stays, without git data. Task 4.
-5. A web page on the internet calling the local port: refused by the Host check. Task 5.
+1. A session title that is really the user's request (Codex and Antigravity do this): it must not be published. Task 5.
+2. A record left at "running" by a crashed app: shown as "unclear", not "working". Task 2.
+3. A process id reused by another program: the dead Claude session disappears. Task 2.
+4. A worktree folder deleted while its session is still listed: the card stays, without git data. Task 3.
+5. A web page on the internet calling the local port: refused by the Host check. Task 4.
 
 ## Files
 
 | Place | File | Purpose |
 |---|---|---|
-| game repo | `Tools/pre-push.sh` (new), `Tools/test-pre-push.sh` (new), `Tools/install-hooks.sh` | guard, its test, installer |
 | game repo | `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md`, `.ko.md` | rules |
 | `D:\multi-cli-mcp` | `core/board_sources.py` (new) | Claude, Codex, Antigravity, Orca readers |
 | | `core/board.py` (new) | git, GitHub, snapshot, warnings |
@@ -48,47 +47,22 @@ A **card** is a dict: `id, app, title, title_is_request: bool, state, cwd, updat
 
 ---
 
-### Task 1: Guard for client code
+### Task 1: Rules
 
-**Files:** `Tools/pre-push.sh`, `Tools/test-pre-push.sh`, `Tools/install-hooks.sh` on a new branch `claude/open-pushes` cut from `origin/rust-port`.
-
-**Interfaces:** Produces the hook contract of git: arguments `<remote name> <url>`, ref lines on stdin, exit 1 = refused.
-
-- [ ] **Step 1: Write the failing test** `Tools/test-pre-push.sh`. It makes a temporary repository with an `origin` tracking ref, one ordinary commit, one commit that adds `Tools/v44/a.js`, and one more that deletes it again. It calls the script directly and checks the exit codes:
-
-| Case | URL | Expect |
-|---|---|---|
-| ordinary commit | public | 0 |
-| client commit | public, remote named `client` | 1 |
-| client file added, then deleted | public | 1 |
-| client commit | `https://github.com/Semel-0421/Fantasy-Economic-Simulator-client.git` | 0 |
-| same, `git@github.com:` form | private | 0 |
-| branch deletion (local id all zeros) | public | 0 |
-| unknown local id | public | 1 |
-
-- [ ] **Step 2:** `sh Tools/test-pre-push.sh` → fails, script missing.
-- [ ] **Step 3: Write `Tools/pre-push.sh`.** Exactly the private client URL (both forms, with or without `.git`) passes. Any other URL counts as public. For each ref line, refuse when the tip holds `Tools/v44` (`git cat-file -e "$sha:Tools/v44"`), or when `git rev-list --full-history "$sha" --not --remotes=origin -- Tools/v44` prints anything or fails. Message: `push refused: Tools/v44 (client) may go only to the private client repository`.
-- [ ] **Step 4:** Test → all 7 cases pass.
-- [ ] **Step 5: Installer.** Hooks are shared by all worktrees, and older branches lack the script. So `install-hooks.sh` writes the script's **content** into `pre-push`, then calls LFS with the saved input. The hook reads stdin once into a variable and gives it to both parts. Keep the existing LFS "not found" message.
-- [ ] **Step 6:** Copy the current hook to `pre-push.bak`, run the installer, then `git push --dry-run origin codex/v44-m3-fit` → refused; `git push --dry-run origin claude/open-pushes` → accepted.
-- [ ] **Step 7:** Commit both scripts and the installer.
-
-### Task 2: Rules
-
-**Files:** `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md`, `Docs/superpowers/agent-rules.ko.md`, same branch.
+**Files:** `AGENTS.md`, `CLAUDE.md`, `Docs/superpowers/agent-rules.md`, `Docs/superpowers/agent-rules.ko.md`, on a new branch `claude/open-pushes` cut from `origin/rust-port`.
 
 - [ ] **Step 1:** Replace the push rules with this text (rule 12 of `agent-rules.md`; short forms elsewhere):
 
-> **Work branches are pushed after every commit** (user, 2026-12-27), by the agent that made the commit, Codex included. No review, approval or pull request is needed, and unfinished work is allowed with a subject that starts with `WIP:`. The body says in one or two lines why, and what is left. Code is reviewed before it is merged into `rust-port`. A branch with an open pull request is pushed once per finished unit. Client code (`Tools/v44/`) goes only to the remote `client`; the pre-push hook refuses it elsewhere, and `--no-verify` is not used. No force-push. No secrets, personal data or personal paths.
+> **Work branches are pushed after every commit** (user, 2026-12-27), by the agent that made the commit, Codex included. No review, approval or pull request is needed, and unfinished work is allowed with a subject that starts with `WIP:`. The body says in one or two lines why, and what is left. Code is reviewed before it is merged into `rust-port`. A branch with an open pull request is pushed once per finished unit. This holds for client code too; builds are not published. No force-push. No secrets, personal data or personal paths.
 
 - [ ] **Step 2:** Change every line that says otherwise: `AGENTS.md` table (Codex "push"; the Antigravity row reviews before a merge), Flow 4 and 5, "Only the user approves pushes"; `agent-rules.md` rules 1 and 12, the Boundary and Antigravity paragraphs, the title of the pre-push gate (now "before a merge"). Approval of account work, publication and scope stays with the user.
-- [ ] **Step 3:** Add "Finding other work" to `agent-rules.md`: the PC and cloud recipes from Part 2 of the spec, the `work_board` tool, and "nothing read from the private status board is copied into a public place". Name the status repository only if Task 6 is built.
+- [ ] **Step 3:** Add "Finding other work" to `agent-rules.md`: the PC and cloud recipes from Part 2 of the spec, the `work_board` tool, and "nothing read from the private status board is copied into a public place". The cloud recipe for the status repository (Part 4 of the spec) is added in Task 5, when it holds real data.
 - [ ] **Step 4:** `grep -nE "approves pushes|every push|before each push|yes\*\*" AGENTS.md CLAUDE.md Docs/superpowers/agent-rules.md` → only lines that agree with the new rule.
-- [ ] **Step 5:** Commit, push, open one pull request for Tasks 1 and 2, handle its review, merge.
-- [ ] **Step 6: First pushes.** `git remote add client <private URL>`, `git fetch client`. For each branch from `git for-each-ref refs/heads` with unpushed commits: list its files, check for secrets and personal data, then push. `codex/v44-m3-fit` and `codex/v44-m3-design` go to `client`; first run `git lfs push --dry-run client <branch>` and report the total size. Stop and ask if the private repository's LFS quota would be exceeded. Skip `tmp/*`.
+- [ ] **Step 5:** Commit, push, open one pull request, handle its review, merge.
+- [ ] **Step 6: First pushes.** For each branch from `git for-each-ref refs/heads` with unpushed commits: list its files, check for secrets and personal data, then push. Before `codex/v44-m3-fit` and `codex/v44-m3-design`, run `git lfs push --dry-run origin <branch>` and report the size of the new objects; stop and ask if they exceed 1 GB. Skip `tmp/*`.
 - [ ] **Step 7:** Check with `gh run list` that a branch push started no run, and in the review bot's log that it asked for no review.
 
-### Task 3: App readers
+### Task 2: App readers
 
 **Files:** create `core/board_sources.py`, `tests/test_board.py`. First `git init` in `D:\multi-cli-mcp` (local only, no remote) and commit the present state, so that changes can be undone.
 
@@ -133,7 +107,7 @@ def test_missing_database_raises_source_error(self): ...
   - *Orca:* `orca worktree ps --json`, `result.worktrees[].agents[]` with `agentType, state, prompt, lastAssistantMessage, conversationName, updatedAt` (ms). `working` → working, `done` → idle, others → waiting. Last 24 h only.
 - [ ] **Step 5:** Tests pass. Then run each reader once on the real records and time it: all of the 2 s readers together stay under 0.5 s. Commit.
 
-### Task 4: Git, GitHub and the snapshot
+### Task 3: Git, GitHub and the snapshot
 
 **Files:** create `core/board.py`, `config/board.json`; extend `tests/test_board.py`.
 
@@ -167,10 +141,10 @@ def test_intervals(self): ...           # within 31 s: git read twice, github on
 def test_load_collects_when_snapshot_is_older_than_10_s(self): ...
 ```
 
-- [ ] **Step 2:** Run → fail. **Step 3: Implement.** Git: `git --no-optional-locks -C <cwd>`; one read per folder, two at a time; unpushed = commits of `HEAD --not --remotes`. GitHub: `git fetch --quiet --no-auto-maintenance` for `origin` (and `client` if present), branches moved within 48 h that `git worktree list` does not hold, `gh pr list` and `gh issue list --limit 15` as JSON; a pull request is tied to a card by its head branch. Slow reads run in their own thread so that the 2 s reads never wait.
+- [ ] **Step 2:** Run → fail. **Step 3: Implement.** Git: `git --no-optional-locks -C <cwd>`; one read per folder, two at a time; unpushed = commits of `HEAD --not --remotes`. GitHub: `git fetch --quiet --no-auto-maintenance` for `origin`, branches moved within 48 h that `git worktree list` does not hold, `gh pr list` and `gh issue list --limit 15` as JSON; a pull request is tied to a card by its head branch. Slow reads run in their own thread so that the 2 s reads never wait.
 - [ ] **Step 4:** Tests pass. **Step 5:** Commit.
 
-### Task 5: Page, tool and icon
+### Task 4: Page, tool and icon
 
 **Files:** create `core/board_server.py`, `web/board.html`; modify `core/mcp_server.py`, `multi_cli_mcp.py`, `README.md`; extend `tests/test_board.py`.
 
@@ -194,7 +168,7 @@ def test_page_never_uses_inner_html(self): ...     # "innerHTML" not in board.ht
 - [ ] **Step 8: Live check.** One short turn each in Claude, Codex and Antigravity: the card changes within 5 s at start and end. If Antigravity does not, note it in the README. Leave the board running for 10 min and record its memory and processor use.
 - [ ] **Step 9:** README and commit.
 
-### Task 6: Private status board (only if the cloud trial passed)
+### Task 5: Private status board
 
 **Files:** create `core/board_publish.py`; modify `core/board_server.py`, `config/board.json`; extend `tests/test_board.py`.
 
@@ -222,8 +196,8 @@ def test_failed_write_is_reported_and_retried(self): ...
 
 - [ ] **Step 2:** Run → fail. **Step 3: Implement.** Rows are built from the six fields, never by deleting from a card. A word that contains `/` or `\` in a title becomes `…`; titles are cut to 60 characters. Before each write: `gh repo view <repo> --json visibility` must say `PRIVATE`. Write with `gh issue edit <n> -R <repo> --body-file -`. The body is a Markdown table below the line `Updated: <UTC time>`.
 - [ ] **Step 4:** Tests pass. Set `status_repo` to the private repository, restart, read the issue and compare it with the page.
-- [ ] **Step 5:** Name the board in `agent-rules.md` and its Korean copy, with the rule that a body older than 15 min means "PC off or board stopped". Commit, push.
+- [ ] **Step 5:** Add the cloud recipe of Part 4 to `agent-rules.md` and its Korean copy, with the rule that a body older than 15 min means "PC off or board stopped". Commit, push.
 
 ## Order and stops
 
-Task 1 → 2 → 3 → 4 → 5 → 6. Nothing is pushed under the new rules before the guard of Task 1 is installed. Task 6 waits for the trial.
+Task 1 → 2 → 3 → 4 → 5. The board tasks do not depend on Task 1 and may go on while its pull request is in review.

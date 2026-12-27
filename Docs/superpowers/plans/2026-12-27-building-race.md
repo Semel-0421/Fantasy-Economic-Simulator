@@ -1,4 +1,4 @@
-> **Built right before the balance patch stage, and not before (user, 2026-12-27).** Until then this is a document only.
+> **Built right before the balance patch stage, and not before (user, 2026-12-27).** Until then this is a document only. The user confirmed this plan on 2026-12-27.
 
 # The building race and works that buy their stone: implementation plan
 

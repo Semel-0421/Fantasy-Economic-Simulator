@@ -80,23 +80,89 @@
 #desk #stage[data-setting=forest] {--square:url(assets/scenes/forest-pixel.png)}
 #desk #stage[data-setting=highland] {--square:url(assets/scenes/highland-pixel.png)}
 #desk #stage[data-setting=coast] {--square:url(assets/scenes/coast-pixel.png)}
-#desk #stage[data-setting=meadow][data-scenery=aur_n1_r1_v9][data-specialties~=luneth] {
-  --square:url(assets/scenes/luneth-yard.png);
-  --parcel:url(assets/scenes/parcel.png)
+#desk #stage[data-setting=town][data-ground="2"][data-scenery=aur_n1_r1_c1] {
+  --square:url(assets/scenes/bread-gate.png);--square-y:55%
 }
-#desk #stage[data-setting=meadow][data-scenery=aur_n1_r2_v9][data-specialties~=varn] {--square:url(assets/scenes/varn-pasture.png)}
-#desk #stage[data-setting=forest][data-scenery=aur_n1_r2_c1_v1][data-specialties~=argen] {--square:url(assets/scenes/argen-yard.png)}
-#desk #stage[data-setting=forest][data-scenery=aur_n1_r2_c1_v2] {--square:url(assets/scenes/woodland-lane.png)}
-#desk #stage[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c1_v2][data-specialties~=solith] {--square:url(assets/scenes/solith-hills.png)}
+#desk #stage[data-setting=town][data-ground="2"][data-scenery=aur_n1_r1_c2] {
+  --square:url(assets/scenes/wheel-shed.png);--square-y:52%
+}
+#desk #stage[data-setting=port][data-ground="5"][data-scenery=aur_n1_r2_c1][data-sea=true] {
+  --square:url(assets/scenes/stone-quay.png)
+}
+#desk #stage[data-setting=coast][data-ground="5"][data-scenery=aur_n1_r2_c2] {
+  --square:url(assets/scenes/net-mending.png)
+}
+#desk #stage[data-setting=town][data-ground="2"][data-scenery=bor_n1_r1_c1] {
+  --square:url(assets/scenes/flatbread-oven.png);--square-y:49%
+}
+#desk #stage[data-setting=port][data-ground="5"][data-scenery=bor_n1_r1_c2][data-sea=true] {
+  --square:url(assets/scenes/shaded-pier.png);--square-y:40%
+}
+#desk #stage[data-setting=port][data-ground="5"][data-scenery=bor_n1_r2_c1][data-sea=false] {
+  --square:url(assets/scenes/tidal-lane.png);--square-y:38%
+}
+#desk #stage[data-setting=town][data-ground="2"][data-scenery=bor_n1_r2_c2] {
+  --square:url(assets/scenes/tyre-trough.png);--square-y:42%
+}
+#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c1_v1][data-specialties~=saffra] {
+  --square:url(assets/scenes/saffra-beds.png);--square-y:53%
+}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c1_v2][data-specialties~=solith] {
+  --square:url(assets/scenes/solith-hills.png)
+}
+#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_v9][data-specialties~=luneth] {
+  --square:url(assets/scenes/luneth-yard.png);--parcel:url(assets/scenes/parcel.png)
+}
+#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c2_v1][data-specialties~=mirel] {
+  --square:url(assets/scenes/mirel-shed.png);--square-y:46%
+}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c2_v2][data-specialties~=clay] {
+  --square:url(assets/scenes/turning-clay.png);--square-y:53%
+}
+#desk #stage[data-setting=forest][data-ground="2"][data-scenery=aur_n1_r2_c1_v1][data-specialties~=argen] {
+  --square:url(assets/scenes/argen-yard.png)
+}
+#desk #stage[data-setting=forest][data-ground="2"][data-scenery=aur_n1_r2_c1_v2] {
+  --square:url(assets/scenes/woodland-lane.png)
+}
+#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=aur_n1_r2_v9][data-specialties~=varn] {
+  --square:url(assets/scenes/varn-pasture.png)
+}
+#desk #stage[data-setting=highland][data-ground="4"][data-scenery=aur_n1_r2_c2_v1][data-specialties~=livestock] {
+  --square:url(assets/scenes/mountain-fleece.png);--square-y:55%
+}
+#desk #stage[data-setting=highland][data-ground="4"][data-scenery=aur_n1_r2_c2_v2][data-specialties~=argen] {
+  --square:url(assets/scenes/argen-wedge.png);--square-y:50%
+}
+#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=bor_n1_r1_c1_v1][data-specialties~=argen] {
+  --square:url(assets/scenes/argen-slate.png);--square-y:50%
+}
+#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r1_c1_v2][data-specialties~=mythar] {
+  --square:url(assets/scenes/mythar-chest.png);--square-y:54%
+}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=bor_n1_r1_c2_v1][data-specialties~=clay] {
+  --square:url(assets/scenes/coil-jars.png);--square-y:55%
+}
+#desk #stage[data-setting=coast][data-ground="5"][data-scenery=bor_n1_r1_c2_v2][data-specialties~=elowen] {
+  --square:url(assets/scenes/elowen-cove.png);--square-y:47%
+}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=bor_n1_r1_v9][data-specialties~=dravine] {
+  --square:url(assets/scenes/dravine-light.png);--square-y:55%
+}
 #desk #stage[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c1_v1][data-specialties~=solith] {
-  --square:url(assets/scenes/solith-pass.png);
-  --square-y:76%
+  --square:url(assets/scenes/solith-pass.png);--square-y:76%
 }
-#desk #stage[data-setting=coast][data-scenery=aur_n1_r2_c2] {--square:url(assets/scenes/net-mending.png)}
-#desk #stage[data-setting=port][data-scenery=aur_n1_r2_c1] {--square:url(assets/scenes/stone-quay.png)}
-#desk #stage[data-setting=port][data-scenery=bor_n1_r1_c2] {
-  --square:url(assets/scenes/shaded-pier.png);
-  --square-y:40%
+#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r2_c1_v2][data-specialties~=keshite] {
+  --square:url(assets/scenes/keshite-cloth.png);--square-y:50%
+}
+#desk #stage[data-setting=forest][data-ground="2"][data-scenery=bor_n1_r2_v9][data-specialties~=fish] {
+  --square:url(assets/scenes/salt-crock.png);--square-y:56%
+}
+#desk #stage[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c2_v1][data-specialties~=ore] {
+  --square:url(assets/scenes/iron-pass.png);--square-y:50%
+}
+#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r2_c2_v2][data-specialties~=fibre] {
+  --square:url(assets/scenes/pasture-loom.png);--square-y:52%
 }
 #desk .cityPanel {word-break:keep-all;overflow-wrap:anywhere;scrollbar-color:#a46d44 #eed2a0;scrollbar-width:thin}
 #desk .cityPanel:focus-visible {outline:4px solid #175953;outline-offset:-8px}

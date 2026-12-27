@@ -622,8 +622,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const port=node?.port??sea
     const products=specialties(node)
     if(window.v44Places)stage.dataset.setting=window.v44Places.setting(here,geography,port)
-    // Maps share display names. Only a matching port flag and sea route justify a boarding scene.
-    stage.dataset.scenery=!view.large && node?.port===sea ? node.key??'' : ''
+    // A port can lack a sea route. Only connected docks show boarding equipment.
+    stage.dataset.sea=String(sea)
+    stage.dataset.scenery=!view.large && (!sea || node?.port) ? node?.key??'' : ''
     stage.dataset.specialties=node?.specialties?.join(' ')??''
     // A village's terrain label can differ from the tile where the player arrived.
     const tiles=geography?.map_tiles, tile=view.journey?.place?.tile

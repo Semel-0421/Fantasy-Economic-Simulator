@@ -252,7 +252,7 @@ The same small motif from the start returns, big and triumphant, at the end. Len
 - **제목과 손글씨 (2026-12-26):**
   - 사용자가 홍보 영상 끝에 게임 이름을 도트 로고로 넣되 게임 시작 화면에도 어울리게 해 달라고 했고, 시안 셋 가운데 셋째(왼쪽 접시에 세계, 오른쪽 접시에 금화를 올린 천칭)를 골랐어요. 아무 설명도 듣지 않은 검토자 셋이 모든 단어를 읽어 낸 뒤 확정했어요. 문구는 "Why Save the World When You Can Buy It?"이고 리본에 "A Fantasy Economic Sandbox"라고 써 있어요(DEC-157).
   - `blender/title.py`가 로고와 움직임을 그려요. 세계 쪽이 무거운 채로 천칭이 내려오고(2588장), "Why Save the World"가 단어마다 떠오르고(2612장), 금화 14개가 반대 접시에 떨어져 결국 기울고(2646~2700장), 그때 "When You Can"과 "Buy It?"이 떠올라요(2684, 2700장). 마지막 금화가 물음표의 점이 되고(2736장), 리본이 펼쳐지고(2732장), 금빛 글자 위로 빛이 지나가요(2764장). 2806장부터는 멈춰 있어요. 찍거나 내리치는 동작은 없어요.
-  - `python blender/title.py`가 게임에서 쓸 로고 두 장을 만들어요. 밝은 바탕용 `public/title/logo.png`(373×141)와 어두운 테두리를 두른 시작 화면용 `logo-edge.png`(380×149)예요. 글자는 Grenze Gotisch의 대체 글자(OpenType `ss01`)이고, 꺼내 쓰는 데 fontTools가 필요해요. 이 스크립트들에 새로 생긴 파이썬 의존성이에요.
+  - `python blender/title.py`가 게임에서 쓸 로고 두 장을 만들어요. 밝은 바탕용 `public/title/logo.png`(373×143)와 어두운 테두리를 두른 시작 화면용 `logo-edge.png`(380×151)예요. 2026-12-27부터 두 장 모두 최종 홍보 영상 R5의 마지막 제목과 같은 로고예요. 글자는 Grenze Gotisch의 대체 글자(OpenType `ss01`)이고, 꺼내 쓰는 데 fontTools가 필요해요. 이 스크립트들에 새로 생긴 파이썬 의존성이에요.
   - `blender/handwriting.py`가 마지막 글귀를 그려요. 글자마다 펜이 지나는 길을 따라 영상의 색 두 가지로 딱딱한 도트를 찍고, 도트마다 깃펜이 닿는 순간을 기억해요. 그래서 글자가 펜촉 옆에서 획을 긋는 순서대로 나타나요. "The end shall be great."에 있는 글자만 쓸 줄 알고, 다른 글자가 들어오면 알리고 멈춰요. `python blender/handwriting.py`는 게임에서 쓸 글귀 전체 그림 `public/title/end-en.png`를 만들어요.
   - 유튜브용 영상에 얹는 것은 `make_captions.overlays()`가 정해요. `captions.json`의 글귀 두 줄과 제목이에요. `captions.json`은 게임이 읽는 파일이라 그대로 뒀어요.
   - `python blender/sound.py --master --out out/film/sound-master.flac`이 영상 소리에 제목 효과음을 더해 48초로 섞어요. 이미 있고 출처를 적어 둔 파일만 썼어요. `encode.py --master en`은 `--sound`를 적지 않으면 이 파일을 써요.
@@ -294,7 +294,7 @@ The same small motif from the start returns, big and triumphant, at the end. Len
 - 아무 키나 클릭으로 건너뛰면 마지막 화면과 시작 메뉴가 바로 나와요.
 - '움직임' 설정이 꺼져 있으면 재생하지 않고 마지막 화면만 보여 줘요.
 - 글귀 두 줄을 글귀 시간표에 따라 플레이어의 언어로 그려요. 칸보다 긴 번역은 줄을 바꾸거나 자르지 않고 줄여서 맞춰요.
-- 0:43.5(2610장)부터 플레이어의 언어로 제목을 위쪽 가운데에 띄워요. 영어 제목은 로고 그림이에요. 오프닝의 마지막 화면 위에는 `Tools/opening/public/title/logo.png`, 시작 화면에는 `logo-edge.png`를 쓰고, 늘 정수배로 도트를 살려 키워요. `claude/v44-m2-verify`의 시작 화면에 2배로 얹어 본 자리는 왼쪽 180, 위 8, 크기 760×298이에요. 다른 언어의 제목은 아직 정하지 않았어요.
+- 0:43.5(2610장)부터 플레이어의 언어로 제목을 위쪽 가운데에 띄워요. 영어 제목은 로고 그림이에요. 오프닝의 마지막 화면 위에는 `Tools/opening/public/title/logo.png`, 시작 화면에는 `logo-edge.png`를 쓰고, 늘 정수배로 도트를 살려 키워요. `claude/v44-m2-verify`의 시작 화면에 2배로 얹어 본 자리는 왼쪽 180, 위 8, 크기 760×302이에요. 다른 언어의 제목은 아직 정하지 않았어요.
 - 영어 마지막 글귀는 그림 `Tools/opening/public/title/end-en.png`(280×60)를 2배로 키워 글귀 칸에 넣고 `captions.json`대로 왼쪽부터 드러내요. `fonts.json`에는 `"hand": true`로 표시돼 있어요.
 - 음량은 D2에 따라요.
 - 검사: 클라이언트의 Windows 점검 스크립트에 네 가지를 더해요. 영상이 끝나면 시작 메뉴가 나오는지, 끝나기 전에 키를 누르면 바로 시작 메뉴가 나오는지, 움직임이 꺼져 있으면 영상이 재생되지 않는지, 모든 출시 언어에서 글귀가 칸 안에 들어가는지.

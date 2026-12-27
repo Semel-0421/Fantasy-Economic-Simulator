@@ -108,16 +108,16 @@ pub fn part_year_share(capacity: i64, open_quota: i64, open_capacity: i64, weeks
     value.min(i64::MAX as u128) as i64
 }
 
-/// G3. share × par × preempt × fee / 1_000_000.
-pub fn right_fee(share: i64, par: i64, preempt: i64, fee: i64) -> i64 {
+/// G3. units × par × preempt × fee / 1_000_000.
+pub fn right_fee(units: i64, par: i64, preempt: i64, fee: i64) -> i64 {
     // Magnitudes in u128 (two products of two i64 each), the sign kept apart; rounds toward zero.
-    let negative = [share, par, preempt, fee]
+    let negative = [units, par, preempt, fee]
         .iter()
         .filter(|v| **v < 0)
         .count()
         % 2
         == 1;
-    let left = share.unsigned_abs() as u128 * par.unsigned_abs() as u128;
+    let left = units.unsigned_abs() as u128 * par.unsigned_abs() as u128;
     let right = preempt.unsigned_abs() as u128 * fee.unsigned_abs() as u128;
     let magnitude = mul_div_floor(left, right, 1_000_000).unwrap_or(u128::MAX);
     if negative {

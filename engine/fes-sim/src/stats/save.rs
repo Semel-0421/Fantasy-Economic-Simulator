@@ -169,6 +169,95 @@ fn write_section(
     }
 }
 
+/// The journal's lists, the filings and what else the statistics keep (feature `probe`).
+#[cfg(feature = "probe")]
+pub(crate) fn census(world: &WorldState, census: &mut crate::probe::census::Census) {
+    let journal = &world.journal;
+    census.list("journal.records", &journal.records);
+    census.list("journal.goods", &journal.goods);
+    census.list("journal.accruals", &journal.accruals);
+    census.list("journal.foreign", &journal.foreign);
+    census.count("journal.carriage_links", journal.carriage_links.len());
+    census.count("journal.freight_services", journal.freight_services.len());
+    let archived = world.journal_archive.closing_turns();
+    census.count("stats.archived_periods", archived.count());
+    let findings = world.journal_archive.reconciliation.values();
+    let findings = findings.map(|groups| groups.len());
+    census.count("stats.reconciliation", findings.sum());
+    census.count("stats.quarters", world.stats_history.quarters.len());
+    census.count("stats.years", world.stats_history.yearly.len());
+    let filings = || world.group_statements.rows.iter();
+    census.count("stats.filed_groups", filings().count());
+    let quarters = filings().map(|group| group.quarters.len());
+    census.count("stats.filed_quarters", quarters.sum());
+    let years = filings().map(|group| group.years.len());
+    census.count("stats.filed_years", years.sum());
+    census.count("stats.reported", world.group_statements.reported.len());
+    census.count("stats.newspaper_issues", world.newspapers.issues.len());
+    let freight = [
+        ("stats.freight_quarters", &world.freight_evidence),
+        ("stats.merchant_freight_quarters", &world.merchant_freight),
+        ("stats.venture_freight_quarters", &world.venture_freight),
+    ];
+    for (name, evidence) in freight {
+        census.count(name, evidence.quarters.len());
+    }
+    let vintages = world.facility_basis.vintages.values().map(Vec::len);
+    census.count("stats.facility_vintages", vintages.sum());
+}
+
+/// The bytes of each part of the section (feature `probe`).
+#[cfg(feature = "probe")]
+pub(crate) fn probe_section_parts(world: &WorldState) -> Vec<(&'static str, usize)> {
+    fn bytes(write: impl FnOnce(&mut Writer) -> io::Result<()>) -> usize {
+        let mut w = Writer::new(Vec::new());
+        write(&mut w).expect("writing to Vec");
+        w.into_inner().len()
+    }
+    let journal = |w: &mut Writer| {
+        (0..JOURNAL_PARTS)
+            .try_for_each(|part| write_journal_part(&world.journal, STATS_VERSION, part, w))
+    };
+    vec![
+        ("history", bytes(|w| world.stats_history.write(w))),
+        ("journal", bytes(journal)),
+        ("price_evidence", bytes(|w| world.price_evidence.write(w))),
+        ("loss_evidence", bytes(|w| world.loss_evidence.write(w))),
+        (
+            "carrying_loss",
+            bytes(|w| world.loss_evidence.carrying.write(w)),
+        ),
+        ("regional", bytes(|w| world.regional_evidence.write(w))),
+        ("production", bytes(|w| world.production_evidence.write(w))),
+        (
+            "statements",
+            bytes(|w| world.group_statements.rows.write(w)),
+        ),
+        (
+            "reported",
+            bytes(|w| world.group_statements.reported.write(w)),
+        ),
+        ("facility_basis", bytes(|w| world.facility_basis.write(w))),
+        ("fraud", bytes(|w| world.fraud.write(w))),
+        ("newspapers", bytes(|w| world.newspapers.write(w))),
+        ("bond_evidence", bytes(|w| world.bond_evidence.write(w))),
+        ("journal_archive", bytes(|w| world.journal_archive.write(w))),
+        (
+            "reconciliation",
+            bytes(|w| world.journal_archive.reconciliation.write(w)),
+        ),
+        ("inventory_notes", bytes(|w| world.inventory_notes.write(w))),
+        ("freight", bytes(|w| world.freight_evidence.write(w))),
+        (
+            "merchant_freight",
+            bytes(|w| world.merchant_freight.write(w)),
+        ),
+        ("venture_freight", bytes(|w| world.venture_freight.write(w))),
+        ("metal_years", bytes(|w| world.metal_years.write(w))),
+        ("series", bytes(|w| world.stats_series.write(w))),
+    ]
+}
+
 fn write_journal_links(journal: &Journal, version: i32, w: &mut Writer) -> io::Result<()> {
     if version >= CARRIAGE_LINKS_VERSION || !journal.foreign_household_sales.is_empty() {
         journal.foreign_household_sales.write(w)?;
@@ -737,7 +826,7 @@ wire_struct!(Journal {
     rate_spans: Vec<RateSpan>,
     ownership: Vec<OwnerChange>,
     goods_currencies: BTreeMap<usize, i32>,
-} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership, relocation_locations, relocation_cash_posted, week);
+} defaulting player_consignments, external_inventory_costs, player_sale_costs, quoted_purchases, withheld_resale_fees, foreign_household_sales, carriage_links, freight_services, merchant_ownership, titles, relocation_locations, relocation_cash_posted, week);
 
 mod intermediation;
 #[cfg(feature = "testing")]

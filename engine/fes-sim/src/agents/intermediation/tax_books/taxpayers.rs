@@ -1,12 +1,14 @@
 //! The company-tax unit and open period of posting parties at one turn, resolved once each
 //! while the world is only read.
 use super::jurisdiction;
+use crate::agents::facilities::OWNER_NPC;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxPeriodKey};
 use crate::agents::{AgentTable, ContractTable, FacilityTable, GroupTable};
 use crate::probe::Counter;
-use crate::stats::Account;
+use crate::stats::{Account, Lane, TitleChange};
 use crate::world::WorldState;
 use std::cell::Cell;
+use std::collections::BTreeMap;
 
 /// One answer per table row: not asked yet, or the answer.
 type Memo<T> = Vec<Cell<Option<Option<T>>>>;
@@ -32,6 +34,8 @@ pub(super) struct Taxpayers<'a> {
     world: &'a WorldState,
     turn: i32,
     memoised: bool,
+    /// The facilities that changed hands this turn, each with its changes in order.
+    titles: BTreeMap<i32, Vec<&'a TitleChange>>,
     merchants: Memo<Account>,
     facilities: Memo<Account>,
     groups: Memo<Account>,
@@ -56,7 +60,12 @@ impl<'a> Taxpayers<'a> {
     }
 
     pub(super) fn resolving(world: &'a WorldState, turn: i32) -> Self {
+        let mut titles = BTreeMap::<_, Vec<_>>::new();
+        for change in world.journal.title_changes(turn) {
+            titles.entry(change.facility).or_default().push(change);
+        }
         Self {
+            titles,
             world,
             turn,
             memoised: false,
@@ -69,6 +78,20 @@ impl<'a> Taxpayers<'a> {
 
     pub(super) fn is_memoised(&self) -> bool {
         self.memoised
+    }
+
+    /// The quarterly taxpayer of an account when the posting at `index` of `lane` was made: a
+    /// facility that changed hands later in the turn answered to the holder it had then.
+    pub(super) fn at(&self, account: Account, (lane, index): (Lane, usize)) -> Option<Account> {
+        let changes = match account {
+            Account::Facility(row) => self.titles.get(&row),
+            _ => None,
+        };
+        match changes.and_then(|all| all.iter().find(|change| change.follows(lane, index))) {
+            Some(held) if held.owner == OWNER_NPC => self.active(Account::Group(held.group)),
+            Some(_) => None,
+            None => self.active(account),
+        }
     }
 
     /// The quarterly taxpayer of an account at this turn.
@@ -87,13 +110,12 @@ impl<'a> Taxpayers<'a> {
         }
     }
 
-    /// The open period of the actor's taxpayer at this turn and its jurisdiction currency.
-    pub(super) fn jurisdiction(&self, actor: Account) -> Option<(TaxPeriodKey, i32)> {
+    /// The open period of a taxpayer at this turn and its jurisdiction currency.
+    pub(super) fn jurisdiction(&self, taxpayer: Account) -> Option<(TaxPeriodKey, i32)> {
         let (world, turn) = (self.world, self.turn);
         if !self.memoised {
-            return jurisdiction(world, actor, turn);
+            return jurisdiction(world, taxpayer, turn);
         }
-        let taxpayer = self.active(actor)?;
         let group = match taxpayer {
             Account::Group(group) => group,
             _ => -1,

@@ -12,6 +12,7 @@ use crate::agents::{
     FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable, ShortTable,
 };
 use crate::clock::WEEKS_PER_YEAR;
+use crate::economy::mining_rights::FeeSaving;
 use crate::stats::{transfer, transfer_from_buffer, Account, Accrual, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
@@ -39,7 +40,7 @@ pub struct Upkeep<'a> {
     /// A full week's costs of a seasonal facility, else 0.
     pub seasonal_cost: &'a [i64],
     /// By facility: what a mine keeps for its next right.
-    pub fee_savings: &'a BTreeMap<usize, i64>,
+    pub(crate) fee_savings: &'a BTreeMap<usize, FeeSaving>,
     /// Per group: dividends received this week.
     pub group_dividend: &'a mut [i64],
     pub bankrupt: &'a mut Vec<usize>,
@@ -156,11 +157,13 @@ impl Upkeep<'_> {
             );
             let facilities = world.get::<FacilityTable>();
             let owner = facilities.owner[f];
+            let saving = self.fee_savings.get(&f).copied().unwrap_or_default();
             let buffer = match self.seasonal_cost[f] {
                 0 => dividend_buffer(config, upkeep + self.input_cost[f]),
                 week => week * i64::from(WEEKS_PER_YEAR),
             }
-            .saturating_add(self.fee_savings.get(&f).copied().unwrap_or(0));
+            .saturating_add(saving.part)
+            .max(saving.floor);
             if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
                 let dividend =
                     Fx::mul_int_clamped(facilities.cash[f] - buffer, config.dividend_share.raw());

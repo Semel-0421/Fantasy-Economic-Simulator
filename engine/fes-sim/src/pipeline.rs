@@ -145,7 +145,7 @@ impl TurnPipeline {
         now: &mut dyn FnMut() -> f64,
     ) -> Result<Vec<(&'static str, f64)>, SimError> {
         let mut times = Vec::with_capacity(self.systems.len() + 9);
-        crate::turn_opening::start_systems(ctx)?;
+        ctx.timed("turn/opening", crate::turn_opening::start_systems)?;
         let mut i = 0;
         while i < self.systems.len() {
             let phase = self.systems[i].phase();
@@ -159,8 +159,8 @@ impl TurnPipeline {
             dispatch_phase(ctx)?;
             times.push(("dispatch", now() - start));
         }
-        finish_turn(ctx)?;
-        crate::probe::record_sizes(ctx);
+        ctx.timed("turn/end", finish_turn)?;
+        ctx.timed("turn/record_sizes", |ctx| crate::probe::record_sizes(ctx));
         Ok(times)
     }
 

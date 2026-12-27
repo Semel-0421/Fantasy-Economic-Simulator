@@ -186,6 +186,18 @@ impl Simulation {
         self.ctx.world.probe().calls()
     }
 
+    /// Feature `probe`: how many entries the lists of the world hold, and how many still act.
+    #[cfg(feature = "probe")]
+    pub fn probe_census(&self) -> Vec<crate::probe::census::Entries> {
+        crate::probe::census::Census::of(&self.ctx)
+    }
+
+    /// Feature `probe`: the bytes of each part of the saved statistics section.
+    #[cfg(feature = "probe")]
+    pub fn probe_statistics_parts(&self) -> Vec<(&'static str, usize)> {
+        crate::stats::probe_section_parts(&self.ctx.world)
+    }
+
     /// What the Commands phase would answer for `cmd` now, without applying it (a UI preview,
     /// C# calling `ICommand.Validate`). Runs `prepare` then `validate`, then puts the unsaved
     /// bond-offer cache back as it was, so a preview leaves no trace in the coming turn (unlike

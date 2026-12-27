@@ -117,19 +117,23 @@ async function test(){
       const stage=document.getElementById('stage')
       stage.parentElement.id='desk'
       const atlas=createAtlas({stage,safe:String,button:()=>'',icon:()=>'',goodsIcon:()=>'',label:()=>''})
-      async function visit(key,terrain,{port=false,sea=port,specialties=[],large=false,tile=1,kind=terrain===5?'city':'village'}={}){
+      async function visit(key,terrain,{port=false,sea=port,specialties=[],large=false,river=false,tile=1,kind=terrain===5?'city':'village'}={}){
         const nodes=[{id:0,name:'Home',kind,key,port,specialties,terrain:'forest'}]
         const routes=sea?[{from:1,to:0,terrain:3}]:[]
         const view={node:0,city:'Home',large,journey:{active:false,place:{tile}},atlas:{nodes,routes,localListings:[]}}
-        const map_tiles={node:[-1,0],terrain:[terrain,terrain],river:[false,false]}
+        const map_tiles={node:[-1,0],terrain:[terrain,terrain],river:[false,river]}
         await atlas.prepare(view,{rpc:async()=>({nodes,map_tiles})})
         stage.dataset.view='city'
         atlas.city(view)
         const image=()=>getComputedStyle(stage).backgroundImage
-        const scene=image().match(/([\w-]+\.png)/)?.[1]
+        const scene=image().match(/([\w-]+\.(?:png|webp))/)?.[1]
         stage.dataset.view='market'
         return [scene,image().includes('parcel.png')]
       }
+      const paths=window.files
+      const grove='assets/scenes/regions/k0n0r0-v2-river-timber.webp'
+      window.files={[grove]:grove}
+      const groveSite={large:true,river:true,specialties:['timber']}
       const results=[
         await visit('aur_n1_r1_v9',0,{specialties:['produce','luneth']}),
         await visit('aur_n1_r2_v9',1,{specialties:['livestock','varn']}),
@@ -157,8 +161,15 @@ async function test(){
         await visit('aur_n1_r2_c2_v2',4,{specialties:['argen']}),
         await visit('bor_n1_r1_c1_v1',0,{specialties:['argen']}),
         await visit('bor_n1_r1_c2_v2',5,{kind:'village',specialties:['elowen']}),
-        await visit('bor_n1_r1_c2_v2',5,{kind:'village',specialties:['elowen'],large:true})
+        await visit('bor_n1_r1_c2_v2',5,{kind:'village',specialties:['elowen'],large:true}),
+        await visit('k0n0r0c0v0',2,groveSite),
+        await visit('k0n0r0c0v0',2,{...groveSite,large:false}),
+        await visit('k0n0r0c0v0',2,{...groveSite,river:false}),
+        await visit('k0n0r0c0v0',2,{...groveSite,tile:0}),
+        await visit('k0n0r0c0v0',2,groveSite),
+        await visit('aur_n1_r1_c1',2,{kind:'city'})
       ]
+      window.files=paths
       stage.parentElement.removeAttribute('id')
       stage.replaceChildren()
       return results
@@ -175,7 +186,9 @@ async function test(){
       ['tidal-lane.png',false],['town.png',false],
       ['saffra-beds.png',false],['meadow-pixel.png',false],['meadow-pixel.png',false],
       ['argen-wedge.png',false],['argen-slate.png',false],
-      ['elowen-cove.png',false],['coast-pixel.png',false]
+      ['elowen-cove.png',false],['coast-pixel.png',false],
+      ['k0n0r0-v2-river-timber.webp',false],['forest-pixel.png',false],['forest-pixel.png',false],
+      ['forest-pixel.png',false],['k0n0r0-v2-river-timber.webp',false],['bread-gate.png',false]
     ])
     // Keep the exact suffix when today's three recommendations all bypass it.
     assert.deepEqual(await page.evaluate(async()=>{

@@ -17,6 +17,24 @@ assert.equal(setting({...village,kind:'city'},map(0),false),'town')
 assert.equal(window.v44Places.marketName('port'),'항구 시장')
 assert.equal(window.v44Places.marketName('coast'),'해안 장터')
 assert.equal(window.v44Places.marketName(undefined),'시장 시세')
+const region='assets/scenes/regions/'
+const pictures=['k0n1r0-v2-timber','k0n1r0-v2-solith','k0n1r0-v2-river-timber','k0n1r0-c2','k0n0r0-p2-river']
+  .map(key=>region+key+'.webp')
+for(const file of pictures)window.files[file]=file
+const painted=(options={})=>{
+  const {key='k0n1r0c0v2',kind='village',port=false,sea=port,river=false,ground=2,specialties=['timber']}=options
+  return window.v44Places.regionalScene({id:5,kind},{id:5,key,port,specialties},ground,river,sea)
+}
+assert.equal(painted(),pictures[0])
+for(const specialties of [['solith','timber'],['timber','solith']])
+  assert.equal(painted({specialties}),pictures[1])
+assert.equal(painted({river:true}),pictures[2])
+assert.equal(painted({key:'k0n1r0c0',kind:'city'}),pictures[3])
+assert.equal(painted({key:'k0n0r0c0',kind:'city',port:true,river:true}),pictures[4])
+for(const options of [{key:'aur_n1_r1_v9'},{key:'k0n1r0c0'},{key:'k0n1r0c0v22'},{key:'k0n1r0c0v2/..'},
+  {key:'k0n1r1c0v2'},{specialties:['solith_plate']},{specialties:[]},{ground:0},{ground:''},
+  {ground:'2'},{sea:true},{port:true},{key:'k0n0r0c0',kind:'city',port:true,river:true,sea:false}])
+  assert.equal(painted(options),'',JSON.stringify(options))
 const market=[{name:'grain@low',stock:1},{name:'grain@mid',stock:0},{name:'fish@low',stock:2}]
 const localGoods=window.v44Places.specialties(market,['grain','unknown'])
 assert.deepEqual(localGoods,market.slice(0,2))

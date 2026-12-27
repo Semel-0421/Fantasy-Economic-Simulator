@@ -621,14 +621,20 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const sea=view.atlas.routes.some(r=>r.terrain===3 && (r.from===here.id || r.to===here.id))
     const port=node?.port??sea
     const products=specialties(node)
-    if(window.v44Places)stage.dataset.setting=window.v44Places.setting(here,geography,port)
     // A port can lack a sea route. Only connected docks show boarding equipment.
     stage.dataset.sea=String(sea)
     stage.dataset.scenery=!view.large && (!sea || node?.port) ? node?.key??'' : ''
     stage.dataset.specialties=node?.specialties?.join(' ')??''
     // A village's terrain label can differ from the tile where the player arrived.
     const tiles=geography?.map_tiles, tile=view.journey?.place?.tile
-    stage.dataset.ground=tiles?.node[tile]===here.id ? tiles.terrain[tile] : ''
+    const ground=tiles?.node[tile]===here.id ? tiles.terrain[tile] : ''
+    stage.dataset.ground=ground
+    if(window.v44Places){
+      stage.dataset.setting=window.v44Places.setting(here,geography,port)
+      const file=view.large||view.story ? window.v44Places.regionalScene(here,node,ground,tiles?.river?.[tile],sea) : ''
+      stage.style.setProperty('--square',file?'url('+file+')':'')
+      stage.style.setProperty('--square-y',file?'82%':'')
+    }
     stage.innerHTML=`<div class="townSign ${port?'coast':here.kind}">
       <img alt="" src="assets/map/towns/${here.kind}.png">
       <div><small>${kindLabel[here.kind]}${sea?' · 바닷길 연결':port?' · 항구':''}${(node?.international??here.internationalBank)?' · 국제은행':''}</small>

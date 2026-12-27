@@ -10,6 +10,30 @@ window.v44Places=(()=>{
     return ground==='mountain'||ground==='hills'?'highland':'meadow'
   }
 
+  // On the large map, key a scene to the district, arrival tile and actual work.
+  function regionalScene(here,node,ground,river,sea){
+    const match=/^(k[0-4]n[0-4]r[01])c[0-4](v[0-4])?$/.exec(node?.key)
+    if(!match || node.id!==here.id || node.port!==sea || !Number.isInteger(ground) || ground<0 || ground>5)return ''
+    const village=here.kind==='village'
+    if(here.kind!==(match[2]?'village':'city') || (village && sea))return ''
+    const kind=sea?'p':village?'v':'c'
+    const stem='assets/scenes/regions/'+match[1]+'-'+kind+ground+(river?'-river':'')
+    const picture=tail=>{
+      const file=stem+tail+'.webp'
+      return window.files?.[file]?file:''
+    }
+    if(!village)return picture('')
+    // Try the local specialty before the staple, regardless of the engine's list order.
+    const staple=['grain','livestock','timber','stone','ore','fish'][ground]
+    const goods=node.specialties??[]
+    for(const good of goods){
+      if(good===staple || !/^[a-z]+$/.test(good))continue
+      const file=picture('-'+good)
+      if(file)return file
+    }
+    return goods.includes(staple)?picture('-'+staple):''
+  }
+
   function frontage(view,safe,columns=6){
     if(!inSettlement(view)||view.story?.ended)return ''
     const doors=[]
@@ -120,7 +144,7 @@ window.v44Places=(()=>{
         'This calendar covers local harvests. Check the market for current stocks and prices.')+'</small></div>'
   }
 
-  return {setting,frontage,stops,recent,partial,harvestTitle,harvestLink,harvest,
+  return {setting,regionalScene,frontage,stops,recent,partial,harvestTitle,harvestLink,harvest,
     marketName:place=>markets[place]??'시장 시세',
     specialties:(rows,names)=>rows.filter(row=>names.includes(row.name.split('@')[0]))
   }

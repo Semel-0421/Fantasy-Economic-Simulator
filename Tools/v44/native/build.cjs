@@ -31,10 +31,13 @@ buildSync({entryPoints:[path.join(__dirname,'mapgen/gen/layout_worker.ts')],
 const paths = {}
 for (const dir of ['art','assets']) {
   for (const item of fs.readdirSync(input(dir),{recursive:true})) {
-    if (!item.endsWith('.png')) continue
+    const webp=item.endsWith('.webp')
+    if (!item.endsWith('.png') && !webp) continue
     const key = dir+'/'+item.replaceAll('\\','/')
-    if (!fs.readFileSync(input(key)).subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')))
-      throw Error('Missing PNG or Git LFS object: '+key)
+    const header=fs.readFileSync(input(key)).subarray(0,12)
+    const valid=webp ? header.toString('ascii',0,4)==='RIFF' && header.toString('ascii',8)==='WEBP'
+      : header.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))
+    if (!valid) throw Error('Missing image or Git LFS object: '+key)
     fs.mkdirSync(path.dirname(output(key)),{recursive:true})
     fs.copyFileSync(input(key),output(key))
     if (dir==='assets') paths[key]=key

@@ -8,7 +8,7 @@ const {spawn} = require('node:child_process')
 const assert = require('node:assert/strict')
 const {chromium} = require('playwright-core')
 
-const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'}
+const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp'}
 
 class Bridge {
   static async start(env={},dir=fs.mkdtempSync(path.join(os.tmpdir(),'v44-live-'))){

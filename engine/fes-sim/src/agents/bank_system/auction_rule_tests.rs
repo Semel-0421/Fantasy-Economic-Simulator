@@ -342,7 +342,7 @@ fn sell_the_share_short(rig: &mut Rig, seller: impl Fn(i32) -> i32) -> i32 {
 /// The write-off pays the bid out of the deposit that covers the short's margin and the arrears.
 #[test]
 fn the_arrears_leave_the_players_hands_before_the_write_off_closes_their_short() {
-    for carried in [0, 25] {
+    for carried in [0, 25, -5] {
         let mut rig = Rig::without_buyers();
         let f = rig.f;
         rig.sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = -40;
@@ -354,8 +354,9 @@ fn the_arrears_leave_the_players_hands_before_the_write_off_closes_their_short()
         let world = &mut rig.sim.context_mut().world;
         let purse = purse_of_bank(world, bank);
         let held = margin + bid + 40 - carried;
-        world.get_mut::<PlayerState>().coins.fill(held + carried);
+        world.get_mut::<PlayerState>().coins.fill(held);
         assert_eq!(deposit(world, purse, bank, held), held);
+        world.get_mut::<PlayerState>().coins.fill(carried);
         world.get_mut::<AuctionTable>().player_bid[0] = bid;
         let coins = rig.coins();
 

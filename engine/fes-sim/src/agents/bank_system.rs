@@ -648,16 +648,14 @@ impl Bank<'_> {
     fn player_means(&self, continent: i32) -> i64 {
         let accounts = self.player_deposits(continent).into_iter();
         let deposits: i64 = accounts.map(|a| spendable_in(self.world, self.r, a)).sum();
-        let coins = self.world.get::<PlayerState>().coins[continent as usize];
-        coins.max(0).saturating_add(deposits)
+        self.world.get::<PlayerState>().coins[continent as usize].saturating_add(deposits)
     }
 
     /// Brings `amount` of the player's `player_means` into the returned purse: the deposits give
     /// what the coins carried lack.
     fn gather(&mut self, continent: i32, amount: i64) -> Account {
         let purse = Account::Player(continent);
-        let carried = self.world.get::<PlayerState>().coins[continent as usize];
-        let mut rest = (amount - carried.max(0)).max(0);
+        let mut rest = (amount - self.world.get::<PlayerState>().coins[continent as usize]).max(0);
         for account in self.player_deposits(continent) {
             let draw = rest.min(spendable_in(self.world, self.r, account));
             rest -= pay_from(self.world, account, purse, draw, TransferKind::Withdraw);

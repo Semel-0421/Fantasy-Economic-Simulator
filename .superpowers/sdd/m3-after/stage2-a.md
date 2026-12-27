@@ -44,3 +44,95 @@ Everything else in the commit is under `#[cfg(feature = "probe")]`, item by item
 | `probe.rs`, `probe/census.rs` | the module `census` |
 
 These functions take `&self`; they read and count, and only the measuring program calls them.
+
+## Part 2: the shelf lots. Stopped at point 4: a conflict for the user
+
+**The design fixes the order of sale by arrival, and joining inside that order (R1, R2) leaves the growth.** Joined at the end of year 3 under R2, 796,237 lots are left of 901,375. The repair is therefore not in the engine. A tested draft of R2 is kept beside this report.
+
+### What the design says
+
+- `Docs/superpowers/specs/2026-12-09-wholesaler-design.md:17` **Decided**: "Household surplus has priority, followed by consignment order."
+- The same file, line 23, *Proposed*: "Use turn and a persisted sequence for ties. **Merge only adjacent compatible entries with the same owner, terms, priority and pledge state when FIFO is preserved.**"
+- The same file, line 27: "An uncollected reservation restores the original owner and priority."
+- `Docs/superpowers/plans/2026-12-09-wholesaler.md:23`: "Household priority, then persisted FIFO."
+
+### (c) What joining leaves
+
+Large set, seed 1, unrepaired engine, counted on the shelf at the year ends. "Price apart": equal owner, intake price, currency and kind of cost, the cost summed. "Owner only": price and cost summed too, the least any rule can leave.
+
+| Lots left | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| as they are | 445,567 | 683,189 | 901,375 |
+| R1, price apart | 400,336 | 603,720 | 796,712 |
+| R2, price apart | 400,060 | 603,409 | 796,237 |
+| R2, owner only | 354,471 | 560,436 | 751,120 |
+| arrival counted by quarter, price apart | – | 269,691 | 308,706 |
+| arrival counted by quarter, owner only | – | 117,449 | 149,316 |
+| R3, price apart | 220,289 | 210,448 | 221,516 |
+| R3, owner only | 36,952 | 36,330 | 36,626 |
+
+Without the lots of the facilities a bank holds (taken off the shelf before counting):
+
+| Lots left | Year 2 | Year 3 |
+|---|---:|---:|
+| as they are | 584,124 | 707,553 |
+| R2, price apart | 509,337 | 614,067 |
+| R2, owner only | 468,160 | 572,332 |
+| arrival counted by quarter, price apart | 231,080 | 246,572 |
+| arrival counted by quarter, owner only | 102,467 | 120,143 |
+| R3, price apart | 179,952 | 178,757 |
+| R3, owner only | 33,999 | 33,415 |
+
+- Strict likeness (equal cost for each unit) joins almost nothing: 856,484 left in year 3 under R2.
+- **Why R2 fails:** several producers of one good deliver to one shelf every week, so another owner's entry nearly always lies between. In year 3, 653,819 of the lots lie on 1,916 shelves with three or more owners; the fullest shelf has 13,533.
+- The banks' facilities make 43 % of the growth from year 2 to 3 (94,757 of 218,186, with the facilities seized in that year). The repair of the auctions helps, and the rest still grows.
+- "By quarter" is an estimate: the save holds no date for a lot, so the entries made in a year are cut into four equal parts.
+- **Year 10 is not measured.** The saves of B1 are deleted and this order allows no ten-year run. B1 counted 212,569 different (shelf, owner, price, currency) among 1,776,061 lots in year 10, which is near what R3 with the price apart would leave there.
+
+### (a) Where the entries come from
+
+| Entries made in the year | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| all | 591,035 | 563,856 | 550,081 |
+| production (`production/job/output.rs:614`, `:615`) | 562,795 | 549,689 | 538,842 |
+| every other path together | 28,240 | 14,167 | 11,239 |
+
+Production makes 95 % to 98 %. The others, largest first in year 3: estates of merchants, household purses, merchants' own sales, town requests (`exits/estate.rs:798`, `purses_systems.rs:296`, `job_sales.rs:252`, `:468`, `job_requests.rs:461`). A split by a reservation or a pledge makes no entry: both are maps by arrival sequence. No player acts in these runs. All rows: `stage2-a-lot-sites.csv`.
+
+### (b) A part that is restored
+
+It goes back into its own entry, or its entry returns at its own place (`LotBook::restore`, `lots.rs:1138`; test `restore_keeps_sequence`). No fault. The counter `shelf_lots_restored` has nothing to do with the lot book: it counts the scratch copy of the bid pass (`demand_forecast/bid_pass.rs`, `Ledger::shelf`), which is set back at each new round. In the three years `restore` was not called once.
+
+### (d) What joining does to the cost and tax basis
+
+- The sum of whole lots is exact, to the coin and to the raw Q16 unit of the tax cost.
+- `allocate` rounds a sold share down and leaves the remainder with the units that stay. So a later partial sale can carry up to one coin (book, group) or one raw unit (tax) less or more than from separate lots. The total over all sales is equal.
+- `InventoryBasis::joined` is **not** fit for this: it drops the group and tax lines of an earlier owner. The draft uses its own exact sum.
+- Joined lots also change roundings made for each lot: the largest remainder in spoilage, the exchange need of a foreign lot, and the lower of cost and price in the assets of a partnership (that one is a minimum for each lot, so summing prices would change it by more than a rounding).
+
+### (e) Who walks the lots
+
+| Need | Readers |
+|---|---|
+| a sum for each shelf and owner is enough | `cell_titles`, `shelf_offer`, `buyable_units` (`lots/cursor.rs`); `owned_by`, `available_to` (`lots/queries.rs`); `Ledger::shelf` and `allocate` (`bid_pass.rs:811`, `:871`); `assess_storage_week` (`storage.rs:119`, units × intake price); `finance_candidates_in` (`pledges.rs:36`); `market_inventory` (`stats/inventory.rs:132`); `foreign_sales_by_cell` (`succession.rs:162`) |
+| units before a place in the order | `pick` (`lots.rs`), `Cursor::step` (`cursor.rs:56`), `ahead` (`offer.rs:908`), `units_before` (`queries.rs:173`), `collateral_value`, `pledge` (`pledges.rs:68`, `:80`) |
+| each lot (cost, rounding or one decision for each) | `buy` (`reprice.rs:144`), settlement, merchants' `settle_fill`, production `buy_input`, `spoil_with_owners`, `survey_cell`, tax books `for_each_basis`, partnership `goods_value`, relocation quote, `stock_with` (`remote_sale.rs:409`), hiring survey |
+
+**A warning for any rule that joins.** Remote sale and the hiring survey take one decision for each lot in a quarter, limited to the room of one vehicle. One large lot would get one sale where its fragments got several. Such a rule has to offer the rest of a lot again.
+
+### The conflict, for the user
+
+FIFO between owners can only be kept by keeping every delivery that another owner's delivery follows. These are the ways out:
+
+| Choice | What changes in the game | Lots |
+|---|---|---|
+| **A. Arrival counts by quarter** (my recommendation) | Inside one quarter an owner's deliveries sell together, in the order of the first one; between quarters the order stays | about a third in year 3, and under a fifth of the yearly growth |
+| B. One entry for each owner (R3) | An owner whose stock never sells out keeps the first place for good, and owners behind it may never sell | flat |
+| C. One entry for each owner, sales shared out by stock | A new rule of sale; no first place at all | flat |
+| D. Order stays as it is | Nothing; only the readers of the first group above can be made cheaper | grows |
+
+### The draft of R2
+
+`stage2-a-join-draft.patch`, against `62d6847e`: a weekly join at the end of the turn. A lot that is reserved, pledged, in custody, tagged by a receipt or part of an estate neither joins nor lets others join across it. The save format stays. Its 7 unit tests, the test of an old save with separate lots, and the other tests of `markets::lots` and `owned_lots` pass. The five-year runs and the run of the large set were **not** made for it. Choices A and B need only another test of what may join.
+
+The auctions: `lot_owners()` and what `PendingTitles` reads are unchanged.

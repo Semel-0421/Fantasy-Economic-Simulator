@@ -333,6 +333,7 @@ counters! {
     HireRowPlansBuilt => "queue_facility_hires.row_plans_built",
     HireRowPlansReused => "queue_facility_hires.row_plans_reused",
     FacilityStockSharedLines => "facility_stock.shared_lines",
+    LiensTaken => "credit.liens.taken",
     ExitStockBuild => "closing.cargo_index.builds",
     ExitStockLookup => "closing.cargo_index.lookups",
     ExitStockScan => "closing.cargo_index.full_scans",

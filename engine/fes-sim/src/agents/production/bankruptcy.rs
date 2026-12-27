@@ -4,11 +4,14 @@
 use crate::agents::asset_prices::Refs;
 use crate::agents::cargo::warehouse_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
+use crate::agents::loans::find_npc_loan;
 use crate::agents::private_banks::lender::LenderId;
 use crate::agents::requests::settle::leave_board;
 use crate::agents::requests::RequestBoard;
 use crate::agents::share_capital::{note_bankruptcy_price, with_desk};
-use crate::agents::{AuctionTable, CargoTable, FacilityTable, IncomeTaxState, NpcLoanTable};
+use crate::agents::{
+    AuctionTable, CargoTable, FacilityTable, GroupTable, IncomeTaxState, NpcLoanTable,
+};
 use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::events::EventBus;
@@ -89,42 +92,22 @@ fn close_idle_fee_account(world: &mut WorldState, f: usize) {
 }
 
 fn take_over(ctx: &mut SimContext, f: usize) {
-    let db = Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
-    let was_player = ctx.world.get::<FacilityTable>().owner[f] == OWNER_PLAYER;
-    if was_player {
-        auction_players_facility(ctx, f, turn + db.config.lost_warehouse_weeks);
-        return;
-    }
-    if crate::agents::loans::find_npc_loan(&ctx.world, f as i32).is_some() {
-        if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
-            close_idle_fee_account(&mut ctx.world, f);
-        }
-        seize_facility(ctx, f);
-        let facilities = ctx.world.get_mut::<FacilityTable>();
-        facilities.loss_years[f] = 0;
-        let until = facilities.warehouse_claim_until[f];
-        ctx.events.publish(FacilityBankrupt {
-            facility: f as i32,
-            was_player_owned: false,
-            warehouse_claim_until: until,
-            turn,
-        });
-        return;
-    }
     let facilities = ctx.world.get::<FacilityTable>();
-    let group = facilities.group[f];
-    let new_cash = start_cash(ctx, f);
-    let needed = new_cash.saturating_sub(facilities.cash[f]).max(0);
-    if group < 0 || ctx.world.get::<crate::agents::GroupTable>().cash[group as usize] < needed {
+    if facilities.owner[f] == OWNER_PLAYER {
+        let claim = ctx.services.database.config.lost_warehouse_weeks;
+        auction_off(ctx, f, Some(turn + claim));
         return;
     }
-    let previous_group = facilities.group[f];
-    crate::stats::statement_history::force_discovery(
-        &mut ctx.world,
-        &mut ctx.events,
-        previous_group,
-    );
+    let group = facilities.group[f];
+    let needed = start_cash(ctx, f).saturating_sub(facilities.cash[f]).max(0);
+    let cash = &ctx.world.get::<GroupTable>().cash;
+    let refills = group >= 0 && cash[group as usize] >= needed;
+    if !refills || find_npc_loan(&ctx.world, f as i32).is_some() {
+        auction_off(ctx, f, None);
+        return;
+    }
+    crate::stats::statement_history::force_discovery(&mut ctx.world, &mut ctx.events, group);
     leave_board(&mut ctx.world, &mut ctx.events, turn, f);
     close_idle_fee_account(&mut ctx.world, f);
     let facilities = ctx.world.get_mut::<FacilityTable>();
@@ -147,20 +130,26 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     });
 }
 
-/// A player's bankrupt facility goes to its nation's auction like a seized one, with no loan to
-/// repay (K9); what the player left in its warehouse stays theirs until `claim_until`.
-fn auction_players_facility(ctx: &mut SimContext, f: usize, claim_until: i32) {
+/// The bank takes a bankrupt facility and auctions it: one with a loan to repay, or without one a
+/// player's or an NPC's whose group cannot fill its cash (K9). What a player left in the
+/// warehouse stays theirs until `players_claim`.
+fn auction_off(ctx: &mut SimContext, f: usize, players_claim: Option<i32>) {
     let turn = ctx.turn();
-    close_idle_fee_account(&mut ctx.world, f);
+    if ctx.world.get::<FacilityTable>().owner[f] != OWNER_BANK {
+        close_idle_fee_account(&mut ctx.world, f);
+    }
     seize_facility(ctx, f);
     let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.loss_years[f] = 0;
-    facilities.repurposable[f] = 1;
-    facilities.warehouse_claim_until[f] = claim_until;
+    if let Some(until) = players_claim {
+        facilities.repurposable[f] = 1;
+        facilities.warehouse_claim_until[f] = until;
+    }
+    let warehouse_claim_until = facilities.warehouse_claim_until[f];
     ctx.events.publish(FacilityBankrupt {
         facility: f as i32,
-        was_player_owned: true,
-        warehouse_claim_until: claim_until,
+        was_player_owned: players_claim.is_some(),
+        warehouse_claim_until,
         turn,
     });
 }
@@ -174,8 +163,8 @@ pub fn restart_facility(books: &mut IncomeTaxState, f: usize, cash: i64) {
     books.facility_dividends[f] = 0;
 }
 
-/// The bank takes a facility whose NPC loan failed, or a player's bankrupt one, and auctions it
-/// (DEC-037, DEC-039, K9).
+/// The bank takes a facility whose NPC loan failed, or a bankrupt one without a loan, and auctions
+/// it (DEC-037, DEC-039, K9).
 pub fn seize_facility(ctx: &mut SimContext, f: usize) {
     let db = Arc::clone(&ctx.services.database);
     let turn = ctx.turn();
@@ -196,7 +185,7 @@ pub fn seize_facility_in(
     f: usize,
 ) {
     let db = r.db;
-    let row = crate::agents::loans::find_npc_loan(world, f as i32);
+    let row = find_npc_loan(world, f as i32);
     let lender = row.map_or_else(
         || {
             LenderId(

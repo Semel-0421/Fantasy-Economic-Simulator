@@ -91,8 +91,8 @@ SYS-BANKING) are implemented.
   `FacilityTableV1Migration` writes an unset cash that `ProductionSystem.OnLoaded` replaces with the tier's
   starting cash). After the production job and the warehouse overflow sale, `FacilityUpkeepJob` (Burst)
   charges upkeep and lists bankrupt facilities. Bankruptcy resets the row (NPC owner, automated, starting
-  cash), sets the warehouse claim for a player facility and publishes `FacilityBankrupt`; an expired claim
-  clears the warehouse and publishes `LostWarehouseCleared`.
+  cash) when the group can pay for it, else the bank takes the facility and auctions it (SYS-BANKING); it sets the
+  warehouse claim for a player facility and publishes `FacilityBankrupt`; an expired claim clears the warehouse and publishes `LostWarehouseCleared`.
   Unsold shelf lots, reserved and agency lots too, do not hold a bankruptcy: they stay in the facility's name. A
   secured bill or a request in flight does. A storage debt is a charge on the lots and stays with them; a facility
   without a lot on a shelf has its debt written off against the market's operator.

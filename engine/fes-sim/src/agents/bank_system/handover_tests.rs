@@ -9,7 +9,7 @@ use crate::agents::intermediation::tax::{
 use crate::agents::intermediation::{GroupMetadata, TaxRegime};
 use crate::agents::money_ledger::family_at;
 use crate::agents::order_system::OrderSystem;
-use crate::agents::production::bankruptcy::go_bankrupt;
+use crate::agents::production::bankruptcy::{go_bankrupt, FacilityBankrupt};
 use crate::agents::requests::settle::land_flights;
 use crate::agents::{BillRoom, ContractTable, NpcLoanTable, OrderTable};
 use crate::economy::markets::{InventoryBasis, LotFill};
@@ -27,16 +27,25 @@ enum Failing {
     Player,
     Borrower,
     Independent,
+    /// Its group cannot fill its cash.
+    Poor,
+    Groupless,
 }
 
-const FAILING: [Failing; 3] = [Failing::Player, Failing::Borrower, Failing::Independent];
+const FAILING: [Failing; 5] = [
+    Failing::Player,
+    Failing::Borrower,
+    Failing::Independent,
+    Failing::Poor,
+    Failing::Groupless,
+];
 
 impl Rig {
     fn with_storage_fee() -> Self {
         Self::with(|db| db.config.market_storage_permille_per_week = 7)
     }
 
-    /// The facility back in private hands, without cash, and its group able to start it afresh.
+    /// The facility back in private hands and without cash.
     fn failing(mut self, how: Failing) -> Self {
         let f = self.f;
         let world = &mut self.sim.context_mut().world;
@@ -103,13 +112,18 @@ fn fail(world: &mut WorldState, f: usize, how: Failing) {
     facilities.cash[f] = -1_000_000;
     facilities.negative_cash_weeks[f] = 1_000;
     let group = facilities.group[f] as usize;
+    let fund_group = |world: &mut WorldState, cash| {
+        world.get_mut::<GroupTable>().cash[group] = cash;
+    };
     match how {
         Failing::Player => {}
         Failing::Borrower => {
             let loans = world.get_mut::<NpcLoanTable>();
             loans.add(f as i32, 0, 1_000, 1);
         }
-        Failing::Independent => world.get_mut::<GroupTable>().cash[group] = 10_000_000,
+        Failing::Independent => fund_group(world, 10_000_000),
+        Failing::Poor => fund_group(world, 1_000_000),
+        Failing::Groupless => facilities.group[f] = -1,
     }
 }
 
@@ -145,6 +159,60 @@ fn a_storage_debt_stays_with_the_lots_at_a_bankruptcy() {
         );
         rig.reload();
         assert_eq!(rig.storage_owed(), DEBT);
+    }
+}
+
+/// Order S2-C, A.7: the way of a player's bankrupt facility, with the proceeds to its old group.
+#[test]
+fn a_bankrupt_facility_nobody_refills_is_auctioned_and_pays_its_old_group() {
+    for how in [Failing::Poor, Failing::Groupless] {
+        let mut rig = Rig::new().failing(how);
+        let f = rig.f;
+        let coins = rig.coins();
+        let group = rig.sim.world().get::<FacilityTable>().group[f];
+
+        go_bankrupt(rig.sim.context_mut(), f);
+
+        assert_eq!(rig.coins(), coins, "{how:?}");
+        rig.sim.context_mut().dispatch_events().unwrap();
+        let events = rig.sim.context().events.turn_log().iter();
+        let failed: Vec<_> = events
+            .filter_map(|e| (**e).as_any().downcast_ref::<FacilityBankrupt>())
+            .collect();
+        assert_eq!(failed.len(), 1);
+        assert!(!failed[0].was_player_owned && failed[0].warehouse_claim_until == -1);
+        let world = rig.sim.world();
+        let facilities = world.get::<FacilityTable>();
+        assert_eq!(
+            (facilities.owner[f], facilities.group[f]),
+            (OWNER_BANK, group)
+        );
+        assert_eq!(
+            (facilities.cash[f], facilities.repurposable[f]),
+            (-1_000_000, 0)
+        );
+        let auctions = world.get::<AuctionTable>();
+        assert_eq!(auctions.facility, [f as i32]);
+        assert_eq!(auctions.for_player_loan, [0]);
+        rig.reload();
+
+        let family = rig.family;
+        let turn = rig.sim.turn();
+        let world = &mut rig.sim.context_mut().world;
+        world.get_mut::<GroupTable>().cash[family] = 10_000_000;
+        world.get_mut::<FacilityTable>().cash[f] = 0;
+        let auctions = world.get_mut::<AuctionTable>();
+        (auctions.closes_turn[0], auctions.reserve_price[0]) = (turn, 500);
+        let coins = rig.coins();
+        let purse = |rig: &Rig| match how {
+            Failing::Poor => rig.sim.world().get::<GroupTable>().cash[group as usize],
+            _ => rig.sim.world().get::<BankState>().reserve[0],
+        };
+        let before = purse(&rig);
+        rig.close_due();
+        assert!(rig.sold(), "{how:?}");
+        assert_eq!(rig.coins(), coins);
+        assert_eq!(purse(&rig), before + 500, "{how:?}");
     }
 }
 

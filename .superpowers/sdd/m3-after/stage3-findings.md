@@ -6,7 +6,7 @@ Model: Opus. Order of 12-27 ("find the causes"). Branch on top of `origin/rust-p
 
 | Point | Cause | Year 10 | Kind | State |
 |---|---|---:|---|---|
-| 1. Second passes of the opening | One employer's hires are each checked against its whole purse, and the quarter's company tax is taken after the check | 4.3 s | who gets hired: a rule | choices below |
+| 1. Second passes of the opening | One employer's hires are each checked against its whole purse, and the quarter's company tax is taken after the check | 4.3 s | who gets hired: a rule | choice A **built** (last part of this file) |
 | 2. `keep_facilities_in_cash` | Each bond sale asked every group of the world, although few still have coins | 4.8 s | plain fault | **repaired**, about two fifths gone |
 | 3. Hiring survey, `rows_loop` | More lots of different sizes, times more free rows tried for each | 11.6 s | growth of lots and free rows | no repair kept; hangs on point 4 |
 | 4. Yearly step of the lots | The price index moves once a year; for about ten weeks each delivery has another price and cannot join | see point 4 | rule (terms of the join) | choices below |
@@ -168,8 +168,8 @@ The container was slower than in the acceptance run, so compare only within the 
 
 ## Open questions for the lead
 
-1. Point 1: running total for each employer (A), tax before the check (B), both, or leave?
-2. Point 4: join across quarters at equal price (A), within the quarter at the mean price (B), both, or leave?
+1. Point 1: decided, choice A (order of 12-28). Built, see "Point 1, choice A, built".
+2. Point 4: decided by the user, choice B (12-28).
 3. Point 3: shall the repeated tax and toll questions be kept in a table (perhaps 1 to 2 s of year 10)?
 4. Point 6: shall the tax list give back its unused room?
 
@@ -181,3 +181,47 @@ The container was slower than in the acceptance run, so compare only within the 
 - Seed 2, and more than one worker.
 - `list_shares`: which of its scans could be shared.
 - Choice A of point 1 at turns 234 to 325 and 390 to 481: there I have the refused hires with their coins, not all the others.
+
+## Point 1, choice A, built
+
+Commit `89c85dea`, on `8b77a910`. Compared on turns 130 to 383, which hold turn 221. **Year 10 was not replayed**: its starting save was deleted after the diagnosis, and making it again takes longer than the 10 minutes allowed.
+
+**In short:** the world hash is the same after each of the 254 weeks compared. Two openings ran twice before, none does now.
+
+**What changed**
+
+- `prepare_hires` (`agents/intermediation/hiring/lifecycle.rs`) keeps for each employer what its accepted hires of this opening cost. The next hire is checked against the rest. The order of the hires is as before.
+- The check and the payment now ask for the same price and the same exchange (`hire_cost`, `pay_hire`, `quote_exactly` in `economy/settlement/exchange.rs`).
+- Only the employer's coins are lowered. The shared exchange reserve is not, and coins that a group gets from an earlier hire are not counted for it. Both are as before; such a case would still run the opening twice.
+- No saved field and no save version changed.
+
+**Tests**
+
+- New: `a_second_hire_beyond_the_employers_coins_is_refused_in_the_first_pass`. It failed before the change (two passes) and passes after it.
+- Two older tests produced the second pass by the double count, which no longer happens. They now produce it by the company tax, so the restore stays tested.
+- `cargo fmt --check` and clippy with `-D warnings`: clean. `cargo nextest run --workspace --all-features`: 3,551 passed, 0 failed, 96 skipped (1,156 s).
+
+**Same world**
+
+| Turns | Start of the run after the change | Weeks | Hashes that differ | Openings run twice, before | After |
+|---|---|---:|---:|---|---|
+| 130 to 227 | save before turn 130 | 98 | 0 | 130 | none |
+| 228 to 383 | save of year 4 | 156 | 0 | 299 | none |
+
+- Turns 20 to 129 were run only on the base. No opening ran twice there.
+- Turn 130: employers 11 (three hires) and 3031 (two hires) were refused. Turn 299: employer 2556 (one hire). All were counted twice. The same hires are refused now, in the first pass.
+- Turn 221 ran once on the base too. The world is no longer that of the acceptance run, because the families' investments came in between.
+- **The tax cases** you expected to remain did not come up in these years, so I cannot say how often they occur in this world. The mechanism is unchanged and the two tests above still go through it.
+
+**Seconds and memory of the two opening weeks** (three runs each in turns, `FES_WORKERS=1`, nothing else running; peak of the process in that week)
+
+| | Turn 130, before | After | Turn 299, before | After |
+|---|---|---|---|---|
+| `begin:open_quarter` | 3.0 to 3.3 | 1.4 to 1.5 | 3.0 to 4.0 | 1.2 to 1.3 |
+| of it, restore | 1.0 to 1.1 | 0 | 1.0 to 1.4 | 0 |
+| The whole week | 10.2 to 11.6 | 9.4 to 11.1 | 8.9 to 14.2 | 7.8 to 8.5 |
+| Peak, MiB | 1,140 | 864 | 1,293 | 879 to 880 |
+
+- The whole week varies by more than the saving on this container; the row of the opening is the reliable one.
+- Over turns 228 to 383 in one run the peak fell from 1,906 to 1,417 MiB.
+- Opening weeks that already ran once take the same path as before. Their times in the long runs differ in both directions, because two runs shared the machine.

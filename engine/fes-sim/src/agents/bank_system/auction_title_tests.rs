@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::credit::SecuredBill;
 use crate::agents::facilities::OWNER_BANK;
 use crate::agents::money_ledger::family_at;
+use crate::agents::requests::settle::land_flights;
 use crate::agents::requests::{NewRequest, Poster, Request};
 use crate::agents::BillRoom;
 use crate::economy::markets::{InventoryBasis, LotFill};
@@ -14,13 +15,58 @@ const RESERVE: i64 = 5;
 const STOCK: i32 = 4;
 const BILL: u64 = 77;
 
+pub(super) fn map() -> MapDef {
+    MapDef::load(&FileDataSource::new(free_data_dir())).unwrap()
+}
+
 fn definitions() -> (GameDatabase, MapDef) {
     let source = FileDataSource::new(free_data_dir());
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.world_prehistory_weeks = 0;
     db.config.international_balance = false;
     db.config.npc_loan_max_reserve_share = Fx::from_permille(0);
-    (db, MapDef::load(&source).unwrap())
+    (db, map())
+}
+
+/// A bill of the facility on one unit of its shelf; its id.
+pub(super) fn pledged_bill(rig: &mut Rig) -> u64 {
+    let (cell, seller) = (rig.cell, rig.seller());
+    assert!(rig.markets().pledge(cell, seller, 1, BILL));
+    let bill = SecuredBill {
+        id: BILL,
+        borrower: seller,
+        lender: Account::Group(rig.family as i32),
+        cell,
+        face: 3,
+        advance: 3,
+        balance: 3,
+        due: 9,
+        recourse: false,
+        guarantor: -1,
+        payable_at: -1,
+    };
+    let world = &mut rig.sim.context_mut().world;
+    world.get_mut::<BillRoom>().secured.push(bill);
+    BILL
+}
+
+/// A request of the facility with one unit on its way until turn 9.
+pub(super) fn flying_request(rig: &mut Rig) {
+    let node = rig.sim.world().get::<FacilityTable>().node[rig.f];
+    let request = Request::new(NewRequest {
+        poster: Poster::Facility(rig.f as i32),
+        node,
+        good: 0,
+        min_grade: QualityGrade::Low,
+        quantity: 2,
+        reward: 0,
+        posted: 0,
+        deadline: 9,
+    });
+    let world = &mut rig.sim.context_mut().world;
+    let board = world.get_mut::<RequestBoard>();
+    let r = board.push(request);
+    assert_eq!(board.send_flight(r, 1, node, 9), Some(0));
 }
 
 /// A bank-held facility with a due auction, a funded local family and unsold output on the shelf.
@@ -187,7 +233,7 @@ fn an_operating_facility_is_sold_with_its_unsold_stock() {
         family_cash - RESERVE
     );
     assert_eq!(rig.coins(), coins);
-    assert_eq!(rig.shelf(), shelf, "no lot and no cost basis moves");
+    assert_eq!(rig.shelf(), shelf, "every lot stays, at its book cost");
     assert!(stock >= STOCK);
     assert_eq!(rig.stock(), stock);
 }
@@ -237,28 +283,12 @@ fn the_players_winning_bid_takes_a_producing_facility() {
 #[test]
 fn a_secured_bill_holds_the_handover_until_it_is_settled() {
     let mut rig = Rig::new();
-    let (cell, seller) = (rig.cell, rig.seller());
-    assert!(rig.markets().pledge(cell, seller, 1, BILL));
-    let bill = SecuredBill {
-        id: BILL,
-        borrower: seller,
-        lender: Account::Group(rig.family as i32),
-        cell,
-        face: 3,
-        advance: 3,
-        balance: 3,
-        due: 9,
-        recourse: false,
-        guarantor: -1,
-        payable_at: -1,
-    };
-    let world = &mut rig.sim.context_mut().world;
-    world.get_mut::<BillRoom>().secured.push(bill);
+    let bill = pledged_bill(&mut rig);
     rig.assert_held();
 
     let world = &mut rig.sim.context_mut().world;
     world.get_mut::<BillRoom>().secured.clear();
-    rig.markets().release_pledge(BILL);
+    rig.markets().release_pledge(bill);
     rig.close_due();
     assert!(rig.sold());
 }
@@ -266,22 +296,12 @@ fn a_secured_bill_holds_the_handover_until_it_is_settled() {
 #[test]
 fn a_request_in_flight_holds_the_handover() {
     let mut rig = Rig::new();
-    let node = rig.sim.world().get::<FacilityTable>().node[rig.f];
-    let request = Request::new(NewRequest {
-        poster: Poster::Facility(rig.f as i32),
-        node,
-        good: 0,
-        min_grade: QualityGrade::Low,
-        quantity: 2,
-        reward: 0,
-        posted: 0,
-        deadline: 9,
-    });
-    let world = &mut rig.sim.context_mut().world;
-    let board = world.get_mut::<RequestBoard>();
-    let r = board.push(request);
-    assert_eq!(board.send_flight(r, 1, node, 9), Some(0));
+    flying_request(&mut rig);
     rig.assert_held();
+
+    land_flights(&mut rig.sim.context_mut().world, 9);
+    rig.close_due();
+    assert!(rig.sold());
 }
 
 #[test]

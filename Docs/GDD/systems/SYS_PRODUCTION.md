@@ -93,8 +93,9 @@ SYS-BANKING) are implemented.
   charges upkeep and lists bankrupt facilities. Bankruptcy resets the row (NPC owner, automated, starting
   cash), sets the warehouse claim for a player facility and publishes `FacilityBankrupt`; an expired claim
   clears the warehouse and publishes `LostWarehouseCleared`.
-  Unsold shelf lots do not hold a bankruptcy: they stay in the facility's name. A secured bill or a request in
-  flight does.
+  Unsold shelf lots, reserved and agency lots too, do not hold a bankruptcy: they stay in the facility's name. A
+  secured bill or a request in flight does. A storage debt is a charge on the lots and stays with them; a facility
+  without a lot on a shelf has its debt written off against the market's operator.
 - The job emits player-owned output into a buffer; the system then stores it in
   `CargoHolders.Warehouse(facility)` (capacity `cargo.warehouse.max_weight` / `max_size`, [Draft] 2,000 /
   1,500) and sells the overflow into the facility's cash.

@@ -1,6 +1,6 @@
 # Era change during play: knowledge opens, owners change their workshops one by one (design)
 
-Date: 2026-12-27. Status: **approved by the user on 2026-12-27** in the session that wrote it ("설계 승인"; the way itself before that: "추천안으로 설계 진행해"). A review on the same day, after the approval, found errors and three points that touch earlier decisions or a goal of this document. What was changed for it is marked **[Review]**; the three points are asked again in section 15, and nothing that depends on them is built before the answer. Korean copy: `2026-12-27-era-change-design.ko.md`. Research behind it: `../research/2026-12-27-era-change-research.md` ("the research").
+Date: 2026-12-27. Status: **approved by the user on 2026-12-27** in the session that wrote it ("설계 승인"; the way itself before that: "추천안으로 설계 진행해"). A review on the same day, after the approval, found errors and three points that touch earlier decisions or a goal of this document. What was changed for it is marked **[Review]**; the three points were asked again and **answered the same day (section 17)**. The answers bring in a research system that replaces 7.2 and changes E3, E5, E6, N1, 7.7 and 7.8. **Those parts are out of date until they are rewritten and approved; nothing is built before that.** Korean copy: `2026-12-27-era-change-design.ko.md`. Research behind it: `../research/2026-12-27-era-change-research.md` ("the research").
 
 It carries out what the industry structure design of 2026-11-14 left to a later design (`2026-11-14-industry-structure-design.md`, lines 38-39: shared research, an advantage for the first developer, the era setting of free mode).
 
@@ -313,3 +313,16 @@ All **[Call]**. The first three were found while planning, the others by the rev
 | A place outside every nation | It knows an era when all nations do |
 | Highest level of a workshop | One number for the whole world and all eras, as today (`facility.max_level`). `facility_level_cap` in `eras.csv` is read only when a world is laid out. If eras ever differ in it, the method of the workshop decides |
 | What a save must tell before the data is loaded | Its header holds the data hash; the client finds the pair of eras that gives this hash. No pair fits: refused, as today |
+
+## 17. The user's answers of 2026-12-27
+
+**[User 12-27]**, in the user's words, then what they change here.
+
+| # | Answer | What it changes |
+|---|---|---|
+| Q1 | "국가 전략 자원은 국가만 캠." | Only the state digs strategic resources. A1 to A3 fall; DEC-055 stands. The state needs a rule that makes it open the first aether mine |
+| Q2 | "시설을 바꾸려면 문을 닫아야함. 한정 지역 내에서 문을 닫아야 순환이 이뤄짐." | No change of use for those left behind: they close, and the plot goes to somebody else. X2 falls; DEC-125 is not widened |
+| Q3 | "시대와 연구는 민간과 국가가 병렬로 이뤄짐. 국가 주도 연구는 해당 연구트리에 포인트를 더해주며 기술 발전을 가속시킴. 그러므로 그 국가에서 연구가 됐다면 국가지원이라는 설정에 맞게 국가의 자산으로 살 수 있음." | Private owners and the state research side by side, and the state's part adds points. Where the nation has finished a piece of research, state money may buy the machines. The last part of N1 falls |
+| Added | "연구는 민간이 주도적으로 이루고 연구의 성과는 직접적으로 이익을 얻어야만함. 그 예로 국가가 완성하면 국가는 해당 연구를 사용하는 시설로부터 로열티를 얻거나 하는 방식임, 민간이 완성하면 민간은 특허권으로 같은 상품을 생산하지 못하게 일정기간 독점하는 특허를 갖거나 로열티 판매의 수입이 생김. 연구 시스템은 품질도 향상됨. 연구 방식은 캐피탈리즘 랩을 중점으로, 테크트리는 문명 시리즈를 참고함." | Research becomes something that is paid for and that pays: royalties for the state, a patent (monopoly for a time, or royalties) for a private owner. It raises quality too. Model: Capitalism Lab for how research is done, Civilization for the tree. This ends two non-goals of section 4 (a tree; patents) and replaces "known everywhere after some years" (E3, E6, K1, K2) |
+
+What stays: loading and methods (7.1), goods that do not exist yet (7.3), machines and hands (7.4), usual prices (7.6), statistics.

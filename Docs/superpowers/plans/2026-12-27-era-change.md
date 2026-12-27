@@ -1,6 +1,6 @@
 > **When:** packages A and B change no rule of era 1 and are best built before the four plans that wait (dispositions, regional guilds, splendour, building race); packages C to F right before the balance patch, after them. The lead sets the day. Until then this is a document only.
 >
-> **Draft, waiting for three answers of the user** (section 15 of the spec). It is written for the recommended ones. Another answer changes only: Q1 (aether by the state) Task 14 and one cell of `facilities.csv` in Task 1; Q2 (left behind only close, or stay) Task 15; Q3 (state money for machines) the state's part of Task 10. The Korean copy follows the answers.
+> **On hold.** The user's answers of 2026-12-27 (spec, section 17) bring in a research system. Tasks 8, 10, 14 and 15 are out of date and are written anew once the design of the research is approved; packages A and B should stand. The Korean copy follows then.
 
 # Era change during play: implementation plan
 

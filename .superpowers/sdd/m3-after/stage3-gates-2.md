@@ -13,7 +13,7 @@ Model: Opus. Order of 12-28 (user's date). Measured on 2026-12-27 (UTC) at commi
 - Three openings ran twice (before: seven), all because of the company tax.
 - Seed 2, three years: no growth that seed 1 does not show.
 - Worse than before: auctions. 419 are open after year 10 and 286 of them at the floor (before: 280 and 152).
-- The first half of G8, the five-year health run, was still running when this was written. It gets its own report.
+- G8 is passed: seed 2 below, and the five-year health run without a failed check in `health-5y-2.md` (made after this run).
 
 ## How it was measured
 

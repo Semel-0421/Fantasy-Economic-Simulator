@@ -43,7 +43,7 @@
 | P6 보험, 운송업자 | 12, 13 | 7.7, 7.9 | 1. 과제 12는 `2026-12-27-regional-guilds-opinion-hedge.ko.md`의 묶음 A도 필요합니다 |
 | P7 세계 전체와 문서 | 14 | 8, 9 | 지은 것 전부 |
 
-P1~P4가 사용자가 직접 말한 것입니다. P2, P5, P6은 다른 파일을 건드리므로 P3, P4와 나란히 할 수 있습니다. 다만 과제 12는 지역 길드 계획의 묶음 A를 기다립니다(사용자, 2026-12-27: 길드는 지역 범위). 순서는 과제 1~11, 그 묶음 A, 과제 12~14, 그 계획의 나머지입니다. P5와 P6은 빼도 나머지에 해가 없습니다. 구현자와 검토자는 때가 되면 묶음마다 고르며, 반대쪽이 검토합니다.
+P1~P4가 사용자가 직접 말한 것입니다. P2, P5, P6은 다른 파일을 건드리므로 P3, P4와 나란히 할 수 있습니다. 다만 과제 12는 지역 길드 계획의 묶음 A를 기다립니다(사용자, 2026-12-27: 길드는 지역 범위). 순서는 과제 1~8, `2026-12-27-building-race.ko.md`의 묶음 A(공사가 매주 자재를 삼), 과제 9~11, 지역 길드 계획의 묶음 A, 과제 12~14, 그 계획의 나머지입니다. P5와 P6은 빼도 나머지에 해가 없습니다. 구현자와 검토자는 때가 되면 묶음마다 고르며, 반대쪽이 검토합니다.
 
 ## 새 파일과 함께 쓰는 상태
 
@@ -433,7 +433,7 @@ impl NodeTolls { pub fn apply(&mut self, nodes: &NodeTable, banks: &NodeBanks, n
 
 ### 과제 9: 가문의 도로 (G4, G5, G7)
 
-**파일:** 새로 만들기 `agents/local_rule/works.rs`, `tests/lord_works.rs`. 고치기 `world/works.rs`(`WorkHolder::House(i32)`), `world/works/save.rs`(버전 2, 1도 읽음, 코드 `-1000 - node`), `agents/roads.rs`(지갑에서 내는 `pay_upkeep`), `agents/road_works.rs`, `views/trails.rs`, `agents/state_projects/on_tiles.rs`(`free_land`, `plan_on`을 둘 다 쓸 수 있게).
+**파일:** 새로 만들기 `agents/local_rule/works.rs`, `tests/lord_works.rs`. 고치기 `world/works.rs`(`WorkHolder::House(i32)`), `world/works/save.rs`(코드 `-1000 - node`), `agents/roads.rs`(지갑에서 내는 `pay_upkeep`), `agents/road_works.rs`, `views/trails.rs`, `agents/state_projects/on_tiles.rs`(`free_land`, `plan_on`을 둘 다 쓸 수 있게).
 
 **인터페이스, 만드는 것:**
 
@@ -447,9 +447,10 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 - 육성형: 공급이 `lord.relief_need_permille`(900) 아래이고 빈 타일이 있으면 농지, 아니면 도로. 징수형: 농지와 도로 가운데 본전을 빨리 뽑는 쪽(P-h). 맞대응형: 이웃이 지난 52주 안에 가장 늦게 끝낸 공사의 종류. 같은 주에 둘이면 번호가 작은 노드.
 - 타일 도로가 없으면(`TileGround::of`가 `None`) 가문은 아무것도 짓지 않습니다.
 - 과제 10 전까지 `choose`는 농지를 내놓지 않습니다.
+- **`2026-12-27-building-race.ko.md`가 바꾼 것. 그 계획의 과제 K1과 K2가 먼저입니다:** 공사는 `sites::open_site`로 시작하고, 시작할 때 한꺼번에가 아니라 `set_aside`에서 매주 냅니다(그 계획의 K-h). `world.works`는 이미 버전 2이므로 보유자의 코드만 더하고, 여기서 버전 1을 읽지 않습니다.
 
-- [ ] **1단계: 실패하는 시험**, `common::on_tiles::build` 위에서: `a_house_saves_until_it_can_pay_and_then_builds`, `a_request_that_took_the_coins_puts_the_work_off`, `three_tiles_at_most_all_in_its_own_land`, `the_house_pays_the_upkeep_to_the_place`, `an_unpaid_road_decays_and_is_lost`, `the_state_plans_first_and_only_a_road_may_cross_a_farm_tile`, `an_extractor_paves_only_where_it_takes_the_toll`, `no_work_frees_the_sum`, `a_version_1_works_section_loads`, `without_tiles_nothing_is_built`.
-- [ ] **2단계:** `cargo nextest run -p fes-sim --all-features lord_works`가 실패합니다. **3단계:** 구현합니다. **4단계:** `works`, `roads_tile`과 함께 통과합니다. **5단계:** 커밋 "Houses pave their own roads".
+- [ ] **1단계: 실패하는 시험**, `common::on_tiles::build` 위에서: `a_house_saves_until_it_can_pay_and_then_builds`, `a_request_that_took_the_coins_puts_the_work_off`, `three_tiles_at_most_all_in_its_own_land`, `the_house_pays_the_upkeep_to_the_place`, `an_unpaid_road_decays_and_is_lost`, `the_state_plans_first_and_only_a_road_may_cross_a_farm_tile`, `an_extractor_paves_only_where_it_takes_the_toll`, `no_work_frees_the_sum`, `a_work_of_a_house_loads_again`, `without_tiles_nothing_is_built`.
+- [ ] **2단계:** `cargo nextest run -p fes-sim --all-features lord_works`가 실패합니다. **3단계:** 구현합니다. **4단계:** `works`, `roads::tile_tests`와 함께 통과합니다. **5단계:** 커밋 "Houses pave their own roads".
 
 ### 과제 10: 가문의 농지 (G6)
 
@@ -457,7 +458,7 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 **인터페이스, 만드는 것:** `pub(crate) fn open_farm(ctx: &mut SimContext, house: i32, tile: u32, def: i32) -> i32; pub fn is_lords_farm(world: &WorldState, f: usize) -> bool; // a share row held by a house`
 
-- 가문이 `set_aside`에서 내는 것: 공사비, 시작 현금, 종자, 그리고 `family_at_node`가 아무도 찾지 못하면 새 개인사업체의 출자금. 시설의 소유자는 그 사업체이고 `OWNER_NPC`입니다. 주식 행 하나: `house_holder(house)`, 발행 주식의 천분율 400.
+- 공사비는 과제 9처럼 현장을 거칩니다(`2026-12-27-building-race.ko.md`). 나머지는 농지를 열 때 냅니다. 가문이 `set_aside`에서 내는 것: 공사비, 시작 현금, 종자, 그리고 `family_at_node`가 아무도 찾지 못하면 새 개인사업체의 출자금. 시설의 소유자는 그 사업체이고 `OWNER_NPC`입니다. 주식 행 하나: `house_holder(house)`, 발행 주식의 천분율 400.
 - `is_lords_farm`인 동안 `listing_room`은 0이고 `buy_back`은 가문의 행을 건너뜁니다. 가문은 그 행을 팔지 않습니다. 시설이 닫히거나 경매로 새 주인에게 가면 행을 지웁니다. 주주에게 남은 돈은 다른 주주처럼 `pay_share_holder`로 줍니다.
 - 농지가 본전을 뽑는 때(징수형): 공사비가, 같은 장소의 같은 종류에서 `agents/investment.rs`가 기대하는 한 해 이익의 천분율 400의 8배 이하.
 

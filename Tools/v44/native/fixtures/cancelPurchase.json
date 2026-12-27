@@ -1,0 +1,8 @@
+{"id":16,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":10,"ok":true,"value":{
+  "outcome":{"receipt":null,"replayed":false,"eventsExpired":false,"events":[
+    {"kind":"purchaseCancelled","receipt":17,"market":4,"good":5,"units":10,"refund":60,"currency":0,"week":27},
+    {"kind":"commandApplied","week":27}
+  ]},
+  "view":{"week":27,"balance":500,"node":4,"city":"Aurelia Village 1-1-1",
+    "goods":[{"good":5,"name":"produce_mid","price":6,"stock":50,"holding":3}]}
+}}

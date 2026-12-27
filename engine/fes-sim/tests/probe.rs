@@ -32,6 +32,7 @@ fn clocked_turns_match_plain_turns() {
     let mut clocked = free_world();
     let mut now = ticks();
     let mut opened_quarter = false;
+    let mut coverage = Coverage::default();
     for _ in 0..TURNS {
         opened_quarter |= plain.turn() > 0 && plain.turn() % 13 == 0;
         let report = plain.step().expect("step");
@@ -46,8 +47,13 @@ fn clocked_turns_match_plain_turns() {
             .map(|e| SimEventRecord::of(e.as_ref()))
             .collect();
         assert_eq!(report.events, events, "events of turn {}", report.turn);
-        check_rows(report.turn, &rows, total);
+        coverage.add(report.turn, &rows, total);
     }
+    coverage.check(|turn| match turn % 13 {
+        0 => "quarter opening",
+        12 => "quarter end",
+        _ => "ordinary",
+    });
     assert!(opened_quarter, "the run must cross a quarter opening");
     assert_eq!(plain.turn(), clocked.turn());
     assert!(plain.save() == clocked.save(), "save bytes differ");
@@ -74,11 +80,12 @@ fn probed_start_up_matches_plain_start_up() {
     );
     let mut now = ticks();
     let mut weeks = 0;
+    let mut coverage = Coverage::default();
     let probed = paused
         .warm_up_with(&mut |sim| {
             let start = now();
             let rows = sim.step_clocked(&mut now)?;
-            check_rows(sim.turn() - 1, &rows, now() - start);
+            coverage.add(sim.turn() - 1, &rows, now() - start);
             weeks += 1;
             Ok(())
         })
@@ -86,31 +93,94 @@ fn probed_start_up_matches_plain_start_up() {
         .arrive()
         .expect("arrive");
     assert_eq!(weeks, 4);
+    coverage.check(|_| "start-up");
     assert_eq!(plain.turn(), probed.turn());
     assert!(plain.save() == probed.save(), "save bytes differ");
 }
 
-#[cfg(not(feature = "probe"))]
-fn check_rows(_turn: i32, rows: &[(&'static str, f64)], _total: f64) {
-    assert!(rows.iter().all(|(label, _)| !label.contains(':')));
+/// The turns of one clocked run: how much of each the top-level probe rows cover.
+#[derive(Default)]
+struct Coverage {
+    /// Turn, total and top-level rows in milliseconds.
+    #[cfg(feature = "probe")]
+    turns: Vec<(i32, f64, f64)>,
 }
 
-/// The probe rows name every turn step, and the top-level rows (labels without `/`) cover the
-/// turn up to a small residual.
+#[cfg(not(feature = "probe"))]
+impl Coverage {
+    fn add(&mut self, _turn: i32, rows: &[(&'static str, f64)], _total: f64) {
+        assert!(rows.iter().all(|(label, _)| !label.contains(':')));
+    }
+
+    fn check(&self, _kind: impl Fn(i32) -> &'static str) {}
+}
+
 #[cfg(feature = "probe")]
-fn check_rows(turn: i32, rows: &[(&'static str, f64)], total: f64) {
-    let has = |prefix: &str| rows.iter().any(|(label, _)| label.starts_with(prefix));
-    assert!(has("begin:") && has("finish:"), "turn {turn}: {rows:?}");
-    let top: f64 = rows
-        .iter()
-        .filter(|(label, _)| !label.contains('/'))
-        .map(|(_, ms)| ms)
-        .sum();
-    let residual = total - top;
-    assert!(
-        (0.0..=0.05 * total).contains(&residual),
-        "turn {turn}: total {total}, rows {top}"
-    );
+impl Coverage {
+    /// The probe rows name every turn step; labels without `/` are the top-level rows.
+    fn add(&mut self, turn: i32, rows: &[(&'static str, f64)], total: f64) {
+        let has = |prefix: &str| rows.iter().any(|(label, _)| label.starts_with(prefix));
+        assert!(has("begin:") && has("finish:"), "turn {turn}: {rows:?}");
+        let top: f64 = rows
+            .iter()
+            .filter(|(label, _)| !label.contains('/'))
+            .map(|(_, ms)| ms)
+            .sum();
+        assert!(top <= total, "turn {turn}: total {total}, rows {top}");
+        self.turns.push((turn, total, top));
+    }
+
+    /// The rows cover all but 5 % of the median turn (the lower one of two) of each kind. A busy
+    /// machine can stop the thread between two timers for over 10 ms, but only in a turn here and
+    /// there; a step without a timer is missing from every turn of its kind.
+    fn check(&self, kind: impl Fn(i32) -> &'static str) {
+        let mut kinds = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for &(turn, total, top) in &self.turns {
+            let share = (total - top) / total;
+            kinds
+                .entry(kind(turn))
+                .or_default()
+                .push((share, turn, total, top));
+        }
+        for (kind, mut turns) in kinds {
+            turns.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let median = turns[(turns.len() - 1) / 2].0;
+            assert!(
+                median <= 0.05,
+                "{kind}: (share without a row, turn, total, rows) {turns:?}"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "probe")]
+fn coverage_of(untimed: [f64; 4]) -> Coverage {
+    let mut coverage = Coverage::default();
+    for (turn, ms) in (0..).zip(untimed) {
+        let rows = [("begin:a", 10.0), ("begin:a/part", 5.0), ("finish:b", 10.0)];
+        coverage.add(turn, &rows, 20.0 + ms);
+    }
+    coverage
+}
+
+#[cfg(feature = "probe")]
+#[test]
+fn a_pause_of_the_machine_is_no_missing_timer() {
+    coverage_of([0.02, 16.0, 0.02, 0.02]).check(|_| "ordinary");
+}
+
+#[cfg(feature = "probe")]
+#[test]
+#[should_panic(expected = "quarter opening")]
+fn a_step_without_a_timer_is_noticed_in_its_kind_of_turn() {
+    let kind = |turn| {
+        if turn < 2 {
+            "ordinary"
+        } else {
+            "quarter opening"
+        }
+    };
+    coverage_of([0.02, 0.02, 2.0, 2.0]).check(kind);
 }
 
 #[cfg(feature = "probe")]

@@ -1,0 +1,655 @@
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const fs = require('node:fs')
+const {chromium} = require('playwright-core')
+
+async function test(){
+  const browser = await chromium.launch(process.env.V44_CHROMIUM ? {executablePath:process.env.V44_CHROMIUM} : {channel:'msedge'})
+  try {
+    const page = await browser.newPage({viewport:{width:1280,height:720},offline:true})
+    page.setDefaultTimeout(15000)
+    page.on('pageerror',error=>{throw error})
+    const shell = fs.readFileSync(path.join(__dirname,'../index.html'),'utf8')
+    await page.setContent(shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7))
+    for (const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g))
+      await page.addStyleTag({path:path.join(__dirname,'..',file)})
+    for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css'])await page.addStyleTag({path:path.join(__dirname,file)})
+    await page.evaluate(()=>document.fonts.ready)
+    const drawn=new Set()
+    const checkLayout = async()=>{
+      for(const text of await page.evaluate(()=>{
+        const walk=document.createTreeWalker(document.querySelector('main'),NodeFilter.SHOW_TEXT),out=[]
+        while(walk.nextNode()) out.push(walk.currentNode.data)
+        return out
+      })) if(/[가-힣]/.test(text)) drawn.add(text)
+      const clipped = await page.evaluate(()=>[...document.querySelectorAll('main button,main input,main section,main dialog')].filter(el=>{
+        const box = el.getBoundingClientRect()
+        return box.top<0 || box.left<0 || box.bottom>innerHeight || box.right>innerWidth ||
+          el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1
+      }).map(el=>[el.id||el.className,el.scrollHeight,el.clientHeight,el.scrollWidth,el.clientWidth]))
+      assert.deepEqual(clipped,[])
+    }
+    const boards=['tradeBoard','tradeBoard-limited'].map(name=>require('./fixtures/'+name+'.json').value)
+    await page.evaluate(boards=>{
+      window.boards=boards
+      const goods = Array.from({length:6},(_,good)=>({good,name:'상품 '+good,price:10,stock:5,holding:0}))
+      const atlas={nodes:[{id:0,name:'수도',kind:'city',x:10,y:35},{id:1,name:'항구',kind:'village',x:25,y:20}],
+        routes:[{from:0,to:1,turns:2,terrain:0}],localListings:[]}
+      const requests=goods.map(g=>({...g,id:g.good,node:1,city:'항구',open:'3',deadline:5,turnsAway:1,reward:'11',minGrade:0,posterKind:1}))
+      window.mapFixture=atlas
+      const view = {node:0,atlas,board:{requests,lot:null},journey:{active:false,wallets:[100],localContinent:0},week:1,balance:100,city:'수도',goods,ledger:[]}
+      view.holdings={company:null,companyCash:null,uses:['mill'],cart:[{good:1,name:'곡물',qty:'4'}],
+        facilities:goods.map(g=>({id:g.good,node:0,key:'mill',level:1,owned:true,cash:'10',mode:0,requests:true,stock:[{good:2,name:'목재',qty:'3'}]}))}
+      view.holdings.facilities.push({id:6,node:0,key:'mill',level:1,owned:false,claim:true,ask:null,stock:[{good:1,name:'곡물',qty:'3'}]},
+        {id:7,node:0,key:'mill',level:2,owned:false,ask:'9007199254740993'})
+      view.insights={reports:[],news:[],economy:[],history:[],routes:[]}
+      view.actions=['ConsignGoods','WithdrawConsignment','JoinGuild','MoveGuildHallCargo'].map((op,i)=>({
+        op,title:'업무 '+i,note:'수레 보유량을 확인하세요.',options:i?[]:goods.map(g=>({label:g.name})),
+        input:{key:'quantity',label:'수량',min:1}}))
+      view.knownQuotes=[{node:1,currency:0,weeksAgo:3,prices:[{good:1,price:149}]}]
+      view.settlement={nodeKey:'capital',market:true,places:[{kind:'market',key:'market',actions:[]}]}
+      view.accounts=[['예금','국가 1','9007199254740993']]
+      window.testView=view
+      window.orders = []
+      window.gamePort = {connect:async()=>true, rpc:async(op,payload)=>{
+        if(op==='geography')return {nodes:[{id:0,parent:-1,level:0,name:'알더미어',continent:0,key:'k0n0r0c0',specialties:[]},
+          {id:1,parent:-1,continent:0,key:'k0n1r0c0',specialties:['비단']}],baseFees:[3,3],goods:[]}
+        if(op==='mapRoutes')return [0,1,2].map(()=>({edges:[0],cost:'8'}))
+        if(op==='readLarge') return !!window.largeSave
+        if(op==='startLarge') return {...view,large:true,settlement:{nodeKey:'k0n0r0c0'},
+          atlas:{...atlas,nodes:[atlas.nodes[0],{...atlas.nodes[1],name:'여울',internationalBank:true}],routes:[{from:0,to:1,terrain:3,turns:2},{from:1,to:0,terrain:3,turns:2}]}}
+        if(op==='save') return window.largeSave={...view,large:true}
+        if(op==='loadLarge') return window.largeSave
+        if(op==='readSlot'||op==='readStory') return !!window.oldSlots
+        if(op==='load'||op==='storyResume') throw Error('이전 버전의 저장 기록은 열 수 없습니다. 파일은 그대로 보관됩니다.')
+        if(op==='start'){
+          await new Promise(resolve=>setTimeout(resolve,600))
+          return view
+        }
+        if(op==='receipt'){
+          if(window.missingReceipt)return null
+          const buy=payload.receipt===17
+          return {id:payload.receipt,good:5,week:buy?2:3,side:buy?'buy':'sell',
+            status:buy?(window.receiptClosed?'closed':'open'):'closed',requested:2,filled:2,
+            fills:[{units:2,unitPrice:10}],gross:'20',buyerCosts:buy?'1':'0',
+            sellerCharges:buy?'0':'1',tax:buy?'0':'3',net:buy?'-21':'16',deposit:'0'}
+        }
+        if(op==='tradeBoard'){
+          window.lastBoard=payload
+          return {...boards[window.limited?1:0],good:payload.good,cancellable:[{receipt:17,units:2,refund:'21'}]}
+        }
+        if(op==='previewCounter'){
+          window.draft=payload
+          return {title:'위탁',target:'상품 5',value:payload.value,field:'수량',before:'100'}
+        }
+        if(op==='previewBusiness'){window.draft=payload;return {...payload,cost:'0',balance:'100'}}
+        if(op==='previewTravel') return {to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
+        if(op==='previewTake') return {...requests[payload.request],qty:payload.qty,bond:'2'}
+        const {good,qty} = payload
+        const selling=payload.side==='sell'
+        const row = selling ? {side:'sell',good,qty,name:goods[good].name,price:null,fills:[{qty:1,price:8},{qty:1,price:9}],fee:1,total:16,balance:95,holding:0,week:3} : {good,qty,name:goods[good].name,price:10,fee:1,total:21,balance:79,holding:2,week:2}
+        if(op==='preview'){window.lastQuote=payload;return row}
+        if(op==='buy' || op==='sell'){
+          window.orders.push(payload)
+          goods[good].holding=row.holding
+          row.side=selling?'sell':'buy'
+          row.receipt=selling?18:17
+          row.tax=selling?'3':'0'
+          row.fee=selling?'4':'1'
+          view.ledger.push(row)
+          return {...view,week:row.week,balance:row.balance}
+        }
+        throw Error(op)
+      }}
+    },boards)
+    for(const file of ['money.js','preferences.js','story.js','insights.js','counter.js','listing.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+    await page.addScriptTag({path:path.join(__dirname,'company.js')})
+    await page.addScriptTag({path:path.join(__dirname,'journey.js')})
+    await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
+    await page.addScriptTag({path:path.join(__dirname,'moments.js')})
+    await page.addScriptTag({path:path.join(__dirname,'world-people.js')})
+    // Keep the exact suffix when today's three recommendations all bypass it.
+    assert.deepEqual(await page.evaluate(async()=>{
+      const a=createAtlas({})
+      const v={node:0,journey:{active:false},atlas:{routes:[
+        {from:0,to:1},{from:1,to:2},{from:2,to:3},{from:1,to:3}]}}
+      a.select(3,[{edges:[0,1,2]}],{guards:true})
+      a.pin(v)
+      const port={rpc:async(op,p)=>{
+        if(op!=='mapRoutes'||!p.guards||p.stops.join()!=='1,2,3')throw Error('route')
+        return [{edges:[3]},{edges:[3]},{edges:[3]},{edges:[1,2],cost:'9',nextCost:'4'}]
+      }}
+      v.journey={active:true,destination:1}
+      await a.follow(v,port,false)
+      const saved=structuredClone(a.itinerary())
+      a.clearTrip()
+      await a.follow({...v,itinerary:saved},port,true)
+      const restored=a.firstLeg(v)
+      v.journey.active=false
+      v.node=1
+      const notice=await a.follow(v,port,false)
+      const first=a.firstLeg(v)
+      a.choose(0)
+      const alternative=a.firstLeg(v)
+      a.resume(v)
+      const original=a.firstLeg(v)
+      a.choose(0)
+      a.pin(v)
+      v.node=3
+      const end=await a.follow(v,port,false)
+      return [saved.stops,restored,notice,first,alternative,original,end,a.itinerary()]
+    }),[[0,1,2,3],1,'경유지 도착',2,3,2,'최종 목적지에 도착했습니다.',null])
+    await page.addScriptTag({path:path.join(__dirname,'desk.js')})
+    await page.keyboard.press('Shift')
+    await checkLayout()
+    for(const [width,height] of [[1600,900],[1920,1080],[1366,768],[1280,720]]){
+      await page.setViewportSize({width,height})
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+      await checkLayout()
+    }
+    await page.keyboard.press('F3')
+    await page.waitForSelector('#guideNext',{timeout:2500})
+    await checkLayout()
+    for(let i=0;i<4;i++){
+      await page.click('#guideNext')
+      await checkLayout()
+    }
+    assert(await page.isDisabled('#guideNext'))
+    await page.keyboard.press('Escape')
+    await page.click('#stories')
+    assert.equal(await page.locator('[data-story]').count(),3)
+    assert(await page.isVisible('#storyResume'))
+    assert(await page.isDisabled('#storyResume'))
+    await page.evaluate(()=>{window.oldSlots=true})
+    await page.click('#storyBack')
+    for(const id of ['load','storyResume']){
+      if(id==='storyResume') await page.click('#stories')
+      await page.click('#'+id)
+      await page.locator('#notice').filter({hasText:'이전 버전'}).waitFor()
+      assert(await page.isVisible('#'+id+':focus'))
+      await checkLayout()
+    }
+    await page.evaluate(()=>{window.oldSlots=false})
+    await page.click('#storyBack')
+    assert(await page.isDisabled('#loadLarge'))
+    await page.click('#startLarge')
+    await page.fill('#filter-sites','국제은행')
+    assert.equal(await page.locator('#siteResults button').count(),1)
+    await page.fill('#filter-products','비단')
+    await page.fill('#filter-people','메이브')
+    assert.equal(await page.locator('#siteResults button').count(),1)
+    await page.fill('#filter-people','존재하지않는인물')
+    assert.equal(await page.locator('#siteResults button').count(),0)
+    await page.click('#clearFilters')
+    await page.fill('#siteSearch','국제은행')
+    assert.equal(await page.locator('#siteResults button').count(),1)
+    await page.fill('#siteSearch','항구')
+    await page.click('#siteResults [data-node="1"]')
+    assert.equal(await page.locator('[data-plan]').count(),1)
+    assert.match(await page.innerText('#plan0'),/최소 구간 · 최단 시간 · 최저 비용/)
+    await page.click('#plan0')
+    assert.equal(await page.getAttribute('#plan0','aria-pressed'),'true')
+    await page.click('#pinRoute')
+    await page.click('#closeRoute')
+    await page.click('#resumeRoute')
+    assert.match(await page.innerText('.nextStop'),/다음 구간/)
+    await page.click('#reprice')
+    await page.click('#depart')
+    assert.match(await page.innerText('dialog'),/알더미어/)
+    await page.click('#cancel')
+    await page.click('#city')
+    await page.click('#locals')
+    assert(await page.isVisible('[data-resident="001"]'))
+    await page.click('#cancel')
+    await page.click('#save')
+    await page.click('#home')
+    await page.click('#confirmedHome')
+    assert(await page.isDisabled('#load'))
+    await page.click('#loadLarge')
+    await page.waitForSelector('#siteSearch')
+    await page.click('#home')
+    await page.click('#confirmedHome')
+    await page.click('#start')
+    await page.waitForSelector('#loading')
+    await page.waitForSelector('#loading',{state:'detached'})
+    assert(await page.evaluate(()=>!document.querySelector('#desk').inert && !document.querySelector('#desk.waiting')))
+    assert.match(await page.innerText('header'),/수도/)
+    await page.waitForSelector('#city')
+    await page.evaluate(()=>{for(let i=2;i<=102;i++)window.mapFixture.nodes.push({id:i,name:'마을'+i,kind:'village'})})
+    await page.click('#locate')
+    const search=page.locator('#siteSearch')
+    await search.focus()
+    await search.dispatchEvent('compositionstart')
+    await search.evaluate(el=>{
+      el.value='항구'.normalize('NFD')
+      el.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}))
+    })
+    await search.dispatchEvent('keydown',{key:'Enter',isComposing:true})
+    assert.equal(await page.locator('#routeBook').count(),0)
+    await search.dispatchEvent('compositionend')
+    assert.equal(await page.locator('#siteResults button').count(),1)
+    await search.press('Enter')
+    assert(await page.isVisible('#routeBook'),await page.evaluate(()=>[document.activeElement.id,document.querySelector('#siteResults')?.innerText,document.querySelector('#stage').innerText.slice(-150)].join(' / ')))
+    await page.keyboard.press('Escape')
+    assert(await search.isVisible())
+    await page.evaluate(()=>{
+      window.mapFixture.nodes.splice(2)
+      window.testView.journey.place={tile:0}
+      window.testView.journey.roadCargo=[{good:1,name:'Salt & <Tea>',quantity:2}]
+    })
+    await page.click('#locate')
+    assert.equal(await page.textContent('#roadCargo option'),'Salt & <Tea> · 2개')
+    await page.click('#discardRoad')
+    assert.match(await page.textContent('dialog'),/Salt & <Tea> 1개/)
+    await page.click('#cancel')
+    await page.evaluate(()=>{
+      delete window.testView.journey.place
+      delete window.testView.journey.roadCargo
+    })
+    await page.click('#locate')
+    if(process.env.V44_REPORT_FIXTURE){
+      const sample=JSON.parse(fs.readFileSync(process.env.V44_REPORT_FIXTURE,'utf8'))
+      assert(sample.week>52 && sample.insights.reports.length>5 && sample.insights.news.length>5 && sample.insights.economy.length>5)
+      await page.evaluate(s=>{window.testView.insights=s.insights},sample)
+    }
+    await page.keyboard.press('F2')
+    for(let i=0;i<10;i++){
+      await page.click('#reportTab'+i)
+      if(process.env.V44_REPORT_FIXTURE && [5,6,7,9].includes(i)){await page.click('#reportNext');await checkLayout();await page.click('#reportPrev')}
+      await checkLayout()
+    }
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'insights')
+    await page.click('#services')
+    await page.click('#town')
+    await page.waitForSelector('#place')
+    await checkLayout()
+    await page.click('#services')
+    await page.click('#doMoveGuildHallCargo')
+    assert.match(await page.innerText('.counterForm'),/길드에 가입/)
+    await page.click('#doConsignGoods')
+    await page.click('#choiceNext')
+    await page.fill('#units','2')
+    await page.click('#previewCounter')
+    assert.deepEqual(await page.evaluate(()=>window.draft),{op:'ConsignGoods',index:5,value:'2'})
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    await page.click('#accounts')
+    assert.match(await page.innerText('#stage'),/90,071,992,547,409 골드 93 실버/)
+    await page.keyboard.press('Escape')
+    await page.click('#company')
+    await checkLayout()
+    const preview=async expected=>{
+      await page.click('#previewBusiness')
+      await page.waitForSelector('#business')
+      assert.deepEqual(await page.evaluate(()=>window.draft),expected)
+      await checkLayout()
+      await page.keyboard.press('Escape')
+    }
+    await page.click('#offers')
+    await preview({kind:'BuyFacility',facility:7,axis:0,price:'9007199254740993'})
+    await page.click('#claims')
+    assert.equal(await page.locator('#direction').count(),0)
+    await preview({kind:'MoveCargo',facility:6,good:1,to_warehouse:false,quantity:'1'})
+    // The last valid week is stored, so a right lapses in the week after it.
+    for(const [rightThrough,text] of [[0,'1주차에 만료'],[1,'1주차까지 유효']]){
+      await page.evaluate(rightThrough=>Object.assign(window.testView.holdings.facilities[0],{key:'solith_mine',rightThrough}),rightThrough)
+      await page.click('#owned')
+      assert((await page.innerText('.firmDesk')).includes('광업권 '+text),await page.innerText('.firmDesk'))
+      await page.click('#claims')
+    }
+    await page.click('#owned')
+    for(const [kind,fields] of Object.entries({
+      SetFacilityControl:{mode:0},SetFacilityRequests:{on:true},BuyMiningRight:{},ExpandFacility:{},RepurposeFacility:{def_key:'mill'},
+      MoveFacilityCash:{amount:'-5030'},MoveCargo:{good:1,to_warehouse:true,quantity:'1'}
+    })){
+      await page.selectOption('#operation',kind)
+      if(kind==='MoveFacilityCash'){
+        await page.selectOption('#cashFlow','out')
+        await page.fill('#amount','50 골드 30 실버')
+      }
+      await preview({kind,facility:0,...fields})
+    }
+    await checkLayout()
+    await page.fill('#listSearch','#4')
+    assert.deepEqual(await page.locator('[data-facility]').evaluateAll(all=>all.map(x=>x.id)),['fac4'])
+    assert.match(await page.innerText('.firmDesk h2'),/#4/)
+    await page.press('#listSearch','Escape')
+    await page.click('#sort0')
+    await page.click('#sort0')
+    assert.deepEqual(await page.locator('[data-facility]').evaluateAll(all=>all.slice(0,2).map(x=>x.id)),['fac0','fac5'],'the mine, then the mills by number')
+    await page.click('#offers')
+    assert.equal(await page.getAttribute('.listings [role=columnheader]','aria-sort'),'descending','another tab keeps the order')
+    await page.click('#owned')
+    await page.click('#sort0')
+    await page.click('#facNext')
+    assert.equal(await page.locator('[data-facility]').count(),1)
+    await page.selectOption('#operation','MoveCargo')
+    await page.selectOption('#direction','out')
+    await page.fill('#quantity','2')
+    await checkLayout()
+    await page.click('#previewBusiness')
+    await page.waitForSelector('dialog.paper')
+    const slack = await page.evaluate(()=>{
+      const box=document.querySelector('dialog.paper'), last=box.lastElementChild.getBoundingClientRect()
+      return box.getBoundingClientRect().bottom-last.bottom
+    })
+    assert(slack<80,'A short dialog stretches past its content: '+slack)
+    assert.deepEqual(await page.evaluate(()=>window.draft),{kind:'MoveCargo',facility:5,good:2,quantity:'2',to_warehouse:false})
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'previewBusiness')
+    await page.keyboard.press('Escape')
+    await page.focus('#larger')
+    await page.keyboard.press('Enter')
+    await page.evaluate(()=>{
+      const chart=document.querySelector('#chart')
+      chart.setPointerCapture=()=>{}
+      for(const [type,x] of [['pointerdown',900],['pointermove',600]])chart.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:x/2,button:0}))
+      chart.dispatchEvent(new Event('lostpointercapture'))
+    })
+    // Keyboard focus brings a site to the centre. A mouse press must leave the map still.
+    const [still,pressed,focused]=await page.evaluate(()=>{
+      const site=document.querySelector('#site1'), at=()=>document.querySelector('#chart').style.transform
+      const seen=[at()]
+      site.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
+      site.focus()
+      seen.push(at())
+      site.blur()
+      return new Promise(done=>setTimeout(()=>{site.focus();done([...seen,at()])},50))
+    })
+    assert.equal(pressed,still)
+    assert.notEqual(focused,still)
+    await page.click('#smaller')
+    await checkLayout()
+    await page.click('[data-node="1"]')
+    assert.match(await page.innerText('#routeBook'),/항구/)
+    await page.click('#siteInfo')
+    assert.equal(await page.locator('.site[title]').count(),0,'a system tip covers the map; the line below names the place')
+    assert.match(await page.innerText('.siteDetails'),/3주 전/)
+    assert.match(await page.innerText('.siteDetails'),/1 골드 49 실버/)
+    await page.click('#cancel')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'siteInfo')
+    await page.click('#routePrices')
+    assert.match(await page.innerText('#stage'),/3주 전/)
+    assert.match(await page.innerText('#stage'),/1 골드 49 실버/)
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'routePrices')
+    assert.equal(await page.isEnabled('#depart'),true)
+    await page.check('#guards')
+    await page.click('#depart')
+    await page.waitForSelector('#travel')
+    assert.match(await page.innerText('dialog'),/통행증/)
+    assert.match(await page.innerText('dialog'),/지불 합계\s*8 실버/)
+    assert.match(await page.innerText('dialog'),/예상 잔액 0골드 92실버/)
+    assert.match(await page.innerText('dialog'),/출발지 지갑 · 1골드 0실버/)
+    assert.doesNotMatch(await page.innerText('dialog'),/조우 확률|undefined|NaN/)
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    await page.evaluate(()=>{window.blockTrip=true})
+    await page.click('#depart')
+    await page.waitForSelector('#travel:disabled')
+    assert.match(await page.innerText('dialog'),/부족/)
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'depart')
+    await page.keyboard.press('Escape')
+    // Accepted in week 1, a two-week leg delivers in week 4. A further one-week leg delivers in week 6.
+    await page.evaluate(()=>{
+      const [a,b,c]=window.testView.board.requests
+      for(const q of window.testView.board.requests)Object.assign(q,{turnsAway:2,deadline:9})
+      a.deadline=3;b.deadline=4
+      Object.assign(c,{node:2,turnsAway:3,deadline:5})
+      window.mapFixture.routes.push({from:1,to:2,turns:1,terrain:0})
+    })
+    await page.click('#board')
+    assert.deepEqual(await page.locator('[data-request]').evaluateAll(all=>all.map(x=>x.dataset.request)),['1','3','4','5','0'])
+    assert.equal(await page.locator('.goodsList .urgent').count(),1)
+    await page.click('#sort3')
+    assert.deepEqual(await page.locator('[data-request]').evaluateAll(all=>all.map(x=>x.dataset.request)),['0','1','2','3','4'])
+    await page.click('#sort3')
+    await page.click('#sort3')
+    await page.fill('#listSearch','상품 2')
+    assert.equal(await page.locator('[data-request]').count(),1)
+    assert.match(await page.innerText('.orderDesk h3'),/의뢰 2/)
+    await page.press('#listSearch','Escape')
+    await page.click('#rq0')
+    assert.match(await page.innerText('.orderDesk'),/빨라도 4주차에 납품/)
+    await page.click('#boardNext')
+    assert.equal(await page.locator('[data-request]').count(),1)
+    assert.match(await page.innerText('#rq2'),/기한 부족/)
+    assert.match(await page.innerText('.orderDesk'),/빨라도 6주차에 납품/)
+    await page.click('#previewTake')
+    assert.equal(await page.innerText('#take'),'그래도 수락')
+    await page.click('#cancel')
+    await page.evaluate(()=>{const {board}=window.testView;board.lot={...board.requests[0],qty:'1',bond:'2'}})
+    await page.click('#services')
+    assert.match(await page.innerText('#doWithdrawConsignment.noTarget'),/대상 없음/)
+    await page.click('#board')
+    assert(!(await page.innerText('.orderDesk')).includes('기한 부족'))
+    await page.evaluate(()=>{window.testView.board.lot=null;window.mapFixture.routes.pop()})
+    await page.click('#services')
+    await page.click('#board')
+    await page.click('#previewTake')
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'previewTake')
+    await page.keyboard.press('Escape')
+    await page.click('#city')
+    await checkLayout()
+    await page.click('#market')
+    // On the way in the shopkeeper greets first; her face stays clear of the order desk.
+    const greeting=()=>page.evaluate(()=>{const desk=document.querySelector('.orderDesk');return [getComputedStyle(desk).animationName,desk.offsetTop>=300]})
+    assert.deepEqual(await greeting(),['raiseDesk',true])
+    await page.keyboard.press('Shift')
+    assert.equal(await page.evaluate(()=>document.querySelector('.orderDesk').getAnimations().length),0,'any key skips the entrance')
+    await page.click('#ledger')
+    await page.click('#back')
+    assert.deepEqual(await greeting(),['unfoldDesk',true],'no entrance on the way back from the ledger')
+    assert.deepEqual(await page.evaluate(()=>window.orders),[])
+    await checkLayout()
+    assert.equal(await page.locator('[data-good]').count(),5)
+    // Search, sorting, stock filter and rows by window height, on a longer price list.
+    const listed=()=>page.locator('[data-good]').evaluateAll(all=>all.map(x=>Number(x.dataset.good)))
+    const pager=()=>page.innerText('.listings [role=status]')
+    const terms=good=>page.waitForFunction(good=>window.lastBoard?.good===good&&!document.querySelector('#preview').disabled,good)
+    await page.evaluate(()=>{
+      window.shortList=window.testView.goods.splice(0)
+      window.testView.goods.push(...Array.from({length:20},(_,good)=>({good,name:(good===7?'치즈 ':'상품 ')+good,price:100-good,stock:good%2?String(good):0,holding:good===3?4:0})))
+    })
+    const open=async()=>{await page.click('#city');await page.click('#market')}
+    await open()
+    assert(await page.isChecked('#inStock'),'sold-out goods start hidden')
+    assert.deepEqual(await listed(),[1,3,5,7,9])
+    assert.equal(await pager(),'10건 · 1 / 2')
+    await page.uncheck('#inStock')
+    assert.deepEqual(await listed(),[0,1,2,3,4])
+    assert.equal(await pager(),'20건 · 1 / 4')
+    assert.equal(await page.getAttribute('#item1','aria-pressed'),'true','the selected good stays selected')
+    await page.check('#inStock')
+    // Column heads: up, down, then today's order again. Every column, by value and not by text.
+    const heads=()=>page.locator('.listings [role=columnheader]').evaluateAll(all=>all.map(x=>x.getAttribute('aria-sort')))
+    for(const [column,up,down] of [[0,[1,3,5,9,11],[7,19,17,15,13]],[1,[19,17,15,13,11],[1,3,5,7,9]],[2,[1,3,5,7,9],[19,17,15,13,11]],[3,[1,5,7,9,11],[3,1,5,7,9]]]){
+      await page.click('#sort'+column)
+      assert.deepEqual([await listed(),(await heads())[column]],[up,'ascending'])
+      await page.click('#sort'+column)
+      assert.deepEqual([await listed(),(await heads())[column]],[down,'descending'])
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'sort'+column)
+      await page.click('#sort'+column)
+      assert.deepEqual([await listed(),await heads()],[[1,3,5,7,9],Array(4).fill('none')])
+    }
+    // Typing keeps the caret and the box; the order form follows only when its good drops out.
+    await page.click('#item3')
+    await page.fill('#qty','4')
+    await page.focus('#listSearch')
+    await page.keyboard.type('상품')
+    assert.deepEqual(await listed(),[1,3,5,9,11])
+    assert.equal(await page.inputValue('#qty'),'4')
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type('치즈')
+    assert.deepEqual(await listed(),[7])
+    assert.match(await page.innerText('.orderDesk h3'),/치즈 7/)
+    await terms(7)
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'listSearch')
+    await page.keyboard.press('Enter')
+    await page.locator('#qty:focus').waitFor()
+    assert.equal(await page.inputValue('#listSearch'),'치즈','choosing a good keeps the search')
+    await page.fill('#listSearch','없는 이름')
+    assert.deepEqual(await listed(),[])
+    assert.match(await page.innerText('.goodsList'),/조건에 맞는 항목이 없습니다/)
+    assert.match(await page.innerText('.orderDesk'),/거래할 상품이 없습니다/)
+    assert.equal(await pager(),'0건 · 1 / 1')
+    await checkLayout()
+    await page.press('#listSearch','Escape')
+    assert.equal(await page.inputValue('#listSearch'),'')
+    assert.deepEqual(await listed(),[1,3,5,7,9])
+    // Rows follow the window height, and the page count follows the rows.
+    await page.click('#sort1')
+    await page.click('#next')
+    assert.deepEqual(await listed(),[9,7,5,3,1])
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'item9')
+    for(const [width,height,count,text] of [[1920,1080,9,'10건 · 1 / 2'],[1280,720,5,'10건 · 1 / 2']]){
+      await page.setViewportSize({width,height})
+      await page.waitForFunction(count=>document.querySelectorAll('[data-good]').length===count,count)
+      assert.equal(await pager(),text)
+      await checkLayout()
+    }
+    // Names of any length stay on one line, and neither panel leaves the scene.
+    const names=await page.evaluate(()=>window.testView.goods.map(g=>[g.name,g.name='Varn-dyed ceremonial jewellery '+g.good][0]))
+    for(const [width,height] of [[1920,1080],[1920,1017],[1280,720]]){
+      await page.setViewportSize({width,height})
+      await page.click('#sort1')
+      const out=await page.evaluate(()=>{
+        const stage=document.querySelector('#stage').getBoundingClientRect()
+        const rows=[...document.querySelectorAll('[data-good]')].map(row=>row.getBoundingClientRect().height)
+        return [...document.querySelectorAll('#stage>section')].filter(panel=>panel.getBoundingClientRect().bottom>stage.bottom || panel.scrollHeight>panel.clientHeight+1).map(panel=>panel.className)
+          .concat(Math.max(...rows)-Math.min(...rows)>1?['uneven rows']:[])
+      })
+      assert.deepEqual(out,[],width+'x'+height)
+      assert.match(await page.innerText('[data-good]'),/ceremonial/)
+      await checkLayout()
+    }
+    await page.evaluate(names=>window.testView.goods.forEach((g,i)=>{g.name=names[i]}),names)
+    // Another tab clears the search but keeps the order; opening the market starts afresh.
+    await page.fill('#listSearch','치즈')
+    await page.click('#sellMode')
+    assert.equal(await page.locator('#inStock').count(),0)
+    assert.equal(await page.inputValue('#listSearch'),'')
+    assert.equal((await heads())[1],'ascending')
+    assert.deepEqual(await listed(),[3])
+    await page.click('#buyMode')
+    await open()
+    assert.deepEqual(await heads(),Array(4).fill('none'))
+    await terms(1)
+    await page.press('#listSearch','Escape')
+    await page.waitForSelector('.cityPanel')
+    await page.evaluate(()=>{window.testView.goods.splice(0,20,...window.shortList)})
+    await page.click('#market')
+    await page.check('#useDeposit')
+    assert.equal(await page.evaluate(()=>window.lastBoard.payFromDeposit),true)
+    await page.click('#preview')
+    assert.equal(await page.evaluate(()=>window.lastQuote.payFromDeposit),true)
+    await page.click('#cancel')
+    await page.click('#next')
+    assert.equal(await page.locator('[data-good]').count(),1)
+    await page.evaluate(()=>{window.limited=true})
+    await page.click('[data-good="5"]')
+    assert.match(await page.innerText('#tradeBoard'),/매입 한도 \d+개\n수레.*가득/)
+    await checkLayout()
+    assert(await page.isDisabled('#preview'))
+    await page.evaluate(()=>{window.limited=false})
+    await page.click('[data-good="5"]')
+    assert.match(await page.innerText('#tradeBoard'),/매입 한도 20개/)
+    assert.doesNotMatch(await page.innerText('#tradeBoard'),/매도 가능/)
+    await page.fill('#qty','2')
+    await page.press('#qty','Enter')
+    await page.waitForSelector('#buy')
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'preview')
+    assert.deepEqual(await page.evaluate(()=>window.orders),[])
+    await page.click('#preview')
+    await page.evaluate(()=>{const buy=document.querySelector('#buy');buy.click();buy.click()})
+    await checkLayout()
+    await page.click('#ledger')
+    await page.waitForFunction(()=>document.querySelector('#cash')?.textContent.includes('현금 0골드 79실버'))
+    assert.match(await page.innerText('#stage'),/0골드 79실버/)
+    await page.click('#receiptRow17')
+    await page.waitForSelector('#cancelPurchase')
+    assert.match(await page.innerText('dialog'),/-21 실버/)
+    assert.match(await page.innerText('dialog'),/환불액은 21 실버/)
+    await checkLayout()
+    await page.click('#cancel')
+    await page.evaluate(()=>{window.testView.board.onTheRoad=true})
+    await page.click('#back')
+    await page.click('#ledger')
+    assert.equal(await page.locator('#undoBuy17').count(),0,'the ledger cannot offer a cancellation on the road')
+    await page.click('#receiptRow17')
+    assert.equal(await page.locator('#cancelPurchase').count(),0)
+    await page.click('#cancel')
+    await page.evaluate(()=>{delete window.testView.board.onTheRoad})
+    await page.click('#back')
+    await page.click('#ledger')
+    await page.evaluate(()=>{window.missingReceipt=true})
+    await page.click('#undoBuy17')
+    assert.match(await page.innerText('#notice'),/확인할 수 없/)
+    assert.equal(await page.locator('dialog').count(),0)
+    await page.evaluate(()=>{window.missingReceipt=false;window.receiptClosed=true})
+    await page.click('#undoBuy17')
+    assert.match(await page.innerText('dialog'),/마감/)
+    assert.equal(await page.locator('#cancelPurchase').count(),0)
+    await page.click('#cancel')
+    assert.deepEqual(await page.evaluate(()=>window.orders),[{good:5,qty:2}])
+    await page.keyboard.press('Escape')
+    await page.click('#sellMode')
+    assert.equal(await page.locator('[data-good]').count(),1)
+    await page.evaluate(()=>{window.limited=true})
+    await page.click('#sellMode')
+    assert(await page.isDisabled('#preview'))
+    assert.match(await page.innerText('#tradeBoard'),/매입을 취소/)
+    await checkLayout()
+    assert.doesNotMatch(await page.innerText('#notice'),/미리보기/)
+    await page.evaluate(()=>{window.limited=false})
+    await page.click('#sellMode')
+    assert.match(await page.innerText('#tradeBoard'),/매도 가능 3개.*5 실버 × 2개.*4 실버 × 1개/s)
+    assert.doesNotMatch(await page.innerText('#tradeBoard'),/매입 한도/)
+    await page.fill('#qty','2')
+    await page.click('#preview')
+    await checkLayout()
+    assert.match(await page.innerText('dialog'),/1개 × 8 실버 · 1개 × 9 실버/)
+    await page.click('#sell')
+    assert.equal(await page.locator('[data-good]').count(),0)
+    await page.click('#ledger')
+    await page.click('#receiptRow18')
+    assert.match(await page.innerText('dialog'),/세금\s+3/)
+    assert.equal(await page.locator('#cancelPurchase').count(),0)
+    await page.click('#cancel')
+    assert.deepEqual(await page.locator('tbody td:nth-child(3)').allTextContents(),['매도','매입'])
+    await checkLayout()
+    // The engine answers one request at a time: leaving while an order form still loads must wait for it.
+    await page.click('#back')
+    await page.click('#buyMode')
+    await page.evaluate(()=>{
+      const {rpc}=window.gamePort
+      let open=0
+      window.overlaps=[]
+      window.gamePort.rpc=async(op,payload)=>{
+        if(open++)window.overlaps.push(op)
+        try{if(op==='tradeBoard')await new Promise(done=>setTimeout(done,600));return await rpc(op,payload)}finally{open--}
+      }
+    })
+    await page.click('#next')
+    await page.click('#home')
+    await page.click('#confirmedHome')
+    await page.waitForSelector('#start:enabled')
+    assert.deepEqual(await page.evaluate(()=>window.overlaps),[])
+    // Every Korean text these screens drew has English; the names and one refusal below come from this fixture.
+    const window={}
+    require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'english.js'),'utf8'),{window,
+      localStorage:{getItem:()=>'{"language":"en"}'},MutationObserver:class{observe(){}},
+      document:{documentElement:{},body:{nodeType:1,getAttribute:()=>null,childNodes:[]}}})
+    assert(drawn.size>100)
+    assert.deepEqual([...drawn].map(x=>window.translateEnglish(x).replace(/수도|곡물|목재|치즈|알더미어|수레 보유량을 확인하세요/g,'')).filter(x=>/[가-힣]/.test(x)),[])
+  } finally {await browser.close()}
+}
+test().then(()=>console.log('Native desk interaction PASS'))

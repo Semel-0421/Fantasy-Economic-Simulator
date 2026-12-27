@@ -203,16 +203,18 @@ function createCounter({stage,button,byId,safe,number,label,atlas}){
   }
   function bidTerms(lot,available){
     const units=byId('units'), total=byId('bidTotal')
+    const silver=value=>typeof value==='string'&&/^[+-]?\d+$/.test(value)?BigInt(value):null
+    const funds=silver(available), arrears=silver(lot.arrears)??0n
     units.dataset.moneyMinimum=lot.minimum
     units.value=window.v44Money.format(lot.minimum)
     const cut=lot.next?' · 유찰 시 '+number(lot.next.weeks)+'주 후 '+money(lot.next.reserve):''
-    byId('selection').innerHTML=`${text(lot.label,'Bid')}<br>현재 최저가 ${money(lot.reserve)}${cut}<br>현재 현금 부족분 ${money(lot.arrears)}
-      <br>이 대륙의 소지금과 인출 가능 예금 ${money(available)}`
+    byId('selection').innerHTML=`${text(lot.label,'Bid')}<br>현재 최저가 ${money(lot.reserve)}${cut}<br>현재 현금 부족분 ${money(arrears)}
+      <br>이 대륙의 소지금과 인출 가능 예금 ${money(funds)}`
     units.oninput=()=>{
       const bid=window.v44Money.parse(units.value,lot.minimum)
       if(bid==null){total.textContent='';return}
-      const due=BigInt(bid)+BigInt(lot.arrears)
-      total.textContent='마감 시 필요액 '+money(due)+(due>BigInt(available)?
+      const due=BigInt(bid)+arrears
+      total.textContent='마감 시 필요액 '+money(due)+(funds!=null&&due>funds?
         ' · 지금은 자금이 부족하지만 입찰할 수 있습니다. 마감 시 자금을 확인합니다.':'')
     }
     units.oninput()

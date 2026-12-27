@@ -136,3 +136,36 @@ FIFO between owners can only be kept by keeping every delivery that another owne
 `stage2-a-join-draft.patch`, against `62d6847e`: a weekly join at the end of the turn. A lot that is reserved, pledged, in custody, tagged by a receipt or part of an estate neither joins nor lets others join across it. The save format stays. Its 7 unit tests, the test of an old save with separate lots, and the other tests of `markets::lots` and `owned_lots` pass. The five-year runs and the run of the large set were **not** made for it. Choices A and B need only another test of what may join.
 
 The auctions: `lot_owners()` and what `PendingTitles` reads are unchanged.
+
+## Part 3: the hiring survey, results unchanged
+
+Built on the unrepaired lot book, since part 2 stopped. The world hash is the known one at every year end, before and after, with one worker and with four; year 3 is `13388736785602858405`.
+
+**The premise needs a correction, and it is my fault in B1.** The 5.08 billion direct trips of year 10 were counted, not made. The code already left out a row without room before the work for each lot (`RowScreen`) and only added the skipped trips to the counter. The wrong sentence in `baseline-10y.md` is corrected. In year 3, 2.02 of 2.05 billion were such trips.
+
+**What the repair does.** For the rows that have room, each lot still tried every destination again. The receipt of a trip depends on the row and the load, not on which lot of the shelf it is. So the best trip for each row and load size is now looked up once for a shelf and kept while that shelf is surveyed; a lot only subtracts its own home sale. Equal gains still go to the earlier destination. Code: `remote_sale/quotes/hiring.rs`, `remote_sale/scratch.rs`.
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---:|---:|---:|
+| trips asked in the survey, before | 446,359,227 | 1,122,890,182 | 2,048,505,966 |
+| of them with room (really worked out) | 4,940,283 | 8,270,178 | 28,120,109 |
+| trips asked, after | 2,284,407 | 1,632,365 | 2,460,848 |
+| `queue_facility_hires`, one worker, before | 15.4 s | 15.6 s | 22.7 s |
+| the same, after | 12.6 s | 14.3 s | 18.7 s |
+| its part for the rows (`rows_loop`), before | 6.4 s | 4.8 s | 9.0 s |
+| the same, after | 4.7 s | 3.8 s | 5.0 s |
+| `queue_facility_hires`, four workers, after | 6.8 s | 8.5 s | 12.2 s |
+
+- One run each on the same machine in the same session. **Year 2 of the run after was slow everywhere** (whole year 104 s against 91 s, also in parts the change does not touch, such as `agents.merchants`, 17.1 s against 14.3 s), so the gain of year 2 is understated.
+- The gain is modest: 18 % in year 3. The larger rest is `non_direct` (10.1 s in year 3), the other sales compared for each lot. That one grows with the number of lots and waits for the decision of part 2.
+- There is no four-worker time from before: that run carried the counting of part 2.
+- After the repair the numbers of B1 for `plan_direct.*zero*` are no longer comparable: skipped trips are not counted any more.
+
+**Checks.** Under `testing`, every lot compares the kept trips with the old walk over all destinations (`assert_best_trips`). The kept trips live inside one pass and are dropped with the shelf; they are never saved and hold nothing after a checkpoint, a load or a command. So there is no derived index whose way back could be tested.
+
+| Check | Result |
+|---|---|
+| 4 new unit tests (`hiring_tests.rs`) and the tests of remote sale, hiring, carriage, agency, workers, saves and rollback | 257 run, 257 passed |
+| `cargo clippy -p fes-sim --all-targets --all-features -- -D warnings`, fmt | clean |
+
+**On the reviewer's note:** the measuring program calls `probe_statistics_parts` at each year end, so the rows `quarter_close/archive_*` of the next turn may carry that wait, in the runs before and after alike. No figure above uses them.

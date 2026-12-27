@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-27
+- DEC-039 amended by the user: an auction nobody wins goes to wider buyers (node, nation, continent) at a reserve that falls while nobody buys; the player's winning bid settles the facility's cash below zero; a bankrupt NPC facility whose group cannot fill its cash is auctioned. New config keys `bank.auction_cut_weeks`, `bank.auction_cut_permille`, `bank.auction_floor_permille`. Values are placeholders.
+
 ## 2026-12-25
 - Tile territory and tile movement approved by the user (design `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md`): tolls per territory, free and planned travel, roads on tiles. DEC-014, DEC-016, DEC-017, DEC-025, DEC-026, DEC-027, DEC-054, DEC-072, DEC-075 and DEC-151 amended, with the matching system documents, roadmap P18, the hex trails design and the catalogue. It holds from the tile map on; the engine is not changed yet.
 

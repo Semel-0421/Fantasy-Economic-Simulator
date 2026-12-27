@@ -8,8 +8,7 @@ Order of 2026-12-27 (decision log, `02ea9978`; the user's words: "실제 채굴�
 - In both small runs every fee equals the units of the last year times the fee of a unit (800 for solith, 640 for argen). No right lapsed and no mine stands without one.
 - **The default suite is green after the rework.** One test failed on the first build, by an older fault that is still there and needs a repair outside this order: see "The failed test".
 - **The small runs do not show the repair of the lapses.** On `02ea9978` without this change they lose no right either: the two mines the flat start lost before are kept since `1498bb46`. What they show is the fee: 84 % lower on the flat start, 78 % lower on the living start. The return of a lapsed mine is shown by a test only.
-
-- **The review's findings are repaired** (`a9b9f042`): see "The rework after the review". The two small runs below are from before it and were not repeated.
+- **The review's findings are repaired** (`a9b9f042`): see "The rework after the review". The two small runs were repeated on the joined code: see "Checks of 12-27" at the end.
 
 ## The rework after the review
 
@@ -58,7 +57,7 @@ Tests that read `dug` right after a year's end now read `dug_last_year`; the val
 
 **Checks:** `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --all-features -- -D warnings` are clean. The full default suite ran once on `a9b9f042`: `3483 tests run: 3483 passed (4 slow), 97 skipped`. The test that failed on the first build passes here, but **the fault behind it is still in the code**: neither file on its path was touched. The rework moves the coins of that eight-year scene again, so it no longer meets the case. The repair in `take_over` is still needed.
 
-**Not covered:** no run of the small or large set on the reworked code, and no test of a save written by a build between `7db6a384` and `a442e337`.
+**Not covered:** no run of the large set on the reworked code, and no test of a save written by a build between `7db6a384` and `a442e337`.
 
 ## What was built
 
@@ -165,3 +164,62 @@ Release build with `testing`, debug assertions and overflow checks on, on the fi
 ## Files
 
 `raw/mining-fee-on-output/`: `years.csv`, `rights.csv` (every right granted, with its fee), `mines.csv` (every mine at each year's end), `run.rs` (the program of the runs).
+
+## Checks of 12-27
+
+Two checks the lead ordered after the join. Neither shows a fault. No code of any package was changed: the prints and tests named here were only in scratch trees that were not pushed.
+
+### 1. The reworked fee, two small runs
+
+`rust-port` at `832d528e` (join `d7d4520a`), seed 1, 265 weeks, release build with `testing`, debug assertions and overflow checks on. "Flat" is `data/free` without the sized start and the prehistory, "living" is `data/free` as it is; its week 265 is turn 291.
+
+| Check | Flat | Living |
+|---|---|---|
+| Coin gap, each continent, at the start and after each of the 265 weeks | 0 in all 532 readings | 0 in all 532 readings |
+| Coins, coin ledger, hoards, full reserve: each week | 0 of 266 failed, each | 0 of 266 failed, each |
+| Supply accounts, metal identity: each quarter | 0 of 21 failed, each | 0 of 21 failed, each |
+| Physical balance of the metals: each year | 0 of 6 failed | 0 of 6 failed |
+| The engine's own checks under `testing` | none stopped the run | none stopped the run |
+| Saves of the 5 year-ends and of the last week | same bytes and same world hash after loading | same bytes and same world hash after loading |
+
+The rule at work. "Asked" counts each week in which an NPC mine in the last year of its right weighs the renewal.
+
+| Year (turns) | Set | Mines that asked | Asked | Not yet, the mine keeps its right | Paid | Refused | Lapsed | Fees |
+|---|---|--:|--:|--:|--:|--:|--:|--:|
+| 1 to 4 (0 to 207) | both | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 5 (208 to 259) | flat | 6 | 78 | 73 | 5 | 0 | 0 | 1,530,560 |
+| 6 (260 on) | flat | 1 | 1 | 0 | 1 | 0 | 0 | 236,160 |
+| 5 (208 to 259) | living | 9 | 41 | 32 | 9 | 0 | 0 | 3,329,120 |
+| 6 (260 on) | living | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+- All 15 fees are the units of the last whole year times 800 (solith) or 640 (argen). Every mine held a right at every year's end.
+- "Not yet" is the rule for an early renewal: the mine wants its dividend buffer besides the fee. 6 of the 73 flat cases and 4 of the 32 living ones had less than the fee itself.
+- Five flat mines renewed 3 to 7 weeks into the year, the living ones 2 to 5. Flat mine 194 held about 1.16 to 1.19 million for most of the year and never reached fee and buffer together. It paid on its last day, in the first step of year 6, by the year that had just ended (369 units, 236,160).
+- Against the first build the flat fees are the same; the living ones are 11 % lower (3,745,760 before), because the mines dug less in year 4. The two builds differ only in the rework, so its saving moved the coins.
+- No refusal and no lapse came up, so these runs do not show either. Only the tests do.
+
+The counts come from a print in `renew_or_lapse`. The runs without it end in the same world hash and print the same lines.
+
+### 2. The refill of a bankrupt facility after A.9
+
+A.9 is `678e7e05` on `claude/m3-view-fields`, merged into `rust-port` at `832d528e` in a scratch tree.
+
+**The eight-year scene does not reach the case by itself any more.** A.9 also changes who loses a facility to the auction, so the scene goes another way from turn 8 on. It runs through, with the reworked fee and with the first build's. Therefore the case was met in three ways:
+
+| What was run | Without A.9 | With A.9 |
+|---|---|---|
+| The scene from its start, first build's fee | panic at turn 184, facility 79 (left 36,906, right 100,000) | runs through, 8 years |
+| **The world of turn 184, saved right before that panic, and the rest of the scene** | panic in the next step (the run that wrote the save) | **runs through to turn 417**, with either fee |
+| The scratch test of "The failed test" (a group with exactly the refill) | panic (left 0, right 126,230) | the refill answers `false`, nothing is paid in |
+
+**Facility 79 in turn 184 is auctioned, not refilled:**
+
+- Its group 71 holds 110,531, and 100,000 are needed. The consolidation from 129 to 11 shares takes 73,625, which leaves 36,906. The refill answers `false` and the bank takes the facility.
+- The auction opens at 400,002. In turn 187 group 85 buys it at that price, and it starts again with 100,000 coins and 100 shares.
+- No coin is lost: the coins are conserved in every week from turn 184 to 207 and at each later year's end, and all other assertions of the scene hold.
+
+**One thing to know, not a fault:** the consolidation stays when the refill fails, as the comment of `refill_as_paid_issue` says. Group 71 paid 73,625 to the small holders and lost the facility in the same week.
+
+**How the saved world was loaded:** A.9 adds three config rows, so its data hash differs and it refuses the save. The scratch loader put A.9's hash into the header; the sections were loaded as they are.
+
+**Not checked:** the default suite on the merged tree, and the large set. Review 107 blocked A.9 on another point while these checks ran (the player's arrears), so its next commit is not covered.

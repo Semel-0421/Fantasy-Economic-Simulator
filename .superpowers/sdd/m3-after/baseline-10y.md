@@ -75,7 +75,7 @@ Counts used below, as the factor from year 2 to year 10: groups 1.0, facilities 
 | `agents.labor` | 2.3 | 2.5 → 2.1 | 0.8 | facilities | Yes |
 | `finish:company_tax` | −4.1 | 3.4 → 2.3 | 0.7 | open tax entries (0.47) | Yes |
 
-Inside the hiring survey nearly all the growth is `lot_loop/plan_direct`. In year 10 it asks for 5.08 billion direct trips, and 99 % of them have no capacity (5.03 billion); year 2 asked 1.12 billion.
+Inside the hiring survey nearly all the growth is `lot_loop/plan_direct`. In year 10 the counter names 5.08 billion direct trips, and 99 % of them have no capacity (5.03 billion); year 2 names 1.12 billion. **Correction (order S2-A):** the trips without capacity were counted, not made: the code already skipped such rows and only added them to the counter. About 0.05 billion were worked out in year 10. See `stage2-a.md`, part 3.
 
 ### Level, by seconds
 

@@ -137,7 +137,7 @@ This is not the fault repaired here. In the last week the fee alone decides, so 
 
 ## Checks
 
-The full default suite after the merge of `origin/rust-port` (`d962d92e`): running at this commit, the result follows.
+The full default suite after the merge of `origin/rust-port` (`d962d92e`): 3,448 passed, none failed, 96 skipped (the long gates), 724 s.
 
 fmt and clippy (`-D warnings`, workspace, all targets and features) clean. Wasm leftovers met: none.
 

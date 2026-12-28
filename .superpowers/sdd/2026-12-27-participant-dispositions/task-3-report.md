@@ -120,3 +120,36 @@ Six points, built on `148f7a44`. For each a test that failed first, for the reas
 - Older tests touched: `a_yearly_tax_is_placed_once_...` alone, as said above; its old set-up credited the tax before the investing, which the engine never does.
 
 **Checks:** the nine tests of the six points failed before the code and pass now. Tests of the touched code: 1,142 run, 1,142 passed. fmt and clippy (`-D warnings`) clean. The whole suite is left to the `engine` check, as ordered.
+
+## R7 and the red test of the `engine` check
+
+**R7, a fund offers what it holds.** `offers_of` fixed the funds' offers before the houses traded, and units given back or a right sold to a fund took the coins without the offer. `offer_fund_coins` in `bond_buyer.rs` sets the offers of the funds to their coins if this week's offers are built. `offers_of` uses it, and it runs at the end of `investing::step` and of `PrivateBankSystem`.
+
+| Test, failed first | Before | Now |
+|---|---|---|
+| `a_state_sells_its_whole_issue_after_a_fund_was_emptied` | 50,000 of 100,000 sold, 50,000 booked as unsold | 100,000 and 0 |
+| `a_company_raises_all_it_needs_after_a_fund_was_emptied` | 50,000 of 100,000 | 100,000 |
+| `the_funds_offer_what_they_hold_after_the_houses_traded` (was `..._had_before_...`) | offer 50,000, coins 25,000 | 25,000 in both orders of the houses |
+| `a_fund_that_took_a_lapsed_right_offers_what_is_left` | offer 1,052,077, coins 702,075 | equal |
+
+For the balancing: what groups, banks and households offer is fixed at `LATE + 1` each week, before the rest of the week's payments. They offer 0.5 % and 2 % of what they can spare, and each part stops at the coins.
+
+**`on_a_dear_exchange_groups_list_their_shares`: the set-up, not the rule.** Measured in the sample world over the first quarter, market 0 held at 1.6 (the second market is the "continent 2" of the order):
+
+| At the quarter's end | Market 0 | Market 1 |
+|---|---|---|
+| Premium before the last week, divisor before I4 | 1.600 (held) | 1.426, closed at 1.468 |
+| Premium before the last week, divisor of I4 | 1.600 (held) | 1.168, closed at 1.173 |
+| On offer by the groups | 5,470 shares of 130 facilities, 196 million coins | 5,703 shares of 132 facilities, 170 million (208 before I4) |
+| Coins of the funds before the last week | 40 (0 in each of the first eleven weeks) | about 1,250 |
+| Sold by groups, divisor before I4 | 0 | **1 share**, 6,740 coins, by one fund |
+| Sold by groups, divisor of I4 | 0 | 0, under the line of 1.3 |
+
+- So the test was green for one share sold on the market it does not hold.
+- Groups list as the rule says. On market 0 nobody bought units: the expectation is 0 and the premium is not low. In the last week 3,848 coins came in, and the venture took 3,648 of them.
+- With 4 million coins in the funds of nation 0 before the last week the groups sell 145 shares for 2.0 million. With the rule off (`share.group_list_premium_permille,0`) they sell none.
+- **For the balancing, not a fault I would repair:** a venture (`LATE + 8`) fills up its capital of 2 million before the exchange opens (`LATE + 9`). With 200,000 or 2 million in the funds it took all of it, and the groups sold nothing.
+- **Repair:** the test counts market 0 alone, and its funds get their coins in the quarter's last week. With coins all quarter long, facilities short of cash would sell new shares and the count would rise without the rule. For the same reason the test now also asks that a group was paid for shares.
+- **Other tests looked through**, by where they set or read a premium, step weeks or count shares: `systems_securities`, `stock_market`, `share_capital`, `player_commands_b`, `private_banks_margin`, `private_banks_ownership`, `systems_credit`. No other one holds one market and reads another; those that need buyers fill the funds themselves. `a_group_short_of_cash_lists_shares_to_households` and the worlds of `listed()` and `short_world()` take the shares there are after 30 weeks: these come from facilities short of cash. With the groups' listing switched off the count is the same in each of the 30 weeks.
+
+**Checks:** the four tests of R7 failed before the code and pass now. `systems_securities`, `stock_market`, `share_capital`, `player_commands_*`, the funds' tests and those of the touched code: 997 run, 997 passed. fmt and clippy (`-D warnings`) clean. The whole suite is left to the `engine` check.

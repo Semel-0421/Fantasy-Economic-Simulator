@@ -64,13 +64,14 @@ impl Buyer {
 
     /// Its offer, as far as its coins still go.
     pub(crate) fn available(self, world: &WorldState, offers: &BondOffers) -> i64 {
-        self.offer(offers).min(self.coins(world))
+        self.offer(world, offers).min(self.coins(world))
     }
 
-    pub(crate) fn offer(self, offers: &BondOffers) -> i64 {
+    /// The part of its coins it set aside this week; a fund offers all it holds at the moment.
+    pub(crate) fn offer(self, world: &WorldState, offers: &BondOffers) -> i64 {
         match self {
             Buyer::Group(g) => offers.of_group(g),
-            Buyer::Fund(i, _) => offers.funds[i],
+            Buyer::Fund(..) => self.coins(world),
             Buyer::House(node) => offers.nobles[node as usize],
             Buyer::Crown(nation) => offers.crown[nation as usize],
         }
@@ -84,19 +85,14 @@ impl Buyer {
         (payee, amount): (Account, i64),
         kind: TransferKind,
     ) -> i64 {
-        let part = transfer(
-            world,
-            self.payer(),
-            payee,
-            amount.min(self.offer(offers)),
-            kind,
-        );
+        let most = amount.min(self.offer(world, offers));
+        let part = transfer(world, self.payer(), payee, most, kind);
         if part == 0 {
             return 0;
         }
         match self {
             Buyer::Group(g) => offers.groups[g as usize] -= part,
-            Buyer::Fund(i, _) => offers.funds[i] -= part,
+            Buyer::Fund(..) => {}
             Buyer::House(node) => offers.nobles[node as usize] -= part,
             Buyer::Crown(nation) => offers.crown[nation as usize] -= part,
         }
@@ -104,19 +100,8 @@ impl Buyer {
     }
 }
 
-/// What a fund offers is what it holds. Once this week's offers are built, whoever moves the funds'
-/// coins past them calls this again.
-pub(crate) fn offer_fund_coins(offers: &mut BondOffers, world: &WorldState, turn: i32) {
-    if offers.turn == turn {
-        offers.funds = world.try_get::<FundTable>().map_or(Vec::new(), |funds| {
-            let coins = |&bank: &i32| funds.coins[bank as usize];
-            funds.bank.iter().map(coins).collect()
-        });
-    }
-}
-
 /// The nation's funds, the one with more coins first (lower row on a tie).
-pub(crate) fn fund_buyers(world: &WorldState, offers: &BondOffers, nation: i32) -> Vec<Buyer> {
+pub(crate) fn fund_buyers(world: &WorldState, nation: i32) -> Vec<Buyer> {
     let Some(funds) = world.try_get::<FundTable>() else {
         return Vec::new();
     };
@@ -124,7 +109,8 @@ pub(crate) fn fund_buyers(world: &WorldState, offers: &BondOffers, nation: i32) 
     let mut rows: Vec<usize> = (0..funds.count())
         .filter(|&i| banks.nation_of(funds.bank[i]) == nation)
         .collect();
-    rows.sort_by_key(|&i| (std::cmp::Reverse(offers.funds[i]), i));
+    let coins = |i: usize| funds.coins[funds.bank[i] as usize];
+    rows.sort_by_key(|&i| (std::cmp::Reverse(coins(i)), i));
     rows.into_iter()
         .map(|i| Buyer::Fund(i, funds.bank[i]))
         .collect()

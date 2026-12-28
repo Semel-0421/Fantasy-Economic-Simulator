@@ -227,13 +227,14 @@ mod tests {
                 turn: 0,
                 houses: vec![0; nodes],
                 groups: (0..groups).map(|_| draw(&mut rng, rich)).collect(),
-                funds: (0..world.get::<FundTable>().count())
-                    .map(|_| draw(&mut rng, rich))
-                    .collect(),
                 nobles: (0..nodes).map(|_| safe(&mut rng)).collect(),
                 crown: (0..states).map(|_| draw(&mut rng, rich)).collect(),
             };
             let coins: Vec<i64> = (0..groups).map(|_| draw(&mut rng, 120_000)).collect();
+            let mut in_funds = vec![0; world.get::<FundTable>().coins.len()];
+            for &bank in &world.get::<FundTable>().bank {
+                in_funds[bank as usize] = draw(&mut rng, rich);
+            }
             let purses: Vec<i64> = (0..nodes).map(|_| draw(&mut rng, 120_000)).collect();
             let need = 1 + draw(&mut rng, 300_000);
             let raised = [0, 1].map(|i| {
@@ -241,6 +242,7 @@ mod tests {
                 let (world, config) = (&mut ctx.world, &ctx.services.database.config);
                 *world.get_mut::<BondTable>() = holdings(&rows, group_holder(bank));
                 world.get_mut::<GroupTable>().cash.clone_from(&coins);
+                world.get_mut::<FundTable>().coins.clone_from(&in_funds);
                 world.get_mut::<NobleState>().cash.clone_from(&purses);
                 world.get_mut::<Fiscal>().crown = purses[..states as usize].to_vec();
                 let seller = Seller {
@@ -254,7 +256,7 @@ mod tests {
                 let bonds = world.get::<BondTable>();
                 let mut bought = bonds.holder.iter().zip(&bonds.face);
                 assert!(bought.all(|(&h, &f)| h == seller.bond_holder || f >= LEAST_BOND_PART));
-                let left = [offers.groups, offers.funds, offers.nobles, offers.crown];
+                let left = [offers.groups, offers.nobles, offers.crown];
                 (raised, left, world.hash())
             });
             assert_eq!(raised[0], raised[1], "round {round}");
@@ -284,7 +286,7 @@ mod tests {
             let mut offers = BondOffers::default();
             offers_of(&mut offers, world, &r.db.config, turn);
             offers.groups.fill(0);
-            offers.funds.fill(0);
+            world.get_mut::<FundTable>().coins.fill(0);
             let float = &world.get::<PurseState>().node_float;
             let groups = world.get::<GroupTable>();
             let buyers: Vec<usize> = (0..groups.count())

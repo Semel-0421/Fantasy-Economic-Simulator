@@ -3,18 +3,20 @@ use crate::common;
 
 use common::bank_kit::*;
 use common::banks::{assert_full_reserve, player_at_branch};
+use common::fiscal::drain_buyers;
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::Fx;
 use fes_data::money::FIRST_FUND_UNIT_PRICE;
 use fes_sim::agents::asset_prices::households_holder;
-use fes_sim::agents::bond_desk::{resale_offered, resell};
+use fes_sim::agents::bond_desk::{offered, raise, resale_offered, resell};
 use fes_sim::agents::credit::{BondOffers, BondTable};
 use fes_sim::agents::private_banks::fund::{
     chosen_fund, fund_holder, fund_value, redeem, subscribe, units_held, FundTable,
 };
+use fes_sim::agents::purses::PurseState;
 use fes_sim::agents::{PlayerState, ShareTable};
 use fes_sim::commands::private_bank::{BuyFundUnits, RedeemFundUnits};
-use fes_sim::stats::{Account, TransferKind};
+use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::{Command, CommandResult, Simulation};
 
 fn fund_of(sim: &Simulation, bank: i32) -> usize {
@@ -171,6 +173,30 @@ fn households_pick_the_cheaper_then_the_faster_growing_fund() {
     assert_eq!(chosen_fund(sim.world(), &config, NATION as i32), Some(p));
 }
 
+/// R8: wherever a fund's coins go in a week, what it offers goes with them.
+#[test]
+fn a_fund_offers_no_coins_it_has_paid_out() {
+    let mut sim = build_sample(&[]);
+    drain_buyers(&mut sim, NATION);
+    fill_funds(&mut sim, 50_000);
+    let [postal, trade] = banks(&sim);
+    let (n, week) = (NATION as i32, turn(&sim));
+    let home = sim.world().get::<PurseState>().nation_nodes[NATION][0];
+    let (before, after, sold) = with(&mut sim, |w, c| {
+        let mut offers = BondOffers::default();
+        let before = offered(&mut offers, w, c, week, n, !n);
+        let (from, to) = (Account::BankFund(postal), Account::Households(home));
+        transfer(w, from, to, 50_000, TransferKind::Transfer);
+        let after = offered(&mut offers, w, c, week, n, !n);
+        let issue = (Account::BankReserve(n), 50_000);
+        let sold = raise(w, &mut offers, c, week, !n, n, issue);
+        (before, after, sold)
+    });
+    assert_eq!((before, after), (100_000, 50_000));
+    assert_eq!(sold, 50_000, "the other fund takes it whole");
+    assert_eq!((fund_coins(&sim, postal), fund_coins(&sim, trade)), (0, 0));
+}
+
 #[test]
 fn a_selling_fund_buys_none_of_its_own_bonds() {
     let mut sim = build_sample(&[]);
@@ -188,7 +214,8 @@ fn a_selling_fund_buys_none_of_its_own_bonds() {
     let (sold, own, offered_to_rival) = with(&mut sim, |w, c| {
         let mut offers = BondOffers::default();
         let all = resale_offered(&mut offers, w, c, at.0, at.2, issuer);
-        let (own, rival_offer) = (offers.funds[seller], offers.funds[rival]);
+        let coins = &w.get::<FundTable>().coins;
+        let (own, rival_offer) = (coins[postal as usize], coins[trade as usize]);
         let payment = (Account::BankFund(postal), all - own);
         let bonds = w.get::<BondTable>();
         let from = (0..bonds.count())

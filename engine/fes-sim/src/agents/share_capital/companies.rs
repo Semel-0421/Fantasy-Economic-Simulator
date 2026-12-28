@@ -388,7 +388,7 @@ impl<'a> Desk<'a> {
         }
         offers_of(self.offers, self.world, self.config(), self.turn);
         let mut left = count;
-        for buyer in fund_buyers(self.world, self.offers, nation) {
+        for buyer in fund_buyers(self.world, nation) {
             let n = left.min(buyer.available(self.world, self.offers) / price);
             if n <= 0 {
                 continue;

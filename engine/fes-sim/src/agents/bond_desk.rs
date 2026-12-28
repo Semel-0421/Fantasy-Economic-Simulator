@@ -2,7 +2,7 @@
 //! `SumByNation`, `TakeFromHouseholds`). The offers are an unsaved per-turn cache: the first asker
 //! of a turn rebuilds them, later askers draw down what is left (see `plan4-audit.md`).
 use super::asset_prices::facility_value;
-use super::bond_buyer::{fund_buyers, offer_fund_coins, purse_buyers, Buyer};
+use super::bond_buyer::{fund_buyers, purse_buyers, Buyer};
 use super::credit::{BondOffers, BondTable};
 use super::credit_system::BOND_PLAYER_HOLDER;
 use super::facilities::{FacilityTable, OWNER_NPC};
@@ -57,7 +57,6 @@ pub fn offers_of(
             0
         };
     }
-    offer_fund_coins(offers, world, turn);
 }
 
 /// Whether group `g` buys bonds by the groups' rule: no player's group, no wholesaler, trading
@@ -414,7 +413,7 @@ fn offered_as(
     offers_of(offers, world, config, turn);
     let pool = bond_buyers(world, offers, nation, issuer, resale)
         .iter()
-        .map(|b| b.offer(offers))
+        .map(|b| b.offer(world, offers))
         .sum();
     if issuer < 0 {
         return pool;
@@ -442,7 +441,7 @@ fn bond_buyers(
     issuer: i32,
     resale: bool,
 ) -> Vec<Buyer> {
-    let mut buyers = fund_buyers(world, offers, nation);
+    let mut buyers = fund_buyers(world, nation);
     buyers.extend(group_subscribers(world, offers, nation, issuer, !resale));
     buyers.extend(purse_buyers(world, offers, nation, issuer));
     buyers
@@ -562,7 +561,7 @@ fn subscription(
     }
     let mut buyers = bond_buyers(world, offers, nation, issuer, resale);
     buyers.retain(|b| b.payer() != payee);
-    let mut offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
+    let mut offered: i64 = buyers.iter().map(|b| b.offer(world, offers)).sum();
     let sentiment = if issuer >= 0 && offered >= LEAST_BOND_PART {
         buyer_sentiment(world, config, nation, Some(issuer))
     } else {
@@ -582,7 +581,7 @@ fn subscription(
         let buyer = Buyer::Group(postal);
         let part = sold_part(want.min(buyer.available(world, offers)));
         parts.push((buyer, part));
-        (want, offered) = (want - part, offered - buyer.offer(offers));
+        (want, offered) = (want - part, offered - buyer.offer(world, offers));
         first = Some((postal, part));
     }
     if want > 0 && offered > 0 {
@@ -594,7 +593,7 @@ fn subscription(
                 _ => 0,
             };
             let coins = (buyer.coins(world) - taken).max(0);
-            let left = (buyer.offer(offers) - taken).max(0);
+            let left = (buyer.offer(world, offers) - taken).max(0);
             parts.push((buyer, sold_part(share(left).min(left).min(coins))));
         }
     }
@@ -1019,11 +1018,11 @@ mod tests {
     /// The nation of the first group and a week in which nobody offers anything.
     fn no_offers(world: &WorldState) -> (i32, BondOffers) {
         let groups = world.get::<GroupTable>();
+        assert_eq!(world.get::<FundTable>().coins.iter().sum::<i64>(), 0);
         let offers = BondOffers {
             turn: 0,
             houses: vec![0; world.get::<HouseholdCash>().cash.len()],
             groups: vec![0; groups.count()],
-            funds: vec![0; world.get::<FundTable>().count()],
             ..BondOffers::default()
         };
         let nation = world.get::<PurseState>().node_float[groups.node[0] as usize];

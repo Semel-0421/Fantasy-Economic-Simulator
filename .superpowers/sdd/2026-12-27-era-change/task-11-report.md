@@ -19,8 +19,17 @@ The lead's decision on the question that stood here, and on one more reader of t
 |---|---|
 | `plans_count_on_what_is_wanted_at_the_usual_price` (bread, fine clothes; figures 1000 and 700), `a_dealer_expects_the_usual_price_where_nobody_asked` (figure 500; demand seen), in `economy/pricing/era_tests.rs` | both failed before the change, pass now |
 | Nothing changes at (1, 1): sample and free world, seed 42, 26 weeks, the commit before against this one | all 80 and 81 sections byte for byte equal |
-| Neighbouring tests (forecast, pricing, contracts, starts, eras, remote sales, dealers) | 481 run, 481 passed |
+| Neighbouring tests (forecast, pricing, contracts, starts, eras, remote sales) | 481 run, 478 passed, 3 failed on their set-up, repaired below |
+| Dealers, resale, margins, custody, purchases, merchants, metals, after the repair | 1,079 run, 1,079 passed, the three among them |
 | fmt, clippy | clean |
+
+**Correction:** the first version of this section (pushed with the report of `7c46f419`) said "481 passed". That was wrong: I
+wrote it before I had read the summary of the run. `7c46f419` alone leaves these three tests red; `b40bf03a` repairs them.
+
+Older tests, set-up only: `projection_seizure_and_facility_ask_the_same_margin`, `every_path_to_the_dealer_asks_the_same_margin`
+and `a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin` gave a good a base price by hand and left its
+usual price as it was; the dealer now goes by the latter. They set both with `set_base_price`, and check what they checked.
+`player_resale` and `trader_margin` did the same and stayed green; they set both now as well.
 
 ## What was built
 

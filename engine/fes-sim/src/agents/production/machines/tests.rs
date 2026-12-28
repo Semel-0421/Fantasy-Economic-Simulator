@@ -4,8 +4,10 @@ use crate::agents::production::first_costs::FirstCosts;
 use crate::agents::production::seed::tests::{clear_shelves, offer};
 use crate::agents::production::seed::SeedSite;
 use crate::agents::FacilityTable;
+use crate::context::SimContext;
 use crate::economy::mining_rights::Founder;
 use crate::economy::MarketStore;
+use crate::stats::Account;
 use crate::testing::eras::four_eras;
 use crate::Simulation;
 use fes_core::QualityGrade;
@@ -63,26 +65,64 @@ fn bakery() -> (Simulation, usize, usize) {
     (sim, f, cell)
 }
 
+/// What the founder of workshop `f` is asked for the method of `era`.
+fn first_costs(ctx: &SimContext, f: usize, era: u8) -> Option<FirstCosts> {
+    let (world, services) = (&ctx.world, &ctx.services);
+    let def = world.get::<FacilityTable>().def_index[f];
+    let method = services.database.facilities[def as usize].method(era);
+    let site = SeedSite::of(world, f, def, era);
+    let with = (&*services.database, services);
+    FirstCosts::quote(world, with, site, method, Founder::Owner)
+}
+
+fn buy(ctx: &mut SimContext, f: usize, first: FirstCosts) {
+    let db = ctx.services.database.clone();
+    first.buy(&mut ctx.world, (&db, &ctx.services), f, 1);
+}
+
 #[test]
 fn a_founder_buys_the_machines_of_a_later_method() {
     let (mut sim, f, cell) = bakery();
-    let db = sim.context().services.database.clone();
     let ctx = sim.context_mut();
-    let def = def_of(&db, "bakery");
     ctx.world.get_mut::<FacilityTable>().set_method(f, 2, 0);
-    let quote = |world: &WorldState, services: &Services, era: u8| {
-        let site = SeedSite::of(world, f, def.index, era);
-        let method = def.method(era);
-        FirstCosts::quote(world, (&db, services), site, method, Founder::Owner)
-    };
-    let first = quote(&ctx.world, &ctx.services, 1);
+    let first = first_costs(ctx, f, 1);
     assert_eq!(first.map(FirstCosts::total), Some(0), "the first method");
-    let machines = 26 * i64::from(ctx.world.get::<MarketStore>().price[cell]);
-    let first = quote(&ctx.world, &ctx.services, 2).expect("26 gears");
-    assert_eq!((first.machines, first.total()), (machines, machines));
-    ctx.world.get_mut::<FacilityTable>().cash[f] = machines + 40;
-    first.buy(&mut ctx.world, (&db, &ctx.services), f, 1);
+    let coins = 26 * i64::from(ctx.world.get::<MarketStore>().price[cell]);
+    let first = first_costs(ctx, f, 2).expect("26 gears");
+    assert_eq!(first.total(), coins);
+    ctx.world.get_mut::<FacilityTable>().cash[f] = coins + 40;
+    buy(ctx, f, first);
     assert_eq!(ctx.world.get::<FacilityTable>().cash[f], 40);
     assert_eq!(ctx.world.get::<MarketStore>().owned_units(cell), 0);
-    assert_eq!(quote(&ctx.world, &ctx.services, 2), None, "no gears left");
+    assert_eq!(first_costs(ctx, f, 2), None, "no gears left");
+}
+
+/// Machines that cost nothing are built in all the same.
+#[test]
+fn a_founder_uses_up_the_machines_it_owns() {
+    let (mut sim, f, cell) = bakery();
+    let ctx = sim.context_mut();
+    let row = Account::Facility(f as i32);
+    clear_shelves(ctx, ctx.world.get::<MarketStore>().cell_good[cell]);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    assert!(markets.consign_owned(cell, row, 26));
+    ctx.world.get_mut::<FacilityTable>().set_method(f, 2, 0);
+    let cash = ctx.world.get::<FacilityTable>().cash[f];
+    let first = first_costs(ctx, f, 2).expect("26 gears of its own");
+    assert_eq!(first.total(), 0);
+    buy(ctx, f, first);
+    assert_eq!(ctx.world.get::<MarketStore>().owned_units(cell), 0);
+    assert_eq!(ctx.world.get::<FacilityTable>().cash[f], cash);
+    assert_eq!(first_costs(ctx, f, 2), None, "no gears left");
+}
+
+/// The quote says what is bought, not the method the row came to.
+#[test]
+fn a_quote_for_the_first_method_buys_no_machines() {
+    let (mut sim, f, cell) = bakery();
+    let ctx = sim.context_mut();
+    ctx.world.get_mut::<FacilityTable>().set_method(f, 2, 0);
+    let first = first_costs(ctx, f, 1).expect("nothing to buy");
+    buy(ctx, f, first);
+    assert_eq!(ctx.world.get::<MarketStore>().owned_units(cell), 26);
 }

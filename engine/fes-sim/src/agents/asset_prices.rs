@@ -2,12 +2,13 @@
 //! player's holdings (C# `ShareBook`, `VentureBook`, `LandState.Price`/`SellForPlayer`,
 //! `ShortRules.Required`, `BuyFacilityCommand.AskingPrice`; DEC-114, DEC-128 to DEC-134).
 use super::bond_desk::{
-    buyer_sentiment, fund_buyers, offers_of, take_for_security_above, willing, HouseholdBid,
+    buyer_sentiment, offers_of, take_for_security_above, willing, HouseholdBid,
 };
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
 use super::land::LandState;
+use super::private_banks::types::share_buyers;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
 use super::share_capital::{facility_debt, listing_room, outstanding, ShareIssuer};
@@ -560,7 +561,7 @@ pub(crate) fn take_issue(
     sentiment: i32,
 ) -> i64 {
     offers_of(offers, world, config, turn);
-    let buyers = fund_buyers(world, offers, nation);
+    let buyers = share_buyers(world, config, offers, nation);
     let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
     let mut left = want.min(willing(offered, sentiment));
     let mut taken = 0;

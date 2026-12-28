@@ -11,6 +11,7 @@ pub mod resolution;
 pub mod shares;
 pub mod system;
 pub mod term;
+pub mod types;
 
 use super::columns::{read_list, write_col, Elem};
 use super::groups::{is_bank, GroupTable, KIND_POSTAL_BANK, KIND_TRADE_BANK};
@@ -47,7 +48,7 @@ pub struct PrivateBanks {
     pub weeks_under: Vec<i32>,
     /// Per group: a bank's book capital after the last quarter's payouts.
     pub quarter_book: Vec<i64>,
-    /// Per group: the policy a controlling player set.
+    /// Per group: a trade bank's policy, its type's or the one a controlling player set.
     pub policy: Vec<BankPolicy>,
     /// Per group: a bank's latest `ShareChange` (0 none) and its turn.
     pub share_change: Vec<(u8, i32)>,

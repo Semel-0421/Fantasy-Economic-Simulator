@@ -529,6 +529,7 @@ mod tests {
     use crate::agents::bank_system::interest;
     use crate::agents::credit_system::BOND_PLAYER_HOLDER;
     use crate::agents::groups::KIND_COMPANY;
+    use crate::agents::private_banks::BankPolicy;
     use crate::agents::{FinanceState, GroupTable, PlayerState};
     use crate::commands::bank::{BankTransfer, RepayLoan, TakeLoan};
     use crate::stats::journal_tests::fixture;
@@ -623,6 +624,8 @@ mod tests {
             .get_mut::<FinanceState>()
             .lender_rate
             .fill(rate.raw());
+        let untyped = BankPolicy::defaults(&ctx.services.database.config);
+        (ctx.world.get_mut::<PrivateBanks>().policy).fill(untyped);
         begin(ctx);
         let issuer = !0;
         ctx.world

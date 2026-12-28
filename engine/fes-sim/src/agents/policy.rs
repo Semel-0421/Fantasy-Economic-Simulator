@@ -1,5 +1,5 @@
-//! Policy as the yearly reviews left it (C# `PolicyState.cs`, `agents.policy`, version 2: the
-//! minting step is gone, Plan 4b).
+//! Policy as the yearly reviews left it (C# `PolicyState.cs`, `agents.policy`; version 2: the
+//! minting step is gone, Plan 4b; version 3: the influence of each group).
 use super::columns::{read_col, read_list, write_col};
 use super::development::checked_count;
 use crate::world::Component;
@@ -33,7 +33,11 @@ pub struct PolicyState {
     pub lobbying: Vec<LobbyEntry>,
     /// Per nation: total influence at the last review.
     pub last_influence: Vec<i64>,
+    /// Per group: its influence in its own nation at the last review.
+    pub last_group_influence: Vec<i64>,
 }
+
+const VERSION: i32 = 3;
 
 impl PolicyState {
     pub fn new(nation_count: usize, db: &GameDatabase) -> Self {
@@ -54,6 +58,7 @@ impl PolicyState {
             last_worth: Vec::new(),
             lobbying: Vec::new(),
             last_influence: vec![0; nation_count],
+            last_group_influence: Vec::new(),
         }
     }
 }
@@ -64,7 +69,7 @@ impl Component for PolicyState {
     }
 
     fn version(&self) -> i32 {
-        2
+        VERSION
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -82,10 +87,11 @@ impl Component for PolicyState {
             let _ = w.write_i64(e.amount);
         }
         write_col(w, &self.last_influence);
+        write_col(w, &self.last_group_influence);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if version != 2 {
+        if version != VERSION {
             return Err(IoError::InvalidLength);
         }
         read_col(r, &mut self.toll_step)?;
@@ -103,6 +109,7 @@ impl Component for PolicyState {
                 amount: r.read_i64()?,
             });
         }
-        read_col(r, &mut self.last_influence)
+        read_col(r, &mut self.last_influence)?;
+        read_list(r, &mut self.last_group_influence)
     }
 }

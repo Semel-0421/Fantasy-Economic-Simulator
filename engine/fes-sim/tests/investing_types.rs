@@ -64,7 +64,10 @@ impl Nation {
     }
 
     fn with_config(rows: &[&str]) -> Self {
-        let mut sim = build_sample(rows);
+        Self::of(build_sample(rows))
+    }
+
+    fn of(mut sim: Simulation) -> Self {
         let r = refs(&sim);
         let royal = r.banks.nation_node(r.nodes, NATION_ID);
         let nobles = sim.world().get::<NobleState>();
@@ -102,8 +105,20 @@ impl Nation {
     }
 
     fn earned(&mut self, coins: i64) {
-        let house = self.house as usize;
-        self.world().get_mut::<LocalRule>().income_last[house] = coins;
+        self.house_earned(self.house, coins);
+    }
+
+    fn house_earned(&mut self, house: i32, coins: i64) {
+        self.world().get_mut::<LocalRule>().income_last[house as usize] = coins;
+    }
+
+    /// Two of its houses that trade in the year's first week, the lower node first.
+    fn pair(&self) -> [i32; 2] {
+        let r = refs(&self.sim);
+        let nobles = self.sim.world().get::<NobleState>();
+        let own = |&n: &i32| n % 13 == 0 && r.banks.nation_of(r.nodes, n) == NATION_ID;
+        let mut houses = nobles.houses(r.nodes).filter(own);
+        std::array::from_fn(|_| houses.next().expect("two houses of one week"))
     }
 
     /// Leaves `coins` in the purse, the change counted as issued.
@@ -197,8 +212,12 @@ fn cash(sim: &Simulation, purse: Account) -> i64 {
     }
 }
 
+fn config(sim: &Simulation) -> &fes_data::SimulationConfig {
+    &sim.context().services.database.config
+}
+
 fn rules(sim: &Simulation) -> &DispositionRules {
-    &sim.context().services.database.config.dispositions
+    &config(sim).dispositions
 }
 
 fn reload(sim: &Simulation) -> Result<Simulation, fes_sim::SimError> {
@@ -365,31 +384,122 @@ fn a_short_safe_house_sells_its_bonds() {
     assert_conserved(&n.sim, "after the resale");
 }
 
-/// The tax comes in the first week of a year and 2% of the purse is spent each week.
+/// The tax comes in the first week of a year, after the week's investing, and 2% of the purse is
+/// spent each week.
 #[test]
 fn a_yearly_tax_is_placed_once_and_not_sold_back() {
     const TAX: i64 = 520_000;
-    let mut n = Nation::new();
-    let house = Account::Noble(n.house);
-    n.mood((50, 1_500));
-    n.earned(TAX);
-    n.fill(house, 0);
-    let mut bought = [const { Vec::new() }; 3];
-    for turn in 0..3 * 52 {
-        let tax = if turn % 52 == 0 { TAX } else { 0 };
-        n.fill(house, cash(&n.sim, house) + tax);
-        let before = n.units(house);
-        n.invest(turn);
-        let units = n.units(house) - before;
-        assert!(units >= 0, "{units} sold in week {turn}");
-        if units > 0 {
-            bought[turn as usize / 52].push(units);
+    // Half of what is left above the keep of 390_000 in the house's first week after the tax.
+    for (week, first) in [(0, 49), (1, 598)] {
+        let mut n = Nation::new();
+        n.house += week;
+        assert_eq!(n.house % 13, week);
+        let house = Account::Noble(n.house);
+        n.mood((50, 1_500));
+        n.earned(TAX);
+        n.fill(house, 0);
+        let mut bought = [const { Vec::new() }; 3];
+        for turn in 0..3 * 52 {
+            let before = n.units(house);
+            n.invest(turn);
+            let units = n.units(house) - before;
+            assert!(units >= 0, "{units} sold in week {turn}");
+            if units > 0 {
+                bought[turn as usize / 52].push(units);
+            }
+            let tax = if turn % 52 == 0 { TAX } else { 0 };
+            n.fill(house, (cash(&n.sim, house) + tax) * 98 / 100);
         }
-        n.fill(house, cash(&n.sim, house) * 98 / 100);
+        assert_eq!(bought[0], [first]);
+        assert!(bought.iter().all(|year| year[0] >= first), "{bought:?}");
     }
-    // Half of the 130_000 above the keep; later also half of what the year before left over.
-    assert_eq!(bought[0], [650]);
-    assert!(bought.iter().all(|year| year[0] >= 650), "{bought:?}");
+}
+
+#[test]
+fn a_house_of_the_years_first_week_sells_nothing_right_before_its_tax() {
+    let kept = ["agents.private_banks", "agents.income_tax"];
+    let mut n = Nation::of(fiscal::world_of_systems(&kept, &[]));
+    let (house, id) = (Account::Noble(n.house), house_holder(n.house));
+    assert_eq!(n.house % 13, 0);
+    savers(&mut n.sim, 3, 10_000_000);
+    n.give_units(house, 1_000);
+    fiscal::add_state_bond(&mut n.sim, NATION, id, 100_000);
+    for turn in [52, 104] {
+        set_turn(&mut n.sim, turn - 1);
+        n.sim.step().unwrap();
+        n.earned(520_000);
+        n.fill(house, 0);
+        n.fill(Account::Households(n.house), 10_000_000 * i64::from(turn));
+        assert!(needs(n.sim.world(), config(&n.sim), n.house) > 0);
+        n.sim.step().unwrap();
+        assert_eq!((n.units(house), n.face(STATE, id)), (1_000, 100_000));
+        assert!(cash(&n.sim, house) > 0, "the tax of week {turn}");
+    }
+}
+
+/// The trade of two houses in one week, with the first role on the lower and on the higher node.
+fn on_either_side<R: PartialEq + std::fmt::Debug>(trade: impl Fn(Nation, [i32; 2]) -> R) -> R {
+    let [here, there] = [false, true].map(|swapped| {
+        let mut n = Nation::new();
+        let mut pair = n.pair();
+        if swapped {
+            pair.reverse();
+        }
+        for house in pair {
+            n.house_earned(house, 0);
+        }
+        trade(n, pair)
+    });
+    assert_eq!(here, there, "the order of the houses");
+    here
+}
+
+#[test]
+fn a_short_house_sells_its_bonds_to_a_safe_one() {
+    let trade = on_either_side(|mut n, [safe, short]| {
+        n.follow(safe, SAFE);
+        n.house_earned(short, 52_000);
+        fiscal::add_state_bond(&mut n.sim, NATION, house_holder(short), 100_000);
+        fiscal::drain_buyers(&mut n.sim, NATION);
+        n.fill(Account::Noble(safe), 1_000_000);
+        n.fill(Account::Noble(short), 0);
+        n.invest(13);
+        [safe, short].map(|house| {
+            let coins = cash(&n.sim, Account::Noble(house));
+            (coins, n.face(STATE, house_holder(house)))
+        })
+    });
+    assert_eq!(trade, [(970_750, 29_250), (29_250, 70_750)]);
+}
+
+#[test]
+fn a_seller_of_units_is_paid_from_what_the_week_brings_in() {
+    let trade = on_either_side(|mut n, [buyer, seller]| {
+        n.follow(buyer, VALUE);
+        n.follow(seller, SAFE);
+        n.give_units(Account::Noble(seller), 1_000);
+        fiscal::drain_buyers(&mut n.sim, NATION);
+        n.fill(Account::Noble(buyer), 100_000);
+        n.invest(13);
+        [buyer, seller].map(|house| {
+            let house = Account::Noble(house);
+            (cash(&n.sim, house), n.units(house))
+        })
+    });
+    assert_eq!(trade, [(50_000, 500), (25_000, 750)]);
+}
+
+#[test]
+fn the_funds_offer_what_they_had_before_the_houses_traded() {
+    let offered = on_either_side(|mut n, [buyer, safe]| {
+        n.follow(buyer, VALUE);
+        n.follow(safe, SAFE);
+        fiscal::drain_buyers(&mut n.sim, NATION);
+        n.fill(Account::Noble(buyer), 100_000);
+        n.invest(13);
+        n.offers().funds[n.fund]
+    });
+    assert_eq!(offered, 0);
 }
 
 #[test]

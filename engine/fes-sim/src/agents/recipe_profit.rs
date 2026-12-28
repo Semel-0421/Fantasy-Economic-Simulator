@@ -83,7 +83,8 @@ impl<'a> RecipeSite<'a> {
 
     /// A week's output of one level one facility at what it brings where it sells, less its inputs
     /// where it buys them, run with its aid or without, whichever earns more (aid redesign 5.2);
-    /// 0 when an input is not in reach, as it cannot run.
+    /// 0 when an input is not in reach, as it cannot run. A maker of machines counts what else it
+    /// makes only while that sells (era change N3).
     pub fn unit_margin(&self, recipe: &RecipeDef, terms: Terms) -> i64 {
         let config = &self.db.config;
         let markets = self.world.get::<MarketStore>();
@@ -103,7 +104,7 @@ impl<'a> RecipeSite<'a> {
         let cap = cap.unwrap_or(QualityGrade::Best);
         let mut output = 0i64;
         let mut gap = 0i64;
-        for line in &recipe.outputs {
+        for line in self.lines_that_sell(recipe) {
             let price = self.sold_at.net_price(self.node, line.good);
             output += i64::from(line.quantity) * price;
             let usual = markets.good_usual_price[line.good.0 as usize];
@@ -135,30 +136,65 @@ impl<'a> RecipeSite<'a> {
 
     /// Whether the markets ask for what `recipe` makes at `scale` and its inputs are at hand.
     pub fn wanted(&self, recipe: &RecipeDef, scale: Fx) -> bool {
-        let markets = self.world.get::<MarketStore>();
+        let mut asked = self.lines_asked(recipe);
+        self.is_planned(recipe)
+            && asked.all(|line| self.is_short(line) && self.has_room_for(line, scale))
+            && self.inputs_at_hand(recipe, scale)
+    }
+
+    /// The outputs `recipe` is run for: the machine alone where it makes one (era change N3).
+    fn lines_asked<'r>(&self, recipe: &'r RecipeDef) -> impl Iterator<Item = &'r RecipeLine> {
+        let machine = self.db.machine_output(recipe.index as usize);
+        let lines = recipe.outputs.iter().enumerate();
+        lines
+            .filter(move |&(i, _)| machine.is_none_or(|machine| machine == i))
+            .map(|(_, line)| line)
+    }
+
+    /// The outputs a run brings coins for: what is asked for, and what else a maker of machines
+    /// makes while its market has room.
+    fn lines_that_sell<'r>(
+        &'r self,
+        recipe: &'r RecipeDef,
+    ) -> impl Iterator<Item = &'r RecipeLine> + 'r {
+        let machine = self.db.machine_output(recipe.index as usize);
+        let lines = recipe.outputs.iter().enumerate();
+        let sells = move |&(i, line): &(usize, &RecipeLine)| {
+            machine.is_none_or(|machine| machine == i) || self.has_room_for(line, Fx::ONE)
+        };
+        lines.filter(sells).map(|(_, line)| line)
+    }
+
+    /// Whether the forecast plans enough of `recipe`, at the market of its first output.
+    fn is_planned(&self, recipe: &RecipeDef) -> bool {
         let min_plan = self.db.config.investment_min_plan.raw();
-        for (i, line) in recipe.outputs.iter().enumerate() {
-            let Some((at, cell, _)) = self.sold_at.find(self.node, line.good) else {
-                return false;
-            };
-            // The forecast plans a maker at the market of its first output.
-            let forecast = self.world.get::<DemandForecast>();
-            if i == 0 && forecast.plan_of(self.db, cell, recipe.index as usize) < min_plan {
-                return false;
-            }
-            // The market's own price shows it is short; the road charge is `unit_margin`'s.
-            if markets.price[cell] < markets.good_usual_price[line.good.0 as usize] {
-                return false;
-            }
-            let enough = scale.mul_int(i64::from(line.quantity)) * STOCK_WEEKS_ENOUGH;
-            let stock = i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell));
-            let weeks = kept_weeks(self.services, at as i32, line.good.0, self.turn);
-            let weekly = i64::from(markets.weekly_demand[cell]);
-            if free_stock(stock, weekly, weeks) > enough {
-                return false;
-            }
-        }
-        self.inputs_at_hand(recipe, scale)
+        let forecast = self.world.get::<DemandForecast>();
+        let plan = |cell| forecast.plan_of(self.db, cell, recipe.index as usize);
+        recipe.outputs.first().is_none_or(|line| {
+            let market = self.sold_at.find(self.node, line.good);
+            market.is_some_and(|(_, cell, _)| plan(cell) >= min_plan)
+        })
+    }
+
+    /// Whether the market's own price shows it is short; the road charge is `unit_margin`'s.
+    fn is_short(&self, line: &RecipeLine) -> bool {
+        let markets = self.world.get::<MarketStore>();
+        let usual = markets.good_usual_price[line.good.0 as usize];
+        let market = self.sold_at.find(self.node, line.good);
+        market.is_some_and(|(_, cell, _)| markets.price[cell] >= usual)
+    }
+
+    /// Whether the market of an output holds no more of it than some weeks of a maker at `scale`.
+    fn has_room_for(&self, line: &RecipeLine, scale: Fx) -> bool {
+        let markets = self.world.get::<MarketStore>();
+        let Some((at, cell, _)) = self.sold_at.find(self.node, line.good) else {
+            return false;
+        };
+        let enough = scale.mul_int(i64::from(line.quantity)) * STOCK_WEEKS_ENOUGH;
+        let stock = i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell));
+        let weeks = kept_weeks(self.services, at as i32, line.good.0, self.turn);
+        let weekly = i64::from(markets.weekly_demand[cell]);
+        free_stock(stock, weekly, weeks) <= enough
     }
 
     /// Whether the nearest markets hold some weeks of every input `recipe` cannot run without.

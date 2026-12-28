@@ -100,21 +100,34 @@ pub struct RightOffer {
     share: i64,
 }
 
-/// Who pays for the right a new mine opens with.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Who founds a workshop, and so what it may use and who pays for the right a new mine opens with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Founder {
-    /// The owner of the mine, from the mine's coins.
-    #[default]
-    Owner,
+    /// The group that owns it, -1 for an owner without one. A mine's right is paid from its coins.
+    Group(i32),
     /// The nation that sells the right founds the mine: it would pay itself, so no coin moves.
     Nation,
+}
+
+impl Default for Founder {
+    fn default() -> Self {
+        Self::Group(-1)
+    }
 }
 
 impl Founder {
     pub fn pays(self, fee: i64) -> i64 {
         match self {
-            Self::Owner => fee,
+            Self::Group(_) => fee,
             Self::Nation => 0,
+        }
+    }
+
+    /// The owner that `research::may_use` asks for.
+    pub fn group(self) -> i32 {
+        match self {
+            Self::Group(group) => group,
+            Self::Nation => -1,
         }
     }
 }

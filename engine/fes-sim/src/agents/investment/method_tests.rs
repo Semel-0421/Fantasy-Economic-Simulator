@@ -124,8 +124,7 @@ fn a_new_use_is_weighed_against_the_method_that_runs() {
         }
     }
     let change = |i: &Investor, node: i32, group: i32, best: &mut Project| {
-        let seeds = SeedCosts::default();
-        i.weigh_new_uses(node, group, i64::MAX / 4, &seeds, best);
+        i.weigh_new_uses(node, group, i64::MAX / 4, best);
     };
     let before = [old, new].map(|f| b.best(f, change));
     assert_eq!(before.map(|p| p.def), [toolsmith; 2]);

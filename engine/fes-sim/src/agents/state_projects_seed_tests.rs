@@ -93,10 +93,8 @@ fn a_state_farm_buys_its_seed_as_it_opens() {
         done_turn: 0,
     };
     planner(ctx, |p| {
-        let first = p
-            .opening_costs(&project)
-            .expect("seed in reach, reserve rich");
-        p.open_facility(&project, first)
+        let start = p.opening_start(&project);
+        p.open_facility(&project, start.expect("seed in reach, reserve rich"))
     });
     assert_eq!(held_seed(ctx, f, good), need);
     assert_eq!(coins(ctx), coins_before);

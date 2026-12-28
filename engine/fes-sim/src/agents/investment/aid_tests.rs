@@ -148,7 +148,7 @@ pub(crate) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, wee
 }
 
 /// `open_markets` for what `recipe` takes and yields.
-pub(super) fn open_markets_of(sim: &mut Simulation, at: i32, recipe: &RecipeDef, weeks: i32) {
+pub(crate) fn open_markets_of(sim: &mut Simulation, at: i32, recipe: &RecipeDef, weeks: i32) {
     let ctx = sim.context_mut();
     let nodes = ctx.services.get::<NodeTable>();
     let markets = ctx.world.get::<MarketStore>();

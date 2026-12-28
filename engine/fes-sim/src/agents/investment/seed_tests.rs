@@ -7,24 +7,32 @@ use crate::agents::production::lines::OutputMarkets;
 use crate::agents::production::seed::tests::{
     clear_shelves, coins, goods, held_seed, offer, other_at, run_need, stage, Stage,
 };
-use crate::agents::production::seed::{seed_cost, SeedSite, SeedTaken};
+use crate::agents::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken};
 use crate::agents::InputStore;
 use crate::economy::MarketStore;
 use crate::seasons::crops::StandingCrops;
 
-/// The best new facility at the stage's village for unlimited money, with `seeds`.
-fn pick(i: &Investor, node: i32, cash: i64, seeds: &SeedCosts) -> Project {
+const PLENTY: i64 = i64::MAX / 4;
+
+/// The best new facility at the stage's village for `cash`.
+fn pick(i: &Investor, node: i32, cash: i64) -> Project {
     let mut best = Project {
         facility: -1,
         def: -1,
         ..Project::default()
     };
-    i.weigh_new_facilities(node, -1, cash, false, seeds, &mut best);
+    i.weigh_new_facilities(node, -1, cash, false, &mut best);
     best
 }
 
+/// What `f` as a workshop of type `def` buys before its first week.
+fn first_costs(i: &Investor, f: usize, def: i32) -> Option<FirstCosts> {
+    let def = &i.db.facilities[def as usize];
+    NewWorkshop::changed(i.reads(), def, f).first_costs(def.methods[0])
+}
+
 /// The stage's farm, made the village's best project (dear grain, planned demand): its seed is
-/// part of its cost, and without seed or one coin short of it the farm drops out while weighed.
+/// part of its cost, and without seed the farm drops out while weighed.
 #[test]
 fn weighing_prices_a_farms_seed_and_drops_it_without_seed() {
     let Stage {
@@ -38,38 +46,25 @@ fn weighing_prices_a_farms_seed_and_drops_it_without_seed() {
     make_grain_dear(&mut sim, cell);
     let price = i64::from(sim.world().get::<MarketStore>().price[cell]);
     let db = sim.context().services.database.clone();
+    let building = with_investor(&mut sim, &db, |i| {
+        let config = &db.config;
+        let tier = db.facilities[def as usize].tier as usize;
+        let plot = plot_for(i.world, (i.nodes, config), node, Account::Group(-1));
+        config.facility_value[tier] + config.facility_start_cash[tier] + plot.unwrap().cost()
+    });
     with_investor(&mut sim, &db, |i| {
-        let seeds = i.seed_costs(node, -1, i64::MAX / 4);
-        assert_eq!(seeds.new_type(&db, def), Some(need * price));
-        let unpriced = SeedCosts {
-            new: [(def, Some(0))].into(),
-            ..SeedCosts::default()
-        };
-        let free = pick(i, node, i64::MAX / 4, &unpriced);
-        assert_eq!(free.def, def, "dear grain makes the farm the best project");
-        let priced = pick(i, node, i64::MAX / 4, &seeds);
-        assert_eq!((priced.def, priced.seed), (def, need * price));
-        assert_eq!(priced.cost, free.cost + need * price);
-        assert_ne!(
-            pick(i, node, priced.cost - 1, &seeds).def,
-            def,
-            "short: out"
-        );
-        let none = SeedCosts {
-            new: [(def, None)].into(),
-            ..SeedCosts::default()
-        };
-        assert_ne!(pick(i, node, i64::MAX / 4, &none).def, def, "no seed: out");
-        let unquoted = SeedCosts::default();
-        assert_ne!(
-            pick(i, node, i64::MAX / 4, &unquoted).def,
-            def,
-            "not quoted: out"
-        );
-        assert!(
-            i.seed_costs(node, -1, 0).new.is_empty(),
-            "no cash: no quote"
-        );
+        let farm = pick(i, node, PLENTY);
+        assert_eq!((farm.def, farm.first.seed), (def, need * price));
+        assert_eq!(farm.cost, building + need * price);
+        assert_eq!(pick(i, node, 0).def, -1, "no cash: no project");
+    });
+    // The grain is on sale, so the farm is wanted, but its store may hold none.
+    let mut storeless = (*db).clone();
+    storeless.config.request_store_cap_weeks = 0;
+    with_investor(&mut sim, &storeless, |i| {
+        let farm = storeless.starting_recipe(def);
+        assert!(i.site_at(node).wanted(farm, Fx::ONE));
+        assert_ne!(pick(i, node, PLENTY).def, def, "no seed: out");
     });
 }
 
@@ -84,13 +79,9 @@ fn seed_costs_leave_the_world_unchanged() {
         ..
     } = stage(1000);
     let db = sim.context().services.database.clone();
-    let ctx = sim.context_mut();
-    // Dear grain with planned demand: the farm is wanted, as a new type and as a new use.
-    let markets = ctx.world.get_mut::<MarketStore>();
-    markets.price[cell] = markets.good_base_price[markets.cell_good[cell] as usize] * 20;
-    markets.stock[cell] = 0;
-    ctx.world.get_mut::<DemandForecast>().plan[cell] = Fx::ONE.raw();
-    let facilities = ctx.world.get_mut::<FacilityTable>();
+    // The farm is wanted, as a new type and as a new use.
+    make_grain_dear(&mut sim, cell);
+    let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
     let f = (0..facilities.count())
         .find(|&f| {
             facilities.node[f] == node && facilities.level[f] > 0 && facilities.def_index[f] != def
@@ -101,13 +92,15 @@ fn seed_costs_leave_the_world_unchanged() {
     let group = facilities.group[f];
     let before = sim.save();
     let quoted = with_investor(&mut sim, &db, |i| {
-        let seeds = i.seed_costs(node, group, i64::MAX / 4);
-        (seeds.new.len(), seeds.uses.len())
+        i.best_project(node, group, PLENTY, Scope::Town);
+        let is_seeded = |new: NewWorkshop| {
+            let start = i.best_way(&new, (0, 0, PLENTY));
+            start.is_some_and(|start| start.first.seed > 0)
+        };
+        let new = i.new_types(node, group, false).any(is_seeded);
+        (new, i.uses_of(f, false).any(is_seeded))
     });
-    assert!(
-        quoted.0 > 0 && quoted.1 > 0,
-        "both kinds quoted: {quoted:?}"
-    );
+    assert_eq!(quoted, (true, true), "both kinds quoted");
     assert_eq!(sim.save(), before);
 }
 
@@ -153,8 +146,11 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
             cost: seed,
             gain: 1,
             repurpose: true,
-            seed,
-            fee: 0,
+            first: FirstCosts {
+                seed,
+                ..FirstCosts::default()
+            },
+            ..Project::default()
         };
         i.repurpose(group, &project);
     });
@@ -188,8 +184,7 @@ fn make_grain_dear(sim: &mut crate::Simulation, cell: usize) {
     }
 }
 
-/// A group whose cash is exactly the farm's cost before seed still has its seed quoted; one
-/// coin less, not.
+/// A group whose cash is exactly the farm's cost with its seed may found it; one coin less, not.
 #[test]
 fn a_seed_is_quoted_at_exact_cash() {
     let Stage {
@@ -202,18 +197,9 @@ fn a_seed_is_quoted_at_exact_cash() {
     make_grain_dear(&mut sim, cell);
     let db = sim.context().services.database.clone();
     with_investor(&mut sim, &db, |i| {
-        let config = &db.config;
-        let tier = db.facilities[def as usize].tier as usize;
-        let plot = land_price(i.world, i.nodes, config, node as usize);
-        let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
-        assert!(
-            i.seed_costs(node, -1, cost).new.contains_key(&def),
-            "exact cash"
-        );
-        assert!(
-            !i.seed_costs(node, -1, cost - 1).new.contains_key(&def),
-            "one short"
-        );
+        let cost = pick(i, node, PLENTY).cost;
+        assert_eq!(pick(i, node, cost).def, def, "exact cash");
+        assert_ne!(pick(i, node, cost - 1).def, def, "one short");
     });
 }
 
@@ -239,31 +225,21 @@ fn a_change_of_use_on_negative_cash_is_not_taken() {
         .expect("another facility at the village");
     facilities.repurposable[f] = 1;
     facilities.owner[f] = OWNER_NPC;
-    facilities.cash[f] = -100;
+    facilities.cash[f] = 0;
     let group = facilities.group[f];
+    let offered = |i: &Investor| i.best_project(node, group, PLENTY, Scope::Own);
+    with_investor(&mut sim, &db, |i| {
+        let seed = first_costs(i, f, def).expect("seed in reach").seed;
+        assert!(seed > 0, "only a cash below nothing can refuse it");
+        let best = offered(i);
+        assert_eq!((best.facility, best.def), (f as i32, def));
+    });
+    let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
+    facilities.cash[f] = -100;
     let before = sim.save();
     with_investor(&mut sim, &db, |i| {
-        let seeds = i.seed_costs(node, group, i64::MAX / 4);
-        assert_eq!(seeds.uses.get(&(f, def)), Some(&None), "out while weighed");
-        // The project as weighed on a cash of nothing or more: its seed at the live quote, so
-        // only the cash below nothing can refuse it.
-        let seed = i
-            .seed_quote(SeedSite::of(i.world, f, def, 1))
-            .expect("seed in reach");
-        assert!(seed > 0);
-        let project = Project {
-            facility: f as i32,
-            def,
-            cost: repurpose_cost(&db.facilities[def as usize], &db.config) + seed,
-            gain: 1,
-            repurpose: true,
-            seed,
-            fee: 0,
-        };
-        assert!(
-            !i.seed_still_quoted(node, &project),
-            "and refused before anything moves"
-        );
+        assert_eq!(first_costs(i, f, def), None, "out while weighed");
+        assert_ne!(offered(i).def, def, "and never chosen");
     });
     assert_eq!(sim.save(), before);
 }
@@ -294,18 +270,16 @@ fn converts_on_negative_cash(supply: impl FnOnce(&mut crate::context::SimContext
     let group = facilities.group[f];
     let (coins_before, goods_before) = (coins(ctx), goods(ctx, good));
     with_investor(&mut sim, &db, |i| {
-        let seeds = i.seed_costs(node, group, i64::MAX / 4);
-        assert_eq!(seeds.uses.get(&(f, def)), Some(&Some(0)), "weighed at 0");
+        let first = first_costs(i, f, def).expect("weighed");
+        assert_eq!(first.total(), 0);
         let project = Project {
             facility: f as i32,
             def,
             cost: repurpose_cost(&db.facilities[def as usize], &db.config),
             gain: 1,
             repurpose: true,
-            seed: 0,
-            fee: 0,
+            ..Project::default()
         };
-        assert!(i.seed_still_quoted(node, &project));
         i.repurpose(group, &project);
     });
     let ctx = sim.context();
@@ -376,17 +350,7 @@ fn invest_founds_the_seeded_farm_or_falls_back() {
         }
         let group = groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
         let start = db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize];
-        let farm = with_investor(&mut sim, &db, |i| {
-            let seeds = SeedCosts {
-                new: [(
-                    def,
-                    Some(need * i64::from(i.world.get::<MarketStore>().price[cell])),
-                )]
-                .into(),
-                ..SeedCosts::default()
-            };
-            pick(i, node, i64::MAX / 4, &seeds)
-        });
+        let farm = with_investor(&mut sim, &db, |i| pick(i, node, PLENTY));
         assert_eq!(farm.def, def, "the farm is the best project");
         let ctx = sim.context_mut();
         if seedless {
@@ -460,9 +424,8 @@ fn invest_raises_the_seed_in_bonds() {
     let (coins_before, goods_before) = (coins(ctx), goods(ctx, good));
     let (invested, raised, cost) = with_investor(&mut sim, &db, |i| {
         i.sys.rooms.add_value(group as usize, 10_000_000);
-        let seeds = i.seed_costs(node, group, i64::MAX / 4);
-        let farm = pick(i, node, i64::MAX / 4, &seeds);
-        assert_eq!((farm.def, farm.seed), (def, need * price));
+        let farm = pick(i, node, PLENTY);
+        assert_eq!((farm.def, farm.first.seed), (def, need * price));
         i.world.get_mut::<GroupTable>().cash[group as usize] = start + farm.cost - 500;
         (i.invest(node, nation_node).is_some(), i.raised, farm.cost)
     });
@@ -504,8 +467,12 @@ fn a_facility_with_a_crop_is_offered_no_change_of_use() {
         let crops = sim.context_mut().world.get_mut::<StandingCrops>();
         crops.grow(f, 0, crop, None);
         with_investor(&mut sim, &db, |i| {
-            let uses = i.seed_costs(node, group, i64::MAX / 4).uses;
-            uses.keys().any(|&(facility, _)| facility == f)
+            let mut best = Project {
+                facility: -1,
+                ..Project::default()
+            };
+            i.weigh_new_uses(node, group, PLENTY, &mut best);
+            best.facility == f as i32
         })
     };
     assert!(offered(0), "a bare field may change its use");

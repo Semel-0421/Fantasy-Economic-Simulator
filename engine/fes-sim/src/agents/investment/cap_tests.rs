@@ -3,6 +3,7 @@
 use super::*;
 use crate::agents::development::StateProject;
 use crate::agents::places::project_kind;
+use crate::agents::LandState;
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
 use fes_data::{FileDataSource, MapDef};
@@ -306,13 +307,7 @@ fn use_change_cannot_pass_the_cap(c: &Case) {
                 def: -1,
                 ..Project::default()
             };
-            i.weigh_new_uses(
-                c.node,
-                group,
-                i64::MAX / 4,
-                &i.seed_costs(c.node, group, i64::MAX / 4),
-                &mut best,
-            );
+            i.weigh_new_uses(c.node, group, i64::MAX / 4, &mut best);
             (best.def >= 0).then(|| db.facilities[best.def as usize].tier)
         })
     };
@@ -340,8 +335,7 @@ fn full_node_still_founds_primaries_only(c: &Case) {
             def: -1,
             ..Project::default()
         };
-        let seeds = i.seed_costs(node, -1, i64::MAX / 4);
-        i.weigh_new_facilities(node, -1, i64::MAX / 4, full, &seeds, &mut best);
+        i.weigh_new_facilities(node, -1, i64::MAX / 4, full, &mut best);
         (best.def >= 0).then(|| c.db.facilities[best.def as usize].tier)
     };
     let found = with_investor(&mut sim, &rules, |i| {

@@ -6,6 +6,7 @@ use super::*;
 use crate::agents::bank_system::auction_rule_tests::two_nations;
 use crate::agents::credit::BondTable;
 use crate::agents::production::lines::{find_nearest_market, OutputMarkets};
+use crate::agents::LandState;
 use crate::economy::MarketStore;
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::free_data_dir;
@@ -152,6 +153,7 @@ impl Far {
         let project = Project {
             facility: -1,
             def: self.def.index,
+            plot: Some(Plot::Town { price: 0 }),
             ..Project::default()
         };
         with_investor(&mut self.sim, &self.db, |i| i.found(node, group, &project));

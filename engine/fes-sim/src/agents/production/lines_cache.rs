@@ -249,8 +249,11 @@ pub(crate) fn shared_lines(ctx: &mut SimContext) -> Arc<Lines> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::eras::open_doors;
+    use crate::testing::eras::{finish, four_eras};
+    use crate::testing::probed;
     use fes_core::testing::free_data_dir;
-    use fes_core::Fx;
+    use fes_core::{Fx, QualityGrade};
     use fes_data::defs::{AidKind, Method};
     use fes_data::{EraSpan, FileDataSource};
 
@@ -309,5 +312,36 @@ mod tests {
             change(&mut changed);
             assert_ne!(key(&db), key(&changed), "{name}");
         }
+    }
+
+    /// Households count as users of a good from the week its door opens (era change U1): a maker
+    /// that sold a level up sells at its own place then.
+    #[test]
+    fn the_lines_are_built_once_more_when_a_door_opens() {
+        let mut sim = four_eras();
+        let ctx = sim.context_mut();
+        let db = Arc::clone(&ctx.services.database);
+        let soap = db.try_get_good("soap", QualityGrade::Mid).expect("soap");
+        let tech = db.tech_of_good(soap.base_index()).expect("its node");
+        finish(&mut ctx.world, 0, tech);
+        let builds = |ctx: &mut SimContext| {
+            let (lines, counters) = probed(ctx, |ctx| {
+                shared_lines(ctx);
+                shared_lines(ctx)
+            });
+            let builds = counters.get(Counter::LinesCacheBuilds.label()).copied();
+            (lines, builds.unwrap_or(0))
+        };
+        builds(ctx);
+        open_doors(&mut ctx.world, &db);
+        let (before, again) = builds(ctx);
+        assert_eq!(again, 0, "a finished node alone changes no lines");
+        let markets = ctx.world.get_mut::<MarketStore>();
+        let cell = markets.cell_good.iter().position(|&good| good == soap.0);
+        markets.stock[cell.expect("a cell of soap")] = 1;
+        open_doors(&mut ctx.world, &db);
+        let (after, again) = builds(ctx);
+        assert_eq!(again, u64::from(cfg!(feature = "probe")));
+        assert_eq!(*before, *after, "nobody makes soap yet");
     }
 }

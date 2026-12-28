@@ -136,3 +136,37 @@ was changed and no test was run.
 
 Built without `testing`, `fes-sim` warns that `ResearchTree::finish` is not used: only tests finish a node until the
 package that brings research. Two more such warnings are older than this package.
+
+## Repairs after the review
+
+Commit `d4845f91`, on top of package B's Tasks 4 and 5; it touches the code and tests of package A only.
+
+| Finding | Repair |
+|---|---|
+| F1: data in which the first workshops of a node can never run was loaded | `research::check` refuses it: the inputs of the types new in a node, or of all its types where none is new, and there the machine good too, come from the start, the node or one before it. The error names node, type and good |
+| F2: a cell that rested carried what was laid down and sold in it into the first week of trade, and an unknown good that was gone again opened its door later | after each week's look at the doors the marks (`deposited_owned`, `sold_owned`) of every cell that rested until then go to 0, those of the goods that open now included, whether or not a good is waiting (`MarketStore::clear_rest_marks`) |
+| F3: no test for an older or damaged section | tests of `WorldState::load_section`; no code changed |
+
+**A later good that nobody makes** counts as missing too. Both data folders load with it in all ten spans
+(`shipped_data_loads_in_every_span`). Two tests of `facility_eras.rs` had such data by accident (a plant that needs a
+steel made nowhere, or by a node the plant did not wait for); their plant takes flour now, no asserted value changed.
+
+**Tests seen to fail before the repair:** `a_bad_tree_is_refused` (two rows more, an input and a machine good),
+`a_later_good_that_nobody_makes_is_missing`, `the_first_workshops_of_a_node_can_get_what_they_need` (the shipped tree
+loads; the same tree without its order is refused, both folders), `the_first_week_of_trade_counts_nothing_from_before`,
+`an_unknown_good_that_is_gone_again_opens_nothing_when_it_becomes_known`.
+
+**Tests green from the start,** because they guard what already held. Each was seen to fail with the guarded line
+broken on purpose, and the line was put back: `a_type_that_changes_its_method_waits_for_nobody_where_another_is_new`
+(every method of the node asked), `an_older_section_shuts_the_door_again` (no `restore_trade` on load),
+`a_damaged_section_of_doors_or_nodes_is_refused` (a door of 2 let through; then a turn of -2 let through).
+
+| Check | Result |
+|---|---|
+| `cargo nextest run --all-features`, `fes-data` and `fes-sim` | 3575 run, 3575 passed, 96 skipped |
+| `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` | clean |
+| Nothing changes at (1, 1), 26 weeks, against `b0580091` | sample/42/1 worker, sample/42/8, sample/7/1 (78 sections each), free/42/8 (79): 0 differ |
+| Marks at (1, 1) | in these worlds no good rests at all (0 cells in the sample world with seeds 42 and 7 and in the free one, looked at after each of the 26 weeks), so `open_doors` returns before it touches a mark |
+
+One thing follows from F2: `closing_pending` of the price statistics counts `sold_owned` and is read at the end of the
+week, after the look at the doors. A unit sold of a good that is not in trade is no longer in it.

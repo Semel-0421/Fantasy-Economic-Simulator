@@ -57,3 +57,25 @@ Not run: `fes-golden check` (suspended). Tests the default profile leaves out fo
    moved to `tests/common/eras.rs`; no asserted value of an older test changed.
 10. **Client and web untouched.** `Tools/v44/native` compiles without the new command, which its screens get in Task 24.
     `web/src/sim/types.ts` does not list it; no test asks for that.
+
+## Addition: a failed input is asked of the whole reach
+
+Commit `f46cb8c6`, the repair asked for in the review of task 7. It replaces the reading of ruling 2.
+
+- `has_failed_input(world, services, f)` in `agents/eras/change.rs` (`pub(crate)`, for "the present method counts as
+  gain 0" of Task 10) puts four weeks of every input that is no aid into a `Basket`, less what the own store holds in any
+  grade. The basket walks `input_sources`, so it sees every grade at every market in reach, and of the lots there those
+  this workshop may buy, its own included. A farm's seed stays at one week.
+- The founding gate `wanted` reads what it read before. `inputs_at_hand` is private again and has no store; how much is
+  enough (`enough_of`) is shared by both.
+- Beside the lots with an owner the old reading counted `MarketStore::stock`. Production cannot buy from it, so the new
+  one leaves it out.
+
+| Check | Result |
+|---|---|
+| Tests first | `an_input_of_another_grade_has_not_failed` and `an_input_further_in_reach_has_not_failed` failed: the way back was open with 16 units (four weeks) in reach. 15 units leave it open before and after |
+| `the_own_store_counts_as_in_reach` (moved from `recipe_profit/tests.rs`), `a_farm_asks_for_seed_of_one_week` | pass before and after; each fails when its rule is taken out |
+| Tests of methods, eras, investment, recipe profit, seed, founders | 201 run, 201 passed |
+| `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` | clean |
+| `cargo nextest run --workspace --all-features` | 3659 run, 3659 passed, 97 skipped |
+| Nothing changes at (1, 1), 26 weeks, sample/42/8 against `b54a8dc1` | 78 sections, 0 differ |

@@ -78,7 +78,8 @@ impl Market {
         Account::Group(self.dealer)
     }
 
-    /// The dealer's coins and what it paid for this quarter's units; the quarter then closes.
+    /// The dealer's coins and what it paid for this quarter's units, a coin each; the quarter then
+    /// closes.
     fn close_quarter(&mut self, cash: i64, bought_coins: i64) {
         let dealer = self.dealer as usize;
         let ctx = self.ctx();
@@ -87,7 +88,8 @@ impl Market {
         groups.cash[dealer] = cash;
         let rows = groups.count();
         let books = ctx.world.get_mut::<TradeBooks>();
-        books.bought_coins.resize(rows, 0);
+        books.fit(rows);
+        books.bought[dealer] += bought_coins;
         books.bought_coins[dealer] = bought_coins;
         close_week(ctx);
     }
@@ -102,7 +104,7 @@ impl Market {
         let own = records.filter(|r| r.payer == self.account());
         let (tax, rest): (Vec<&Record>, Vec<&Record>) =
             own.partition(|r| r.kind == TransferKind::Tax);
-        assert!(rest.iter().all(|r| r.kind == TransferKind::ProfitShare));
+        assert!(rest.iter().all(|r| r.kind == TransferKind::Dividend));
         (
             tax.iter().map(|r| r.amount).sum(),
             rest.iter().map(|r| (r.payee, r.amount)).collect(),
@@ -280,6 +282,23 @@ fn the_hoard_goes_to_the_market_it_serves() {
     assert_eq!(books.bought_coins[m.dealer as usize], 0, "a new quarter");
     m.close_quarter(5_000, 5_000);
     assert_eq!(m.cash(), 5_000, "nothing above its working money");
+}
+
+#[test]
+fn an_idle_dealer_keeps_its_coins_and_buys_again() {
+    let mut m = Market::new(THIN);
+    let (node, cell, dealer) = (m.node, m.cell, m.dealer);
+    let can_buy = |m: &mut Market| {
+        let coins = m.cash();
+        let bids = WholesaleBids::at(m.ctx(), node, cell, dealer).unwrap();
+        bids.quote(1_000, coins).units
+    };
+    m.close_quarter(1_000_000, 0);
+    assert_eq!((m.cash(), m.paid()), (1_000_000, (0, Vec::new())));
+    assert!(can_buy(&mut m) > 0, "for its empty shelf");
+    m.close_quarter(1_000_000, 1);
+    assert_eq!(m.cash(), 1, "one that bought pays out as before");
+    assert_eq!(can_buy(&mut m), 0);
 }
 
 #[test]

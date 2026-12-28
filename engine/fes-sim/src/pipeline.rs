@@ -341,9 +341,10 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         let close = crate::agents::intermediation::partnership::week::close_merchant_week;
         ctx.timed("finish:merchant_week", close)?;
     }
+    // Before the fiscal week, which counts the dealers' tax.
+    ctx.timed("finish:trade_books", crate::agents::trade_books::close_week);
     // Package C1b: the week's tax is read while the journal still holds every record of the turn.
     ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
-    ctx.timed("finish:trade_books", crate::agents::trade_books::close_week);
     ctx.timed("finish:local_rule", crate::agents::local_rule::close_week);
     ctx.timed("finish:stats", crate::stats::finish_turn);
     if ctx.events.pending_len() > 0 {

@@ -201,7 +201,13 @@ pub(crate) fn pay_bill(ctx: &mut SimContext, bill: &Bill) {
         let currency = nodes.continent[node as usize];
         let payer = Account::Player(currency);
         let customs = state_account(nodes, banks, node);
-        transfer(&mut ctx.world, payer, customs, coins, TransferKind::Tax);
+        transfer(
+            &mut ctx.world,
+            payer,
+            customs,
+            coins,
+            TransferKind::RoadToll,
+        );
         ctx.events.publish(TollPaid {
             node,
             coins,

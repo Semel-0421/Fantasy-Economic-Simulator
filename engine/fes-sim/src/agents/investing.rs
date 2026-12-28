@@ -18,6 +18,7 @@ use super::{AssetMarkets, NobleState, ShareTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::context::SimContext;
 use crate::economy::fiscal::Fiscal;
+use crate::economy::state_loans::{ask_back, help_state};
 use crate::economy::HouseholdCash;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -109,7 +110,7 @@ pub(crate) fn holders_are_sound(world: &WorldState) -> bool {
     purses.chain(units).all(known)
 }
 
-fn permille(coins: i64, part: i64) -> i64 {
+pub(crate) fn permille(coins: i64, part: i64) -> i64 {
     (i128::from(coins) * i128::from(part) / 1000) as i64
 }
 
@@ -249,7 +250,7 @@ impl<'a> UnitDesk<'a> {
     }
 
     /// I5, P-a: a seller gives back its part, and a house short of what it needs until the next tax
-    /// takes that from its savings.
+    /// takes that from its savings. A noble still short without any left asks its state (G14).
     fn give_back(&mut self, node: i32, house: &Investor) {
         if self.answer(house) == FundMove::Sell {
             self.redeem_part(house);
@@ -258,18 +259,27 @@ impl<'a> UnitDesk<'a> {
         let short = needs - coins_of(self.world, house.purse);
         if short > 0 {
             self.redeem_for(house, short);
-            self.sell_bonds(node, needs);
+            self.sell_bonds((house.purse, house_holder(node)), needs);
         }
+        let asks = coins_of(self.world, house.purse) < needs
+            && node != self.world.account_nation_node(house.nation)
+            && !self.has_savings(node, house);
+        ask_back(self.world, node, asks);
     }
 
-    fn sell_bonds(&mut self, node: i32, needs: i64) {
-        let account = Account::Noble(node);
+    fn has_savings(&self, node: i32, house: &Investor) -> bool {
+        let bonds = &self.world.get::<BondTable>().holder;
+        bonds.contains(&house_holder(node)) || self.held(house).iter().any(|&units| units > 0)
+    }
+
+    /// Sells the bonds `holder` has until the purse holds `needs`.
+    fn sell_bonds(&mut self, (account, holder): (Account, i32), needs: i64) {
         let short = needs - coins_of(self.world, account);
         if short > 0 {
             let seller = Seller {
                 account,
-                bond_holder: house_holder(node),
-                share_holder: house_holder(node),
+                bond_holder: holder,
+                share_holder: holder,
             };
             let at = (&self.r.db.config, self.turn);
             sell_bonds(self.world, self.offers, at, seller, short);
@@ -357,42 +367,65 @@ fn needs_before_tax(world: &WorldState, config: &SimulationConfig, house: i32) -
     needs(world, config, house)
 }
 
-/// The houses and crowns whose week it is; the households went before, with the funds. All place
-/// before any house gives back, so the trades do not hang on the order of the nodes (C3). A crown
-/// never sells to fill its own purse (P-q).
-pub fn step(ctx: &mut SimContext) {
+/// Lets `deal` buy and sell with this week's bond offers.
+fn at_desk(ctx: &mut SimContext, deal: impl FnOnce(&mut UnitDesk)) {
     let turn = ctx.turn();
     let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
     let db = Arc::clone(&ctx.services.database);
-    let config = &db.config;
     let r = Refs {
         db: &db,
         nodes: ctx.services.get::<NodeTable>(),
         banks: ctx.services.get::<NodeBanks>(),
     };
-    offers_of(&mut offers, &ctx.world, config, turn);
-    let seats: Vec<i32> = ctx.world.get::<NobleState>().houses(r.nodes).collect();
+    offers_of(&mut offers, &ctx.world, &db.config, turn);
     let mut desk = UnitDesk::new(&mut ctx.world, &mut offers, (r, turn));
-    let houses: Vec<(i32, Investor)> = seats
-        .into_iter()
-        .filter(|&node| desk.is_week_of(node))
-        .map(|node| (node, r.banks.nation_of(r.nodes, node)))
-        .filter(|&(_, nation)| nation >= 0)
-        .map(|(node, nation)| (node, desk.house(node, nation)))
-        .collect();
-    for (node, house) in &houses {
-        desk.place(house, keep(desk.world, config, *node));
-    }
-    for nation in 0..r.banks.nation_count(r.nodes) {
-        if !desk.is_week_of(nation) {
-            continue;
-        }
-        let target = state_target(desk.world, r.nodes, r.banks, config, nation);
-        desk.place(&desk.crown(nation), target);
-    }
-    for (node, house) in &houses {
-        desk.give_back(*node, house);
-    }
+    deal(&mut desk);
     desk.close();
     *ctx.services.get_mut::<BondOffers>() = offers;
+}
+
+/// The houses and crowns whose week it is; the households went before, with the funds. First the
+/// nobles help a state that is short. All place before any house gives back, so the trades do not
+/// hang on the order of the nodes (C3). A crown never sells to fill its own purse (P-q).
+pub fn step(ctx: &mut SimContext) {
+    at_desk(ctx, |desk| {
+        let Refs { db, nodes, banks } = desk.r;
+        let seats: Vec<i32> = desk.world.get::<NobleState>().houses(nodes).collect();
+        let houses: Vec<(i32, Investor)> = seats
+            .into_iter()
+            .filter(|&node| desk.is_week_of(node))
+            .map(|node| (node, banks.nation_of(nodes, node)))
+            .filter(|&(_, nation)| nation >= 0)
+            .map(|(node, nation)| (node, desk.house(node, nation)))
+            .collect();
+        for nation in 0..banks.nation_count(nodes) {
+            let own = houses.iter().filter(|(_, house)| house.nation == nation);
+            let own: Vec<i32> = own.map(|&(node, _)| node).collect();
+            help_state(desk.world, desk.offers, desk.r, (nation, &own));
+        }
+        for (node, house) in &houses {
+            let for_state = desk.offers.nobles_state[*node as usize];
+            desk.place(house, keep(desk.world, &db.config, *node) + for_state);
+        }
+        for nation in 0..banks.nation_count(nodes) {
+            if desk.is_week_of(nation) {
+                let target = state_target(desk.world, nodes, banks, &db.config, nation);
+                desk.place(&desk.crown(nation), target);
+            }
+        }
+        for (node, house) in &houses {
+            desk.give_back(*node, house);
+        }
+    });
+}
+
+/// G10, I6: the treasury needs `short` coins more than the crown's purse holds, so the crown gives
+/// units back, then resells its bonds.
+pub(crate) fn sell_for_treasury(ctx: &mut SimContext, nation: i32, short: i64) {
+    at_desk(ctx, |desk| {
+        let crown = desk.crown(nation);
+        let needs = coins_of(desk.world, crown.purse) + short;
+        desk.redeem_for(&crown, short);
+        desk.sell_bonds((crown.purse, crown_holder(nation)), needs);
+    });
 }

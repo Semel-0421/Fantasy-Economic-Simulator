@@ -198,7 +198,7 @@ fn a_trip_pays_each_nation_its_own_toll_and_needs_each_licence() {
     travel.apply(sim.context_mut());
     let mut paid = BTreeMap::new();
     for record in &sim.world().journal.records()[before..] {
-        if record.kind == TransferKind::Tax && matches!(record.payer, Account::Player(_)) {
+        if record.kind == TransferKind::RoadToll && matches!(record.payer, Account::Player(_)) {
             *paid.entry(format!("{:?}", record.payee)).or_insert(0) += record.amount;
         }
     }

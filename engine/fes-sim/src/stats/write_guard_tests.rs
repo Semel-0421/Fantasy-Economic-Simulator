@@ -124,7 +124,7 @@ fn allowed(path: &str, line: &str) -> bool {
         "agents/bond_buyer.rs" => {
             line == "Buyer::Crown(nation) => offers.crown[nation as usize] -= part,"
         }
-        "agents/bond_desk.rs" => line == "offers.crown = vec![0; purses.nation_count];",
+        "agents/credit.rs" => line == "self.crown = vec![0; nations];",
         "agents/investing.rs" => {
             line == "Account::CrownPurse(nation) => self.offers.crown[nation as usize] = coins,"
         }

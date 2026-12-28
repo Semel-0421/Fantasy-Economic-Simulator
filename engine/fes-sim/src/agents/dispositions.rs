@@ -2,7 +2,8 @@
 //! is drawn once from the world seed and the row, and stays for the life of the row.
 use super::columns::{read_col, read_list, write_col};
 use super::groups::{
-    GroupTable, KIND_CARRIER, KIND_GUILD, KIND_TRADE_BANK, KIND_TRADING_COMPANY, KIND_WHOLESALER,
+    GroupTable, KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_COMPANY_ESTATE, KIND_GUILD,
+    KIND_TRADE_BANK, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use super::merchants::traits::personality_of;
 use super::AgentTable;
@@ -73,6 +74,16 @@ fn choice(kind: u8, rules: &DispositionRules) -> Option<(&'static str, &[i64])> 
     }
 }
 
+/// How many types a kind of group knows. A firm that closes keeps its founder's.
+fn types_of(kind: u8) -> u8 {
+    match kind {
+        KIND_WHOLESALER | KIND_GUILD => 2,
+        KIND_TRADE_BANK | KIND_TRADING_COMPANY | KIND_CARRIER | KIND_COMPANY_ESTATE
+        | KIND_CLOSED_COMPANY => 3,
+        _ => 0,
+    }
+}
+
 /// Version 1. The king is the row of his nation's node.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dispositions {
@@ -103,7 +114,7 @@ impl Dispositions {
     /// `None` for a group without a type.
     pub fn style(&self, group: i32) -> Option<u8> {
         let style = self.style.get(group as usize).copied();
-        style.filter(|&style| style < TYPES)
+        style.filter(|&style| style < UNDRAWN)
     }
 
     /// May name a row before `fit` has seen it.
@@ -111,6 +122,12 @@ impl Dispositions {
         let rows = self.style.len().max(group as usize + 1);
         self.style.resize(rows, UNDRAWN);
         self.style[group as usize] = style;
+    }
+
+    /// Whether every group has a style its kind knows, or none; asked after a load.
+    pub(crate) fn styles_are_sound(&self, groups: &GroupTable) -> bool {
+        let known = |(&style, &kind): (&u8, &u8)| style >= UNDRAWN || style < types_of(kind);
+        self.style.len() <= groups.count() && self.style.iter().zip(&groups.kind).all(known)
     }
 
     /// Draws every row added since the last call.
@@ -158,7 +175,6 @@ impl Component for Dispositions {
             known &= column.iter().all(|&kind| kind < TYPES);
         }
         read_list(r, &mut self.style)?;
-        known &= self.style.iter().all(|s| !(TYPES..UNDRAWN).contains(s));
         known.then_some(()).ok_or(IoError::InvalidLength)
     }
 }

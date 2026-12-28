@@ -1,6 +1,8 @@
 //! What is known of the participants' dispositions (dispositions design 7.13).
 use crate::agents::dispositions::Dispositions;
-use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+use crate::agents::groups::{
+    KIND_CARRIER, KIND_GUILD, KIND_TRADE_BANK, KIND_TRADING_COMPANY, KIND_WHOLESALER,
+};
 use crate::agents::{GroupTable, NobleState};
 use crate::context::SimContext;
 use crate::world::NodeTable;
@@ -43,14 +45,12 @@ pub fn dispositions(ctx: &SimContext) -> DispositionsView {
     };
     let group = |group: i32| {
         let style = types.style(group)?;
-        let firm = matches!(
-            groups.kind[group as usize],
-            KIND_TRADING_COMPANY | KIND_CARRIER
-        );
-        Some(GroupLine {
-            group,
-            style: (!firm).then_some(style),
-        })
+        let style = match groups.kind[group as usize] {
+            KIND_WHOLESALER | KIND_TRADE_BANK | KIND_GUILD => Some(style),
+            KIND_TRADING_COMPANY | KIND_CARRIER => None,
+            _ => return None,
+        };
+        Some(GroupLine { group, style })
     };
     DispositionsView {
         houses: nobles.houses(nodes).map(house).collect(),

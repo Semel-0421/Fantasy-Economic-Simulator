@@ -4,8 +4,8 @@ use fes_data::database::GameDatabase;
 use fes_data::DataError;
 use fes_sim::agents::dispositions::{Dispositions, NO_TYPE};
 use fes_sim::agents::groups::{
-    KIND_CARRIER, KIND_COMPANY, KIND_GUILD, KIND_POSTAL_BANK, KIND_TRADE_BANK,
-    KIND_TRADING_COMPANY, KIND_WHOLESALER,
+    KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_COMPANY, KIND_COMPANY_ESTATE, KIND_GUILD,
+    KIND_POSTAL_BANK, KIND_TRADE_BANK, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use fes_sim::agents::{GroupTable, NobleState};
 use fes_sim::views::{dispositions, GroupLine};
@@ -56,14 +56,19 @@ fn types_come_back_from_a_save_and_are_not_drawn_again() {
 fn a_type_nobody_knows_is_refused_at_load() {
     let sim = build_sample(&[]);
     let services = &sim.context().services;
-    let (header, mut sections) = fes_save::read_save(&sim.save()).unwrap();
-    let key = "agents.dispositions";
-    let section = sections.iter_mut().find(|s| s.key == key).unwrap();
-    let last = section.bytes.len() - 1;
-    section.bytes[last] = 3;
-    let save = fes_save::write_save(&header, &sections);
-    let (db, map) = (&services.database, &services.map);
-    assert!(Simulation::load((**db).clone(), (**map).clone(), &save).is_err());
+    let nodes = types(&sim).house.len();
+    // The first household, house and ruler: each column starts with its length.
+    for at in [4, 8 + nodes, 12 + 2 * nodes] {
+        let (header, mut sections) = fes_save::read_save(&sim.save()).unwrap();
+        let key = "agents.dispositions";
+        let section = sections.iter_mut().find(|s| s.key == key).unwrap();
+        assert!(section.bytes[at] < 3);
+        section.bytes[at] = 3;
+        let save = fes_save::write_save(&header, &sections);
+        let (db, map) = (&services.database, &services.map);
+        let loaded = Simulation::load((**db).clone(), (**map).clone(), &save);
+        assert!(loaded.is_err(), "byte {at}");
+    }
 }
 
 #[test]
@@ -114,6 +119,64 @@ fn the_view_hides_styles_of_firms() {
     }
     let company = groups.kind.iter().position(|&k| k == KIND_COMPANY).unwrap();
     assert_eq!(line(company as i32), None, "a company has no style to hide");
+}
+
+#[test]
+fn a_firm_that_closes_takes_its_founders_style_with_it() {
+    let mut sim = build_sample(&[]);
+    let world = &mut sim.context_mut().world;
+    let seat = world.get::<GroupTable>().node[0];
+    let groups = world.get_mut::<GroupTable>();
+    let firm = groups.add(KIND_CARRIER, seat, -1, 0, false);
+    world.get_mut::<Dispositions>().set_style(firm, 2);
+    let line = |sim: &Simulation| {
+        let view = dispositions(sim.context());
+        view.groups.into_iter().find(|line| line.group == firm)
+    };
+    let hidden = GroupLine {
+        group: firm,
+        style: None,
+    };
+    assert_eq!(line(&sim), Some(hidden));
+    for kind in [KIND_COMPANY_ESTATE, KIND_CLOSED_COMPANY] {
+        let world = &mut sim.context_mut().world;
+        world.get_mut::<GroupTable>().kind[firm as usize] = kind;
+        assert_eq!(line(&sim), None, "{kind}");
+        assert_eq!(types(&load(&sim)).style(firm), Some(2), "it still loads");
+    }
+}
+
+#[test]
+fn a_style_its_kind_does_not_have_is_refused_at_load() {
+    let mut sim = build_sample(&[]);
+    let groups = sim.context_mut().world.get_mut::<GroupTable>();
+    groups.add_wholesaler(groups.node[0]);
+    let kinds = groups.kind.clone();
+    let row = |kind| kinds.iter().position(|&k| k == kind).unwrap() as i32;
+    let services = std::sync::Arc::clone(&sim.context().services.database);
+    let map = std::sync::Arc::clone(&sim.context().services.map);
+    let loads = |sim: &Simulation| {
+        Simulation::load((*services).clone(), (*map).clone(), &sim.save()).is_ok()
+    };
+    for (kind, last) in [
+        (KIND_WHOLESALER, 1),
+        (KIND_GUILD, 1),
+        (KIND_TRADE_BANK, 2),
+        (KIND_COMPANY, NO_TYPE),
+    ] {
+        let group = row(kind);
+        let own = types(&sim).style.clone();
+        for (style, sound) in [(last, true), (2, last == 2), (0, last != NO_TYPE)] {
+            let world = &mut sim.context_mut().world;
+            world.get_mut::<Dispositions>().set_style(group, style);
+            assert_eq!(loads(&sim), sound, "kind {kind}, style {style}");
+        }
+        sim.context_mut().world.get_mut::<Dispositions>().style = own;
+    }
+    let rows = kinds.len() as i32;
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<Dispositions>().set_style(rows, NO_TYPE);
+    assert!(!loads(&sim), "a type of no group");
 }
 
 #[test]

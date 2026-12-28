@@ -21,7 +21,8 @@ pub mod way_search;
 pub mod works;
 
 use crate::agents::{
-    eras::TradeState, AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
+    dispositions::Dispositions, eras::TradeState, AgentTable, CargoTable, ContractTable,
+    FacilityTable, GroupTable, PlayerState,
 };
 use crate::economy::mining_rights::MiningRights;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
@@ -660,6 +661,7 @@ impl WorldState {
                 self.restore_trade();
                 self.count_older_mining_year();
                 self.validate_mining_cells()?;
+                self.validate_dispositions()?;
                 self.validate_hq_relocations()
             }
         }
@@ -705,6 +707,16 @@ impl WorldState {
             Some((rights, markets)) if !rights.valid_cells(markets.price.len()) => Err(
                 SimError::Invalid("invalid saved market cell of a coin metal".into()),
             ),
+            _ => Ok(()),
+        }
+    }
+
+    fn validate_dispositions(&self) -> Result<(), SimError> {
+        let types = self.try_get::<Dispositions>();
+        match types.zip(self.try_get::<GroupTable>()) {
+            Some((types, groups)) if !types.styles_are_sound(groups) => {
+                Err(SimError::Invalid("invalid saved type of a group".into()))
+            }
             _ => Ok(()),
         }
     }

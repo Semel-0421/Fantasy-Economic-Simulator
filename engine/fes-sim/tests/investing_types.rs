@@ -28,6 +28,7 @@ use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::ventures::household_shares;
 use fes_sim::agents::{AssetMarkets, GroupTable, NobleState, ShareTable, VentureTable};
 use fes_sim::economy::credibility::Credibility;
+use fes_sim::economy::emergency::pay_bill;
 use fes_sim::economy::national_credibility::{count_entrusted, GroupDeposits};
 use fes_sim::economy::treasure::{Treasure, TreasureSystem};
 use fes_sim::economy::{
@@ -472,34 +473,70 @@ fn a_short_house_sells_its_bonds_to_a_safe_one() {
     assert_eq!(trade, [(970_750, 29_250), (29_250, 70_750)]);
 }
 
+/// At empty funds a house buys units for 50,000 and another gives back a quarter of its 1,000.
+fn trade_units(n: &mut Nation, [buyer, seller]: [i32; 2]) {
+    n.follow(buyer, VALUE);
+    n.follow(seller, SAFE);
+    n.give_units(Account::Noble(seller), 1_000);
+    fiscal::drain_buyers(&mut n.sim, NATION);
+    n.fill(Account::Noble(buyer), 100_000);
+    n.invest(13);
+}
+
 #[test]
 fn a_seller_of_units_is_paid_from_what_the_week_brings_in() {
-    let trade = on_either_side(|mut n, [buyer, seller]| {
-        n.follow(buyer, VALUE);
-        n.follow(seller, SAFE);
-        n.give_units(Account::Noble(seller), 1_000);
-        fiscal::drain_buyers(&mut n.sim, NATION);
-        n.fill(Account::Noble(buyer), 100_000);
-        n.invest(13);
-        [buyer, seller].map(|house| {
-            let house = Account::Noble(house);
-            (cash(&n.sim, house), n.units(house))
-        })
+    let trade = on_either_side(|mut n, pair| {
+        trade_units(&mut n, pair);
+        let purses = pair.map(Account::Noble);
+        purses.map(|house| (cash(&n.sim, house), n.units(house)))
     });
     assert_eq!(trade, [(50_000, 500), (25_000, 750)]);
 }
 
 #[test]
-fn the_funds_offer_what_they_had_before_the_houses_traded() {
-    let offered = on_either_side(|mut n, [buyer, safe]| {
-        n.follow(buyer, VALUE);
-        n.follow(safe, SAFE);
-        fiscal::drain_buyers(&mut n.sim, NATION);
-        n.fill(Account::Noble(buyer), 100_000);
-        n.invest(13);
+fn the_funds_offer_what_they_hold_after_the_houses_traded() {
+    let offered = on_either_side(|mut n, pair| {
+        trade_units(&mut n, pair);
         n.offers().funds[n.fund]
     });
-    assert_eq!(offered, 0);
+    assert_eq!(offered, 50_000 - 25_000);
+}
+
+/// A sale in the week in which a house empties the funds and another offers 100,000.
+fn after_emptied_funds<R: PartialEq + std::fmt::Debug>(sale: impl Fn(&mut Nation, i32) -> R) -> R {
+    on_either_side(|mut n, [safe, seller]| {
+        n.follow(safe, SAFE);
+        n.house_earned(seller, 520_000);
+        fiscal::drain_buyers(&mut n.sim, NATION);
+        n.give_units(Account::Noble(seller), 1_000);
+        n.fill(Account::Noble(safe), 200_000);
+        n.invest(13);
+        assert_eq!(cash(&n.sim, Account::Noble(seller)), 100_000);
+        sale(&mut n, house_holder(safe))
+    })
+}
+
+#[test]
+fn a_state_sells_its_whole_issue_after_a_fund_was_emptied() {
+    let sold = after_emptied_funds(|n, lender| {
+        fiscal::give_expected(&mut n.sim, NATION, 10_000_000_000);
+        fiscal::drain_wallet(&mut n.sim, NATION);
+        n.fill(CROWN, 0);
+        pay_bill(n.sim.context_mut(), NATION, 100_000);
+        (n.face(STATE, lender), fiscal::unsold_of(&n.sim, NATION))
+    });
+    assert_eq!(sold, (100_000, 0));
+}
+
+#[test]
+fn a_company_raises_all_it_needs_after_a_fund_was_emptied() {
+    let raised = after_emptied_funds(|n, _| {
+        let (of, turn) = (n.a_company(), n.sim.turn());
+        let (config, mut offers) = (config(&n.sim).clone(), n.offers().clone());
+        let sale = (Account::Group(of), 100_000);
+        raise(n.world(), &mut offers, &config, turn, of, NATION_ID, sale)
+    });
+    assert_eq!(raised, 100_000);
 }
 
 #[test]

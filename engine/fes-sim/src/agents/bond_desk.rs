@@ -2,7 +2,7 @@
 //! `SumByNation`, `TakeFromHouseholds`). The offers are an unsaved per-turn cache: the first asker
 //! of a turn rebuilds them, later askers draw down what is left (see `plan4-audit.md`).
 use super::asset_prices::facility_value;
-use super::bond_buyer::{fund_buyers, purse_buyers, Buyer};
+use super::bond_buyer::{fund_buyers, offer_fund_coins, purse_buyers, Buyer};
 use super::credit::{BondOffers, BondTable};
 use super::credit_system::BOND_PLAYER_HOLDER;
 use super::facilities::{FacilityTable, OWNER_NPC};
@@ -10,7 +10,7 @@ use super::groups::{
     group_start_cash, is_bank, GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use super::investing::holder_purse;
-use super::private_banks::fund::{fund_bank, FundTable};
+use super::private_banks::fund::fund_bank;
 use super::private_banks::{invest, PrivateBanks};
 use super::purses::PurseState;
 use crate::economy::coinage_split::split_by_remainder;
@@ -57,10 +57,7 @@ pub fn offers_of(
             0
         };
     }
-    let funds = world.try_get::<FundTable>();
-    offers.funds = funds.map_or(Vec::new(), |f| {
-        f.bank.iter().map(|&b| f.coins[b as usize]).collect()
-    });
+    offer_fund_coins(offers, world, turn);
 }
 
 /// Whether group `g` buys bonds by the groups' rule: no player's group, no wholesaler, trading
@@ -776,6 +773,7 @@ impl CompanyRooms {
 
 #[cfg(test)]
 mod tests {
+    use super::super::private_banks::fund::FundTable;
     use super::*;
     use crate::testing::probed;
     use crate::Simulation;

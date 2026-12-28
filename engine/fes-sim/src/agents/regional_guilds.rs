@@ -1,0 +1,135 @@
+//! Guilds belong to a region (regional guilds design 8.1, 8.2): a craft guild for each trade worked
+//! there, and one merchant guild. The node of a guild's row is its region.
+use super::facilities::{FacilityTable, OWNER_PLAYER};
+use super::groups::{city_of, GroupTable, GuildMembershipTable, KIND_GUILD, KIND_STATE_ENTERPRISE};
+use crate::context::Services;
+use crate::world::{NodeTable, WorldState};
+use crate::SimClock;
+use fes_core::WorldLevel;
+use fes_data::database::GameDatabase;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The `category` of a merchant guild.
+pub const MERCHANT_TRADE: i32 = -1;
+
+/// The region of a place, or its nation where it lies in none.
+pub fn guild_region(nodes: &NodeTable, node: i32) -> i32 {
+    let region = nodes.ancestor_at(node, WorldLevel::Region);
+    if region >= 0 {
+        region
+    } else {
+        nodes.ancestor_at(node, WorldLevel::Nation)
+    }
+}
+
+/// The trade of a type: the category of what it makes first, the same in every era. -1 for a type
+/// that makes nothing.
+pub fn trade_of(db: &GameDatabase, def_index: i32) -> i32 {
+    let made = db.starting_recipe(def_index).outputs.first();
+    made.map_or(-1, |line| db.good(line.good).category_index)
+}
+
+impl GroupTable {
+    pub fn is_craft_guild(&self, group: usize) -> bool {
+        self.kind[group] == KIND_GUILD && self.category[group] != MERCHANT_TRADE
+    }
+
+    pub fn is_merchant_guild(&self, group: usize) -> bool {
+        self.kind[group] == KIND_GUILD && self.category[group] == MERCHANT_TRADE
+    }
+}
+
+/// The guilds by region and trade, the first of rows that share both. Read once for a pass that adds
+/// no guild.
+pub struct GuildIndex(BTreeMap<(i32, i32), i32>);
+
+impl GuildIndex {
+    pub fn of(groups: &GroupTable) -> Self {
+        let mut guilds = BTreeMap::new();
+        for g in (0..groups.count()).filter(|&g| groups.kind[g] == KIND_GUILD) {
+            let place = (groups.node[g], groups.category[g]);
+            guilds.entry(place).or_insert(g as i32);
+        }
+        Self(guilds)
+    }
+
+    pub fn craft(&self, region: i32, trade: i32) -> Option<i32> {
+        let guild = self.0.get(&(region, trade)).copied();
+        guild.filter(|_| trade != MERCHANT_TRADE)
+    }
+
+    pub fn merchants(&self, region: i32) -> Option<i32> {
+        self.0.get(&(region, MERCHANT_TRADE)).copied()
+    }
+
+    /// The craft guild a facility belongs to (CG2). State enterprises stand outside; the player's
+    /// facility belongs while the player pays that guild's yearly fee.
+    pub fn member_of(
+        &self,
+        world: &WorldState,
+        (nodes, db): (&NodeTable, &GameDatabase),
+        facility: usize,
+    ) -> Option<i32> {
+        let facilities = world.get::<FacilityTable>();
+        let owner = facilities.group[facility];
+        let kind = world.get::<GroupTable>().kind.get(owner as usize);
+        if kind == Some(&KIND_STATE_ENTERPRISE) {
+            return None;
+        }
+        let region = guild_region(nodes, facilities.node[facility]);
+        let guild = self.craft(region, trade_of(db, facilities.def_index[facility]))?;
+        let pays = || {
+            let turn = world.get::<SimClock>().turn;
+            world.get::<GuildMembershipTable>().is_member(guild, turn)
+        };
+        (facilities.owner[facility] != OWNER_PLAYER || pays()).then_some(guild)
+    }
+}
+
+/// `GuildIndex::member_of` for a single question.
+pub fn member_of(world: &WorldState, services: &Services, facility: usize) -> Option<i32> {
+    let data = (services.get::<NodeTable>(), &*services.database);
+    GuildIndex::of(world.get::<GroupTable>()).member_of(world, data, facility)
+}
+
+/// The guilds of the first day by region and trade, with their coins (MG4). Each trade made in a
+/// city brings one start sum to its region: a part goes to the merchant guild and the rest to the
+/// trade's guild, or to the merchants too where the trade is nobody's first.
+pub(super) fn opening_guilds(
+    nodes: &NodeTable,
+    db: &GameDatabase,
+    facilities: &FacilityTable,
+) -> BTreeMap<(i32, i32), i64> {
+    let rows = 0..facilities.count();
+    let settled = (0..nodes.count() as i32).filter(|&n| nodes.level_of(n) >= WorldLevel::Region);
+    let merchants = settled
+        .chain(facilities.node.iter().copied())
+        .map(|node| (guild_region(nodes, node), MERCHANT_TRADE));
+    let crafts = rows.clone().map(|f| {
+        let region = guild_region(nodes, facilities.node[f]);
+        (region, trade_of(db, facilities.def_index[f]))
+    });
+    let mut guilds: BTreeMap<_, _> = merchants.chain(crafts).map(|guild| (guild, 0)).collect();
+    let made: BTreeSet<(i32, i32)> = rows
+        .flat_map(|f| {
+            let city = city_of(nodes, facilities.node[f]);
+            let outputs = &facilities.recipe_of(db, f).outputs;
+            outputs
+                .iter()
+                .map(move |line| (city, db.good(line.good).category_index))
+        })
+        .filter(|&(city, _)| city >= 0)
+        .collect();
+    let start = db.config.group_start_cash[KIND_GUILD as usize];
+    let for_crafts = start * (1000 - db.config.regional.guild_merchant_start_permille) / 1000;
+    for (city, trade) in made {
+        let region = guild_region(nodes, city);
+        let mut rest = start;
+        if let Some(craft) = guilds.get_mut(&(region, trade)) {
+            *craft += for_crafts;
+            rest -= for_crafts;
+        }
+        *guilds.entry((region, MERCHANT_TRADE)).or_insert(0) += rest;
+    }
+    guilds
+}

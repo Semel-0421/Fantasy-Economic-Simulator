@@ -3,8 +3,10 @@ use super::{Account, TransferKind};
 use crate::agents::bank_npc::merchant_borrower;
 use crate::agents::bond_desk::holder_group;
 use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::groups::KIND_GUILD;
 use crate::agents::intermediation::DebtKind;
 use crate::agents::production::job::bill_holder_facility;
+use crate::agents::regional_guilds::guild_region;
 use crate::agents::share_capital::{outside_equity, wrote_off_lately};
 use crate::agents::{
     AgentTable, BillRoom, BillTable, BondTable, ContractTable, FacilityTable, GroupTable,
@@ -124,7 +126,8 @@ pub fn must_disclose(world: &WorldState, group: usize) -> bool {
         .unwrap_or(false)
 }
 
-/// Contact with a seat, an active facility or the permanent home of a group merchant.
+/// Contact with a seat, an active facility or the permanent home of a group merchant. A guild is
+/// met everywhere in its region.
 pub(crate) fn contacted_groups(ctx: &SimContext) -> Vec<bool> {
     let world = &ctx.world;
     let groups = world.get::<GroupTable>();
@@ -148,8 +151,14 @@ pub(crate) fn contacted_groups(ctx: &SimContext) -> Vec<bool> {
         }
     }
     let contact = |node| settlement(node).is_some_and(|s| contacts.contains(&s));
+    let regions = contacts.iter().map(|&node| guild_region(nodes, node));
+    let regions: std::collections::HashSet<i32> = regions.collect();
+    let seat = |g: usize| match groups.kind[g] {
+        KIND_GUILD => regions.contains(&groups.node[g]),
+        _ => contact(groups.node[g]),
+    };
     let mut visible: Vec<bool> = (0..groups.count())
-        .map(|g| groups.is_player[g] != 0 || contact(groups.node[g]))
+        .map(|g| groups.is_player[g] != 0 || seat(g))
         .collect();
     let mut mark = |group: i32, node| {
         if let Some(seen) = visible.get_mut(group as usize) {

@@ -4,13 +4,14 @@
 use super::development::{AidPolicy, DevelopmentState, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::eras::founding::{method_turn, NewWorkshop};
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
-use super::groups::{city_of, GroupTable, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
+use super::groups::{GroupTable, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, allowed_off_terrain, is_land};
 use super::plots::{plot_for, take_plot, Plot};
 use super::production::first_costs::FirstCosts;
 use super::production::refresh_subsidy_rates;
 use super::purses::PurseState;
+use super::regional_guilds::{guild_region, trade_of};
 use super::research::may_found;
 use crate::context::{Services, SimContext};
 use crate::economy::mining_rights::{Founder, MiningRightGranted};
@@ -47,11 +48,11 @@ pub struct AidPolicyEnacted {
     pub turn: i32,
 }
 
-/// C# `GroupDirectory.GuildOf` on a fresh directory: the last guild of the trade in the city.
-pub fn guild_of(groups: &GroupTable, city: i32, category: i32) -> i32 {
+/// The guild of a trade in a region, or -1; of rows alike the last.
+pub fn guild_of(groups: &GroupTable, region: i32, trade: i32) -> i32 {
     (0..groups.count())
         .rposition(|g| {
-            groups.kind[g] == KIND_GUILD && groups.node[g] == city && groups.category[g] == category
+            groups.kind[g] == KIND_GUILD && groups.node[g] == region && groups.category[g] == trade
         })
         .map_or(-1, |g| g as i32)
 }
@@ -366,7 +367,7 @@ impl Opener<'_> {
         } = self.site(policy.nation, def, facility_cash + most_group_cash)?;
         let nation_node = self.banks.nation_node(self.nodes, policy.nation);
         let existing = self.existing_producer(policy.nation, def.index);
-        let category = self.world.get::<MarketStore>().good_category[policy.good as usize];
+        let guild = (guild_region(self.nodes, site), trade_of(db, def.index));
         let new_family = family_at_node(self.world, site) < 0;
         let groups = self.world.get_mut::<GroupTable>();
         let before = groups.count();
@@ -375,9 +376,8 @@ impl Opener<'_> {
         } else {
             groups.add(KIND_COMPANY, nation_node, -1, 0, false)
         };
-        let city = city_of(self.nodes, site);
-        if city >= 0 && guild_of(groups, city, category) < 0 {
-            groups.add(KIND_GUILD, city, category, 0, false);
+        if guild_of(groups, guild.0, guild.1) < 0 {
+            groups.add(KIND_GUILD, guild.0, guild.1, 0, false);
         }
         // A family must exist to buy the facility at auction, as for the state's own (DEC-072).
         if new_family {

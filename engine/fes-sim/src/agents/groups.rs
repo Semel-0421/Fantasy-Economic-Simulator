@@ -3,6 +3,7 @@
 use super::columns::native_table;
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use super::merchants::AgentTable;
+use super::regional_guilds::{guild_region, opening_guilds, GuildIndex};
 use crate::stats::{inventory::owner_group, Account};
 use crate::world::{NodeTable, WorldState};
 use fes_core::det::det_hash;
@@ -10,7 +11,7 @@ use fes_core::{DetRandom, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
 use fes_data::SimulationConfig;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 /// C# `GroupKind`.
 pub const KIND_COMPANY: u8 = 0;
@@ -181,8 +182,8 @@ impl GroupTable {
         }
     }
 
-    /// C# `GroupSetup.Found`: each nation's state enterprise and companies, then one guild per city
-    /// and trade its (and its villages') facilities produce.
+    /// C# `GroupSetup.Found`: each nation's state enterprise and companies, then the guilds of
+    /// each region.
     pub fn found(nodes: &NodeTable, db: &GameDatabase, facilities: &FacilityTable) -> Self {
         let config = &db.config;
         let mut groups = Self::default();
@@ -205,24 +206,8 @@ impl GroupTable {
                 );
             }
         }
-        let mut guilds = BTreeSet::new();
-        for f in 0..facilities.count() {
-            let city = city_of(nodes, facilities.node[f]);
-            if city < 0 {
-                continue;
-            }
-            for line in &facilities.recipe_of(db, f).outputs {
-                guilds.insert((city, db.good(line.good).category_index));
-            }
-        }
-        for (city, category) in guilds {
-            groups.add(
-                KIND_GUILD,
-                city,
-                category,
-                config.group_start_cash[KIND_GUILD as usize],
-                false,
-            );
+        for ((region, trade), coins) in opening_guilds(nodes, db, facilities) {
+            groups.add(KIND_GUILD, region, trade, coins, false);
         }
         groups
     }
@@ -270,7 +255,7 @@ impl GroupTable {
     }
 }
 
-/// The city a node's guilds sit in: the node itself if a city, its city if a village, else -1.
+/// The city of a node: the node itself if a city, its city if a village, else -1.
 pub fn city_of(nodes: &NodeTable, node: i32) -> i32 {
     match nodes.level_of(node) {
         WorldLevel::City => node,
@@ -286,16 +271,10 @@ pub fn city_of(nodes: &NodeTable, node: i32) -> i32 {
     }
 }
 
-/// The group row of the guild that insures trips from `node` (its city's), or -1 (C#
-/// `MoneyLedger.InsuranceGuild`).
+/// The merchant guild that insures trips from `node`, or -1.
 pub fn insurance_guild(groups: &GroupTable, nodes: &NodeTable, node: i32) -> i32 {
-    let city = city_of(nodes, node);
-    if city < 0 {
-        return -1;
-    }
-    (0..groups.count())
-        .find(|&g| groups.kind[g] == KIND_GUILD && groups.node[g] == city)
-        .map_or(-1, |g| g as i32)
+    let guild = GuildIndex::of(groups).merchants(guild_region(nodes, node));
+    guild.unwrap_or(-1)
 }
 
 fn pick(candidates: &[i32], index: usize) -> i32 {

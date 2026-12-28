@@ -30,7 +30,7 @@ fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
             facilities.level[f] > 0
                 && region.nodes.contains(&facilities.node[f])
                 && def.tier == IndustryTier::Primary
-                && db.recipes[def.recipe]
+                && db.recipes[def.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|l| matches!(db.good(l.good).base_key.as_str(), "ore" | "salt"))

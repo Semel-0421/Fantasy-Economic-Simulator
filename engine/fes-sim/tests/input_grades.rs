@@ -327,7 +327,8 @@ fn low_grade_aid_does_not_lower_output_grade() {
     let low = good(&sim, "hand_tools", QualityGrade::Low);
     let ri = {
         let db = &sim.context().services.database;
-        db.facilities[sim.world().get::<FacilityTable>().def_index[f] as usize].recipe
+        let def = sim.world().get::<FacilityTable>().def_index[f] as usize;
+        db.facilities[def].method(db.era()).recipe
     };
     let recipe =
         &mut std::sync::Arc::make_mut(&mut sim.context_mut().services.database).recipes[ri];

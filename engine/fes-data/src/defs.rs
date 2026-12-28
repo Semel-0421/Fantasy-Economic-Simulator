@@ -116,6 +116,14 @@ pub enum AidKind {
     Quality,
 }
 
+/// The way a type works from `era` on, until a later one is known and taken up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Method {
+    pub era: u8,
+    /// Index into `GameDatabase::recipes`.
+    pub recipe: usize,
+}
+
 /// A producer type: farms and mines (primary), workshops (secondary), services (tertiary).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FacilityDef {
@@ -124,14 +132,26 @@ pub struct FacilityDef {
     pub tier: IndustryTier,
     pub strategic: bool,
     pub core_only: bool,
-    /// Index into `GameDatabase::recipes`.
-    pub recipe: usize,
+    /// Its recipes in era order, one for each era with an entry of its own; never empty.
+    pub methods: Vec<Method>,
     pub state_owned: bool,
     /// The first era the facility has a recipe in.
     pub era: u8,
     /// Bit i set = the facility may stand on nodes tagged with `GameDatabase::tags()[i]`;
     /// 0 = anywhere.
     pub terrain_mask: u64,
+}
+
+impl FacilityDef {
+    /// The newest method up to `era`; the first one for an era before the type.
+    pub fn method(&self, era: u8) -> Method {
+        let known = self.methods_to(era).last();
+        *known.unwrap_or(&self.methods[0])
+    }
+
+    pub fn methods_to(&self, era: u8) -> &[Method] {
+        &self.methods[..self.methods.partition_point(|m| m.era <= era)]
+    }
 }
 
 /// What a world event scales.
@@ -220,7 +240,8 @@ impl MarketProfileRule {
 
 /// How big the world starts in one era (living-start spec 5.5): the share of the usual population and
 /// income, the highest facility level and the merchants a node of each level begins with
-/// (continent, nation, region, city, village).
+/// (continent, nation, region, city, village). `machine` is what a workshop builds in when it takes
+/// up a method of the era: the good and the units a level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EraScaleDef {
     pub era: u8,
@@ -228,4 +249,5 @@ pub struct EraScaleDef {
     pub income_permille: i32,
     pub facility_level_cap: i32,
     pub merchants_per_level: [i32; 5],
+    pub machine: Option<(GoodId, i64)>,
 }

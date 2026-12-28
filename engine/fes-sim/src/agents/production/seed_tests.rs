@@ -26,14 +26,14 @@ pub(crate) fn seed_type(db: &GameDatabase) -> i32 {
 
 /// The seed line's good of a type.
 pub(crate) fn seed_good(db: &GameDatabase, def: i32) -> i32 {
-    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let recipe = &db.recipes[db.facilities[def as usize].method(db.era()).recipe];
     let line = recipe.inputs.iter().find(|l| is_seed(recipe, l));
     line.expect("a seed line").good.0
 }
 
 /// One run's seed of a new facility of the type (level one, efficiency one).
 pub(crate) fn seed_need(db: &GameDatabase, def: i32) -> i64 {
-    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let recipe = &db.recipes[db.facilities[def as usize].method(db.era()).recipe];
     let line = recipe.inputs.iter().find(|l| is_seed(recipe, l)).unwrap();
     Fx::mul_int_raw(i64::from(line.quantity), Fx::ONE.raw())
 }
@@ -458,7 +458,7 @@ fn a_purchase_is_quoted_and_bought_at_the_facilitys_level() {
     ctx.world.get_mut::<FacilityTable>().cash[f] = i64::MAX / 4;
     let db = std::sync::Arc::clone(&ctx.services.database);
     let bonus = db.config.facility_expansion_bonus.raw();
-    let recipe = &db.recipes[db.facilities[s.def as usize].recipe];
+    let recipe = &db.recipes[db.facilities[s.def as usize].method(db.era()).recipe];
     let line = recipe.inputs.iter().find(|l| is_seed(recipe, l)).unwrap();
     let two = Fx::mul_int_raw(
         i64::from(line.quantity),
@@ -526,7 +526,7 @@ fn free_seed1_year_leaves_no_new_farm_without_seed() {
 /// One run's seed of facility `f` once it stands as `def` at level one, at its own efficiency.
 pub(crate) fn run_need(ctx: &SimContext, f: usize, def: i32) -> i64 {
     let db = &ctx.services.database;
-    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let recipe = &db.recipes[db.facilities[def as usize].method(db.era()).recipe];
     let line = recipe.inputs.iter().find(|l| is_seed(recipe, l)).unwrap();
     let site = SeedSite::of(&ctx.world, f, def);
     let bonus = db.config.facility_expansion_bonus.raw();
@@ -626,7 +626,7 @@ fn two_seed_lines_of_one_good_count_own_lots_once() {
     let mut s = stage(1000);
     let ctx = s.sim.context_mut();
     let mut db = (*ctx.services.database).clone();
-    let recipe = db.facilities[s.def as usize].recipe;
+    let recipe = db.facilities[s.def as usize].method(db.era()).recipe;
     let line = *db.recipes[recipe]
         .inputs
         .iter()

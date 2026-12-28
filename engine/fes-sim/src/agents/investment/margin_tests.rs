@@ -32,7 +32,7 @@ fn sold(v: &Village, good: GoodId) -> (usize, i64) {
 #[test]
 fn the_margin_is_the_towns_price_less_the_road() {
     let mut v = Village::new();
-    let recipe = v.db.recipes[v.def.recipe].clone();
+    let recipe = v.db.recipes[v.def.method(v.db.era()).recipe].clone();
     for line in &recipe.aids {
         let cell = nearest(&v, line.good.0);
         v.markets().price[cell] = 100_000_000;
@@ -62,7 +62,8 @@ fn the_margin_is_the_towns_price_less_the_road() {
 #[test]
 fn the_higher_grade_is_priced_at_the_town() {
     let mut v = Village::new();
-    let recipe = &mut v.db.recipes[v.def.recipe];
+    let method = v.def.method(v.db.era());
+    let recipe = &mut v.db.recipes[method.recipe];
     (recipe.aid_kind, recipe.inputs, recipe.aids) = (AidKind::Quality, vec![], vec![]);
     let made = i64::from(recipe.outputs[0].quantity);
     let (own, base) = (v.own, v.base);
@@ -86,7 +87,9 @@ fn the_higher_grade_is_priced_at_the_town() {
 #[test]
 fn an_input_out_of_reach_earns_nothing() {
     let mut v = Village::of(|recipe| !recipe.inputs.is_empty());
-    let input = v.db.recipes[v.def.recipe].inputs[0].good.0;
+    let input = v.db.recipes[v.def.method(v.db.era()).recipe].inputs[0]
+        .good
+        .0;
     let (own, base) = (v.own, v.base);
     let ctx = v.sim.context();
     let markets = ctx.world.get::<MarketStore>();

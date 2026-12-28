@@ -24,7 +24,7 @@ fn pieces_never_hold_more_metal_than_went_in() {
         for (metal, key) in ["goldsmith", "silversmith"].into_iter().enumerate() {
             let db = GameDatabase::load_at_era(&source, era).unwrap();
             let def = db.facilities.iter().position(|d| d.key == key).unwrap();
-            let recipe = db.recipes[db.facilities[def].recipe].clone();
+            let recipe = db.recipes[db.facilities[def].method(db.era()).recipe].clone();
             let mut sim = SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
                 .with_default_modules()
                 .unwrap()

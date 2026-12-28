@@ -158,7 +158,7 @@ impl Capital {
         (0..facilities.count())
             .find_map(|f| {
                 let def = &s.database.facilities[facilities.def_index[f] as usize];
-                let recipe = &s.database.recipes[def.recipe];
+                let recipe = &s.database.recipes[def.method(s.database.era()).recipe];
                 if def.state_owned || recipe.inputs.len() != 1 || !recipe.aids.is_empty() {
                     return None;
                 }

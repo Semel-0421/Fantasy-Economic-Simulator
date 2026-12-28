@@ -7,6 +7,7 @@ fn load_at_era(goods: &str, era: u8) -> Result<GameDatabase, DataError> {
     let mut source = InMemoryDataSource::new();
     source.add("goods.csv", goods);
     source.add("market_profiles.csv", "level,category,grades,tag\n");
+    source.add("research.csv", "trade,era,points,before\n");
     GameDatabase::load_at_era(&source, era)
 }
 

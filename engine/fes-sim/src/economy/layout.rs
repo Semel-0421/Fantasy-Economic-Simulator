@@ -116,7 +116,7 @@ fn village_sale_goods(nodes: &NodeTable, db: &GameDatabase) -> Vec<BTreeSet<i32>
             .iter()
             .filter(|def| def.tier == IndustryTier::Primary)
             .filter(|def| def.terrain_mask == 0 || nodes.tag_mask[v] & def.terrain_mask != 0)
-            .flat_map(|def| &db.recipes[def.recipe].outputs);
+            .flat_map(|def| &db.recipes[def.method(db.era()).recipe].outputs);
         out[parent as usize].extend(made.map(|line| line.good.base_index()));
     }
     out

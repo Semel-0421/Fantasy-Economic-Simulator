@@ -166,7 +166,7 @@ fn def_infos(db: &GameDatabase) -> Vec<DefInfo> {
         .try_get_good("hand_tools", QualityGrade::Mid)
         .map(|g| g.base_index() as usize);
     for def in &db.facilities {
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         if recipe.outputs.is_empty() {
             continue;
         }

@@ -30,7 +30,7 @@ pub(crate) fn seed(
     let cash = (0..facilities.count())
         .map(|f| {
             let def = &db.facilities[facilities.def_index[f] as usize];
-            let recipe = &db.recipes[def.recipe];
+            let recipe = &db.recipes[def.method(db.era()).recipe];
             let scale = output_scale(facilities.level[f], &db.config);
             let inputs: i64 = recipe
                 .inputs

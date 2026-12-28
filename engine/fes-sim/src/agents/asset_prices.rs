@@ -194,7 +194,9 @@ pub fn weekly_earnings(world: &WorldState, r: Refs, f: usize) -> i64 {
     let config = &r.db.config;
     let facilities = world.get::<FacilityTable>();
     let markets = world.get::<MarketStore>();
-    let recipe = &r.db.recipes[r.db.facilities[facilities.def_index[f] as usize].recipe];
+    let recipe = &r.db.recipes[r.db.facilities[facilities.def_index[f] as usize]
+        .method(r.db.era())
+        .recipe];
     let node = facilities.node[f];
     let wages: i64 = recipe
         .outputs

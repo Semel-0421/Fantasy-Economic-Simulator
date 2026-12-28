@@ -16,7 +16,8 @@ use fes_data::defs::Method;
 pub(crate) struct FirstCosts {
     pub seed: i64,
     pub fee: i64,
-    pub machines: i64,
+    /// What it builds in, and its coins with the road.
+    pub machines: Option<(Machines, i64)>,
     pub founder: Founder,
 }
 
@@ -36,9 +37,9 @@ impl FirstCosts {
         let machines = match Machines::needed(db, def, method, None, site.level) {
             Some(machines) => {
                 let buyer = (site.facility, site.node);
-                machines.quote(world, services, buyer).ok()?
+                Some((machines, machines.quote(world, services, buyer).ok()?))
             }
-            None => 0,
+            None => None,
         };
         Some(Self {
             seed,
@@ -49,7 +50,7 @@ impl FirstCosts {
     }
 
     pub fn total(self) -> i64 {
-        self.seed + self.fee + self.machines
+        self.seed + self.fee + self.machines.map_or(0, |(_, coins)| coins)
     }
 
     /// Facility `f` buys them from its own cash, as quoted; `opens` is the first turn it works in.
@@ -69,13 +70,9 @@ impl FirstCosts {
         );
         let bought = buy_seed(world, services, db, f);
         debug_assert_eq!(bought, Some(self.seed), "the seed costs its quote");
-        if self.machines > 0 {
-            let facilities = world.get::<FacilityTable>();
-            let (def, level) = (&db.facilities[def as usize], facilities.level[f]);
-            let method = def.method(facilities.method[f]);
-            let machines = Machines::needed(db, def, method, None, level);
-            let bought = machines.map(|machines| machines.buy(world, services, f));
-            debug_assert_eq!(bought, Some(self.machines), "and so do the machines");
+        if let Some((machines, coins)) = self.machines {
+            let bought = machines.buy(world, services, f);
+            debug_assert_eq!(bought, coins, "and so do the machines");
         }
         right.and_then(Result::ok)
     }

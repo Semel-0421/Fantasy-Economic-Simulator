@@ -20,6 +20,7 @@ use fes_data::config::DispositionRules;
 use fes_data::SimulationConfig;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod farm;
 pub mod relief;
 pub mod toll;
 pub mod works;
@@ -27,7 +28,8 @@ pub mod works;
 /// One after the national review.
 pub const ORDER: i32 = sim_order::LATE + 31;
 
-/// `agents.local_rule`: once a year each house reviews what it rules.
+/// `agents.local_rule`: once a year each house reviews what it rules; what it has built opens in any
+/// week.
 pub struct LocalRuleSystem;
 
 impl System for LocalRuleSystem {
@@ -44,7 +46,9 @@ impl System for LocalRuleSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        farm::open_built(ctx);
         if ctx.clock().is_new_year() && ctx.turn() > 0 {
+            farm::give_up_waiting(ctx);
             toll::review(ctx);
             relief::review(ctx);
             let nodes = ctx.services.get::<NodeTable>();
@@ -63,6 +67,9 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     };
     if !rule.steps_are_sound(&db.config.dispositions) {
         return Err(SimError::Invalid("invalid saved step of a lord".into()));
+    }
+    if !farm::types_are_sound(&ctx.world, db) {
+        return Err(SimError::Invalid("invalid saved farm of a lord".into()));
     }
     Ok(())
 }
@@ -101,6 +108,8 @@ pub struct LocalRule {
     /// By node: the coins above its keep that the house there saves for a work or has promised to
     /// an open one.
     pub set_aside: Vec<i64>,
+    /// By node: the type of the farm the house there builds, or -1.
+    pub farm: Vec<i32>,
     pub loans: Vec<StateLoan>,
 }
 
@@ -131,6 +140,7 @@ impl LocalRule {
             relief_step: vec![0; nodes.count()],
             supply_last: vec![1000; nodes.count()],
             set_aside: vec![0; nodes.count()],
+            farm: vec![-1; nodes.count()],
             loans: Vec::new(),
         }
     }
@@ -222,6 +232,7 @@ impl Component for LocalRule {
         write_col(w, &self.relief_step);
         write_col(w, &self.supply_last);
         write_col(w, &self.set_aside);
+        write_col(w, &self.farm);
         let _ = w.write_i32(self.loans.len() as i32);
         for loan in &self.loans {
             loan.write(w);
@@ -246,6 +257,7 @@ impl Component for LocalRule {
         read_col(r, &mut self.relief_step)?;
         read_col(r, &mut self.supply_last)?;
         read_col(r, &mut self.set_aside)?;
+        read_col(r, &mut self.farm)?;
         let rows = u32::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
         self.loans = (0..rows)
             .map(|_| StateLoan::read(r))
@@ -277,10 +289,10 @@ fn covers_keep(world: &WorldState, config: &SimulationConfig, house: i32) -> boo
 }
 
 /// By a place or land in which a road starts: where such roads lead.
-type Roads = BTreeMap<i32, BTreeSet<i32>>;
+pub(crate) type Roads = BTreeMap<i32, BTreeSet<i32>>;
 
 /// Roads and ways over water, no trails; `land_of` a node: what is its neighbour.
-fn roads_between(routes: &RouteTable, land_of: impl Fn(i32) -> i32) -> Roads {
+pub(crate) fn roads_between(routes: &RouteTable, land_of: impl Fn(i32) -> i32) -> Roads {
     let mut roads = Roads::new();
     for route in (0..routes.from.len()).filter(|&route| !routes.is_trail(route)) {
         let [from, to] = [routes.from[route], routes.to[route]].map(&land_of);

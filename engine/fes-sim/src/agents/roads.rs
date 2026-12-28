@@ -98,13 +98,14 @@ impl Keeper<'_> {
         self.nodes.is_seat(from) || self.nodes.is_seat(to)
     }
 
-    /// The states finish their own works in `agents.state_projects`.
+    /// The states finish their own works in `agents.state_projects`, houses their farms in
+    /// `agents.local_rule`.
     fn finish_works(&mut self) {
         let turn = self.turn;
         let (works, roads) = self.world.get2_mut::<TileWorks, TileRoads>();
         let is_due = |work: &Work| {
             let is_private = matches!(work.holder, WorkHolder::Player | WorkHolder::House(_));
-            is_private && work.is_ready(turn)
+            is_private && work.kind.is_on_road() && work.is_ready(turn)
         };
         while let Some(at) = works.find_begun(is_due) {
             let (from, to) = (works.get(at).from, works.get(at).to);

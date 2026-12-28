@@ -1,5 +1,6 @@
 //! What a house builds from its own purse (dispositions design G4 to G7 and G14, plan P-g and P-h;
 //! its coins: building race plan K-h).
+use super::farm::FarmLand;
 use super::{above_keep, toll, LocalRule};
 use crate::agents::development::DevelopmentState;
 use crate::agents::dispositions::{Dispositions, Ruling};
@@ -34,18 +35,56 @@ pub fn choose(world: &WorldState, s: &Services, house: i32) -> Option<(LocalWork
     Builder::of(world, s, house)?.next()
 }
 
-/// P-h: whether the years of `payback_years` bring back the price and their upkeep: the house takes
-/// `part` in tolls a year, and the work saves `saved` of the `charge` of the way.
-pub fn repays(
-    price: i64,
-    part: i64,
-    (saved, charge): (i64, i64),
-    config: &SimulationConfig,
-) -> bool {
-    let years = i128::from(config.dispositions.payback_years);
-    let upkeep = i128::from(config.road_upkeep) * i128::from(WEEKS_PER_YEAR);
-    let cost = i128::from(price) + years * upkeep;
-    cost * i128::from(charge) <= years * i128::from(part) * i128::from(saved)
+/// P-h: what a work costs and what it brings its house in a year, `gain / per` coins.
+#[derive(Clone, Copy, Debug)]
+pub struct Payback {
+    price: i128,
+    gain: i128,
+    per: i128,
+}
+
+impl Payback {
+    /// The house takes `part` in tolls a year, and the work saves `saved` of the `charge` of the
+    /// way; it has its upkeep.
+    pub fn of_road(
+        price: i64,
+        part: i64,
+        (saved, charge): (i64, i64),
+        config: &SimulationConfig,
+    ) -> Self {
+        let upkeep = i128::from(config.road_upkeep) * i128::from(WEEKS_PER_YEAR);
+        let per = i128::from(charge);
+        Self {
+            price: price.into(),
+            gain: i128::from(part) * i128::from(saved) - upkeep * per,
+            per,
+        }
+    }
+
+    /// The house gets its shares' part of the `profit` of a year.
+    pub fn of_farm(price: i64, profit: i64, config: &SimulationConfig) -> Self {
+        let share = config.dispositions.farm_share_permille;
+        Self {
+            price: price.into(),
+            gain: i128::from(profit) * i128::from(share),
+            per: 1000,
+        }
+    }
+
+    /// Whether the years of `payback_years` bring the price back.
+    pub fn is_in_time(&self, config: &SimulationConfig) -> bool {
+        let years = i128::from(config.dispositions.payback_years);
+        self.gain > 0 && self.price * self.per <= years * self.gain
+    }
+
+    /// Both bring something.
+    fn is_sooner_than(&self, other: &Self) -> bool {
+        let years = |own: &Self, other: &Self| {
+            let cost = own.price.saturating_mul(own.per);
+            cost.saturating_mul(other.gain)
+        };
+        years(self, other) < years(other, self)
+    }
 }
 
 /// A house in its land.
@@ -75,10 +114,60 @@ impl<'a> Builder<'a> {
 
     fn next(&self) -> Option<(LocalWork, i64)> {
         match self.world.get::<Dispositions>().ruler(self.house) {
+            Ruling::Improver if self.lacks_food() => self.farm().or_else(|| self.road()),
             Ruling::Improver => self.road(),
-            Ruling::Extractor => self.road().filter(|road| self.road_repays(road)),
-            Ruling::Matcher if self.followed() == Some(WorkKind::Paving) => self.road(),
-            Ruling::Matcher => None,
+            Ruling::Extractor => self.soonest(),
+            Ruling::Matcher => match self.followed()? {
+                WorkKind::Farmland => self.farm(),
+                WorkKind::Paving => self.road(),
+                _ => None,
+            },
+        }
+    }
+
+    fn lacks_food(&self) -> bool {
+        let supply = self.world.get::<LocalRule>().supply_last[self.place as usize];
+        supply < self.config.dispositions.relief_need_permille
+    }
+
+    fn farm(&self) -> Option<(LocalWork, i64)> {
+        FarmLand::of(self.world, self.s, self.house)?.next()
+    }
+
+    /// Of a road and a farm that pay for themselves in time the one that does so sooner; the road
+    /// where both take as long.
+    fn soonest(&self) -> Option<(LocalWork, i64)> {
+        let paying = |choice: Option<(LocalWork, i64)>| {
+            let choice = choice?;
+            let payback = self.payback(&choice)?;
+            payback.is_in_time(self.config).then_some((payback, choice))
+        };
+        let both = [paying(self.road()), paying(self.farm())];
+        let sooner = both.into_iter().flatten().reduce(|road, farm| {
+            if farm.0.is_sooner_than(&road.0) {
+                farm
+            } else {
+                road
+            }
+        });
+        sooner.map(|(_, choice)| choice)
+    }
+
+    fn payback(&self, (work, price): &(LocalWork, i64)) -> Option<Payback> {
+        match work {
+            LocalWork::Road { route, tiles } => {
+                let saved = self.saved(*route, tiles)?;
+                Some(Payback::of_road(
+                    *price,
+                    self.toll_part(),
+                    saved,
+                    self.config,
+                ))
+            }
+            LocalWork::Farm { def, .. } => {
+                let profit = FarmLand::of(self.world, self.s, self.house)?.profit(*def)?;
+                Some(Payback::of_farm(*price, profit, self.config))
+            }
         }
     }
 
@@ -116,17 +205,6 @@ impl<'a> Builder<'a> {
             && self.world.get::<TileRoads>().grade(tile as usize) == RoadGrade::Road
             && !of_state
             && !self.world.get::<TileWorks>().is_road_begun(&[tile])
-    }
-
-    fn road_repays(&self, (work, price): &(LocalWork, i64)) -> bool {
-        let LocalWork::Road { route, tiles } = work else {
-            return false;
-        };
-        let part = self.toll_part();
-        part > 0
-            && self
-                .saved(*route, tiles)
-                .is_some_and(|saved| repays(*price, part, saved, self.config))
     }
 
     /// What the house got of the tolls of its territory in the last whole year; a king's go to the
@@ -204,7 +282,10 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32) {
         choose(world, &ctx.services, house)
     };
     let price = next.as_ref().map(|(_, price)| *price);
-    let most = price.unwrap_or_else(|| promised(world, WorkHolder::House(house)));
+    let most = price.unwrap_or_else(|| {
+        let farm = FarmLand::of(world, &ctx.services, house);
+        promised(world, WorkHolder::House(house)) + farm.map_or(0, |farm| farm.still_takes())
+    });
     let spare = above_keep(world, &db.config, house);
     let share = rules.work_permille[world.get::<Dispositions>().ruler(house) as usize];
     let had = world.get::<LocalRule>().set_aside[house as usize].min(spare);
@@ -220,12 +301,19 @@ fn begin(ctx: &mut SimContext, house: i32, work: LocalWork) {
     let Some(ground) = TileGround::of(&ctx.services) else {
         return;
     };
-    if let LocalWork::Road { route, tiles } = work {
-        let routes = ctx.services.get::<RouteTable>();
-        let ends = (routes.from[route as usize], routes.to[route as usize]);
-        let due = ctx.world.get::<SimClock>().turn + db.config.state_project_weeks;
-        let holder = WorkHolder::House(house);
-        let work = ground.work(WorkKind::Paving, tiles, holder, ends, due);
-        open_site(&mut ctx.world, &db, work);
-    }
+    let holder = WorkHolder::House(house);
+    let due = ctx.world.get::<SimClock>().turn + db.config.state_project_weeks;
+    let work = match work {
+        LocalWork::Road { route, tiles } => {
+            let routes = ctx.services.get::<RouteTable>();
+            let ends = (routes.from[route as usize], routes.to[route as usize]);
+            ground.work(WorkKind::Paving, tiles, holder, ends, due)
+        }
+        LocalWork::Farm { tile, def } => {
+            ctx.world.get_mut::<LocalRule>().farm[house as usize] = def;
+            let place = ctx.services.get::<SettlementLand>().of(tile as usize);
+            ground.work(WorkKind::Farmland, vec![tile], holder, (place, place), due)
+        }
+    };
+    open_site(&mut ctx.world, &db, work);
 }

@@ -10,7 +10,7 @@ use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::development::StateProject;
 use fes_sim::agents::dispositions::Dispositions;
 use fes_sim::agents::investing;
-use fes_sim::agents::local_rule::works::{choose, repays, LocalWork};
+use fes_sim::agents::local_rule::works::{choose, LocalWork, Payback};
 use fes_sim::agents::local_rule::{keep, LocalRule, LocalRuleSystem};
 use fes_sim::agents::places::project_kind;
 use fes_sim::agents::roads::{RoadBuilt, RoadLost, RoadSystem};
@@ -26,33 +26,36 @@ use fes_sim::world::{
 use fes_sim::Simulation;
 use TransferKind::{Construction, Wage};
 
-const IMPROVER: u8 = 0;
-const EXTRACTOR: u8 = 1;
-const MATCHER: u8 = 2;
+pub const IMPROVER: u8 = 0;
+pub const EXTRACTOR: u8 = 1;
+pub const MATCHER: u8 = 2;
 const EAST_VILLAGE: &str = "x_n2_r1_c1_v1";
 /// A house keeps three quarters of it.
 const INCOME: i64 = 52_000;
-const KEEP: i64 = 39_000;
+pub const KEEP: i64 = 39_000;
 /// Two tiles of the way from Middle City to West City are its own and unpaved; the one between
 /// them is paved.
-const WAY: [u32; 2] = [22, 20];
+pub const WAY: [u32; 2] = [22, 20];
 const BETWEEN: usize = 21;
 const PRICE: i64 = 10_000;
 
 /// A world in which nothing moves by itself, and one house of it. No house has more than it keeps.
-struct Manor {
-    sim: Simulation,
-    house: i32,
-    place: i32,
+pub struct Manor {
+    pub sim: Simulation,
+    pub house: i32,
+    pub place: i32,
 }
 
 impl Manor {
-    fn new(kind: u8) -> Self {
+    pub fn new(kind: u8) -> Self {
         Self::of(&LandMap::new(&[]), MIDDLE, kind)
     }
 
-    fn of(map: &LandMap, place: &str, kind: u8) -> Self {
-        let mut sim = systems_of(map, &[]);
+    pub fn of(map: &LandMap, place: &str, kind: u8) -> Self {
+        Self::living(systems_of(map, &[]), place, kind)
+    }
+
+    pub fn living(mut sim: Simulation, place: &str, kind: u8) -> Self {
         let place = node(&sim, place);
         let world = &mut sim.context_mut().world;
         world.get_mut::<Dispositions>().ruling.fill(kind);
@@ -67,38 +70,38 @@ impl Manor {
         Self { sim, house, place }
     }
 
-    fn world_mut<C: Component>(&mut self) -> &mut C {
+    pub fn world_mut<C: Component>(&mut self) -> &mut C {
         self.sim.context_mut().world.get_mut::<C>()
     }
 
-    fn cash(&self) -> i64 {
+    pub fn cash(&self) -> i64 {
         self.sim.world().get::<NobleState>().cash[self.house as usize]
     }
 
     /// Leaves the house so many coins above its keep.
-    fn spare(&mut self, coins: i64) {
+    pub fn spare(&mut self, coins: i64) {
         let house = self.house as usize;
         self.world_mut::<NobleState>().cash[house] = KEEP + coins;
     }
 
-    fn aside(&self) -> i64 {
+    pub fn aside(&self) -> i64 {
         self.sim.world().get::<LocalRule>().set_aside[self.house as usize]
     }
 
-    fn set_aside(&mut self, coins: i64) {
+    pub fn set_aside(&mut self, coins: i64) {
         let house = self.house as usize;
         self.world_mut::<LocalRule>().set_aside[house] = coins;
     }
 
     /// The week of the quarter in which the house places its coins.
-    fn invest(&mut self) {
+    pub fn invest(&mut self) {
         let week = self.house % 13;
         set_turn(&mut self.sim, week);
         investing::step(self.sim.context_mut());
     }
 
     /// The first week of the next year, with so many coins above the keep; what is set aside then.
-    fn review(&mut self, spare: i64) -> i64 {
+    pub fn review(&mut self, spare: i64) -> i64 {
         self.spare(spare);
         let year = self.sim.turn() / 52 + 1;
         set_turn(&mut self.sim, 52 * year);
@@ -107,16 +110,18 @@ impl Manor {
     }
 
     /// Plenty of stone on every market at its base price.
-    fn stock(&mut self) {
+    pub fn stock(&mut self) {
+        self.stock_of("cut_stone");
+    }
+
+    pub fn stock_of(&mut self, good: &str) {
         let services = &self.sim.context().services;
-        let stone = services
-            .database
-            .try_get_good("cut_stone", QualityGrade::Mid);
-        let stone = stone.unwrap();
-        let price = services.database.good(stone).base_price;
+        let good = services.database.try_get_good(good, QualityGrade::Mid);
+        let good = good.unwrap();
+        let price = services.database.good(good).base_price;
         let nodes = services.get::<NodeTable>().count();
         let markets = self.sim.world().get::<MarketStore>();
-        let cells = (0..nodes).filter_map(|node| markets.try_find_cell(node, stone.0));
+        let cells = (0..nodes).filter_map(|node| markets.try_find_cell(node, good.0));
         for cell in cells.collect::<Vec<_>>() {
             self.world_mut::<MarketStore>().price[cell] = price;
             set_market_offer(&mut self.sim, cell, 10_000);
@@ -124,7 +129,7 @@ impl Manor {
     }
 
     /// A week of the sites and of the road keeper; what the house paid.
-    fn week(&mut self) -> Vec<Record> {
+    pub fn week(&mut self) -> Vec<Record> {
         let turn = self.sim.turn() + 1;
         set_turn(&mut self.sim, turn);
         let ctx = self.sim.context_mut();
@@ -136,31 +141,34 @@ impl Manor {
         own.copied().collect()
     }
 
-    fn work(&self) -> Option<&Work> {
+    pub fn work(&self) -> Option<&Work> {
         let mut works = self.sim.world().get::<TileWorks>().iter();
         works.find(|work| work.holder == WorkHolder::House(self.house))
     }
 
-    fn steps(&self) -> (i32, i32) {
+    pub fn steps(&self) -> (i32, i32) {
         let site = self.work().and_then(|work| work.site.as_ref());
         site.map(|site| (site.steps, site.idle)).expect("a site")
     }
 
-    fn promised(&self) -> i64 {
+    pub fn promised(&self) -> i64 {
         promised(self.sim.world(), WorkHolder::House(self.house))
     }
 
-    /// The tiles the house would pave next, and what that costs.
-    fn next(&self) -> Option<(Vec<u32>, i64)> {
+    pub fn choice(&self) -> Option<(LocalWork, i64)> {
         let ctx = self.sim.context();
-        let (work, price) = choose(&ctx.world, &ctx.services, self.house)?;
-        match work {
-            LocalWork::Road { tiles, .. } => Some((tiles, price)),
-            LocalWork::Farm { .. } => panic!("no farm yet"),
+        choose(&ctx.world, &ctx.services, self.house)
+    }
+
+    /// The tiles the house would pave next, and what that costs.
+    pub fn next(&self) -> Option<(Vec<u32>, i64)> {
+        match self.choice()? {
+            (LocalWork::Road { tiles, .. }, price) => Some((tiles, price)),
+            (LocalWork::Farm { .. }, _) => panic!("a farm"),
         }
     }
 
-    fn pave(&mut self, tiles: &[u32]) {
+    pub fn pave(&mut self, tiles: &[u32]) {
         let roads = self.world_mut::<TileRoads>();
         for &tile in tiles {
             roads.set_grade(tile as usize, RoadGrade::Paved);
@@ -168,14 +176,14 @@ impl Manor {
     }
 
     /// A road work of `holder` from one place to another, due in week `finished_by`.
-    fn paving(&self, holder: WorkHolder, from: i32, tiles: &[u32], finished_by: i32) -> Work {
+    pub fn paving(&self, holder: WorkHolder, from: i32, tiles: &[u32], finished_by: i32) -> Work {
         let ground = TileGround::of(&self.sim.context().services).unwrap();
         let ends = (from, node(&self.sim, WEST));
         ground.work(WorkKind::Paving, tiles.to_vec(), holder, ends, finished_by)
     }
 
     /// A work that ended in week `turn`.
-    fn finished(&mut self, work: Work) {
+    pub fn finished(&mut self, work: Work) {
         let world = &mut self.sim.context_mut().world;
         let (works, roads) = world.get2_mut::<TileWorks, TileRoads>();
         works.begin(work);
@@ -183,13 +191,13 @@ impl Manor {
     }
 
     /// The way of the house is paved and in its care.
-    fn with_road(mut self) -> Self {
+    pub fn with_road(mut self) -> Self {
         let holder = WorkHolder::House(self.house);
         self.finished(self.paving(holder, self.place, &WAY, 0));
         self
     }
 
-    fn events<E: Copy + 'static>(&mut self) -> Vec<E> {
+    pub fn events<E: Copy + 'static>(&mut self) -> Vec<E> {
         dispatch_alone(self.sim.context_mut()).unwrap();
         let log = self.sim.context().events.turn_log().iter();
         log.filter_map(|event| event.as_any().downcast_ref::<E>().copied())
@@ -197,7 +205,7 @@ impl Manor {
     }
 }
 
-fn paid(records: &[Record], kind: TransferKind) -> i64 {
+pub fn paid(records: &[Record], kind: TransferKind) -> i64 {
     let of_kind = records.iter().filter(|r| r.kind == kind);
     of_kind.map(|r| r.amount).sum()
 }
@@ -403,11 +411,15 @@ fn an_extractor_paves_only_where_it_takes_the_toll() {
         .database
         .config
         .clone();
-    assert!(repays(PRICE, 54_500, (500, 1_000), config));
-    assert!(!repays(PRICE, 54_499, (500, 1_000), config));
-    assert!(!repays(PRICE, 54_500, (499, 1_000), config));
-    assert!(!repays(PRICE, 0, (1_000, 1_000), config), "no toll");
-    assert!(!repays(PRICE, 54_500, (0, 1_000), config), "nothing saved");
+    let repays = |part, saved| {
+        let road = Payback::of_road(PRICE, part, (saved, 1_000), config);
+        road.is_in_time(config)
+    };
+    assert!(repays(54_500, 500));
+    assert!(!repays(54_499, 500));
+    assert!(!repays(54_500, 499));
+    assert!(!repays(0, 1_000), "no toll");
+    assert!(!repays(54_500, 0), "nothing saved");
 }
 
 /// P-h: the paving takes an eleventh off the charge of the way to West City. A paved tile costs six
@@ -439,7 +451,8 @@ fn an_extractor_paves_a_road_whose_toll_repays_it() {
 fn a_matcher_follows_what_a_neighbour_finished_this_year() {
     const TURN: i32 = 104;
     let next = |kind, works: &[(&str, WorkKind, i32)]| {
-        let mut manor = Manor::new(MATCHER);
+        let mut manor = Manor::of(&LandMap::new(&[]).fertile(), MIDDLE, MATCHER);
+        manor.stock_of("grain");
         set_turn(&mut manor.sim, TURN);
         for (i, &(key, work, turn)) in works.iter().enumerate() {
             let from = node(&manor.sim, key);
@@ -451,20 +464,23 @@ fn a_matcher_follows_what_a_neighbour_finished_this_year() {
             let made = manor.paving(holder, from, &[tile], turn);
             manor.finished(Work { kind: work, ..made });
         }
-        manor.next().map(|(tiles, _)| tiles)
+        manor.choice().map(|(work, _)| match work {
+            LocalWork::Road { .. } => WorkKind::Paving,
+            LocalWork::Farm { .. } => WorkKind::Farmland,
+        })
     };
-    let way = Some(WAY.to_vec());
     let (road, farm) = (WorkKind::Paving, WorkKind::Farmland);
     assert_eq!(next("house", &[]), None);
-    assert_eq!(next("house", &[(VILLAGE, road, TURN - 51)]), way);
+    assert_eq!(next("house", &[(VILLAGE, road, TURN - 51)]), Some(road));
     assert_eq!(next("house", &[(VILLAGE, road, TURN - 52)]), None);
     assert_eq!(next("state", &[(VILLAGE, road, TURN)]), None);
     let (near, far) = ("x_n1_r1_c1_v1", "x_n1_r2_c1_v1");
     let both = |a, b, later| next("house", &[(near, a, TURN - 9), (far, b, TURN - later)]);
-    assert_eq!(both(farm, road, 8), way, "the latest");
-    assert_eq!(both(road, farm, 8), None);
-    assert_eq!(both(road, farm, 9), way, "the lower node of two in a week");
-    assert_eq!(both(farm, road, 9), None);
+    assert_eq!(both(farm, road, 8), Some(road), "the latest");
+    assert_eq!(both(road, farm, 8), Some(farm));
+    let lower = "the lower node of two in a week";
+    assert_eq!(both(road, farm, 9), Some(road), "{lower}");
+    assert_eq!(both(farm, road, 9), Some(farm), "{lower}");
 }
 
 #[test]

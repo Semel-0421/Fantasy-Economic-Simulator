@@ -1,7 +1,7 @@
 //! Fiscal test helpers for Plan 4c package C1b (`tests/fiscal_*.rs`). The test's own account is
 //! the player's purse on the nation's continent: what a set-up puts into a wallet or takes out
 //! of it goes through journal transfers with that account.
-use fes_data::DataSource;
+use fes_data::{DataSource, EraSpan};
 use fes_sim::agents::bond_desk::{allotment, offers_of};
 use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
 use fes_sim::agents::credit_system::{self, state_room, state_service_due};
@@ -285,8 +285,13 @@ pub fn world_of_systems(kept: &[&str], rows: &[&str]) -> Simulation {
 
 /// The world of `source` with no system but those of `kept`.
 pub fn systems_of(source: &dyn DataSource, kept: &[&str]) -> Simulation {
+    systems_in(EraSpan::FIRST, source, kept)
+}
+
+/// `systems_of` in a world that holds these eras.
+pub fn systems_in(span: EraSpan, source: &dyn DataSource, kept: &[&str]) -> Simulation {
     let ids = super::build_sample(&[]).system_infos();
-    let builder = SimulationBuilder::from_data(source, 42).expect("builder");
+    let builder = SimulationBuilder::from_data_in(source, span, 42).expect("builder");
     let others = ids.into_iter().map(|(id, _, _)| id);
     others
         .filter(|id| !kept.contains(id))

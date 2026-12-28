@@ -8,6 +8,7 @@ use super::{
     clear_employment, currency, group_exists, old_owner, pay_consideration, payroll_employer,
     requests, row_available, row_transfer_values, set_opening_member_group, OpeningCheckpoint,
 };
+use crate::agents::dispositions::found_firm;
 use crate::agents::groups::{
     KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_COMPANY_ESTATE, KIND_TRADING_COMPANY,
 };
@@ -274,10 +275,7 @@ fn form_company(
     // What the buyout cost it is neither swept nor left with it. A price above the book, or its
     // fee, can take more than the row had.
     let brought = (book - (coins_before - coins(ctx))).max(0);
-    let company = ctx
-        .world
-        .get_mut::<GroupTable>()
-        .add(kind, home, -1, 0, false);
+    let company = found_firm(&mut ctx.world, row, kind, home);
     let turn = ctx.turn();
     let state = &mut ctx.world.get_mut::<ContractTable>().intermediation;
     state.groups.insert(

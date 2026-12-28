@@ -40,6 +40,26 @@ impl Elem for fes_core::Fx {
     }
 }
 
+impl Elem for i8 {
+    const SIZE: usize = 1;
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_u8(self as u8);
+    }
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        r.read_u8().map(|byte| byte as i8)
+    }
+}
+
+impl Elem for bool {
+    const SIZE: usize = 1;
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_bool(self);
+    }
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        r.read_bool()
+    }
+}
+
 impl Elem for u8 {
     const SIZE: usize = 1;
     fn put(self, w: &mut DotNetWriter<Vec<u8>>) {

@@ -1,13 +1,14 @@
 //! How a king fills the treasury, and what the state owes him and its nobles for it (dispositions
-//! design G10 to G13). These loans are no bonds: no rule of money, credit or default reads them.
+//! design G10 to G14). These loans are no bonds: no rule of money, credit or default reads them.
 use super::fiscal::Fiscal;
+use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::BondRate;
 use crate::agents::dispositions::{Dispositions, Ruling};
-use crate::agents::investing;
+use crate::agents::investing::{self, permille};
 use crate::agents::local_rule::{keep, LocalRule};
 use crate::agents::money_ledger::raw_state_excess;
 use crate::agents::private_banks::fund::coins_of;
-use crate::agents::BankState;
+use crate::agents::{BankState, NobleState};
 use crate::context::SimContext;
 use crate::stats::{read_account_code, transfer, write_account_code, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -158,6 +159,50 @@ pub(crate) fn lend(
         }),
     }
     paid
+}
+
+/// G14: what the king left lacking is shared by the nobles of one nation whose week it is, each up
+/// to its part (`part_for_state`), so that their order makes no difference. An extractor keeps its
+/// share for new bonds of the state, the others lend it without interest.
+pub(crate) fn help_state(
+    world: &mut WorldState,
+    offers: &mut BondOffers,
+    config: &SimulationConfig,
+    (nation, houses): (i32, &[i32]),
+) {
+    let short = world.get::<LocalRule>().short_after_king[nation as usize];
+    let part = |&house: &i32| part_for_state(world, config, (nation, house));
+    let parts: Vec<i64> = houses.iter().map(part).collect();
+    for (&house, coins) in houses.iter().zip(split_by_sums(short, &parts)) {
+        if world.get::<Dispositions>().ruler(house) == Ruling::Extractor {
+            offers.nobles_state[house as usize] = coins;
+        } else {
+            lend(world, nation, Account::Noble(house), coins, false);
+        }
+    }
+}
+
+/// The most a noble gives the state in a quarter, of what it has above its keep. The royal house
+/// gives through the king, and a matcher whose lord broke their contract nothing.
+fn part_for_state(
+    world: &WorldState,
+    config: &SimulationConfig,
+    (nation, house): (i32, i32),
+) -> i64 {
+    let matches = world.get::<Dispositions>().ruler(house) == Ruling::Matcher;
+    let broken = matches && !world.get::<NobleState>().contract_holds[house as usize];
+    if broken || house == world.account_nation_node(nation) {
+        return 0;
+    }
+    let spare = coins_of(world, Account::Noble(house)) - keep(world, config, house);
+    permille(spare.max(0), config.dispositions.lend_permille)
+}
+
+/// Whether the house wants its loans back before the others.
+pub(crate) fn ask_back(world: &mut WorldState, house: i32, asks: bool) {
+    let loans = world.get_mut::<LocalRule>().loans.iter_mut();
+    let own = loans.filter(|loan| loan.lender == Account::Noble(house));
+    own.for_each(|loan| loan.asked = asks);
 }
 
 /// Pays up to `coins` of what the treasury owes: first the lenders who asked, and in each group

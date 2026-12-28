@@ -1,6 +1,9 @@
 //! `agents.local_rule`: what each house took in, by which it keeps, invests and rules, and what
 //! each state owes its king and nobles.
 use super::columns::{read_col, write_col};
+use super::credit::BondTable;
+use super::investing::holder_house;
+use super::purses::PurseState;
 use super::NobleState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
@@ -25,6 +28,14 @@ pub struct LocalRule {
     /// when the king had last filled it.
     pub stable_weeks: Vec<i32>,
     pub short_after_king: Vec<i64>,
+    /// By nation: what tolls and licences brought the treasury this year and the year before, and
+    /// the way its extractors voted last, 0 before their first vote.
+    pub gate_income_year: Vec<i64>,
+    pub gate_income_last: Vec<i64>,
+    pub vote_dir: Vec<i8>,
+    /// By node: what the house had placed with its state, added up week by week, and what it gave.
+    pub placed_sum: Vec<i64>,
+    pub gifts_year: Vec<i64>,
     pub loans: Vec<StateLoan>,
 }
 
@@ -42,6 +53,11 @@ impl LocalRule {
             income_last: nobles.opening_purses(nodes, people, config, WEEKS_PER_YEAR),
             stable_weeks: vec![0; nations],
             short_after_king: vec![0; nations],
+            gate_income_year: vec![0; nations],
+            gate_income_last: vec![0; nations],
+            vote_dir: vec![0; nations],
+            placed_sum: vec![0; nodes.count()],
+            gifts_year: vec![0; nodes.count()],
             loans: Vec::new(),
         }
     }
@@ -49,14 +65,31 @@ impl LocalRule {
     fn close_year(&mut self) {
         std::mem::swap(&mut self.income_last, &mut self.income_year);
         self.income_year.fill(0);
+        std::mem::swap(&mut self.gate_income_last, &mut self.gate_income_year);
+        for year in [
+            &mut self.gate_income_year,
+            &mut self.placed_sum,
+            &mut self.gifts_year,
+        ] {
+            year.fill(0);
+        }
     }
 
     fn is_sound(&self) -> bool {
-        let coins = [&self.income_year, &self.income_last, &self.short_after_king];
+        let coins = [
+            &self.income_year,
+            &self.income_last,
+            &self.short_after_king,
+            &self.gate_income_year,
+            &self.gate_income_last,
+            &self.placed_sum,
+            &self.gifts_year,
+        ];
         let (nations, nodes) = (self.stable_weeks.len(), self.income_year.len());
         let rows: BTreeSet<_> = self.loans.iter().map(StateLoan::key).collect();
         coins.into_iter().flatten().all(|&coins| coins >= 0)
             && self.stable_weeks.iter().all(|&weeks| weeks >= 0)
+            && self.vote_dir.iter().all(|dir| (-1..=1).contains(dir))
             && self.loans.iter().all(|loan| loan.is_sound(nations, nodes))
             && rows.len() == self.loans.len()
     }
@@ -84,6 +117,11 @@ impl Component for LocalRule {
         write_col(w, &self.income_last);
         write_col(w, &self.stable_weeks);
         write_col(w, &self.short_after_king);
+        write_col(w, &self.gate_income_year);
+        write_col(w, &self.gate_income_last);
+        write_col(w, &self.vote_dir);
+        write_col(w, &self.placed_sum);
+        write_col(w, &self.gifts_year);
         let _ = w.write_i32(self.loans.len() as i32);
         for loan in &self.loans {
             loan.write(w);
@@ -95,6 +133,11 @@ impl Component for LocalRule {
         read_col(r, &mut self.income_last)?;
         read_col(r, &mut self.stable_weeks)?;
         read_col(r, &mut self.short_after_king)?;
+        read_col(r, &mut self.gate_income_year)?;
+        read_col(r, &mut self.gate_income_last)?;
+        read_col(r, &mut self.vote_dir)?;
+        read_col(r, &mut self.placed_sum)?;
+        read_col(r, &mut self.gifts_year)?;
         let rows = u32::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
         self.loans = (0..rows)
             .map(|_| StateLoan::read(r))
@@ -136,25 +179,72 @@ fn earner(record: &Record) -> Option<i32> {
     earned.then_some(house)
 }
 
-/// Adds the week's income while the journal still holds it. The year's tax is paid in the first
-/// week of the next one, so the year closes after that week.
+/// The nation whose treasury took this as a toll or for a licence.
+fn gate(record: &Record) -> Option<i32> {
+    use TransferKind::{Fee, RoadToll, ShipperToll};
+    match record.payee {
+        Account::BankReserve(nation) => {
+            matches!(record.kind, ShipperToll | RoadToll | Fee).then_some(nation)
+        }
+        _ => None,
+    }
+}
+
+/// The house that gave this to the crown.
+fn giver(record: &Record) -> Option<i32> {
+    match (record.payer, record.kind) {
+        (Account::Noble(house), TransferKind::CrownGrant) => Some(house),
+        _ => None,
+    }
+}
+
+/// What the houses have placed with their state today: loans without their interest, and bonds.
+fn placed(world: &WorldState) -> Vec<(i32, i64)> {
+    let loans = world.get::<LocalRule>().loans.iter();
+    let lent = loans.filter_map(|loan| match loan.lender {
+        Account::Noble(house) => Some((house, loan.principal)),
+        _ => None,
+    });
+    let (bonds, nations) = (world.get::<BondTable>(), world.get::<PurseState>());
+    let rows = bonds.holder.iter().zip(&bonds.issuer).zip(&bonds.face);
+    let held = rows.filter_map(|((&holder, &issuer), &coins)| {
+        let house = holder_house(holder)?;
+        (issuer == !nations.node_float[house as usize]).then_some((house, coins))
+    });
+    lent.chain(held).collect()
+}
+
+fn add(column: &mut [i64], rows: Vec<(i32, i64)>) {
+    for (row, coins) in rows {
+        column[row as usize] += coins;
+    }
+}
+
+/// Adds the week while the journal still holds it. The year's tax is paid and the review reads the
+/// figures of the votes in the first week of the next one. So the year closes in that week: with
+/// its income, and without what the votes count.
 pub(crate) fn close_week(ctx: &mut SimContext) {
     if ctx.world.try_get::<LocalRule>().is_none() {
         return;
     }
     let clock = ctx.clock();
     let (turn, closes) = (clock.turn, clock.turn > 0 && clock.is_new_year());
-    let records = ctx.world.journal.week_records(turn).iter();
-    let earned: Vec<_> = records
-        .filter_map(|record| Some((earner(record)?, record.amount)))
-        .collect();
+    let records = ctx.world.journal.week_records(turn);
+    let week = |row: fn(&Record) -> Option<i32>| -> Vec<(i32, i64)> {
+        let rows = records.iter();
+        rows.filter_map(|record| Some((row(record)?, record.amount)))
+            .collect()
+    };
+    let (earned, gates, gifts) = (week(earner), week(gate), week(giver));
+    let placed = placed(&ctx.world);
     let rule = ctx.world.get_mut::<LocalRule>();
-    for (house, coins) in earned {
-        rule.income_year[house as usize] += coins;
-    }
+    add(&mut rule.income_year, earned);
     if closes {
         rule.close_year();
     }
+    add(&mut rule.gate_income_year, gates);
+    add(&mut rule.gifts_year, gifts);
+    add(&mut rule.placed_sum, placed);
 }
 
 #[cfg(test)]

@@ -19,11 +19,14 @@ use fes_sim::agents::investing::{
 };
 use fes_sim::agents::local_rule::{needs, LocalRule};
 use fes_sim::agents::private_banks::fund::{
-    chosen_fund, fund_bank, fund_holder, redeem, subscribe, units_held, FundTable, FundUnits,
+    chosen_fund, fund_bank, fund_holder, redeem, subscribe, units_held, worth_of, FundTable,
+    FundUnits,
 };
 use fes_sim::agents::private_banks::system::PrivateBankSystem;
 use fes_sim::agents::private_banks::term::TermDeposits;
-use fes_sim::agents::{AssetMarkets, GroupTable, NobleState, ShareTable};
+use fes_sim::agents::private_banks::PrivateBanks;
+use fes_sim::agents::ventures::household_shares;
+use fes_sim::agents::{AssetMarkets, GroupTable, NobleState, ShareTable, VentureTable};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::national_credibility::{count_entrusted, GroupDeposits};
 use fes_sim::economy::treasure::{Treasure, TreasureSystem};
@@ -33,7 +36,7 @@ use fes_sim::economy::{
 };
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::testing::run_alone;
-use fes_sim::{Simulation, WorldState};
+use fes_sim::{Simulation, System, WorldState};
 
 const NATION_ID: i32 = NATION as i32;
 const STATE: i32 = !NATION_ID;
@@ -513,10 +516,6 @@ fn buying_lifts_and_selling_presses_the_next_price() {
         let mut n = Nation::with_config(rows);
         let house = Account::Noble(n.house);
         let c = continent(&n.sim);
-        let shares = (facility(&n.sim, 0), households_holder(NATION_ID));
-        n.world()
-            .get_mut::<ShareTable>()
-            .add(shares.0, shares.1, 100);
         n.give_units(house, 4_000);
         n.follow(n.house, kind);
         n.earned(0);
@@ -539,6 +538,107 @@ fn buying_lifts_and_selling_presses_the_next_price() {
         "market.momentum_permille,0",
     ];
     assert_eq!(week_of(VALUE, &still).0, 500_000 / 4);
+}
+
+fn credit_weight(sim: &Simulation) -> Fx {
+    let config = &sim.context().services.database.config;
+    config.market_credit_weight
+}
+
+/// The next premium of the calm stock market from one, and the direct holdings' value, with
+/// these coins sold short, placed by type and in the funds.
+fn priced(n: &mut Nation, (short, placed, funds): (i64, i64, i64)) -> (Fx, i64) {
+    let c = continent(&n.sim);
+    let markets = n.world().get_mut::<AssetMarkets>();
+    markets.premium[c] = Fx::ONE.raw();
+    (markets.short_flow[c], markets.invest_flow[c]) = (short, placed);
+    markets.fund_worth[c] = funds;
+    let mut system = AssetMarketSystem::default();
+    run_alone(&mut system, n.sim.context_mut()).unwrap();
+    let markets = n.sim.world().get::<AssetMarkets>();
+    assert_eq!((markets.invest_flow[c], markets.fund_worth[c]), (0, 0));
+    let direct = system
+        .live_values()
+        .into_iter()
+        .find(|value| value.name == "AssetMarketSystem.market_value");
+    (Fx::from_raw(markets.premium[c]), direct.unwrap().values[c])
+}
+
+#[test]
+fn only_what_is_placed_by_type_is_weighed_against_the_funds_too() {
+    let mut n = Nation::with_config(&["market.credit_share_permille,0"]);
+    let share = facility(&n.sim, 0);
+    let homes = households_holder(NATION_ID);
+    n.world().get_mut::<ShareTable>().add(share, homes, 100);
+    let direct = priced(&mut n, (0, 0, 0)).1;
+    let coins = direct / 100;
+    assert!(coins > 100);
+    let weight = credit_weight(&n.sim);
+    let moved = |coins, by| weight * Fx::from_ratio(coins, by);
+    let large = 9 * direct;
+    for (week, change) in [
+        ((0, coins, 0), moved(coins, direct)),
+        ((0, coins, large), moved(coins, 10 * direct)),
+        ((-coins, 0, 0), moved(-coins, direct)),
+        ((-coins, 0, large), moved(-coins, direct)),
+        (
+            (-coins, coins, large),
+            moved(-coins, direct) + moved(coins, 10 * direct),
+        ),
+    ] {
+        assert_eq!(priced(&mut n, week).0, Fx::ONE + change, "{week:?}");
+    }
+}
+
+#[test]
+fn a_market_without_direct_holders_moves_by_its_funds_alone() {
+    let mut n = Nation::with_config(&["market.credit_share_permille,0"]);
+    n.world().get_mut::<ShareTable>().count.fill(0);
+    with(&mut n.sim, |world, config| {
+        for v in 0..world.get::<VentureTable>().count() {
+            let rest = household_shares(world, config, v);
+            world.get_mut::<VentureTable>().player_shares[v] += rest;
+        }
+    });
+    let weight = credit_weight(&n.sim);
+    assert_eq!(priced(&mut n, (0, 1_000, 0)), (Fx::ONE, 0));
+    let change = weight * Fx::from_ratio(1_000, 100_000);
+    assert_eq!(priced(&mut n, (0, 1_000, 100_000)), (Fx::ONE + change, 0));
+}
+
+#[test]
+fn the_funds_are_weighed_before_the_week_buys() {
+    let mut n = Nation::new();
+    let (c, house) = (continent(&n.sim), Account::Noble(n.house));
+    n.give_units(house, 4_000);
+    n.earned(0);
+    n.fill(Account::Households(n.royal), 10_000_000);
+    let types = n.world().get_mut::<Dispositions>();
+    types.household.fill(VALUE);
+    types.house.fill(VALUE);
+    let before = n.sim.world().get::<FundTable>().units.clone();
+    run_alone(&mut PrivateBankSystem, n.sim.context_mut()).unwrap();
+    let funds = n.sim.world().get::<FundTable>();
+    let flow = |n: &Nation| n.sim.world().get::<AssetMarkets>().invest_flow[c];
+    let by_homes = flow(&n);
+    assert!(by_homes > 0);
+    let of_continent = |fund: &usize| {
+        let nation = n
+            .sim
+            .world()
+            .get::<PrivateBanks>()
+            .nation_of(funds.bank[*fund]);
+        fiscal::continent_of(&n.sim, nation as usize) == c
+    };
+    let worth = |fund: usize| worth_of(before[fund], funds.price[fund]);
+    let sum: i64 = (0..funds.count()).filter(of_continent).map(worth).sum();
+    let weighed = |n: &Nation| n.sim.world().get::<AssetMarkets>().fund_worth[c];
+    assert!(sum > 0);
+    assert_eq!(weighed(&n), sum);
+    n.fill(house, 1_000_000);
+    n.invest(n.house % 13);
+    assert!(flow(&n) > by_homes);
+    assert_eq!(weighed(&n), sum);
 }
 
 #[test]

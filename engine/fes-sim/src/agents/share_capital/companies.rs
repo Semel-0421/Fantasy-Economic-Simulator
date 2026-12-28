@@ -10,6 +10,7 @@ use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::working_cash_need;
 use crate::agents::investing::holder_purse;
 use crate::agents::loans::find_npc_loan;
+use crate::agents::local_rule::farm::is_lords_farm;
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::private_banks::fund::{
@@ -54,8 +55,12 @@ fn starting_count(config: &SimulationConfig, issuer: ShareIssuer) -> i64 {
     }
 }
 
-/// `short.max_lent_shares` read as a part of the starting count (K7).
+/// `short.max_lent_shares` read as a part of the starting count (K7); a farm of a house has no
+/// shares on the market to lend.
 pub fn lent_share_limit(world: &WorldState, config: &SimulationConfig, issuer: ShareIssuer) -> i64 {
+    if matches!(issuer, ShareIssuer::Facility(f) if is_lords_farm(world, f as usize)) {
+        return 0;
+    }
     i64::from(config.short_max_lent_shares) * outstanding(world, config, issuer)
         / starting_count(config, issuer).max(1)
 }
@@ -85,8 +90,11 @@ fn real_outside(world: &WorldState, f: usize) -> i64 {
 }
 
 /// The shares of `f` the group may still let go before the outside cap (K4), the shares sold
-/// short not counted.
+/// short not counted; none of a farm of a house.
 pub fn listing_room(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
+    if is_lords_farm(world, f) {
+        return 0;
+    }
     (outside_cap(world, config, f) - real_outside(world, f)).max(0)
 }
 
@@ -327,7 +335,7 @@ impl<'a> Desk<'a> {
         let permille = i64::from(self.config().facility_max_outside_permille);
         let room = (permille * out - 1000 * outside) / (1000 - permille).max(1);
         let wanted = room.min(amount / price + i64::from(amount % price > 0));
-        if wanted <= 0 || nation < 0 {
+        if wanted <= 0 || nation < 0 || is_lords_farm(self.world, f) {
             return 0;
         }
         let held = i64::from(self.world.get::<ShareTable>().held(f as i32, PLAYER_HOLDER));

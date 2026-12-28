@@ -382,13 +382,13 @@ impl System for TreasureSystem {
 }
 
 /// Whether the coins are not spent on living (P-m): fund units, bonds, what goes to the state as a
-/// loan or gift, and the price of a work: its material, haul and hands.
+/// loan or gift, and the price of a work: its material, haul and hands, and what a farm opens with.
 fn is_saved(paid: &Record) -> bool {
     use TransferKind::*;
     match paid.kind {
         Deposit => matches!(paid.payee, Account::BankFund(_)),
         BondIssue | BondSale | CrownLoan | CrownGrant => true,
-        SiteGoods | Fee | Construction => true,
+        SiteGoods | Fee | Construction | Seeding => true,
         _ => false,
     }
 }
@@ -448,6 +448,7 @@ mod tests {
                 TransferKind::SiteGoods,
                 TransferKind::Fee,
                 TransferKind::Construction,
+                TransferKind::Seeding,
             ] {
                 let (from, to) = (Account::Noble(0), Account::Households(0));
                 assert_eq!(transfer(world, from, to, 100, kind), 100);

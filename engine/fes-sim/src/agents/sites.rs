@@ -164,13 +164,16 @@ impl System for SiteSystem {
     }
 }
 
-/// The work goes, and so does the project of the state that began it.
+/// The work goes, and so does what was to stand there: the project of the state or a house's farm.
 fn give_up(ctx: &mut SimContext, at: usize) {
     let works = ctx.world.get_mut::<TileWorks>();
     let work = works.get(at).clone();
     works.give_up(at);
     let projects = &mut ctx.world.get_mut::<DevelopmentState>().projects;
     projects.retain(|project| project.done_turn < 0 || !project.is_of(&work));
+    if let WorkHolder::House(house) = work.holder {
+        ctx.world.get_mut::<LocalRule>().farm[house as usize] = -1;
+    }
     ctx.events.publish(WorkGivenUp {
         kind: work.kind as u8,
         from: work.from,

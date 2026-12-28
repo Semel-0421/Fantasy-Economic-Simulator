@@ -1,7 +1,8 @@
 //! `agents.state_projects` (C# `StateProjectSystem`, DEC-072, DEC-128, DEC-135): once a year each
 //! nation plans land development from its reserve above target, by what holds it back; one project
 //! at a time starts as the reserve can pay, and farmland and mines open state-enterprise facilities.
-mod on_tiles;
+pub(crate) mod on_land;
+pub(crate) mod on_tiles;
 use super::banks::BankState;
 use super::development::{DevelopmentState, StateProject};
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
@@ -24,12 +25,13 @@ use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::MAX_CONDITION;
 use crate::world::{
-    NodeBanks, NodePorts, NodeSpecialties, NodeTable, RoadState, RouteTable, TileGround, TileWorks,
-    Way, WorkKind, WorldState,
+    NodeBanks, NodePorts, NodeTable, RoadState, RouteTable, TileGround, TileWorks, Way, WorkKind,
+    WorldState,
 };
 use fes_core::{Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
+use on_land::{NewLand, Opening};
 use on_tiles::FreeLand;
 
 /// C# `FinanceOrder.StateProjects`.
@@ -120,7 +122,6 @@ struct Planner<'a> {
     banks: &'a NodeBanks,
     routes: &'a RouteTable,
     ports: &'a NodePorts,
-    specialties: &'a NodeSpecialties,
     /// `None` in a set whose tiles hold no roads.
     ground: Option<TileGround<'a>>,
     count: &'a mut Vec<i32>,
@@ -140,7 +141,6 @@ impl<'a> Planner<'a> {
             banks: s.get::<NodeBanks>(),
             routes: s.get::<RouteTable>(),
             ports: s.get::<NodePorts>(),
-            specialties: s.get::<NodeSpecialties>(),
             ground: TileGround::of(s),
             count,
             turn,
@@ -353,46 +353,27 @@ impl Planner<'_> {
         if project.node < 0 {
             return;
         }
-        let db = self.db;
-        let mut best_ratio = i64::MIN;
-        for def in self.known_types(nation) {
-            let fits = if project.kind == kind::FARMLAND {
+        let fits = |def: &&FacilityDef| {
+            let is_kind = if project.kind == kind::FARMLAND {
                 is_farm(def)
             } else {
                 is_mine(def)
             };
-            if !fits || !allowed(def, self.nodes, project.node) {
-                continue;
-            }
-            let Some(tiles) = FreeLand::tiles_for(free.as_ref(), project.node, def) else {
-                continue; // no tile of its land suits it
-            };
-            let site = SeedSite::new_at(
-                self.world,
-                project.node,
-                def.index,
-                self.db.starting_method(def.index),
-            );
-            let first = FirstCosts::quote(
-                self.world,
-                (db, self.services),
-                site,
-                def.methods[0],
-                Founder::Nation,
-            );
-            if first.is_none() {
-                continue;
-            }
-            let ratio = self.output_dearness(project.node, def);
-            if ratio <= best_ratio {
-                continue;
-            }
-            best_ratio = ratio;
-            project.def_index = def.index;
-            project.tiles = tiles;
+            is_kind && allowed(def, self.nodes, project.node)
+        };
+        let types = self.known_types(nation).filter(fits);
+        let land = self.new_land();
+        let best = land.dearest(project.node, types, free.as_ref(), Founder::Nation);
+        match best {
+            Some((def, tiles)) => (project.def_index, project.tiles) = (def, tiles),
+            None => project.node = -1,
         }
-        if project.def_index < 0 {
-            project.node = -1;
+    }
+
+    fn new_land(&self) -> NewLand<'_> {
+        NewLand {
+            world: self.world,
+            services: self.services,
         }
     }
 
@@ -420,23 +401,17 @@ impl Planner<'_> {
     }
 
     fn neediest_land(&self, kind: u8, nation: i32, free: Option<&FreeLand>) -> i32 {
-        let config = &self.db.config;
-        let development = self.development();
         let population = self.world.get::<HouseholdState>();
         let mut neediest = -1;
         let mut lowest = i64::MAX;
         for &node in self.nation_nodes(nation) {
             let n = node as usize;
-            if development.land_level[n] >= config.state_land_max
-                || self.nodes.level[n] <= WorldLevel::Nation as u8
+            if self.nodes.level[n] <= WorldLevel::Nation as u8
                 || !is_land(self.nodes, node)
+                || self.underway(kind, node, -1)
+                || !self.new_land().has_room(node, self.count[n])
             {
                 continue;
-            }
-            if self.underway(kind, node, -1)
-                || self.count[n] + development.land_projects_at(node) >= config.state_max_per_node
-            {
-                continue; // DEC-135
             }
             if !self.some_type_fits(kind, (nation, node), free) {
                 continue; // no terrain of the node suits a farm or a mine
@@ -452,21 +427,6 @@ impl Planner<'_> {
             neediest = node;
         }
         neediest
-    }
-
-    fn output_dearness(&self, node: i32, def: &FacilityDef) -> i64 {
-        let markets = self.world.get::<MarketStore>();
-        let mut ratio = 0i64;
-        for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
-            if self.specialties.is_specialty(node, line.good.base_index()) {
-                ratio += 1000;
-            }
-            if let Some(cell) = markets.try_find_cell(node as usize, line.good.0) {
-                let base = i64::from(markets.good_base_price[line.good.0 as usize]).max(1);
-                ratio += i64::from(markets.price[cell]) * 1000 / base;
-            }
-        }
-        ratio
     }
 
     /// A land route out of a port or the end of a highway, so highways grow inland from the coast.
@@ -630,94 +590,34 @@ impl Planner<'_> {
     /// bought or the reserve cannot pay them with the start cash and the family's stake (user
     /// rules 2026-12-22 and 2026-12-26; waiting decided by the lead, rework 1).
     fn opening_costs(&self, p: &StateProject) -> Option<FirstCosts> {
-        let db = self.db;
-        let site = SeedSite::new_at(
-            self.world,
-            p.node,
-            p.def_index,
-            self.db.starting_method(p.def_index),
-        );
-        let method = db.facilities[p.def_index as usize].methods[0];
-        let first = FirstCosts::quote(
-            self.world,
-            (db, self.services),
-            site,
-            method,
-            Founder::Nation,
-        )?;
+        let land = self.new_land();
+        let first = land.first_costs(p.node, p.def_index, Founder::Nation)?;
         if first.total() == 0 {
             return Some(first);
         }
-        let config = &db.config;
-        let stake = if family_at_node(self.world, p.node) < 0 {
-            config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
-        } else {
-            0
-        };
-        let start = config.facility_start_cash[db.facilities[p.def_index as usize].tier as usize];
         let reserve = self.world.get::<BankState>().reserve[p.nation as usize];
-        (reserve >= start + first.total() + stake).then_some(first)
+        let coins = self.opening(p, first).coins(self.world, self.db);
+        (reserve >= coins).then_some(first)
+    }
+
+    fn opening(&self, p: &StateProject, first: FirstCosts) -> Opening {
+        let groups = self.world.get::<GroupTable>();
+        let state = state_enterprise_of(groups, self.banks.nation_node(self.nodes, p.nation));
+        Opening {
+            node: p.node,
+            def: p.def_index,
+            owner: Some(state),
+            payer: Account::BankReserve(p.nation),
+            kind: TransferKind::Subsidy,
+            first,
+        }
     }
 
     /// The state enterprise opens it, with its starting cash and its `first` costs from the reserve.
     fn open_facility(&mut self, p: &StateProject, first: FirstCosts) {
-        let (node, nation) = (p.node as usize, p.nation as usize);
-        self.world.get_mut::<DevelopmentState>().land_level[node] += 1;
-        let land = self.world.get_mut::<LandState>();
-        land.plots[node] += 1; // the state opens new land for it (DEC-128)
-        land.used[node] += 1;
-        let config = &self.db.config;
-        let def = &self.db.facilities[p.def_index as usize];
-        // A family must exist to buy it at auction; the state stakes it, as nothing else made its coins.
-        let payer = Account::BankReserve(nation as i32);
-        if family_at_node(self.world, p.node) < 0 {
-            let family = self.world.get_mut::<GroupTable>().add(
-                KIND_PRIVATE_ENTERPRISE,
-                p.node,
-                -1,
-                0,
-                false,
-            );
-            let stake = transfer(
-                self.world,
-                payer,
-                Account::Group(family),
-                config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize],
-                TransferKind::Subsidy,
-            );
-            self.world.group_statements.record_founding(
-                family as usize,
-                stake,
-                TransferKind::Subsidy,
-            );
-        }
-        let groups = self.world.get::<GroupTable>();
-        let state = state_enterprise_of(groups, self.banks.nation_node(self.nodes, p.nation));
-        let facilities = self.world.get_mut::<FacilityTable>();
-        let id = facilities.add(NewFacility {
-            node: p.node,
-            def_index: p.def_index,
-            owner: OWNER_NPC,
-            mode: MODE_AUTOMATED,
-            level: 1,
-            efficiency: Fx::ONE,
-            cash: 0,
-            method: self.db.starting_method(p.def_index),
-            method_turn: -1,
-        });
-        facilities.group[id] = state;
-        transfer(
-            self.world,
-            payer,
-            Account::Facility(id as i32),
-            config.facility_start_cash[def.tier as usize] + first.total(),
-            TransferKind::Subsidy,
-        );
         // `opening_costs` quoted them this turn and nothing has traded since.
-        let right = first.buy(self.world, (self.db, self.services), id, self.turn + 1);
-        if let Some(right) = right {
-            self.events.publish(right);
-        }
+        let (opening, opens) = (self.opening(p, first), self.turn + 1);
+        opening.open((self.world, self.events), self.services, opens);
     }
 
     fn pave(&mut self, p: &StateProject, grade: i32) {

@@ -4,17 +4,61 @@ use super::*;
 use crate::agents::sites::{can_supply, open_site};
 use crate::world::{SettlementLand, TileRoads, WorkHolder};
 use fes_data::{RoadGrade, TileTerrain};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The tiles of one nation without a settlement, farmland or mine, by the place whose land they
 /// are. In a place the tiles of a region come before the crown waste, the nearest first.
-pub(super) struct FreeLand<'a> {
+pub(crate) struct FreeLand<'a> {
     ground: TileGround<'a>,
     db: &'a GameDatabase,
     by_place: BTreeMap<i32, Vec<u32>>,
 }
 
-impl FreeLand<'_> {
+impl<'a> FreeLand<'a> {
+    /// In these places of the nation. `None` in a set whose tiles hold no roads.
+    pub fn of(
+        (world, services): (&WorldState, &'a Services),
+        nation: i32,
+        places: impl Fn(i32) -> bool,
+    ) -> Option<Self> {
+        let ground = TileGround::of(services)?;
+        let land = services.get::<SettlementLand>();
+        let holder = ground.banks.nation_node(ground.nodes, nation);
+        let works = world.get::<TileWorks>().iter();
+        let works = works.filter(|w| w.kind.is_on_land()).flat_map(|w| &w.tiles);
+        let on_land = |p: &&StateProject| matches!(p.kind, kind::FARMLAND | kind::MINE);
+        let projects = &world.get::<DevelopmentState>().projects;
+        let planned = projects.iter().filter(on_land);
+        let taken: BTreeSet<u32> = works
+            .chain(planned.flat_map(|p| &p.tiles))
+            .copied()
+            .collect();
+        let mut by_place: BTreeMap<i32, Vec<u32>> = BTreeMap::new();
+        for tile in 0..ground.tiles.terrain.len() {
+            let place = land.of(tile);
+            let free = place >= 0
+                && places(place)
+                && ground.holders.nation(tile) == holder
+                && ground.tiles.node_key[tile].is_none()
+                && !taken.contains(&(tile as u32));
+            if free {
+                by_place.entry(place).or_default().push(tile as u32);
+            }
+        }
+        for (&place, tiles) in &mut by_place {
+            let seat = land.tile_of(place).unwrap_or(0);
+            tiles.sort_by_key(|&tile| {
+                let waste = ground.holders.region(tile as usize) < 0;
+                (waste, ground.tiles.distance(seat, tile as usize), tile)
+            });
+        }
+        Some(Self {
+            ground,
+            db: &services.database,
+            by_place,
+        })
+    }
+
     /// The tile that a facility of this type takes; `None` when none fits. Without tiles, no tile.
     pub fn tiles_for(free: Option<&Self>, place: i32, def: &FacilityDef) -> Option<Vec<u32>> {
         let Some(free) = free else {
@@ -36,38 +80,7 @@ impl FreeLand<'_> {
 
 impl Planner<'_> {
     pub(super) fn free_land(&self, nation: i32) -> Option<FreeLand<'_>> {
-        let ground = self.ground?;
-        let land = self.services.get::<SettlementLand>();
-        let holder = self.banks.nation_node(self.nodes, nation);
-        let works = self.world.get::<TileWorks>().iter();
-        let works = works.filter(|w| w.kind.is_on_land()).flat_map(|w| &w.tiles);
-        let on_land = |p: &&StateProject| matches!(p.kind, kind::FARMLAND | kind::MINE);
-        let planned = self.development().projects.iter().filter(on_land);
-        let taken: std::collections::BTreeSet<u32> = works
-            .chain(planned.flat_map(|p| &p.tiles))
-            .copied()
-            .collect();
-        let mut by_place: BTreeMap<i32, Vec<u32>> = BTreeMap::new();
-        for tile in 0..ground.tiles.terrain.len() {
-            let free = ground.holders.nation(tile) == holder
-                && ground.tiles.node_key[tile].is_none()
-                && !taken.contains(&(tile as u32));
-            if free && land.of(tile) >= 0 {
-                by_place.entry(land.of(tile)).or_default().push(tile as u32);
-            }
-        }
-        for (&place, tiles) in &mut by_place {
-            let seat = land.tile_of(place).unwrap_or(0);
-            tiles.sort_by_key(|&tile| {
-                let waste = ground.holders.region(tile as usize) < 0;
-                (waste, ground.tiles.distance(seat, tile as usize), tile)
-            });
-        }
-        Some(FreeLand {
-            ground,
-            db: self.db,
-            by_place,
-        })
+        FreeLand::of((self.world, self.services), nation, |_| true)
     }
 
     /// A harbour is built on the tile of its port.

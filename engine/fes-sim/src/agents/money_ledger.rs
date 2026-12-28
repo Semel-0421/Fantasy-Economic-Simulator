@@ -41,14 +41,25 @@ pub fn raw_state_excess(
     config: &SimulationConfig,
     nation: i32,
 ) -> i64 {
+    world.get::<BankState>().reserve[nation as usize]
+        - state_target(world, nodes, banks, config, nation)
+}
+
+/// The coins a nation's wallet is meant to hold.
+pub(crate) fn state_target(
+    world: &WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    config: &SimulationConfig,
+    nation: i32,
+) -> i64 {
     let continent = nodes.continent[banks.nation_node(nodes, nation) as usize];
     let nations = (0..banks.nation_count(nodes))
         .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
         .count() as i64;
-    let bank = world.get::<BankState>();
     let supply = path_target(world, continent);
     let share = config.bank_initial_reserve_share.mul_int(supply) / nations.max(1);
-    bank.reserve[nation as usize] - config.state_reserve_target.mul_int(share)
+    config.state_reserve_target.mul_int(share)
 }
 
 /// T1 (Plan 4c): per-nation targets and limits read the continent's path target, not its coin

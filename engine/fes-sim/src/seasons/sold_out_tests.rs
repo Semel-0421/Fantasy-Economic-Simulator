@@ -170,6 +170,7 @@ fn a_week_without_a_clearing_has_no_shortage() {
         .flat_map(|n| starts[n] as usize..(starts[n] + counts[n]) as usize)
         .collect();
     ctx.world.get_mut::<WeekDemand>().unmet.fill(9);
+    ctx.world.get_mut::<HouseholdCash>().cash.fill(1_000_000);
     PricingSystem::default().execute(ctx).unwrap();
     let pending = &ctx.world.get::<HouseholdCash>().pending_units;
     assert!(cells.iter().any(|&c| pending[c] > 0));

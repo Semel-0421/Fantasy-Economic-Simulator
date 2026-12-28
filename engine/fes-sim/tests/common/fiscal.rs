@@ -364,29 +364,35 @@ pub fn continent_of(sim: &Simulation, nation: usize) -> usize {
 /// Moves the coins of every buyer of the nation's bonds, its groups and funds, to the test's own
 /// account: the desk then has room and no buyer.
 pub fn drain_buyers(sim: &mut Simulation, nation: usize) {
-    let own = own_account(sim, nation);
-    let buyers: Vec<(Account, i64)> = {
+    let groups = {
         let world = sim.world();
-        let (groups, funds) = (world.get::<GroupTable>(), world.get::<FundTable>());
+        let groups = world.get::<GroupTable>();
         let float = &world.get::<PurseState>().node_float;
-        let here = |g: usize| float[groups.node[g] as usize] == nation as i32;
-        let of_groups = (0..groups.count()).filter(|&g| here(g));
-        let of_groups = of_groups.map(|g| (Account::Group(g as i32), groups.cash[g]));
-        let banks = funds
-            .bank
-            .iter()
-            .filter(|&&b| world.get::<PrivateBanks>().nation_of(b) == nation as i32);
-        let of_funds = banks.map(|&b| (Account::BankFund(b), funds.coins[b as usize]));
-        of_groups.chain(of_funds).filter(|b| b.1 > 0).collect()
+        let here = |g: &usize| float[groups.node[*g] as usize] == nation as i32;
+        let here = (0..groups.count()).filter(here);
+        here.map(|g| (Account::Group(g as i32), groups.cash[g]))
+            .collect()
     };
-    let world = &mut sim.context_mut().world;
-    for (buyer, coins) in buyers {
-        assert_eq!(
-            transfer(world, buyer, own, coins, TransferKind::Transfer),
-            coins
-        );
-    }
+    drain(&mut sim.context_mut().world, nation, groups);
+    drain_funds(&mut sim.context_mut().world, nation);
     assert_eq!(desk_room(sim, nation), 0, "no buyer");
+}
+
+/// The nation's funds offer nothing: their coins go to the test's own account.
+pub fn drain_funds(world: &mut fes_sim::WorldState, nation: usize) {
+    let (funds, banks) = (world.get::<FundTable>(), world.get::<PrivateBanks>());
+    let here = funds.bank.iter();
+    let here = here.filter(|&&bank| banks.nation_of(bank) == nation as i32);
+    let funds = here.map(|&bank| (Account::BankFund(bank), funds.coins[bank as usize]));
+    drain(world, nation, funds.collect());
+}
+
+fn drain(world: &mut fes_sim::WorldState, nation: usize, purses: Vec<(Account, i64)>) {
+    let own = own_account_in(world, nation);
+    for (purse, coins) in purses.into_iter().filter(|purse| purse.1 > 0) {
+        let paid = transfer(world, purse, own, coins, TransferKind::Transfer);
+        assert_eq!(paid, coins);
+    }
 }
 
 /// What the nation asked for its bonds this year and the buyers lacked.

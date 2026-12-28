@@ -165,6 +165,7 @@ fn the_merchant_exit_kinds_survive_a_save() {
         (49, ProfitShare),
         (50, PartnerDistribution),
         (51, EstateRecovery),
+        (52, BondSale),
     ] {
         let mut writer = fes_core::io::DotNetWriter::new(Vec::new());
         crate::stats::write_kind_code(kind, &mut writer);

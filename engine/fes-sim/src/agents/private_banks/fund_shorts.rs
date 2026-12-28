@@ -271,6 +271,7 @@ pub fn short_margin_room(coins: i64, cost: i64, price: i64, open: Fx) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::economy::HouseholdCash;
     use crate::world::{NodeBanks, NodeTable};
     use std::cell::Cell;
 
@@ -285,6 +286,7 @@ mod tests {
             banks: ctx.services.get::<NodeBanks>(),
         };
         let (world, looks) = (&mut ctx.world, Cell::new(0));
+        world.get_mut::<HouseholdCash>().cash.fill(100_000_000);
         let mut offers = BondOffers::default();
         for fund in 0..world.get::<FundTable>().count() {
             let bank = world.get::<FundTable>().bank[fund];

@@ -1,7 +1,7 @@
 //! Player commands on securities, bonds and roads (C# `ShortTests`, `ShareTests`, `VentureTests`,
 //! `ClassesCoverAndBondsTests` command cases and `InfrastructureTests.Player_BuildsARoad_AndKeepsItUp`).
 use crate::common;
-use fes_sim::agents::share_capital::{lent_share_limit, ShareIssuer};
+use fes_sim::agents::share_capital::{lent_share_limit, outstanding, ShareIssuer};
 
 use common::{build, build_sample, sample_config};
 use fes_sim::agents::asset_prices::{
@@ -13,7 +13,7 @@ use fes_sim::agents::credit::{BondOffers, BondTable};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC};
 use fes_sim::agents::groups::{GroupTable, KIND_COMPANY};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::private_banks::fund::{chosen_fund, fund_holder, subscribe};
+use fes_sim::agents::private_banks::fund::{chosen_fund, subscribe, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::purses::PurseState;
 use fes_sim::agents::receipts::{ReceiptBook, ReceiptId};
@@ -413,7 +413,7 @@ fn shares_are_traded_only_at_a_branch_of_their_continent() {
     );
 }
 
-/// C# `ShortTests.Listed`: a world where groups have listed shares.
+/// C# `ShortTests.Listed`: a world where every facility of a group has listed shares.
 fn listed() -> Simulation {
     listed_with(&[])
 }
@@ -426,6 +426,14 @@ fn listed_with(rows: &[&str]) -> Simulation {
     for _ in 0..30 {
         sim.step().expect("step");
     }
+    // Where nobody had coins for a group's new shares, the households get some.
+    for f in listed_facilities(&sim) {
+        let households = households_holder(nation(&sim, f));
+        let shares = sim.context_mut().world.get_mut::<ShareTable>();
+        if shares.outside(f as i32) == 0 {
+            shares.add(f as i32, households, 20);
+        }
+    }
     sim
 }
 
@@ -433,40 +441,23 @@ fn listed_facility(sim: &Simulation) -> usize {
     *listed_facilities(sim).first().expect("a listed facility")
 }
 
-/// The listed facility whose funds hold the most shares, those shares passed to the households
-/// as by a sale of rule I2a (after Plan 4a only the funds take new shares): the households lend
-/// them, up to the 20 the lender test sells (a thin one makes a week's fee round to 0).
-fn deepest_listed_facility(sim: &mut Simulation) -> usize {
-    let banks: Vec<i32> = {
-        let b = sim.world().get::<PrivateBanks>();
-        b.postal.iter().chain(&b.trade).copied().collect()
-    };
-    let in_funds = |sim: &Simulation, f: usize| -> i32 {
-        let shares = sim.world().get::<ShareTable>();
-        banks
-            .iter()
-            .map(|&b| shares.held(f as i32, fund_holder(b)))
-            .sum()
-    };
-    let mut all = listed_facilities(sim);
-    all.sort_by_key(|&f| {
-        std::cmp::Reverse(i64::from(in_funds(sim, f).min(20)) * share_price_of(sim, f))
-    });
-    let f = all[0];
-    let households = households_holder(nation(sim, f));
-    let shares = sim.context_mut().world.get_mut::<ShareTable>();
-    for &b in &banks {
-        let held = shares.held(f as i32, fund_holder(b));
-        shares.add(f as i32, fund_holder(b), -held);
-        shares.add(f as i32, households, held);
-    }
-    f
+/// The listed facility with the dearest share: a cheap one makes a week's fee round to 0.
+fn dearest_listed_facility(sim: &Simulation) -> usize {
+    let listed = listed_facilities(sim).into_iter();
+    listed
+        .max_by_key(|&f| share_price_of(sim, f))
+        .expect("a listed facility")
 }
 
+/// Without those whose shares were consolidated: 20 more would not fit into what is left of them.
 fn listed_facilities(sim: &Simulation) -> Vec<usize> {
     let t = sim.world().get::<FacilityTable>();
     let shares = sim.world().get::<ShareTable>();
     let db = &sim.context().services.database;
+    let whole = |f: usize| {
+        let count = outstanding(sim.world(), &db.config, ShareIssuer::Facility(f as i32));
+        count >= i64::from(db.config.facility_shares)
+    };
     (0..t.count())
         .filter(|&f| {
             t.owner[f] == OWNER_NPC
@@ -474,8 +465,8 @@ fn listed_facilities(sim: &Simulation) -> Vec<usize> {
                 && t.level[f] > 0
                 && !db.facilities[t.def_index[f] as usize].state_owned
                 && nation(sim, f) >= 0
-                && shares.outside(f as i32) > 0
                 && shares.outside(f as i32) < 60
+                && whole(f)
         })
         .collect::<Vec<_>>()
 }
@@ -903,7 +894,7 @@ fn the_lender_is_paid_a_fee_each_week() {
     // Households offer twenty times the usual share of their spare cash, so the shorted shares are not thin.
     // No 52-week term is offered, so households keep their idle money for shares (Plan 4a T8).
     let mut sim = listed_with(&["credit.bond_buy_permille,100", "bank.term_weeks,\"26,104\""]);
-    let f = deepest_listed_facility(&mut sim);
+    let f = dearest_listed_facility(&sim);
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
     licence(&mut sim, nation);
@@ -1294,7 +1285,7 @@ fn only_offers(sim: &mut Simulation, offers: &[(usize, i64)]) {
     let mut week = BondOffers::default();
     offers_of(&mut week, &ctx.world, &config, turn);
     week.groups.fill(0);
-    week.funds.fill(0);
+    ctx.world.get_mut::<FundTable>().coins.fill(0);
     for &(group, coins) in offers {
         week.groups[group] = coins;
         ctx.world.get_mut::<GroupTable>().cash[group] = coins;

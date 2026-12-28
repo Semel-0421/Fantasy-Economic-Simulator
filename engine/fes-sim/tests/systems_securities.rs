@@ -18,6 +18,7 @@ use fes_sim::agents::finance_system::{
     loan_rate, FinancialEventEnded, FinancialEventStarted, StatisticsPublished,
 };
 use fes_sim::agents::groups::is_bank;
+use fes_sim::agents::private_banks::fund::{subscribe, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::securities::{
     AssetMarkets, ShareTable, ShortLicences, ShortTable, VentureTable,
@@ -29,12 +30,13 @@ use fes_sim::agents::{
     MoneyTotals, NpcLoanTable, PlayerState,
 };
 use fes_sim::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore};
-use fes_sim::stats::Account;
+use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEvent, Simulation, System};
 use std::sync::Arc;
 
 const WEEKS_PER_YEAR: i32 = 52;
+const WEEKS_PER_QUARTER: i32 = 13;
 
 fn refs(sim: &Simulation) -> Refs<'_> {
     let services = &sim.context().services;
@@ -410,18 +412,50 @@ fn the_players_plots_earn_rent_from_the_households() {
     assert!((now - (deposit + week)).abs() <= 2, "{now}");
 }
 
+/// New coins of a saver of `nation` in each of its funds.
+fn fill_funds(sim: &mut Simulation, nation: i32, coins: i64) {
+    let saver = {
+        let population = &sim.world().get::<HouseholdState>().population;
+        let of_nation = |&n: &usize| population[n] > 0 && nation_of(sim, n as i32) == nation;
+        (0..population.len()).find(of_nation).expect("a saver")
+    };
+    let continent = sim.world().get::<AssetMarkets>().nation_continent[nation as usize];
+    let world = &mut sim.context_mut().world;
+    for bank in world.get::<PrivateBanks>().of_nation(nation) {
+        world.get_mut::<HouseholdCash>().cash[saver] += coins;
+        common::credibility::add_supply(world, continent as usize, coins);
+        let fund = world.get::<FundTable>().of_bank(bank).expect("a fund");
+        subscribe(world, fund, Account::Households(saver as i32), coins);
+    }
+}
+
+/// The funds get their coins in the quarter's last week: the continent's venture takes its capital
+/// first, and facilities short of cash issue new shares all quarter.
 #[test]
 fn on_a_dear_exchange_groups_list_their_shares() {
     let mut sim = build_sample(&[]);
+    advance_to(&mut sim, WEEKS_PER_QUARTER - 1);
+    let capital = sim.context().services.database.config.venture_capital;
+    fill_funds(&mut sim, 0, capital);
     let outside = |sim: &Simulation| -> i32 {
         let shares = sim.world().get::<ShareTable>();
-        (0..sim.world().get::<FacilityTable>().count())
+        let facilities = sim.world().get::<FacilityTable>();
+        (0..facilities.count())
+            .filter(|&f| {
+                let nation = nation_of(sim, facilities.node[f]);
+                nation >= 0 && stock_of_nation(sim, nation as usize) == 0
+            })
             .map(|f| shares.outside(f as i32))
             .sum()
     };
     let before = outside(&sim);
     hold_until_quarter_end(&mut sim, 0, Fx::from_permille(1600));
+    assert_eq!(sim.turn(), WEEKS_PER_QUARTER);
     assert!(outside(&sim) > before);
+    let sellers = common::fiscal::turn_records(&sim);
+    let own_shares =
+        |r: &Record| r.kind == TransferKind::ShareIssue && matches!(r.payee, Account::Group(_));
+    assert!(sellers.iter().any(own_shares), "the groups sold them");
 }
 
 /// C# `AFall_CallsTheHouseholdsMargin`, on land (no shares are listed before credit is ported):

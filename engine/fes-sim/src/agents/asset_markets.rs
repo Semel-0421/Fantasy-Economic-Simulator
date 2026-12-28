@@ -3,7 +3,7 @@
 //! borrow on a rising market or pay back on a call, and the premium moves; each quarter the
 //! indicators are published and a market heats or bursts on them (no dice).
 use super::asset_prices::{
-    households_holder, list_shares, share_fundamental, share_price, Refs, PLAYER_HOLDER,
+    holder_nation, households_holder, list_shares, share_fundamental, share_price, Refs,
 };
 use super::bond_desk::{take_from_households, take_from_node};
 use super::credit::BondOffers;
@@ -18,7 +18,6 @@ use super::share_capital::listing_room;
 use super::ventures::{household_shares, venture_fundamental};
 use super::FinanceState;
 use crate::agents::private_banks::deposits::pay_player;
-use crate::agents::private_banks::fund::fund_bank;
 use crate::agents::private_banks::lender::{lendable, loan_rate, LenderId};
 use crate::agents::private_banks::term::split;
 use crate::agents::private_banks::PrivateBanks;
@@ -287,9 +286,16 @@ impl Run<'_> {
 
     fn week(&mut self, quarter_end: bool) {
         self.pay_rent();
-        // P1, S4: the week's short trades move the stock market once, then the flow starts over.
-        let flow = std::mem::take(&mut self.world.get_mut::<AssetMarkets>().short_flow);
-        self.world.get_mut::<AssetMarkets>().short_flow = vec![0; flow.len()];
+        // P1, S4, I4: the week's short trades and investments move the stock market once, then
+        // the flows start over.
+        let markets = self.world.get_mut::<AssetMarkets>();
+        let none = vec![0; markets.continent_count];
+        let [short, placed, funds] = [
+            &mut markets.short_flow,
+            &mut markets.invest_flow,
+            &mut markets.fund_worth,
+        ]
+        .map(|column| std::mem::replace(column, none.clone()));
         if self.config.market_credit_share.raw() <= 0 && self.config.market_momentum.raw() <= 0 {
             return;
         }
@@ -303,12 +309,16 @@ impl Run<'_> {
             let m = self.markets().market_of_book(b);
             net[m] += self.credit(b);
         }
-        for (m, coins) in flow.into_iter().enumerate() {
+        for (m, coins) in short.iter().enumerate() {
             net[m] += coins;
         }
         for (m, &net) in net.iter().enumerate() {
-            if self.live(m) && (self.market_value[m] > 0 || self.markets().market_debt(m) != 0) {
-                self.reprice(m, net);
+            let direct = self.market_value[m];
+            // What goes into the funds is weighed against them too; land has none.
+            let of = |column: &[i64]| column.get(m).copied().unwrap_or(0);
+            let whole = direct + of(&funds);
+            if self.live(m) && (whole > 0 || self.markets().market_debt(m) != 0) {
+                self.reprice(m, [(net, direct), (of(&placed), whole)]);
             }
         }
         if quarter_end {
@@ -367,11 +377,10 @@ impl Run<'_> {
         }
         let shares = self.world.get::<ShareTable>();
         for row in 0..shares.count() {
-            let holder = shares.holder[row];
-            if holder < 0 && holder != PLAYER_HOLDER && fund_bank(holder).is_none() {
+            if let Some(nation) = holder_nation(shares.holder[row]) {
                 let fundamental =
                     share_fundamental(self.world, self.r, shares.facility[row] as usize);
-                self.value[(-1 - holder) as usize] += i64::from(shares.count[row]) * fundamental;
+                self.value[nation as usize] += i64::from(shares.count[row]) * fundamental;
             }
         }
         let land = self.world.get::<LandState>();
@@ -553,17 +562,18 @@ impl Run<'_> {
         }
     }
 
-    /// Buyers carry on the last quarter's change, credit moves the price by its share of the
-    /// fundamental value, and the premium is pulled back toward one.
-    fn reprice(&mut self, m: usize, net: i64) {
+    /// Buyers carry on the last quarter's change, each flow of coins moves the price by its share
+    /// of the value it is weighed against, and the premium is pulled back toward one.
+    fn reprice(&mut self, m: usize, flows: [(i64, i64); 2]) {
         let config = self.config;
-        let value = self.market_value[m];
         let markets = self.world.get_mut::<AssetMarkets>();
         let mut premium = Fx::from_raw(markets.premium[m]);
         let mut change = premium * config.market_momentum * Fx::from_raw(markets.expectation[m])
             / Fx::from_int(i64::from(WEEKS_PER_QUARTER));
-        if value > 0 && net != 0 {
-            change = change + config.market_credit_weight * Fx::from_ratio(net, value);
+        for (coins, value) in flows {
+            if value > 0 && coins != 0 {
+                change = change + config.market_credit_weight * Fx::from_ratio(coins, value);
+            }
         }
         change = change
             - config.market_reversion * (premium - Fx::ONE)

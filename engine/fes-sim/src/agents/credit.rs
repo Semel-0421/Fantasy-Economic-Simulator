@@ -177,14 +177,17 @@ pub struct CreditStats {
     pub defaults: i64,
 }
 
-/// Bond offers of the current turn, not saved (C# `BondOffers`).
+/// Bond offers of the current turn, not saved (C# `BondOffers`). A fund offers the coins it holds
+/// (Plan 4a P3b), so its offer is not kept here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BondOffers {
     pub turn: i32,
     pub houses: Vec<i64>,
     pub groups: Vec<i64>,
-    /// Per fund row: its coins, all offered for new issues (Plan 4a P3b).
-    pub funds: Vec<i64>,
+    /// Per node: what the safe house seated there places in bonds in its week of the quarter.
+    pub nobles: Vec<i64>,
+    /// Per nation: the same of a safe king's crown purse.
+    pub crown: Vec<i64>,
 }
 
 impl BondOffers {
@@ -200,7 +203,8 @@ impl Default for BondOffers {
             turn: -1,
             houses: Vec::new(),
             groups: Vec::new(),
-            funds: Vec::new(),
+            nobles: Vec::new(),
+            crown: Vec::new(),
         }
     }
 }

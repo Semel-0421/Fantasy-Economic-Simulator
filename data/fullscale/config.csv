@@ -344,3 +344,71 @@ research.quality_points,25000
 research.quality_step_permille,100
 research.state_share_permille,100
 research.state_houses,3
+# [Draft] Dispositions (dispositions design 7.15). Investing: how many places, and how many houses, follow the trend, buy value or stay safe; the premiums at which a value investor buys and sells; the part of its units a seller gives back in a quarter; the weight of these coins in the week's flow on the stock market.
+invest.household_trend_permille,300
+invest.household_value_permille,200
+invest.household_safe_permille,500
+invest.house_trend_permille,300
+invest.house_value_permille,400
+invest.house_safe_permille,300
+invest.value_buy_permille,1000
+invest.value_sell_permille,1200
+invest.sell_permille,250
+invest.flow_weight_permille,250
+# [Draft] Dispositions, a house: the part of its spending that buys goods; the most of what it can spare that it lends the state in a quarter; the weeks of last year's income it keeps; the part of what is above that it invests in a quarter.
+house.goods_permille,600
+house.lend_permille,250
+house.keep_weeks,39
+house.invest_permille,500
+# [Draft] Dispositions, ruling: how many houses improve, extract or match their neighbours; a lord's step on his territory's toll, how many he may take and his part of it; a step of tax relief, the most of it, and the supply under which a place needs it; what each type sets aside for works, the tiles of a road, the years in which a work must repay and a lord's part of a farm.
+rule.improver_permille,400
+rule.extractor_permille,300
+rule.matcher_permille,300
+lord.toll_step_permille,100
+lord.toll_max_steps,2
+lord.toll_share_permille,300
+lord.relief_step_permille,250
+lord.relief_max_permille,500
+lord.relief_need_permille,900
+lord.work_improver_permille,800
+lord.work_extractor_permille,400
+lord.work_matcher_permille,500
+lord.road_tiles,3
+lord.payback_years,8
+lord.farm_share_permille,400
+# [Draft] Dispositions, the king: his weight in the national review, how far his type tilts the state's works, the good weeks after which the state repays him and the part of its excess it uses for that.
+king.weight_permille,500
+king.project_tilt_permille,200
+crown.stable_weeks,13
+crown.repay_permille,500
+# [Draft] Dispositions, wholesalers: how many take thin margins and how many pile up stock; the least margin and the weeks of sales in stock of each; the weeks of purchases a dealer keeps in coins.
+wholesale.thin_permille,500
+wholesale.stock_permille,500
+wholesale.margin_thin_permille,20
+wholesale.margin_stock_permille,80
+wholesale.weeks_thin,4
+wholesale.weeks_stock,12
+wholesale.keep_weeks,13
+# [Draft] Dispositions, trade banks: how many expand, are prudent or match the postal bank; what each adds to its loan rate, its term margin and the part of its own money it invests; the premium over which a prudent bank's fund buys no new shares.
+bank.expander_permille,400
+bank.prudent_permille,300
+bank.matcher_permille,300
+bank.expander_loan_offset_permille,-100
+bank.expander_term_margin_permille,150
+bank.expander_invest_share_permille,40
+bank.prudent_loan_offset_permille,50
+bank.prudent_term_margin_permille,250
+bank.prudent_invest_share_permille,10
+bank.matcher_term_margin_permille,200
+bank.matcher_invest_share_permille,20
+bank.prudent_premium_permille,1100
+# [Draft] Dispositions, guilds: how many undercut and how many keep to the standard premium; a step of the premium and the most steps.
+guild.undercut_permille,400
+guild.cartel_permille,600
+guild.premium_step_permille,100
+guild.premium_max_steps,3
+# [Draft] Dispositions, firms: the part of the nation's influence from which a calculating owner pays for lobbying; what a carrier or trading company of a bold, normal or cautious founder adds to its least price.
+policy.free_ride_permille,50
+partner.markup_bold_permille,0
+partner.markup_normal_permille,50
+partner.markup_cautious_permille,100

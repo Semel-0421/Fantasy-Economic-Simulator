@@ -1,10 +1,12 @@
 //! The agents module (C# `AgentsModule.Register`): every agents component, in C# order.
 use super::cargo::CargoTable;
+use super::dispositions::{draw_new, Dispositions};
 use super::eras::TradeState;
 use super::facilities::FacilityTable;
 use super::genetics::MerchantGenetics;
 use super::groups::{GroupTable, GuildMembershipTable};
 use super::licenses::LicenseTable;
+use super::local_rule::LocalRule;
 use super::merchants::AgentTable;
 use super::player::PlayerState;
 use super::research::{Research, ResearchTree};
@@ -88,6 +90,7 @@ impl Module for AgentsModule {
         seed_column(&mut b.world, Account::Facility, facility_cash);
         seed_column(&mut b.world, Account::Merchant, merchant_cash);
         seed_column(&mut b.world, Account::Group, group_cash);
+        b.world.add(Dispositions::default())?;
         b.world.add(GuildMembershipTable::default())?;
         b.world.add(MerchantExitStats::default())?;
         add_society_tables(b)?;
@@ -96,6 +99,8 @@ impl Module for AgentsModule {
         let calendar = b.services.get();
         super::start::crops::seed(&mut b.world, calendar, &db);
         super::start::balances::seed(&mut b.world, nodes, b.services.get(), calendar, &db)?;
+        let rule = LocalRule::at_start(&b.world, nodes, &db.config);
+        b.world.add(rule)?;
         super::private_banks::found(b)?;
         let nodes = b.services.get::<NodeTable>();
         seed_money(&mut b.world, nodes, &db.config);
@@ -106,6 +111,8 @@ impl Module for AgentsModule {
         b.world
             .get_mut::<GroupTable>()
             .draw_habits(seed, &db.config);
+        let nodes = b.services.get::<NodeTable>().count();
+        draw_new(&mut b.world, seed, nodes, &db.config.dispositions);
         register_systems(b)
     }
 }

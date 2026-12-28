@@ -3,6 +3,8 @@
 use super::columns::read_len;
 use super::money_ledger::{state_account, transfer_to_nation_wages};
 use super::purses::PurseState;
+use crate::economy::house_demand::buy_for_house;
+use crate::economy::metals_math::permille_of;
 use crate::economy::HouseholdState;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
@@ -25,13 +27,15 @@ pub struct NobleState {
 }
 
 impl NobleState {
-    /// Expected household tax at the initial weekly income, using the same shares as collection.
+    /// Expected household tax of `weeks` at the initial weekly income, using the same shares as
+    /// collection.
     /// Company profits and annual aid/protection have no measured history at turn zero.
     pub(crate) fn opening_purses(
         &self,
         nodes: &NodeTable,
         households: &HouseholdState,
         config: &SimulationConfig,
+        weeks: i32,
     ) -> Vec<i64> {
         let mut opening = vec![0; nodes.count()];
         for n in 0..nodes.count() {
@@ -43,7 +47,7 @@ impl NobleState {
                 .into_iter()
                 .filter(|&(house, _)| house >= 0)
             {
-                opening[house as usize] += share * i64::from(config.start_noble_purse_weeks);
+                opening[house as usize] += share * i64::from(weeks);
             }
         }
         opening
@@ -149,6 +153,14 @@ impl NobleState {
             lord,
         }
     }
+
+    /// Every node with a house of its own: a king's city has none.
+    pub fn houses<'a>(&'a self, nodes: &'a NodeTable) -> impl Iterator<Item = i32> + 'a {
+        (0..self.cash.len() as i32).filter(|&n| match nodes.level_of(n) {
+            WorldLevel::City => self.city_holder[n as usize] == n,
+            level => matches!(level, WorldLevel::Nation | WorldLevel::Village),
+        })
+    }
 }
 
 impl Component for NobleState {
@@ -180,9 +192,9 @@ impl Component for NobleState {
     }
 }
 
-/// Income tax raised at a node (C# `Nobles.CollectTax`): the royal house takes its share first, then
-/// the city's holder and the village's noble; the state's reserve gets the rest. Outside a nation it
-/// all goes to the state.
+/// Income tax raised at a node (C# `Nobles.CollectTax`): the royal house takes its share first,
+/// then the city's holder and the village's noble; the state's reserve gets the rest. Outside a
+/// nation it all goes to the state.
 pub fn collect_tax(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -264,7 +276,8 @@ pub struct NobleContractBroken {
 pub const ORDER: i32 = crate::pipeline::sim_order::LATE + 16;
 
 /// `agents.nobles` (C# `NobleSystem`, DEC-076): each week a house spends a share of its purse on
-/// the people of its fief; each year lords pay protection, then vassals pay aid, villages first.
+/// goods for itself and on the wages of its fief's people; each year lords pay protection, then
+/// vassals pay aid, villages first.
 pub struct NobleSystem;
 
 impl crate::pipeline::System for NobleSystem {
@@ -303,6 +316,9 @@ impl crate::pipeline::System for NobleSystem {
             if spent <= 0 {
                 continue;
             }
+            let goods = permille_of(spent, config.dispositions.goods_permille);
+            buy_for_house(&mut ctx.world, &ctx.services, n as i32, goods);
+            let wages = spent - goods;
             let purses = ctx.world.get::<PurseState>();
             let nation = if nodes.level_of(n as i32) == WorldLevel::Nation {
                 purses.node_float[n]
@@ -316,7 +332,7 @@ impl crate::pipeline::System for NobleSystem {
                     config,
                     nation,
                     Account::Noble(n as i32),
-                    spent,
+                    wages,
                     TransferKind::Wage,
                 );
             } else {
@@ -324,7 +340,7 @@ impl crate::pipeline::System for NobleSystem {
                     &mut ctx.world,
                     Account::Noble(n as i32),
                     Account::Households(n as i32),
-                    spent,
+                    wages,
                     TransferKind::Wage,
                 );
             }

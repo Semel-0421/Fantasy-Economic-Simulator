@@ -1,6 +1,6 @@
 //! The weekly step of the private banks.
 use super::{fund, invest, postal, resolution, shares, term};
-use crate::agents::{bank_system, share_capital};
+use crate::agents::{bank_system, investing, share_capital};
 use crate::context::SimContext;
 use crate::economy::hoards::household_hoarding;
 use crate::error::SimError;
@@ -30,6 +30,7 @@ impl System for PrivateBankSystem {
         postal::step(ctx);
         invest::step(ctx);
         fund::step(ctx);
+        investing::step(ctx);
         shares::step(ctx);
         resolution::step(ctx);
         share_capital::step(ctx);

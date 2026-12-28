@@ -1,13 +1,16 @@
 //! What shares, venture shares, land and short sales are worth, and the bank's sales of the
 //! player's holdings (C# `ShareBook`, `VentureBook`, `LandState.Price`/`SellForPlayer`,
 //! `ShortRules.Required`, `BuyFacilityCommand.AskingPrice`; DEC-114, DEC-128 to DEC-134).
+use super::bond_buyer::fund_buyers;
 use super::bond_desk::{
-    buyer_sentiment, fund_buyers, offers_of, take_for_security_above, willing, HouseholdBid,
+    buyer_sentiment, offers_of, take_for_security_above, willing, HouseholdBid,
 };
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
+use super::investing::holder_purse;
 use super::land::LandState;
+use super::private_banks::fund::fund_bank;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
 use super::share_capital::{facility_debt, listing_room, outstanding, ShareIssuer};
@@ -30,6 +33,13 @@ const EARNINGS_YEARS_ASKED: i64 = 2;
 /// C# `ShareTable.Households(nation)`.
 pub fn households_holder(nation: i32) -> i32 {
     -1 - nation
+}
+
+/// The nation whose households `holder` is in `ShareTable`: no group, player, fund, house or crown.
+pub(crate) fn holder_nation(holder: i32) -> Option<i32> {
+    let other =
+        holder == PLAYER_HOLDER || fund_bank(holder).is_some() || holder_purse(holder).is_some();
+    (holder < 0 && !other).then_some(-1 - holder)
 }
 
 /// The static tables the price rules read.
@@ -560,8 +570,8 @@ pub(crate) fn take_issue(
     sentiment: i32,
 ) -> i64 {
     offers_of(offers, world, config, turn);
-    let buyers = fund_buyers(world, offers, nation);
-    let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
+    let buyers = fund_buyers(world, nation);
+    let offered: i64 = buyers.iter().map(|b| b.offer(world, offers)).sum();
     let mut left = want.min(willing(offered, sentiment));
     let mut taken = 0;
     for buyer in buyers {

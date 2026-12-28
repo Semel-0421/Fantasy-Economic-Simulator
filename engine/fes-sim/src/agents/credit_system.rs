@@ -6,6 +6,7 @@ use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
 use super::finance::{FinanceState, IncomeTaxState};
 use super::groups::{group_start_cash, GroupTable};
+use super::investing::holder_purse;
 use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
 use super::purses::PurseState;
@@ -444,7 +445,9 @@ pub(crate) fn pay_bond_holder(
             pay_player(world, nation, payer, face, TransferKind::BondRedeem),
         );
     }
-    let payee = if let Some(bank) = fund_bank(holder) {
+    let payee = if let Some(purse) = holder_purse(holder) {
+        purse
+    } else if let Some(bank) = fund_bank(holder) {
         Account::BankFund(bank)
     } else if holder < 0 {
         Account::Group(!holder)

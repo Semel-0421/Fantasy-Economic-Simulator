@@ -74,6 +74,7 @@ impl Buyer {
     pub(crate) fn offer(self, world: &WorldState, offers: &BondOffers) -> i64 {
         match self {
             Buyer::Group(g) => offers.of_group(g),
+            Buyer::Fund(_, bank) if offers.raising.contains(&bank) => 0,
             Buyer::Fund(..) => self.coins(world),
             Buyer::House(node) => offers.nobles[node as usize],
             Buyer::StateLender(node) => {

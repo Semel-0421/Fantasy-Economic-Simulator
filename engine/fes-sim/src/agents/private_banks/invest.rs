@@ -230,6 +230,7 @@ mod tests {
                 nobles: (0..nodes).map(|_| safe(&mut rng)).collect(),
                 crown: (0..states).map(|_| draw(&mut rng, rich)).collect(),
                 nobles_state: (0..nodes).map(|_| safe(&mut rng)).collect(),
+                raising: Vec::new(),
             };
             let coins: Vec<i64> = (0..groups).map(|_| draw(&mut rng, 120_000)).collect();
             let mut in_funds = vec![0; world.get::<FundTable>().coins.len()];

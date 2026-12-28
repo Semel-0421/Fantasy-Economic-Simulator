@@ -196,3 +196,13 @@ Read and left, since they set the coins or holdings themselves or use the world 
 - **`customer_accounts_are_never_invested`** and **`bank_groups_take_no_part_in_ordinary_group_rules`** read the week with `turn_records`. The live journal is empty after a quarter's last week, so those weeks were not looked at, and in the others earlier weeks were counted again. The bond sold before the first step is looked at by its own records.
 
 **Checks:** the tests that use `listed` or `listed_with` and the two of the private banks: 14 run, 14 passed, so no quarter's last week breaks a rule. fmt and clippy (`-D warnings`) clean.
+
+## R10: funds that raise a consolidation's costs do not buy from each other
+
+`Desk::consolidate` asks the funds that sold the share short to raise their costs one after the other. Since R8 the coins the first raised were on offer when the second sold.
+
+- `BondOffers.raising` holds the banks of those funds from the first sale to the last; `Buyer::offer` is 0 for a fund in it. It holds no amount, is empty at every other time and is not saved. The other funds of the nation still buy.
+- **Shares:** a fund's shares go to groups and households only, never to a fund, so nothing is needed there. `consolidate_shares` of the banks raises nothing from funds.
+- New test, failed first: `both_funds_raise_their_costs_in_one_consolidation` in `share_capital.rs`. Both funds of a nation are five shares short, without coins, each with a state bond over twice its cost; one group has a little more on offer than both need. Before, the consolidation returned false; now it goes through in one call, each fund paid the households its cost, and none paid the other.
+
+**Checks:** this test, `a_fund_long_and_short_in_one_facility_consolidates_whole` and the unit tests of `private_banks/invest.rs`: 4 run, 4 passed. fmt and clippy (`-D warnings`) clean.

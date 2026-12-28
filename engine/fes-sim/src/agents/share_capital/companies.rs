@@ -551,8 +551,7 @@ impl Desk<'_> {
             return false;
         };
         // A fund sells holdings for its remainder first; the plan carried out is taken after the
-        // sales, and no sale falls between it and the holdings it sets (one fund buying another's
-        // bonds shows in the final check).
+        // sales, and no sale falls between it and the holdings it sets.
         let paid_to = crate::agents::shorts::has_households(self.world, first.nation);
         let funds = first.short.iter();
         let funds = funds.filter(|e| e.0 != PLAYER_HOLDER && e.1 >= 0 && paid_to);
@@ -564,11 +563,13 @@ impl Desk<'_> {
         if first.after <= sold.map(|row| row.1).sum() {
             return false;
         }
-        // Every fund is asked: one that bought an earlier one's bonds may need coins only now.
+        // What one of them raised is not on offer when the next one sells.
+        self.offers.raising = funds.clone().map(|e| e.1).collect();
         for &(_, bank, cost, _) in funds {
             let r_turn = (self.r, self.turn);
             raise_bank_fund_coins(self.world, self.offers, r_turn, bank, cost);
         }
+        self.offers.raising.clear();
         let Some(plan) = self.consolidation_plan(issuer, ratio) else {
             return false;
         };

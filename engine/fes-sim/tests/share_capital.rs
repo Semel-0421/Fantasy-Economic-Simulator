@@ -3,6 +3,7 @@ use crate::common;
 
 use common::bank_kit::*;
 use common::banks::{assert_shares_identity, player_at_branch};
+use common::fiscal::{add_state_bond, offers_now};
 use common::{assert_conserved, build_sample};
 use fes_core::Fx;
 use fes_data::money::LEAST_SHARE_PRICE;
@@ -12,6 +13,7 @@ use fes_sim::agents::asset_prices::{
     PLAYER_HOLDER,
 };
 use fes_sim::agents::banks::AuctionTable;
+use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::credit_system::working_cash_need;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::loans::NpcLoanTable;
@@ -1241,13 +1243,60 @@ fn fund_long_and_short(sim: &mut Simulation, f: usize, long: i32, short: i32) ->
     let bank = banks(sim)[1];
     let fund = fund_holder(bank);
     hand(sim, f, fund, long);
+    fund_short(sim, f, bank, short);
+    (bank, fund)
+}
+
+/// The fund of `bank` sold `short` shares of `f` short, which the households hold; no coins.
+fn fund_short(sim: &mut Simulation, f: usize, bank: i32, short: i32) {
+    let fund = fund_holder(bank);
     hand(sim, f, households(), short);
     let shorts = sim.context_mut().world.get_mut::<ShortTable>();
     shorts.add(fund, false, f as i32, bank, short);
     let had = cash(sim, Account::BankFund(bank));
     sim.context_mut().world.get_mut::<FundTable>().coins[bank as usize] = 0;
     issue(sim, -had);
-    (bank, fund)
+}
+
+/// What the first fund raised for its cost buys none of the bonds the second sells for its own.
+#[test]
+fn both_funds_raise_their_costs_in_one_consolidation() {
+    let mut sim = world();
+    let f = company(&sim);
+    let g = group_of(&sim, f);
+    group_cash(&mut sim, g, 1_000_000);
+    let cost = 5 * fundamental(&sim, f);
+    for bank in banks(&sim) {
+        fund_short(&mut sim, f, bank, 5);
+        add_state_bond(&mut sim, NATION, fund_holder(bank), 2 * cost);
+    }
+    // One group has a little more on offer than both must raise.
+    let offer = 2 * cost + 200;
+    let [Account::Group(buyer)] = savers(&mut sim, 1, offer)[..] else {
+        panic!("a group")
+    };
+    let mut offers = offers_now(&sim);
+    offers.houses.fill(0);
+    offers.groups.fill(0);
+    offers.groups[buyer as usize] = offer;
+    *sim.context_mut().services.get_mut::<BondOffers>() = offers;
+    let mark = sim.world().journal.records().len();
+
+    assert!(desk(&mut sim, |d| d.consolidate(fac(f), 10)));
+
+    let records = &sim.world().journal.records()[mark..];
+    let paid = |payer: Account, payee: fn(&Account) -> bool| -> i64 {
+        let rows = records.iter().filter(|r| r.payer == payer);
+        let rows = rows.filter(|r| payee(&r.payee));
+        rows.map(|r| r.amount).sum()
+    };
+    for bank in banks(&sim) {
+        let fund = Account::BankFund(bank);
+        let to_homes = paid(fund, |to| matches!(to, Account::Households(_)));
+        assert_eq!(to_homes, cost, "fund of bank {bank}");
+        assert_eq!(paid(fund, |to| matches!(to, Account::BankFund(_))), 0);
+    }
+    settled(&sim, "after both funds sold bonds");
 }
 
 /// Rework 2, item 1: a fund long and short in one facility sells for its remainder before the

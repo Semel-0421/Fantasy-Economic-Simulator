@@ -60,7 +60,7 @@ for(const [,,terrain,river,key] of table('map_tiles')){
 }
 const backgrounds=files.filter(file=>file.startsWith('assets/scenes/regions/')&&file.endsWith('.webp'))
 assert.deepEqual([...selected].sort(),backgrounds.sort(),'orphan or missing regional scene')
-assert.deepEqual([covered,selected.size],[1261,319])
+assert.deepEqual([covered,selected.size],[1500,404])
 for(const file of backgrounds){
   const webp=fs.readFileSync(path.join(dir,file))
   assert.equal(webp.readUInt32LE(4)+8,webp.length,file)

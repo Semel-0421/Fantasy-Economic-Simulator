@@ -52,7 +52,6 @@ larger supply for all, or fewer weeks of coins and stock.
 | Native: `trade`, `story`, `slot`, `session`, `campaigns::foreign_trade` | 32 run, 31 passed, `foreign_trade` failed |
 | fmt, clippy (engine, all targets, all features) | clean |
 
-
 **Fuel (free, start in era 3, 13 weeks):** 42 types burn it. 24 of them had some in store after 13 weeks (20 at the start). By workshops:
 50 of 199 had fuel, 45 of them enough for a week (33 of 202 and 28 at the start). No fuel and no aether stone was left on any shelf. The
 data name 47 types; the other five have no workshop in this start. For the balancing list: seven aether mines and refineries do not feed
@@ -70,9 +69,90 @@ data name 47 types; the other five have no workshop in this start. For the balan
 
 ## Two native campaigns fail
 
-`campaigns::investments` (`campaigns.rs:318`: the households buy all the shares or none) and `campaigns::foreign_trade` (`campaigns.rs:167`: no
-gold profit yet) pass on plain rust-port (`6b12c5cd`) and on `1072895f`, so this branch breaks them. Not the eras: both fail on `62344cf3`
-already, the first commit of package C. The commit below it is being looked for.
+| Tree | `investments` | `foreign_trade` |
+|---|---|---|
+| `6b12c5cd` (P1) | pass | pass |
+| `e4a0ac64` (P1, P2) | pass | **fails** |
+| `1477b0e1` (P1, P2, P5) | pass | **fails** |
+| `bab17f5c` (this branch, everything merged) | pass | **fails** |
+| `25fcd09d` to `9764311d` (this branch before the merges) | fails | fails |
+
+Coins below are silver, 100 to the gold. The figures come from throwaway prints and switches in a second checkout; nothing of them is in the
+repository.
+
+### `foreign_trade`: the dealers' payout (W3), join `e4a0ac64`
+
+First seen on this branch with `25fcd09d` (on rust-port `2c1c2527`). On `e4a0ac64` the payout alone switched off: pass. The dealers' margin
+alone off, or their limit on stock alone off: still fails. P5 changes nothing here.
+
+At a sale abroad the only bidder is the one dealer of k0n1r0c1, and one unit takes all its coins. Before W3 it held what it had piled up since
+the prehistory. Now it gives what is above a quarter's purchases to tax and to the households at every quarter's end (turns 12, 25, 38, 51, 64
+and 77).
+
+| | `6b12c5cd` | `1477b0e1` |
+|---|---|---|
+| Coins of that dealer when the player arrives (turn 67) | 2,777,109 | 81,846 |
+| Bought | 7 at 54,461 = 381,227 | 5 at 56,526 = 282,630 |
+| Licences (trade 30,000, jewellery 1,720,000) | 1,750,000 | 1,750,000 |
+| Guards and insurance; travel, tolls in it | 110,918; 26,883 | 80,429; 19,244 |
+| Sold at, one each | 1,226,204; 136,064; 181,512; 225,631; 309,142; 392,991; 472,113 | 87,507; 132,450; 177,971; 225,599; 309,142 |
+| Revenue | 2,943,657 | 932,669 |
+| Net profit in week 30 | 674,629 (6,746 gold) | -1,199,634 (-11,996 gold) |
+| Goal 1 gold; goal 3,000 gold | week 22; week 24 | neither |
+
+No tax on the player and no fee is in the statement. **The rule does what the plan says** (Task 4, W3; the design notes in its last list that
+the size of the hoards was not measured). So the chapter or its test has to be fitted, not the code. The chapter lived on that hoard.
+
+**Is the goal out of reach?** For a player who does what the text says (licence first, then buy, sell in k0n1r0c1): in every way tried, yes.
+With other ways the first goal can be reached, the second was not. All on `1477b0e1`:
+
+| Way | Sold | Net profit | 1 gold | 3,000 gold |
+|---|---|---|---|---|
+| As the test | 5 of 5 | -1,199,634 | no | no |
+| Holds the goods, sells from week 19 | 5 of 5 | -165,410 | no | no |
+| Holds the goods, sells from week 23 | 4 of 5 | -243,738 | no | no |
+| Holds the goods, sells from week 27 | 0 of 5, no buyer | -2,132,303 | no | no |
+| Licence first, sells in three villages of that town | 2 of 5 | -1,609,870 | no | no |
+| Licence first, goes on to the village of k0n1r0c0 with the richest dealer | 0 of 5, no buyer | -2,154,637 | no | no |
+| Buys all 8 before the licence, sells at once | 8 of 8 | 7,526 | week 26 | no |
+| Buys all 8 before the licence, sells from week 19 | 6 of 8 | 284,347 | week 29 | no, 157 gold short |
+
+Holding helps because the dealer resells each unit at a shelf price that rises every week, and pays that much for the next one. These are
+eight tries, not a search for the best way.
+
+**On this branch it is worse by 1,720 gold:** the jewellery licence costs 1,892,010, not 1,720,000 (licences 1,922,010 in all, loss 13,774 gold).
+It is one tenth, as after one step of the policy's licence price. `1477b0e1` and `f6e74a76` do not have it, so it came with the merges; the royal
+vote of P3 is the likely cause, not checked.
+
+### `investments`: not P2, not P5, and gone since the merge
+
+| | Offered by households | Price | Sold of 20 |
+|---|---|---|---|
+| `6b12c5cd` | 264,649 | 28,074 | 12: 3 to the workshop's group, 9 to households |
+| `1477b0e1` | 344,756 | 27,664 | 15: 3 and 12 |
+| `bab17f5c` | 344,756 | 27,664 | 15: 3 and 12 |
+| `9764311d` | 313,537 | 17,419 | **20: 5 and 15** |
+
+Nobody else bids: first the group that owns the workshop, as far as its coins go, then the households of the nation. The test fails when all 20
+are sold (`1..held`). That happened only on this branch before the merges, while it held Tasks 1 and 4 of the dispositions (later 11 too) without 2 and 3: the
+share cost 37% less there than now. Which rule lowered the price was not looked for, as that tree is gone. The rule of the sale is unchanged. The test has
+little room: with a somewhat lower price or somewhat richer households all 20 go again.
+
+### Time of the story tests
+
+From the root of the repository:
+
+```bash
+cargo test --manifest-path Tools/v44/native/Cargo.toml -- campaigns:: story::
+```
+
+7 tests: 4 in `campaigns`, 3 in `story`. One run on `1477b0e1`, alone on a machine with 4 cores: 6 passed, 1 failed (`foreign_trade`).
+
+| Part | Time |
+|---|---|
+| Building the tests, warm (engine and client anew, the other crates there) | 2 min 13 s |
+| Building the tests, cold (the first build here, an earlier commit; not measured for this purpose) | 7 min 26 s |
+| Running | 9 min 12 s |
 
 ## Merges after this task
 

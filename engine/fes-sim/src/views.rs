@@ -73,6 +73,7 @@ use crate::agents::private_banks::PrivateBanks;
 use crate::agents::securities::{AssetMarkets, ShareTable, VentureTable};
 use crate::agents::share_capital::{outstanding, ShareCapital, ShareIssuer};
 use crate::agents::ship::PlayerShip;
+use crate::agents::trade_books::market_margin;
 use crate::agents::AgentTable;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::commands::bonds::BOND_PLAYER_HOLDER;
@@ -601,9 +602,12 @@ pub fn goods(ctx: &SimContext) -> Vec<GoodView> {
         .collect()
 }
 
-/// Indicative dealer price; executable quantity and payment come from the sale preview.
-pub fn sell_offer(_ctx: &SimContext, price: i32) -> i32 {
-    crate::economy::markets::dealer_offer(price)
+/// Indicative price of the dealer where the player is; executable quantity and payment come from
+/// the sale preview.
+pub fn sell_offer(ctx: &SimContext, price: i32) -> i32 {
+    let rules = &ctx.services.database.config.dispositions;
+    let margin = market_margin(&ctx.world, rules, ctx.world.get::<PlayerState>().node);
+    crate::economy::markets::dealer_offer(price, margin)
 }
 
 /// A merchant group on the road: from the node it left, to where it arrives, and when.

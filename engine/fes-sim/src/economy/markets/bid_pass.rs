@@ -10,9 +10,11 @@ use super::{wholesale_tax_rates, MarketStore, ShelfTerms, WholesaleBids, Wholesa
 use crate::agents::demand_forecast::{RetailProjection, RetailRegions, RetailScratch};
 use crate::agents::groups::KIND_WHOLESALER;
 use crate::agents::intermediation::tax::NationalTaxRate;
+use crate::agents::trade_books::DealerTerms;
 use crate::agents::GroupTable;
 use crate::economy::pricing::demand::CurveMemo;
 use crate::probe::Counter;
+use crate::stats::Account;
 use crate::type_map::IntMap;
 use crate::world::NodeTable;
 use crate::SimContext;
@@ -168,10 +170,13 @@ impl WholesaleBidPass {
                 "first wholesaler of node {node}"
             );
             let own_shelf = self.own_shelf(node, dealer);
+            let terms = DealerTerms::of(ctx, dealer);
             let tax = scratch.tax(ctx, dealer);
             bids.extend(queued.drain(..).map(|(cell, capacity, retail)| {
                 let shelf = ShelfTerms {
                     own_shelf,
+                    dealer: terms,
+                    held: markets.owned_by(cell, Account::Group(dealer)),
                     initial_rate: tax.initial_rate,
                     rates: &tax.rates,
                     capacity,

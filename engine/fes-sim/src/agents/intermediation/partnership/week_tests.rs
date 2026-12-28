@@ -160,7 +160,7 @@ fn example_12_the_company_owes_what_the_own_coins_paid() {
 fn a_vehicle_sold_returns_as_capital() {
     let mut firm = Firm::trading().hire(0, 20, 0);
     let (row, node) = (firm.rows[0], home(&firm));
-    let price = (1..).find(|&price| dealer_offer(price) == 35);
+    let price = (1..).find(|&price| dealer_offer(price, 0) == 35);
     let (cell, _) = cart_market(&mut firm, price.unwrap());
     let world = firm.world_mut();
     world.get_mut::<HouseholdCash>().pending_units[cell] = 1000;

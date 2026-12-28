@@ -3,6 +3,7 @@ use crate::common;
 
 use common::bank_kit::{fill_funds, savers, with};
 use common::banks::{assert_full_reserve, player_at_branch};
+use common::fiscal::turn_records;
 use common::{
     assert_conserved, assert_saved_and_loaded, build, build_sample, continent_money, sample_config,
 };
@@ -20,7 +21,7 @@ use fes_sim::agents::{
     NpcLoanTable, PlayerState, ShareTable,
 };
 use fes_sim::commands::private_bank::{PrivateBankTransfer, SetMainBank};
-use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable, WorldState};
 use fes_sim::{Command, CommandResult, Simulation, SimulationBuilder};
 
@@ -180,6 +181,7 @@ fn bank_groups_take_no_part_in_ordinary_group_rules() {
     let [Account::Group(company)] = savers(&mut sim, 1, 0)[..] else {
         panic!("a company")
     };
+    let mark = sim.world().journal.records().len();
     with(&mut sim, |w, c| {
         let payment = (Account::Group(company), 10_000);
         raise(
@@ -192,11 +194,13 @@ fn bank_groups_take_no_part_in_ordinary_group_rules() {
             payment,
         )
     });
-    let mut issued_to_funds = households_buy_no_new_issue(&sim, 0);
+    let sold = &sim.world().journal.records()[mark..];
+    let mut issued_to_funds = households_buy_no_new_issue(sold, 0);
     for turn in 0..104 {
         sim.step().expect("step");
-        bank_groups_stay_apart(&sim, &all, turn);
-        issued_to_funds += households_buy_no_new_issue(&sim, turn);
+        let records = turn_records(&sim);
+        bank_groups_stay_apart(&sim, &records, &all, turn);
+        issued_to_funds += households_buy_no_new_issue(&records, turn);
     }
     let after = household_bonds(&sim);
     assert!(
@@ -210,13 +214,13 @@ fn bank_groups_take_no_part_in_ordinary_group_rules() {
     assert_conserved(&sim, "households_buy_no_security_directly: after two years");
 }
 
-fn bank_groups_stay_apart(sim: &Simulation, all: &[i32], turn: i32) {
+fn bank_groups_stay_apart(sim: &Simulation, records: &[Record], all: &[i32], turn: i32) {
     let w = sim.world();
     let none = |groups: &[i32]| groups.iter().all(|g| !all.contains(g));
     assert!(none(&w.get::<FacilityTable>().group), "turn {turn}");
     assert!(none(&w.get::<BondTable>().issuer), "turn {turn}");
     // A bank holds bonds it bought with its own capital (rule I2, Task 8).
-    for entry in w.journal.records() {
+    for entry in records {
         let bank = |account| matches!(account, Account::Group(g) if all.contains(&g));
         let ordinary = matches!(
             entry.kind,
@@ -245,9 +249,9 @@ fn household_bonds(sim: &Simulation) -> Vec<(i32, i32)> {
 }
 
 /// Fails if households paid for a new issue this turn; returns the issues funds paid for.
-fn households_buy_no_new_issue(sim: &Simulation, turn: i32) -> i64 {
+fn households_buy_no_new_issue(records: &[Record], turn: i32) -> i64 {
     let mut issued_to_funds = 0;
-    for r in sim.world().journal.records() {
+    for r in records {
         if matches!(r.kind, TransferKind::BondIssue | TransferKind::ShareIssue) {
             assert!(
                 !matches!(r.payer, Account::Households(_)),

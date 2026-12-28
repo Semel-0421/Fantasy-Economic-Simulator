@@ -4,6 +4,7 @@ use fes_sim::agents::share_capital::{outstanding, ShareIssuer};
 
 use common::bank_kit::*;
 use common::banks::assert_full_reserve;
+use common::fiscal::turn_records;
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_sim::agents::bond_desk::{group_holder, offers_of, raise};
 use fes_sim::agents::credit::{BondOffers, BondTable};
@@ -106,7 +107,7 @@ fn customer_accounts_are_never_invested() {
     for _ in 0..104 {
         let last = all_four;
         sim.step().expect("step");
-        for r in sim.world().journal.records() {
+        for r in turn_records(&sim) {
             if !matches!(r.kind, TransferKind::BondIssue | TransferKind::ShareIssue) {
                 continue;
             }

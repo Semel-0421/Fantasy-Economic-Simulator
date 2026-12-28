@@ -189,3 +189,10 @@ R7 set the stored offer again at two places. A fund also pays past the desk when
 Read and left, since they set the coins or holdings themselves or use the world as founded: `share_capital`, `stock_market`, `systems_securities`, `private_banks_events`, `_fund`, `_ownership`, `_term`, `_views`, `credibility_emergency`, `fiscal_state`, `investing_types`, `web_fixtures`, `requests_town`, the unit tests of auctions and regional sales.
 
 **Checks:** the 14 touched tests on `93888710`: 14 run, 14 passed. fmt and clippy (`-D warnings`) clean.
+
+## R12: two blind spots of these tests
+
+- **`listed_facilities`** (`player_commands_b`) leaves out a facility whose shares were consolidated (`outstanding` under `config.facility_shares`). K6 can have made 10 shares of 100 by week 30, and the 20 household shares of `listed_with` would then be more than there are.
+- **`customer_accounts_are_never_invested`** and **`bank_groups_take_no_part_in_ordinary_group_rules`** read the week with `turn_records`. The live journal is empty after a quarter's last week, so those weeks were not looked at, and in the others earlier weeks were counted again. The bond sold before the first step is looked at by its own records.
+
+**Checks:** the tests that use `listed` or `listed_with` and the two of the private banks: 14 run, 14 passed, so no quarter's last week breaks a rule. fmt and clippy (`-D warnings`) clean.

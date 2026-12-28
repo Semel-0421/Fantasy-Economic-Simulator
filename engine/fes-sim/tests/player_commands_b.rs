@@ -1,7 +1,7 @@
 //! Player commands on securities, bonds and roads (C# `ShortTests`, `ShareTests`, `VentureTests`,
 //! `ClassesCoverAndBondsTests` command cases and `InfrastructureTests.Player_BuildsARoad_AndKeepsItUp`).
 use crate::common;
-use fes_sim::agents::share_capital::{lent_share_limit, ShareIssuer};
+use fes_sim::agents::share_capital::{lent_share_limit, outstanding, ShareIssuer};
 
 use common::{build, build_sample, sample_config};
 use fes_sim::agents::asset_prices::{
@@ -449,10 +449,15 @@ fn dearest_listed_facility(sim: &Simulation) -> usize {
         .expect("a listed facility")
 }
 
+/// Without those whose shares were consolidated: 20 more would not fit into what is left of them.
 fn listed_facilities(sim: &Simulation) -> Vec<usize> {
     let t = sim.world().get::<FacilityTable>();
     let shares = sim.world().get::<ShareTable>();
     let db = &sim.context().services.database;
+    let whole = |f: usize| {
+        let count = outstanding(sim.world(), &db.config, ShareIssuer::Facility(f as i32));
+        count >= i64::from(db.config.facility_shares)
+    };
     (0..t.count())
         .filter(|&f| {
             t.owner[f] == OWNER_NPC
@@ -461,6 +466,7 @@ fn listed_facilities(sim: &Simulation) -> Vec<usize> {
                 && !db.facilities[t.def_index[f] as usize].state_owned
                 && nation(sim, f) >= 0
                 && shares.outside(f as i32) < 60
+                && whole(f)
         })
         .collect::<Vec<_>>()
 }

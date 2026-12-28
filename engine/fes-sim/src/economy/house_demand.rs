@@ -3,6 +3,7 @@ use super::markets::{lot_owner_currency, MarketStore};
 use super::settlement::settle_market_purchase;
 use super::treasure::{keep, location, Holder};
 use super::HouseholdState;
+use crate::agents::NobleState;
 use crate::context::Services;
 use crate::stats::{Account, GoodsRecord};
 use crate::world::{NodeTable, WorldState};
@@ -112,10 +113,11 @@ impl Buyer {
     }
 }
 
-/// Spends up to `budget` of the house's purse, an equal part on each good it wants, and returns
-/// the coins paid. A rest that buys no unit of the best grade goes on to the next good. One that
-/// would is unmet demand: it leaves a bid, and the coins stay in the purse.
+/// Spends up to `budget` of what the house's purse holds, an equal part on each good it wants, and
+/// returns the coins paid. A rest that buys no unit of the best grade goes on to the next good. One
+/// that would is unmet demand: it leaves a bid, and the coins stay in the purse.
 pub fn buy_for_house(world: &mut WorldState, services: &Services, house: i32, budget: i64) -> i64 {
+    let budget = budget.min(world.get::<NobleState>().cash[house as usize]);
     if budget <= 0 {
         return 0;
     }

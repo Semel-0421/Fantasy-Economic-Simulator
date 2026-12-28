@@ -19,8 +19,8 @@ use fes_sim::agents::investing::{
 };
 use fes_sim::agents::local_rule::{needs, LocalRule};
 use fes_sim::agents::private_banks::fund::{
-    chosen_fund, fund_bank, fund_holder, redeem, subscribe, units_held, worth_of, FundTable,
-    FundUnits,
+    chosen_fund, fund_bank, fund_holder, redeem, subscribe, units_for, units_held, worth_of,
+    FundTable, FundUnits,
 };
 use fes_sim::agents::private_banks::system::PrivateBankSystem;
 use fes_sim::agents::private_banks::term::TermDeposits;
@@ -500,6 +500,11 @@ fn the_funds_offer_what_they_had_before_the_houses_traded() {
         n.offers().funds[n.fund]
     });
     assert_eq!(offered, 0);
+}
+
+#[test]
+fn more_coins_than_units_can_count_buy_the_most() {
+    assert_eq!(units_for(i64::MAX, 1), i64::MAX);
 }
 
 #[test]

@@ -162,6 +162,15 @@ impl GameDatabase {
         self.era_scale(era).machine
     }
 
+    /// The output of a recipe that is a machine of an era held, as an index into its outputs.
+    pub fn machine_output(&self, recipe: usize) -> Option<usize> {
+        let machines = || self.era_scales.iter().filter_map(|era| era.machine);
+        let is_machine = |line: &RecipeLine| {
+            machines().any(|(good, _)| good.base_index() == line.good.base_index())
+        };
+        self.recipes[recipe].outputs.iter().position(is_machine)
+    }
+
     /// The research nodes of eras 2 to the last one held, in file order.
     pub fn techs(&self) -> &[Tech] {
         &self.techs

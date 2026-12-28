@@ -19,6 +19,7 @@ use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
 use super::credit::Liens;
+use super::demand_forecast::facility_plans;
 use super::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::facilities::OWNER_PLAYER;
 use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
@@ -437,7 +438,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let mut job = ProductionJob {
         p,
         lines: &lines,
-        cell_plan: &w.get::<DemandForecast>().plan,
+        facility_plan: &facility_plans(w, &ctx.services.database, &lines),
         facility_node: &facilities.node,
         facility_owner: &facilities.owner,
         facility_group: &facilities.group,

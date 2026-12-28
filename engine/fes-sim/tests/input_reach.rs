@@ -124,7 +124,7 @@ fn run_with_lots(
     ProductionJob {
         p: job_params(),
         lines: &lines,
-        cell_plan: &[one; 5],
+        facility_plan: &[one; 2],
         facility_node: &[0, 0],
         facility_owner: &[-1; 2],
         facility_group: &[1; 2],

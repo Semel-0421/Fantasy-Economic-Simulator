@@ -1,14 +1,24 @@
 //! Worlds that start in one era and hold later ones, and what their nations know.
 use super::credibility::add_supply;
-use super::{market_seller, sample_config};
-use fes_core::{GoodId, QualityGrade};
+use super::{clear_market_cell, market_seller, sample_config};
+use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::research::Tech;
 use fes_data::EraSpan;
-use fes_sim::agents::{GroupTable, PurseState};
+use fes_sim::agents::{
+    DemandForecast, FacilityTable, GroupTable, InputStore, LodState, PurseState,
+};
 use fes_sim::economy::MarketStore;
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder};
+use std::sync::Arc;
+
+/// Era 1 with era 2 held.
+pub const ERAS: (u8, u8) = (1, 2);
+
+pub fn db(sim: &Simulation) -> Arc<GameDatabase> {
+    sim.context().services.database.clone()
+}
 
 /// The sample world that starts in era `start` and holds the eras up to `last`.
 pub fn build_in(span: (u8, u8), seed: u64) -> Simulation {
@@ -74,4 +84,57 @@ pub fn fund(sim: &mut Simulation, group: usize, coins: i64) {
     let world = &mut sim.context_mut().world;
     world.get_mut::<GroupTable>().cash[group] += coins;
     add_supply(world, continent, coins);
+}
+
+/// The open workshops of a type.
+pub fn open_rows(sim: &Simulation, key: &str) -> Vec<usize> {
+    let (db, table) = (db(sim), sim.world().get::<FacilityTable>());
+    (0..table.count())
+        .filter(|&f| db.facilities[table.def_index[f] as usize].key == key && table.level[f] > 0)
+        .collect()
+}
+
+/// The sample world of two known eras in which nothing works but one workshop of each of `kinds`,
+/// all at one place, beside empty shelves. Gives their rows, in table order as in `kinds`.
+pub fn still_place(kinds: &[&str]) -> (Simulation, Vec<usize>) {
+    let still = [
+        "production.variance_permille,0",
+        "facility.output_wage_permille,0",
+    ];
+    let mut sim = build_with(ERAS, 42, &still);
+    know_all(&mut sim, 2);
+    let (first, db) = (open_rows(&sim, "bakery")[0], db(&sim));
+    let table = sim.context_mut().world.get_mut::<FacilityTable>();
+    // Rows that stand become the others, so that no table has to learn of a new one.
+    let others = (0..table.count()).filter(|&f| f != first);
+    let mut rows: Vec<usize> = others.take(kinds.len() - 1).chain([first]).collect();
+    rows.sort_unstable();
+    let node = table.node[first];
+    table.level.fill(0);
+    for (&f, kind) in rows.iter().zip(kinds) {
+        let def = db.facilities.iter().position(|def| def.key == *kind);
+        (table.node[f], table.def_index[f]) = (node, def.expect("a type") as i32);
+        (table.level[f], table.cash[f]) = (1, 1_000_000);
+        table.efficiency[f] = Fx::ONE_RAW;
+    }
+    let world = &mut sim.context_mut().world;
+    *world.get_mut::<InputStore>() = InputStore::default();
+    world.get_mut::<DemandForecast>().plan.fill(Fx::ONE_RAW);
+    let markets = world.get_mut::<MarketStore>();
+    (0..markets.cell_count()).for_each(|cell| clear_market_cell(markets, cell));
+    let services = &mut sim.context_mut().services;
+    services.get_mut::<LodState>().detail.fill(0);
+    (sim, rows)
+}
+
+/// What was made of each base good in the last run, in any grade.
+pub fn made<const N: usize>(sim: &Simulation, keys: [&str; N]) -> [i64; N] {
+    let markets = sim.world().get::<MarketStore>();
+    let produced = &sim.world().get::<DemandForecast>().produced;
+    keys.map(|key| {
+        let base = mid(sim, key).base_index();
+        let cells = markets.cell_good.iter().zip(produced);
+        let of_good = cells.filter(|(&good, _)| GoodId(good).base_index() == base);
+        of_good.map(|(_, &units)| units).sum()
+    })
 }

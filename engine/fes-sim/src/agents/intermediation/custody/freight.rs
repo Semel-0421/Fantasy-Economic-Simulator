@@ -112,7 +112,7 @@ fn close_value(ctx: &SimContext, id: i32, claim_currency: i32) -> DeadlineValue 
     let market = ctx.world.get::<MarketStore>();
     let price = market
         .try_find_cell(assignment.destination as usize, assignment.good)
-        .map_or(market.good_base_price[assignment.good as usize], |cell| {
+        .map_or(market.good_usual_price[assignment.good as usize], |cell| {
             market.price[cell]
         });
     let currency = node_currency(ctx.services.get::<NodeTable>(), assignment.destination);

@@ -207,7 +207,7 @@ fn dealer_market(cash: i64) -> (Simulation, SellGoods) {
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(node as usize, good).unwrap();
     markets.good_base_demand[good as usize] = 100;
-    markets.good_base_price[good as usize] = 1_000;
+    fes_sim::testing::eras::set_base_price(markets, good, 1_000);
     markets.price[cell] = 1_000;
     common::clear_market_cell(markets, cell);
     (sim, SellGoods { good, quantity: 1 })

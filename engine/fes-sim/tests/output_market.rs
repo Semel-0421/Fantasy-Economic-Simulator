@@ -211,7 +211,7 @@ fn producer_pays_the_hop_charge() {
             let m = sim.world().get::<MarketStore>();
             let cell = lines.cell[k] as usize;
             (
-                i64::from(m.good_base_price[lines.good[k] as usize]),
+                i64::from(m.good_usual_price[lines.good[k] as usize]),
                 sim.world().get::<DemandForecast>().produced[cell],
             )
         })

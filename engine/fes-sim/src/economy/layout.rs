@@ -50,6 +50,7 @@ impl MarketLayoutBuilder {
         store.commission_permille = db.config.market_commission_permille;
         store.storage_permille_per_week = db.config.market_storage_permille_per_week;
         fill_goods(&mut store, db);
+        store.apply_eras(&TradeState::at_start(db));
         let mut cell = 0;
         for (n, goods) in goods_per_node.iter().enumerate() {
             store.market_cell_start[n] = cell as i32;
@@ -60,7 +61,6 @@ impl MarketLayoutBuilder {
                 cell += 1;
             }
         }
-        store.apply_eras(&TradeState::at_start(db));
         Ok(store)
     }
 }
@@ -162,8 +162,8 @@ fn fill_cell(store: &mut MarketStore, cell: usize, good: i32, db: &GameDatabase,
     } else {
         Fx::ONE
     };
-    let base = i64::from(db.goods[good as usize].base_price);
-    let price = anchor.mul_int(base).max(fes_data::money::LEAST_GOOD_PRICE) as i32;
+    let usual = i64::from(store.good_usual_price[good as usize]);
+    let price = anchor.mul_int(usual).max(fes_data::money::LEAST_GOOD_PRICE) as i32;
     store.cell_good[cell] = good;
     store.cell_specialty[cell] = u8::from(specialty);
     store.price[cell] = price;

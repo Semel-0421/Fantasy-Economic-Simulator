@@ -355,7 +355,7 @@ fn a_damaged_section_of_doors_or_nodes_is_refused() {
         let result = sim.context_mut().world.load_section(damaged);
         assert!(result.is_err(), "{}: {:?}", damaged.key, damaged.bytes);
     };
-    // A column is its length and its items: one byte a door, four a turn.
+    // A column is its length and its items: one byte a door, four a figure or a turn.
     let with_last = |section: &RawSection, item: &[u8]| {
         let mut damaged = section.clone();
         let kept = damaged.bytes.len() - item.len();
@@ -363,7 +363,10 @@ fn a_damaged_section_of_doors_or_nodes_is_refused() {
         damaged.bytes.extend(item);
         damaged
     };
-    refused(&mut sim, &with_last(&doors, &[2]));
+    let mut half_open = doors.clone();
+    half_open.bytes[4] = 2;
+    refused(&mut sim, &half_open);
+    refused(&mut sim, &with_last(&doors, &0i32.to_le_bytes()));
     refused(&mut sim, &with_last(&nodes, &(-2i32).to_le_bytes()));
     for section in [&doors, &nodes] {
         for change in [-1, 1] {

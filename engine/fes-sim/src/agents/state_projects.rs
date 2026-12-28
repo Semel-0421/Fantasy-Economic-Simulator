@@ -443,8 +443,8 @@ impl Planner<'_> {
                 ratio += 1000;
             }
             if let Some(cell) = markets.try_find_cell(node as usize, line.good.0) {
-                let base = i64::from(markets.good_base_price[line.good.0 as usize]).max(1);
-                ratio += i64::from(markets.price[cell]) * 1000 / base;
+                let usual = i64::from(markets.good_usual_price[line.good.0 as usize]).max(1);
+                ratio += i64::from(markets.price[cell]) * 1000 / usual;
             }
         }
         ratio

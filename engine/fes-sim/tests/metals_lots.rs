@@ -52,6 +52,7 @@ fn reload(c: &mut Capital) {
     let markets = sim.context_mut().world.get_mut::<MarketStore>();
     markets.good_base_demand.clone_from(&live.good_base_demand);
     markets.good_base_price.clone_from(&live.good_base_price);
+    markets.good_usual_price.clone_from(&live.good_usual_price);
     c.sim = sim;
 }
 

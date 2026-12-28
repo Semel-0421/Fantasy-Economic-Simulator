@@ -390,8 +390,8 @@ impl Signer<'_> {
 
     fn anchor_of(&self, node: i32, cell: usize) -> i64 {
         let markets = self.markets();
-        let base = i64::from(markets.good_base_price[markets.cell_good[cell] as usize]);
-        Fx::round_shift(base.wrapping_mul(self.index_of(node)))
+        let usual = i64::from(markets.good_usual_price[markets.cell_good[cell] as usize]);
+        Fx::round_shift(usual.wrapping_mul(self.index_of(node)))
     }
 
     fn settled_price(&self, node: i32, cell: usize) -> i64 {

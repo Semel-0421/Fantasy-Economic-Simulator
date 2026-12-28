@@ -27,7 +27,7 @@ use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 
 /// The anchor price of the good in cell `cell` of market `node`, as the market prices it: the
-/// good's base price times the continent's price index, lowered for a specialty of the node.
+/// good's usual price times the continent's price index, lowered for a specialty of the node.
 pub fn anchor_price(
     db: &GameDatabase,
     markets: &MarketStore,
@@ -37,7 +37,7 @@ pub fn anchor_price(
 ) -> i64 {
     let good = markets.cell_good[cell] as usize;
     let index = currency.price_index[nodes.continent[node] as usize].raw();
-    let mut anchor = Fx::round_shift(i64::from(markets.good_base_price[good]).wrapping_mul(index));
+    let mut anchor = Fx::round_shift(i64::from(markets.good_usual_price[good]).wrapping_mul(index));
     if markets.cell_specialty[cell] != 0 {
         anchor = Fx::round_shift(anchor.wrapping_mul(db.config.specialty_price_multiplier.raw()));
     }

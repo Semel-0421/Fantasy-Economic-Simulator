@@ -201,10 +201,10 @@ pub fn weekly_earnings(world: &WorldState, r: Refs, f: usize) -> i64 {
         .outputs
         .iter()
         .map(|line| {
-            let base = i64::from(markets.good_base_price[line.good.0 as usize]);
+            let usual = i64::from(markets.good_usual_price[line.good.0 as usize]);
             config
                 .facility_output_wage
-                .mul_int(i64::from(line.quantity) * base)
+                .mul_int(i64::from(line.quantity) * usual)
         })
         .sum();
     let outputs = worth(r, markets, node, &recipe.outputs);

@@ -170,6 +170,7 @@ mod trails_consumers;
 mod trails_routes;
 mod trip_quote;
 mod unpriced_inventory_finance;
+mod usual_prices;
 mod utilisation_wages;
 mod venture_resale;
 mod views_on_the_road;

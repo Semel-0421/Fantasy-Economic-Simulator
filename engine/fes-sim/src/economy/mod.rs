@@ -30,6 +30,7 @@ pub mod sovereign_sales;
 pub mod standard_coin;
 pub mod treasure;
 pub mod treasure_demand;
+pub mod usual_prices;
 pub mod world_events;
 pub mod year_figures;
 

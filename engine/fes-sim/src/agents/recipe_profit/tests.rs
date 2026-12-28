@@ -1,6 +1,9 @@
 //! The terms an owner counts on, and what is at hand at a place.
 use super::*;
-use crate::agents::investment::aid_tests::{def_with, node, price_aid, price_grades, world};
+use crate::agents::investment::aid_tests::{
+    def_with, node, open_markets, price_aid, price_grades, world,
+};
+use crate::testing::eras::{set_base_price, set_figure};
 use crate::world::{RoadDistances, RouteTable};
 use crate::Simulation;
 
@@ -76,7 +79,7 @@ fn a_royalty_comes_off_the_gain() {
     recipe.outputs.truncate(1);
     recipe.outputs[0].quantity = 100;
     let markets = sim.context_mut().world.get_mut::<MarketStore>();
-    markets.good_base_price[recipe.outputs[0].good.0 as usize] = 100;
+    set_base_price(markets, recipe.outputs[0].good.0, 100);
     let patent = Terms {
         royalty_permille: 50,
         ..Terms::PLAIN
@@ -84,4 +87,32 @@ fn a_royalty_comes_off_the_gain() {
     let [free, owing] = [Terms::PLAIN, patent]
         .map(|terms| at_first(&sim, |site| site.weekly_gain(&def, &recipe, 1, terms)));
     assert_eq!(free - owing, 500);
+}
+
+#[test]
+fn a_market_is_short_by_the_usual_price() {
+    let mut sim = world();
+    let def = def_with(&sim, AidKind::None);
+    let recipe = recipe(&sim, &def);
+    let here = node(&sim);
+    open_markets(&mut sim, here, &def, 8);
+    let goods: Vec<GoodId> = recipe.outputs.iter().map(|line| line.good).collect();
+    let mut asked = |permille: i32, figure: i32| {
+        let world = &mut sim.context_mut().world;
+        for &good in &goods {
+            set_figure(world, good, figure);
+            let markets = world.get_mut::<MarketStore>();
+            let base = markets.good_base_price[good.0 as usize];
+            let cells = markets.cell_good.iter().zip(&mut markets.price);
+            let of_good = cells.filter(|(&held, _)| held == good.0);
+            of_good.for_each(|(_, price)| *price = base / 100 * permille / 10);
+        }
+        at_first(&sim, |site| {
+            let margin = site.unit_margin(&recipe, Terms::PLAIN);
+            (site.wanted(&recipe, Fx::ONE), margin)
+        })
+    };
+    let [whole, half] = [asked(600, 1000), asked(600, 500)];
+    assert_eq!((whole.0, half.0), (false, true));
+    assert!(half.1 > whole.1, "a smaller wage on the same output");
 }

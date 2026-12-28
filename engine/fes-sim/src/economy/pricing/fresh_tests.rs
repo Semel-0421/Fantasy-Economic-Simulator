@@ -463,7 +463,7 @@ fn an_anchor_never_wraps() {
         .database
         .try_get_good("fish", QualityGrade::Mid);
     let fish = fish.unwrap().0 as usize;
-    stall.markets().good_base_price[fish] = i32::MAX;
+    crate::testing::eras::set_base_price(stall.markets(), fish as i32, i32::MAX);
     stall.event("fish", ModifierTarget::Value, 3000);
     stall.settle();
     let anchors: Vec<i64> = stall

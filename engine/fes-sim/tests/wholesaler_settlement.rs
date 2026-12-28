@@ -11,6 +11,7 @@ use fes_sim::economy::{
     clear_market_order, quote_market_order, CurrencyState, HouseholdCash, MarketOrder, MarketStore,
 };
 use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::testing::eras::set_base_price;
 use fes_sim::world::NodeTable;
 use fes_sim::{Command, Simulation, TurnPipeline};
 
@@ -302,7 +303,7 @@ fn a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin() {
         let cell = markets.try_find_cell(node as usize, good).unwrap();
         clear_market_cell(markets, cell);
         markets.price[cell] = 900;
-        markets.good_base_price[good as usize] = 1_000;
+        set_base_price(markets, good, 1_000);
         markets.good_base_demand[good as usize] = 100;
         SellGoods { good, quantity: 2 }.apply(ctx);
         assert_eq!(cash(&sim, dealer), opening - purchase);

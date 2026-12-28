@@ -62,9 +62,23 @@ pub fn input_sources(
     sources
 }
 
-/// What a unit of input `good` costs at `node` where an input line buys it first: at the nearest
+/// Where an input line at `node` buys `good` first, and what a unit costs there: at the nearest
 /// market in reach of its own grade, free of the road charge, else another grade with it. `None`
 /// when no market in reach carries it.
+pub(crate) fn first_source(
+    nodes: &NodeTable,
+    markets: &MarketStore,
+    roads: &RoadDistances,
+    node: i32,
+    good: GoodId,
+) -> Option<(usize, i64)> {
+    let sources = input_sources(nodes, markets, roads, node, good);
+    let own_grade = sources.iter().find(|&&(g, ..)| g == good.0);
+    let &(_, cell, haul) = own_grade.or(sources.first())?;
+    Some((cell, i64::from(markets.price[cell]) + i64::from(haul)))
+}
+
+/// What a unit costs at the `first_source`.
 pub(crate) fn input_price(
     nodes: &NodeTable,
     markets: &MarketStore,
@@ -72,10 +86,7 @@ pub(crate) fn input_price(
     node: i32,
     good: GoodId,
 ) -> Option<i64> {
-    let sources = input_sources(nodes, markets, roads, node, good);
-    let own_grade = sources.iter().find(|&&(g, ..)| g == good.0);
-    let &(_, cell, haul) = own_grade.or(sources.first())?;
-    Some(i64::from(markets.price[cell]) + i64::from(haul))
+    first_source(nodes, markets, roads, node, good).map(|(_, price)| price)
 }
 
 /// Where an output is sold: market, cell and road charge, if any.

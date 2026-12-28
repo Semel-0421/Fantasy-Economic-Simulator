@@ -4,10 +4,12 @@ use super::investment::output_scale;
 use super::orders::DemandForecast;
 use super::production::lines::{find_nearest_market, input_price, GoodsUsed, OutputMarkets};
 use super::production::seed::is_seed;
+use super::FacilityTable;
 use crate::context::Services;
 use crate::economy::MarketStore;
 use crate::seasons::offer::{free_stock, kept_weeks};
 use crate::world::{NodeTable, WorldState};
+use crate::SimClock;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{AidKind, FacilityDef, RecipeDef, RecipeLine};
@@ -68,6 +70,20 @@ impl<'a> RecipeSite<'a> {
         }
     }
 
+    /// The node of workshop `f` once `f` runs `recipe`.
+    pub fn after_change(
+        (world, services): (&'a WorldState, &'a Services),
+        (f, recipe): (usize, &RecipeDef),
+    ) -> Self {
+        let (db, facilities) = (&*services.database, world.get::<FacilityTable>());
+        let node = facilities.node[f];
+        let here = |&row: &i32| facilities.node[row as usize] == node;
+        let rows: Vec<i32> = (0..facilities.count() as i32).filter(here).collect();
+        let used = GoodsUsed::after_change(db, facilities, &rows, (f, recipe));
+        let turn = world.get::<SimClock>().turn;
+        Self::new((world, services), db, (node, turn), Cow::Owned(used))
+    }
+
     /// What a facility of type `def` at `level` earns a week with `recipe`, its upkeep paid.
     pub fn weekly_gain(
         &self,
@@ -78,6 +94,21 @@ impl<'a> RecipeSite<'a> {
     ) -> i64 {
         let config = &self.db.config;
         output_scale(level, config).mul_int(self.unit_margin(recipe, terms))
+            - config.facility_upkeep[def.tier as usize] * i64::from(level)
+    }
+
+    /// `weekly_gain` of a facility that uses the share `runs` of its capacity. What does not pay
+    /// its inputs is not made: then only the upkeep is lost.
+    pub fn gain_at(
+        &self,
+        def: &FacilityDef,
+        recipe: &RecipeDef,
+        (level, runs): (i32, Fx),
+        terms: Terms,
+    ) -> i64 {
+        let config = &self.db.config;
+        let margin = self.unit_margin(recipe, terms).max(0);
+        (output_scale(level, config) * runs).mul_int(margin)
             - config.facility_upkeep[def.tier as usize] * i64::from(level)
     }
 
@@ -165,15 +196,27 @@ impl<'a> RecipeSite<'a> {
         lines.filter(sells).map(|(_, line)| line)
     }
 
-    /// Whether the forecast plans enough of `recipe`, at the market of its first output.
-    fn is_planned(&self, recipe: &RecipeDef) -> bool {
-        let min_plan = self.db.config.investment_min_plan.raw();
+    /// The good `recipe` is run for.
+    pub fn asked_for(&self, recipe: &RecipeDef) -> Option<GoodId> {
+        self.lines_asked(recipe).next().map(|line| line.good)
+    }
+
+    /// The share of its capacity that the forecast plans for a maker of `recipe`, at the market of
+    /// its first output; `None` when it has none.
+    pub fn plan(&self, recipe: &RecipeDef) -> Option<Fx> {
+        let Some(line) = recipe.outputs.first() else {
+            return Some(Fx::ONE);
+        };
+        let (_, cell, _) = self.sold_at.find(self.node, line.good)?;
         let forecast = self.world.get::<DemandForecast>();
-        let plan = |cell| forecast.plan_of(self.db, cell, recipe.index as usize);
-        recipe.outputs.first().is_none_or(|line| {
-            let market = self.sold_at.find(self.node, line.good);
-            market.is_some_and(|(_, cell, _)| plan(cell) >= min_plan)
-        })
+        let plan = forecast.plan_of(self.db, cell, recipe.index as usize);
+        Some(Fx::from_raw(plan))
+    }
+
+    /// Whether the forecast plans enough of `recipe`.
+    fn is_planned(&self, recipe: &RecipeDef) -> bool {
+        let plan = self.plan(recipe);
+        plan.is_some_and(|plan| plan >= self.db.config.investment_min_plan)
     }
 
     /// Whether the market's own price shows it is short; the road charge is `unit_margin`'s.

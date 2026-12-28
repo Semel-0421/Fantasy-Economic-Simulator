@@ -17,7 +17,6 @@ use crate::agents::investment::{
 };
 use crate::agents::loans::NpcLoanTable;
 use crate::agents::private_banks::lender::take_repayment;
-use crate::agents::production::lines::GoodsUsed;
 use crate::agents::recipe_profit::{RecipeSite, Terms};
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::commands::{Command, CommandResult};
@@ -26,7 +25,6 @@ use crate::stats::{set_facility_group, set_facility_title, transfer, Account, Tr
 use crate::world::NodeTable;
 use fes_core::GuidanceAxis;
 use fes_data::defs::FacilityDef;
-use std::borrow::Cow;
 
 /// C# `ControlMode.Manual`.
 const MODE_MANUAL: u8 = 0;
@@ -422,15 +420,10 @@ impl RepurposeFacility {
         purse: i64,
     ) -> Result<Start, &'static str> {
         let (world, db, services) = (&ctx.world, &*ctx.services.database, &ctx.services);
-        let (f, facilities) = (self.facility as usize, world.get::<FacilityTable>());
+        let f = self.facility as usize;
         let new = NewWorkshop::changed((world, db, services), def, f);
-        let node = facilities.node[f];
-        let here = |&row: &i32| facilities.node[row as usize] == node;
-        let rows: Vec<i32> = (0..facilities.count() as i32).filter(here).collect();
         let gain = |recipe| {
-            let used = GoodsUsed::after_change(db, facilities, &rows, (f, recipe));
-            let place = (node, ctx.turn());
-            let site = RecipeSite::new((world, services), db, place, Cow::Owned(used));
+            let site = RecipeSite::after_change((world, services), (f, recipe));
             site.weekly_gain(def, recipe, 1, Terms::PLAIN)
         };
         let methods = new.methods();

@@ -451,7 +451,13 @@ impl Command for Travel {
         for (place, toll) in tolls(&ctx.world, &ctx.services, q.route as usize, &cart) {
             let customs = state_account(n, ctx.services.get::<NodeBanks>(), place);
             let traveller = Account::Player(q.toll_continent);
-            transfer(&mut ctx.world, traveller, customs, toll, TransferKind::Tax);
+            transfer(
+                &mut ctx.world,
+                traveller,
+                customs,
+                toll,
+                TransferKind::RoadToll,
+            );
         }
         let routes = ctx.services.get::<RouteTable>();
         let route = q.route as usize;

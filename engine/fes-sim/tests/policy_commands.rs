@@ -126,7 +126,7 @@ fn lobbying_is_done_in_the_companys_name_inside_the_nation() {
     assert_eq!(10_000 - 400, local_coins(&sim));
     let fees: Vec<_> = sim.world().journal.records()[journal_start..]
         .iter()
-        .filter(|record| record.payer == payer && record.kind == TransferKind::Fee)
+        .filter(|record| record.payer == payer && record.kind == TransferKind::LobbyFee)
         .map(|record| (record.payee, record.amount))
         .collect();
     assert_eq!(fees, [(treasury, 400)]);

@@ -147,7 +147,7 @@ fn stock_burst_stops_credit_in_every_nation_of_the_continent() {
 #[test]
 fn older_market_section_is_refused() {
     let sim = build_sample(&[]);
-    assert_section_version_refused(&sim, "agents.asset_markets", 3);
+    assert_section_version_refused(&sim, "agents.asset_markets", 4);
 }
 
 #[test]

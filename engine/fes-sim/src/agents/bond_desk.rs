@@ -42,8 +42,7 @@ pub fn offers_of(
     }
     offers.groups.resize(groups.count(), 0);
     let purses = world.get::<PurseState>();
-    offers.nobles = vec![0; purses.node_float.len()];
-    offers.crown = vec![0; purses.nation_count];
+    offers.clear_purses(purses.node_float.len(), purses.nation_count);
     for n in 0..offers.houses.len() {
         let spare = idle_money(world, config, n as i32);
         offers.houses[n] = config.bond_buy_share.mul_int(spare);
@@ -443,7 +442,7 @@ fn bond_buyers(
 ) -> Vec<Buyer> {
     let mut buyers = fund_buyers(world, nation);
     buyers.extend(group_subscribers(world, offers, nation, issuer, !resale));
-    buyers.extend(purse_buyers(world, offers, nation, issuer));
+    buyers.extend(purse_buyers(world, offers, nation, issuer, resale));
     buyers
 }
 

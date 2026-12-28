@@ -36,17 +36,18 @@ pub const ORDER: i32 = sim_order::LATE + 24;
 /// Enough for the longest chain, tools to bars to ore.
 const CHAIN_PASSES: usize = 6;
 
-/// C# `HouseholdDemand.AtAnchor`: units a week a cell's households take at the anchor price of a
-/// good with this need (`MarketStore::need_of`).
+/// C# `HouseholdDemand.AtAnchor`: units a week a cell's households take of a good at what the
+/// markets say it usually costs, if it is in trade.
 pub fn at_anchor(
     p: &DemandParams,
     config: &SimulationConfig,
     level: usize,
-    (good, need): (&GoodDef, i32),
+    (good, markets): (&GoodDef, &MarketStore),
     price_index: i64,
     necessity_weight: i64,
     luxury_weight: i64,
 ) -> i64 {
+    let need = markets.need_of(good);
     if need <= 0 {
         return 0;
     }
@@ -57,10 +58,12 @@ pub fn at_anchor(
         Fx::ONE_RAW,
         price_index,
     );
+    let usual = i64::from(markets.good_usual_price[good.id.0 as usize]);
+    let price = Fx::round_shift(usual.wrapping_mul(price_index));
     weekly(
         p,
         base,
-        anchor.min(i64::from(i32::MAX)) as i32,
+        price.min(i64::from(i32::MAX)) as i32,
         anchor,
         luxury_share(config, good).raw(),
         necessity_weight,
@@ -288,8 +291,7 @@ impl DemandForecastSystem {
             let necessity = population.necessity_weight(n, level, config).raw();
             let luxury = population.luxury_weight(n, level, config).raw();
             for c in start..end {
-                let good = &db.goods[markets.cell_good[c] as usize];
-                let good = (good, markets.need_of(good));
+                let good = (&db.goods[markets.cell_good[c] as usize], markets);
                 let at = at_anchor(&demand, config, level, good, index, necessity, luxury);
                 self.households[c] = at * i64::from(QUARTER_WEEKS);
             }
@@ -602,7 +604,7 @@ impl RetailProjection {
 }
 
 /// Retail price input for the wholesale forecast. A zero demand observation
-/// leaves the market on its configured anchor and modeled household demand.
+/// leaves the market on its usual price and modeled household demand.
 pub(crate) fn wholesale_retail(ctx: &SimContext, node: usize, cell: usize) -> RetailPrice {
     let markets = ctx.world.get::<MarketStore>();
     if ctx.turn() > 0 && markets.weekly_demand[cell] > 0 {
@@ -619,7 +621,7 @@ pub(crate) fn wholesale_retail(ctx: &SimContext, node: usize, cell: usize) -> Re
         value = value * ctx.services.database.config.specialty_price_multiplier;
     }
     RetailPrice::Anchor(Fx::round_shift(
-        i64::from(markets.good_base_price[good]) * value.raw(),
+        i64::from(markets.good_usual_price[good]) * value.raw(),
     ))
 }
 

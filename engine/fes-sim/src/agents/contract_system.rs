@@ -379,7 +379,7 @@ impl Signer<'_> {
             &self.demand,
             config,
             level,
-            (good, self.markets().need_of(good)),
+            (good, self.markets()),
             self.index_of(node),
             population.necessity_weight(n, level, config).raw(),
             population.luxury_weight(n, level, config).raw(),

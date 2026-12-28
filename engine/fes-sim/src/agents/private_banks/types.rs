@@ -3,8 +3,7 @@
 use super::lender::{column, LenderId};
 use super::shares::controller_is_player;
 use super::{BankPolicy, PrivateBanks};
-use crate::agents::bond_desk::{fund_buyers, Buyer};
-use crate::agents::credit::BondOffers;
+use crate::agents::bond_buyer::{fund_buyers, Buyer};
 use crate::agents::dispositions::Dispositions;
 use crate::agents::finance::FinanceState;
 use crate::agents::AssetMarkets;
@@ -99,14 +98,13 @@ pub(crate) fn fund_waits(world: &WorldState, config: &SimulationConfig, bank: i3
 pub(crate) fn share_buyers(
     world: &WorldState,
     config: &SimulationConfig,
-    offers: &BondOffers,
     nation: i32,
 ) -> Vec<Buyer> {
     let waits = |buyer: &Buyer| match buyer {
         Buyer::Fund(_, bank) => fund_waits(world, config, *bank),
-        Buyer::Group(_) => false,
+        _ => false,
     };
-    let mut buyers = fund_buyers(world, offers, nation);
+    let mut buyers = fund_buyers(world, nation);
     buyers.retain(|buyer| !waits(buyer));
     buyers
 }

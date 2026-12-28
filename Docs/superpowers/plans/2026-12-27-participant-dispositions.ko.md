@@ -229,7 +229,7 @@ pub(crate) fn step(ctx: &mut SimContext);              // houses and crown purse
 - 왕실 금고, `nation % 13` 주에: 남겨 둘 돈은 국고의 목표입니다. 그 위의 절반을 왕의 투자 유형에 따라 씁니다. 안전형은 그 돈을 `BondOffers.crown`에 넣습니다. 지분을 돌려주고 채권을 되팔려고 내놓는 것은 국고에 돈이 필요할 때뿐입니다(과제 5). 자기 지갑을 채우려고 팔지는 않습니다. 금고는 매주 5%로 보물을 사므로(`crown_purchases`), 그렇게 하면 분기마다 지분이 보물로 바뀝니다.
 - 플레이어가 파는 주식에 대한 나라 가계의 매수 주문(순서 U, 그때 들어와 있다면 `HouseholdBid`)은 유형으로 거르지 않습니다.
 - `noble_outflow`는 이 과제가 사는 것을 뺍니다(P-m). 과제 5, 6, 9, 10이 같은 판정에 자기 지급을 더합니다.
-- I4: 이 규칙으로 넣은 돈에서 뺀 돈을 빼고 `flow_weight_permille`을 곱해 `invest_flow`에 더합니다. `week`가 `short_flow`처럼 그것을 `net`에 더하고 비웁니다.
+- I4: 이 규칙으로 넣은 돈에서 뺀 돈을 빼고 `flow_weight_permille`을 곱해 `invest_flow`에 더합니다. `week`가 `short_flow`처럼 그것을 `net`에 더하고 비웁니다. **[Lead 12-29]** 이 흐름은 시장 가치에 그 대륙 펀드들의 가치(그 주에 사고팔기 전의 지분 수 x 지분 값)를 더한 값으로 나눕니다. 돈은 펀드로 들어가는데 시장 가치는 펀드를 세지 않아서, 시장 가치만으로 나누면 결과가 세계의 크기에 매이기 때문입니다.
 - `FundUnits`에 행을 찾는 `BTreeMap<(i32, Account), usize>`를 둡니다. 열 때 다시 만들고 저장하지 않습니다. `units_row`, `units_held`, `held_by`가 그것을 읽고 `funds_are_sound`가 확인합니다.
 
 - [ ] **1단계: 실패하는 시험:**
@@ -279,7 +279,7 @@ pub(crate) fn close_week(ctx: &mut SimContext);             // sums the week fro
 - `bought`와 `bought_coins`는 그 주의 상품 기록 가운데 산 쪽이 그 도매상인 것을 더합니다. 이것 때문에 거래 경로를 건드리지 않습니다.
 - `weeks_thin/stock`: 도매상은 그 칸에 있는 자기 재고가 그 주 수만큼의 판매량보다 적을 때만 값을 부릅니다. 한 주 판매량은 `RetailProjection.funded_sales`를 `period`로 나눈 값입니다. 바깥 한도는 그대로 `WholesaleProjection.capacity`입니다.
 - 대응: `bought < bought_before && unserved`이면 `margin_step + 1`, 최대 2. 아니면 `- 1`, 최소 0. `unserved`: 분기의 어느 주에 그 시장의 칸에 채워지지 않은 수요가 있었다는 뜻입니다(`pricing/reprice.rs`에서 `wanted`가 공급보다 큼).
-- W3: `keep = max(시작 자금, bought_coins * keep_weeks / 13)`. `cash - keep`에서 그 장소의 `collect_tax`로 `config.tax_company`만큼 법인세를 내고, 나머지는 `Account::Households(market)`에 `ProfitShare`로 줍니다. 빚이 있거나 `blocks_new_business`인 도매상은 아무것도 내놓지 않습니다. **[리드 12-29]** 아무것도 사지 않은 분기에는 도매상이 세금도 가계 몫도 내놓지 않습니다. 코드에서 시작 자금이 0이라 초안의 하한이 없는 셈이고, 쉬던 도매상이 빈 진열대로 마지막 돈까지 내놓으면 다시는 살 수 없기 때문입니다.
+- W3: `keep = max(시작 자금, bought_coins * keep_weeks / 13)`. `cash - keep`에서 그 장소의 `collect_tax`로 `config.tax_company`만큼 법인세를 내고, 나머지는 `Account::Households(market)`에 `Dividend`로 줍니다. 빚이 있거나 `blocks_new_business`인 도매상은 아무것도 내놓지 않습니다. **[리드 12-29]** 아무것도 사지 않은 분기에는 도매상이 세금도 가계 몫도 내놓지 않습니다. 코드에서 시작 자금이 0이라 초안의 하한이 없는 셈이고, 쉬던 도매상이 빈 진열대로 마지막 돈까지 내놓으면 다시는 살 수 없기 때문입니다.
 
 - [ ] **1단계: 실패하는 시험:**
 

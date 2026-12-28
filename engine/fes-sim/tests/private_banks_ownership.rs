@@ -7,6 +7,8 @@ use common::banks::{assert_full_reserve, assert_shares_identity, player_at_branc
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::Fx;
 use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
+use fes_sim::agents::bond_desk::offered;
+use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::private_banks::deposits::{deposit, withdraw, CustodyTable};
 use fes_sim::agents::private_banks::fund::{fund_holder, subscribe, units_held, FundTable};
 use fes_sim::agents::private_banks::invest::{liquidity_floor, weekly_offer};
@@ -15,6 +17,7 @@ use fes_sim::agents::private_banks::shares::{
     book_capital, controller_is_player, cost_of, fundamental_price, proceeds_of, share_price,
     BankShareTable, HOLDER_TREASURY,
 };
+use fes_sim::agents::private_banks::system::PrivateBankSystem;
 use fes_sim::agents::private_banks::term::{mature, open_deposit, TermBuckets, TermDeposits};
 use fes_sim::agents::private_banks::{BankPolicy, PrivateBanks};
 use fes_sim::agents::share_capital::{IssueRight, ShareCapital, ShareChange, ShareCountChanged};
@@ -26,6 +29,7 @@ use fes_sim::commands::securities::TakeUpRight;
 use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::Account;
+use fes_sim::testing::run_alone;
 use fes_sim::{Command, CommandResult, Simulation};
 use std::sync::Arc;
 
@@ -171,6 +175,28 @@ fn open_right(sim: &mut Simulation, bank: i32, count: i64) {
             price,
             lapses_turn: turn + 1,
         });
+}
+
+#[test]
+fn a_fund_that_took_a_lapsed_right_offers_what_is_left() {
+    let mut sim = world();
+    let [_, trade] = banks(&sim);
+    fill_funds(&mut sim, 1_000_000);
+    open_right(&mut sim, trade, 140);
+    let lapses = sim.turn() + 1;
+    common::metals::set_turn(&mut sim, lapses);
+    run_alone(&mut PrivateBankSystem, sim.context_mut()).unwrap();
+    let in_funds = banks(&sim).map(|b| held(&sim, trade, fund_holder(b)));
+    assert_eq!(in_funds.iter().sum::<i64>(), 140);
+    let funds = sim.world().get::<FundTable>();
+    let coins: i64 = banks(&sim).map(|b| funds.coins[b as usize]).iter().sum();
+    let mut offers = sim.context().services.get::<BondOffers>().clone();
+    assert_eq!(offers.turn, lapses);
+    offers.groups.fill(0);
+    offers.nobles.fill(0);
+    let n = NATION as i32;
+    let left = with(&mut sim, |w, c| offered(&mut offers, w, c, lapses, n, !n));
+    assert_eq!(left, coins);
 }
 
 #[test]

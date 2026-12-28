@@ -4,9 +4,11 @@ use crate::agents::asset_prices::{
     asking_price, households_holder, share_fundamental, share_price, take_issue, venture_price,
     Refs, PLAYER_HOLDER,
 };
-use crate::agents::bond_desk::{offers_of, Buyer};
+use crate::agents::bond_buyer::Buyer;
+use crate::agents::bond_desk::offers_of;
 use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::working_cash_need;
+use crate::agents::investing::holder_purse;
 use crate::agents::loans::find_npc_loan;
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::private_banks::deposits::pay_player;
@@ -146,6 +148,8 @@ pub(crate) fn pay_share_holder(
         pay_player(world, nation, payer, amount, kind)
     } else if let Some(bank) = fund_bank(holder) {
         transfer(world, payer, Account::BankFund(bank), amount, kind)
+    } else if let Some(purse) = holder_purse(holder) {
+        transfer(world, payer, purse, amount, kind)
     } else if holder < 0 {
         transfer_to_nation_households(world, -1 - holder, payer, amount, kind)
     } else {
@@ -385,7 +389,7 @@ impl<'a> Desk<'a> {
         }
         offers_of(self.offers, self.world, self.config(), self.turn);
         let mut left = count;
-        for buyer in share_buyers(self.world, self.config(), self.offers, nation) {
+        for buyer in share_buyers(self.world, self.config(), nation) {
             let n = left.min(buyer.available(self.world, self.offers) / price);
             if n <= 0 {
                 continue;

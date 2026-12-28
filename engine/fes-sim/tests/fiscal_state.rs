@@ -660,7 +660,7 @@ fn an_issue_never_sells_more_than_was_asked() {
     };
     let mut offers = offers_now(&sim);
     offers.groups.fill(0);
-    offers.funds.fill(0);
+    drain_funds(&mut sim.context_mut().world, 0);
     for (g, offer) in [(postal, 10_000), (other, 100)] {
         offers.groups[g] = offer;
         sim.context_mut().world.get_mut::<GroupTable>().cash[g] = offer;
@@ -704,7 +704,7 @@ fn no_part_of_the_desks_split_falls_as_the_amount_grows() {
     for round in 0..40 {
         let mut offers = offers_now(&sim);
         offers.groups.fill(0);
-        offers.funds.fill(0);
+        drain_funds(&mut sim.context_mut().world, 0);
         for &g in groups.iter().chain([&postal]) {
             offers.groups[g] = draw(600);
             sim.context_mut().world.get_mut::<GroupTable>().cash[g] = draw(800);
@@ -766,7 +766,7 @@ fn a_buyer_short_of_coins_leaves_no_one_above_their_offer() {
     (groups.cash[postal as usize], groups.cash[trade as usize]) = (400, 2_000);
     let mut offers = offers_now(&sim);
     offers.groups.fill(0);
-    offers.funds.fill(0);
+    drain_funds(&mut sim.context_mut().world, NATION);
     for bank in [postal, trade] {
         offers.groups[bank as usize] = 1_000;
     }
@@ -812,7 +812,7 @@ fn the_desks_room_ends_at_what_is_offered() {
         "{room} is no more than offered"
     );
     offers.groups.fill(0);
-    offers.funds.fill(0);
+    drain_funds(&mut sim.context_mut().world, 0);
     assert_eq!(desk_room_of(&sim, 0, &mut offers), 0);
 }
 

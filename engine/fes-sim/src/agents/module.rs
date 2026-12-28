@@ -6,6 +6,7 @@ use super::facilities::FacilityTable;
 use super::genetics::MerchantGenetics;
 use super::groups::{GroupTable, GuildMembershipTable};
 use super::licenses::LicenseTable;
+use super::local_rule::LocalRule;
 use super::merchants::AgentTable;
 use super::player::PlayerState;
 use super::private_banks::types::set_type_policies;
@@ -21,6 +22,7 @@ use crate::module::{Module, SimBuilder};
 use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable};
+use fes_data::database::GameDatabase;
 use std::sync::Arc;
 
 /// Registers the agents tables. Requires the world and economy modules; registers the production system.
@@ -41,14 +43,7 @@ impl Module for AgentsModule {
     fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
         let db = Arc::clone(&b.services.database);
         let seed = b.world.get::<SimClock>().seed;
-        let nodes = b.services.get::<NodeTable>();
-        let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
-        b.world.add(Research {
-            tree: ResearchTree::at_start(&db, nations),
-        })?;
-        b.world.add(TradeState::at_start(&db))?;
-        let methods = StartMethods::new(&db, nodes);
-        b.services.add(methods)?;
+        add_eras(b, &db)?;
         let nodes = b.services.get::<NodeTable>();
         let mut player = if db.config.world_prehistory_weeks > 0 {
             PlayerState::new(nodes)
@@ -104,6 +99,8 @@ impl Module for AgentsModule {
         let calendar = b.services.get();
         super::start::crops::seed(&mut b.world, calendar, &db);
         super::start::balances::seed(&mut b.world, nodes, b.services.get(), calendar, &db)?;
+        let rule = LocalRule::at_start(&b.world, nodes, &db.config);
+        b.world.add(rule)?;
         super::private_banks::found(b)?;
         let nodes = b.services.get::<NodeTable>();
         seed_money(&mut b.world, nodes, &db.config);
@@ -121,6 +118,18 @@ impl Module for AgentsModule {
         b.world.add(books)?;
         register_systems(b)
     }
+}
+
+/// What is known and in trade, and by which methods the world starts.
+fn add_eras(b: &mut SimBuilder, db: &GameDatabase) -> Result<(), SimError> {
+    let nodes = b.services.get::<NodeTable>();
+    let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
+    let methods = StartMethods::new(db, nodes);
+    b.world.add(Research {
+        tree: ResearchTree::at_start(db, nations),
+    })?;
+    b.world.add(TradeState::at_start(db))?;
+    b.services.add(methods)
 }
 
 fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {

@@ -7,7 +7,9 @@ use super::bond_desk::{
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
+use super::investing::holder_purse;
 use super::land::LandState;
+use super::private_banks::fund::fund_bank;
 use super::private_banks::types::share_buyers;
 use super::requests::RequestBoard;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
@@ -31,6 +33,13 @@ const EARNINGS_YEARS_ASKED: i64 = 2;
 /// C# `ShareTable.Households(nation)`.
 pub fn households_holder(nation: i32) -> i32 {
     -1 - nation
+}
+
+/// The nation whose households `holder` is in `ShareTable`: no group, player, fund, house or crown.
+pub(crate) fn holder_nation(holder: i32) -> Option<i32> {
+    let other =
+        holder == PLAYER_HOLDER || fund_bank(holder).is_some() || holder_purse(holder).is_some();
+    (holder < 0 && !other).then_some(-1 - holder)
 }
 
 /// The static tables the price rules read.
@@ -561,8 +570,8 @@ pub(crate) fn take_issue(
     sentiment: i32,
 ) -> i64 {
     offers_of(offers, world, config, turn);
-    let buyers = share_buyers(world, config, offers, nation);
-    let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
+    let buyers = share_buyers(world, config, nation);
+    let offered: i64 = buyers.iter().map(|b| b.offer(world, offers)).sum();
     let mut left = want.min(willing(offered, sentiment));
     let mut taken = 0;
     for buyer in buyers {

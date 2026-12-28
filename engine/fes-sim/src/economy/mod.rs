@@ -12,6 +12,7 @@ pub mod fiscal;
 pub mod fiscal_math;
 pub mod fiscal_year;
 pub mod hoards;
+pub mod house_demand;
 pub mod household_cash;
 pub mod households;
 pub mod layout;

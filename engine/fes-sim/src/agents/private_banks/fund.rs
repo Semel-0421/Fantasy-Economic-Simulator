@@ -5,10 +5,11 @@ use super::PrivateBanks;
 use crate::agents::asset_prices::{share_price, venture_price, Refs};
 use crate::agents::columns::{read_list, write_col};
 use crate::agents::credit::{BondOffers, BondTable};
-use crate::agents::purses::PurseState;
+use crate::agents::investing;
 use crate::agents::{ShareTable, ShortTable};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
+use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
 use crate::stats::{read_account_code, transfer, write_account_code, Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
@@ -38,6 +39,8 @@ pub struct FundUnits {
     pub fund: Vec<i32>,
     pub holder: Vec<Account>,
     pub units: Vec<i64>,
+    /// The row of each holding; not saved, built again on a load.
+    rows: BTreeMap<(i32, Account), usize>,
 }
 
 /// Venture shares the funds hold (`agents.fund_venture_shares`, version 1).
@@ -71,18 +74,41 @@ impl FundTable {
 }
 
 impl FundUnits {
+    /// The row of `holder`'s units in row `fund` of the funds.
+    pub fn row(&self, fund: usize, holder: Account) -> Option<usize> {
+        self.rows.get(&(fund as i32, holder)).copied()
+    }
+
+    fn held(&self, fund: usize, holder: Account) -> i64 {
+        self.row(fund, holder).map_or(0, |row| self.units[row])
+    }
+
     /// The units `holder` has in each of `funds` funds.
-    fn held_by(&self, holder: Account, funds: usize) -> Vec<i64> {
-        let mut held = vec![0; funds];
-        for (u, _) in self
-            .holder
-            .iter()
-            .enumerate()
-            .filter(|&(_, &h)| h == holder)
-        {
-            held[self.fund[u] as usize] += self.units[u];
+    pub(crate) fn held_by(&self, holder: Account, funds: usize) -> Vec<i64> {
+        (0..funds).map(|fund| self.held(fund, holder)).collect()
+    }
+
+    fn units_mut(&mut self, fund: usize, holder: Account) -> &mut i64 {
+        let key = (fund as i32, holder);
+        let row = *self.rows.entry(key).or_insert(self.fund.len());
+        if row == self.fund.len() {
+            self.fund.push(key.0);
+            self.holder.push(holder);
+            self.units.push(0);
         }
-        held
+        &mut self.units[row]
+    }
+
+    fn index(&mut self) {
+        let keys = self.fund.iter().copied().zip(self.holder.iter().copied());
+        self.rows = keys.enumerate().map(|(row, key)| (key, row)).collect();
+    }
+
+    /// Whether every row is the only one of its fund and holder, and found by them.
+    fn is_indexed(&self) -> bool {
+        let mut keys = self.fund.iter().zip(&self.holder).enumerate();
+        self.rows.len() == self.fund.len()
+            && keys.all(|(row, (&fund, &holder))| self.rows.get(&(fund, holder)) == Some(&row))
     }
 }
 
@@ -148,6 +174,7 @@ impl Component for FundUnits {
         self.holder = (0..self.fund.len())
             .map(|_| read_account_code(r))
             .collect::<Result<_, _>>()?;
+        self.index();
         Ok(())
     }
 }
@@ -274,25 +301,19 @@ fn price_at(units: i64, value: impl FnOnce() -> i64) -> Fx {
     }
 }
 
-fn units_row(world: &mut WorldState, fund: usize, holder: Account) -> usize {
-    let units = world.get_mut::<FundUnits>();
-    let found =
-        (0..units.fund.len()).find(|&u| units.fund[u] == fund as i32 && units.holder[u] == holder);
-    found.unwrap_or_else(|| {
-        units.fund.push(fund as i32);
-        units.holder.push(holder);
-        units.units.push(0);
-        units.fund.len() - 1
-    })
-}
-
 /// The units `holder` has in fund row `fund`.
 pub fn units_held(world: &WorldState, fund: usize, holder: Account) -> i64 {
-    let units = world.get::<FundUnits>();
-    (0..units.fund.len())
-        .filter(|&u| units.fund[u] == fund as i32 && units.holder[u] == holder)
-        .map(|u| units.units[u])
-        .sum()
+    world.get::<FundUnits>().held(fund, holder)
+}
+
+/// What `purse` can pay with, at least 0. The crown's opens only to rules that name it, so
+/// `Account::spendable` does not show it.
+pub(crate) fn coins_of(world: &WorldState, purse: Account) -> i64 {
+    let coins = match purse {
+        Account::CrownPurse(nation) => world.get::<Fiscal>().crown[nation as usize],
+        _ => purse.spendable(world).unwrap_or(0),
+    };
+    coins.max(0)
 }
 
 /// The whole units `coins` buy at a unit price of `price` (raw `Fx`).
@@ -300,7 +321,8 @@ pub fn units_for(coins: i64, price: i64) -> i64 {
     if price <= 0 {
         return 0;
     }
-    (i128::from(coins.max(0)) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64
+    let units = i128::from(coins.max(0)) * i128::from(Fx::ONE_RAW) / i128::from(price);
+    units.min(i128::from(i64::MAX)) as i64
 }
 
 /// The most units whose worth at a unit price of `price` (raw `Fx`), rounded down, is no more
@@ -322,14 +344,24 @@ pub fn worth_of(units: i64, price: i64) -> i64 {
 /// units are sized first: coins that buy no whole unit are not taken, and what is left over a
 /// whole unit stays in the fund. A fund worth nothing with units out sells none.
 pub fn subscribe(world: &mut WorldState, fund: usize, holder: Account, coins: i64) -> i64 {
+    subscribe_counted(world, fund, holder, coins).0
+}
+
+/// `subscribe`, with the units bought and the coins paid.
+pub(crate) fn subscribe_counted(
+    world: &mut WorldState,
+    fund: usize,
+    holder: Account,
+    coins: i64,
+) -> (i64, i64) {
     let (bank, price) = {
         let funds = world.get::<FundTable>();
         (funds.bank[fund], funds.price[fund])
     };
-    let coins = coins.min(holder.spendable(world).unwrap_or(0)).max(0);
+    let coins = coins.clamp(0, coins_of(world, holder));
     let units = units_for(coins, price);
     if units <= 0 {
-        return 0;
+        return (0, 0);
     }
     let paid = transfer(
         world,
@@ -342,10 +374,9 @@ pub fn subscribe(world: &mut WorldState, fund: usize, holder: Account, coins: i6
     if let Account::Households(node) = holder {
         world.get_mut::<HouseholdCash>().saved_year[node as usize] += paid;
     }
-    let row = units_row(world, fund, holder);
-    world.get_mut::<FundUnits>().units[row] += units;
+    *world.get_mut::<FundUnits>().units_mut(fund, holder) += units;
     world.get_mut::<FundTable>().units[fund] += units;
-    units
+    (units, paid)
 }
 
 /// A fund could not pay a redemption in full this week: the units asked and those it paid. One
@@ -382,7 +413,7 @@ impl Redeemed {
         })
     }
 
-    fn add(&mut self, other: Self) {
+    pub(crate) fn add(&mut self, other: Self) {
         self.asked += other.asked;
         self.units += other.units;
         self.paid += other.paid;
@@ -428,8 +459,7 @@ pub fn redeem_counted(
     if let Account::Households(node) = holder {
         world.get_mut::<HouseholdCash>().saved_year[node as usize] -= paid;
     }
-    let row = units_row(world, fund, holder);
-    world.get_mut::<FundUnits>().units[row] -= units;
+    *world.get_mut::<FundUnits>().units_mut(fund, holder) -= units;
     world.get_mut::<FundTable>().units[fund] -= units;
     Redeemed { asked, units, paid }
 }
@@ -501,8 +531,8 @@ pub(crate) fn raise_bank_fund_coins(
     }
 }
 
-/// Each week: the unit prices, then the fee, then the households' subscriptions from idle money
-/// and their redemptions when short (rules P1–P6).
+/// Each week: the unit prices, then the fee, then the funds' short sales, then what the households
+/// buy and give back (rules P1–P6, `investing`).
 pub(super) fn step(ctx: &mut SimContext) {
     let turn = ctx.turn();
     let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
@@ -532,28 +562,7 @@ pub(super) fn step(ctx: &mut SimContext) {
     for fund in 0..count {
         super::fund_shorts::short_step(world, &mut offers, (r, turn), fund);
     }
-    let keep = i64::from(db.config.bond_keep_weeks);
-    let mut redeemed = vec![Redeemed::default(); count];
-    let nations = world.get::<PurseState>().nation_nodes.clone();
-    for (nation, nodes) in nations.iter().enumerate() {
-        let Some(fund) = chosen_fund(world, &db.config, nation as i32) else {
-            continue;
-        };
-        for &node in nodes {
-            let n = node as usize;
-            let (cash, desired) = {
-                let c = world.get::<HouseholdCash>();
-                (c.cash[n], c.desired[n])
-            };
-            let spare = cash - keep * desired;
-            let holder = Account::Households(node);
-            if spare > 0 {
-                subscribe(world, fund, holder, db.config.bond_buy_share.mul_int(spare));
-            } else if spare < 0 {
-                redeem_holdings(world, &mut offers, (r, turn), holder, -spare, &mut redeemed);
-            }
-        }
-    }
+    let redeemed = investing::households(world, &mut offers, (r, turn));
     let funds = world.get::<FundTable>();
     let short: Vec<_> = (0..count)
         .filter_map(|fund| redeemed[fund].short(funds.bank[fund], true, turn))
@@ -564,33 +573,9 @@ pub(super) fn step(ctx: &mut SimContext) {
     }
 }
 
-/// A node short by `short` coins gives back units of each fund it holds, worth up to that.
-fn redeem_holdings(
-    world: &mut WorldState,
-    offers: &mut BondOffers,
-    (r, turn): (Refs, i32),
-    holder: Account,
-    short: i64,
-    redeemed: &mut [Redeemed],
-) {
-    let mut left = short;
-    let all_held = world.get::<FundUnits>().held_by(holder, redeemed.len());
-    for ((fund, tally), held) in redeemed.iter_mut().enumerate().zip(all_held) {
-        if held <= 0 || left <= 0 {
-            continue;
-        }
-        let price = world.get::<FundTable>().price[fund];
-        let units = held.min(units_for(left, price.max(1)));
-        let worth = worth_of(units, price);
-        raise_coins(world, offers, (r, turn), fund, worth);
-        let got = redeem_counted(world, fund, holder, units);
-        tally.add(got);
-        left -= got.paid;
-    }
-}
-
-/// Whether the loaded funds are whole: one fund per bank, every index in range, no amount
-/// negative, only funds holding coins, and the holders' units adding up to each fund's.
+/// Whether the loaded funds are whole: one fund per bank, every index in range, one row per fund
+/// and holder, no amount negative, only funds holding coins, and the holders' units adding up to
+/// each fund's.
 pub(super) fn funds_are_sound(world: &WorldState, banks: &PrivateBanks) -> bool {
     let (Some(funds), Some(units), Some(ventures)) = (
         world.try_get::<FundTable>(),
@@ -622,6 +607,7 @@ pub(super) fn funds_are_sound(world: &WorldState, banks: &PrivateBanks) -> bool 
             .enumerate()
             .all(|(g, &c)| c >= 0 && (c == 0 || funds.of_bank(g as i32).is_some()));
     if !rows_hold
+        || !units.is_indexed()
         || units.fund.iter().any(|&f| fund_of(f).is_none())
         || units.units.iter().any(|&u| u < 0)
         || (0..ventures.fund.len()).any(|v| {

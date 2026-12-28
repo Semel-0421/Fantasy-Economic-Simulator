@@ -243,6 +243,13 @@ pub struct AssetMarkets {
     pub idle: Vec<i64>,
     /// Per stock market: the coins of the week's new short sales (negative) and buy-backs.
     pub short_flow: Vec<i64>,
+    /// Per stock market: the weighed coins that households, houses and the crown put into fund
+    /// units this week, less what they took out. The market's step of the same week uses them up,
+    /// so they are not saved.
+    pub invest_flow: Vec<i64>,
+    /// Per stock market: what its funds' units were worth before the week's buying and selling,
+    /// by which `invest_flow` is weighed; as short-lived as that.
+    pub fund_worth: Vec<i64>,
     /// Per book.
     pub debt: Vec<i64>,
     /// Per book, what the postal and the trade bank of its nation lent; `debt` is their sum
@@ -288,6 +295,8 @@ impl AssetMarkets {
             published_short_interest: vec![0; count],
             idle: vec![0; count],
             short_flow: vec![0; continent_count],
+            invest_flow: vec![0; continent_count],
+            fund_worth: vec![0; continent_count],
             debt: vec![0; books],
             debt_by_bank: vec![[0; 2]; books],
             written_off: vec![0; nation_count],

@@ -116,6 +116,8 @@ pub enum TransferKind {
     PartnerDistribution,
     /// What the estate of a bankrupt merchant pays on a claim already written off.
     EstateRecovery,
+    /// What a house or the crown pays another holder for a bond.
+    BondSale,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

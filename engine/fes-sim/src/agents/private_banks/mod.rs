@@ -251,8 +251,8 @@ pub(crate) fn found(b: &mut SimBuilder) -> Result<(), SimError> {
 }
 
 /// Refuses a save whose banks are not banks, whose vaults do not hold their customers' coins, whose
-/// money orders are not held in full, that names a lender there is not, or whose time deposits, funds
-/// or margin debt do not add up. Every other check may look banks up, so this one comes first.
+/// money orders are not held in full, that names a lender or a holder there is not, or whose time
+/// deposits, funds or margin debt do not add up. Every other check may look banks up, so this one comes first.
 pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let Some(banks) = ctx.world.try_get::<PrivateBanks>() else {
         return Ok(());
@@ -300,6 +300,7 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         || !ctx.world.get::<MoneyOrders>().are_full(&ctx.world)
         || !term::terms_are_sound(&ctx.world, config, banks)
         || !fund::funds_are_sound(&ctx.world, banks)
+        || !super::investing::holders_are_sound(&ctx.world)
         || !banks_are_sized(banks)
         || !shares::shares_are_sound(&ctx.world, banks)
         || !markets_hold

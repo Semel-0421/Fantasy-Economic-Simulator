@@ -942,6 +942,7 @@ fn right_not_taken_up_goes_to_the_funds_next_week() {
         d.paid_issue_facility(f, (Account::Facility(f as i32), coins))
     });
     sim.step().expect("step");
+    fill_funds(&mut sim, 1_000_000);
     sim.step().expect("step");
     assert!(capital(&sim).right(fac(f)).is_none());
     let funds: i64 = banks(&sim)

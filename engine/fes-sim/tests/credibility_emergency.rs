@@ -525,7 +525,7 @@ fn a_small_lack_of_buyers_counts_and_the_desks_rounding_does_not() {
             turn,
             houses: vec![0; ctx.world.get::<HouseholdCash>().cash.len()],
             groups: vec![0; ctx.world.get::<GroupTable>().count()],
-            funds: vec![0; ctx.world.get::<FundTable>().count()],
+            ..BondOffers::default()
         };
         for (i, &g) in buyers.iter().enumerate() {
             offers.groups[g] = offer;

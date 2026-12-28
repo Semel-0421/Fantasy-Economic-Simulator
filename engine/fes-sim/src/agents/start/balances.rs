@@ -65,10 +65,12 @@ pub(crate) fn seed(
         })
         .collect();
     seed_column(world, Account::Facility, cash);
-    let nobles =
-        world
-            .get::<NobleState>()
-            .opening_purses(nodes, world.get::<HouseholdState>(), &db.config);
+    let nobles = world.get::<NobleState>().opening_purses(
+        nodes,
+        world.get::<HouseholdState>(),
+        &db.config,
+        db.config.start_noble_purse_weeks,
+    );
     seed_column(world, Account::Noble, nobles);
 
     let (demand, _) = solve(db, nodes, world, db.era());

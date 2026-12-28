@@ -5,16 +5,46 @@
 - `agents/investing.rs`: `FundMove`, `fund_move`, the holder ids (`house_holder`, `crown_holder`, `holder_house`, `holder_purse`), the week of households, houses and crown purses, and `holders_are_sound` for the load. `fund::step` calls `households`; `PrivateBankSystem` calls `investing::step` right after it.
 - `agents/bond_buyer.rs`: `Buyer`, moved out of `bond_desk.rs` (now 1,404 lines), with `House` and `Crown`.
 - `FundUnits` finds a holding through an index. The index is rebuilt on load and checked by `funds_are_sound`.
-- `AssetMarkets.invest_flow`: filled and used up in the same week, so it is not saved.
+- `AssetMarkets.invest_flow`: filled and used up in the same week, so it is not saved. Its divisor: next section.
 - Transfer kind `BondSale` (tag 52).
 
-## Rule to look at: I4 meets a small market value
+## I4: the flow is weighed against the funds too
 
-I4 is built as written, and in the sample world it drives the stock markets hard. From week 0 the premium rises by its weekly bound of 3% almost every week: 1.00 to 1.47 in the first quarter, about 2.0 in week 29. With the flow's weight at 0 it stands at 1.01 and 1.11 in the same weeks.
+As first built, I4 divided the flow by `market_value`, which counts what households hold **directly** (shares, ventures) and leaves out the funds. In the sample world that was 7,000 to 10,000 coins against a weighed flow of 3,000 to 13,000 a week, and the premium rose by its weekly bound of 3% almost every week.
 
-The cause is the base. `reprice` divides the flow by `market_value`, which counts what households hold **directly** (shares, ventures). It leaves out what they hold through funds. In the sample world that is about 7,000 to 10,000 coins against a weighed flow of 3,000 to 13,000 a week.
+The lead decided on 12-29 to divide `invest_flow` by `market_value` plus the value of the continent's funds. It is built in a commit of its own:
 
-Proposal: divide `invest_flow` by the market value plus the value of the continent's funds. A lower `invest.flow_weight_permille` also works, but only for one size of world. I changed neither. The full-scale data were not looked at.
+- `AssetMarkets.fund_worth`: units times unit price of the continent's funds, noted at the start of `investing::households`, so after the week's pricing and fee and before any buying. It is used up with `invest_flow` in the same week and not saved.
+- `reprice` gets the two flows with their own divisors. Short sales and margin credit keep `market_value` alone.
+- A market without direct holdings is repriced when its funds hold something.
+
+Premium of the sample world, by week. Both columns come from the same tree, with only the divisor switched:
+
+| Week | Continent 1, old | Continent 1, new | Continent 2, old | Continent 2, new |
+|---|---|---|---|---|
+| 0 | 1.001 | 1.001 | 1.030 | 1.030 |
+| 1 | 1.001 | 1.001 | 1.061 | 1.061 |
+| 2 | 1.002 | 1.002 | 1.093 | 1.084 |
+| 3 | 1.002 | 1.002 | 1.125 | 1.098 |
+| 4 | 1.003 | 1.003 | 1.159 | 1.110 |
+| 5 | 1.004 | 1.004 | 1.194 | 1.122 |
+| 6 | 1.004 | 1.004 | 1.230 | 1.132 |
+| 7 | 1.005 | 1.005 | 1.267 | 1.141 |
+| 8 | 1.005 | 1.005 | 1.305 | 1.149 |
+| 9 | 1.006 | 1.006 | 1.344 | 1.156 |
+| 10 | 1.007 | 1.007 | 1.384 | 1.163 |
+| 11 | 1.009 | 1.009 | 1.426 | 1.168 |
+| 12 | 1.040 | 0.979 | 1.468 | 1.173 |
+| 29 | 1.040 | 1.192 | 2.353 | 1.593 |
+
+The first version of this report gave about 2.0 for week 29; that was measured on the tree of Task 3 as first committed. With the flow's weight at 0 the premium stood at 1.01 and 1.11 in weeks 12 and 29.
+
+For the balancing:
+
+- While the funds are small the price still rises fast: at the 3% bound in the first two weeks on continent 2, and in weeks 13 to 15 on continent 1, whose funds start to fill in week 11.
+- One premium now has two divisors: the same coin weighs less when it is placed in units than when it is sold short.
+
+Continent 1 has no direct holdings from week 13 on. The old rule left its price standing at 1.040; now it moves with the funds alone.
 
 ## Decisions
 
@@ -40,11 +70,10 @@ Set-up repaired, checks unchanged. I found the causes by switching off the parts
 | Test | Cause | Repair |
 |---|---|---|
 | `right_not_taken_up_goes_to_the_funds_next_week` | households no longer all buy units, so the fund had no coins left for the last share | funds filled again before the second week |
-| `share_income_is_taxed_at_the_year_end` | the premium is already 2.0 in week 30, so setting it to 2 made no gain | set to 4 |
-| `forced_buy_back_is_lent_by_the_margin_bank` | same: 4 was no longer far enough above the sale price | premium set to 1 before the sale |
 | `a_week_without_a_clearing_has_no_shortage` | **Task 2**: houses pay less in wages, so the towns had too little to wish for anything | towns given coins |
 | `a_full_fund_stops_with_the_same_sales` | **Task 2**: same, no household could buy a borrowed share | households given coins |
-| `the_lender_is_paid_a_fee_each_week` | share price 1,242,698 at a premium of 1.9; the deposit did not cover the margin | larger deposit |
+
+Taken back with the new divisor, because the old set-up brings the case about again: `share_income_is_taxed_at_the_year_end`, `forced_buy_back_is_lent_by_the_margin_bank`, `the_lender_is_paid_a_fee_each_week`, and the added shares in the new test `buying_lifts_and_selling_presses_the_next_price`.
 
 Not a set-up: `cash_fields_have_no_direct_runtime_writes` (its list of lines that are no coins: the bond offers of the crown, and a moved line), `the_merchant_exit_kinds_survive_a_save` (new kind), `a_nation_with_no_buyer_left_is_passed_over` (now also with houses and crowns on offer), `a_house_lives_on_its_tax_aid_and_capital` (`BondSale` is no income). `BondOffers` literals and one import follow the new fields.
 
@@ -55,6 +84,7 @@ Not a set-up: `cash_fields_have_no_direct_runtime_writes` (its list of lines tha
 - 19 new tests in `investing_types.rs`, run first against stubs: all 19 failed, 15 for the missing feature and 4 on a test helper that could not read the crown purse. In the first run with the code 4 failed on their own set-up; repaired.
 - Whole suite, run once: 3,712 run, 3,709 passed, 3 failed, 97 skipped. The three: the write guard and the lender's fee (both in the table and list above), and `every_test_file_is_listed`, which saw a scratch file of mine that is gone.
 - After the repairs, the task's tests and those of the touched code, the three among them: 1,261 run, all passed.
+- With the new divisor of I4: three new tests in `investing_types.rs`. All three failed before the code, two of them partly on their own set-up, which I repaired. The tests of the touched code: 724 run, all passed. fmt and clippy clean.
 - 1 against 8 workers: sample world, 26 weeks, all 80 save sections compared each week, no difference.
 - `cargo fmt --check` and clippy with `-D warnings` clean.
 
@@ -65,7 +95,7 @@ Not a set-up: `cash_fields_have_no_direct_runtime_writes` (its list of lines tha
 
 ## For the next tasks
 
-- **Task 5:** `Fiscal.crown_received` counts every payment into the crown purse. Units given back and bond principal would count as income there unless their kinds are left out.
+- **Task 5:** `Fiscal.crown_received` leaves out what only comes back (`only_comes_back` in `fiscal.rs`): units given back, bonds sold, bond principal. A new kind of that sort has to join it.
 - **Task 5:** the crown's sale can use `UnitDesk::redeem_for`, then `invest::sell_bonds` with `crown_holder`.
 - **Task 10:** the share table already pays and values a house as a holder; no code puts one there yet.
 - In week 1 of the sample world the towns hold about half the coins they held before Task 2, because houses spend 600 permille of their spending on goods.

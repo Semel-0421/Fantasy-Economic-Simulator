@@ -12,11 +12,14 @@ use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::merchant_vehicles::{CART, WAGON};
 use fes_sim::agents::orders::{DemandForecast, OrderTable};
 use fes_sim::agents::player::PlayerState;
+use fes_sim::agents::policy_system::POLICY_LICENSED_GOODS;
 use fes_sim::agents::production::bankruptcy::FacilityBankrupt;
 use fes_sim::agents::requests::RequestBoard;
 use fes_sim::agents::research::usable;
 use fes_sim::agents::{AgentTable, BankState, GroupTable, PurseState};
 use fes_sim::commands::facility::RepurposeFacility;
+use fes_sim::commands::licenses::{BuyLicense, Lobby};
+use fes_sim::commands::trade::BuyGoods;
 use fes_sim::economy::pricing::fresh::FreshGroups;
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::prices::{price_cells, PriceCellTotals, PricePeriod};
@@ -395,6 +398,49 @@ fn merchants_start_on_a_vehicle_the_world_knows() {
     assert!(known.contains(&CART) && !known.contains(&WAGON));
     assert_eq!(known, start((1, 1)));
     assert!(start((2, 4)).contains(&WAGON), "era 2 knows the wagon");
+}
+
+#[test]
+fn the_player_cannot_trade_license_or_lobby_for_a_good_nobody_knows() {
+    let mut sim = build_in((1, 4), 42);
+    let spirits = mid(&sim, "spirits");
+    let table = nodes(&sim);
+    let is_seat = |&n: &i32| table.is_seat(n) && table.level_of(n) == WorldLevel::City;
+    let home = (0..table.count() as i32)
+        .find(is_seat)
+        .expect("a core town");
+    let continent = table.continent[home as usize] as usize;
+    let nation = table.ancestor_at(home, WorldLevel::Nation);
+    let world = &mut sim.context_mut().world;
+    let player = world.get_mut::<PlayerState>();
+    player.node = home;
+    player.coins[continent] += 1_000_000;
+    common::credibility::add_supply(world, continent, 1_000_000);
+    common::banks::found_player_company(&mut sim);
+    let licence = BuyLicense { good: spirits.0 };
+    let lobby = Lobby {
+        nation,
+        policy: POLICY_LICENSED_GOODS,
+        direction: 1,
+        amount: 100,
+        base_good: spirits.base_index(),
+    };
+    let order = BuyGoods {
+        good: spirits.0,
+        quantity: 1,
+        pay_from_deposit: false,
+    };
+    let answers = |sim: &Simulation| {
+        let ctx = sim.context();
+        let known = views::goods(ctx)[spirits.0 as usize].known;
+        let order = order.validate(ctx).reject().expect("none on the shelf");
+        assert_eq!(order.text == "Unknown good.", !known);
+        [licence.validate(ctx), lobby.validate(ctx)]
+    };
+    let unknown = CommandResult::Error("Unknown good.".into());
+    assert_eq!(answers(&sim), [unknown.clone(), unknown]);
+    know_all(&mut sim, 2);
+    assert_eq!(answers(&sim), [CommandResult::Ok, CommandResult::Ok]);
 }
 
 /// No market carries the goods of `category` by its level.

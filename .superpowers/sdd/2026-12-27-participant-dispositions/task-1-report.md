@@ -36,7 +36,7 @@ No rule of the plan was found that the code no longer fits.
 ## Checks
 
 - 11 tests in fes-sim (6 in `dispositions_types.rs`, 5 beside the code), 4 in `fes-data/tests/dispositions.rs`: all pass.
-- The tests were written before the code but first run with it. To see that they can fail, four faults were put in (founder's style not set, rows drawn again, load check off, firm's style shown): 5 tests failed, each for its own fault. Then the faults were taken out.
+- The tests were written before the code but first run with it. To see that they can fail, four faults were put in (founder's style not set, rows drawn again, load check off, firm's style shown): 5 tests failed, every fault in at least one. Then the faults were taken out.
 - fes-data whole and the tests of the touched code (groups, hiring, succession, bank shares, houses, saves, views): 823 passed, 0 failed.
 - `cargo fmt --check` clean; clippy with `-D warnings` clean.
 - No older test was changed.
@@ -44,3 +44,10 @@ No rule of the plan was found that the code no longer fits.
 ## Not checked
 
 The whole suite, and 1 against 8 workers: both after Task 3, as ordered.
+
+## Repairs after the review
+
+1. **A closed firm showed its founder's style.** The view now decides by what may be shown: wholesaler, trade bank and guild with their style, trading company and carrier with `None`, every other kind no line. Test: `a_firm_that_closes_takes_its_founders_style_with_it` (carrier, then estate, then closed).
+2. **A style the kind does not have passed the load.** It is refused after the load, where groups and types can be read together (`styles_are_sound`, called with the other checks of `read_sections`): 2 for a wholesaler or guild, any style for a kind without a choice, more styles than groups. An estate and a closed company may keep their founder's. Test: `a_style_its_kind_does_not_have_is_refused_at_load`.
+
+Both tests failed first. Types, saves, successions and closings: 351 passed; format and clippy clean.

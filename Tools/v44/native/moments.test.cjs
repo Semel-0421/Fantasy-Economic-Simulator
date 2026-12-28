@@ -219,7 +219,11 @@ async function test(){
     await page.waitForSelector('#trip')
     assert.match(await page.innerText('#trip'),/목적지 · 항구/)
     assert(!await page.isVisible('dialog'),'the quote must not cover the road')
-    assert(await page.locator('#trip img').evaluateAll(all=>all.every(img=>img.complete&&img.naturalWidth===128)))
+    const widths=await page.locator('#trip img').evaluateAll(images=>Promise.all(images.map(async img=>{
+      await img.decode()
+      return img.naturalWidth
+    })))
+    assert.deepEqual(widths,[128,128])
     await page.waitForTimeout(1500)
     assert.match(await page.innerText('#trip small'),/^2주차 · 1주 남음 · 출발 비용 6 실버 · 통행증 3 실버$/)
     await shot(page,'trip')

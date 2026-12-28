@@ -22,6 +22,8 @@
 //!   by the nearest region of the continent that can (the lowest common ancestor decides, then the
 //!   map order). Where several types make a good, the demand is split evenly. An exclusive
 //!   specialty is sized by the continent's whole demand and spread over the regions with its tag.
+//! - A type runs one method on a continent, that of `StartMethods`; where continents differ, each
+//!   method is sized like a type of its own.
 //! - A facility's runs are the demand divided by its level-1 weekly output, times the region's
 //!   balance factor, applied to the count only (the inputs a facility asks for come from the
 //!   unscaled need, so the factor does not compound up the chain; the one exception is a primary
@@ -34,6 +36,7 @@
 //!   outnumber the slots of its nodes (`producers.*`), the type with the most facilities rises a
 //!   level at a time up to the era's cap; the slots are a soft cap that never goes below one
 //!   facility per type, and what still does not fit is placed beyond them (spec 7.6).
+use super::methods::StartMethods;
 use crate::agents::demand_forecast::at_anchor;
 use crate::agents::investment::output_scale;
 use crate::clock::SimClock;
@@ -82,6 +85,8 @@ pub fn regions(nodes: &NodeTable) -> Vec<Region> {
 pub struct Placement {
     pub region: usize,
     pub facility_def: i32,
+    /// The era of the method they start with.
+    pub method: u8,
     pub count: i32,
     pub level: i32,
 }
@@ -137,9 +142,10 @@ pub fn balance_permille(seed: u64, region: usize, def: i32, raise: i32, spread: 
     1000 + raise + draw
 }
 
-/// A facility type reduced to base goods.
+/// A facility type and a method it starts with, reduced to base goods.
 struct DefInfo {
     index: i32,
+    method: u8,
     tier: usize,
     exclusive: bool,
     round_up: bool,
@@ -160,13 +166,31 @@ fn merged(lines: &[RecipeLine], skip: &[(usize, i64)]) -> Vec<(usize, i64)> {
     by_good.into_iter().collect()
 }
 
-fn def_infos(db: &GameDatabase) -> Vec<DefInfo> {
+impl DefInfo {
+    fn placed(&self, region: usize, count: i32, level: i32) -> Placement {
+        Placement {
+            region,
+            facility_def: self.index,
+            method: self.method,
+            count,
+            level,
+        }
+    }
+
+    fn is_of(&self, placement: &Placement) -> bool {
+        (self.index, self.method) == (placement.facility_def, placement.method)
+    }
+}
+
+fn def_infos(db: &GameDatabase, methods: &StartMethods) -> Vec<DefInfo> {
     let mut out = Vec::new();
     let tools = db
         .try_get_good("hand_tools", QualityGrade::Mid)
         .map(|g| g.base_index() as usize);
-    for def in db.start_types() {
-        let recipe = &db.recipes[def.method(db.era()).recipe];
+    let each = |def| methods.of_type(def).into_iter();
+    let types = db.start_types();
+    for (def, method) in types.flat_map(|def| each(def.index).map(move |method| (def, method))) {
+        let recipe = &db.recipes[method.recipe];
         if recipe.outputs.is_empty() {
             continue;
         }
@@ -180,6 +204,7 @@ fn def_infos(db: &GameDatabase) -> Vec<DefInfo> {
         }
         out.push(DefInfo {
             index: def.index,
+            method: method.era,
             tier: def.tier as usize,
             exclusive: def.terrain_mask & db.exclusive_tag_mask() != 0,
             round_up: tools.is_some_and(|g| outs.iter().any(|&(good, _)| good == g)),
@@ -501,7 +526,8 @@ impl<'a> Model<'a> {
         regions: &[Region],
         era: u8,
     ) -> Self {
-        let defs = def_infos(db);
+        let methods = StartMethods::new(db, nodes);
+        let defs = def_infos(db, &methods);
         let goods = db.good_count() / QualityGrade::COUNT;
         let continents = nodes.continent_count() as usize;
         let mut model = Self {
@@ -520,7 +546,7 @@ impl<'a> Model<'a> {
             defs,
         };
         model.index_regions(nodes, regions);
-        model.index_defs(nodes, regions);
+        model.index_defs(nodes, regions, &methods);
         model.set_balance(nodes, regions, world.get::<SimClock>().seed);
         model
     }
@@ -540,7 +566,7 @@ impl<'a> Model<'a> {
         }
     }
 
-    fn index_defs(&mut self, nodes: &NodeTable, regions: &[Region]) {
+    fn index_defs(&mut self, nodes: &NodeTable, regions: &[Region], methods: &StartMethods) {
         let mut slots = 0;
         for d in 0..self.defs.len() {
             self.slot_start.push(slots);
@@ -548,17 +574,25 @@ impl<'a> Model<'a> {
             for (o, &(good, _)) in self.defs[d].outs.iter().enumerate() {
                 self.makers[good].push((d, o));
             }
-            self.mark_eligible(d, nodes, regions);
+            self.mark_eligible(d, nodes, regions, methods);
         }
     }
 
-    fn mark_eligible(&mut self, d: usize, nodes: &NodeTable, regions: &[Region]) {
-        let def = &self.db.facilities[self.defs[d].index as usize];
+    fn mark_eligible(
+        &mut self,
+        d: usize,
+        nodes: &NodeTable,
+        regions: &[Region],
+        methods: &StartMethods,
+    ) {
+        let info = &self.defs[d];
+        let def = &self.db.facilities[info.index as usize];
         for (r, region) in regions.iter().enumerate() {
-            if !super::spawn::sites(def, nodes, region).is_empty() {
+            let c = nodes.continent[region.city as usize];
+            let is_way = methods.of(c, info.index).era == info.method;
+            if is_way && !super::spawn::sites(def, nodes, region).is_empty() {
                 self.eligible[d * regions.len() + r] = true;
-                let c = nodes.continent[region.city as usize] as usize;
-                self.can_stand[d * self.continents + c] = true;
+                self.can_stand[d * self.continents + c as usize] = true;
             }
         }
     }
@@ -622,9 +656,7 @@ impl Model<'_> {
         }
         if out.iter().any(|p| {
             regions.contains(&p.region)
-                && self.makers[g]
-                    .iter()
-                    .any(|&(d, _)| self.defs[d].index == p.facility_def)
+                && self.makers[g].iter().any(|&(d, _)| self.defs[d].is_of(p))
         }) {
             return;
         }
@@ -636,12 +668,7 @@ impl Model<'_> {
                 .map(|r| (d, r))
         });
         if let Some((d, region)) = site {
-            out.push(Placement {
-                region,
-                facility_def: self.defs[d].index,
-                count: 1,
-                level: 1,
-            });
+            out.push(self.defs[d].placed(region, 1, 1));
         }
     }
 
@@ -738,13 +765,7 @@ impl Model<'_> {
         let levels = self.levels_for(slots_cap.0, slots_cap.1, tier, &wanted, &defs);
         for ((&d, &n), &level) in defs.iter().zip(&wanted).zip(&levels) {
             let count = count_at(n, level, self.db, self.defs[d].round_up) as i32;
-            let facility_def = self.defs[d].index;
-            out.extend((count > 0).then_some(Placement {
-                region: r,
-                facility_def,
-                count,
-                level,
-            }));
+            out.extend((count > 0).then(|| self.defs[d].placed(r, count, level)));
         }
     }
 
@@ -753,7 +774,7 @@ impl Model<'_> {
         let mut supply = vec![0; self.regions * self.goods];
         let config = &self.db.config;
         for p in placements {
-            let def = self.defs.iter().find(|d| d.index == p.facility_def);
+            let def = self.defs.iter().find(|d| d.is_of(p));
             let scale = output_scale(p.level, config).raw();
             for &(good, qty) in def.map_or(&[][..], |d| &d.outs) {
                 supply[p.region * self.goods + good] +=

@@ -1,5 +1,5 @@
 //! Native free-mode trades. Only the session owner commits or rolls back a turn.
-use fes_data::{InMemoryDataSource, MapDef, database::GameDatabase};
+use fes_data::{EraSpan, InMemoryDataSource};
 use fes_sim::{
     SimEventRecord, Simulation, SimulationBuilder,
     commands::{
@@ -37,6 +37,7 @@ macro_rules! data_set {
             "map_tiles.csv",
             "market_profiles.csv",
             "recipes.csv",
+            "research.csv",
             "specialties.csv"
         )
     };
@@ -55,15 +56,26 @@ pub(crate) fn scenario_definitions() -> InMemoryDataSource {
     data_set!("fullscale")
 }
 
-fn free_world(large: bool) -> Result<(GameDatabase, MapDef), String> {
-    let data = if large {
+/// The last era a free game holds; a scenario holds the first alone.
+const FREE_LAST: u8 = 4;
+
+fn free_data(large: bool) -> InMemoryDataSource {
+    if large {
         scenario_definitions()
     } else {
         definitions()
+    }
+}
+
+/// A new free game that starts in era `start`.
+fn free_world(large: bool, start: u8) -> Result<Simulation, String> {
+    let span = EraSpan {
+        start,
+        last: FREE_LAST,
     };
-    let db = GameDatabase::load(&data).map_err(|e| e.to_string())?;
-    let map = MapDef::load(&data).map_err(|e| e.to_string())?;
-    Ok((db, map))
+    SimulationBuilder::from_data_in(&free_data(large), span, 1)
+        .and_then(SimulationBuilder::build)
+        .map_err(|e| e.to_string())
 }
 
 fn cash(purse: &PurseView) -> Result<i64, String> {
@@ -102,17 +114,11 @@ pub struct Game(pub(crate) Simulation);
 
 impl Game {
     pub fn new() -> Result<Self, String> {
-        SimulationBuilder::from_data(&definitions(), 1)
-            .and_then(SimulationBuilder::build)
-            .map(Self)
-            .map_err(|e| e.to_string())
+        free_world(false, 1).map(Self)
     }
 
     pub fn large() -> Result<Self, String> {
-        SimulationBuilder::from_data(&scenario_definitions(), 1)
-            .and_then(SimulationBuilder::build)
-            .map(Self)
-            .map_err(|e| e.to_string())
+        free_world(true, 1).map(Self)
     }
 
     #[cfg(test)]
@@ -121,8 +127,7 @@ impl Game {
     }
 
     pub fn restore(bytes: &[u8], large: bool) -> Result<Self, String> {
-        let (db, map) = free_world(large)?;
-        let sim = Simulation::load(db, map, bytes).map_err(|e| e.to_string())?;
+        let sim = Simulation::open(&free_data(large), bytes).map_err(|e| e.to_string())?;
         if sim.world().get::<fes_sim::SimClock>().seed != 1 {
             return Err("Unexpected free-mode seed".into());
         }
@@ -336,7 +341,7 @@ mod tests {
     #[test]
     fn large_free_routes_connect_only_usable_ports() -> Result<(), String> {
         use std::collections::HashSet;
-        let (_, map) = free_world(true)?;
+        let map = fes_data::MapDef::load(&free_data(true)).map_err(|e| e.to_string())?;
         assert!(map.tiles.as_ref().is_some_and(|tiles| tiles.land.is_some()));
         let ports: HashSet<_> = map
             .nodes
@@ -363,6 +368,27 @@ mod tests {
         for key in crate::session::STORY_VILLAGES {
             assert!(map.nodes.iter().any(|node| node.key == key));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_free_save_finds_its_own_eras() -> Result<(), String> {
+        let last = |game: &Game| game.0.context().services.database.last_era();
+        let game = Game::new()?;
+        assert_eq!(last(&game), FREE_LAST);
+        assert_eq!(last(&Game::from_bytes(&game.bytes()?)?), FREE_LAST);
+
+        let first_era_alone = |data: &InMemoryDataSource| {
+            let sim = SimulationBuilder::from_data(data, 1).and_then(SimulationBuilder::build);
+            sim.map(|sim| sim.save()).map_err(|e| e.to_string())
+        };
+        let older = first_era_alone(&definitions())?;
+        assert_eq!(last(&Game::from_bytes(&older)?), 1);
+
+        let mut other = definitions();
+        let config = include_str!("../../../../data/free/config.csv");
+        other.add("config.csv", &format!("{config}\nstart.stock_weeks,1\n"));
+        assert!(Game::from_bytes(&first_era_alone(&other)?).is_err());
         Ok(())
     }
 

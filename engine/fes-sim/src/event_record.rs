@@ -133,6 +133,7 @@ event_records! {
     MarketHeated => crate::agents::asset_markets::MarketHeated,
     MerchantBankrupt => crate::agents::merchants::MerchantBankrupt,
     MerchantVehicleBought => crate::agents::order_system::MerchantVehicleBought,
+    MethodChanged => crate::agents::eras::MethodChanged,
     MiningRightGranted => crate::economy::mining_rights::MiningRightGranted,
     MiningRightLapsed => crate::economy::mining_rights::MiningRightLapsed,
     NationMinted => crate::economy::coinage_system::NationMinted,

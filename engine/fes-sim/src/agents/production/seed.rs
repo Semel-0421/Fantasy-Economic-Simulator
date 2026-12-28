@@ -12,7 +12,7 @@ use crate::economy::{HouseholdCash, MarketFlows, MarketStore};
 use crate::stats::series::idle::IdleWeek;
 use crate::stats::Account;
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances, WorldState};
-use fes_core::Fx;
+use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{RecipeDef, RecipeLine};
 use std::collections::BTreeMap;
@@ -109,54 +109,97 @@ pub fn seed_cost(
     if db.config.request_store_cap_weeks < 1 {
         return None;
     }
-    let nodes = services.get::<NodeTable>();
-    let roads = services.get::<RoadDistances>();
-    let markets = world.get::<MarketStore>();
-    let store = world.get::<InputStore>();
-    let home = nodes.continent[site.node as usize];
-    let buyer = Account::Facility(site.facility as i32);
     debug_assert!(
         taken.is_empty() || site.facility >= world.get::<FacilityTable>().count(),
         "a shared seed ledger is for new sites only"
     );
+    let store = world.get::<InputStore>();
     let bonus = db.config.facility_expansion_bonus.raw();
     let capacity = capacity_output(site.efficiency.raw(), site.level, bonus);
-    let (mut cost, mut took) = (0, SeedTaken::new());
-    // The site's own lots an earlier seed line of the same good took, by cell.
-    let mut own_took = SeedTaken::new();
+    let mut basket = Basket::new(world, services, (site.facility, site.node), taken);
     for line in recipe.inputs.iter().filter(|line| is_seed(recipe, line)) {
         let held: i64 = input_grades(line.good.0)
             .iter()
             .map(|&g| store.held(site.facility, g))
             .sum();
-        let mut left = (Fx::mul_int_raw(i64::from(line.quantity), capacity.raw()) - held).max(0);
-        for (_, cell, haul) in input_sources(nodes, markets, roads, site.node, line.good) {
-            if left == 0 {
-                break;
-            }
-            let (others, own) =
-                markets.buyable_units(cell, buyer, |owner| sells_to(world, nodes, home, owner));
-            let promised = taken.get(&cell).copied().unwrap_or(0) + took.get(&cell).unwrap_or(&0);
-            let others = (i64::from(others) - promised).max(0);
-            let own = (i64::from(own) - own_took.get(&cell).copied().unwrap_or(0)).max(0);
-            let units = left.min(others + own);
-            if units > 0 {
-                let from_own = own.min(units);
-                cost +=
-                    (units - from_own) * i64::from(markets.price[cell]) + units * i64::from(haul);
-                *took.entry(cell).or_default() += units - from_own;
-                *own_took.entry(cell).or_default() += from_own;
-                left -= units;
-            }
-        }
-        if left > 0 {
+        let need = Fx::mul_int_raw(i64::from(line.quantity), capacity.raw()) - held;
+        if basket.add(line.good, need.max(0)) > 0 {
             return None;
         }
     }
+    let Basket { cost, took, .. } = basket;
     for (cell, units) in took {
         *taken.entry(cell).or_default() += units;
     }
     Some(cost)
+}
+
+/// What a facility would buy from the shelves in reach now, as `ProductionJob::buy_from` buys:
+/// nearest market first, its own lots for nothing, the road paid for every unit.
+pub(super) struct Basket<'a> {
+    world: &'a WorldState,
+    services: &'a Services,
+    buyer: Account,
+    node: i32,
+    /// Units of others promised before, by cell.
+    promised: &'a SeedTaken,
+    took: SeedTaken,
+    own_took: SeedTaken,
+    pub cost: i64,
+}
+
+impl<'a> Basket<'a> {
+    pub fn new(
+        world: &'a WorldState,
+        services: &'a Services,
+        (facility, node): (usize, i32),
+        promised: &'a SeedTaken,
+    ) -> Self {
+        Self {
+            world,
+            services,
+            buyer: Account::Facility(facility as i32),
+            node,
+            promised,
+            took: SeedTaken::new(),
+            own_took: SeedTaken::new(),
+            cost: 0,
+        }
+    }
+
+    /// Adds `units` of a good in any grade; the units the reach lacks.
+    pub fn add(&mut self, good: GoodId, units: i64) -> i64 {
+        let (nodes, roads) = (self.services.get(), self.services.get::<RoadDistances>());
+        let markets = self.world.get::<MarketStore>();
+        let mut left = units;
+        for (_, cell, haul) in input_sources(nodes, markets, roads, self.node, good) {
+            if left == 0 {
+                break;
+            }
+            let (others, own) = self.on_offer(nodes, cell);
+            let units = left.min(others + own);
+            if units > 0 {
+                let from_own = own.min(units);
+                let price = i64::from(markets.price[cell]);
+                self.cost += (units - from_own) * price + units * i64::from(haul);
+                *self.took.entry(cell).or_default() += units - from_own;
+                *self.own_took.entry(cell).or_default() += from_own;
+                left -= units;
+            }
+        }
+        left
+    }
+
+    /// Units of other sellers and of its own in `cell`, less those promised or in the basket.
+    fn on_offer(&self, nodes: &NodeTable, cell: usize) -> (i64, i64) {
+        let home = nodes.continent[self.node as usize];
+        let sells = |owner| sells_to(self.world, nodes, home, owner);
+        let markets = self.world.get::<MarketStore>();
+        let (others, own) = markets.buyable_units(cell, self.buyer, sells);
+        let of = |ledger: &SeedTaken| ledger.get(&cell).copied().unwrap_or(0);
+        let others = i64::from(others) - of(self.promised) - of(&self.took);
+        (others.max(0), (i64::from(own) - of(&self.own_took)).max(0))
+    }
 }
 
 /// The job's `eligible_owner` read from the world: whether `owner` sells to a facility on
@@ -224,7 +267,7 @@ fn seed_params(world: &WorldState, db: &GameDatabase) -> JobParams {
 }
 
 /// Runs `act` on a production job over the world's columns whose only lines are facility `f`'s.
-fn with_job<R>(
+pub(super) fn with_job<R>(
     world: &mut WorldState,
     services: &Services,
     db: &GameDatabase,
@@ -302,7 +345,7 @@ fn with_job<R>(
             journal: &mut taken.journal,
             metal_allowance: &BTreeMap::new(),
             metal: &mut metal,
-            // A seed purchase is no weekly run: it records no lack and counts no unit for one.
+            // Such a purchase is no weekly run: it records no lack and counts no unit for one.
             facility_lack: &mut LackBook::default(),
             #[cfg(feature = "testing")]
             staged: None,

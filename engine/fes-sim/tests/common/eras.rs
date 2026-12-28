@@ -3,6 +3,7 @@ use super::credibility::add_supply;
 use super::{clear_market_cell, market_seller, sample_config};
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
+use fes_data::defs::RecipeLine;
 use fes_data::research::Tech;
 use fes_data::EraSpan;
 use fes_sim::agents::{
@@ -97,11 +98,16 @@ pub fn open_rows(sim: &Simulation, key: &str) -> Vec<usize> {
 /// The sample world of two known eras in which nothing works but one workshop of each of `kinds`,
 /// all at one place, beside empty shelves. Gives their rows, in table order as in `kinds`.
 pub fn still_place(kinds: &[&str]) -> (Simulation, Vec<usize>) {
+    still_in(ERAS, kinds)
+}
+
+/// `still_place` in a world that holds `span`; two eras are known.
+pub fn still_in(span: (u8, u8), kinds: &[&str]) -> (Simulation, Vec<usize>) {
     let still = [
         "production.variance_permille,0",
         "facility.output_wage_permille,0",
     ];
-    let mut sim = build_with(ERAS, 42, &still);
+    let mut sim = build_with(span, 42, &still);
     know_all(&mut sim, 2);
     let (first, db) = (open_rows(&sim, "bakery")[0], db(&sim));
     let table = sim.context_mut().world.get_mut::<FacilityTable>();
@@ -137,4 +143,22 @@ pub fn made<const N: usize>(sim: &Simulation, keys: [&str; N]) -> [i64; N] {
         let of_good = cells.filter(|(&good, _)| GoodId(good).base_index() == base);
         of_good.map(|(_, &units)| units).sum()
     })
+}
+
+/// What `price_by_grade` asks for a unit: more for a better grade, so that a quality aid pays.
+fn price(good: GoodId) -> i64 {
+    100 * (1 + good.grade() as i64)
+}
+
+/// The lines of a run at `price_by_grade`.
+pub fn worth(lines: &[RecipeLine]) -> i64 {
+    let each = |l: &RecipeLine| i64::from(l.quantity) * price(l.good);
+    lines.iter().map(each).sum()
+}
+
+/// Every market asks the same for a grade, whatever the good.
+pub fn price_by_grade(sim: &mut Simulation) {
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    let cells = markets.price.iter_mut().zip(&markets.cell_good);
+    cells.for_each(|(asked, &good)| *asked = price(GoodId(good)) as i32);
 }

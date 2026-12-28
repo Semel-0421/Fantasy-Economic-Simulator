@@ -37,6 +37,7 @@ pub mod land;
 pub mod ledger;
 pub mod licenses;
 pub mod loans;
+pub mod local_rule;
 pub mod lod;
 pub mod lod_system;
 pub mod merchant_generation;

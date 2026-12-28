@@ -12,6 +12,7 @@ use super::private_banks::fund::{
     FundTable, FundUnits, Redeemed,
 };
 use super::private_banks::invest::{sell_bonds, Seller};
+use super::private_banks::PrivateBanks;
 use super::purses::PurseState;
 use super::{AssetMarkets, NobleState, ShareTable};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -322,12 +323,25 @@ impl<'a> UnitDesk<'a> {
     }
 }
 
+/// I4: notes what each stock market's funds are worth, before the week's buying and selling.
+fn note_fund_worth(world: &mut WorldState) {
+    let (funds, purses) = (world.get::<FundTable>(), world.get::<PurseState>());
+    let banks = world.get::<PrivateBanks>();
+    let mut worth = vec![0; world.get::<AssetMarkets>().continent_count];
+    for (fund, &bank) in funds.bank.iter().enumerate() {
+        let continent = purses.continent_of(banks.nation_of(bank) as usize);
+        worth[continent as usize] += worth_of(funds.units[fund], funds.price[fund]);
+    }
+    world.get_mut::<AssetMarkets>().fund_worth = worth;
+}
+
 /// The households' week; what they redeemed, by fund.
 pub(super) fn households(
     world: &mut WorldState,
     offers: &mut BondOffers,
     (r, turn): (Refs, i32),
 ) -> Vec<Redeemed> {
+    note_fund_worth(world);
     let nations = world.get::<PurseState>().nation_nodes.clone();
     let mut desk = UnitDesk::new(world, offers, (r, turn));
     for (nation, nodes) in nations.iter().enumerate() {

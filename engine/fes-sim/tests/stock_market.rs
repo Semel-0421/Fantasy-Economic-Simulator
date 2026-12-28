@@ -507,6 +507,7 @@ fn licence_is_per_continent() {
 #[test]
 fn forced_buy_back_is_lent_by_the_margin_bank() {
     let (mut sim, f, _, continent, bank) = short_world(0);
+    markets(&mut sim).premium[continent] = Fx::ONE.raw();
     let price = share_price(sim.world(), refs(&sim), f as usize);
     let open = sim.context().services.database.config.short_open_share;
     let world = &mut sim.context_mut().world;
@@ -737,7 +738,7 @@ fn share_income_is_taxed_at_the_year_end() {
     };
     assert_eq!(code_of(&buy, &sim), None);
     buy.apply(sim.context_mut());
-    markets(&mut sim).premium[continent] = Fx::from_int(2).raw();
+    markets(&mut sim).premium[continent] = Fx::from_int(4).raw();
     let sell = SellShare {
         facility: f,
         count: 4,

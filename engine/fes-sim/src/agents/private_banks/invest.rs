@@ -85,8 +85,8 @@ fn bonds_of(world: &WorldState, holder: i32) -> Vec<(usize, i32, i64)> {
 
 /// Sells `seller`'s bonds, row by row, until `need` coins came in. It asks for at least
 /// `LEAST_BOND_PART`, so more than `need` can come in, and passes over smaller rows and the rows
-/// of a nation where no buyer has room for that much.
-fn sell_bonds(
+/// of a nation's state or of its companies where no buyer has room for that much.
+pub(crate) fn sell_bonds(
     world: &mut WorldState,
     offers: &mut BondOffers,
     (config, turn): (&SimulationConfig, i32),
@@ -100,15 +100,17 @@ fn sell_bonds(
             break;
         }
         let nation = issuer_nation(world, issuer);
-        if face < LEAST_BOND_PART || spent.contains(&nation) {
+        // Some buyers take no state's bonds; no group is the last company.
+        let any = if issuer < 0 { -1 } else { i32::MAX };
+        if face < LEAST_BOND_PART || spent.contains(&(nation, any)) {
             continue;
         }
         let amount = face.min((need - raised).max(LEAST_BOND_PART));
         let at = (turn, issuer, nation);
         let sold = resell(world, offers, config, at, (seller.account, amount), row);
         raised += sold;
-        if sold < amount && !resale_has_room(world, offers, (nation, -1), seller.account) {
-            spent.insert(nation);
+        if sold < amount && !resale_has_room(world, offers, (nation, any), seller.account) {
+            spent.insert((nation, any));
         }
     }
     raised
@@ -164,6 +166,8 @@ mod tests {
     use crate::agents::bond_desk::offers_of;
     use crate::agents::groups::is_bank;
     use crate::agents::private_banks::fund::FundTable;
+    use crate::agents::NobleState;
+    use crate::economy::fiscal::Fiscal;
     use fes_core::DetRandom;
 
     /// `sell_bonds` when it asked the buyers again for every row.
@@ -216,21 +220,29 @@ mod tests {
                 })
                 .collect();
             let rich = [300, 90_000][round % 2];
+            let nodes = world.get::<PurseState>().node_float.len();
+            // The state's and the companies' bonds run out of buyers apart.
+            let safe = |rng: &mut DetRandom| i64::from(rng.next_int(8) == 0) * draw(rng, rich);
             let offered = BondOffers {
                 turn: 0,
-                houses: vec![0; world.get::<PurseState>().node_float.len()],
+                houses: vec![0; nodes],
                 groups: (0..groups).map(|_| draw(&mut rng, rich)).collect(),
                 funds: (0..world.get::<FundTable>().count())
                     .map(|_| draw(&mut rng, rich))
                     .collect(),
+                nobles: (0..nodes).map(|_| safe(&mut rng)).collect(),
+                crown: (0..states).map(|_| draw(&mut rng, rich)).collect(),
             };
             let coins: Vec<i64> = (0..groups).map(|_| draw(&mut rng, 120_000)).collect();
+            let purses: Vec<i64> = (0..nodes).map(|_| draw(&mut rng, 120_000)).collect();
             let need = 1 + draw(&mut rng, 300_000);
             let raised = [0, 1].map(|i| {
                 let ctx = sims[i].context_mut();
                 let (world, config) = (&mut ctx.world, &ctx.services.database.config);
                 *world.get_mut::<BondTable>() = holdings(&rows, group_holder(bank));
                 world.get_mut::<GroupTable>().cash.clone_from(&coins);
+                world.get_mut::<NobleState>().cash.clone_from(&purses);
+                world.get_mut::<Fiscal>().crown = purses[..states as usize].to_vec();
                 let seller = Seller {
                     account: Account::Group(bank),
                     bond_holder: group_holder(bank),
@@ -242,7 +254,8 @@ mod tests {
                 let bonds = world.get::<BondTable>();
                 let mut bought = bonds.holder.iter().zip(&bonds.face);
                 assert!(bought.all(|(&h, &f)| h == seller.bond_holder || f >= LEAST_BOND_PART));
-                (raised, offers.groups, offers.funds, world.hash())
+                let left = [offers.groups, offers.funds, offers.nobles, offers.crown];
+                (raised, left, world.hash())
             });
             assert_eq!(raised[0], raised[1], "round {round}");
             rests += usize::from(raised[0].0 > 0 && raised[0].0 < need);

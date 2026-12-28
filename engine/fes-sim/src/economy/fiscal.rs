@@ -366,6 +366,7 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::Subsidy
         | K::ShareIssue
         | K::BondRedeem
+        | K::BondSale
         | K::Loan
         | K::Deposit
         | K::Withdraw

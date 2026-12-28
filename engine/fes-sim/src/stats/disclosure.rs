@@ -1,7 +1,7 @@
 use super::aggregate::{NodeFlows, QuarterStats};
 use super::{Account, TransferKind};
 use crate::agents::bank_npc::merchant_borrower;
-use crate::agents::credit_system::BOND_PLAYER_HOLDER;
+use crate::agents::bond_desk::holder_group;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::intermediation::DebtKind;
 use crate::agents::production::job::bill_holder_facility;
@@ -378,9 +378,8 @@ fn add_bond_balances(w: &WorldState, rates: &Rates<'_>, out: &mut [Balance]) {
         if issuer >= 0 {
             out[issuer as usize].bonds += bonds.face[r] + bonds.interest[r];
         }
-        let fund = crate::agents::private_banks::fund::fund_bank(bonds.holder[r]).is_some();
-        if bonds.holder[r] < 0 && bonds.holder[r] != BOND_PLAYER_HOLDER && !fund {
-            let g = (!bonds.holder[r]) as usize;
+        if let Some(group) = holder_group(bonds.holder[r]) {
+            let g = group as usize;
             let from = if issuer < 0 {
                 purses.continent_of((!issuer) as usize) as usize
             } else {
@@ -556,6 +555,7 @@ fn add_native_cash(flow: &mut [i128; 4], postings: &NodeFlows) {
             let target = match kind {
                 ShareIssue | BondIssue | Loan | Construction if sign < 0 => &mut *investing,
                 BondRedeem if sign > 0 => &mut *investing,
+                BondSale => &mut *investing,
                 ShareIssue | BondIssue | BondRedeem | Loan | Repay | Seeding => &mut *financing,
                 Transfer | Deposit | Withdraw | WriteOff | Mint | Seizure => &mut *unclassified,
                 _ => &mut *operating,

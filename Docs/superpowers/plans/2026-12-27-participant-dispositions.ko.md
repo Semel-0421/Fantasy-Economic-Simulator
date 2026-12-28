@@ -229,7 +229,7 @@ pub(crate) fn step(ctx: &mut SimContext);              // houses and crown purse
 - 왕실 금고, `nation % 13` 주에: 남겨 둘 돈은 국고의 목표입니다. 그 위의 절반을 왕의 투자 유형에 따라 씁니다. 안전형은 그 돈을 `BondOffers.crown`에 넣습니다. 지분을 돌려주고 채권을 되팔려고 내놓는 것은 국고에 돈이 필요할 때뿐입니다(과제 5). 자기 지갑을 채우려고 팔지는 않습니다. 금고는 매주 5%로 보물을 사므로(`crown_purchases`), 그렇게 하면 분기마다 지분이 보물로 바뀝니다.
 - 플레이어가 파는 주식에 대한 나라 가계의 매수 주문(순서 U, 그때 들어와 있다면 `HouseholdBid`)은 유형으로 거르지 않습니다.
 - `noble_outflow`는 이 과제가 사는 것을 뺍니다(P-m). 과제 5, 6, 9, 10이 같은 판정에 자기 지급을 더합니다.
-- I4: 이 규칙으로 넣은 돈에서 뺀 돈을 빼고 `flow_weight_permille`을 곱해 `invest_flow`에 더합니다. `week`가 `short_flow`처럼 그것을 `net`에 더하고 비웁니다.
+- I4: 이 규칙으로 넣은 돈에서 뺀 돈을 빼고 `flow_weight_permille`을 곱해 `invest_flow`에 더합니다. `week`가 `short_flow`처럼 그것을 `net`에 더하고 비웁니다. **[Lead 12-29]** 이 흐름은 시장 가치에 그 대륙 펀드들의 가치(그 주에 사고팔기 전의 지분 수 x 지분 값)를 더한 값으로 나눕니다. 돈은 펀드로 들어가는데 시장 가치는 펀드를 세지 않아서, 시장 가치만으로 나누면 결과가 세계의 크기에 매이기 때문입니다.
 - `FundUnits`에 행을 찾는 `BTreeMap<(i32, Account), usize>`를 둡니다. 열 때 다시 만들고 저장하지 않습니다. `units_row`, `units_held`, `held_by`가 그것을 읽고 `funds_are_sound`가 확인합니다.
 
 - [ ] **1단계: 실패하는 시험:**

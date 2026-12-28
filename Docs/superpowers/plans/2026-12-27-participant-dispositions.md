@@ -229,7 +229,7 @@ pub(crate) fn step(ctx: &mut SimContext);              // houses and crown purse
 - Crown purse, in week `nation % 13`: keep is the treasury's target; half of what is above goes by the king's investing type; safe puts it into `BondOffers.crown`. It gives units back, and offers its bonds for resale, only when the treasury needs the coins (Task 5). It does not sell to refill itself: it spends 5% a week on treasure (`crown_purchases`), so that would turn units into treasure quarter by quarter.
 - The bid of a nation's households for shares that a player sells (order U, `HouseholdBid`, if it is in by then) is not filtered by type.
 - `noble_outflow` leaves out what this task buys (P-m); Tasks 5, 6, 9 and 10 add their payments to the same test.
-- I4: coins put in less coins taken out by these rules, times `flow_weight_permille`, add to `invest_flow`; `week` adds it to `net` and clears it, as it does with `short_flow`.
+- I4: coins put in less coins taken out by these rules, times `flow_weight_permille`, add to `invest_flow`; `week` adds it to `net` and clears it, as it does with `short_flow`. **[Lead 12-29]** This flow is divided by the market value plus the value of the continent's funds (units times unit price, before the week's buying and selling), because the money goes into the funds, which the market value does not count, so that against the market value alone the result hung on the size of the world.
 - `FundUnits` gets a `BTreeMap<(i32, Account), usize>` of rows, rebuilt on load, not saved. `units_row`, `units_held` and `held_by` read it. `funds_are_sound` checks it.
 
 - [ ] **Step 1: failing tests:**

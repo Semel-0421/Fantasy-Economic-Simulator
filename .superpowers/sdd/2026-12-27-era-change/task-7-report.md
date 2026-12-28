@@ -79,3 +79,34 @@ Commit `f46cb8c6`, the repair asked for in the review of task 7. It replaces the
 | `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` | clean |
 | `cargo nextest run --workspace --all-features` | 3659 run, 3659 passed, 97 skipped |
 | Nothing changes at (1, 1), 26 weeks, sample/42/8 against `b54a8dc1` | 78 sections, 0 differ |
+
+## Addition: a founder builds in the machines it owns
+
+Commit `09feae16`, the repair of finding F1 of the review of package B.
+
+`FirstCosts.machines` is `Option<(Machines, i64)>`, as in `MethodChange`. `total` adds the coins; `buy` buys whenever
+it is `Some`, and what the quote names, not what the row of the facility would need by now.
+
+**The same pattern elsewhere in the package** (a price of 0 read as nothing to do), looked for in all that tasks 4 to 7
+added and in every caller of `FirstCosts`, `buy_seed` and `Machines::buy`: no second place skips a purchase.
+
+| Place | What a 0 does there |
+|---|---|
+| `MethodChange::carry_out` | the purchase hangs on `Some`, not on the coins |
+| `seed.rs`, `buy_seed` | only the question whether the cash is enough is left out; the seed is taken |
+| `investment.rs`, `repurpose` | only the transfer of the coins is left out; `first.buy` runs |
+| `state_projects.rs`, `opening_costs` | only the look at the reserve is left out, a rule older than this package; `first.buy` runs |
+
+**For Task 9:** `Project` in `investment.rs` keeps `seed` and `fee` as coins and builds its `FirstCosts` without machines.
+A change of use to a later method has to carry the machines there too, and its two gates for a workshop in debt
+(`fee > 0`, `seed > 0`) need none for them, as `Machines::buy` leaves the debt alone.
+
+| Check | Result |
+|---|---|
+| Test first: `a_founder_uses_up_the_machines_it_owns` | failed: the 26 gears stayed on the shelf. Now they are gone, the cash is unchanged and a second quote is `None` |
+| `a_quote_for_the_first_method_buys_no_machines` | passed before, by the price check; passes now by the quote |
+| Tests of machines, seed, investment, state projects, subsidies, method change, eras | 200 run, 200 passed |
+| `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` | clean |
+| Nothing changes at (1, 1), 26 weeks, sample/42/8 against `f46cb8c6` | 78 sections, 0 differ |
+
+The whole suite was not run for this commit; the `engine` check runs it on the review head.

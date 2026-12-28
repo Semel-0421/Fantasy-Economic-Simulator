@@ -173,7 +173,8 @@ impl TradeBooks {
 }
 
 /// W3: a dealer has no owner. On what is above its working money it pays the company tax of its
-/// place, and the households of its market get the rest.
+/// place, and the households of its market get the rest. One that bought nothing keeps its coins:
+/// with an empty shelf it could never buy again.
 fn pay_markets(ctx: &mut SimContext, books: &TradeBooks) {
     let services = &ctx.services;
     let nodes = services.try_get::<NodeTable>();
@@ -184,6 +185,7 @@ fn pay_markets(ctx: &mut SimContext, books: &TradeBooks) {
     let debtors = debtors(&ctx.world);
     let groups = ctx.world.get::<GroupTable>();
     let gains: Vec<_> = dealers(groups)
+        .filter(|&dealer| books.bought[dealer] > 0)
         .map(|dealer| (dealer, groups.cash[dealer] - books.keep(dealer, config)))
         .filter(|&(dealer, gain)| gain > 0 && !groups.blocks_new_business(dealer as i32))
         .map(|(dealer, gain)| (Account::Group(dealer as i32), groups.node[dealer], gain))
@@ -194,7 +196,7 @@ fn pay_markets(ctx: &mut SimContext, books: &TradeBooks) {
         let tax = config.tax_company.mul_int(gain);
         let paid = collect_tax(world, nodes, banks, config, market, dealer, tax);
         let homes = Account::Households(market);
-        transfer(world, dealer, homes, gain - paid, TransferKind::ProfitShare);
+        transfer(world, dealer, homes, gain - paid, TransferKind::Dividend);
     }
 }
 

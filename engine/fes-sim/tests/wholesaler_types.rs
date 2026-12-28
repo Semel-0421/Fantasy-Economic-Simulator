@@ -9,12 +9,12 @@ use fes_sim::agents::dispositions::Dispositions;
 use fes_sim::agents::groups::KIND_WHOLESALER;
 use fes_sim::agents::trade_books::{margin_permille, TradeBooks};
 use fes_sim::agents::ventures::VentureSystem;
-use fes_sim::agents::{CargoTable, GroupTable, PlayerState, VentureTable};
+use fes_sim::agents::{CargoTable, GroupTable, NobleState, PlayerState, VentureTable};
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::economy::markets::{dealer_margin, dealer_offer};
 use fes_sim::economy::{HouseholdCash, MarketStore};
-use fes_sim::stats::Account;
-use fes_sim::world::NodeTable;
+use fes_sim::stats::{Account, TransferKind};
+use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{views, Simulation, System, TierSchedule};
 
 const THIN: u8 = 0;
@@ -124,6 +124,55 @@ fn every_path_to_the_dealer_asks_the_same_margin() {
         assert_eq!(player_quote(style), (offer, offer), "the player's sale");
         assert_eq!(venture_sale(style), i64::from(offer), "a venture's cargo");
     }
+}
+
+/// The year's receipts of the dealer's nation, the nobles' coins, and what the dealer's account of
+/// the quarter shows as paid in tax and to the households.
+fn after_payout(sim: &Simulation, dealer: i32) -> [i64; 4] {
+    let node = sim.world().get::<GroupTable>().node[dealer as usize];
+    let services = &sim.context().services;
+    let (nodes, seats) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let nation = seats.nation_of(nodes, node) as usize;
+    let quarter = sim.world().stats_history.quarters.back().unwrap();
+    let paid = |kind| {
+        let accounts = quarter.by_group[dealer as usize].by_node.values();
+        accounts
+            .filter_map(|flows| flows.cash_paid.get(&kind))
+            .sum()
+    };
+    [
+        common::fiscal::fiscal(sim).receipts_year[nation],
+        sim.world().get::<NobleState>().cash.iter().sum(),
+        paid(TransferKind::Tax),
+        paid(TransferKind::Dividend),
+    ]
+}
+
+#[test]
+fn a_payout_is_in_the_week_s_receipts_and_in_the_dealer_s_account() {
+    let mut sim = build_sample(&[]);
+    let node = sim.world().get::<PlayerState>().node;
+    let dealer = dealer_of(&mut sim, node, THIN);
+    for _ in 0..12 {
+        sim.step().unwrap();
+    }
+    sim.context_mut().world.get_mut::<GroupTable>().cash[dealer as usize] = 1_000_000;
+    // The same week twice: once the dealer needs all its coins, once none.
+    let last_week = |bought_coins: i64| {
+        let services = &sim.context().services;
+        let (db, map) = (&services.database, &services.map);
+        let mut sim = Simulation::load((**db).clone(), (**map).clone(), &sim.save()).unwrap();
+        let books = sim.context_mut().world.get_mut::<TradeBooks>();
+        books.bought[dealer as usize] += 1;
+        books.bought_coins[dealer as usize] = bought_coins;
+        sim.step().unwrap();
+        after_payout(&sim, dealer)
+    };
+    let (kept, paid) = (last_week(1_000_000_000), last_week(0));
+    assert_eq!(kept[2..], [0, 0]);
+    let [receipts, nobles, tax, homes] = std::array::from_fn(|i| paid[i] - kept[i]);
+    assert!(tax > 0 && homes > tax, "tax {tax}, households {homes}");
+    assert_eq!(receipts, tax - nobles, "the state's part, in the same week");
 }
 
 #[test]

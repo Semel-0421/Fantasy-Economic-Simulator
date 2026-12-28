@@ -1,6 +1,6 @@
 //! The toll of a territory (dispositions design G1 and G2). The house of its core town moves it by
 //! a step a year, by its type; a noble gets a part of what the territory takes.
-use super::{keep, LocalRule};
+use super::{covers_keep, neighbours, roads_between, toward_mean, LocalRule, Roads};
 use crate::agents::asset_prices::Refs;
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
@@ -14,7 +14,7 @@ use crate::world::{NodeBanks, NodeTable, NodeTolls, RouteTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::config::DispositionRules;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The house that holds the core town of `region`, if that is a town.
 pub fn holder_of(nodes: &NodeTable, nobles: &NobleState, region: i32) -> Option<i32> {
@@ -47,11 +47,6 @@ pub fn toll_move(kind: Ruling, facts: TollFacts) -> i8 {
         },
         Ruling::Matcher => toward_mean(facts.own, facts.neighbours),
     }
-}
-
-/// The way from a step to the mean of others, given by their sum and number; 0 without any.
-fn toward_mean(own: i8, (sum, count): (i64, i64)) -> i8 {
-    (sum - i64::from(own) * count).signum() as i8
 }
 
 /// The most steps a lord's toll may be away from the nation's.
@@ -103,48 +98,39 @@ struct Review<'a> {
     r: Refs<'a>,
     /// By region with people: how many.
     people: BTreeMap<i32, i64>,
-    /// By region in which a road starts: the regions such roads lead to.
-    roads: BTreeMap<i32, BTreeSet<i32>>,
+    /// By region.
+    roads: Roads,
 }
 
 impl<'a> Review<'a> {
     fn new(world: &'a WorldState, r: Refs<'a>, routes: &RouteTable) -> Self {
-        let region = |node: i32| r.nodes.ancestor_at(node, WorldLevel::Region);
-        let mut roads = BTreeMap::<i32, BTreeSet<i32>>::new();
-        for (&from, &to) in routes.from.iter().zip(&routes.to) {
-            roads.entry(region(from)).or_default().insert(region(to));
-        }
         Self {
             world,
             r,
             people: by_region(r.nodes, &world.get::<HouseholdState>().population),
-            roads,
+            roads: roads_between(routes, |node| r.nodes.ancestor_at(node, WorldLevel::Region)),
         }
     }
 
     /// A territory without people or roads stands still.
     fn move_of(&self, land: &Territory) -> i8 {
-        match self.roads.get(&land.region) {
-            Some(roads) if self.people.contains_key(&land.region) => {
-                let kind = self.world.get::<Dispositions>().ruler(land.house);
-                toll_move(kind, self.facts_of(land, roads))
-            }
-            _ => 0,
+        let region = land.region;
+        if !self.people.contains_key(&region) || !self.roads.contains_key(&region) {
+            return 0;
         }
+        let kind = self.world.get::<Dispositions>().ruler(land.house);
+        toll_move(kind, self.facts_of(land))
     }
 
-    fn facts_of(&self, land: &Territory, roads: &BTreeSet<i32>) -> TollFacts {
+    fn facts_of(&self, land: &Territory) -> TollFacts {
         let rule = self.world.get::<LocalRule>();
         let region = land.region as usize;
-        let others = roads.iter().filter(|&&far| far >= 0 && far != land.region);
         TollFacts {
             covers_keep: self.covers_keep(land),
             income: (rule.toll_year[region], rule.toll_last[region]),
             last_dir: rule.toll_dir[region],
             own: rule.toll_step[region],
-            neighbours: others.fold((0, 0), |(sum, count), &far| {
-                (sum + i64::from(rule.toll_step[far as usize]), count + 1)
-            }),
+            neighbours: neighbours(&self.roads, land.region, &rule.toll_step),
         }
     }
 
@@ -153,8 +139,7 @@ impl<'a> Review<'a> {
         if land.is_royal(nodes) {
             return raw_state_excess(self.world, nodes, banks, &db.config, land.nation) >= 0;
         }
-        let purse = self.world.get::<NobleState>().cash[land.house as usize];
-        purse >= keep(self.world, &db.config, land.house)
+        covers_keep(self.world, &db.config, land.house)
     }
 }
 

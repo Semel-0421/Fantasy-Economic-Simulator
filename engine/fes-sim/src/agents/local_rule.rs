@@ -12,14 +12,15 @@ use crate::economy::HouseholdState;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{Account, Record, TransferKind};
-use crate::world::{Component, NodeTable, WorldState};
+use crate::world::{Component, NodeTable, RouteTable, WorldState};
 use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::WorldLevel;
 use fes_data::config::DispositionRules;
 use fes_data::SimulationConfig;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+pub mod relief;
 pub mod toll;
 
 /// One after the national review.
@@ -52,6 +53,7 @@ impl System for LocalRuleSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         if ctx.clock().is_new_year() && ctx.turn() > 0 {
             toll::review(ctx);
+            relief::review(ctx);
         }
         Ok(())
     }
@@ -84,6 +86,10 @@ pub struct LocalRule {
     pub toll_last: Vec<i64>,
     /// By place: what it took in tolls this week.
     pub toll_week: Vec<i64>,
+    /// By place: the steps of its own tax share that the house there forgoes, and how much of
+    /// their necessities the people got last year, in thousandths.
+    pub relief_step: Vec<i8>,
+    pub supply_last: Vec<i64>,
     pub loans: Vec<StateLoan>,
 }
 
@@ -111,6 +117,8 @@ impl LocalRule {
             toll_year: vec![0; nodes.count()],
             toll_last: vec![0; nodes.count()],
             toll_week: vec![0; nodes.count()],
+            relief_step: vec![0; nodes.count()],
+            supply_last: vec![1000; nodes.count()],
             loans: Vec::new(),
         }
     }
@@ -142,6 +150,7 @@ impl LocalRule {
             &self.toll_year,
             &self.toll_last,
             &self.toll_week,
+            &self.supply_last,
         ];
         let (nations, nodes) = (self.stable_weeks.len(), self.income_year.len());
         let rows: BTreeSet<_> = self.loans.iter().map(StateLoan::key).collect();
@@ -155,8 +164,9 @@ impl LocalRule {
 
     fn steps_are_sound(&self, rules: &DispositionRules) -> bool {
         let most = toll::most_steps(rules);
-        let bounds = -most..=most;
-        self.toll_step.iter().all(|step| bounds.contains(step))
+        let (tolls, relief) = (-most..=most, 0..=relief::most_steps(rules));
+        self.toll_step.iter().all(|step| tolls.contains(step))
+            && self.relief_step.iter().all(|step| relief.contains(step))
     }
 
     /// Whether every noble lends to its own nation; `nation_of` is by node.
@@ -192,6 +202,8 @@ impl Component for LocalRule {
         write_col(w, &self.toll_year);
         write_col(w, &self.toll_last);
         write_col(w, &self.toll_week);
+        write_col(w, &self.relief_step);
+        write_col(w, &self.supply_last);
         let _ = w.write_i32(self.loans.len() as i32);
         for loan in &self.loans {
             loan.write(w);
@@ -213,6 +225,8 @@ impl Component for LocalRule {
         read_col(r, &mut self.toll_year)?;
         read_col(r, &mut self.toll_last)?;
         read_col(r, &mut self.toll_week)?;
+        read_col(r, &mut self.relief_step)?;
+        read_col(r, &mut self.supply_last)?;
         let rows = u32::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
         self.loans = (0..rows)
             .map(|_| StateLoan::read(r))
@@ -226,6 +240,36 @@ pub fn keep(world: &WorldState, config: &SimulationConfig, house: i32) -> i64 {
     let income = world.get::<LocalRule>().income_last[house as usize];
     let weeks = config.dispositions.house_keep_weeks;
     (i128::from(income) * i128::from(weeks) / i128::from(WEEKS_PER_YEAR)) as i64
+}
+
+fn covers_keep(world: &WorldState, config: &SimulationConfig, house: i32) -> bool {
+    world.get::<NobleState>().cash[house as usize] >= keep(world, config, house)
+}
+
+/// By a place or land in which a road starts: where such roads lead.
+type Roads = BTreeMap<i32, BTreeSet<i32>>;
+
+/// `land_of` a node: what is its neighbour.
+fn roads_between(routes: &RouteTable, land_of: impl Fn(i32) -> i32) -> Roads {
+    let mut roads = Roads::new();
+    for (&from, &to) in routes.from.iter().zip(&routes.to) {
+        roads.entry(land_of(from)).or_default().insert(land_of(to));
+    }
+    roads
+}
+
+/// The sum of the steps of those at the other end of the roads of `own`, and how many they are.
+fn neighbours(roads: &Roads, own: i32, steps: &[i8]) -> (i64, i64) {
+    let ends = roads.get(&own).into_iter().flatten();
+    let others = ends.filter(|&&far| far >= 0 && far != own);
+    others.fold((0, 0), |(sum, count), &far| {
+        (sum + i64::from(steps[far as usize]), count + 1)
+    })
+}
+
+/// The way from a step to the mean of others, given by their sum and number; 0 without any.
+fn toward_mean(own: i8, (sum, count): (i64, i64)) -> i8 {
+    (sum - i64::from(own) * count).signum() as i8
 }
 
 /// The part of `keep` that has still to last until the next tax, in the year's first week.
@@ -313,8 +357,14 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     };
     let (earned, gates, gifts) = (week(earner), week(gate), week(giver));
     let placed = placed(&ctx.world);
+    // The people start to count anew before the houses review the year.
+    let year_ends = (turn + 1) % WEEKS_PER_YEAR == 0;
+    let supply = year_ends.then(|| relief::supply(ctx.world.get::<HouseholdState>()));
     let nodes = ctx.services.get::<NodeTable>();
     let rule = ctx.world.get_mut::<LocalRule>();
+    if let Some(supply) = supply {
+        rule.supply_last = supply;
+    }
     let tolls = toll::by_region(nodes, &rule.toll_week);
     add(&mut rule.income_year, earned);
     if closes {

@@ -35,12 +35,17 @@ pub fn choose(world: &WorldState, s: &Services, house: i32) -> Option<(LocalWork
 }
 
 /// P-h: whether the years of `payback_years` bring back the price and their upkeep: the house takes
-/// `part` in tolls a year, and the work saves `saved` thousandths of the way.
-pub fn repays(price: i64, (part, saved): (i64, i64), config: &SimulationConfig) -> bool {
+/// `part` in tolls a year, and the work saves `saved` of the `charge` of the way.
+pub fn repays(
+    price: i64,
+    part: i64,
+    (saved, charge): (i64, i64),
+    config: &SimulationConfig,
+) -> bool {
     let years = i128::from(config.dispositions.payback_years);
     let upkeep = i128::from(config.road_upkeep) * i128::from(WEEKS_PER_YEAR);
     let cost = i128::from(price) + years * upkeep;
-    cost * 1000 <= years * i128::from(part) * i128::from(saved)
+    cost * i128::from(charge) <= years * i128::from(part) * i128::from(saved)
 }
 
 /// A house in its land.
@@ -118,7 +123,10 @@ impl<'a> Builder<'a> {
             return false;
         };
         let part = self.toll_part();
-        part > 0 && repays(*price, (part, self.saved(*route, tiles)), self.config)
+        part > 0
+            && self
+                .saved(*route, tiles)
+                .is_some_and(|saved| repays(*price, part, saved, self.config))
     }
 
     /// What the house got of the tolls of its territory in the last whole year; a king's go to the
@@ -144,24 +152,15 @@ impl<'a> Builder<'a> {
         permille(year[region as usize], share)
     }
 
-    /// The part of the travel weeks of a route that paving these tiles saves, in thousandths.
-    fn saved(&self, route: i32, tiles: &[u32]) -> i64 {
-        let (Some(way), Ok(land)) = (
-            self.s.get::<RouteTable>().entry(route as usize),
-            LandSource::of(self.s),
-        ) else {
-            return 0;
-        };
+    /// What paving these tiles saves of the charge of a route, and that charge. Both before they are
+    /// rounded to whole silver, so that a small saving counts as what it is.
+    fn saved(&self, route: i32, tiles: &[u32]) -> Option<(i64, i64)> {
+        let way = self.s.get::<RouteTable>().entry(route as usize)?;
+        let land = LandSource::of(self.s).ok()?;
         let costs = self.s.get::<TileCosts>();
-        let ways = (
-            costs.way(&way.tiles),
-            land.paved_way(costs, &way.tiles, tiles),
-        );
-        let (Some(now), Some(then)) = ways else {
-            return 0;
-        };
-        let (now, then) = (now.half_permille(), then.half_permille());
-        (now - then) * 1000 / now.max(1)
+        let now = costs.way(&way.tiles)?.doubled_charge();
+        let then = land.paved_way(costs, &way.tiles, tiles)?.doubled_charge();
+        Some((now - then, now))
     }
 
     /// What a house at the other end of one of its roads finished last, within a year; of two in

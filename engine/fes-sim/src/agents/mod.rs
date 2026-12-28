@@ -52,6 +52,7 @@ pub mod order_system;
 pub mod orders;
 pub mod places;
 pub mod player;
+pub(crate) mod plots;
 pub mod policy;
 pub mod policy_system;
 pub mod private_banks;

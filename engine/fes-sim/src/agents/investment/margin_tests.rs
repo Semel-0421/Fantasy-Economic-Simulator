@@ -115,7 +115,7 @@ fn a_change_of_use_is_judged_without_the_present_inputs() {
     let offered = |v: &mut Village| {
         with_investor(&mut v.sim, &v.db, |i| {
             let mut uses = i.uses_of(f as usize, false);
-            uses.any(|(def, _)| def.index == maker)
+            uses.any(|new| new.def.index == maker && i.ways(&new).next().is_some())
         })
     };
     v.plan(own, low);
@@ -129,8 +129,7 @@ fn a_change_of_use_is_judged_without_the_present_inputs() {
         v.markets().price[cell] = base * 1000;
         let best = with_investor(&mut v.sim, &v.db, |i| {
             let mut best = Project::default();
-            let (seeds, purse) = (SeedCosts::default(), (0, i64::MAX / 4));
-            i.weigh_uses_of(f as usize, purse, false, &seeds, &mut best);
+            i.weigh_uses_of(f as usize, (0, i64::MAX / 4), false, &mut best);
             best
         });
         v.markets().price[cell] = base;

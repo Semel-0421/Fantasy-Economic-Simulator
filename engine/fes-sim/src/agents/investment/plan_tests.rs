@@ -159,6 +159,7 @@ impl Village {
             facility,
             def,
             repurpose: facility >= 0,
+            plot: Some(Plot::Town { price: 0 }),
             ..Project::default()
         }
     }

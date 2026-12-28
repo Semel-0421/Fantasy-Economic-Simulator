@@ -7,6 +7,7 @@ use crate::agents::asset_prices::land_price;
 use crate::agents::cargo::{guild_hall_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
 use crate::agents::land::LandState;
+use crate::agents::plots::{plot_for, Plot};
 use crate::agents::road_works::RoadPlan;
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
@@ -199,6 +200,13 @@ fn plot_price(ctx: &SimContext, node: i32) -> i64 {
     )
 }
 
+/// The plot the player could buy at `node`.
+fn plot_on_sale(ctx: &SimContext, node: i32) -> Option<Plot> {
+    let config = &ctx.services.database.config;
+    let buyer = Account::Player(local_continent(ctx) as i32);
+    plot_for(&ctx.world, (nodes(ctx), config), node, buyer)
+}
+
 /// Buys a plot from the households where the player stands (C# `BuyPlotCommand`, DEC-128).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuyPlot;
@@ -209,10 +217,10 @@ impl Command for BuyPlot {
         if p.is_travelling() {
             return fail_code(Code::Travelling, &[], "The player is travelling.");
         }
-        if ctx.world.get::<LandState>().free(p.node as usize) <= 0 {
+        let Some(plot) = plot_on_sale(ctx, p.node) else {
             return fail("No land is for sale here.");
-        }
-        if coins_at(ctx, p.node) >= plot_price(ctx, p.node) {
+        };
+        if coins_at(ctx, p.node) >= plot.cost() {
             CommandResult::Ok
         } else {
             fail_code(Code::NoFunds, &[], "Not enough cash.")
@@ -221,13 +229,15 @@ impl Command for BuyPlot {
 
     fn apply(&self, ctx: &mut SimContext) {
         let n = player(ctx).node;
-        let price = plot_price(ctx, n);
+        let Some(plot) = plot_on_sale(ctx, n) else {
+            return;
+        };
         let payer = Account::Player(local_continent(ctx) as i32);
         transfer(
             &mut ctx.world,
             payer,
             Account::Households(n),
-            price,
+            plot.cost(),
             TransferKind::Purchase,
         );
         ctx.world.get_mut::<LandState>().player_plots[n as usize] += 1;

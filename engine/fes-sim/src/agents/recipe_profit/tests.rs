@@ -1,9 +1,9 @@
 //! The terms an owner counts on, and what is at hand at a place.
 use super::*;
 use crate::agents::investment::aid_tests::{
-    def_with, node, open_markets, price_aid, price_grades, world,
+    def_with, node, open_markets, open_markets_of, price_aid, price_grades, world,
 };
-use crate::testing::eras::{set_base_price, set_figure};
+use crate::testing::eras::{four_eras, set_base_price, set_figure};
 use crate::world::{RoadDistances, RouteTable};
 use crate::Simulation;
 
@@ -115,4 +115,43 @@ fn a_market_is_short_by_the_usual_price() {
     let [whole, half] = [asked(600, 1000), asked(600, 500)];
     assert_eq!((whole.0, half.0), (false, true));
     assert!(half.1 > whole.1, "a smaller wage on the same output");
+}
+
+#[test]
+fn a_maker_of_machines_is_asked_for_the_machine_alone() {
+    let mut sim = four_eras();
+    let db = sim.context().services.database.clone();
+    let smith = db.facilities.iter().find(|def| def.key == "toolsmith");
+    let recipe = &db.recipes[smith.expect("a toolsmith").method(2).recipe];
+    let machine = db.machine_output(recipe.index as usize).expect("a machine");
+    let [gears, tools] = [machine, 1 - machine].map(|line| recipe.outputs[line].good.0);
+    let here = node(&sim);
+    open_markets_of(&mut sim, here, recipe, 8);
+    let stock = |sim: &mut Simulation, good: i32, units: i32| {
+        let markets = sim.context_mut().world.get_mut::<MarketStore>();
+        let cells = markets.cell_good.iter().zip(&mut markets.stock);
+        let of_good = cells.filter(|(&held, _)| held == good);
+        of_good.for_each(|(_, stock)| *stock = units);
+    };
+    let asked = |sim: &Simulation| {
+        at_first(sim, |site| {
+            let margin = site.unit_margin(recipe, Terms::PLAIN);
+            (site.wanted(recipe, Fx::ONE), margin)
+        })
+    };
+    let sold = asked(&sim);
+    stock(&mut sim, tools, 1_000_000);
+    let unsold = asked(&sim);
+    assert_eq!((sold.0, unsold.0), (true, true));
+    assert!(unsold.1 < sold.1, "tools without a buyer bring nothing");
+    // Tools worth nothing bring no coins and cost no wage.
+    stock(&mut sim, tools, 0);
+    let markets = sim.context_mut().world.get_mut::<MarketStore>();
+    set_base_price(markets, tools, 0);
+    let cells = markets.cell_good.iter().zip(&mut markets.price);
+    let of_tools = cells.filter(|(&held, _)| held == tools);
+    of_tools.for_each(|(_, price)| *price = 0);
+    assert_eq!(asked(&sim).1, unsold.1, "nor do they cost their wage");
+    stock(&mut sim, gears, 1_000_000);
+    assert!(!asked(&sim).0, "gears lie unsold");
 }

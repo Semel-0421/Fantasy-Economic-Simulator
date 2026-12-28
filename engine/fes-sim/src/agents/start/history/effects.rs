@@ -5,15 +5,16 @@ use crate::agents::research::may_found;
 use crate::agents::road_works::RoadPlan;
 use crate::agents::start::demand::Region;
 use crate::agents::{
-    asset_prices::land_price,
     facilities::closing::{can_close, close_facility},
     groups::*,
     investment,
+    plots::plot_for,
     share_capital::with_desk,
     AssetMarkets, FacilityTable, LandState,
 };
 use crate::context::SimContext;
 use crate::economy::mining_rights::first_fee;
+use crate::stats::Account;
 use crate::world::{
     NodeBanks, NodeTable, RoadDistances, RouteTable, TileGround, TileRoads, TileWorks, Way,
     WorkHolder,
@@ -303,14 +304,17 @@ fn found_places(
         for node in places {
             let nodes = ctx.services.get::<NodeTable>();
             let tier = db.facilities[def_index as usize].tier as usize;
-            let cost = db.config.facility_value[tier]
-                + db.config.facility_start_cash[tier]
-                + land_price(&ctx.world, nodes, &db.config, node as usize);
+            let with = (nodes, &db.config);
+            let Some(plot) = plot_for(&ctx.world, with, node, Account::Group(group)) else {
+                break;
+            };
             let founding = investment::Founding {
                 node,
                 group,
                 def_index,
-                cost,
+                method: None,
+                plot,
+                cost: db.config.facility_value[tier] + db.config.facility_start_cash[tier],
                 opens: ctx.turn(),
             };
             let world = (&mut ctx.world, &mut ctx.events);

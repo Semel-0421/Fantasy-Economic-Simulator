@@ -72,7 +72,7 @@ fn first_costs(ctx: &SimContext, f: usize, era: u8) -> Option<FirstCosts> {
     let method = services.database.facilities[def as usize].method(era);
     let site = SeedSite::of(world, f, def, era);
     let with = (&*services.database, services);
-    FirstCosts::quote(world, with, site, method, Founder::Owner)
+    FirstCosts::quote(world, with, site, method, Founder::default())
 }
 
 fn buy(ctx: &mut SimContext, f: usize, first: FirstCosts) {

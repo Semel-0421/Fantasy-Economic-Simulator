@@ -17,6 +17,7 @@ use fes_data::defs::GoodDef;
 
 mod change;
 mod doors;
+pub(crate) mod founding;
 pub use super::production::machines::Machines;
 pub use change::{EraCtx, MethodChange, MethodChanged, NoChange, Shut};
 pub(crate) use doors::open_doors;

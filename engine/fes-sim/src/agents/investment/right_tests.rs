@@ -3,8 +3,10 @@
 use super::aid_tests::open_markets;
 use super::cap_tests::with_investor;
 use super::*;
+use crate::agents::asset_prices::land_price;
 use crate::agents::production::seed::tests::coins;
 use crate::agents::BankState;
+use crate::agents::LandState;
 use crate::economy::coinage::{CoinageRules, SOLITH};
 use crate::economy::fiscal::week_receipts;
 use crate::economy::mining_rights::{
@@ -280,8 +282,7 @@ fn a_mine_is_ranked_by_its_cost_with_the_fee() {
                 gain,
                 ..Project::default()
             };
-            let seeds = SeedCosts::default();
-            i.weigh_new_facilities(node, -1, i64::MAX / 4, true, &seeds, &mut best);
+            i.weigh_new_facilities(node, -1, i64::MAX / 4, true, &mut best);
             assert_eq!(best.def == def, chosen, "a rival at {rival_cost}");
         }
     });
@@ -370,7 +371,13 @@ fn a_mine_refused_a_first_right_keeps_the_one_it_holds() {
     let rights = ctx.world.get_mut::<MiningRights>();
     rights.hold_for_test(f, site.nation, SOLITH, turn + 4 * WEEKS_PER_YEAR);
     let held = rights.clone();
-    let refused = grant_first(&mut ctx.world, &ctx.services, f, turn + 1, Founder::Owner);
+    let refused = grant_first(
+        &mut ctx.world,
+        &ctx.services,
+        f,
+        turn + 1,
+        Founder::default(),
+    );
     assert_eq!(refused, Err(RightRefused::NoFunds));
     assert_eq!(*ctx.world.get::<MiningRights>(), held);
 }

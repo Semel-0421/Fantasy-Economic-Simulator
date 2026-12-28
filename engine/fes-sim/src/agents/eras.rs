@@ -5,6 +5,7 @@ use super::columns::{read_col, write_col};
 use super::order_system::made_goods;
 use super::research::Research;
 use crate::context::SimContext;
+use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::world::{Component, WorldState};
@@ -60,12 +61,13 @@ impl Component for TradeState {
     }
 }
 
-/// Whether some nation can make the good.
+/// Whether the world knows the good: it is in trade, or some nation can make it.
 pub fn is_known(world: &WorldState, db: &GameDatabase, good: &GoodDef) -> bool {
-    match db.tech_of_good(good.id.base_index()) {
+    let found_out = || match db.tech_of_good(good.id.base_index()) {
         Some(tech) => world.get::<Research>().tree.somewhere(tech),
         None => good.era <= db.era(),
-    }
+    };
+    world.get::<MarketStore>().good_in_trade[good.id.0 as usize] != 0 || found_out()
 }
 
 pub struct EraSystem;

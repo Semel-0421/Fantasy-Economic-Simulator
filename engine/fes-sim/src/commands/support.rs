@@ -3,6 +3,7 @@
 use crate::agents::asset_prices::{short_required, Refs};
 use crate::agents::banks::BankState;
 use crate::agents::cargo::CargoCapacity;
+use crate::agents::eras::is_known;
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::groups::GroupTable;
 use crate::agents::player::PlayerState;
@@ -174,7 +175,9 @@ pub fn player_nation_node(ctx: &SimContext) -> i32 {
     nodes(ctx).ancestor_at(player(ctx).node, WorldLevel::Nation)
 }
 
-/// C# `GoodId.IsValid && Value < GoodCount`.
+/// Whether there is such a good and the world knows it.
 pub fn known_good(ctx: &SimContext, good: i32) -> bool {
-    good >= 0 && (good as usize) < ctx.services.database.good_count()
+    let db = &ctx.services.database;
+    let good = usize::try_from(good).ok().and_then(|id| db.goods.get(id));
+    good.is_some_and(|good| is_known(&ctx.world, db, good))
 }

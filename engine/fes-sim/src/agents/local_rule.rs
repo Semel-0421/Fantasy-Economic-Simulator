@@ -167,6 +167,7 @@ mod tests {
                 (state, 1, Repay),
                 (state, 1, Transfer),
                 (Account::Group(0), 1, Withdraw),
+                (Account::Noble(1), 1, BondSale),
             ],
         );
         assert_eq!(books(ctx), (654_321, 9), "its own coins coming back");

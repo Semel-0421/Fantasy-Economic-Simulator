@@ -9,7 +9,7 @@ use crate::agents::NobleState;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::Account;
+use crate::stats::{Account, TransferKind};
 use crate::world::{Component, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -381,11 +381,18 @@ impl System for TreasureSystem {
     }
 }
 
-/// Per house: the journal's payments out of its purse this week.
+/// Whether coins paid this way are still the payer's savings (P-m): fund units and bonds.
+fn is_saved(kind: TransferKind) -> bool {
+    use TransferKind::{BondIssue, BondSale, Deposit};
+    matches!(kind, Deposit | BondIssue | BondSale)
+}
+
+/// Per house: what it spent this week, by the journal.
 fn noble_outflow(world: &WorldState, houses: usize) -> Vec<i64> {
     let turn = world.get::<SimClock>().turn;
     let mut out = vec![0; houses];
-    for r in world.journal.week_records(turn) {
+    let week = world.journal.week_records(turn).iter();
+    for r in week.filter(|r| !is_saved(r.kind)) {
         if let Account::Noble(n) = r.payer {
             out[n as usize] += r.amount;
         }
@@ -396,7 +403,7 @@ fn noble_outflow(world: &WorldState, houses: usize) -> Vec<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stats::{transfer, TransferKind};
+    use crate::stats::transfer;
 
     /// The reader before it read from the journal's end.
     fn over_the_whole_quarter(world: &WorldState, houses: usize) -> Vec<i64> {

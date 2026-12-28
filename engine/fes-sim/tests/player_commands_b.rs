@@ -907,7 +907,7 @@ fn the_lender_is_paid_a_fee_each_week() {
     let nation = nation(&sim, f);
     at_the_exchange(&mut sim, f);
     licence(&mut sim, nation);
-    set_vault(&mut sim, nation, 10_000_000);
+    set_vault(&mut sim, nation, 100_000_000);
     // Plan 4a K6 can consolidate the shares into few dear ones: the households need the coins.
     let nodes = sim.world().get::<PurseState>().nation_nodes[nation as usize].clone();
     let world = &mut sim.context_mut().world;

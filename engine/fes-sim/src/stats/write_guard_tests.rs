@@ -118,8 +118,16 @@ fn allowed(path: &str, line: &str) -> bool {
                 | "balance.cash += convert(amount, rates.continent(merchants.home[a]), group);"
                 | "out[bank as usize].cash += coins;"
         ),
-        // Not coins: the fund a holding of units belongs to, and the crown's stock of pieces.
-        "agents/private_banks/fund.rs" => line == "units.fund.push(fund as i32);",
+        // Not coins: the fund a holding of units belongs to, what the crown offers for bonds and
+        // its stock of pieces.
+        "agents/private_banks/fund.rs" => line == "self.fund.push(key.0);",
+        "agents/bond_buyer.rs" => {
+            line == "Buyer::Crown(nation) => offers.crown[nation as usize] -= part,"
+        }
+        "agents/bond_desk.rs" => line == "offers.crown = vec![0; purses.nation_count];",
+        "agents/investing.rs" => {
+            line == "Account::CrownPurse(nation) => self.offers.crown[nation as usize] = coins,"
+        }
         "agents/share_capital/companies.rs" => line == "held.fund.push(fund as i32);",
         "economy/treasure.rs" => line == "t.crown = vec![0; k * nations];",
         _ => false,

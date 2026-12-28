@@ -1,8 +1,6 @@
 //! The terms an owner counts on, and what is at hand at a place.
 use super::*;
-use crate::agents::investment::aid_tests::{
-    def_with, node, open_markets, price_aid, price_grades, world,
-};
+use crate::agents::investment::aid_tests::{def_with, node, price_aid, price_grades, world};
 use crate::world::{RoadDistances, RouteTable};
 use crate::Simulation;
 
@@ -67,27 +65,6 @@ fn an_input_out_of_reach_makes_no_profit() {
     let cut = RoadDistances::build(services.get(), services.get::<RouteTable>(), 0);
     *services.get_mut::<RoadDistances>() = cut;
     assert_eq!(gain(&sim), -upkeep);
-}
-
-#[test]
-fn the_own_store_counts_as_at_hand() {
-    let mut sim = world();
-    let db = sim.context().services.database.clone();
-    let def = db.facilities.iter().find(|d| d.key == "bakery").unwrap();
-    let recipe = recipe(&sim, def);
-    let at_hand = |sim: &Simulation, store_of| {
-        at_first(sim, |site| site.inputs_at_hand(&recipe, Fx::ONE, store_of))
-    };
-    let (f, at) = (0, node(&sim));
-    open_markets(&mut sim, at, def, 3);
-    assert_eq!([None, Some(f)].map(|s| at_hand(&sim, s)), [false; 2]);
-    for line in &recipe.inputs {
-        let store = sim.context_mut().world.get_mut::<InputStore>();
-        store.set_cap(f, line.good.0, i64::MAX);
-        store.add(f, line.good.0, i64::from(line.quantity));
-    }
-    assert_eq!([None, Some(f)].map(|s| at_hand(&sim, s)), [false, true]);
-    assert!(!at_hand(&sim, Some(f + 1)), "a store of its own only");
 }
 
 #[test]

@@ -83,6 +83,34 @@ impl Place {
         cell
     }
 
+    /// Moves the first workshop to a village of its city. The village sells the lower grades; the
+    /// others are a road away, in the city.
+    fn move_to_village(&mut self) {
+        let f = self.rows[0];
+        let nodes = self.sim.context().services.get::<NodeTable>();
+        let city = self.table().node[f];
+        let village = nodes.parent.iter().position(|&parent| parent == city);
+        self.table_mut().node[f] = village.expect("a village") as i32;
+    }
+
+    /// The cell of a good in low grade at the nearest market.
+    fn coarse(&self, key: &str) -> usize {
+        let low = GoodId::from(mid(&self.sim, key).base_index(), QualityGrade::Low).0;
+        let sources = self.sources(key);
+        let (_, cell, haul) = *sources.iter().find(|s| s.0 == low).expect("a market");
+        assert_eq!(haul, 0, "the nearest market");
+        cell
+    }
+
+    /// The cell of a good in mid grade a road away, and what the road takes a unit.
+    fn further(&self, key: &str) -> (usize, i32) {
+        let good = mid(&self.sim, key).0;
+        let away = |s: &&(i32, usize, i32)| s.0 == good && s.2 > 0;
+        let sources = self.sources(key);
+        let (_, cell, haul) = *sources.iter().find(away).expect("a market further off");
+        (cell, haul)
+    }
+
     fn price(&self, cell: usize) -> i64 {
         i64::from(self.markets().price[cell])
     }
@@ -221,19 +249,10 @@ fn a_change_costs_half_a_building_a_level_and_its_machines() {
 fn machines_come_in_every_grade_from_every_market_in_reach() {
     let mut place = Place::new(&["bakery"]);
     let f = place.rows[0];
-    // A village sells the lower grades; the others are a road away, in its city.
-    let nodes = place.sim.context().services.get::<NodeTable>();
-    let city = place.table().node[f];
-    let village = nodes.parent.iter().position(|&parent| parent == city);
-    place.table_mut().node[f] = village.expect("a village") as i32;
+    place.move_to_village();
     let good = mid(&place.sim, "mill_gear");
-    let low = GoodId::from(good.base_index(), QualityGrade::Low).0;
-    let sources = place.sources("mill_gear");
     let near = place.shelve("mill_gear", 10);
-    let (_, coarse, haul) = *sources.iter().find(|s| s.0 == low).expect("a market");
-    assert_eq!(haul, 0, "the nearest market");
-    let away = |s: &&(i32, usize, i32)| s.0 == good.0 && s.2 > 0;
-    let (_, far, haul) = *sources.iter().find(away).expect("a market further off");
+    let (coarse, (far, haul)) = (place.coarse("mill_gear"), place.further("mill_gear"));
     set_market_offer(&mut place.sim, coarse, 5);
     set_market_offer(&mut place.sim, far, 30);
     let from_far = 11 * (place.price(far) + i64::from(haul));
@@ -431,6 +450,91 @@ fn three_years_of_rest_unless_an_input_failed() {
     place.shelve("iron", 0);
     assert_eq!(place.quote(smith, 2), rest(turn + 10 + REST));
     assert_conserved(&place.sim, "after five changes");
+}
+
+/// A workshop of a village that took up its second method ten weeks ago.
+fn changed_of_late(kind: &str) -> (Place, usize) {
+    let mut place = Place::new(&[kind]);
+    place.move_to_village();
+    let (f, turn) = (place.rows[0], place.sim.turn());
+    place.table_mut().set_method(f, 2, turn);
+    place.set_turn(turn + 10);
+    (place, f)
+}
+
+/// A toolsmith that has all it needs but charcoal, of which it burns 4 a week.
+fn smith_without_fuel() -> (Place, usize) {
+    let (mut place, f) = changed_of_late("toolsmith");
+    for key in ["iron", "lumber"] {
+        place.shelve(key, 200);
+    }
+    (place, f)
+}
+
+impl Place {
+    /// Whether the way back has to wait; it is open otherwise.
+    fn rests(&self, f: usize) -> bool {
+        match self.quote(f, 1) {
+            Ok(_) => false,
+            Err(NoChange::Resting { .. }) => true,
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn an_input_of_another_grade_has_not_failed() {
+    let (mut place, f) = smith_without_fuel();
+    assert!(!place.rests(f), "no fuel at all");
+    let coarse = place.coarse("charcoal");
+    set_market_offer(&mut place.sim, coarse, 15);
+    assert!(!place.rests(f), "a unit short of four weeks");
+    set_market_offer(&mut place.sim, coarse, 16);
+    assert!(place.rests(f));
+}
+
+#[test]
+fn an_input_further_in_reach_has_not_failed() {
+    let (mut place, f) = smith_without_fuel();
+    let (far, _) = place.further("charcoal");
+    set_market_offer(&mut place.sim, far, 15);
+    assert!(!place.rests(f), "a unit short of four weeks");
+    set_market_offer(&mut place.sim, far, 16);
+    assert!(place.rests(f));
+    set_market_offer(&mut place.sim, far, 6);
+    place.shelve("charcoal", 10);
+    assert!(place.rests(f), "both markets together");
+}
+
+#[test]
+fn the_own_store_counts_as_in_reach() {
+    let (mut place, f) = smith_without_fuel();
+    let coal = mid(&place.sim, "charcoal").0;
+    place.shelve("charcoal", 8);
+    let store_8 = |place: &mut Place, f: usize| {
+        let store = place.sim.context_mut().world.get_mut::<InputStore>();
+        store.set_cap(f, coal, 30);
+        assert_eq!(store.add(f, coal, 8), 0);
+    };
+    store_8(&mut place, f + 1);
+    assert!(!place.rests(f), "the store of another");
+    store_8(&mut place, f);
+    assert!(place.rests(f));
+    place.shelve("charcoal", 7);
+    assert!(!place.rests(f), "a unit short of four weeks");
+}
+
+/// The harvest feeds a farm after its first week.
+#[test]
+fn a_farm_asks_for_seed_of_one_week() {
+    let (mut place, f) = changed_of_late("grain_farm");
+    let [seed] = &place.recipe(f, 2).inputs[..] else {
+        panic!("seed only");
+    };
+    place.shelve("grain", seed.quantity - 1);
+    assert!(!place.rests(f));
+    place.shelve("grain", seed.quantity);
+    assert!(place.rests(f));
 }
 
 #[test]

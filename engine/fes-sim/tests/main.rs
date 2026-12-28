@@ -187,6 +187,7 @@ mod walk;
 mod walk_state;
 mod web_fixtures;
 mod wholesaler_settlement;
+mod wholesaler_types;
 mod world_module;
 mod world_state;
 

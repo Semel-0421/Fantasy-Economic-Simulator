@@ -4,6 +4,7 @@ use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::demand_forecast::{RetailPrice, RetailProjection, RetailQueue};
 use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMargin};
 use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
+use crate::agents::trade_books::DealerTerms;
 use crate::agents::{eras::TradeState, ContractTable, GroupTable};
 use crate::seasons::spoilage::survival_permille;
 use crate::stats::Account;
@@ -95,10 +96,17 @@ impl MarketStore {
     }
 }
 
-/// The highest bid that leaves the dealer its least margin before other costs.
+/// What the dealer keeps of a sale at `retail`: `permille` of it, and never under one gold.
+pub fn dealer_margin(retail: i32, permille: i64) -> i32 {
+    let share = (i64::from(retail.max(0)) * permille + 999) / 1_000;
+    share.clamp(i64::from(LEAST_DEALER_MARGIN), i64::from(i32::MAX)) as i32
+}
+
+/// The highest bid that leaves the dealer its margin before other costs.
 /// Callers still check unfilled retail demand, carrying capacity and spendable dealer cash.
-pub fn dealer_offer(retail: i32) -> i32 {
-    retail.saturating_sub(LEAST_DEALER_MARGIN).max(0)
+pub fn dealer_offer(retail: i32, margin_permille: i64) -> i32 {
+    let margin = dealer_margin(retail, margin_permille);
+    retail.saturating_sub(margin).max(0)
 }
 
 /// One price band of the marginal schedule, in local whole coins.
@@ -130,6 +138,9 @@ struct WholesaleBand {
 /// What the dealer and the shelf add to a retail projection.
 struct ShelfTerms<'a> {
     own_shelf: bool,
+    dealer: DealerTerms,
+    /// The dealer's own units on the shelf.
+    held: i32,
     initial_rate: i32,
     rates: &'a [NationalTaxRate],
     capacity: i32,
@@ -151,6 +162,7 @@ struct WholesaleProjection<'a> {
     initial_rate: i32,
     rates: &'a [NationalTaxRate],
     capacity: i64,
+    margin_permille: i64,
 }
 
 impl WholesaleBids {
@@ -230,6 +242,8 @@ impl WholesaleBids {
         let (initial_rate, rates) = wholesale_tax_rates(ctx, dealer);
         let terms = ShelfTerms {
             own_shelf,
+            dealer: DealerTerms::of(ctx, dealer),
+            held: shelf.owned_by(cell, Account::Group(dealer)),
             initial_rate,
             rates: &rates,
             capacity,
@@ -285,7 +299,8 @@ impl WholesaleBids {
             .take_while(|rate| i64::from(rate.effective_turn) <= sale_turn)
             .last()
             .map_or(initial_rate, |rate| rate.rate_permille);
-        let terms = (capacity, storage, rate_permille);
+        let margin = DealerTerms::of(ctx, dealer).margin_permille;
+        let terms = (capacity, storage, rate_permille, margin);
         bids.bands.extend(facility_bands(end, terms, lacks));
         (!bids.bands.is_empty()).then_some(bids)
     }
@@ -361,6 +376,8 @@ impl<'a> WholesaleProjection<'a> {
         let markets = ctx.world.get::<MarketStore>();
         let config = &ctx.services.database.config;
         let good = markets.cell_good[cell] as usize;
+        let sales = (retail.funded_sales, retail.period);
+        let wanted = shelf.dealer.stock_room(shelf.held, sales);
         Self {
             funded_sales: retail.funded_sales,
             queue: retail.queue,
@@ -379,7 +396,8 @@ impl<'a> WholesaleProjection<'a> {
             luxury_rate_raw: config.luxury_tax.raw(),
             initial_rate: shelf.initial_rate,
             rates: shelf.rates,
-            capacity: i64::from(shelf.capacity),
+            capacity: i64::from(shelf.capacity).min(wanted),
+            margin_permille: shelf.dealer.margin_permille,
         }
     }
 
@@ -448,7 +466,7 @@ impl<'a> WholesaleProjection<'a> {
                 operating_costs: TaxAmount::from_raw(luxury + storage + commission),
                 rate_permille,
             },
-            retail - i64::from(LEAST_DEALER_MARGIN),
+            retail - i64::from(dealer_margin(retail as i32, self.margin_permille)),
             waited,
             &[],
         );
@@ -470,10 +488,10 @@ impl<'a> WholesaleProjection<'a> {
 
 /// The dealer's bands for facility lacks after `end` units already bid for, within `capacity`:
 /// each at the highest bid that still leaves the dealer a profit after `storage` (raw, a week)
-/// and tax at `rate_permille` when it resells at the lack's cap.
+/// and tax at `rate_permille` when it resells at the lack's cap, less its own margin.
 fn facility_bands(
     mut end: i64,
-    (capacity, storage, rate_permille): (i64, i128, i32),
+    (capacity, storage, rate_permille, margin): (i64, i128, i32, i64),
     lacks: &[crate::agents::production::job::FacilityLack],
 ) -> Vec<WholesaleBand> {
     let mut bands = Vec::new();
@@ -488,7 +506,7 @@ fn facility_bands(
                 operating_costs: TaxAmount::from_raw(storage),
                 rate_permille,
             },
-            lack.cap - i64::from(LEAST_DEALER_MARGIN),
+            lack.cap - lack_margin(lack.cap, margin),
             1,
             &[],
         );
@@ -499,6 +517,11 @@ fn facility_bands(
         bands.push(WholesaleBand { end, price });
     }
     bands
+}
+
+fn lack_margin(cap: i64, permille: i64) -> i64 {
+    let cap = cap.clamp(0, i64::from(i32::MAX)) as i32;
+    i64::from(dealer_margin(cap, permille))
 }
 
 fn wholesale_tax_rates(ctx: &SimContext, dealer: i32) -> (i32, Vec<NationalTaxRate>) {
@@ -558,6 +581,7 @@ mod wholesale_tests {
             initial_rate: 0,
             rates: &[],
             capacity: 2,
+            margin_permille: 0,
         }
     }
 
@@ -579,7 +603,8 @@ mod wholesale_tests {
             let capacity = start + i64::from(rng.next_int(600));
             let storage = i128::from(rng.next_int(3)) * i128::from(Fx::ONE_RAW);
             let rate = rng.next_int(400);
-            let bands = facility_bands(start, (capacity, storage, rate), &lacks);
+            let margin = [0, 20, 80][rng.next_int(3) as usize];
+            let bands = facility_bands(start, (capacity, storage, rate, margin), &lacks);
             let lacked: i64 = lacks.iter().map(|lack| lack.units).sum();
             let top = lacks.first().map_or(0, |lack| lack.cap);
             let mut end = start;
@@ -596,7 +621,7 @@ mod wholesale_tests {
                 "no more units than the facilities lack"
             );
             assert!(end <= capacity.max(start), "within the shelf room");
-            assert_bands_serve(&bands, &lacks, (start, capacity), (storage, rate));
+            assert_bands_serve(&bands, &lacks, (start, capacity), (storage, rate, margin));
         }
     }
 
@@ -605,7 +630,7 @@ mod wholesale_tests {
         bands: &[WholesaleBand],
         lacks: &[crate::agents::production::job::FacilityLack],
         (mut served, capacity): (i64, i64),
-        (storage, rate): (i128, i32),
+        (storage, rate, permille): (i128, i32, i64),
     ) {
         let mut bands = bands.iter();
         for lack in lacks {
@@ -618,13 +643,13 @@ mod wholesale_tests {
                 operating_costs: TaxAmount::from_raw(storage),
                 rate_permille: rate,
             };
-            let most = lack.cap - i64::from(LEAST_DEALER_MARGIN);
+            let most = lack.cap - lack_margin(lack.cap, permille);
             if marginal_bid(margin, most, 1, &[]) <= 0 {
                 continue;
             }
             served += units;
             let band = bands.next().expect("a band per paying lack");
-            assert!(band.price <= lack.cap && band.end == served);
+            assert!(band.price <= most && band.end == served);
         }
     }
 

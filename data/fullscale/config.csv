@@ -397,13 +397,14 @@ king.weight_permille,500
 king.project_tilt_permille,200
 crown.stable_weeks,13
 crown.repay_permille,500
-# [Draft] Dispositions, wholesalers: how many take thin margins and how many pile up stock; the least margin and the weeks of sales in stock of each; the weeks of purchases a dealer keeps in coins.
+# [Draft] Dispositions, wholesalers: how many take thin margins and how many pile up stock; the least margin and the weeks of sales in stock of each; how often a bad quarter halves the margin at most; the weeks of purchases a dealer keeps in coins.
 wholesale.thin_permille,500
 wholesale.stock_permille,500
 wholesale.margin_thin_permille,20
 wholesale.margin_stock_permille,80
 wholesale.weeks_thin,4
 wholesale.weeks_stock,12
+wholesale.margin_max_steps,2
 wholesale.keep_weeks,13
 # [Draft] Dispositions, trade banks: how many expand, are prudent or match the postal bank; what each adds to its loan rate, its term margin and the part of its own money it invests; the premium over which a prudent bank's fund buys no new shares.
 bank.expander_permille,400

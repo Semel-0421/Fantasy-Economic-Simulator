@@ -81,6 +81,7 @@ pub mod state_spending;
 pub mod strategic_subsidy;
 pub mod subsidies;
 pub mod tile_works;
+pub mod trade_books;
 pub mod trade_place;
 pub mod travel;
 pub mod travel_costs;

@@ -6,6 +6,7 @@ use super::facilities::FacilityTable;
 use super::genetics::MerchantGenetics;
 use super::groups::{GroupTable, GuildMembershipTable};
 use super::licenses::LicenseTable;
+use super::local_rule::LocalRule;
 use super::merchants::AgentTable;
 use super::player::PlayerState;
 use super::research::{Research, ResearchTree};
@@ -98,6 +99,8 @@ impl Module for AgentsModule {
         let calendar = b.services.get();
         super::start::crops::seed(&mut b.world, calendar, &db);
         super::start::balances::seed(&mut b.world, nodes, b.services.get(), calendar, &db)?;
+        let rule = LocalRule::at_start(&b.world, nodes, &db.config);
+        b.world.add(rule)?;
         super::private_banks::found(b)?;
         let nodes = b.services.get::<NodeTable>();
         seed_money(&mut b.world, nodes, &db.config);

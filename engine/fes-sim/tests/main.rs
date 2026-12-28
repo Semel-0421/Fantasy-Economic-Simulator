@@ -55,6 +55,7 @@ mod full_run;
 mod fullscale_tags;
 mod history_events;
 mod household_reach;
+mod houses_consume;
 mod immediate_trade;
 mod input_grades;
 mod input_reach;

@@ -6,7 +6,7 @@ use super::facilities::closing::is_closing;
 use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::investment::output_scale;
 use super::order_system::QUARTER_WEEKS;
-use super::orders::{DemandForecast, OrderTable};
+use super::orders::{DemandForecast, OrderTable, RecipePlan};
 use super::production::lines::{input_cells, output_cells, Lines};
 use super::purses::PurseState;
 use super::requests::post::fillable_units;
@@ -36,21 +36,22 @@ pub const ORDER: i32 = sim_order::LATE + 24;
 /// Enough for the longest chain, tools to bars to ore.
 const CHAIN_PASSES: usize = 6;
 
-/// C# `HouseholdDemand.AtAnchor`: units a week a cell's households take at the anchor price.
+/// C# `HouseholdDemand.AtAnchor`: units a week a cell's households take at the anchor price of a
+/// good with this need (`MarketStore::need_of`).
 pub fn at_anchor(
     p: &DemandParams,
     config: &SimulationConfig,
     level: usize,
-    good: &GoodDef,
+    (good, need): (&GoodDef, i32),
     price_index: i64,
     necessity_weight: i64,
     luxury_weight: i64,
 ) -> i64 {
-    if good.base_demand <= 0 {
+    if need <= 0 {
         return 0;
     }
     let (base, anchor) = cell_base(
-        good.base_demand,
+        need,
         good.base_price,
         config.level_demand_weight[level].raw(),
         Fx::ONE_RAW,
@@ -68,6 +69,20 @@ pub fn at_anchor(
     .units
 }
 
+/// The share of its capacity each facility plans to run at: the plan of its recipe at the market
+/// of its first output, full where it has none.
+pub(crate) fn facility_plans(world: &WorldState, db: &GameDatabase, lines: &Lines) -> Vec<i64> {
+    let facilities = world.get::<FacilityTable>();
+    let forecast = world.get::<DemandForecast>();
+    let plan = |f| {
+        let cell = output_cells(lines, f).next().filter(|&cell| cell >= 0)?;
+        let recipe = facilities.recipe_of(db, f).index as usize;
+        Some(forecast.plan_of(db, cell as usize, recipe))
+    };
+    let planned = |f| plan(f).unwrap_or(DemandForecast::START_PLAN);
+    (0..facilities.count()).map(planned).collect()
+}
+
 /// One kind of maker selling at one market, keyed by the cell of its first output and its recipe.
 #[derive(Clone, Copy)]
 struct Makers {
@@ -77,7 +92,7 @@ struct Makers {
     runs: i64,
     /// Where its output cells start in the line list, then its inputs and aids.
     first_line: usize,
-    plan: i64,
+    planned: RecipePlan,
 }
 
 /// `agents.demand_forecast`. Every field is scratch, rebuilt at each run.
@@ -143,11 +158,7 @@ impl System for DemandForecastSystem {
             }
             self.plan_makers(&run);
         }
-        let state = world.get_mut::<DemandForecast>();
-        state.plan.fill(DemandForecast::START_PLAN);
-        for m in &self.makers {
-            state.plan[m.cell] = m.plan;
-        }
+        self.write_plans(world.get_mut::<DemandForecast>());
         Ok(())
     }
 
@@ -172,7 +183,7 @@ impl DemandForecastSystem {
                             m.recipe as i64,
                             m.runs,
                             m.first_line as i64,
-                            m.plan,
+                            m.planned.plan,
                         ]
                     })
                     .collect(),
@@ -278,6 +289,7 @@ impl DemandForecastSystem {
             let luxury = population.luxury_weight(n, level, config).raw();
             for c in start..end {
                 let good = &db.goods[markets.cell_good[c] as usize];
+                let good = (good, markets.need_of(good));
                 let at = at_anchor(&demand, config, level, good, index, necessity, luxury);
                 self.households[c] = at * i64::from(QUARTER_WEEKS);
             }
@@ -339,7 +351,8 @@ impl DemandForecastSystem {
     ) {
         let config = &db.config;
         let def = &db.facilities[facilities.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
+        let recipe = facilities.recipe_of(db, f);
+        let made_by = recipe.index as usize;
         if facilities.owner[f] == OWNER_PLAYER || recipe.outputs.is_empty() {
             return;
         }
@@ -357,7 +370,7 @@ impl DemandForecastSystem {
         } else {
             self.makers[first as usize..]
                 .iter()
-                .position(|m| m.cell == cell && m.recipe == def.recipe)
+                .position(|m| m.cell == cell && m.recipe == made_by)
                 .map_or(-1, |i| first + i as i32)
         };
         if at < 0 {
@@ -367,10 +380,10 @@ impl DemandForecastSystem {
             }
             self.makers.push(Makers {
                 cell,
-                recipe: def.recipe,
+                recipe: made_by,
                 runs: 0,
                 first_line: self.lines.len(),
-                plan: 0,
+                planned: RecipePlan::default(),
             });
             self.add_lines(lines, f);
             self.add_fed_lines(lines, f);
@@ -409,23 +422,40 @@ impl DemandForecastSystem {
             let first = makers.first_line;
             let mut line = first + recipe.outputs.len();
             let (mut target, mut capacity) = (0i64, 0i64);
-            for (i, output) in recipe.outputs.iter().enumerate() {
+            let machine = run.db.machine_output(makers.recipe);
+            let outputs = recipe.outputs.iter().enumerate();
+            // A maker of machines runs for them alone.
+            for (i, output) in outputs.filter(|(i, _)| machine.is_none_or(|m| m == *i)) {
                 let cell = self.lines[first + i];
                 let share = Fx::mul_int_raw(i64::from(output.quantity), makers.runs);
                 capacity += share;
                 target += self.target_part(run, cell, share);
             }
-            let plan = Fx::clamp(
-                Fx::from_ratio(target, capacity.max(1)),
-                config.forecast_min_plan,
-                Fx::ONE,
-            );
-            self.makers[m].plan = plan.raw();
+            let used = Fx::from_ratio(target, capacity.max(1));
+            let plan = Fx::clamp(used, config.forecast_min_plan, Fx::ONE);
+            self.makers[m].planned = RecipePlan {
+                plan: plan.raw(),
+                used: used.raw(),
+            };
             let planned = (plan * Fx::from_raw(makers.runs)).raw();
             line = self.add_industry(&recipe.inputs, line, planned);
             self.add_industry(&recipe.aids, line, planned);
         }
         std::mem::swap(&mut self.industry, &mut self.next_industry);
+    }
+
+    fn write_plans(&self, state: &mut DemandForecast) {
+        state.plan.fill(DemandForecast::START_PLAN);
+        state.by_recipe.clear();
+        for m in &self.makers {
+            state.plan[m.cell] = 0;
+        }
+        for m in &self.makers {
+            let of_cell = &mut state.plan[m.cell];
+            *of_cell = (*of_cell).max(m.planned.plan);
+            let key = (m.cell as i32, m.recipe as u32);
+            state.by_recipe.insert(key, m.planned);
+        }
     }
 
     /// What an output line's share of its cell's capacity should make.

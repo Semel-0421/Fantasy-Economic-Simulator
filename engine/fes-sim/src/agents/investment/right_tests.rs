@@ -11,6 +11,7 @@ use crate::economy::mining_rights::{
     allowed_this_week, grant_first, mined_metal, Founder, MiningRights, MiningRightsSystem,
     RightRefused,
 };
+use crate::economy::MarketStore;
 use crate::{SimClock, Simulation};
 
 /// A village with a solith site and a free plot, whose mine sells dear, in a new year's first week.
@@ -59,7 +60,9 @@ impl MineSite {
     /// What a year's digging at the site, all of it in the quota, is asked for its right.
     pub fn fee(&self) -> i64 {
         let config = &self.db.config;
-        let recipe = &self.db.recipes[self.db.facilities[self.def as usize].recipe];
+        let recipe = &self.db.recipes[self.db.facilities[self.def as usize]
+            .method(self.db.era())
+            .recipe];
         let units = i64::from(recipe.outputs[0].quantity);
         let year = config.specialty_output_multiplier.mul_int(units) * i64::from(WEEKS_PER_YEAR);
         let par = CoinageRules::of(config).par[SOLITH];
@@ -265,7 +268,10 @@ fn a_mine_is_ranked_by_its_cost_with_the_fee() {
     let upkeep = site.db.config.facility_upkeep[IndustryTier::Primary as usize];
     let db = site.db.clone();
     with_investor(&mut site.sim, &db, |i| {
-        let gain = i.unit_margin(&i.site_at(node), &mine) - upkeep;
+        let gain = i
+            .site_at(node)
+            .unit_margin(i.db.starting_recipe(mine.index), Terms::PLAIN)
+            - upkeep;
         for (rival_cost, chosen) in [(building + fee - 1, false), (building + fee + 1, true)] {
             let mut best = Project {
                 facility: -1,
@@ -275,7 +281,7 @@ fn a_mine_is_ranked_by_its_cost_with_the_fee() {
                 ..Project::default()
             };
             let seeds = SeedCosts::default();
-            i.weigh_new_facilities(node, i64::MAX / 4, true, &seeds, &mut best);
+            i.weigh_new_facilities(node, -1, i64::MAX / 4, true, &seeds, &mut best);
             assert_eq!(best.def == def, chosen, "a rival at {rival_cost}");
         }
     });

@@ -142,7 +142,9 @@ impl Scene {
         let markets = ctx.world.get::<MarketStore>();
         let facilities = ctx.world.get::<FacilityTable>();
         let uses_grain = |f: usize| {
-            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
+                .method(db.era())
+                .recipe];
             recipe
                 .inputs
                 .iter()
@@ -256,8 +258,11 @@ impl Scene {
             let db = &ctx.services.database;
             let facilities = ctx.world.get::<FacilityTable>();
             let is_grain = |good: i32| GoodId(good).base_index() == GoodId(grain[0]).base_index();
-            let recipe =
-                |i: usize| &db.recipes[db.facilities[facilities.def_index[i] as usize].recipe];
+            let recipe = |i: usize| {
+                &db.recipes[db.facilities[facilities.def_index[i] as usize]
+                    .method(db.era())
+                    .recipe]
+            };
             let makes = |i: &usize| recipe(*i).outputs.iter().any(|line| is_grain(line.good.0));
             let uses = |i: &usize| recipe(*i).inputs.iter().any(|line| is_grain(line.good.0));
             (

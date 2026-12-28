@@ -252,7 +252,7 @@ impl Crown {
             .filter(|&f| floats[facilities.node[f] as usize] as usize == self.nation)
             .flat_map(|f| {
                 let def = facilities.def_index[f] as usize;
-                &db.recipes[db.facilities[def].recipe].outputs
+                &db.recipes[db.facilities[def].method(db.era()).recipe].outputs
             })
             .map(|line| line.good.0)
             .collect()

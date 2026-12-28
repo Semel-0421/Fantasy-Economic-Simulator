@@ -2,6 +2,7 @@
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
 
+pub mod eras;
 pub mod merchant_exits;
 
 /// Whether the merchant row rests after a bankruptcy and takes no new business.
@@ -14,6 +15,26 @@ pub fn stop_spoilage(db: &mut GameDatabase) {
     for good in &mut db.goods {
         good.traits.spoil_permille = 0;
     }
+}
+
+/// The probe's counters by label; empty in a build without feature `probe`.
+#[cfg(test)]
+pub(crate) type Counters = std::collections::BTreeMap<&'static str, u64>;
+
+/// Runs `run` with the probe counting.
+#[cfg(test)]
+pub(crate) fn probed<R>(
+    ctx: &mut crate::SimContext,
+    run: impl FnOnce(&mut crate::SimContext) -> R,
+) -> (R, Counters) {
+    ctx.world.probe().open();
+    let result = run(ctx);
+    #[cfg(feature = "probe")]
+    let counters = ctx.world.probe().counters().into_iter().collect();
+    #[cfg(not(feature = "probe"))]
+    let counters = Counters::new();
+    ctx.world.probe().close();
+    (result, counters)
 }
 
 mod components;

@@ -1,6 +1,7 @@
 //! Every facility's recipe lines resolved to market cells (C# `ProductionSystem.BuildLines`).
 //! C# caches them until the facility table changes; the cache key omits `LandLevel`, but in every
 //! reachable case they are a pure function of saved state, so they are rebuilt every turn.
+use super::seed::SeedSite;
 use crate::agents::{DevelopmentState, FacilityTable};
 use crate::context::Services;
 use crate::economy::{MarketFlows, MarketStore};
@@ -8,7 +9,7 @@ use crate::type_map::{IntMap, IntSet};
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade};
 use fes_data::database::GameDatabase;
-use fes_data::defs::{AidKind, FacilityDef, RecipeLine};
+use fes_data::defs::{AidKind, RecipeDef, RecipeLine};
 use std::borrow::Cow;
 
 /// `Lines::is_input` of a required input.
@@ -342,18 +343,18 @@ impl GoodsUsed {
         used
     }
 
-    /// The uses of the node of facility `f`, whose facilities are `rows`, once `f` has become
-    /// a `def`.
+    /// The uses of the node of facility `f`, whose facilities are `rows`, once `f` runs
+    /// `recipe`.
     pub(crate) fn after_change(
         db: &GameDatabase,
         facilities: &FacilityTable,
         rows: &[i32],
-        (f, def): (usize, &FacilityDef),
+        (f, recipe): (usize, &RecipeDef),
     ) -> Self {
         let mut used = Self::default();
         let others = rows.iter().map(|&g| g as usize).filter(|&g| g != f);
         used.add(db, facilities, others);
-        used.add_type(db, facilities.node[f], def);
+        used.add_recipe(facilities.node[f], recipe);
         used
     }
 
@@ -377,13 +378,11 @@ impl GoodsUsed {
     ) {
         // A closed facility buys nothing.
         for f in rows.filter(|&f| facilities.level[f] > 0) {
-            let def = &db.facilities[facilities.def_index[f] as usize];
-            self.add_type(db, facilities.node[f], def);
+            self.add_recipe(facilities.node[f], facilities.recipe_of(db, f));
         }
     }
 
-    fn add_type(&mut self, db: &GameDatabase, node: i32, def: &FacilityDef) {
-        let recipe = &db.recipes[def.recipe];
+    fn add_recipe(&mut self, node: i32, recipe: &RecipeDef) {
         let makes = |good: i32| recipe.outputs.iter().any(|o| o.good.base_index() == good);
         let lines = recipe.inputs.iter().chain(&recipe.aids);
         let bought = lines.map(|l| l.good.base_index()).filter(|&g| !makes(g));
@@ -408,9 +407,9 @@ struct Builder<'a> {
     roads: &'a RoadDistances,
     outputs: OutputMarkets<'a>,
     out: Lines,
-    /// The first facility of each (node, type): its lines depend on nothing else (the land
-    /// level is per node and type), so later facilities of the pair copy them.
-    first_of: IntMap<(i32, i32), (usize, usize)>,
+    /// The first facility of each (node, type, method): its lines depend on nothing else (the
+    /// land level is per node and type), so later facilities of the three copy them.
+    first_of: IntMap<(i32, i32, u8), (usize, usize)>,
 }
 
 impl Builder<'_> {
@@ -478,10 +477,14 @@ impl Builder<'_> {
     }
 
     /// One facility's lines: inputs, aids, then outputs.
-    fn add_facility(&mut self, node: i32, def_index: i32, development: &DevelopmentState) {
+    fn add_facility(
+        &mut self,
+        (node, def_index, method): (i32, i32, u8),
+        development: &DevelopmentState,
+    ) {
         let db = self.db;
         let def = &db.facilities[def_index as usize];
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(method).recipe];
         let kind = match recipe.aid_kind {
             AidKind::None => AID_NONE,
             AidKind::Quantity => AID_QUANTITY,
@@ -581,24 +584,24 @@ pub fn build_lines(
     };
     for f in 0..facilities.count() {
         b.out.start.push(b.out.cell.len());
-        let node = facilities.node[f];
-        if let Some(&(from, to)) = b.first_of.get(&(node, facilities.def_index[f])) {
+        let kind = (
+            facilities.node[f],
+            facilities.def_index[f],
+            facilities.method[f],
+        );
+        if let Some(&(from, to)) = b.first_of.get(&kind) {
             b.copy_lines(from, to);
             continue;
         }
         let first_line = b.out.cell.len();
-        b.add_facility(node, facilities.def_index[f], development);
-        b.first_of.insert(
-            (node, facilities.def_index[f]),
-            (first_line, b.out.cell.len()),
-        );
+        b.add_facility(kind, development);
+        b.first_of.insert(kind, (first_line, b.out.cell.len()));
     }
     b.out.start.push(b.out.cell.len());
     b.out
 }
 
-/// The lines of one facility of type `def_index` at `node`, under index `at`: every facility
-/// before it has none. Its input lines are those `build_lines` gives; its outputs may sell
+/// The lines of the facility at `site` alone: every facility before it has none. Its input lines are those `build_lines` gives; its outputs may sell
 /// elsewhere, as other facilities' uses are not read (a seed purchase reads no output market).
 #[allow(clippy::too_many_arguments)]
 pub fn lines_of_one(
@@ -609,7 +612,7 @@ pub fn lines_of_one(
     specialties: &NodeSpecialties,
     roads: &RoadDistances,
     development: &DevelopmentState,
-    (at, node, def_index): (usize, i32, i32),
+    site: SeedSite,
 ) -> Lines {
     let mut b = Builder {
         db,
@@ -622,8 +625,8 @@ pub fn lines_of_one(
         out: Lines::default(),
         first_of: Default::default(),
     };
-    b.out.start = vec![0; at + 1];
-    b.add_facility(node, def_index, development);
+    b.out.start = vec![0; site.facility + 1];
+    b.add_facility((site.node, site.def, site.method), development);
     b.out.start.push(b.out.cell.len());
     b.out
 }

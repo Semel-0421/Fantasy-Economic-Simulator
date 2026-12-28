@@ -145,7 +145,7 @@ pub fn idle_week(sim: &mut Simulation, facility: usize, week: i32) {
 pub fn pin_production(sim: &mut Simulation, facility: usize) {
     let db = &sim.context().services.database;
     let def = sim.world().get::<FacilityTable>().def_index[facility] as usize;
-    let outputs = &db.recipes[db.facilities[def].recipe].outputs;
+    let outputs = &db.recipes[db.facilities[def].method(db.era()).recipe].outputs;
     assert_eq!(outputs.len(), 1, "a pinned facility has one output line");
     let item = outputs[0].good.0;
     let week = capacity_of(sim, facility) / 52;

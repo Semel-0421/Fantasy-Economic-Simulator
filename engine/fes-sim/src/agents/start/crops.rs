@@ -16,16 +16,16 @@ const FREE: Option<InventoryBasis> = Some(InventoryBasis::FREE);
 pub(crate) fn seed(world: &mut WorldState, calendar: &Calendar, db: &GameDatabase) {
     let (facilities, crops) = world.get2_mut::<FacilityTable, StandingCrops>();
     for f in 0..facilities.count() {
-        let def = facilities.def_index[f];
-        let Some(good) = seasonal_output(db, def) else {
+        let recipe = facilities.recipe_of(db, f);
+        let Some(good) = seasonal_output(db, recipe) else {
             continue;
         };
         let node = facilities.node[f];
         let season = SeasonNow::at(calendar, node, good, 0).expect("a seasonal good");
         let since = -calendar.last_start(node, good, 0).expect("a seasonal good");
         let scale = output_scale(facilities.level[f], &db.config);
-        let outputs = &db.recipes[db.facilities[def as usize].recipe].outputs;
-        let weekly = outputs
+        let weekly = recipe
+            .outputs
             .iter()
             .map(|out| (out.good.0, scale.mul_int(i64::from(out.quantity))));
         for (good, units) in weekly.clone().filter(|_| since < season.length) {

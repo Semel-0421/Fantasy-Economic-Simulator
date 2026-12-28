@@ -506,9 +506,11 @@ fn ready(
     let def = db
         .facilities
         .iter()
-        .find(|d| !d.state_owned && !db.recipes[d.recipe].outputs.is_empty() && fits(d))
+        .find(|d| {
+            !d.state_owned && !db.recipes[d.method(db.era()).recipe].outputs.is_empty() && fits(d)
+        })
         .expect("def");
-    let good = db.recipes[def.recipe].outputs[0].good.0;
+    let good = db.recipes[def.method(db.era()).recipe].outputs[0].good.0;
     let world = &mut sim.context_mut().world;
     let development = world.get_mut::<DevelopmentState>();
     development.subsidies.clear();

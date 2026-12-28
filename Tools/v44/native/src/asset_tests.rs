@@ -68,7 +68,7 @@ fn local_site(game: &Game, eligible: impl Fn(usize) -> bool) -> usize {
                 && loans.find(f as i32).is_none()
                 && nodes(ctx).continent[table.node[f] as usize] >= 0
                 && !def.state_owned
-                && !db.recipes[def.recipe]
+                && !db.recipes[def.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|out| db.is_seasonal(out.good.base_index()))
@@ -165,6 +165,91 @@ fn commit_counter(game: &mut Game, actions: &Value, payload: &Value) -> Result<(
     Ok(())
 }
 
+fn stage_auction(ctx: &mut SimContext, f: usize, reserve: i64, budget: i64) {
+    let node = ctx.world.get::<FacilityTable>().node[f];
+    let nation = ctx.services.get::<NodeBanks>().nation_of(nodes(ctx), node);
+    place_and_fund(ctx, node, budget);
+    let closes = ctx.turn() + 2;
+    ctx.world.get_mut::<FacilityTable>().owner[f] = OWNER_BANK;
+    let auctions = ctx.world.get_mut::<AuctionTable>();
+    auctions.facility.push(f as i32);
+    auctions.lender.push(nation);
+    auctions.closes_turn.push(closes);
+    auctions.reserve_price.push(reserve);
+    auctions.player_bid.push(0);
+    auctions.for_player_loan.push(0);
+}
+
+#[test]
+fn auction_terms_follow_the_reserve_and_allow_an_unfunded_bid() -> Result<(), String> {
+    use fes_sim::{
+        agents::{BankState, PrivateBanks, private_banks::deposits::deposit},
+        stats::Account,
+    };
+
+    let mut game = Game::new()?;
+    let ctx = game.0.context();
+    let f = local_site(&game, |f| {
+        let node = ctx.world.get::<FacilityTable>().node[f];
+        ctx.services.get::<NodeBanks>().nation_of(nodes(ctx), node) >= 0
+    });
+    fixture(
+        &mut game,
+        |ctx, f| {
+            stage_auction(ctx, f, 10_000, 40);
+            let turn = ctx.turn();
+            let weeks = ctx.services.database.config.auction_cut_weeks;
+            let auctions = ctx.world.get_mut::<AuctionTable>();
+            let i = auctions.count() - 1;
+            auctions.closes_turn[i] = turn - weeks;
+            let config = &ctx.services.database.config;
+            let reserve = auctions.reserve_at(i, config, turn);
+            let next = auctions.reserve_at(i, config, turn + weeks);
+            assert!(next < reserve && reserve < auctions.reserve_price[i]);
+            let nation = auctions.lender[i];
+            ctx.world.get_mut::<BankState>().player_deposit[nation as usize] = 60;
+            let postal = ctx.world.get::<PrivateBanks>().of_nation(nation)[0];
+            let purse = Account::Player(local_continent(ctx) as i32);
+            assert_eq!(deposit(&mut ctx.world, purse, postal, 15), 15);
+            ctx.world.get_mut::<FacilityTable>().cash[f] = -125;
+            let bid = |ctx: &SimContext| {
+                crate::region::actions(ctx)
+                    .into_iter()
+                    .find(|a| a["op"] == "Bid")
+                    .unwrap()
+            };
+            let action = bid(ctx);
+            let lot = &action["options"][0];
+            assert_eq!(lot["reserve"], reserve.to_string());
+            assert_eq!(lot["minimum"], reserve.to_string());
+            assert_eq!(
+                lot["next"],
+                json!({"weeks":weeks,"reserve":next.to_string()})
+            );
+            assert_eq!(lot["arrears"], "125");
+            assert_eq!(action["available"], "100");
+            let continent = local_continent(ctx);
+            let carried = local_coins(ctx);
+            for cash in [-25, -80] {
+                ctx.world.get_mut::<PlayerState>().coins[continent] = cash;
+                assert_eq!(bid(ctx)["available"], (cash + 60 + 15).to_string());
+            }
+            ctx.world.get_mut::<PlayerState>().coins[continent] = carried;
+            // Keep the lot open for the counter preview and submission after this fixture week.
+            let auctions = ctx.world.get_mut::<AuctionTable>();
+            auctions.closes_turn[i] = turn + 4;
+            auctions.player_bid[i] = auctions.reserve_price[i];
+            ctx.world.get_mut::<FacilityTable>().cash[f] = 50;
+            let action = bid(ctx);
+            assert_eq!(action["options"][0]["minimum"], "10001");
+            assert_eq!(action["options"][0]["arrears"], "0");
+        },
+        f,
+    )?;
+    let (actions, p) = counter_payload(&game, "Bid", "10001")?;
+    commit_counter(&mut game, &actions, &p)
+}
+
 #[test]
 fn auction_bid_wins_and_restores_ownership() -> Result<(), String> {
     let mut game = Game::new()?;
@@ -194,20 +279,7 @@ fn auction_bid_wins_and_restores_ownership() -> Result<(), String> {
     let budget = bid + repurpose_cost(&target, &db.config);
     fixture(
         &mut game,
-        move |ctx, f| {
-            let node = ctx.world.get::<FacilityTable>().node[f];
-            let nation = ctx.services.get::<NodeBanks>().nation_of(nodes(ctx), node);
-            place_and_fund(ctx, node, budget);
-            let closes = ctx.turn() + 2;
-            ctx.world.get_mut::<FacilityTable>().owner[f] = OWNER_BANK;
-            let auctions = ctx.world.get_mut::<AuctionTable>();
-            auctions.facility.push(f as i32);
-            auctions.lender.push(nation);
-            auctions.closes_turn.push(closes);
-            auctions.reserve_price.push(bid);
-            auctions.player_bid.push(0);
-            auctions.for_player_loan.push(0);
-        },
+        move |ctx, f| stage_auction(ctx, f, bid, budget),
         f,
     )?;
 

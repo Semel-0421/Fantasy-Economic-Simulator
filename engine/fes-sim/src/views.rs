@@ -2,6 +2,7 @@
 //! built from the components that own the data, and holds no reference into the world.
 mod coinage;
 mod credibility;
+mod eras;
 mod fiscal;
 mod metals;
 pub(crate) use coinage::current_supply;
@@ -10,6 +11,7 @@ pub use credibility::{
     buy_hoard_quote, credibility, sell_hoard_quote, ContinentMoney, CredibilityView, HoardCounter,
     HoardQuote, HoardRow, MoneyRow, NationCredibility,
 };
+pub use eras::{method_view, MethodView};
 pub use fiscal::{FiscalView, NationFiscal};
 pub(crate) use metals::current_metals;
 pub use metals::{ContinentMetals, MetalsView, NationMetals, TreasureTotal, WorldMetal};
@@ -60,6 +62,7 @@ use crate::agents::banks::{BankState, LoanTable};
 use crate::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
 use crate::agents::contracts::ContractTable;
 use crate::agents::credit::{BillRoom, BondTable};
+use crate::agents::eras::is_known;
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
@@ -541,6 +544,8 @@ pub struct GoodView {
     /// `base_key@grade`.
     pub key: String,
     pub base_price: i32,
+    /// Whether some nation can make it or it is in trade; lists show no other (era change C3).
+    pub known: bool,
 }
 
 pub fn map(ctx: &SimContext) -> MapView {
@@ -589,6 +594,7 @@ pub fn goods(ctx: &SimContext) -> Vec<GoodView> {
             id: g.id.0,
             key: g.key(),
             base_price: g.base_price,
+            known: is_known(&ctx.world, &ctx.services.database, g),
         })
         .collect()
 }

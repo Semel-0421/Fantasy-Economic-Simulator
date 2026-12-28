@@ -13,7 +13,7 @@ use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::{AgentTable, ContractTable, GroupTable, RequestBoard};
 use crate::economy::settlement::exchange::{
-    reach, source_to_cover, ExchangeBudget, ExchangePayment, FeePayer,
+    reach, source_to_cover, CurrencyPair, ExchangeBudget, ExchangePayment, FeePayer,
 };
 use crate::economy::CurrencyState;
 use crate::probe::Counter;
@@ -38,6 +38,40 @@ impl Conversion<'_> {
         }
         let rates = world.get::<CurrencyState>();
         reach(coins, rates.rate(from as usize, to as usize), self.fee_rate)
+    }
+
+    /// The coins that buy `due` of the pair's second currency, as far as the budget goes.
+    fn principal(&self, pair: CurrencyPair, rate: Fx, due: i64) -> i64 {
+        source_to_cover(due, rate).min(self.budget.source_limit(pair, rate))
+    }
+
+    fn with_fee(&self, principal: i64) -> i64 {
+        principal.saturating_add(self.fee_rate.mul_int(principal))
+    }
+
+    /// What `pay_from_unit` asks of a payer with coins of `from` for `dues`, each a currency and
+    /// its coins, one after the other. Nothing moves.
+    pub(crate) fn cost(
+        &self,
+        world: &WorldState,
+        from: i32,
+        dues: impl IntoIterator<Item = (i32, i64)>,
+    ) -> i64 {
+        let rates = world.get::<CurrencyState>();
+        let mut budget = self.budget.clone();
+        let later = Conversion {
+            budget: &mut budget,
+            fee_rate: self.fee_rate,
+        };
+        dues.into_iter().fold(0, |sum: i64, (to, due)| {
+            if to == from {
+                return sum.saturating_add(due);
+            }
+            let (pair, rate) = ((from, to), rates.rate(from as usize, to as usize));
+            let principal = later.principal(pair, rate, due);
+            later.budget.use_capacity(pair, rate.mul_int(principal));
+            sum.saturating_add(later.with_fee(principal))
+        })
     }
 }
 
@@ -207,12 +241,12 @@ pub(crate) fn pay_from_unit_with(
     let rate = world
         .get::<CurrencyState>()
         .rate(from as usize, currency as usize);
-    let principal = source_to_cover(due, rate).min(conversion.budget.source_limit(pair, rate));
+    let principal = conversion.principal(pair, rate, due);
     if principal <= 0 {
         return 0;
     }
     if let Account::Group(group) = debtor {
-        let debit = principal.saturating_add(conversion.fee_rate.mul_int(principal));
+        let debit = conversion.with_fee(principal);
         fund_group_cash_from(world, nodes, funding, (group, from, debit));
     }
     let payment = ExchangePayment {
@@ -555,7 +589,7 @@ fn payable_without_reserve_limit(
     due > 0
         && rate > Fx::ZERO
         && principal > conversion.budget.source_limit(pair, rate)
-        && principal.saturating_add(conversion.fee_rate.mul_int(principal)) <= source_cash
+        && conversion.with_fee(principal) <= source_cash
 }
 
 fn observe_missed(
@@ -657,6 +691,19 @@ mod tests {
         world.add(ContractTable::default()).unwrap();
         world.add(HouseholdCash::new(nodes.count(), 0)).unwrap();
         (world, nodes, home)
+    }
+
+    #[test]
+    fn dues_in_one_foreign_currency_cost_no_more_than_its_reserve_pays() {
+        let mut world = WorldState::new();
+        world.add(CurrencyState::new(2)).unwrap();
+        let budget = &mut ExchangeBudget::new(&[0, 10]);
+        let conversion = Conversion {
+            budget,
+            fee_rate: Fx::ZERO,
+        };
+        assert_eq!(conversion.cost(&world, 0, [(1, 8), (1, 8), (0, 3)]), 13);
+        assert_eq!(conversion.budget.available((0, 1)), 10);
     }
 
     #[test]

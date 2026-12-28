@@ -257,6 +257,8 @@ fn invalid_intake_cash_cargo_and_group_leave_no_partial_signing() {
         level: 1,
         efficiency: Fx::ONE,
         cash: 0,
+        method: 1,
+        method_turn: -1,
     }) as i32;
     let mut wrong_intake = order.clone();
     wrong_intake.intake = CarriageIntake::FacilityInput(receiver);

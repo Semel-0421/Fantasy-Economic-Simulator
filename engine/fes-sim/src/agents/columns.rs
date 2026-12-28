@@ -106,20 +106,21 @@ pub fn read_list<T: Elem>(r: &mut DotNetReader, items: &mut Vec<T>) -> Result<()
 
 /// Defines a C# `NativeTable`: a struct of parallel columns saved one after another, each as
 /// its length and elements, in declaration order. Rows are added by the systems that own the table.
-/// A `since` column is read from that version on; older rows take its `= default`, if given.
+/// `since` columns follow in the order they stand, each read from its version on; older rows take
+/// its `= default`, if given.
 macro_rules! native_table {
     (
         $(#[$meta:meta])*
         $name:ident, $key:expr, $version:expr,
         $(only_this_version $only:tt,)?
         { $( $(#[$fmeta:meta])* $field:ident : $ty:ty ),+ $(,)? }
-        $(since $since:literal { $added:ident : $added_ty:ty $(= $default:expr)? })?
+        $(since $since:literal { $added:ident : $added_ty:ty $(= $default:expr)? })*
     ) => {
         $(#[$meta])*
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
         pub struct $name {
             $( $(#[$fmeta])* pub $field: Vec<$ty>, )+
-            $(pub $added: Vec<$added_ty>,)?
+            $(pub $added: Vec<$added_ty>,)*
         }
 
         impl $name {
@@ -133,7 +134,7 @@ macro_rules! native_table {
             #[allow(dead_code)]
             pub fn remove_row_swap_back(&mut self, row: usize) {
                 $( self.$field.swap_remove(row); )+
-                $(self.$added.swap_remove(row);)?
+                $(self.$added.swap_remove(row);)*
             }
         }
 
@@ -154,7 +155,7 @@ macro_rules! native_table {
 
             fn write(&self, w: &mut fes_core::io::DotNetWriter<Vec<u8>>) {
                 $( $crate::agents::columns::write_col(w, &self.$field); )+
-                $($crate::agents::columns::write_col(w, &self.$added);)?
+                $($crate::agents::columns::write_col(w, &self.$added);)*
             }
 
             fn read(
@@ -178,10 +179,68 @@ macro_rules! native_table {
                     if _version >= $since {
                         $crate::agents::columns::read_col(r, &mut self.$added)?;
                     }
-                )?
+                )*
                 Ok(())
             }
         }
     };
 }
 pub(crate) use native_table;
+
+#[cfg(test)]
+mod tests {
+    use crate::world::Component;
+    use fes_core::io::{DotNetReader, DotNetWriter};
+
+    native_table! {
+        /// The table as an older version had it.
+        OldTable, "test.table", 1,
+        { id: i32, units: i64 }
+    }
+
+    native_table! {
+        /// Three columns added since, two of them in one version.
+        GrownTable, "test.table", 3,
+        { id: i32, units: i64 }
+        since 2 { grade: u8 = 4 }
+        since 3 { turn: i32 = -1 }
+        since 3 { cost: i64 }
+    }
+
+    fn bytes(table: &impl Component) -> Vec<u8> {
+        let mut w = DotNetWriter::new(Vec::new());
+        table.write(&mut w);
+        w.into_inner()
+    }
+
+    fn read(bytes: &[u8], version: i32) -> GrownTable {
+        let mut table = GrownTable::default();
+        let mut r = DotNetReader::new(bytes);
+        table.read(&mut r, version).expect("a table");
+        assert_eq!(r.remaining(), 0, "nothing is left over");
+        table
+    }
+
+    #[test]
+    fn several_added_columns_come_back_in_order() {
+        let mut table = GrownTable {
+            id: vec![1, 2],
+            units: vec![10, 20],
+            grade: vec![5, 6],
+            turn: vec![7, 8],
+            cost: vec![30, 40],
+        };
+        assert_eq!(read(&bytes(&table), 3), table);
+        table.remove_row_swap_back(0);
+        let left = (table.grade, table.turn, table.cost);
+        assert_eq!(left, (vec![6], vec![8], vec![40]));
+        let old = OldTable {
+            id: vec![1, 2],
+            units: vec![10, 20],
+        };
+        let grown = read(&bytes(&old), 1);
+        assert_eq!((grown.id, grown.units), (old.id, old.units));
+        let added = (grown.grade, grown.turn, grown.cost);
+        assert_eq!(added, (vec![4, 4], vec![-1, -1], vec![0, 0]));
+    }
+}

@@ -54,12 +54,13 @@ pub fn price_cells(markets: &MarketStore) -> impl Iterator<Item = (usize, usize)
         .flat_map(move |market| market_cells(markets, market).map(move |cell| (market, cell)))
 }
 
-/// The retained cells of one market, in storage order.
+/// The retained cells of one market, in storage order: those of every consumer good, in trade or
+/// not, so that their number never changes (era change T3).
 fn market_cells(markets: &MarketStore, market: usize) -> impl Iterator<Item = usize> + '_ {
     let first = markets.market_cell_start[market] as usize;
     let stop = first + markets.market_cell_count[market] as usize;
     (first..stop)
-        .filter(move |&cell| markets.good_base_demand[markets.cell_good[cell] as usize] > 0)
+        .filter(move |&cell| markets.good_full_demand[markets.cell_good[cell] as usize] > 0)
 }
 
 /// Markets per chunk of the weekly price reading.

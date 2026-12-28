@@ -1,0 +1,95 @@
+//! `agents.eras`: which goods are in trade (era change U1, U2). A good is unknown until a nation
+//! has finished its node, known until the first unit of it is found on a shelf, and in trade from
+//! the week after: only then households ask for it and its price moves.
+use super::columns::{read_col, write_col};
+use super::order_system::made_goods;
+use super::research::Research;
+use crate::context::SimContext;
+use crate::economy::MarketStore;
+use crate::error::SimError;
+use crate::pipeline::{sim_order, SimPhase, System};
+use crate::world::{Component, WorldState};
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_core::QualityGrade;
+use fes_data::database::GameDatabase;
+use fes_data::defs::GoodDef;
+
+mod change;
+mod doors;
+pub use super::production::machines::Machines;
+pub use change::{EraCtx, MethodChange, MethodChanged, NoChange, Shut};
+pub(crate) use doors::open_doors;
+
+/// Section `agents.eras`, version 1.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TradeState {
+    /// By base good: 1 when it is in trade.
+    pub in_trade: Vec<u8>,
+}
+
+impl TradeState {
+    /// The goods of the era in use and of those before it. One made to order needs a type that
+    /// makes it, since it never stands on a shelf first.
+    pub fn at_start(db: &GameDatabase) -> Self {
+        let made = made_goods(db, db.era());
+        let grades = db.goods.chunks(QualityGrade::COUNT);
+        let open = |grades: &[GoodDef]| {
+            let good = &grades[0];
+            let is_made = || grades.iter().any(|g| made[g.id.0 as usize]);
+            good.era <= db.era() && (!good.traits.made_to_order || is_made())
+        };
+        Self {
+            in_trade: grades.map(|grades| u8::from(open(grades))).collect(),
+        }
+    }
+}
+
+impl Component for TradeState {
+    fn key(&self) -> &'static str {
+        "agents.eras"
+    }
+
+    fn version(&self) -> i32 {
+        1
+    }
+
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_col(w, &self.in_trade);
+    }
+
+    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+        read_col(r, &mut self.in_trade)?;
+        let valid = self.in_trade.iter().all(|&open| open <= 1);
+        valid.then_some(()).ok_or(IoError::InvalidLength)
+    }
+}
+
+/// Whether the world knows the good: it is in trade, or some nation can make it.
+pub fn is_known(world: &WorldState, db: &GameDatabase, good: &GoodDef) -> bool {
+    let found_out = || match db.tech_of_good(good.id.base_index()) {
+        Some(tech) => world.get::<Research>().tree.somewhere(tech),
+        None => good.era <= db.era(),
+    };
+    world.get::<MarketStore>().good_in_trade[good.id.0 as usize] != 0 || found_out()
+}
+
+pub struct EraSystem;
+
+impl System for EraSystem {
+    fn id(&self) -> &'static str {
+        "agents.eras"
+    }
+
+    fn phase(&self) -> SimPhase {
+        SimPhase::Finance
+    }
+
+    fn order(&self) -> i32 {
+        sim_order::LATE + 13
+    }
+
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        open_doors(&mut ctx.world, &ctx.services.database);
+        Ok(())
+    }
+}

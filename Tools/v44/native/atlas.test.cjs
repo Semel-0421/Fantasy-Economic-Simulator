@@ -117,14 +117,17 @@ async function marksCurrentSettlement(){
 
 async function pavingDetails(){
   const {atlas}=atlasFixture(true)
-  const nodes=[0,1,2].map(id=>({id,name:'Site '+id,kind:'city'}))
+  const nodes=[0,1,2,3].map(id=>({id,name:'Site '+id,kind:'city'}))
   const view={node:0,week:1,journey:{active:false},atlas:{nodes,routes:[]}}
-  const land={road:[3,2,1],paving:[0,3,0],holder:[-1,-1,-1],shore:[]}
-  const map_tiles={node:[0,1,2],terrain:[0,0,0],river:[],land}
+  const land={road:[3,2,1,3],paving:[0,3,0],holder:[-1,-1,-1,-1],shore:[]}
+  const map_tiles={node:[0,1,2,3],terrain:[0,0,0,0],river:[],land}
   await atlas.prepare(view,{rpc:async()=>({nodes,map_tiles})})
   assert.match(atlas.details(view,0).body,/간선도로 · 포장 0\/4/)
   assert.match(atlas.details(view,1).body,/포장도로 · 포장 3\/4/)
   assert.doesNotMatch(atlas.details(view,2).body,/포장 0\/4/)
+  land.paving[2]=2
+  assert.doesNotMatch(atlas.details(view,2).body,/포장 2\/4/)
+  assert.match(atlas.details(view,3).body,/간선도로<\/p>/)
 }
 
 function roadMasks(){
@@ -153,6 +156,7 @@ function roadMasks(){
       return widths[2]??0
     }
     assert.equal(wear(1,0),0)
+    assert.equal(wear(1,2),0)
     assert.equal(wear(3,4),0)
     for(let left=0;left<4;left++)assert(wear(3,left)>wear(3,left+1),'wear grows as paving is lost')
   }

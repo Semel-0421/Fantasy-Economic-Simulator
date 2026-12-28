@@ -121,7 +121,10 @@ fn sell_planned_loads(ctx: &mut SimContext) -> Result<BTreeSet<(i32, i32)>, SimE
     let horizon = WEEKS_PER_QUARTER - ctx.turn();
     let mut inputs = quotes::QuoteInputs::at_horizon(ctx, shelves.values().flatten(), horizon);
     for (row, employer, load) in assignments {
-        for &lot in &shelves[&(employer, load)] {
+        for lot in &shelves[&(employer, load)] {
+            let Some(lot) = lot.on_shelf(ctx) else {
+                continue;
+            };
             let choice = lot.with_staged(ctx, lot.fill, |ctx| {
                 quotes::opening_direct(ctx, lot, row, &retail, Some(&inputs))
             });
@@ -220,6 +223,24 @@ impl FacilityLot {
         self.ship(ctx, fill, choice.method, &inputs.carriage)?;
         inputs.carriage.add_commitments(ctx, first_id);
         Ok(true)
+    }
+
+    /// The lot with the units that are free on the shelf now; `None` once none is.
+    fn on_shelf(self, ctx: &SimContext) -> Option<Self> {
+        let LotFill {
+            owner, sequence, ..
+        } = self.fill;
+        let fill =
+            ctx.world
+                .get::<MarketStore>()
+                .quote_named_lot(self.cell, owner, sequence, i32::MAX)?;
+        Some(Self { fill, ..self })
+    }
+
+    /// The lot after a load of `units` left it; `None` once nothing is left.
+    fn after_load(self, units: i32) -> Option<Self> {
+        let fill = self.fill.without(units)?;
+        Some(Self { fill, ..self })
     }
 
     /// Every field, for comparing lot lists.
@@ -485,4 +506,50 @@ fn definitions() -> (fes_data::database::GameDatabase, fes_data::MapDef) {
     let mut db = GameDatabase::load(&source).unwrap();
     db.config.lod_mode = 1;
     (db, MapDef::load(&source).unwrap())
+}
+
+/// A world of `definitions` where the first quarter after the opening one begins.
+#[cfg(test)]
+fn opening() -> crate::Simulation {
+    let (db, map) = definitions();
+    let builder = crate::SimulationBuilder::new(db, map, 42);
+    let mut sim = builder.with_default_modules().unwrap().build().unwrap();
+    sim.set_workers(1);
+    while sim.turn() < WEEKS_PER_QUARTER {
+        sim.step().unwrap();
+    }
+    sim
+}
+
+/// The first lot of each facility on each shelf.
+#[cfg(test)]
+fn shelves(ctx: &SimContext) -> Vec<FacilityLot> {
+    let mut lots = stock(ctx);
+    lots.dedup_by_key(|lot| (lot.facility, lot.cell));
+    lots
+}
+
+/// Two worlds read from `opening`, each with ten more deliveries to the shelf of `lot` by its
+/// owner, each more than a vehicle carries: apart in the first, joined in the second. With those
+/// deliveries as the passes see them.
+#[cfg(test)]
+fn delivered(opening: &[u8], lot: FacilityLot) -> [(crate::Simulation, Vec<FacilityLot>); 2] {
+    [false, true].map(|joined| {
+        let (db, map) = definitions();
+        let mut sim = crate::Simulation::load(db, map, opening).unwrap();
+        sim.set_workers(1);
+        let ctx = sim.context_mut();
+        let markets = ctx.world.get_mut::<MarketStore>();
+        let first = markets.lots.arrival_cutoff();
+        for _ in 0..10 {
+            assert!(markets.consign_owned(lot.cell, lot.fill.owner, 1_000));
+        }
+        if joined {
+            crate::economy::markets::join_deliveries(ctx);
+        }
+        let mut lots = stock(ctx);
+        lots.retain(|lot| lot.fill.sequence >= first);
+        assert_eq!(lots.len(), if joined { 1 } else { 10 });
+        (sim, lots)
+    })
 }

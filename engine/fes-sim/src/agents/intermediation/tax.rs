@@ -114,6 +114,18 @@ impl CompanyTaxLedger {
             .all(|fee| fee.reference_rates.len() == currencies)
     }
 
+    /// Closes the quarter of `week` with a profit whose tax is `coins`, still to be assessed.
+    #[cfg(test)]
+    pub(crate) fn owe_quarter(&mut self, week: i32, period: TaxPeriodKey, coins: i64) {
+        let rate = i64::from(self.periods[&period].rate_permille);
+        let profit = TaxAmount::from_coins(coins * 1000 / rate).raw();
+        self.settled_week = Some(week);
+        self.pending_quarter = Some(PendingTaxQuarter {
+            closing_week: week,
+            profits: [(period, profit * i128::from(fes_core::Fx::ONE_RAW))].into(),
+        });
+    }
+
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.rates.is_empty()

@@ -3,13 +3,17 @@
 use super::cap_tests::with_investor;
 use super::plan_tests::Village;
 use super::*;
-use crate::agents::production::lines::OutputMarkets;
+use crate::agents::production::lines::{find_nearest_market, OutputMarkets};
+use crate::economy::MarketStore;
 use crate::world::{RoadDistances, RouteTable};
 use fes_core::GoodId;
+use fes_data::defs::AidKind;
 
 fn margin(v: &mut Village) -> i64 {
-    let (node, def) = (v.node, &v.def);
-    with_investor(&mut v.sim, &v.db, |i| i.unit_margin(&i.site_at(node), def))
+    let (node, recipe) = (v.node, v.db.starting_recipe(v.def.index));
+    with_investor(&mut v.sim, &v.db, |i| {
+        i.site_at(node).unit_margin(recipe, Terms::PLAIN)
+    })
 }
 
 fn nearest(v: &Village, good: i32) -> usize {
@@ -32,7 +36,7 @@ fn sold(v: &Village, good: GoodId) -> (usize, i64) {
 #[test]
 fn the_margin_is_the_towns_price_less_the_road() {
     let mut v = Village::new();
-    let recipe = v.db.recipes[v.def.recipe].clone();
+    let recipe = v.db.recipes[v.def.method(v.db.era()).recipe].clone();
     for line in &recipe.aids {
         let cell = nearest(&v, line.good.0);
         v.markets().price[cell] = 100_000_000;
@@ -62,7 +66,8 @@ fn the_margin_is_the_towns_price_less_the_road() {
 #[test]
 fn the_higher_grade_is_priced_at_the_town() {
     let mut v = Village::new();
-    let recipe = &mut v.db.recipes[v.def.recipe];
+    let method = v.def.method(v.db.era());
+    let recipe = &mut v.db.recipes[method.recipe];
     (recipe.aid_kind, recipe.inputs, recipe.aids) = (AidKind::Quality, vec![], vec![]);
     let made = i64::from(recipe.outputs[0].quantity);
     let (own, base) = (v.own, v.base);
@@ -86,7 +91,9 @@ fn the_higher_grade_is_priced_at_the_town() {
 #[test]
 fn an_input_out_of_reach_earns_nothing() {
     let mut v = Village::of(|recipe| !recipe.inputs.is_empty());
-    let input = v.db.recipes[v.def.recipe].inputs[0].good.0;
+    let input = v.db.recipes[v.def.method(v.db.era()).recipe].inputs[0]
+        .good
+        .0;
     let (own, base) = (v.own, v.base);
     let ctx = v.sim.context();
     let markets = ctx.world.get::<MarketStore>();
@@ -140,15 +147,12 @@ fn a_change_of_use_moves_the_market_asked() {
     let f = v.found(v.def.index);
     v.plan(v.own, v.db.config.forecast_min_plan);
     let (node, group, user) = (v.node, v.group(), v.user());
-    let maker = &v.def;
+    let maker = v.db.starting_recipe(v.def.index);
     with_investor(&mut v.sim, &v.db, |i| {
-        assert!(
-            i.wanted(&i.site_at(node), maker, Fx::ONE),
-            "sold at the town"
-        );
+        assert!(i.site_at(node).wanted(maker, Fx::ONE), "sold at the town");
         i.repurpose(group, &Village::project(f, user));
         assert!(
-            !i.wanted(&i.site_at(node), maker, Fx::ONE),
+            !i.site_at(node).wanted(maker, Fx::ONE),
             "sold at the village"
         );
     });

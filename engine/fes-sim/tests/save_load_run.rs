@@ -29,7 +29,9 @@ fn aided_facility(sim: &Simulation) -> (usize, i32, i32) {
     let float = &sim.world().get::<PurseState>().node_float;
     (0..facilities.count())
         .find_map(|f| {
-            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
+                .method(db.era())
+                .recipe];
             let nation = float[facilities.node[f] as usize];
             (facilities.owner[f] == fes_sim::agents::facilities::OWNER_NPC
                 && facilities.group[f] >= 0

@@ -762,7 +762,7 @@ pub fn working_cash_need(world: &WorldState, r: Refs, f: usize) -> i64 {
 fn cash_need(world: &WorldState, db: &GameDatabase, nodes: &NodeTable, f: usize) -> Option<i64> {
     let facilities = world.get::<FacilityTable>();
     let markets = world.get::<MarketStore>();
-    let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let recipe = facilities.recipe_of(db, f);
     let node = facilities.node[f];
     let price_of = |good: i32| {
         find_nearest_market(nodes, markets, node, good)

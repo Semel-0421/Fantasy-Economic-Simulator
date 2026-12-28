@@ -2,12 +2,14 @@
 //! not in reach or not paid for (user rule 2026-12-22).
 use super::cap_tests::with_investor;
 use super::*;
+use crate::agents::orders::DemandForecast;
 use crate::agents::production::lines::OutputMarkets;
 use crate::agents::production::seed::tests::{
     clear_shelves, coins, goods, held_seed, offer, other_at, run_need, stage, Stage,
 };
 use crate::agents::production::seed::{seed_cost, SeedSite, SeedTaken};
 use crate::agents::InputStore;
+use crate::economy::MarketStore;
 use crate::seasons::crops::StandingCrops;
 
 /// The best new facility at the stage's village for unlimited money, with `seeds`.
@@ -17,7 +19,7 @@ fn pick(i: &Investor, node: i32, cash: i64, seeds: &SeedCosts) -> Project {
         def: -1,
         ..Project::default()
     };
-    i.weigh_new_facilities(node, cash, false, seeds, &mut best);
+    i.weigh_new_facilities(node, -1, cash, false, seeds, &mut best);
     best
 }
 
@@ -134,7 +136,7 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
         let cell = crate::agents::production::seed::tests::reach(ctx, f_node, def)[0].0;
         offer(ctx, f_node, cell, 1000);
     }
-    let site = SeedSite::of(&ctx.world, f, def);
+    let site = SeedSite::of(&ctx.world, f, def, 1);
     let mut taken = SeedTaken::new();
     let seed = seed_cost(&ctx.world, &ctx.services, &db, site, &mut taken).expect("seed in reach");
     let group = ctx
@@ -157,7 +159,7 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
         i.repurpose(group, &project);
     });
     let ctx = sim.context();
-    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let recipe = &db.recipes[db.facilities[def as usize].method(db.era()).recipe];
     let line = recipe.inputs.iter().find(|l| l.good.0 == good).unwrap();
     let need = Fx::mul_int_raw(i64::from(line.quantity), efficiency.raw());
     assert!(held_seed(ctx, f, good) >= need, "one run's seed is held");
@@ -246,7 +248,7 @@ fn a_change_of_use_on_negative_cash_is_not_taken() {
         // The project as weighed on a cash of nothing or more: its seed at the live quote, so
         // only the cash below nothing can refuse it.
         let seed = i
-            .seed_quote(SeedSite::of(i.world, f, def))
+            .seed_quote(SeedSite::of(i.world, f, def, 1))
             .expect("seed in reach");
         assert!(seed > 0);
         let project = Project {
@@ -536,9 +538,9 @@ fn grain_kept_for_the_next_harvest_does_not_stop_a_farm() {
         assert!(markets.consign_owned(cell, seller, 1000 * weeks + 1000 * extra));
         let db = sim.context().services.database.clone();
         with_investor(&mut sim, &db, |i| {
-            let farm = &db.facilities[def as usize];
+            let farm = db.starting_recipe(def);
             assert_eq!(
-                i.wanted(&i.site_at(node), farm, Fx::ONE),
+                i.site_at(node).wanted(farm, Fx::ONE),
                 wanted,
                 "{keep} {extra}"
             );

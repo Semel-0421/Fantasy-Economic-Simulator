@@ -96,7 +96,7 @@ fn source(sim: &Simulation) -> (usize, usize) {
             if facilities.level[f] > 0
                 && region.nodes.contains(&facilities.node[f])
                 && def.tier == IndustryTier::Primary
-                && db.recipes[def.recipe]
+                && db.recipes[def.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|l| matches!(db.good(l.good).base_key.as_str(), "ore" | "salt"))
@@ -372,7 +372,7 @@ fn closing_the_only_source_keeps_the_world_running() {
         .iter()
         .filter(|d| {
             d.tier == IndustryTier::Primary
-                && db.recipes[d.recipe]
+                && db.recipes[d.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|l| matches!(db.good(l.good).base_key.as_str(), "ore" | "salt"))

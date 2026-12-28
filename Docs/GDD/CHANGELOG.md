@@ -1,10 +1,14 @@
 # Changelog
 
+## 2026-12-28
+- DEC-152 amended by the user (decided 2026-12-23, left out of the design documents until now): one pan-continental stock market that lists every share, beside stock markets that each cover only their own continent. Target design; the engine is not changed. Its premium and NPC access are open.
+
 ## 2026-12-27
 - DEC-039 amended by the user: an auction nobody wins goes to wider buyers (node, nation, continent) at a reserve that falls while nobody buys; the player's winning bid settles the facility's cash below zero; a bankrupt NPC facility whose group cannot fill its cash is auctioned. New config keys `bank.auction_cut_weeks`, `bank.auction_cut_permille`, `bank.auction_floor_permille`. Values are placeholders.
 - DEC-080 amended by the user: every family expands its facilities or changes their use, each year after the town's own investor, in its own town and in others; only the town's investor founds new ones. No new config key. DEC-125 follows.
 - DEC-052 amended by the user: the unsold goods of a facility the player loses go from its own town's shelf back into its warehouse, where the player can still take them out during the claim period.
 - DEC-147 amended: the renewal of a mining right is paid by what the mine dug in the last whole year, no longer by its share of the quota.
+- An owner's deliveries to a shelf join by quarter of arrival and sell in the place of the first one (user; SYS_MARKETS, wholesaler design section 2). `economy.markets` version 15.
 
 ## 2026-12-25
 - Tile territory and tile movement approved by the user (design `Docs/superpowers/specs/2026-12-25-tile-territory-and-movement-design.md`): tolls per territory, free and planned travel, roads on tiles. DEC-014, DEC-016, DEC-017, DEC-025, DEC-026, DEC-027, DEC-054, DEC-072, DEC-075 and DEC-151 amended, with the matching system documents, roadmap P18, the hex trails design and the catalogue. It holds from the tile map on; the engine is not changed yet.

@@ -127,7 +127,7 @@ fn a_reload_and_a_rollback_after_the_second_close_change_nothing() {
     let world = &mut loaded.context_mut().world;
     let rollback = StatsRollback::capture(world);
     world.journal.clear();
-    rollback.restore(world).unwrap();
+    rollback.restore(world);
     assert!(save_section(loaded.world()) == save_section(sim.world()));
 
     play(&mut sim, WEEKS_PER_QUARTER + 1);

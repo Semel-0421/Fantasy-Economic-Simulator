@@ -7,6 +7,8 @@ pub(crate) use metal_year::add_metal_evidence;
 #[path = "price_index.rs"]
 pub(super) mod price_index;
 pub use metal_year::{close_metal_year, MetalYears};
+#[cfg(feature = "testing")]
+pub(crate) use price_index::world_index as world_price_index;
 
 use super::aggregate::{Flows, QuarterStats, Scope, StatsHistory};
 use super::macro_accounts::{self, release};

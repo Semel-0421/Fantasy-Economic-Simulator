@@ -108,7 +108,7 @@ fn run_recipe(
     ProductionJob {
         p,
         lines: &lines,
-        cell_plan: &[Fx::ONE_RAW; 3],
+        facility_plan: &[Fx::ONE_RAW],
         facility_node: &[0],
         facility_owner: &[-1],
         facility_group: &[-1],
@@ -577,7 +577,7 @@ fn run_job_on(case: AidCase, lines: &Lines, act: impl FnOnce(&mut ProductionJob)
         harvests: Harvests::new(&season, &mut crops),
         p: aid_params(case),
         lines,
-        cell_plan: &[Fx::from_permille(case.plan).raw(); 3],
+        facility_plan: &vec![Fx::from_permille(case.plan).raw(); n],
         facility_node: &vec![0; n],
         facility_owner: &vec![case.owner; n],
         facility_group: &vec![-1; n],
@@ -1055,7 +1055,11 @@ fn a_run_without_an_aid_line_counts_under_its_float_and_base_good() {
     let (w, db) = (sim.world(), &sim.context().services.database);
     let facilities = w.get::<crate::agents::FacilityTable>();
     let float = &w.get::<crate::agents::PurseState>().node_float;
-    let recipe = |f: usize| &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let recipe = |f: usize| {
+        &db.recipes[db.facilities[facilities.def_index[f] as usize]
+            .method(db.era())
+            .recipe]
+    };
     let f = (0..facilities.count())
         .find(|&f| recipe(f).aids.is_empty() && float[facilities.node[f] as usize] >= 0)
         .expect("a facility without an aid line");

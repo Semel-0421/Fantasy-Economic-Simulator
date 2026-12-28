@@ -391,7 +391,7 @@ fn other_use(sim: &Simulation, f: usize) -> usize {
         .position(|d| {
             d.index != t.def_index[f]
                 && may_stand(d, &n, t.node[f])
-                && !db.recipes[d.recipe].outputs.is_empty()
+                && !db.recipes[d.method(db.era()).recipe].outputs.is_empty()
         })
         .expect("another use")
 }
@@ -472,7 +472,7 @@ fn changing_its_use_withdraws_the_facilitys_requests() {
         def_key: key,
     };
     let db = &sim.context().services.database;
-    let recipe = &db.recipes[db.facilities[target].recipe];
+    let recipe = &db.recipes[db.facilities[target].method(db.era()).recipe];
     let m = sim.world().get::<MarketStore>();
     let start = m.market_cell_start[node as usize] as usize;
     let count = m.market_cell_count[node as usize] as usize;
@@ -751,7 +751,10 @@ fn the_asking_price_follows_what_a_facility_earns() {
         let ctx = sim.context();
         let t = ctx.world.get::<FacilityTable>();
         let db = &ctx.services.database;
-        let output = db.recipes[db.facilities[t.def_index[f] as usize].recipe].outputs[0];
+        let output = db.recipes[db.facilities[t.def_index[f] as usize]
+            .method(db.era())
+            .recipe]
+            .outputs[0];
         let (_, cell) = find_nearest_market(
             ctx.services.get::<NodeTable>(),
             ctx.world.get::<MarketStore>(),

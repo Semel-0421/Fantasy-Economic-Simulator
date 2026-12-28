@@ -1,4 +1,4 @@
-//! The shelf cells of each merchant and company, so reading one owner's lots skips all others.
+//! The shelf cells of each merchant, company and facility, so reading one owner's lots skips all others.
 use super::{LotBook, LotFill, StoredLot};
 use crate::stats::Account;
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,11 +32,34 @@ impl TraderShelves {
     }
 
     fn keeps(owner: Account) -> bool {
-        matches!(owner, Account::Merchant(_) | Account::Group(_))
+        matches!(
+            owner,
+            Account::Merchant(_) | Account::Group(_) | Account::Facility(_)
+        )
     }
 }
 
 impl LotBook {
+    /// The cells where `owner` holds a lot, or `None` for an owner whose shelves are not kept.
+    /// Testing builds compare them with a walk of every lot.
+    pub(in crate::economy::markets) fn kept_cells(
+        &self,
+        owner: Account,
+    ) -> Option<&BTreeSet<usize>> {
+        let kept = self.traders.of(owner);
+        #[cfg(feature = "testing")]
+        if let Some(kept) = kept {
+            let cells = self.cells.keys().copied();
+            assert!(
+                cells
+                    .filter(|&cell| self.holds_lot(cell, owner))
+                    .eq(kept.iter().copied()),
+                "the kept shelves of {owner:?} must match the walk of every lot"
+            );
+        }
+        kept
+    }
+
     /// After the lots of `fills` lost units in `cell`.
     pub(super) fn drop_sold_out(&mut self, cell: usize, fills: &[LotFill]) {
         for fill in fills {

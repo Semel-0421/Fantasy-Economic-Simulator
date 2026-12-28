@@ -3,7 +3,7 @@ const test=require('node:test')
 const {format,cash,parse,marked}=require('./money.js')
 
 test('invalid amounts stay unavailable instead of throwing or displaying zero',()=>{
-  for(const value of [null,undefined,'',' \t ',1.5,'1.5',NaN,Infinity,-Infinity,'invalid',false]){
+  for(const value of [null,undefined,'',' \t ',1.5,'1.5',NaN,Infinity,-Infinity,Number.MAX_SAFE_INTEGER+1,'invalid',false]){
     assert.equal(format(value,false),'—')
     assert.equal(cash(value,true),'—')
   }

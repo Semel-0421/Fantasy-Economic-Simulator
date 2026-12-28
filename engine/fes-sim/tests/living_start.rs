@@ -105,7 +105,7 @@ fn tool_coverage(sim: &Simulation) -> Vec<(i64, i64)> {
     for f in 0..fs.count() {
         let c = nodes.continent[fs.node[f] as usize] as usize;
         let def = &db.facilities[fs.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         for line in &recipe.outputs {
             if line.good.base_index() == tools {
                 out[c].0 += i64::from(line.quantity) * output_scale(fs.level[f], &db.config).raw()
@@ -315,7 +315,7 @@ fn vehicle_makers(sim: &Simulation, key: &str) -> Option<Vec<usize>> {
     let fs = ctx.world.get::<FacilityTable>();
     let good = db.try_get_good(key, QualityGrade::Mid)?.base_index();
     let makes = |def: &fes_data::defs::FacilityDef| {
-        db.recipes[def.recipe]
+        db.recipes[def.method(db.era()).recipe]
             .outputs
             .iter()
             .any(|l| l.good.base_index() == good)

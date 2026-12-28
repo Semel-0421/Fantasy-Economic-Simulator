@@ -123,7 +123,7 @@ fn one_input_facility(sim: &Simulation) -> (usize, Input) {
     let facilities = sim.world().get::<FacilityTable>();
     for f in 0..facilities.count() {
         let def = &db.facilities[facilities.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         if def.state_owned || recipe.inputs.len() != 1 || !recipe.aids.is_empty() {
             continue;
         }
@@ -388,7 +388,9 @@ fn world_starts_with_four_weeks_of_what_keeps() {
     let facilities = sim.world().get::<FacilityTable>();
     let mut with_store = 0;
     for f in 0..facilities.count() {
-        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
+            .method(db.era())
+            .recipe];
         let own_output = |base: i32| recipe.outputs.iter().any(|o| o.good.base_index() == base);
         for line in recipe.inputs.iter().chain(recipe.aids.iter()) {
             if own_output(line.good.base_index()) {
@@ -501,7 +503,10 @@ fn repurposing_lists_unused_store_without_paying_the_facility() {
     let target = db
         .facilities
         .iter()
-        .find(|d| d.tier == IndustryTier::Primary && db.recipes[d.recipe].inputs.is_empty())
+        .find(|d| {
+            d.tier == IndustryTier::Primary
+                && db.recipes[d.method(db.era()).recipe].inputs.is_empty()
+        })
         .expect("a primary type")
         .index;
     let qty = held(&sim, f, input.good);
@@ -509,7 +514,9 @@ fn repurposing_lists_unused_store_without_paying_the_facility() {
     let listed = sim.world().get::<MarketStore>().owned_by(input.cell, owner);
     let cash = sim.world().get::<FacilityTable>().cash[f];
     let ctx = sim.context_mut();
-    ctx.world.get_mut::<FacilityTable>().change_use(f, target);
+    ctx.world
+        .get_mut::<FacilityTable>()
+        .change_use(f, target, 1);
     consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     assert_eq!(ctx.world.get::<InputStore>().held(f, input.good), 0);
     assert!(qty > 0);
@@ -548,7 +555,10 @@ fn repurposing_keeps_units_that_do_not_fit_at_market() {
     let target = db
         .facilities
         .iter()
-        .find(|d| d.tier == IndustryTier::Primary && db.recipes[d.recipe].inputs.is_empty())
+        .find(|d| {
+            d.tier == IndustryTier::Primary
+                && db.recipes[d.method(db.era()).recipe].inputs.is_empty()
+        })
         .expect("a primary type")
         .index;
     let ctx = sim.context_mut();
@@ -561,7 +571,9 @@ fn repurposing_keeps_units_that_do_not_fit_at_market() {
         fes_sim::stats::Account::Facility(f as i32),
         room - 1
     ));
-    ctx.world.get_mut::<FacilityTable>().change_use(f, target);
+    ctx.world
+        .get_mut::<FacilityTable>()
+        .change_use(f, target, 1);
     consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     let left = ctx.world.get::<InputStore>().held(f, input.good);
     assert_eq!(left, held - 1);
@@ -571,7 +583,11 @@ fn repurposing_keeps_units_that_do_not_fit_at_market() {
 fn grain_farm(sim: &Simulation) -> (usize, i32, i64, Vec<usize>) {
     let db = &sim.context().services.database;
     let facilities = sim.world().get::<FacilityTable>();
-    let recipe_of = |f: usize| &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let recipe_of = |f: usize| {
+        &db.recipes[db.facilities[facilities.def_index[f] as usize]
+            .method(db.era())
+            .recipe]
+    };
     let f = (0..facilities.count())
         .find(|&f| recipe_of(f).key.starts_with("grain_farm_e"))
         .expect("a grain farm");
@@ -635,7 +651,9 @@ fn a_new_world_starts_with_full_seed_slots() {
     let store = sim.world().get::<InputStore>();
     let mut seeded = 0;
     for f in 0..facilities.count() {
-        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
+            .method(db.era())
+            .recipe];
         let Some(first) = recipe.outputs.first() else {
             continue;
         };

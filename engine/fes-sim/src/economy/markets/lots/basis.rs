@@ -251,6 +251,15 @@ impl InventoryBasis {
         Some(Self { book, group, tax })
     }
 
+    /// `restored` for lots with or without a recorded cost. `None` when only one has a record.
+    pub(crate) fn rejoined(left: Option<Self>, part: Option<Self>) -> Option<Option<Self>> {
+        match (left, part) {
+            (Some(left), Some(part)) => left.restored(part).map(Some),
+            (None, None) => Some(None),
+            _ => None,
+        }
+    }
+
     /// Tags 0–2 keep the legacy layout. Tags 3 and 4 add an explicit tax cost, which only a
     /// company taxpayer's lot can carry. Tag 5 stores tax cost without book cost.
     pub(crate) fn write(basis: Option<Self>, w: &mut DotNetWriter<Vec<u8>>) {

@@ -13,7 +13,7 @@ use crate::schedule::TierSchedule;
 use crate::simulation::Simulation;
 use crate::world::{NodeTable, StartMark, WorldModule, WorldState};
 use fes_data::database::{data_hash, GameDatabase};
-use fes_data::{DataSource, MapDef};
+use fes_data::{DataSource, EraSpan, MapDef};
 use std::sync::Arc;
 
 enum SystemOverride {
@@ -71,7 +71,17 @@ impl SimulationBuilder {
 
     /// Loads the definitions and the map from a data source and adds the default modules.
     pub fn from_data(source: &dyn DataSource, seed: u64) -> Result<Self, SimError> {
-        let db = GameDatabase::load(source).map_err(|e| SimError::Invalid(e.to_string()))?;
+        Self::from_data_in(source, EraSpan::FIRST, seed)
+    }
+
+    /// `from_data` for a world that starts in one era and holds the later ones of the span.
+    pub fn from_data_in(
+        source: &dyn DataSource,
+        span: EraSpan,
+        seed: u64,
+    ) -> Result<Self, SimError> {
+        let db = GameDatabase::load_eras(source, span);
+        let db = db.map_err(|e| SimError::Invalid(e.to_string()))?;
         let map = MapDef::load(source).map_err(|e| SimError::Invalid(e.to_string()))?;
         Self::new(db, map, seed).with_default_modules()
     }

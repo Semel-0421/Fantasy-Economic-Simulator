@@ -94,7 +94,7 @@ impl Delivery {
         let (facility, node, good) = (0..facilities.count())
             .find_map(|facility| {
                 let def = &database.facilities[facilities.def_index[facility] as usize];
-                let recipe = &database.recipes[def.recipe];
+                let recipe = &database.recipes[def.method(database.era()).recipe];
                 let node = facilities.node[facility];
                 let [input] = recipe.inputs.as_slice() else {
                     return None;

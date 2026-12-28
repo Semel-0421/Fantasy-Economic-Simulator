@@ -379,7 +379,7 @@ impl Signer<'_> {
             &self.demand,
             config,
             level,
-            good,
+            (good, self.markets().need_of(good)),
             self.index_of(node),
             population.necessity_weight(n, level, config).raw(),
             population.luxury_weight(n, level, config).raw(),
@@ -718,8 +718,7 @@ impl Signer<'_> {
             {
                 continue;
             }
-            let def = &self.db().facilities[f.def_index[i] as usize];
-            if self.db().recipes[def.recipe]
+            if f.recipe_of(self.db(), i)
                 .outputs
                 .iter()
                 .any(|l| l.good.0 == good)

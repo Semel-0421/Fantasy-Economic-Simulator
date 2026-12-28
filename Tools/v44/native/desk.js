@@ -24,11 +24,12 @@
   const number = value=>typeof value==='string' && /^-?\d+$/.test(value)?BigInt(value).toLocaleString('ko-KR'):value.toLocaleString('ko-KR')
   const {format:money,cash} = window.v44Money
   const safe = value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;')
-  function label(item){
+  function labelText(item){
     const [key,grade] = item.name.split('@')
     const suffix = {low:'하급',mid:'중급',high:'상급',best:'최상급'}[grade]
-    return safe(window.names43?.goodName(key) ?? key)+(suffix?' · '+suffix:'')
+    return (window.names43?.goodName(key) ?? key)+(suffix?' · '+suffix:'')
   }
+  const label = item=>safe(labelText(item))
   function goodsIcon(item){
     const key='assets/goods/'+item.name.split('@')[0]+'.png'
     return window.files?.[key]?'<img alt="" class="goodsMark" src="'+key+'">':''
@@ -423,8 +424,8 @@
     byId('speech').focus()
   }
 
-  const traded=r=>r.qty>0?label(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 +'+money(r.total):'사서 '+money(-BigInt(r.total))):
-    label(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
+  const traded=r=>r.qty>0?labelText(r)+' '+number(r.qty)+'개를 '+(r.side==='sell'?'팔아 +'+money(r.total):'사서 '+money(-BigInt(r.total))):
+    labelText(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
 
   async function request(op,args){
     if (busy || (op==='preview' && byId('preview').disabled)) return

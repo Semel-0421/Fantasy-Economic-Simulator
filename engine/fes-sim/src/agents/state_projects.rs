@@ -12,6 +12,7 @@ use super::places::{add_prices, allowed, is_land, project_kind as kind, state_en
 use super::production::first_costs::FirstCosts;
 use super::production::seed::SeedSite;
 use super::purses::PurseState;
+use super::research::may_found;
 use crate::agents::road_works::RoadPlan;
 use crate::context::{Services, SimContext};
 use crate::economy::mining_rights::Founder;
@@ -270,8 +271,9 @@ impl Planner<'_> {
         let markets = self.world.get::<MarketStore>();
         let nodes = self.nation_nodes(nation);
         let (mut price, mut anchor) = (0i64, 0i64);
-        for def in self.db.facilities.iter().filter(|d| is_mine(d)) {
-            for line in &self.db.recipes[def.recipe].outputs {
+        let mines = self.known_types(nation).filter(|def| is_mine(def));
+        for def in mines {
+            for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
                 add_prices(markets, nodes, line.good.0, &mut price, &mut anchor);
             }
         }
@@ -337,7 +339,7 @@ impl Planner<'_> {
         }
         let db = self.db;
         let mut best_ratio = i64::MIN;
-        for def in &db.facilities {
+        for def in self.known_types(nation) {
             let fits = if project.kind == kind::FARMLAND {
                 is_farm(def)
             } else {
@@ -349,8 +351,20 @@ impl Planner<'_> {
             let Some(tiles) = FreeLand::tiles_for(free.as_ref(), project.node, def) else {
                 continue; // no tile of its land suits it
             };
-            let site = SeedSite::new_at(self.world, project.node, def.index);
-            if FirstCosts::quote(self.world, (db, self.services), site, Founder::Nation).is_none() {
+            let site = SeedSite::new_at(
+                self.world,
+                project.node,
+                def.index,
+                self.db.starting_method(def.index),
+            );
+            let first = FirstCosts::quote(
+                self.world,
+                (db, self.services),
+                site,
+                def.methods[0],
+                Founder::Nation,
+            );
+            if first.is_none() {
                 continue;
             }
             let ratio = self.output_dearness(project.node, def);
@@ -366,9 +380,20 @@ impl Planner<'_> {
         }
     }
 
-    /// Whether a facility type of the project's kind may stand at the node.
-    fn some_type_fits(&self, project_kind: u8, node: i32, free: Option<&FreeLand>) -> bool {
-        self.db.facilities.iter().any(|def| {
+    /// The types the nation's state may found.
+    fn known_types(&self, nation: i32) -> impl Iterator<Item = &FacilityDef> + '_ {
+        let known = move |def: &&FacilityDef| may_found(self.world, self.db, def, -1, nation);
+        self.db.facilities.iter().filter(known)
+    }
+
+    /// Whether a facility type of the project's kind may stand at the node of the nation.
+    fn some_type_fits(
+        &self,
+        project_kind: u8,
+        (nation, node): (i32, i32),
+        free: Option<&FreeLand>,
+    ) -> bool {
+        self.known_types(nation).any(|def| {
             let fits = if project_kind == kind::FARMLAND {
                 is_farm(def)
             } else {
@@ -397,7 +422,7 @@ impl Planner<'_> {
             {
                 continue; // DEC-135
             }
-            if !self.some_type_fits(kind, node, free) {
+            if !self.some_type_fits(kind, (nation, node), free) {
                 continue; // no terrain of the node suits a farm or a mine
             }
             let supplied = population.necessity_supplied_permille(n);
@@ -413,7 +438,7 @@ impl Planner<'_> {
     fn output_dearness(&self, node: i32, def: &FacilityDef) -> i64 {
         let markets = self.world.get::<MarketStore>();
         let mut ratio = 0i64;
-        for line in &self.db.recipes[def.recipe].outputs {
+        for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
             if self.specialties.is_specialty(node, line.good.base_index()) {
                 ratio += 1000;
             }
@@ -584,8 +609,20 @@ impl Planner<'_> {
     /// rules 2026-12-22 and 2026-12-26; waiting decided by the lead, rework 1).
     fn opening_costs(&self, p: &StateProject) -> Option<FirstCosts> {
         let db = self.db;
-        let site = SeedSite::new_at(self.world, p.node, p.def_index);
-        let first = FirstCosts::quote(self.world, (db, self.services), site, Founder::Nation)?;
+        let site = SeedSite::new_at(
+            self.world,
+            p.node,
+            p.def_index,
+            self.db.starting_method(p.def_index),
+        );
+        let method = db.facilities[p.def_index as usize].methods[0];
+        let first = FirstCosts::quote(
+            self.world,
+            (db, self.services),
+            site,
+            method,
+            Founder::Nation,
+        )?;
         if first.total() == 0 {
             return Some(first);
         }
@@ -643,6 +680,8 @@ impl Planner<'_> {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
+            method: self.db.starting_method(p.def_index),
+            method_turn: -1,
         });
         facilities.group[id] = state;
         transfer(
@@ -682,6 +721,9 @@ fn best_score(scores: &[i64; 5]) -> Option<usize> {
     }
     best
 }
+
+#[cfg(test)]
+mod era_tests;
 
 #[cfg(test)]
 #[path = "state_projects_seed_tests.rs"]

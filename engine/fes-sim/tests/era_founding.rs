@@ -2,6 +2,7 @@
 //! N3, M5).
 use crate::common;
 use common::assert_conserved;
+use common::clear_market_cell;
 use common::coin_gap;
 use common::credibility::add_supply;
 use common::eras::{db, know_all, know_one, mid, shelve, still_unlearned};
@@ -384,9 +385,48 @@ fn a_change_of_use_takes_the_best_way_too() {
     }
 }
 
+impl Town {
+    /// The first workshop is the player's, who stands beside it with `coins`; the order to make it
+    /// a workshop of type `key`.
+    fn order_change(&mut self, key: &str, coins: i64) -> RepurposeFacility {
+        let (f, continent) = (self.rows[0], self.continent());
+        let world = &mut self.sim.context_mut().world;
+        let table = world.get_mut::<FacilityTable>();
+        (table.owner[f], table.repurposable[f]) = (OWNER_PLAYER, 1);
+        let player = world.get_mut::<PlayerState>();
+        (player.node, player.coins[continent]) = (self.node, coins);
+        RepurposeFacility {
+            facility: f as i32,
+            def_key: key.into(),
+        }
+    }
+
+    fn continent(&self) -> usize {
+        let nodes = self.sim.context().services.get::<NodeTable>();
+        nodes.continent[self.node as usize] as usize
+    }
+
+    /// Carries the order out; the method the workshop then runs.
+    fn change(&mut self, order: RepurposeFacility) -> (String, u8, i32) {
+        assert_eq!(order.validate(self.sim.context()), CommandResult::Ok);
+        order.apply(self.sim.context_mut());
+        self.way(self.rows[0])
+    }
+
+    /// Takes a good off every shelf.
+    fn take_off(&mut self, key: &str) {
+        let base = mid(&self.sim, key).base_index();
+        let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
+        for cell in 0..markets.cell_count() {
+            if GoodId(markets.cell_good[cell]).base_index() == base {
+                clear_market_cell(markets, cell);
+            }
+        }
+    }
+}
+
 #[test]
 fn the_player_turns_a_workshop_to_the_best_way_the_purse_allows() {
-    let cost = |town: &Town| repurpose_cost(&town.def("bakery"), &db(&town.sim).config);
     for (gears, short, method, turn) in [
         (GEARS, 0, 2, OPENING),
         (GEARS, 1, 1, -1),
@@ -394,34 +434,39 @@ fn the_player_turns_a_workshop_to_the_best_way_the_purse_allows() {
     ] {
         let mut town = Town::new(&["mill"]);
         town.ready_for("bakery", GEARS);
-        let (works, machines) = (cost(&town), town.gear_price(town.node));
-        let gone = GEARS - gears;
-        if gone > 0 {
-            town = Town::new(&["mill"]);
-            town.ready_for("bakery", gears);
-        }
-        let (f, node) = (town.rows[0], town.node);
-        let nodes = town.sim.context().services.get::<NodeTable>();
-        let continent = nodes.continent[node as usize] as usize;
-        let world = &mut town.sim.context_mut().world;
-        let table = world.get_mut::<FacilityTable>();
-        (table.owner[f], table.repurposable[f]) = (OWNER_PLAYER, 1);
-        let cash = table.cash[f];
-        let player = world.get_mut::<PlayerState>();
-        (player.node, player.coins[continent]) = (node, works + machines - short);
-        let change = RepurposeFacility {
-            facility: f as i32,
-            def_key: "bakery".into(),
-        };
-        assert_eq!(change.validate(town.sim.context()), CommandResult::Ok);
-        change.apply(town.sim.context_mut());
-        assert_eq!(town.way(f), way("bakery", method, turn));
+        let machines = town.gear_price(town.node);
+        town.take_off("mill_gear");
+        town.ready_for("bakery", gears);
+        let works = repurpose_cost(&town.def("bakery"), &db(&town.sim).config);
+        let (f, continent) = (town.rows[0], town.continent());
+        let cash = town.table().cash[f];
+        let order = town.order_change("bakery", works + machines - short);
+        assert_eq!(town.change(order), way("bakery", method, turn));
         let left = town.sim.world().get::<PlayerState>().coins[continent];
         let paid = if method == 2 { machines } else { 0 };
         assert_eq!(left, machines - short - paid);
         assert_eq!(town.table().cash[f], cash);
         let gears_left = if method == 2 { 0 } else { gears };
         assert_eq!(town.on_sale("mill_gear"), i64::from(gears_left));
+    }
+}
+
+/// The later way earns more on paper, by prices that stand without a unit on the shelf.
+#[test]
+fn the_player_buys_no_machines_for_a_way_that_cannot_run() {
+    for (gone, method) in [
+        (&[][..], 2),
+        (&["produce"], 1),
+        // No way could run: the order goes through as if all could.
+        (&["produce", "flour"], 2),
+    ] {
+        let mut town = Town::new(&["mill"]);
+        town.ready_for("bakery", GEARS);
+        gone.iter().for_each(|good| town.take_off(good));
+        let order = town.order_change("bakery", PLENTY);
+        let turn = if method == 2 { OPENING } else { -1 };
+        assert_eq!(town.change(order), way("bakery", method, turn), "{gone:?}");
+        assert_eq!(town.on_sale("mill_gear") == 0, method == 2);
     }
 }
 
@@ -432,18 +477,7 @@ fn the_player_hears_that_the_machines_are_missing() {
     let nation = town.nation() as i32;
     know_one(&mut town.sim, nation, "wood", 3);
     town.ready_for("paper_mill", 0);
-    let (f, node) = (town.rows[0], town.node);
-    let nodes = town.sim.context().services.get::<NodeTable>();
-    let continent = nodes.continent[node as usize] as usize;
-    let world = &mut town.sim.context_mut().world;
-    let table = world.get_mut::<FacilityTable>();
-    (table.owner[f], table.repurposable[f]) = (OWNER_PLAYER, 1);
-    let player = world.get_mut::<PlayerState>();
-    (player.node, player.coins[continent]) = (node, PLENTY);
-    let change = RepurposeFacility {
-        facility: f as i32,
-        def_key: "paper_mill".into(),
-    };
+    let order = town.order_change("paper_mill", PLENTY);
     let refused = CommandResult::Error("The machines for that use are not to be had here.".into());
-    assert_eq!(change.validate(town.sim.context()), refused);
+    assert_eq!(order.validate(town.sim.context()), refused);
 }

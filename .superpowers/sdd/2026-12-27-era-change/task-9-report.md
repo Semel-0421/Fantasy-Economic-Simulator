@@ -2,6 +2,15 @@
 
 Commit `3b5471d1`, parent `108ce3d5`. `origin/rust-port` held nothing new to merge. Model: Opus.
 
+## After the review: the player's way must be able to run (commit `349995eb`)
+
+`RepurposeFacility` picks among the ways whose inputs are at hand, and among all only when none has them. Decision 12 is one
+function now, `eras::has_inputs_for` (own store and the shelves in reach, for a workshop at a level with any recipe);
+`has_failed_input` asks it for the present recipe, and Task 10 asks it for the others.
+
+`the_player_buys_no_machines_for_a_way_that_cannot_run`: failed before (gears bought without produce on any shelf), passes now, with
+the case in which no way has its inputs. The two older tests of the command share its set-up. fmt and clippy clean.
+
 ## What was built
 
 - `agents/plots.rs`: `Plot`, `plot_for`, `take_plot`. The investor, the subsidised producer, the boom of the prehistory and the

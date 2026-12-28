@@ -566,13 +566,16 @@ struct PreparedHires {
 fn prepare_hires(ctx: &mut SimContext, hires: &[HireRequest]) -> Result<PreparedHires, SimError> {
     let now = ctx.turn();
     let mut prepared = PreparedHires::default();
+    // Coins that reach an employer between this check and the payment do not count here.
     let mut promised = BTreeMap::<i32, i64>::new();
     for hire in hires {
         let Some(previous) = old_owner(ctx, hire.row) else {
             continue;
         };
         if previous != hire.employer {
-            let promised = promised.entry(hire.employer).or_default();
+            let promised = promised
+                .entry(hire.employer)
+                .or_insert_with(|| succession::pending_tax_cost(ctx, hire.employer));
             let Some(cost) = hire_cost(ctx, hire, previous, *promised) else {
                 continue;
             };
@@ -802,7 +805,8 @@ fn hire_price(ctx: &SimContext, hire: &HireRequest, previous: i32) -> Option<i64
     row_transfer_values(ctx, hire.row, previous, currency(ctx, previous)).map(|v| v.market)
 }
 
-/// The employer's coins the hire takes, if they are there beside those `promised` to its others.
+/// The employer's coins the hire takes, if they are there beside those `promised` to its tax and
+/// its other hires.
 fn hire_cost(
     ctx: &mut SimContext,
     hire: &HireRequest,

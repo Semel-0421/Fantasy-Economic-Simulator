@@ -26,7 +26,8 @@ use crate::agents::intermediation::partnership::leaving::{return_capital, Leavin
 use crate::agents::intermediation::relocation::{group_is_relocating, row_is_committed};
 use crate::agents::intermediation::tax::{
     assess_closing_company_tax, assess_continuing_company_tax, pay_company_refund,
-    pending_company_taxpayers, quarterly_taxpayer, retire_closings, SettledAccruals, TaxAmount,
+    pending_assessment, pending_company_taxpayers, quarterly_taxpayer, retire_closings,
+    SettledAccruals, TaxAmount,
 };
 use crate::agents::intermediation::{
     check_opening_member_group, custody, CompanyEstate, Debt, DebtKind, GroupMetadata, TaxRegime,
@@ -466,6 +467,21 @@ fn with_tax_conversion<T>(
     let assessed = assess(&mut ctx.world, nodes, &mut conversion);
     budget.put_back(&mut ctx.world);
     assessed
+}
+
+/// The coins that the assessment of the closed quarter will take from the group in this opening.
+/// Tax to be refunded adds none.
+pub(super) fn pending_tax_cost(ctx: &mut SimContext, group: i32) -> i64 {
+    let mut dues = pending_assessment(&ctx.world, group);
+    dues.retain(|_, net| *net > 0);
+    if dues.is_empty() {
+        return 0;
+    }
+    let from = currency(ctx, group);
+    let dues = dues.into_iter().map(|((_, currency), net)| (currency, net));
+    with_tax_conversion(ctx, |world, _, conversion| {
+        conversion.cost(world, from, dues)
+    })
 }
 
 pub(super) fn settle_continuing_companies(ctx: &mut SimContext) {

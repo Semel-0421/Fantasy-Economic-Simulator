@@ -52,8 +52,6 @@ larger supply for all, or fewer weeks of coins and stock.
 | Native: `trade`, `story`, `slot`, `session`, `campaigns::foreign_trade` | 32 run, 31 passed, `foreign_trade` failed |
 | fmt, clippy (engine, all targets, all features) | clean |
 
-**Two native campaigns fail, and did before this task:** `campaigns::investments` (`campaigns.rs:318`: the households buy all the shares or none) and
-`campaigns::foreign_trade` (`campaigns.rs:167`: no gold profit yet). Both fail the same way on `9764311d`.
 
 **Fuel (free, start in era 3, 13 weeks):** 42 types burn it. 24 of them had some in store after 13 weeks (20 at the start). By workshops:
 50 of 199 had fuel, 45 of them enough for a week (33 of 202 and 28 at the start). No fuel and no aether stone was left on any shelf. The
@@ -69,6 +67,26 @@ data name 47 types; the other five have no workshop in this start. For the balan
 - `a_farm_saved_in_the_week_of_its_change…` needed a market without gears. It now takes a farm whether gears are there or not.
 - Left as they are: `one_and_eight_workers_agree` and `a_save_between_two_reviews…` set coins and gears themselves, but whether a change repays
   rests on the prices of the sample world in the first weeks.
+
+## Two native campaigns fail
+
+`campaigns::investments` (`campaigns.rs:318`: the households buy all the shares or none) and `campaigns::foreign_trade` (`campaigns.rs:167`: no
+gold profit yet) pass on plain rust-port (`6b12c5cd`) and on `1072895f`, so this branch breaks them. Not the eras: both fail on `62344cf3`
+already, the first commit of package C. The commit below it is being looked for.
+
+## Merges after this task
+
+- `b1d468cb`: rust-port (`6b12c5cd`). The dispositions stand as on `defb7aaa`, the era commits lie on top; no conflict. One place needed a
+  decision: `agents/module.rs::register` had 81 lines once both sides met, so what is known and in trade is registered in `add_eras`. Tests of
+  the places where both meet: 218 run, 216 passed, two were cut off by my time limit and passed when run again.
+- `6750d0b0`: `review/dispositions-p3-head` (`d2b9e5a5`). No conflict.
+- `bab17f5c`: test code only, for P3. Seven of the eight failing tests start with houses that hold no coins and pass (`without_house_coins`
+  beside `without_members`, or `start.noble_purse_weeks,0`).
+
+**The eighth fails for another reason and is not repaired:** `build::step_without_state_changing_systems_only_advances_the_clock`. That world
+starts flat, nobody lends there, and houses without coins change nothing. What differs is `agents.local_rule` alone: `stable_weeks` goes from
+0 to 1 in both nations. `state_loans::close_week` counts a week in which the treasury needed nobody (G12), and this runs with the week, not in
+a system that the test can remove. So it is the check that has to allow it, as it does for `core.clock`; that is for the lead to decide.
 
 ## Not done, not checked
 

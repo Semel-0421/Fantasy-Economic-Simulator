@@ -1,7 +1,5 @@
 //! The weekly step of the private banks.
 use super::{fund, invest, postal, resolution, shares, term};
-use crate::agents::bond_buyer::offer_fund_coins;
-use crate::agents::credit::BondOffers;
 use crate::agents::{bank_system, investing, share_capital};
 use crate::context::SimContext;
 use crate::economy::hoards::household_hoarding;
@@ -36,8 +34,6 @@ impl System for PrivateBankSystem {
         shares::step(ctx);
         resolution::step(ctx);
         share_capital::step(ctx);
-        let turn = ctx.turn();
-        offer_fund_coins(ctx.services.get_mut::<BondOffers>(), &ctx.world, turn);
         Ok(())
     }
 }

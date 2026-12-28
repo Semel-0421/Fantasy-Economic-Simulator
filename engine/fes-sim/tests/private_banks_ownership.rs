@@ -7,6 +7,7 @@ use common::banks::{assert_full_reserve, assert_shares_identity, player_at_branc
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::Fx;
 use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
+use fes_sim::agents::bond_desk::offered;
 use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::private_banks::deposits::{deposit, withdraw, CustodyTable};
 use fes_sim::agents::private_banks::fund::{fund_holder, subscribe, units_held, FundTable};
@@ -188,13 +189,14 @@ fn a_fund_that_took_a_lapsed_right_offers_what_is_left() {
     let in_funds = banks(&sim).map(|b| held(&sim, trade, fund_holder(b)));
     assert_eq!(in_funds.iter().sum::<i64>(), 140);
     let funds = sim.world().get::<FundTable>();
-    let coins: Vec<i64> = funds
-        .bank
-        .iter()
-        .map(|&b| funds.coins[b as usize])
-        .collect();
-    let offers = sim.context().services.get::<BondOffers>();
-    assert_eq!((offers.turn, &offers.funds), (lapses, &coins));
+    let coins: i64 = banks(&sim).map(|b| funds.coins[b as usize]).iter().sum();
+    let mut offers = sim.context().services.get::<BondOffers>().clone();
+    assert_eq!(offers.turn, lapses);
+    offers.groups.fill(0);
+    offers.nobles.fill(0);
+    let n = NATION as i32;
+    let left = with(&mut sim, |w, c| offered(&mut offers, w, c, lapses, n, !n));
+    assert_eq!(left, coins);
 }
 
 #[test]

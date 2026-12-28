@@ -13,7 +13,7 @@ use fes_sim::agents::credit::{BondOffers, BondTable};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC};
 use fes_sim::agents::groups::{GroupTable, KIND_COMPANY};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::private_banks::fund::{chosen_fund, fund_holder, subscribe};
+use fes_sim::agents::private_banks::fund::{chosen_fund, fund_holder, subscribe, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::purses::PurseState;
 use fes_sim::agents::receipts::{ReceiptBook, ReceiptId};
@@ -1294,7 +1294,7 @@ fn only_offers(sim: &mut Simulation, offers: &[(usize, i64)]) {
     let mut week = BondOffers::default();
     offers_of(&mut week, &ctx.world, &config, turn);
     week.groups.fill(0);
-    week.funds.fill(0);
+    ctx.world.get_mut::<FundTable>().coins.fill(0);
     for &(group, coins) in offers {
         week.groups[group] = coins;
         ctx.world.get_mut::<GroupTable>().cash[group] = coins;

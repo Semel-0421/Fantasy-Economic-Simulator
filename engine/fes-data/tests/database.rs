@@ -38,13 +38,15 @@ impl DataSource for Recording {
     }
 }
 
-const DEFINITION_FILES: [&str; 6] = [
+const DEFINITION_FILES: [&str; 8] = [
     "goods.csv",
     "recipes.csv",
     "facilities.csv",
     "events.csv",
     "market_profiles.csv",
     "specialties.csv",
+    "eras.csv",
+    "research.csv",
 ];
 
 fn recording_with(config_text: Option<&str>) -> Recording {

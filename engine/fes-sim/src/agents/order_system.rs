@@ -36,7 +36,7 @@ pub struct MerchantVehicleBought {
 pub fn made_goods(db: &GameDatabase) -> Vec<bool> {
     let mut made = vec![false; db.good_count()];
     for def in &db.facilities {
-        for line in &db.recipes[def.recipe].outputs {
+        for line in &db.recipes[def.method(db.era()).recipe].outputs {
             made[line.good.0 as usize] = true;
         }
     }

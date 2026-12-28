@@ -59,7 +59,9 @@ impl MineSite {
     /// What a year's digging at the site, all of it in the quota, is asked for its right.
     pub fn fee(&self) -> i64 {
         let config = &self.db.config;
-        let recipe = &self.db.recipes[self.db.facilities[self.def as usize].recipe];
+        let recipe = &self.db.recipes[self.db.facilities[self.def as usize]
+            .method(self.db.era())
+            .recipe];
         let units = i64::from(recipe.outputs[0].quantity);
         let year = config.specialty_output_multiplier.mul_int(units) * i64::from(WEEKS_PER_YEAR);
         let par = CoinageRules::of(config).par[SOLITH];

@@ -96,7 +96,9 @@ fn a_subsidised_site_needs_the_money_for_its_seed_to_the_coin() {
 fn a_subsidised_mine_opens_with_its_right() {
     let mut site = MineSite::new();
     let def = site.db.facilities[site.def as usize].clone();
-    let good = site.db.recipes[def.recipe].outputs[0].good.0;
+    let good = site.db.recipes[def.method(site.db.era()).recipe].outputs[0]
+        .good
+        .0;
     let nation = site.nation as i32;
     let ctx = site.sim.context_mut();
     ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000_000;

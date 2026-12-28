@@ -911,7 +911,7 @@ impl Investor<'_> {
     fn unit_margin(&self, site: &Site, def: &FacilityDef) -> i64 {
         let config = &self.db.config;
         let markets = self.world.get::<MarketStore>();
-        let recipe = &self.db.recipes[def.recipe];
+        let recipe = &self.db.recipes[def.method(self.db.era()).recipe];
         let roads = self.services.get();
         let cost = |lines: &[RecipeLine]| -> Option<i64> {
             let price = |good| input_price(self.nodes, markets, roads, site.node, good);
@@ -957,7 +957,7 @@ impl Investor<'_> {
     fn wanted(&self, site: &Site, def: &FacilityDef, scale: Fx) -> bool {
         let node = site.node;
         let markets = self.world.get::<MarketStore>();
-        let recipe = &self.db.recipes[def.recipe];
+        let recipe = &self.db.recipes[def.method(self.db.era()).recipe];
         let min_plan = self.db.config.investment_min_plan.raw();
         for (i, line) in recipe.outputs.iter().enumerate() {
             let Some((at, cell, _)) = site.sold_at.find(node, line.good) else {

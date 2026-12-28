@@ -49,7 +49,7 @@ impl Far {
                 facilities.node[f],
                 &db.facilities[facilities.def_index[f] as usize],
             );
-            let recipe = &db.recipes[def.recipe];
+            let recipe = &db.recipes[def.method(db.era()).recipe];
             let made = |l: &RecipeLine| {
                 let good = l.good.base_index();
                 recipe.outputs.iter().any(|o| o.good.base_index() == good)
@@ -113,7 +113,7 @@ impl Far {
     fn open(&mut self) {
         let def = &self.def;
         open_markets(&mut self.sim, self.node, def, INPUT_WEEKS);
-        let good = self.db.recipes[def.recipe].outputs[0].good;
+        let good = self.db.recipes[def.method(self.db.era()).recipe].outputs[0].good;
         let ctx = self.sim.context_mut();
         let sold_at = OutputMarkets::of(&ctx.services, ctx.world.get(), ctx.world.get());
         let (_, cell, _) = sold_at.find(self.node, good).unwrap();

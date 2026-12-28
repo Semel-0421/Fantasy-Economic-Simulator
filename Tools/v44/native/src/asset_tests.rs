@@ -68,7 +68,7 @@ fn local_site(game: &Game, eligible: impl Fn(usize) -> bool) -> usize {
                 && loans.find(f as i32).is_none()
                 && nodes(ctx).continent[table.node[f] as usize] >= 0
                 && !def.state_owned
-                && !db.recipes[def.recipe]
+                && !db.recipes[def.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|out| db.is_seasonal(out.good.base_index()))

@@ -48,7 +48,7 @@ fn def_where(
     db.facilities
         .iter()
         .find(|d| {
-            let r = &db.recipes[d.recipe];
+            let r = &db.recipes[d.method(db.era()).recipe];
             r.aid_kind == kind
                 && r.outputs.iter().all(|l| cell_of(sim, l.good.0).is_some())
                 && keep(r)
@@ -71,7 +71,8 @@ fn margin(sim: &mut Simulation, def: &FacilityDef) -> i64 {
 }
 
 fn price_aid(sim: &mut Simulation, def: &FacilityDef, price: i32) {
-    let aids = sim.context().services.database.recipes[def.recipe]
+    let aids = sim.context().services.database.recipes
+        [def.method(sim.context().services.database.era()).recipe]
         .aids
         .clone();
     for line in aids {
@@ -81,7 +82,8 @@ fn price_aid(sim: &mut Simulation, def: &FacilityDef, price: i32) {
 
 /// Every output at 1,000 and its next grade `gap` above.
 fn price_grades(sim: &mut Simulation, def: &FacilityDef, gap: i32) {
-    let outputs = sim.context().services.database.recipes[def.recipe]
+    let outputs = sim.context().services.database.recipes
+        [def.method(sim.context().services.database.era()).recipe]
         .outputs
         .clone();
     for line in outputs {
@@ -141,7 +143,7 @@ fn a_grade_gap_past_the_input_cap_buys_nothing() {
 /// `weeks` of each input.
 pub(super) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
     let ctx = sim.context_mut();
-    let recipe = &ctx.services.database.recipes[def.recipe];
+    let recipe = &ctx.services.database.recipes[def.method(ctx.services.database.era()).recipe];
     let nodes = ctx.services.get::<NodeTable>();
     let markets = ctx.world.get::<MarketStore>();
     let sold_at = OutputMarkets::of(&ctx.services, markets, ctx.world.get());
@@ -183,7 +185,7 @@ fn a_farm_is_wanted_with_a_week_of_seed_on_the_market() {
         .facilities
         .iter()
         .find(|d| {
-            let r = &db.recipes[d.recipe];
+            let r = &db.recipes[d.method(db.era()).recipe];
             r.inputs.iter().any(|i| {
                 r.outputs
                     .iter()

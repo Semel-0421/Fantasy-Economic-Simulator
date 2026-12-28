@@ -149,7 +149,7 @@ impl<'a> FacilitySpawn<'a> {
         let Some(def) = self.draw(n, t, k) else {
             return;
         };
-        for line in &self.db.recipes[def.recipe].outputs {
+        for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
             let mut m = n as i32;
             while m >= 0 {
                 self.made[m as usize].insert(line.good.0);
@@ -204,7 +204,7 @@ impl<'a> FacilitySpawn<'a> {
             .copied()
             .filter(fits_terrain)
             .filter(|def| {
-                db.recipes[def.recipe]
+                db.recipes[def.method(db.era()).recipe]
                     .inputs
                     .iter()
                     .all(|line| made.contains(&line.good.0))

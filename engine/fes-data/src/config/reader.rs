@@ -3,6 +3,8 @@
 use crate::DataError;
 use fes_core::Fx;
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Debug;
+use std::ops::RangeBounds;
 
 /// Lower-case `WorldLevel` names, in enum order.
 pub(super) const LEVELS: [&str; 5] = ["continent", "nation", "region", "city", "village"];
@@ -20,6 +22,37 @@ pub(super) const SHARE_TAKEN_OFF: (i64, i64) = (0, 1000);
 pub(super) fn bad(message: &str) -> DataError {
     DataError::Format(message.to_string())
 }
+
+/// Declares rules that are whole numbers, one line each: field, type, default and limits. The key is
+/// the prefix and the name of the field.
+macro_rules! whole_number_rules {
+    ($rules:ident, $prefix:literal;
+     $($(#[$about:meta])* $field:ident: $type:ty = $default:literal, $limits:expr;)*) => {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct $rules {
+            $($(#[$about])* pub $field: $type,)*
+        }
+
+        impl Default for $rules {
+            fn default() -> Self {
+                Self { $($field: $default,)* }
+            }
+        }
+
+        impl $rules {
+            pub(super) fn read(r: &mut super::reader::Reader) -> Result<Self, crate::DataError> {
+                Ok(Self {
+                    $($field: r.whole(
+                        concat!($prefix, ".", stringify!($field)),
+                        $default,
+                        $limits,
+                    )?,)*
+                })
+            }
+        }
+    };
+}
+pub(super) use whole_number_rules;
 
 /// The file's key/value pairs plus the effective values recorded while the fields are applied.
 pub(super) struct Reader {
@@ -86,6 +119,17 @@ impl Reader {
                 "config.csv: '{key}' = {value} is out of int range."
             ))
         })
+    }
+
+    pub(super) fn whole<T: TryFrom<i64>>(
+        &mut self,
+        key: &str,
+        fallback: i64,
+        limits: impl RangeBounds<i64> + Debug,
+    ) -> Result<T, DataError> {
+        let value = self.long(key, fallback)?;
+        let kept = T::try_from(value).ok().filter(|_| limits.contains(&value));
+        kept.ok_or_else(|| bad(&format!("config.csv: {key} must be in {limits:?}.")))
     }
 
     /// A list in one cell: `"26,52,104"`.

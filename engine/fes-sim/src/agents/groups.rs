@@ -212,7 +212,7 @@ impl GroupTable {
                 continue;
             }
             let def = &db.facilities[facilities.def_index[f] as usize];
-            for line in &db.recipes[def.recipe].outputs {
+            for line in &db.recipes[def.method(db.era()).recipe].outputs {
                 guilds.insert((city, db.good(line.good).category_index));
             }
         }

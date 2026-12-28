@@ -1,14 +1,17 @@
 //! All static definitions, immutable after load, matching C# `GameDatabase`.
 use crate::defs::{
     AidKind, EraScaleDef, FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits,
-    MarketProfileRule, ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule,
+    MarketProfileRule, Method, ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule,
     WorldEventDef,
 };
 use crate::era_scales;
-use crate::food_groups::{self, FoodGroupDef, FOOD_GROUPS_FILE};
+use crate::era_span::{EraSpan, ERAS};
+use crate::food_groups::{self, FoodGroupDef};
 use crate::goods_tags;
-use crate::harvest::{self, HarvestDef, HARVEST_FILE};
+use crate::harvest::{self, HarvestDef};
 use crate::map::MapDef;
+use crate::research::{self, Tech, TechId};
+use crate::tables::Tables;
 use crate::{try_parse_enum_name, CsvTable, DataError, DataSource, SimulationConfig};
 use fes_core::det::det_hash::{combine, of};
 use fes_core::{Climate, Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
@@ -40,7 +43,11 @@ pub fn hash_text(file: &str, text: &str) -> u64 {
 
 /// The hash a save header carries: the definitions plus the map.
 pub fn data_hash(db: &GameDatabase, map: &MapDef) -> u64 {
-    combine(db.content_hash(), map.compute_hash())
+    with_map(db.content_hash(), map.compute_hash())
+}
+
+pub(crate) fn with_map(content: u64, map: u64) -> u64 {
+    combine(content, map)
 }
 
 #[derive(Clone, Debug)]
@@ -58,119 +65,123 @@ pub struct GameDatabase {
     pub food_groups: Vec<FoodGroupDef>,
     specialties: BTreeMap<String, SpecialtyRule>,
     era_scales: Vec<EraScaleDef>,
-    era: u8,
+    span: EraSpan,
+    techs: Vec<Tech>,
     tag_names: Vec<String>,
     exclusive_tag_mask: u64,
-    /// Keys of goods whose era is after the loaded one.
+    /// Keys of goods whose era is after the last one held.
     later_goods: HashSet<String>,
     category_by_key: HashMap<String, i32>,
     base_good_by_key: HashMap<String, i32>,
     content_hash: u64,
 }
 
-/// Reads data files in order and folds their text into the content hash.
-struct Reader<'a> {
-    source: &'a dyn DataSource,
-    hash: u64,
-}
-
-impl Reader<'_> {
-    fn read(
-        &mut self,
-        file: &str,
-        required: bool,
-        hash_the_text: bool,
-    ) -> Result<Option<CsvTable>, DataError> {
-        if !self.source.exists(file) {
-            if required {
-                return Err(DataError::NotFound(format!(
-                    "Required data file '{file}' is missing."
-                )));
-            }
-            return Ok(None);
-        }
-        let text = self.source.read_text(file)?;
-        if hash_the_text {
-            self.hash = combine(self.hash, hash_text(file, &text));
-        }
-        CsvTable::parse(file, &text).map(Some)
-    }
-}
-
 impl GameDatabase {
-    /// Loads every definition file, config first (hashed by its effective values, not its text).
+    /// Loads the definitions of the first era.
     pub fn load(source: &dyn DataSource) -> Result<GameDatabase, DataError> {
-        Self::load_at_era(source, 1)
+        Self::load_eras(source, EraSpan::FIRST)
     }
 
-    /// Loads the definitions of one era: goods of later eras are skipped, and each facility gets
-    /// the recipe of the latest era not after it.
+    /// Loads the definitions for a world that starts in `era` and ends there.
     pub fn load_at_era(source: &dyn DataSource, era: u8) -> Result<GameDatabase, DataError> {
-        if !(1..=4).contains(&era) {
-            return Err(bad(format!("era must be 1 to 4, not {era}.")));
-        }
-        let mut reader = Reader { source, hash: 0 };
-        let config_table = reader.read(CONFIG_FILE, false, false)?;
-        let config = SimulationConfig::load(config_table.as_ref())?;
-        reader.hash = combine(reader.hash, config.compute_hash());
+        let span = EraSpan {
+            start: era,
+            last: era,
+        };
+        Self::load_eras(source, span)
+    }
+
+    /// Loads the goods, methods and research nodes up to the last era of `span`.
+    pub fn load_eras(source: &dyn DataSource, span: EraSpan) -> Result<GameDatabase, DataError> {
+        let span = span.check()?;
+        let tables = Tables::read(source)?;
         let mut db = GameDatabase {
-            config,
+            config: tables.config,
             categories: Vec::new(),
             goods: Vec::new(),
             recipes: Vec::new(),
             facilities: Vec::new(),
             events: Vec::new(),
-            history_events: Vec::new(),
+            history_events: crate::history_events::load(tables.history_events.as_ref())?,
             market_profiles: Vec::new(),
             harvests: Vec::new(),
             food_groups: Vec::new(),
             specialties: BTreeMap::new(),
             era_scales: Vec::new(),
-            era,
+            span,
+            techs: Vec::new(),
             tag_names: Vec::new(),
             exclusive_tag_mask: 0,
             later_goods: HashSet::new(),
             category_by_key: HashMap::new(),
             base_good_by_key: HashMap::new(),
-            content_hash: 0,
+            content_hash: span.hash(tables.hash),
         };
-        let goods = reader.read(GOODS_FILE, true, true)?;
-        db.load_goods(&goods.expect("required file is present"))?;
-        let recipes = reader.read(RECIPES_FILE, false, true)?;
-        let facilities = reader.read(FACILITIES_FILE, false, true)?;
-        let events = reader.read(EVENTS_FILE, false, true)?;
-        let profiles = reader.read(MARKET_PROFILES_FILE, true, true)?;
-        let specialties = reader.read(SPECIALTIES_FILE, false, true)?;
-        let eras = reader.read(ERAS_FILE, false, true)?;
-        db.era_scales = era_scales::load(eras.as_ref(), &db.config)?;
-        db.load_tag_vocabulary(specialties.as_ref())?;
-        db.load_recipes_and_facilities(recipes.as_ref(), facilities.as_ref())?;
-        db.load_events(events.as_ref())?;
-        let history = reader.read(
-            crate::history_events::HISTORY_EVENTS_FILE,
-            false,
-            db.config.world_prehistory_weeks > 0,
-        )?;
-        db.history_events = crate::history_events::load(history.as_ref())?;
-        db.load_market_profiles(&profiles.expect("required file is present"))?;
-        db.load_specialties(specialties.as_ref())?;
+        db.load_goods(&tables.goods)?;
+        db.era_scales = era_scales::load(tables.eras.as_ref(), &db)?;
+        db.load_tag_vocabulary(tables.specialties.as_ref())?;
+        db.load_recipes_and_facilities(tables.recipes.as_ref(), tables.facilities.as_ref())?;
+        db.techs = research::load(tables.research.as_ref(), &db)?;
+        research::check(&db)?;
+        db.load_events(tables.events.as_ref())?;
+        db.load_market_profiles(&tables.market_profiles)?;
+        db.load_specialties(tables.specialties.as_ref())?;
         db.check_exclusive_goods()?;
-        let harvests = reader.read(HARVEST_FILE, false, true)?;
-        db.harvests = harvest::load(harvests.as_ref(), &db)?;
-        let groups = reader.read(FOOD_GROUPS_FILE, false, true)?;
-        db.food_groups = food_groups::load(groups.as_ref(), &db)?;
-        // Era 1 hashes as before, so saves and fixtures of the first era stay valid.
-        db.content_hash = if era == 1 {
-            reader.hash
-        } else {
-            combine(reader.hash, u64::from(era))
-        };
+        db.harvests = harvest::load(tables.harvests.as_ref(), &db)?;
+        db.food_groups = food_groups::load(tables.food_groups.as_ref(), &db)?;
         Ok(db)
     }
 
-    /// The era the definitions were loaded for.
+    /// The era in use when the world starts.
     pub fn era(&self) -> u8 {
-        self.era
+        self.span.start
+    }
+
+    /// The last era whose goods and methods are held.
+    pub fn last_era(&self) -> u8 {
+        self.span.last
+    }
+
+    /// The machine a workshop builds in for a method of `era`, and how many a level.
+    pub fn machine_need(&self, era: u8) -> Option<(GoodId, i64)> {
+        self.era_scale(era).machine
+    }
+
+    /// The research nodes of eras 2 to the last one held, in file order.
+    pub fn techs(&self) -> &[Tech] {
+        &self.techs
+    }
+
+    /// The node that opens the methods of `era` for this type; `None` for the first era.
+    pub fn tech(&self, def: &FacilityDef, era: u8) -> Option<TechId> {
+        let trade = self.trade(def)?;
+        let node = |t: &Tech| t.trade == trade && t.era == era;
+        self.techs.iter().position(node).map(|id| id as TechId)
+    }
+
+    /// The node of the first method that makes `base_good`; `None` for one made from the start.
+    pub fn tech_of_good(&self, base_good: i32) -> Option<TechId> {
+        let makes = |m: &&Method| {
+            let outputs = &self.recipes[m.recipe].outputs;
+            outputs.iter().any(|l| l.good.base_index() == base_good)
+        };
+        let makers = self
+            .facilities
+            .iter()
+            .filter_map(|def| Some((def.methods.iter().find(makes)?.era, def)));
+        let (era, maker) = makers.min_by_key(|(era, _)| *era)?;
+        self.tech(maker, era)
+    }
+
+    /// The category of what a type makes first, the same in every method.
+    pub fn trade(&self, def: &FacilityDef) -> Option<i32> {
+        let first = self.recipes[def.methods.first()?.recipe].outputs.first()?;
+        Some(self.good(first.good).category_index)
+    }
+
+    /// The index of a trade by its key.
+    pub fn category(&self, key: &str) -> Option<i32> {
+        self.category_by_key.get(key).copied()
     }
 
     /// The scale the world starts at in `era` (1 to 4).
@@ -280,7 +291,7 @@ impl GameDatabase {
             let base_price = t.get_long(r, "base_price")?;
             let base_demand = t.get_int_or(r, "base_demand", 0)?;
             let (traits, stage, era, tags) = read_traits(t, r, base_demand)?;
-            if era > self.era {
+            if era > self.span.last {
                 self.later_goods.insert(key);
                 continue;
             }
@@ -477,34 +488,16 @@ impl GameDatabase {
                 return Err(bad(format!("facilities.csv: duplicate key '{key}'.")));
             }
             let by_era = recipes_by_era(t, r, &columns)?;
-            let Some((first_era, _)) = by_era.first() else {
+            let Some(&(first_era, _)) = by_era.first() else {
                 return Err(bad(format!("facilities.csv row {row}: no recipe.")));
             };
-            let first_era = *first_era;
             let terrain_mask = self.terrain_mask_of(t, r)?;
-            if first_era > self.era {
+            if first_era > self.span.last {
                 continue;
             }
-            let recipe_key = by_era
-                .iter()
-                .rev()
-                .find(|(era, _)| *era <= self.era)
-                .map(|(_, k)| k.clone())
-                .expect("the first era is not after the loaded one");
-            let recipe = match recipe_by_key.get(&recipe_key) {
-                Some(recipe) => *recipe,
-                None if later_recipes.contains(&recipe_key) => {
-                    return Err(bad(format!(
-                        "facilities.csv row {row}: facility '{key}' uses recipe '{recipe_key}', which needs goods of a later era than {}.",
-                        self.era
-                    )))
-                }
-                None => {
-                    return Err(bad(format!(
-                        "facilities.csv row {row}: unknown recipe '{recipe_key}'."
-                    )))
-                }
-            };
+            let methods = self
+                .methods_of(&by_era, recipe_by_key, later_recipes)
+                .map_err(|why| bad(format!("facilities.csv row {row}: facility '{key}' {why}.")))?;
             let tier: IndustryTier = t.get_enum(r, "tier")?;
             let state_owned = t.get_int_or(r, "state_owned", 0)? != 0;
             let strategic = t.get_int_or(r, "strategic", 0)? != 0;
@@ -515,13 +508,46 @@ impl GameDatabase {
                 tier,
                 strategic,
                 core_only,
-                recipe,
+                methods,
                 state_owned,
                 era: first_era,
                 terrain_mask,
             });
         }
         Ok(())
+    }
+
+    /// The methods up to the last era held, or what is wrong with them. A type makes the same good
+    /// first in every method: it is what the type digs, grows or sells.
+    fn methods_of(
+        &self,
+        by_era: &[(u8, String)],
+        recipe_by_key: &HashMap<String, usize>,
+        later_recipes: &HashSet<String>,
+    ) -> Result<Vec<Method>, String> {
+        let last = self.span.last;
+        let method = |(era, key): &(u8, String)| match recipe_by_key.get(key) {
+            Some(&recipe) => Ok(Method { era: *era, recipe }),
+            None if later_recipes.contains(key) => Err(format!(
+                "uses recipe '{key}', which needs goods of a later era than {last}"
+            )),
+            None => Err(format!("uses the unknown recipe '{key}'")),
+        };
+        let held = by_era.iter().filter(|(era, _)| *era <= last);
+        let methods: Vec<Method> = held.map(method).collect::<Result<_, _>>()?;
+        let first = |m: &Method| {
+            let line = self.recipes[m.recipe].outputs.first();
+            line.map_or("nothing", |l| &self.good(l.good).base_key)
+        };
+        let good = methods.first().map_or("nothing", first);
+        match methods.iter().find(|m| first(m) != good) {
+            None => Ok(methods),
+            Some(m) => Err(format!(
+                "makes '{good}' first, but '{}' in era {}",
+                first(m),
+                m.era
+            )),
+        }
     }
 
     /// The `terrain` column: tags separated by `|`, each in the vocabulary. 0 = anywhere.
@@ -668,10 +694,10 @@ impl GameDatabase {
         let wrong = self.facilities.iter().find(|def| {
             def.tier == IndustryTier::Primary
                 && def.terrain_mask != bit
-                && self.recipes[def.recipe]
-                    .outputs
-                    .iter()
-                    .any(|l| l.good.base_index() == good)
+                && def.methods.iter().any(|m| {
+                    let outputs = &self.recipes[m.recipe].outputs;
+                    outputs.iter().any(|l| l.good.base_index() == good)
+                })
         });
         let Some(def) = wrong else { return Ok(()) };
         Err(bad(format!(
@@ -686,7 +712,7 @@ impl GameDatabase {
         if category == "*" {
             return Ok(-1);
         }
-        self.category_by_key.get(&category).copied().ok_or_else(|| {
+        self.category(&category).ok_or_else(|| {
             bad(format!(
                 "{} row {}: unknown category '{category}'.",
                 t.name(),
@@ -720,7 +746,7 @@ fn recipes_by_era(
 
 /// The recipe columns of facilities.csv with their eras: `recipe_e1` to `recipe_e4`.
 fn recipe_columns(t: &CsvTable) -> Result<Vec<(u8, &'static str)>, DataError> {
-    const ERA_COLUMNS: [(u8, &str); 4] = [
+    const ERA_COLUMNS: [(u8, &str); ERAS as usize] = [
         (1, "recipe_e1"),
         (2, "recipe_e2"),
         (3, "recipe_e3"),
@@ -741,7 +767,7 @@ fn recipe_columns(t: &CsvTable) -> Result<Vec<(u8, &'static str)>, DataError> {
 
 #[derive(Default)]
 struct RecipeRows {
-    /// A line names a good of a later era, so the recipe does not load.
+    /// A line names a good after the last era held, so the recipe does not load.
     later: bool,
     inputs: Vec<RecipeLine>,
     outputs: Vec<RecipeLine>,

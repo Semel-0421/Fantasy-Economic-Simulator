@@ -73,7 +73,9 @@ impl Farmland {
         let ctx = self.sim.context();
         let db = &ctx.services.database;
         let table = ctx.world.get::<FacilityTable>();
-        let recipe = &db.recipes[db.facilities[table.def_index[f] as usize].recipe];
+        let recipe = &db.recipes[db.facilities[table.def_index[f] as usize]
+            .method(db.era())
+            .recipe];
         let good = recipe.outputs[0].good.base_index();
         let calendar = ctx.services.get::<Calendar>();
         SeasonNow::at(calendar, table.node[f], good, ctx.turn()).expect("a seasonal farm")

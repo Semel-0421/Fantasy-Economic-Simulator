@@ -294,9 +294,9 @@ impl Opener<'_> {
     /// Only a good dearer than its anchor across the nation calls for a subsidy.
     fn dearest_good(&self, nation: i32) -> i32 {
         let nation_node = self.banks.nation_node(self.nodes, nation);
-        let recipes = &self.db.recipes;
-        let lines = self.db.facilities.iter().flat_map(|def| {
-            recipes[def.recipe]
+        let db = self.db;
+        let lines = db.facilities.iter().flat_map(|def| {
+            db.recipes[def.method(db.era()).recipe]
                 .outputs
                 .iter()
                 .map(move |line| (def, line.good.0))
@@ -335,10 +335,10 @@ impl Opener<'_> {
     }
 
     fn producer_of(db: &GameDatabase, good: i32) -> Option<&FacilityDef> {
-        let recipes = &db.recipes;
-        db.facilities
-            .iter()
-            .find(|d| recipes[d.recipe].outputs.iter().any(|l| l.good.0 == good))
+        db.facilities.iter().find(|d| {
+            let outputs = &db.recipes[d.method(db.era()).recipe].outputs;
+            outputs.iter().any(|l| l.good.0 == good)
+        })
     }
 
     /// Returns the first right of a mine of a coin metal.

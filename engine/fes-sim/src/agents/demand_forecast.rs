@@ -339,7 +339,8 @@ impl DemandForecastSystem {
     ) {
         let config = &db.config;
         let def = &db.facilities[facilities.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
+        let method = def.method(db.era());
+        let recipe = &db.recipes[method.recipe];
         if facilities.owner[f] == OWNER_PLAYER || recipe.outputs.is_empty() {
             return;
         }
@@ -357,7 +358,7 @@ impl DemandForecastSystem {
         } else {
             self.makers[first as usize..]
                 .iter()
-                .position(|m| m.cell == cell && m.recipe == def.recipe)
+                .position(|m| m.cell == cell && m.recipe == method.recipe)
                 .map_or(-1, |i| first + i as i32)
         };
         if at < 0 {
@@ -367,7 +368,7 @@ impl DemandForecastSystem {
             }
             self.makers.push(Makers {
                 cell,
-                recipe: def.recipe,
+                recipe: method.recipe,
                 runs: 0,
                 first_line: self.lines.len(),
                 plan: 0,

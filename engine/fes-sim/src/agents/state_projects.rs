@@ -271,7 +271,7 @@ impl Planner<'_> {
         let nodes = self.nation_nodes(nation);
         let (mut price, mut anchor) = (0i64, 0i64);
         for def in self.db.facilities.iter().filter(|d| is_mine(d)) {
-            for line in &self.db.recipes[def.recipe].outputs {
+            for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
                 add_prices(markets, nodes, line.good.0, &mut price, &mut anchor);
             }
         }
@@ -413,7 +413,7 @@ impl Planner<'_> {
     fn output_dearness(&self, node: i32, def: &FacilityDef) -> i64 {
         let markets = self.world.get::<MarketStore>();
         let mut ratio = 0i64;
-        for line in &self.db.recipes[def.recipe].outputs {
+        for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
             if self.specialties.is_specialty(node, line.good.base_index()) {
                 ratio += 1000;
             }

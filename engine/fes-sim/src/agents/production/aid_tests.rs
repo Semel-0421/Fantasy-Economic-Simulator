@@ -54,7 +54,9 @@ fn aided_goods(sim: &Simulation) -> Vec<(i32, i32, i32)> {
     let mut out: Vec<(i32, i32, i32)> = Vec::new();
     for (f, &key) in aid_week(w, db).key.iter().enumerate() {
         let (nation, base) = (key / bases, key % bases);
-        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+        let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
+            .method(db.era())
+            .recipe];
         if key >= 0
             && !recipe.aids.is_empty()
             && !out.iter().any(|&(n, b, _)| (n, b) == (nation, base))
@@ -87,7 +89,9 @@ fn add_aid_policies(sim: &mut Simulation, kind: u8) {
 fn has_aid(sim: &Simulation, f: usize) -> bool {
     let db = &sim.context().services.database;
     let def = sim.world().get::<FacilityTable>().def_index[f] as usize;
-    !db.recipes[db.facilities[def].recipe].aids.is_empty()
+    !db.recipes[db.facilities[def].method(db.era()).recipe]
+        .aids
+        .is_empty()
 }
 
 /// Every (nation, first output) of a facility without an aid line that no recipe with an aid line
@@ -97,7 +101,11 @@ fn aidless_goods(sim: &Simulation) -> Vec<(i32, i32)> {
     let w = sim.world();
     let bases = db.base_good_count() as i32;
     let facilities = w.get::<FacilityTable>();
-    let recipe = |f: usize| &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let recipe = |f: usize| {
+        &db.recipes[db.facilities[facilities.def_index[f] as usize]
+            .method(db.era())
+            .recipe]
+    };
     let mut out: Vec<(i32, i32)> = Vec::new();
     for (f, &key) in aid_week(w, db).key.iter().enumerate() {
         let good = recipe(f).outputs.first().map_or(-1, |o| o.good.0);

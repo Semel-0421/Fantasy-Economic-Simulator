@@ -15,7 +15,7 @@ use super::private_banks::invest::{sell_bonds, Seller};
 use super::private_banks::PrivateBanks;
 use super::purses::PurseState;
 use super::{AssetMarkets, NobleState, ShareTable};
-use crate::clock::WEEKS_PER_QUARTER;
+use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::context::SimContext;
 use crate::economy::fiscal::Fiscal;
 use crate::economy::HouseholdCash;
@@ -23,6 +23,7 @@ use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::Fx;
 use fes_data::config::DispositionRules;
+use fes_data::SimulationConfig;
 use std::cmp::Ordering;
 use std::sync::Arc;
 
@@ -239,29 +240,25 @@ impl<'a> UnitDesk<'a> {
         }
     }
 
-    /// I5, P-a: a house short of what it needs until the next tax takes it from its savings;
-    /// what lies above its keep it places.
-    fn house(&mut self, node: i32, nation: i32) {
-        let investor = Investor {
+    fn house(&self, node: i32, nation: i32) -> Investor {
+        Investor {
             purse: Account::Noble(node),
             nation,
             kind: self.world.get::<Dispositions>().house(node),
-        };
-        let answer = self.answer(&investor);
-        if answer == FundMove::Sell {
-            self.redeem_part(&investor);
         }
-        let config = &self.r.db.config;
-        let (keep, needs) = (
-            keep(self.world, config, node),
-            needs(self.world, config, node),
-        );
-        let coins = coins_of(self.world, investor.purse);
-        if coins < needs {
-            self.redeem_for(&investor, needs - coins);
+    }
+
+    /// I5, P-a: a seller gives back its part, and a house short of what it needs until the next tax
+    /// takes that from its savings.
+    fn give_back(&mut self, node: i32, house: &Investor) {
+        if self.answer(house) == FundMove::Sell {
+            self.redeem_part(house);
+        }
+        let needs = needs_before_tax(self.world, &self.r.db.config, node);
+        let short = needs - coins_of(self.world, house.purse);
+        if short > 0 {
+            self.redeem_for(house, short);
             self.sell_bonds(node, needs);
-        } else {
-            self.place(&investor, answer, coins - keep);
         }
     }
 
@@ -279,34 +276,28 @@ impl<'a> UnitDesk<'a> {
         }
     }
 
-    /// I6, P-q: the crown places what lies above the treasury's target by its king's type. It
-    /// never sells to fill its own purse.
-    fn crown(&mut self, nation: i32) {
+    fn crown(&self, nation: i32) -> Investor {
         let king = self.r.banks.nation_node(self.r.nodes, nation);
-        let investor = Investor {
+        Investor {
             purse: Account::CrownPurse(nation),
             nation,
             kind: self.world.get::<Dispositions>().house(king),
-        };
-        let Refs { db, nodes, banks } = self.r;
-        let keep = state_target(self.world, nodes, banks, &db.config, nation);
-        let spare = coins_of(self.world, investor.purse) - keep;
-        self.place(&investor, self.answer(&investor), spare);
+        }
     }
 
-    /// A part of the `spare` coins goes into units, or on offer for this week's bonds.
-    fn place(&mut self, investor: &Investor, answer: FundMove, spare: i64) {
+    /// A part of what lies above the purse's `keep` goes into units, or on offer for this week's
+    /// bonds.
+    fn place(&mut self, investor: &Investor, keep: i64) {
+        let spare = coins_of(self.world, investor.purse) - keep;
         let coins = permille(spare.max(0), self.rules().invest_permille);
-        let config = &self.r.db.config;
         if investor.kind == Investing::Safe {
-            offers_of(self.offers, self.world, config, self.turn);
             match investor.purse {
                 Account::Noble(node) => self.offers.nobles[node as usize] = coins,
                 Account::CrownPurse(nation) => self.offers.crown[nation as usize] = coins,
                 other => unreachable!("{other:?} lends through funds"),
             }
-        } else if answer == FundMove::Buy {
-            if let Some(fund) = chosen_fund(self.world, config, investor.nation) {
+        } else if self.answer(investor) == FundMove::Buy {
+            if let Some(fund) = chosen_fund(self.world, &self.r.db.config, investor.nation) {
                 self.subscribe(investor, fund, coins);
             }
         }
@@ -356,28 +347,51 @@ pub(super) fn households(
     desk.close()
 }
 
-/// The houses and crowns whose week it is; the households went before, with the funds.
+/// What a house has to have when it invests. The yearly tax comes after that in the year's first
+/// week, so nothing has to last until then.
+fn needs_before_tax(world: &WorldState, config: &SimulationConfig, house: i32) -> i64 {
+    let clock = world.get::<SimClock>();
+    if clock.turn > 0 && clock.is_new_year() {
+        return 0;
+    }
+    needs(world, config, house)
+}
+
+/// The houses and crowns whose week it is; the households went before, with the funds. All place
+/// before any house gives back, so the trades do not hang on the order of the nodes (C3). A crown
+/// never sells to fill its own purse (P-q).
 pub fn step(ctx: &mut SimContext) {
     let turn = ctx.turn();
     let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
     let db = Arc::clone(&ctx.services.database);
+    let config = &db.config;
     let r = Refs {
         db: &db,
         nodes: ctx.services.get::<NodeTable>(),
         banks: ctx.services.get::<NodeBanks>(),
     };
-    let houses: Vec<i32> = ctx.world.get::<NobleState>().houses(r.nodes).collect();
+    offers_of(&mut offers, &ctx.world, config, turn);
+    let seats: Vec<i32> = ctx.world.get::<NobleState>().houses(r.nodes).collect();
     let mut desk = UnitDesk::new(&mut ctx.world, &mut offers, (r, turn));
-    for node in houses {
-        let nation = r.banks.nation_of(r.nodes, node);
-        if nation >= 0 && desk.is_week_of(node) {
-            desk.house(node, nation);
-        }
+    let houses: Vec<(i32, Investor)> = seats
+        .into_iter()
+        .filter(|&node| desk.is_week_of(node))
+        .map(|node| (node, r.banks.nation_of(r.nodes, node)))
+        .filter(|&(_, nation)| nation >= 0)
+        .map(|(node, nation)| (node, desk.house(node, nation)))
+        .collect();
+    for (node, house) in &houses {
+        desk.place(house, keep(desk.world, config, *node));
     }
     for nation in 0..r.banks.nation_count(r.nodes) {
-        if desk.is_week_of(nation) {
-            desk.crown(nation);
+        if !desk.is_week_of(nation) {
+            continue;
         }
+        let target = state_target(desk.world, r.nodes, r.banks, config, nation);
+        desk.place(&desk.crown(nation), target);
+    }
+    for (node, house) in &houses {
+        desk.give_back(*node, house);
     }
     desk.close();
     *ctx.services.get_mut::<BondOffers>() = offers;

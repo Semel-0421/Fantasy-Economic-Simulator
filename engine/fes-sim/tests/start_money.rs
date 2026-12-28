@@ -215,7 +215,7 @@ fn facility_cash_covers_eight_weeks() {
     assert_eq!(db.config.start_facility_cash_weeks, 8);
     for f in 0..fs.count() {
         let def = &db.facilities[fs.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         let scale = output_scale(fs.level[f], &db.config);
         let mut outputs = recipe.outputs.iter();
         let seasonal = outputs.any(|out| db.is_seasonal(out.good.base_index()));

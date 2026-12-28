@@ -25,7 +25,7 @@ pub fn is_seed(recipe: &RecipeDef, line: &RecipeLine) -> bool {
 
 /// Whether facilities of type `def_index` need seed to run.
 pub fn needs_seed(db: &GameDatabase, def_index: i32) -> bool {
-    let recipe = &db.recipes[db.facilities[def_index as usize].recipe];
+    let recipe = &db.recipes[db.facilities[def_index as usize].method(db.era()).recipe];
     recipe.inputs.iter().any(|line| is_seed(recipe, line))
 }
 
@@ -90,7 +90,7 @@ pub fn seed_cost(
     site: SeedSite,
     taken: &mut SeedTaken,
 ) -> Option<i64> {
-    let recipe = &db.recipes[db.facilities[site.def as usize].recipe];
+    let recipe = &db.recipes[db.facilities[site.def as usize].method(db.era()).recipe];
     if !needs_seed(db, site.def) {
         return Some(0);
     }

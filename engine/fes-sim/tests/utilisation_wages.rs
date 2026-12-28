@@ -30,7 +30,8 @@ fn facility(plan: i64, efficiency: i64, owner: i32, output_wage: i64) -> Simulat
     db.config.specialty_grade_up_chance = Fx::ZERO;
     db.config.facility_output_wage = Fx::from_raw(output_wage);
     db.config.dividend_share = Fx::ZERO;
-    let recipe = &mut db.recipes[db.facilities[def].recipe];
+    let method = db.facilities[def].method(db.era());
+    let recipe = &mut db.recipes[method.recipe];
     recipe.inputs.clear();
     recipe.aids.clear();
     recipe.outputs.truncate(1);
@@ -86,7 +87,9 @@ fn wages_conserve_money() {
     let mut sim = facility(Fx::ONE_RAW / 4, Fx::ONE_RAW, OWNER_NPC, Fx::ONE_RAW / 4);
     let db = &sim.context().services.database;
     let fs = sim.world().get::<FacilityTable>();
-    let recipe = db.facilities[fs.def_index[0] as usize].recipe;
+    let recipe = db.facilities[fs.def_index[0] as usize]
+        .method(db.era())
+        .recipe;
     let good = db.recipes[recipe].outputs[0].good.0 as usize;
     let price = sim.world().get::<MarketStore>().good_base_price[good];
     let cash = fs.cash[0];

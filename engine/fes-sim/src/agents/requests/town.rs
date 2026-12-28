@@ -62,7 +62,7 @@ pub fn reward_cap(
 /// grade its market carries.
 fn is_necessity_cell(db: &GameDatabase, markets: &MarketStore, node: usize, cell: usize) -> bool {
     let def = &db.goods[markets.cell_good[cell] as usize];
-    if def.traits.is_luxury || def.traits.is_semi || def.base_demand <= 0 {
+    if def.traits.is_luxury || def.traits.is_semi || markets.need_of(def) <= 0 {
         return false;
     }
     let grades = QualityGrade::COUNT as i32;

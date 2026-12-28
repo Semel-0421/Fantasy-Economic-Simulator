@@ -17,6 +17,7 @@ pub mod banks;
 pub mod coinage;
 pub mod credibility;
 pub mod crisis;
+pub mod eras;
 pub mod fiscal;
 pub mod future;
 pub mod land;

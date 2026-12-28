@@ -1055,7 +1055,11 @@ fn a_run_without_an_aid_line_counts_under_its_float_and_base_good() {
     let (w, db) = (sim.world(), &sim.context().services.database);
     let facilities = w.get::<crate::agents::FacilityTable>();
     let float = &w.get::<crate::agents::PurseState>().node_float;
-    let recipe = |f: usize| &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let recipe = |f: usize| {
+        &db.recipes[db.facilities[facilities.def_index[f] as usize]
+            .method(db.era())
+            .recipe]
+    };
     let f = (0..facilities.count())
         .find(|&f| recipe(f).aids.is_empty() && float[facilities.node[f] as usize] >= 0)
         .expect("a facility without an aid line");

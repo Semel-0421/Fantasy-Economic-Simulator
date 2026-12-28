@@ -340,6 +340,10 @@ impl Reprice {
         let start = b.markets.market_cell_start[market] as usize;
         let end = start + b.markets.market_cell_count[market] as usize;
         for c in start..end {
+            if b.markets.rests(c) {
+                b.markets.end_rest(c);
+                continue;
+            }
             self.step_cell(s, market, c, level, b, supply);
         }
     }

@@ -21,7 +21,7 @@ pub mod way_search;
 pub mod works;
 
 use crate::agents::{
-    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
+    eras::TradeState, AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState,
 };
 use crate::economy::mining_rights::MiningRights;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
@@ -604,6 +604,9 @@ impl WorldState {
             // A snapshot with changed title coordinates also carries agents.contracts.
             let _ = self.get_mut::<CargoTable>().restore_titles(&titles);
         }
+        if s.key == "agents.eras" {
+            self.restore_trade();
+        }
         if s.key == "economy.mining_rights" {
             self.count_older_mining_year();
         }
@@ -654,6 +657,7 @@ impl WorldState {
                 self.restore_cargo_titles()?;
                 self.restore_open_budget()?;
                 self.restore_claim_columns();
+                self.restore_trade();
                 self.count_older_mining_year();
                 self.validate_mining_cells()?;
                 self.validate_hq_relocations()
@@ -674,6 +678,14 @@ impl WorldState {
             if bank.group_custody.is_empty() && bank.group_custody_nation.is_empty() {
                 bank.sync_claims(groups);
             }
+        }
+    }
+
+    /// The markets do not save which goods are in trade; they take it from `agents.eras`.
+    fn restore_trade(&mut self) {
+        let trade = self.try_get::<TradeState>().cloned();
+        if let Some((trade, markets)) = trade.zip(self.try_get_mut::<MarketStore>()) {
+            markets.apply_eras(&trade);
         }
     }
 

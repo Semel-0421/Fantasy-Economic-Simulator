@@ -107,7 +107,7 @@ fn village_good_used_locally_stays_local() {
         db.facilities
             .iter()
             .find(|d| {
-                let r = &db.recipes[d.recipe];
+                let r = &db.recipes[d.method(db.era()).recipe];
                 let grain_line = |l: &fes_data::defs::RecipeLine| l.good.base_index() == grain;
                 r.inputs.iter().any(grain_line) && !r.outputs.iter().any(grain_line)
             })
@@ -277,7 +277,7 @@ fn city_carries_its_villages_sale_goods() {
             if def.tier != IndustryTier::Primary || !fits {
                 continue;
             }
-            for line in &db.recipes[def.recipe].outputs {
+            for line in &db.recipes[def.method(db.era()).recipe].outputs {
                 let good = GoodId::from(line.good.base_index(), QualityGrade::Mid);
                 assert!(
                     markets.carries(city, good.0),

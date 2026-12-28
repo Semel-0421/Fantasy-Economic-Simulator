@@ -141,7 +141,8 @@ fn each_output_line_keeps_its_production_cell() {
     let (f, k) = village_maker(&sim, &lines);
     let ri = {
         let db = &sim.context().services.database;
-        db.facilities[sim.world().get::<FacilityTable>().def_index[f] as usize].recipe
+        let def = sim.world().get::<FacilityTable>().def_index[f] as usize;
+        db.facilities[def].method(db.era()).recipe
     };
     let good = sim
         .context()
@@ -213,7 +214,11 @@ fn share_a_cell(sim: &mut Simulation, input_maker_first: bool) -> (usize, usize,
     let db = sim.context().services.database.clone();
     let facilities = sim.world().get::<FacilityTable>();
     let count = facilities.count();
-    let recipe_of = |f: usize| db.facilities[facilities.def_index[f] as usize].recipe;
+    let recipe_of = |f: usize| {
+        db.facilities[facilities.def_index[f] as usize]
+            .method(db.era())
+            .recipe
+    };
     let a = (1..count - 1)
         .find(|&f| {
             facilities.owner[f] != OWNER_PLAYER
@@ -239,7 +244,7 @@ fn share_a_cell(sim: &mut Simulation, input_maker_first: bool) -> (usize, usize,
     let rb = database.recipes.len();
     database.recipes.push(recipe);
     let mut def = database.facilities[def_a].clone();
-    def.recipe = rb;
+    def.methods[0].recipe = rb;
     def.index = database.facilities.len() as i32;
     let def_b = database.facilities.len() as i32;
     database.facilities.push(def);

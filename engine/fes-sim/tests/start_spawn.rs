@@ -56,7 +56,7 @@ fn can_make(sim: &Simulation, continent: i32, good: usize) -> bool {
         } else {
             WorldLevel::City
         };
-        db.recipes[def.recipe]
+        db.recipes[def.method(db.era()).recipe]
             .outputs
             .iter()
             .any(|l| l.good.base_index() as usize == good)
@@ -112,7 +112,7 @@ fn check_continent(sim: &Simulation, c: i32, demand: &fes_sim::agents::start::de
         let def = &db.facilities[fs.def_index[f] as usize];
         tiers[def.tier as usize] += 1;
         smiths += i32::from(def.key == "toolsmith");
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         for line in &recipe.outputs {
             made[line.good.base_index() as usize] = true;
             if line.good.base_index() == tools {

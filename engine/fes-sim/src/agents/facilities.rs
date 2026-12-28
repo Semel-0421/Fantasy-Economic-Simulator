@@ -104,8 +104,7 @@ impl<'a> FacilitySpawn<'a> {
         let mut defs_by_tier: [Vec<&FacilityDef>; TIERS] = Default::default();
         // Facilities on exclusive terrain are spawned by `spawn_exclusive`, not drawn.
         for def in db
-            .facilities
-            .iter()
+            .start_types()
             .filter(|d| d.terrain_mask & db.exclusive_tag_mask() == 0)
         {
             defs_by_tier[def.tier as usize].push(def);
@@ -149,7 +148,7 @@ impl<'a> FacilitySpawn<'a> {
         let Some(def) = self.draw(n, t, k) else {
             return;
         };
-        for line in &self.db.recipes[def.recipe].outputs {
+        for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
             let mut m = n as i32;
             while m >= 0 {
                 self.made[m as usize].insert(line.good.0);
@@ -204,7 +203,7 @@ impl<'a> FacilitySpawn<'a> {
             .copied()
             .filter(fits_terrain)
             .filter(|def| {
-                db.recipes[def.recipe]
+                db.recipes[def.method(db.era()).recipe]
                     .inputs
                     .iter()
                     .all(|line| made.contains(&line.good.0))
@@ -231,7 +230,7 @@ impl<'a> FacilitySpawn<'a> {
 // producers spread over the villages carrying the tag, as the continental ones are.
 fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase) {
     let per = db.config.continental_producers;
-    for def in &db.facilities {
+    for def in db.start_types() {
         let tags = def.terrain_mask & db.exclusive_tag_mask();
         if tags == 0 {
             continue;
@@ -264,7 +263,7 @@ fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDataba
 // the data names exists on every continent. Types of exclusive terrain are placed by
 // `spawn_exclusive`.
 fn spawn_missing(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase) {
-    for def in &db.facilities {
+    for def in db.start_types() {
         if def.terrain_mask & db.exclusive_tag_mask() != 0 {
             continue;
         }

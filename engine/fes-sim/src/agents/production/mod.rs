@@ -115,7 +115,9 @@ pub fn aid_week(w: &WorldState, db: &GameDatabase) -> AidWeek {
 /// Facility `f`'s nation (its float) and the base good of its first output (-1 without one).
 fn aid_place(w: &WorldState, db: &GameDatabase, f: usize) -> (i32, i32) {
     let facilities = w.get::<FacilityTable>();
-    let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+    let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
+        .method(db.era())
+        .recipe];
     let nation = w.get::<PurseState>().node_float[facilities.node[f] as usize];
     let base = recipe
         .outputs
@@ -415,7 +417,7 @@ pub(crate) fn seasons_now(ctx: &SimContext) -> Vec<Option<SeasonNow>> {
 
 /// The base good whose calendar facilities of type `def` follow.
 pub(crate) fn seasonal_output(db: &GameDatabase, def: i32) -> Option<i32> {
-    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let recipe = &db.recipes[db.facilities[def as usize].method(db.era()).recipe];
     let mut goods = recipe.outputs.iter().map(|out| out.good.base_index());
     goods.find(|&good| db.is_seasonal(good))
 }

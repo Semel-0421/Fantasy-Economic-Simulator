@@ -482,6 +482,10 @@ impl Command for Lobby {
         if bad_good {
             return fail("Name a good for licensing, and only for licensing.");
         }
+        let good = || GoodId::from(self.base_good, QualityGrade::Mid).0;
+        if self.policy == POLICY_LICENSED_GOODS && !known_good(ctx, good()) {
+            return fail("Unknown good.");
+        }
         let p = player(ctx);
         if p.is_travelling() || n.ancestor_at(p.node, WorldLevel::Nation) != self.nation {
             return fail("Lobbying is done inside the nation.");

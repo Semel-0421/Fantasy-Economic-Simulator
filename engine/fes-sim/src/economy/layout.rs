@@ -3,6 +3,7 @@
 //! and anchored lower. A market town also carries every good its villages make for sale: their
 //! output goes there unless something in the village uses it (economy-flow 12.3).
 use super::markets::MarketStore;
+use crate::agents::eras::TradeState;
 use crate::error::SimError;
 use crate::world::{NodeSpecialties, NodeTable};
 use fes_core::IndustryTier;
@@ -59,6 +60,7 @@ impl MarketLayoutBuilder {
                 cell += 1;
             }
         }
+        store.apply_eras(&TradeState::at_start(db));
         Ok(store)
     }
 }
@@ -103,7 +105,7 @@ fn with_specialties(
 }
 
 /// Per node: the base goods the villages that hang off it make for sale (what a primary facility
-/// that may stand on a village's terrain outputs).
+/// that may stand on a village's terrain outputs, by any of its methods).
 fn village_sale_goods(nodes: &NodeTable, db: &GameDatabase) -> Vec<BTreeSet<i32>> {
     let mut out = vec![BTreeSet::new(); nodes.count()];
     for v in 0..nodes.count() {
@@ -116,7 +118,8 @@ fn village_sale_goods(nodes: &NodeTable, db: &GameDatabase) -> Vec<BTreeSet<i32>
             .iter()
             .filter(|def| def.tier == IndustryTier::Primary)
             .filter(|def| def.terrain_mask == 0 || nodes.tag_mask[v] & def.terrain_mask != 0)
-            .flat_map(|def| &db.recipes[def.recipe].outputs);
+            .flat_map(|def| &def.methods)
+            .flat_map(|method| &db.recipes[method.recipe].outputs);
         out[parent as usize].extend(made.map(|line| line.good.base_index()));
     }
     out
@@ -140,11 +143,12 @@ fn fill_goods(store: &mut MarketStore, db: &GameDatabase) {
     for (g, good) in db.goods.iter().enumerate().take(db.good_count()) {
         store.good_base_price[g] = good.base_price;
         // Made-to-order goods are ordered instead of bought at demand (DEC-085).
-        store.good_base_demand[g] = if good.traits.made_to_order {
+        store.good_full_demand[g] = if good.traits.made_to_order {
             0
         } else {
             good.base_demand
         };
+        store.good_base_demand[g] = store.good_full_demand[g];
         store.good_category[g] = good.category_index;
         store.good_weight[g] = good.traits.weight;
         store.good_size[g] = good.traits.size;

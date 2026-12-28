@@ -1,6 +1,7 @@
 //! History effects reuse closing and paid investment.
 use super::{AppliedHistoryEvent, HistoryEvent, HistoryKind, RoadChange, RoadGain};
 use crate::agents::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken};
+use crate::agents::research::may_found;
 use crate::agents::road_works::RoadPlan;
 use crate::agents::start::demand::Region;
 use crate::agents::{
@@ -30,7 +31,7 @@ fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
             facilities.level[f] > 0
                 && region.nodes.contains(&facilities.node[f])
                 && def.tier == IndustryTier::Primary
-                && db.recipes[def.recipe]
+                && db.recipes[def.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|l| matches!(db.good(l.good).base_key.as_str(), "ore" | "salt"))
@@ -105,7 +106,7 @@ fn boom(ctx: &SimContext, region: &Region, count: i32, seed: bool) -> Option<(i3
     let mut sites: Vec<Option<BoomSites>> = vec![None; db.facilities.len()];
     for g in investors {
         for (def, site) in db.facilities.iter().zip(&mut sites) {
-            if def.state_owned {
+            if def.state_owned || !may_found(&ctx.world, db, def, g as i32, nation) {
                 continue;
             }
             let site = site.get_or_insert_with(|| boom_sites(ctx, region, def, count, seed));
@@ -327,6 +328,10 @@ fn found_places(
     }
     facilities
 }
+
+#[cfg(test)]
+#[path = "effects_era_tests.rs"]
+mod era_tests;
 
 #[cfg(test)]
 #[path = "effects_seed_tests.rs"]

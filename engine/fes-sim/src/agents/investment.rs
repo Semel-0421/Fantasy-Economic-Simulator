@@ -20,6 +20,7 @@ use super::production::lines::{find_nearest_market, input_price, GoodsUsed, Outp
 use super::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken};
 use super::purses::PurseState;
 use super::requests::settle::withdraw_facility;
+use super::research::may_found;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
 use crate::economy::mining_rights::{first_fee, Founder};
@@ -422,7 +423,7 @@ impl Investor<'_> {
             let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
             // Planned land projects hold their places (DEC-135); at the cap only primaries (DEC-139) may still be founded.
             let full = count + planned >= self.db.config.investment_max_per_node;
-            self.weigh_new_facilities(node, cash, full, &seeds, &mut best);
+            self.weigh_new_facilities(node, group, cash, full, &seeds, &mut best);
         }
         best
     }
@@ -629,6 +630,7 @@ impl Investor<'_> {
     fn weigh_new_facilities(
         &self,
         node: i32,
+        group: i32,
         cash: i64,
         full: bool,
         seeds: &SeedCosts,
@@ -640,7 +642,7 @@ impl Investor<'_> {
         }
         let plot = land_price(self.world, self.nodes, config, node as usize);
         let site = self.site_at(node);
-        for def in self.new_types(node, full) {
+        for def in self.new_types(node, group, full) {
             let tier = def.tier as usize;
             // A type whose seed is not in reach drops out here, so the next best may win.
             let Some(seed) = seeds.new_type(self.db, def.index) else {
@@ -673,8 +675,13 @@ impl Investor<'_> {
         }
     }
 
-    /// The types a group could found at the node, before their cost.
-    fn new_types(&self, node: i32, full: bool) -> impl Iterator<Item = &FacilityDef> + '_ {
+    /// The types the group could found at the node, before their cost.
+    fn new_types(
+        &self,
+        node: i32,
+        group: i32,
+        full: bool,
+    ) -> impl Iterator<Item = &FacilityDef> + '_ {
         // Any node may work goods; only villages have the land for primary producers.
         let village = self.nodes.level_of(node) == WorldLevel::Village;
         let site = self.site_at(node);
@@ -684,8 +691,15 @@ impl Investor<'_> {
                 && !(full && counts_toward_node_cap(def.tier))
                 && fits
                 && allowed(def, self.nodes, node)
+                && self.is_known(def, group, node)
                 && self.wanted(&site, def, Fx::ONE)
         })
+    }
+
+    /// Whether the group may use some method of the type at the node.
+    fn is_known(&self, def: &FacilityDef, group: i32, node: i32) -> bool {
+        let nation = self.services.get::<NodeBanks>().nation_of(self.nodes, node);
+        may_found(self.world, self.db, def, group, nation)
     }
 
     /// The other types facility `f` could become, before their cost, each with the node as it is
@@ -693,10 +707,12 @@ impl Investor<'_> {
     fn uses_of(&self, f: usize, adds: bool) -> impl Iterator<Item = (&FacilityDef, Site<'_>)> + '_ {
         let facilities = self.world.get::<FacilityTable>();
         let (current, node) = (facilities.def_index[f], facilities.node[f]);
+        let group = facilities.group[f];
         self.db.facilities.iter().filter_map(move |def| {
             let fits = def.index != current
                 && !(adds && counts_toward_node_cap(def.tier))
-                && may_stand(def, self.nodes, node);
+                && may_stand(def, self.nodes, node)
+                && self.is_known(def, group, node);
             let site = fits.then(|| self.site_after(f, def))?;
             self.wanted(&site, def, Fx::ONE).then_some((def, site))
         })
@@ -707,19 +723,19 @@ impl Investor<'_> {
     fn seed_costs(&self, node: i32, group: i32, cash: i64) -> SeedCosts {
         let mut seeds = self.use_seed_costs(node, group, cash);
         if cash > 0 {
-            self.new_seed_costs(node, cash, &mut seeds);
+            self.new_seed_costs(node, group, cash, &mut seeds);
         }
         seeds
     }
 
     /// The seed quote of every new seed type at the node whose other costs `cash` covers.
-    fn new_seed_costs(&self, node: i32, cash: i64, seeds: &mut SeedCosts) {
+    fn new_seed_costs(&self, node: i32, group: i32, cash: i64, seeds: &mut SeedCosts) {
         let (db, config) = (self.db, &self.db.config);
         if self.world.get::<LandState>().free(node as usize) <= 0 {
             return;
         }
         let plot = land_price(self.world, self.nodes, config, node as usize);
-        for def in self.new_types(node, false) {
+        for def in self.new_types(node, group, false) {
             let tier = def.tier as usize;
             let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
             if cost <= cash && needs_seed(db, def.index) {
@@ -911,7 +927,7 @@ impl Investor<'_> {
     fn unit_margin(&self, site: &Site, def: &FacilityDef) -> i64 {
         let config = &self.db.config;
         let markets = self.world.get::<MarketStore>();
-        let recipe = &self.db.recipes[def.recipe];
+        let recipe = &self.db.recipes[def.method(self.db.era()).recipe];
         let roads = self.services.get();
         let cost = |lines: &[RecipeLine]| -> Option<i64> {
             let price = |good| input_price(self.nodes, markets, roads, site.node, good);
@@ -957,7 +973,7 @@ impl Investor<'_> {
     fn wanted(&self, site: &Site, def: &FacilityDef, scale: Fx) -> bool {
         let node = site.node;
         let markets = self.world.get::<MarketStore>();
-        let recipe = &self.db.recipes[def.recipe];
+        let recipe = &self.db.recipes[def.method(self.db.era()).recipe];
         let min_plan = self.db.config.investment_min_plan.raw();
         for (i, line) in recipe.outputs.iter().enumerate() {
             let Some((at, cell, _)) = site.sold_at.find(node, line.good) else {

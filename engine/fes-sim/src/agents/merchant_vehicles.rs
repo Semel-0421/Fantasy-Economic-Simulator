@@ -35,6 +35,11 @@ pub fn vehicle_good(db: &GameDatabase, vehicle: u8) -> Option<i32> {
     db.try_get_good(key, QualityGrade::Mid).map(|g| g.0)
 }
 
+/// The good of a vehicle merchants may ride when the world starts.
+pub fn start_vehicle_good(db: &GameDatabase, vehicle: u8) -> Option<i32> {
+    vehicle_good(db, vehicle).filter(|&good| db.goods[good as usize].era <= db.era())
+}
+
 /// `agents.merchant_vehicles`. `ordering` is scratch, rebuilt each run.
 #[derive(Default)]
 pub struct MerchantVehicleSystem {
@@ -135,6 +140,9 @@ impl MerchantVehicleSystem {
         }
         let home = agents.home[a];
         let markets = world.get::<MarketStore>();
+        if markets.good_in_trade[good as usize] == 0 {
+            return None; // nobody makes it yet
+        }
         let (_, nearest) = find_nearest_market(nodes, markets, home, good)?;
         let times = i64::from(db.config.merchant_vehicle_cash_times[next as usize]);
         if agents.cash[a] < i64::from(markets.price[nearest]) * times {

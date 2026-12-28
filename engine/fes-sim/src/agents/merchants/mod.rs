@@ -33,7 +33,7 @@ pub use traits::MerchantTraitTable;
 
 use super::columns::{native_table, Elem};
 use super::facilities::{MODE_AUTOMATED, OWNER_NPC};
-use super::merchant_vehicles::{vehicle_good, CART, PACK, WAGON};
+use super::merchant_vehicles::{start_vehicle_good, CART, PACK, WAGON};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -157,14 +157,14 @@ impl AgentTable {
     }
 
     /// C# `SpawnMerchants`: each node's merchants by level, with capital, trait and vehicle.
-    /// With `merchants.era_start_vehicle` on, no group starts on a vehicle whose good the era has
-    /// not loaded (merchant plan Task 2): it takes the best loaded one below its class vehicle.
+    /// With `merchants.era_start_vehicle` on, no group starts on a vehicle whose good is of a later
+    /// era (merchant plan Task 2): it takes the best one known below its class vehicle.
     pub fn spawn(nodes: &NodeTable, db: &GameDatabase, seed: u64) -> Self {
         let config = &db.config;
         let best = if config.merchant_era_start_vehicle {
             [WAGON, CART]
                 .into_iter()
-                .find(|&v| vehicle_good(db, v).is_some())
+                .find(|&v| start_vehicle_good(db, v).is_some())
                 .unwrap_or(PACK)
         } else {
             WAGON

@@ -142,6 +142,17 @@ for(const mode of ['free','fullscale']){
   assert.equal(keepers.size,9)
 }
 assert.deepEqual([art.size,voices.size,interiors.size],[2410,70,54])
+for(const [race,role] of [['elf',17],['elf',18],['furry',13],['furry',24]]){
+  const key=Object.keys(stops).find(k=>stops[k][1]===role)
+  const view=fixture(key,key.startsWith('k')),place=station(view,'market')
+  assert.ok(preference(place,'local'))
+  cast.open('start',race)
+  assert.match(clerk.render(view,'market'),/class="streetFigure fullPose"/)
+  cast.open('start','human')
+  assert.doesNotMatch(clerk.render(view,'market'),/fullPose/,'leave the human sprite sheets alone')
+  assert.ok(preference(place,null))
+}
+const leadArt={stoneyard:'18-stoneyard',artifice_works:'21-artifice-works',malthouse:'23-malthouse'}
 const work=new Set(), staff=new Set(),backdrops=new Set()
 for(const [key] of table('free','facilities')){
   const f={...grain,key}
@@ -151,7 +162,14 @@ for(const [key] of table('free','facilities')){
   backdrops.add(place.backdrop)
   assert.equal(place.trade,key)
   assert.equal(new Set(place.team).size,3)
-  place.team.forEach(id=>staff.add(id))
+  for(const id of place.team){
+    staff.add(id)
+    assert.ok(preference(place,id))
+    const artId=id===place.team[0]&&leadArt[key]||id
+    const front=clerk.render({...workshop,holdings:{facilities:[f]}},'facility',f.id)
+    assert.ok(front.includes('seller-human-'+artId+'.webp'),key+' '+id)
+  }
+  assert.ok(preference(place,null))
 }
 assert.deepEqual([work.size,staff.size,backdrops.size],[15,14,82])
 assert.equal(atWork({...grain,owned:false,ask:null}),null)
@@ -203,6 +221,7 @@ module.exports=files=>{
   for(const index of art)expected.add('street-'+Math.floor(index/40))
   for(const race of ['human','elf','furry']){
     script.faces.forEach((_,i)=>expected.add('seller-'+race+'-'+String(i+1).padStart(2,'0')))
+    for(const artId of Object.values(leadArt))expected.add('seller-'+race+'-'+artId)
     if(race!=='human')for(const i of voices)expected.add('neighbour-'+race+'-'+(i<46?i:46+Math.floor((i-46)/3)))
   }
   const paths=[...expected].map(id=>'assets/counters/'+id+'.webp')

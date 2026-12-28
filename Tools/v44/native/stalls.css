@@ -126,6 +126,12 @@
   position:absolute;top:0;height:176%;filter:drop-shadow(4px 3px 4px #200b298f)
 }
 #desk .workFront .stallFace>.streetFigure {right:-1%;height:160%}
+/* Keep low tools and outstretched hands inside the counter and clear of the signs. */
+#desk .stallFace>.streetFigure.fullPose {height:100%}
+/* Give standing workers a floor in front of shelves and stock. */
+#desk .stallFace:has(>.fullPose) {
+  background:linear-gradient(0deg,#3e1c1df5,#4c2726eb 22%,#3114227d 32%,#361e321f 62%,transparent 88%)
+}
 #desk .shopTalk :is(button,#defaultChair):focus-visible,#desk #talkHere:focus-visible .talkPlate {
   outline:3px solid #087769;outline-offset:2px;box-shadow:0 0 0 3px #fff1bf
 }

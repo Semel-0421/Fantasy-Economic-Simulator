@@ -138,6 +138,7 @@ function createStallView({stage,cast,locals,encounterType,confirmAction,meet,byI
   const {station,preference,guests}=window.v44Stalls
   const {faces,customs,trades,offices,duties}=window.v44ShopTalk
   const root='assets/counters/'
+  const fullPoses=new Set(['neighbour-elf-17','neighbour-elf-18','neighbour-furry-13','neighbour-furry-24'])
   const words=(ko,en)=>window.english?en:ko
   const line=(pair,start=0)=>safe(pair[start+(window.english?1:0)])
   const heading={resident:words('인사하기','Say hello'),candidate:words('면담','Interview'),record:words('기록 열람','Read entry')}
@@ -153,9 +154,10 @@ function createStallView({stage,cast,locals,encounterType,confirmAction,meet,byI
     const p=partner(key)
     if(p)return {image:portrait(p,'popup'),name:safe(p.name),role:safe(p.job),person:p}
     const race=cast.kind((current.salt+key*7)%250)
-    const file=root+'seller-'+race+'-'+String(key).padStart(2,'0')+'.webp'
     const {room,team,trade}=current
     const job=team.indexOf(key)
+    const tools=job===0&&['stoneyard','artifice_works','malthouse'].includes(trade)?'-'+trade.replaceAll('_','-'):''
+    const file=root+'seller-'+race+'-'+String(key).padStart(2,'0')+tools+'.webp'
     const part=current.type==='market'?faces[key-1]:duties[room][job-1]
     const name=part?line(part):line(trade?trades[trade]:offices[room],2)
     return {image:`<img class="staff" src="${file}" alt="">`,name,voice:part?line(part,2):''}
@@ -202,7 +204,8 @@ function createStallView({stage,cast,locals,encounterType,confirmAction,meet,byI
     const human=race==='human'
     const file=human?'street-'+Math.floor(index/40):'neighbour-'+race+'-'+(role<46?role:46+Math.floor((role-46)/3))
     const tile=human?`;background-size:800% 500%;background-position:${index%8*100/7}% ${Math.floor(index%40/8)*25}%`:''
-    const image=`<span aria-hidden="true" class="streetFigure" style="background-image:url(${root+file}.webp)${tile}"></span>`
+    const framing=fullPoses.has(file)?' fullPose':''
+    const image=`<span aria-hidden="true" class="streetFigure${framing}" style="background-image:url(${root+file}.webp)${tile}"></span>`
     return small?`<span class="cameo">${image}</span>`:image
   }
 

@@ -468,8 +468,8 @@ fn households(
             let start = markets.market_cell_start[node] as usize;
             for c in start..start + markets.market_cell_count[node] as usize {
                 let good = &db.goods[markets.cell_good[c] as usize];
-                let asked = (good, markets.need_of(good));
-                let units = at_anchor(&params, config, level, asked, index, necessity, luxury);
+                let of = (good, markets);
+                let units = at_anchor(&params, config, level, of, index, necessity, luxury);
                 out[r * goods + good.id.base_index() as usize] += units;
             }
         }

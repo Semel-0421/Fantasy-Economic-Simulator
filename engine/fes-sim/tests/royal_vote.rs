@@ -16,6 +16,7 @@ use fes_sim::agents::policy::{LobbyEntry, PolicyState};
 use fes_sim::agents::policy_system::{stance, PolicySystem, Stance, VoteFacts, POLICY_TOLLS};
 use fes_sim::agents::state_projects::{project_share, StateProjectSystem};
 use fes_sim::agents::{AssetMarkets, DevelopmentState, NobleState};
+use fes_sim::economy::fiscal::Fiscal;
 use fes_sim::economy::state_loans::StateLoan;
 use fes_sim::economy::HouseholdState;
 use fes_sim::stats::{Account, TransferKind};
@@ -111,10 +112,20 @@ impl Realm {
         investing::step(self.sim.context_mut());
     }
 
+    /// The king left the treasury `after_king` short of its target, and `now` is lacking.
+    fn short(&mut self, after_king: i64, now: i64) {
+        self.rule_mut().short_after_king[NATION] = after_king;
+        set_short(&mut self.sim, NATION, now);
+    }
+
     /// Lets the houses invest while the king leaves the treasury that short: what each noble has on
     /// offer for the state's bonds, and what it lent.
     fn help(&mut self, short: i64) -> [(i64, i64); 2] {
-        self.rule_mut().short_after_king[NATION] = short;
+        self.short(short, short);
+        self.helped()
+    }
+
+    fn helped(&mut self) -> [(i64, i64); 2] {
         self.invest(0);
         let offers = &self.sim.context().services.get::<BondOffers>().nobles_state;
         self.nobles.map(|house| {
@@ -292,13 +303,12 @@ fn a_noble_helps_last_and_only_above_its_keep() {
         for kind in ALL {
             let mut realm = Realm::new(kind);
             realm.spare([spare, 0]);
-            let had = wallet_of(&realm.sim, NATION);
             let helped = realm.help(short);
             let by_bonds = kind == EXTRACTOR;
             let own = if by_bonds { (coins, 0) } else { (0, coins) };
             let what = format!("type {kind}, {spare} above its keep, {short} short");
             assert_eq!(helped, [own, (0, 0)], "{what}");
-            assert_eq!(wallet_of(&realm.sim, NATION) - had, own.1, "{what}");
+            assert_eq!(raw_excess_of(&realm.sim, NATION), own.1 - short, "{what}");
             assert!(realm.rule().loans.iter().all(|loan| !loan.bears_interest));
         }
     }
@@ -313,13 +323,38 @@ fn a_noble_helps_last_and_only_above_its_keep() {
     );
 }
 
+/// R9: after the king the state may have sold bonds or taken coins in.
+#[test]
+fn nobles_help_only_while_the_treasury_is_still_short() {
+    // What the king left, what is lacking now without the arrears, the arrears, what they give.
+    for (after_king, lacking, arrears, coins) in [
+        (50_000, 0, 0, 0),
+        (50_000, -3_000, 0, 0),
+        (50_000, 1_000, 0, 1_000),
+        (50_000, -500, 1_500, 1_000),
+        (1_000, 50_000, 0, 1_000),
+    ] {
+        for kind in ALL {
+            let mut realm = Realm::new(kind);
+            realm.spare([30_000, 10_000]);
+            realm.short(after_king, lacking);
+            realm.world().get_mut::<Fiscal>().arrears[NATION] = arrears;
+            let by_bonds = kind == EXTRACTOR;
+            let own = |coins| if by_bonds { (coins, 0) } else { (0, coins) };
+            let what = format!("type {kind}: {after_king}, {lacking}, {arrears}");
+            let shares = [own(coins * 3 / 4), own(coins / 4)];
+            assert_eq!(realm.helped(), shares, "{what}");
+        }
+    }
+}
+
 #[test]
 fn the_royal_house_gives_through_the_king_alone() {
     let mut realm = Realm::new(IMPROVER);
     let king = realm.king;
     realm.rule_mut().income_last[king as usize] = 0;
     realm.fill(king, 10_000);
-    realm.rule_mut().short_after_king[NATION] = 50_000;
+    realm.short(50_000, 50_000);
     realm.invest(king % 13);
     assert!(realm.rule().loans.is_empty());
 }

@@ -5,6 +5,7 @@ use super::support::{
 };
 use crate::agents::asset_prices::asking_price;
 use crate::agents::eras::founding::{best_start, method_turn, NewWorkshop, Start};
+use crate::agents::eras::has_inputs_for;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::IncomeTaxState;
 use crate::agents::groups::{GroupTable, KIND_COMPANY};
@@ -412,7 +413,8 @@ impl RepurposeFacility {
     }
 
     /// The best way for the workshop to become of type `def` with what the player's `purse` holds
-    /// beside the works: with its machines. Its seed and its right it buys itself.
+    /// beside the works: with its machines. Its seed and its right it buys itself. A way whose
+    /// inputs are not at hand is taken only when none has them.
     fn start(
         &self,
         ctx: &SimContext,
@@ -448,8 +450,15 @@ impl RepurposeFacility {
         if starts.is_empty() {
             return Err("The machines for that use are not to be had here.");
         }
-        let in_reach = |start: &Start| start.first.total() <= purse;
-        best_start(starts.into_iter().filter(in_reach)).ok_or("Not enough cash.")
+        let in_reach = starts.iter().filter(|start| start.first.total() <= purse);
+        let can_run = |start: &Start| {
+            let recipe = &db.recipes[start.method.recipe];
+            has_inputs_for(world, services, (f, 1), recipe)
+        };
+        let (ready, idle): (Vec<_>, Vec<_>) = in_reach.copied().partition(can_run);
+        best_start(ready)
+            .or_else(|| best_start(idle))
+            .ok_or("Not enough cash.")
     }
 }
 

@@ -1,5 +1,6 @@
 //! Interest groups and the player's guild memberships, and the starting groups and owners (C#
 //! `Groups.cs`: `GroupTable`, `GuildMembershipTable`, `GroupDirectory`, `GroupSetup`).
+use super::cargo::{guild_hall_city, CargoTable};
 use super::columns::native_table;
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use super::merchants::AgentTable;
@@ -369,7 +370,6 @@ pub struct GuildMembershipExpired {
 }
 
 /// `agents.groups` (C# `GroupSystem`): drops lapsed guild memberships at the end of the turn.
-/// The C# `OnLoaded` owner assignment only concerns loaded older saves.
 pub struct GroupSystem;
 
 impl crate::pipeline::System for GroupSystem {
@@ -383,6 +383,26 @@ impl crate::pipeline::System for GroupSystem {
 
     fn order(&self) -> i32 {
         crate::pipeline::sim_order::DEFAULT
+    }
+
+    /// A membership names a guild, and a guild hall stands in a city.
+    fn on_loaded(
+        &mut self,
+        ctx: &mut crate::context::SimContext,
+    ) -> Result<(), crate::error::SimError> {
+        let (world, nodes) = (&ctx.world, ctx.services.get::<NodeTable>());
+        let kinds = &world.get::<GroupTable>().kind;
+        let mut paid = world.get::<GuildMembershipTable>().guild.iter();
+        let holders = world.get::<CargoTable>().collect_holders().into_iter();
+        let is_city = |node: i32| nodes.level.get(node as usize) == Some(&(WorldLevel::City as u8));
+        if paid.all(|&guild| kinds.get(guild as usize) == Some(&KIND_GUILD))
+            && holders.filter_map(guild_hall_city).all(is_city)
+        {
+            Ok(())
+        } else {
+            let error = "invalid saved guild membership or hall".into();
+            Err(crate::error::SimError::Invalid(error))
+        }
     }
 
     fn execute(

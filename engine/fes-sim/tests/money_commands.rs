@@ -12,6 +12,7 @@ use fes_sim::agents::groups::{GroupTable, KIND_GUILD};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::policy_system::POLICY_TOLLS;
 use fes_sim::agents::production::bankruptcy::restart_facility;
+use fes_sim::agents::regional_guilds::guild_region;
 use fes_sim::agents::{BankState, CargoTable, IncomeTaxState, PlayerState};
 use fes_sim::commands::bank::{BankTransfer, Exchange, TakeLoan};
 use fes_sim::commands::facility::{BuyFacility, FoundCompany, MoveFacilityCash};
@@ -198,8 +199,9 @@ fn facility_and_policy(sim: &mut Simulation, city: i32, facility: usize) {
     };
     let guild = {
         let g = sim.world().get::<GroupTable>();
+        let region = guild_region(sim.context().services.get::<NodeTable>(), city);
         (0..g.count())
-            .find(|&i| g.kind[i] == KIND_GUILD && g.node[i] == city)
+            .find(|&i| g.kind[i] == KIND_GUILD && g.node[i] == region)
             .expect("a guild") as i32
     };
     step(

@@ -1,4 +1,4 @@
-use crate::agents::cargo::{guild_hall_of, merchant_holder, warehouse_holder};
+use crate::agents::cargo::{guild_hall_city, merchant_holder, warehouse_holder};
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::merchants::exits::estate::estate_goods;
 use crate::agents::requests::Poster;
@@ -237,7 +237,7 @@ fn cargo_inventory_owner(
     if let Some(owner) = title {
         return owner_group(world, owner).map(|group| (group, owner.node(world)));
     }
-    if guild_hall_of(holder).is_some() {
+    if guild_hall_city(holder).is_some() {
         return None;
     }
     if holder >= merchant_holder(0) {

@@ -37,6 +37,30 @@ impl GroupTable {
     pub fn is_merchant_guild(&self, group: usize) -> bool {
         self.kind[group] == KIND_GUILD && self.category[group] == MERCHANT_TRADE
     }
+
+    /// Whether a guild recommends for a trade: its own, or for the merchants each trade with a craft
+    /// guild in the region.
+    pub fn recommends(&self, guild: usize, trade: i32) -> bool {
+        if self.is_craft_guild(guild) {
+            return self.category[guild] == trade;
+        }
+        (0..self.count()).any(|g| {
+            self.is_craft_guild(g) && (self.node[g], self.category[g]) == (self.node[guild], trade)
+        })
+    }
+}
+
+/// The cities whose hall a guild keeps: all of its region, none for a craft guild.
+pub fn halls_of(nodes: &NodeTable, guild: i32, groups: &GroupTable) -> Vec<i32> {
+    if !groups.is_merchant_guild(guild as usize) {
+        return Vec::new();
+    }
+    let start = nodes.level_start(WorldLevel::City);
+    let cities = start..start + nodes.level_count(WorldLevel::City);
+    let region = groups.node[guild as usize];
+    cities
+        .filter(|&city| guild_region(nodes, city) == region)
+        .collect()
 }
 
 /// The guilds by region and trade, the first of rows that share both. Read once for a pass that adds

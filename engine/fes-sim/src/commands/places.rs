@@ -7,6 +7,7 @@ use crate::agents::asset_prices::land_price;
 use crate::agents::cargo::{guild_hall_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
 use crate::agents::land::LandState;
+use crate::agents::regional_guilds::{guild_region, halls_of};
 use crate::agents::road_works::RoadPlan;
 use crate::agents::sites::{can_supply, open_site};
 use crate::commands::{Command, CommandResult, RejectCode as Code};
@@ -17,6 +18,7 @@ use crate::world::roads::MAX_CONDITION;
 use crate::world::{
     NodeTable, RoadState, RouteTable, TileGround, TileWorks, Way, Work, WorkHolder,
 };
+use fes_core::WorldLevel;
 
 /// The player joined or renewed a guild (C# `GuildJoined`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,15 +60,14 @@ fn guild_check(ctx: &SimContext, guild: i32) -> Option<&'static str> {
     if guild < 0 || guild as usize >= groups.count() || groups.kind[guild as usize] != KIND_GUILD {
         return Some("Unknown guild.");
     }
-    let p = player(ctx);
-    if p.is_travelling() || p.node != groups.node[guild as usize] {
-        Some("Guilds are joined in their city.")
-    } else {
-        None
-    }
+    let (p, nodes) = (player(ctx), nodes(ctx));
+    let here = !p.is_travelling()
+        && nodes.level_of(p.node) == WorldLevel::City
+        && guild_region(nodes, p.node) == groups.node[guild as usize];
+    (!here).then_some("Guilds are joined in a city of their region.")
 }
 
-/// Joins or renews a guild in the player's city (C# `JoinGuildCommand`, DEC-056).
+/// Joins or renews a guild in any city of its region (C# `JoinGuildCommand`, DEC-056).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoinGuild {
     pub guild: i32,
@@ -106,7 +107,8 @@ impl Command for JoinGuild {
     }
 }
 
-/// Moves goods between the cart and a guild hall (C# `MoveGuildHallCargoCommand`, DEC-057).
+/// Moves goods between the cart and the guild hall of the player's city (C#
+/// `MoveGuildHallCargoCommand`, DEC-057).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MoveGuildHallCargo {
     pub guild: i32,
@@ -116,8 +118,8 @@ pub struct MoveGuildHallCargo {
 }
 
 impl MoveGuildHallCargo {
-    fn ends(&self) -> (i32, i32) {
-        let hall = guild_hall_holder(self.guild);
+    fn ends(&self, ctx: &SimContext) -> (i32, i32) {
+        let hall = guild_hall_holder(player(ctx).node);
         if self.to_hall {
             (PLAYER_CART, hall)
         } else {
@@ -129,7 +131,7 @@ impl MoveGuildHallCargo {
         let cargo = ctx.world.get::<CargoTable>();
         let markets = ctx.world.get::<MarketStore>();
         let config = &ctx.services.database.config;
-        let (from, to) = self.ends();
+        let (from, to) = self.ends(ctx);
         let capacity = if self.to_hall {
             CargoCapacity {
                 max_weight: config.guild_hall_max_weight,
@@ -169,6 +171,10 @@ impl Command for MoveGuildHallCargo {
         {
             return fail("Only members use the guild hall.");
         }
+        let groups = ctx.world.get::<GroupTable>();
+        if !halls_of(nodes(ctx), self.guild, groups).contains(&player(ctx).node) {
+            return fail("Only the merchant guild has a hall.");
+        }
         if self.fill(ctx) > 0 {
             CommandResult::Ok
         } else {
@@ -178,7 +184,7 @@ impl Command for MoveGuildHallCargo {
 
     fn apply(&self, ctx: &mut SimContext) {
         let moved = self.fill(ctx);
-        let (from, to) = self.ends();
+        let (from, to) = self.ends(ctx);
         ctx.world
             .get_mut::<CargoTable>()
             .move_player_lots(from, to, self.good, moved);

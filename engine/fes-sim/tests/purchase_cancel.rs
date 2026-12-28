@@ -10,6 +10,7 @@ use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::receipts::{ReceiptBook, ReceiptId, ReceiptStatus, Side};
+use fes_sim::agents::trade_books::TradeBooks;
 use fes_sim::agents::AgentTable;
 use fes_sim::commands::trade::PurchaseCancelled;
 use fes_sim::economy::MarketStore;
@@ -448,7 +449,11 @@ fn restock(m: &mut Market, sellers: &[i32]) {
     cargo.change(PLAYER_CART, m.good, 3 - held);
 }
 
+/// The week closes. The dealers need all their coins, so none go to their markets at a quarter's
+/// end: only trades and top-ups move coins here.
 fn closing_window(m: &mut Market) {
+    let books = m.sim.context_mut().world.get_mut::<TradeBooks>();
+    books.bought_coins.fill(1_000_000_000);
     TurnPipeline::new(Vec::new())
         .advance(m.sim.context_mut())
         .unwrap();

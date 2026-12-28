@@ -75,6 +75,7 @@ function createPreferences({stage,button,byId}){
       d.close()
       d.remove()
       if(origin?.isConnected)origin.focus()
+      else if(origin?.id)byId(origin.id)?.focus()
     }
     d.oncancel=event=>{event.preventDefault();dismiss()}
     stage.append(d)

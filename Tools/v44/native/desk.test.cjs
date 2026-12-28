@@ -13,7 +13,7 @@ async function test(){
     await page.setContent(shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7))
     for (const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g))
       await page.addStyleTag({path:path.join(__dirname,'..',file)})
-    for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css'])await page.addStyleTag({path:path.join(__dirname,file)})
+    for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css','stalls.css'])await page.addStyleTag({path:path.join(__dirname,file)})
     await page.evaluate(()=>document.fonts.ready)
     const drawn=new Set()
     const checkLayout = async()=>{
@@ -106,7 +106,7 @@ async function test(){
         throw Error(op)
       }}
     },boards)
-    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js','places.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js','places.js','neighbours.js','shop-talk.js','stalls.js']) await page.addScriptTag({path:path.join(__dirname,file)})
     await page.addScriptTag({path:path.join(__dirname,'company.js')})
     await page.addScriptTag({path:path.join(__dirname,'journey.js')})
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
@@ -127,6 +127,24 @@ async function test(){
         atlas.city(view)
         const image=()=>getComputedStyle(stage).backgroundImage
         const scene=image().match(/([\w-]+\.(?:png|webp))/)?.[1]
+        if(scene==='k0n0r0-v2-river-timber.webp'){
+          // Company and town desks can open without entering the town screen first.
+          stage.style.removeProperty('--square')
+          stage.innerHTML='<div class="workFront"></div>'
+          stage.dataset.view='company'
+          atlas.scenery(view)
+          if(!image().includes(scene))throw Error('Missing workshop surroundings')
+          stage.dataset.view='services'
+          stage.dataset.department='town'
+          if(!image().includes(scene))throw Error('Missing survey surroundings')
+        }
+        stage.dataset.view='services'
+        stage.dataset.department='bank'
+        stage.innerHTML='<div class="workFront"></div>'
+        const outside=()=>getComputedStyle(stage.firstElementChild,'::before').backgroundImage
+        if(!outside().includes(scene))throw Error('Missing office landscape for '+scene)
+        stage.firstElementChild.innerHTML='<img class="tradeSign" alt="">'
+        if(outside()!=='none')throw Error('An office window hides the workbench')
         stage.dataset.view='market'
         return [scene,image().includes('parcel.png')]
       }
@@ -829,9 +847,31 @@ async function test(){
     assert.deepEqual(await page.locator('tbody td:nth-child(3)').allTextContents(),['매도','매입'])
     assert.deepEqual(await page.locator('tbody .fillPrice').allTextContents(),['1개 × 8 실버','1개 × 9 실버'])
     await checkLayout()
-    // The engine answers one request at a time: leaving while an order form still loads must wait for it.
+    // Conversations at a mapped counter must preserve the order draft and keyboard focus.
+    await page.evaluate(()=>{window.testView.settlement.nodeKey='aur_n1_r1_c1'})
     await page.click('#back')
     await page.click('#buyMode')
+    await page.fill('#qty','3')
+    const buttonsFit=selector=>page.locator(selector).evaluateAll(buttons=>buttons.length>0 && buttons.every(b=>
+      b.scrollHeight<=b.clientHeight+1 && b.scrollWidth<=b.clientWidth+1))
+    assert(await buttonsFit('#talkHere'),'The merchant portrait must not scroll the talk button')
+    await page.click('#talkHere')
+    assert.equal(await page.locator('[data-chair]').count(),10)
+    assert(await buttonsFit('.shopTalk button'),'Portraits must fit their selection buttons')
+    await page.click('[data-chair="local"]')
+    assert(await buttonsFit('#talkHere'),'Cropping a standing sprite must not scroll the talk button')
+    await page.click('#defaultChair')
+    assert.equal(await page.locator('[data-neighbour]').count(),2)
+    await page.click('[data-neighbour="1"]')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'talkHere')
+    await page.keyboard.press('F10')
+    await page.selectOption('#species','elf')
+    await page.keyboard.press('Escape')
+    assert.match(await page.getAttribute('#talkHere .staff','src'),/seller-elf-/)
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'talkHere','return to the refreshed speaker')
+    assert.equal(await page.inputValue('#qty'),'3')
+    // The engine answers one request at a time: leaving while an order form still loads must wait for it.
     await page.evaluate(()=>{
       const {rpc}=window.gamePort
       let open=0

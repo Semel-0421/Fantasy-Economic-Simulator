@@ -72,7 +72,7 @@ const byId=id=>{
 }
 const api=vm.runInContext(fs.readFileSync(__dirname+'/counter.js','utf8')+'\ncreateCounter',context)({
   stage,byId,button:(id,title,disabled)=>'<button id="'+id+'" '+(disabled?'disabled':'')+'>'+title+'</button>',
-  safe:String,number:String,atlas:{place:String,area:(_,i)=>String(i)}
+  safe:String,number:String,atlas:{place:String,area:(_,i)=>String(i)},stalls:{render:(_,key)=>key}
 })
 const local={...view,city:'Here',holdings:{},accounts:[],actions:[],bankHere:{...here,postOffice:true}}
 const show=()=>{api.render(local);return stage.innerHTML}
@@ -102,6 +102,21 @@ assert.equal(focused,'openOffice')
 const directory=click('bankDirectory')
 assert.match(directory,/value="0">PrivateBankTransfer/)
 assert.match(directory,/<summary>현지 금융 정보<\/summary>/)
+for(const branch of [true,false]){
+  local.bankHere.postalBranch=branch
+  const choose=n=>{
+    const field=fields.get('bankOrder')
+    field.value=String(n)
+    field.onchange()
+    assert.deepEqual({...api.payload()},{bank:0,index:n})
+    return byId('bankDesk')?.innerHTML
+  }
+  show()
+  assert.equal(choose(0),branch?'postal':'')
+  assert.equal(choose(3),'post')
+  assert.equal(choose(2),branch?'postal':'')
+}
+local.bankHere.postalBranch=true
 Object.assign(banks[0],{loanRoom:'0',terms:[],rights:[],units:0,shares:0,feePermille:1})
 fields.get('privateBank').onchange({target:{value:'0'}})
 assert(api.back())

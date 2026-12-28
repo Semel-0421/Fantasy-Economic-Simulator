@@ -611,16 +611,11 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(restore && target?.closest('#siteResults'))target.scrollIntoView({block:'nearest'})
     if(!focus && selected)stage.querySelector('.routeBody').scrollTop=0
   }
-  function city(view,focus){
-    const {nodes,localListings}=view.atlas
-    const paging=focus==='older'||focus==='more'
-    const here=nodes.find(n=>n.id===view.node)
-    const last=Math.max(0,Math.ceil(localListings.length/5)-1)
-    directory=Math.min(directory,last)
+  function scenery(view){
+    const here=view.atlas.nodes.find(n=>n.id===view.node)
     const node=geography?.nodes[here.id]
     const sea=view.atlas.routes.some(r=>r.terrain===3 && (r.from===here.id || r.to===here.id))
     const port=node?.port??sea
-    const products=specialties(node)
     // A port can lack a sea route. Only connected docks show boarding equipment.
     stage.dataset.sea=String(sea)
     stage.dataset.scenery=!view.large && (!sea || node?.port) ? node?.key??'' : ''
@@ -635,6 +630,15 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       stage.style.setProperty('--square',file?'url('+file+')':'')
       stage.style.setProperty('--square-y',file?'82%':'')
     }
+    return {here,node,sea,port}
+  }
+  function city(view,focus){
+    const {localListings}=view.atlas
+    const paging=focus==='older'||focus==='more'
+    const {here,node,sea,port}=scenery(view)
+    const products=specialties(node)
+    const last=Math.max(0,Math.ceil(localListings.length/5)-1)
+    directory=Math.min(directory,last)
     stage.innerHTML=`<div class="townSign ${port?'coast':here.kind}">
       <img alt="" src="assets/map/towns/${here.kind}.png">
       <div><small>${kindLabel[here.kind]}${sea?' · 바닷길 연결':port?' · 항구':''}${(node?.international??here.internationalBank)?' · 국제은행':''}</small>
@@ -664,7 +668,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(paging && target?.disabled)list.querySelector('button:enabled')?.focus()
     else target?.focus()
   }
-  return {place,area,map,city,prepare,details,wallet,refresh,select,
+  return {place,area,map,city,scenery,prepare,details,wallet,refresh,select,
     pin,resume,follow,clearTrip,tileName,
     get harvest(){return harvest},
     drawWalk:(canvas,tiles)=>drawWalkMap(canvas,world,tiles),

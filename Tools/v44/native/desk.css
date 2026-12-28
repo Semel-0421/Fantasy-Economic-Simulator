@@ -412,14 +412,14 @@ html[lang=en] #desk dialog:has(#travel) {width:min(820px,94vw)}
 #desk .shareSearch small {grid-column:1/-1;font:20px pixel;color:#703632}
 #desk #stage .shareSearch #chooseShare {min-height:50px;padding:6px 16px;font:21px pixel}
 #desk .counterForm form {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:16px}
-#desk .counterForm label {display:grid;gap:6px;min-width:0}
+#desk .counterForm label,#desk #securitiesBoard label {display:grid;gap:6px;min-width:0}
 #desk #stage[data-view=services] :is(input,select) {
   min-width:0;max-width:100%;background:#fff3d6;border:2px solid #986039;padding:9px;font:23px pixel;color:#422334
 }
 #desk .counterForm :is(input,select) {width:100%}
 #desk .counterForm #choice {text-overflow:ellipsis}
 #desk .counterForm #selection {color:#135950;font-size:21px;overflow-wrap:anywhere}
-#desk .counterForm p {margin:10px 0 18px;word-break:keep-all}
+#desk .counterForm p,#desk #securitiesBoard p {margin:10px 0 18px;word-break:keep-all}
 #desk .counterForm h2,#desk .counterList h2 {font:28px pixel;color:#71343a}
 #desk .counterForm [role=status] {border-left:6px solid #9a4039;padding:8px 12px;background:#a667361a}
 #desk .assetRow {border-bottom:2px solid #b18052;height:auto;min-height:82px;font:21px/1.24 pixel;overflow-wrap:anywhere}
@@ -450,6 +450,7 @@ html[lang=en] #desk dialog:has(#travel) {width:min(820px,94vw)}
 #desk .bankDetails dl {font:21px/1.2 pixel;border-block:3px double #a16a43;margin-block:14px}
 #desk .bankDetails :is(dd,dt) {padding:6px;border-bottom:1px solid #ab77484f}
 #desk .bankDetails dd {color:#134d47;margin:0}
+#desk #securitiesBoard {margin-block:12px}
 #desk .bankDetails summary,#desk #securitiesBoard summary {padding:11px 8px;background:#eac58e;color:#592838;cursor:pointer}
 #desk .bankDetails summary:focus-visible,#desk #securitiesBoard summary:focus-visible {outline:3px solid #175953;outline-offset:-3px}
 #desk .bankDetails label {font-size:21px}

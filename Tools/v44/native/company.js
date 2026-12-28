@@ -1,4 +1,4 @@
-function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
+function createCompany({stage,button,label,number,byId,safe,trips,isMine,stalls}){
   const names={FoundCompany:'상회 설립',BuyFacility:'시설 매입',MoveFacilityCash:'운영 자금',
     SetFacilityControl:'운영 방식',SetFacilityRequests:'납품 의뢰 게시',ExpandFacility:'시설 확장',
     BuyMiningRight:'광업권 구매·갱신',RepurposeFacility:'업종 전환',MoveCargo:'창고 입출고'}
@@ -112,7 +112,8 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
         '<label>요청 수량<input id="quantity" inputmode="numeric" required maxlength="19" pattern="[1-9][0-9]*" value="1"></label>'
       hint=blocked?(out?'창고가 비어 있습니다.':'수레가 비어 있습니다.'):'재고와 적재 한도에 따라 일부만 옮겨질 수 있습니다.'
     }
-    stage.querySelector('.firmDesk').innerHTML=`<h2>${f?title(f):overview?'상회 운영':'시설 관리'}</h2>
+    const counter=local?stalls?.render(v,'facility',f.id):''
+    stage.querySelector('.firmDesk').innerHTML=`${counter??''}<h2>${f?title(f):overview?'상회 운영':'시설 관리'}</h2>
       ${f?.owned?`<p>${modes[f.mode]??'방식 미확인'} · 의뢰 ${f.requests?'허용':'중단'} · 창고 ${f.stock.length}종</p>
       ${isMine(f.key)&&!v.story?`<p>광업권 ${f.rightThrough==null?'없음':(f.rightThrough<v.week?number(f.rightThrough+1)+'주차에 만료':number(f.rightThrough)+'주차까지 유효')}</p>`:''}
       ${local?'':'<p>입출고와 자금 이동은 현지에서 가능합니다.</p>'}`:''}

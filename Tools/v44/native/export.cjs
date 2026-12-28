@@ -15,6 +15,7 @@ const pages = [...html.matchAll(/(?:href|src)="([\w.-]+\.(?:css|js))"/g)]
 const native = [
   'Setup.cs','package.ps1','reports.test.cjs','package.json','package-lock.json','Cargo.toml','Cargo.lock','tauri.conf.json',
   'build.rs','src','icons','locale','mapgen','places.js','places.test.cjs','terrain.js','terrain.test.cjs','design.test.cjs','world-map.js','fixtures','contract.md','counter.test.cjs','journey.test.cjs','trip-live.cjs','profiles.test.cjs','live-desk.cjs','commands-live.cjs','world-live.cjs','movement-live.cjs','atlas.test.cjs','scenario-translation.test.cjs','build.cjs','adapter.js','adapter.test.cjs',
+  'neighbours.js','shop-talk.js','stalls.js','stalls.css','stalls.test.cjs',
   'advisors','locals','locals.js','world-people.js','people-en.js','story.js','story.css','statistics.js','statistics.test.cjs','insights.js','insights.css','portraits.js','portraits.test.cjs','preferences.js','preferences.css','atlas7.css','banking.js','banking.test.cjs','counter.js','listing.js','company.js','journey.js','atlas.js','moments.js','desk.js','money.js','money.test.cjs','english.js','desk.css','desk.test.cjs','english.test.cjs','english-screens.test.cjs','opening.test.cjs','moments.test.cjs','smoke.cjs','test.cjs','isolation.cjs','export.cjs','.gitignore','CLOUD.md','CLOUD.ko.md','README.md','README.ko.md','commands.csv','command-links.ko.tsv'
 ]
 fs.mkdirSync(workspace)
@@ -31,7 +32,7 @@ for (const rel of ['index.html', ...pages, ...native.map(f=>'native/'+f)]) {
 for (const folder of ['art','assets']) {
   const source = path.join(base,folder)
   for (const file of fs.readdirSync(source,{recursive:true})) {
-    if(file.endsWith('.png')) fs.cpSync(path.join(source,file),path.join(dest,folder,file))
+    if(file.endsWith('.png')||file.endsWith('.webp')) fs.cpSync(path.join(source,file),path.join(dest,folder,file))
   }
 }
 console.log(path.join(dest,'native'))

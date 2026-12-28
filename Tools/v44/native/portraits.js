@@ -31,10 +31,12 @@ function createPortraits(){
       return true
     }catch{return false}
   }
+  function kind(index){
+    return selection==='random'?kinds[mix[index]??index%3]:selection
+  }
   function portrait(size,id){
-    const index=Number(id)-1
-    const kind=selection==='random'?kinds[mix[index]??index%3]:selection
-    return 'locals/'+(kind==='human'?'':kind+'/')+size+'/'+id+'.png'
+    const race=kind(Number(id)-1)
+    return 'locals/'+(race==='human'?'':race+'/')+size+'/'+id+'.png'
   }
   function field(id){
     const title=id==='newSpecies'
@@ -57,5 +59,5 @@ function createPortraits(){
       }
     }
   }
-  return {open,save,migrate,portrait,field,bind}
+  return {open,save,migrate,kind,portrait,field,bind}
 }

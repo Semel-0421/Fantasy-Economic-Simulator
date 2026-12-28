@@ -116,11 +116,13 @@
     })))
     Promise.allSettled(parts.map(part=>part.finished)).then(()=>finish())
   }
+  const extras=createPreferences({stage,button,byId})
+  const stalls=window.v44Stalls?createStallView({stage,cast:extras.cast,locals,encounterType,confirmAction,meet,byId,safe}):null
   const atlas=createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,
     portrait:id=>extras.portrait('button',id)})
   const trips=createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId})
-  const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine})
-  const counter=createCounter({stage,button,byId,safe,number,label,atlas})
+  const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine,stalls})
+  const counter=createCounter({stage,button,byId,safe,number,label,atlas,stalls})
   const bankOrder=row=>row.kind==='SendMoneyOrder'?'우편환':'은행 주문'
   const soldOut=r=>side==='buy' && Number(r.stock)===0
   const market=createListing({button,key:'good',rowId:'item',pageIds:['prev','next'],hint:'상품 이름 검색',text:labelText,
@@ -130,7 +132,6 @@
       <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${window.v44Money.columns(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
   const story=createStory({stage,button,byId,safe,number,label,trips})
-  const extras=createPreferences({stage,button,byId})
   const moments=createMoments({root,byId,number,safe,chime:extras.chime})
   let hasLarge=false,hasStory=false,reportOrigin='map',reportFocus='insights'
   let restoreFocus='save'
@@ -292,6 +293,7 @@
     if(view.story?.ended)for(const id of ['nextWeek','company','services','board','city','depart']){if(byId(id))byId(id).disabled=true}
     if(screen==='story') return story.render(view,focus)
     if(screen==='insights') return reports.render(view,focus)
+    if(!moving&&screen==='company')atlas.scenery(view)
     if(screen==='services') return counter.render(view,focus)
     if(screen==='company') return firm.render(view,focus)
     if(screen==='board') return trips.board(view,focus)
@@ -339,6 +341,7 @@
       byId('back').focus()
       return
     }
+    const scenery=moving?null:atlas.scenery(view)
     const latest = trades.at(-1)
     const orderDesk=()=>`<h2>${icon('cart')} ${side==='sell'?'매도':'매입'} 주문</h2>
       ${selected?`<h3>${label(selected)}</h3>
@@ -357,6 +360,7 @@
       ${firstMarket()?'<button id="guide">첫 거래 안내</button>':''}</div>
       ${goods}</section>
       ${local.length?'<button id="marketSpecials" aria-pressed="'+localOnly+'">'+goodsIcon(local[0])+'특산품만</button>':''}
+      ${stalls?.render(view,'market',null,scenery)??''}
       <section class="paper orderDesk">${orderDesk()}</section>`
     const bindDesk=()=>{
       if(byId('useDeposit'))byId('useDeposit').onchange=event=>showBoard(selected.good,event.target)
@@ -422,6 +426,11 @@
       <img alt="" width="80" height="100" src="${extras.portrait('button',p.id)}">
       <span>${safe(p.name)} · ${safe(p.job)}<br><small>${labels[encounterType(p)]}</small></span></button>`).join('')
     confirmAction(view.week+'주차 · 현지 인물','<div class="localList">'+(cards||'이번 주에 만날 사람이 없습니다.')+'</div>','','locals','닫기')
+  }
+
+  function meet(person){
+    if(person.second)request('greet',person)
+    else conversation(person)
   }
 
   function conversation(person){
@@ -671,6 +680,7 @@
     notice('')
   })
   root.addEventListener('change',event=>{
+    if(event.target.id==='species')stalls?.refresh()
     if(screen==='map' && ['guards','insurance'].includes(event.target.id)){
       request('mapRoutes',{...atlas.repriceOptions(),guards:byId('guards').checked,
         insurance:byId('insurance').checked,focus:event.target.id})
@@ -718,11 +728,11 @@
       return
     }
     if(id==='locals'){introductions();return}
+    if(stalls?.click(target))return
     const localId=target.dataset.resident||target.dataset.candidate||target.dataset.record
     if(localId && screen==='city'){
       const person=locals().find(p=>p.id===localId)
-      if(person?.second) request('greet',person)
-      else if(person) conversation(person)
+      if(person)meet(person)
       return
     }
     if(id.startsWith('undoBuy') || id.startsWith('receiptRow')){

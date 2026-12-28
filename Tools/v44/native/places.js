@@ -34,14 +34,18 @@ window.v44Places=(()=>{
     return goods.includes(staple)?picture('-'+staple):''
   }
 
+  function facilitySign(key){
+    const file=key==='transmutation_works'?'assets/counters/transmutation.webp':'assets/facilities/'+key+'.png'
+    return window.files?.[file]?file:'assets/ui/icons/home.png'
+  }
+
   function frontage(view,safe,columns=6){
     if(!inSettlement(view)||view.story?.ended)return ''
     const doors=[]
     for(const f of view.holdings?.facilities??[]){
       if(f.node!==view.node || !(f.owned || f.claim || f.ask!=null))continue
       const name=safe(window.names43?.facilityName(f.key)??f.key)
-      const file='assets/facilities/'+f.key+'.png'
-      const image=window.files?.[file]?file:'assets/ui/icons/home.png'
+      const image=facilitySign(f.key)
       const status=f.owned?'보유':f.claim?'회수 대상':'매물'
       doors.push('<button id="door'+f.id+'" data-facility="'+f.id+'"><img src="'+image+'" alt="">'+
         '<span>'+name+'</span><small>'+status+' · #'+f.id+'</small></button>')
@@ -144,7 +148,7 @@ window.v44Places=(()=>{
         'This calendar covers local harvests. Check the market for current stocks and prices.')+'</small></div>'
   }
 
-  return {setting,regionalScene,frontage,stops,recent,partial,harvestTitle,harvestLink,harvest,
+  return {setting,regionalScene,frontage,facilitySign,stops,recent,partial,harvestTitle,harvestLink,harvest,
     marketName:place=>markets[place]??'시장 시세',
     specialties:(rows,names)=>rows.filter(row=>names.includes(row.name.split('@')[0]))
   }

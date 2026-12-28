@@ -11,7 +11,7 @@ use crate::agents::intermediation::tax::{
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::merchant_vehicles::{vehicle_good, CART};
 use crate::agents::orders::{Funding, OrderTable};
-use crate::agents::{AgentTable, BankState, CargoTable, ContractTable, GroupTable};
+use crate::agents::{AgentTable, BankState, CargoTable, ContractTable, GroupTable, NobleState};
 use crate::economy::markets::{dealer_offer, InventoryBasis};
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::schedule::TierSchedule;
@@ -49,6 +49,13 @@ fn plain(config: &mut SimulationConfig) {
 pub(crate) fn without_members(mut sim: Simulation) -> Simulation {
     let table = sim.context_mut().world.get_mut::<ContractTable>();
     table.partnership = PartnershipBook::default();
+    sim
+}
+
+/// For tests that count every record: no house holds a coin, so no king fills the treasury (G10).
+pub(crate) fn without_house_coins(mut sim: Simulation) -> Simulation {
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<NobleState>().cash.fill(0);
     sim
 }
 

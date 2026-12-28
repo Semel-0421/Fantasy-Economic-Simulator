@@ -142,6 +142,16 @@ impl GameDatabase {
         self.facilities.iter().filter(|def| def.era <= self.era())
     }
 
+    /// The era of the method that a new workshop of a type is built for.
+    pub fn starting_method(&self, def: i32) -> u8 {
+        self.facilities[def as usize].method(self.era()).era
+    }
+
+    /// The recipe of `starting_method`.
+    pub fn starting_recipe(&self, def: i32) -> &RecipeDef {
+        &self.recipes[self.facilities[def as usize].method(self.era()).recipe]
+    }
+
     /// The last era whose goods and methods are held.
     pub fn last_era(&self) -> u8 {
         self.span.last

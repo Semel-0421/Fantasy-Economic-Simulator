@@ -5,7 +5,7 @@ use fes_core::{GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::research::Tech;
 use fes_data::EraSpan;
-use fes_sim::agents::GroupTable;
+use fes_sim::agents::{GroupTable, PurseState};
 use fes_sim::economy::MarketStore;
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder};
@@ -26,6 +26,14 @@ pub fn build_with((start, last): (u8, u8), seed: u64, lines: &[&str]) -> Simulat
 /// Finishes every node of `era` and of the eras before it in `nation`.
 pub fn know(sim: &mut Simulation, nation: i32, era: u8) {
     finish(sim, nation, |_, tech| tech.era <= era);
+}
+
+/// Finishes every node up to `era` in every nation.
+pub fn know_all(sim: &mut Simulation, era: u8) {
+    let nations = sim.world().get::<PurseState>().nation_nodes.len();
+    for nation in 0..nations {
+        know(sim, nation as i32, era);
+    }
 }
 
 /// Finishes the node of `trade` in `era` in `nation`, whatever comes before it.

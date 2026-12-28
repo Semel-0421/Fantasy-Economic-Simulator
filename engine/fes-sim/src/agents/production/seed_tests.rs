@@ -140,7 +140,7 @@ pub(crate) fn held_seed(ctx: &SimContext, f: usize, good: i32) -> i64 {
 /// What founding the type at `node` costs a group, seed included, and the seed's part.
 pub(crate) fn founding_cost(ctx: &mut SimContext, node: i32, def: i32) -> Option<(i64, i64)> {
     let db = std::sync::Arc::clone(&ctx.services.database);
-    let site = SeedSite::new_at(&ctx.world, node, def);
+    let site = SeedSite::new_at(&ctx.world, node, def, 1);
     let seed = seed_cost(&ctx.world, &ctx.services, &db, site, &mut SeedTaken::new())?;
     let tier = db.facilities[def as usize].tier as usize;
     let nodes = ctx.services.get::<NodeTable>();
@@ -290,7 +290,7 @@ fn a_type_without_seed_quotes_nothing() {
         .iter()
         .find(|d| !needs_seed(&db, d.index))
         .expect("a type without seed");
-    let site = SeedSite::new_at(&ctx.world, 0, def.index);
+    let site = SeedSite::new_at(&ctx.world, 0, def.index, 1);
     assert_eq!(
         seed_cost(&ctx.world, &ctx.services, &db, site, &mut SeedTaken::new()),
         Some(0)
@@ -417,7 +417,7 @@ fn two_foundings_on_one_market_never_buy_the_same_lot() {
         let seller = offer(ctx, a, cell, units);
         let mut taken = SeedTaken::new();
         let mut quote = |node| {
-            let site = SeedSite::new_at(&ctx.world, node, def);
+            let site = SeedSite::new_at(&ctx.world, node, def, 1);
             seed_cost(&ctx.world, &ctx.services, &db, site, &mut taken)
         };
         let (qa, qb) = (quote(a), quote(b));
@@ -481,7 +481,7 @@ fn a_shared_ledger_refuses_an_existing_facility() {
     let (f, _) = found(ctx, s.node, s.def);
     let db = std::sync::Arc::clone(&ctx.services.database);
     let mut taken = SeedTaken::from([(s.cell, 1)]);
-    let site = SeedSite::of(&ctx.world, f, s.def);
+    let site = SeedSite::of(&ctx.world, f, s.def, 1);
     let _ = seed_cost(&ctx.world, &ctx.services, &db, site, &mut taken);
 }
 
@@ -528,7 +528,7 @@ pub(crate) fn run_need(ctx: &SimContext, f: usize, def: i32) -> i64 {
     let db = &ctx.services.database;
     let recipe = &db.recipes[db.facilities[def as usize].method(db.era()).recipe];
     let line = recipe.inputs.iter().find(|l| is_seed(recipe, l)).unwrap();
-    let site = SeedSite::of(&ctx.world, f, def);
+    let site = SeedSite::of(&ctx.world, f, def, 1);
     let bonus = db.config.facility_expansion_bonus.raw();
     Fx::mul_int_raw(
         i64::from(line.quantity),
@@ -639,7 +639,7 @@ fn two_seed_lines_of_one_good_count_own_lots_once() {
     let markets = ctx.world.get_mut::<MarketStore>();
     assert!(markets.consign_owned(s.cell, own, need as i32));
     let price = i64::from(markets.price[s.cell]);
-    let site = SeedSite::of(&ctx.world, f, s.def);
+    let site = SeedSite::of(&ctx.world, f, s.def, 1);
     let quote = seed_cost(&ctx.world, &ctx.services, &db, site, &mut SeedTaken::new());
     assert_eq!(
         quote,

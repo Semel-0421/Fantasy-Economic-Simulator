@@ -16,6 +16,8 @@ fn payroll_world(household_count: usize, facility_cash: i64) -> WorldState {
         level: 1,
         efficiency: Fx::ONE,
         cash: facility_cash,
+        method: 1,
+        method_turn: -1,
     });
     let mut world = WorldState::new();
     world.add(crate::SimClock::default()).unwrap();

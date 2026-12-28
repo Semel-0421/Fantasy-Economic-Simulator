@@ -514,7 +514,9 @@ fn repurposing_lists_unused_store_without_paying_the_facility() {
     let listed = sim.world().get::<MarketStore>().owned_by(input.cell, owner);
     let cash = sim.world().get::<FacilityTable>().cash[f];
     let ctx = sim.context_mut();
-    ctx.world.get_mut::<FacilityTable>().change_use(f, target);
+    ctx.world
+        .get_mut::<FacilityTable>()
+        .change_use(f, target, 1);
     consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     assert_eq!(ctx.world.get::<InputStore>().held(f, input.good), 0);
     assert!(qty > 0);
@@ -569,7 +571,9 @@ fn repurposing_keeps_units_that_do_not_fit_at_market() {
         fes_sim::stats::Account::Facility(f as i32),
         room - 1
     ));
-    ctx.world.get_mut::<FacilityTable>().change_use(f, target);
+    ctx.world
+        .get_mut::<FacilityTable>()
+        .change_use(f, target, 1);
     consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     let left = ctx.world.get::<InputStore>().held(f, input.good);
     assert_eq!(left, held - 1);

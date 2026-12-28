@@ -4,6 +4,7 @@
 //! turn per run.
 use crate::common;
 
+use common::bank_kit::{add_auction, fund_local_bidder};
 use common::banks::{assert_full_reserve, found_player_company, set_deposit};
 use common::{build_sample, continent_count, continent_money};
 use fes_core::QualityGrade;
@@ -131,34 +132,6 @@ fn borrow_on_assets(sim: &mut Simulation, amount: i64) {
     let cmd = TakeLoan { lender, amount };
     assert_eq!(CommandResult::Ok, cmd.validate(sim.context()));
     cmd.apply(sim.context_mut());
-}
-
-fn fund_local_bidder(sim: &mut Simulation, f: usize) {
-    let node = sim.world().get::<FacilityTable>().node[f];
-    sim.context_mut().world.get_mut::<GroupTable>().add(
-        fes_sim::agents::groups::KIND_PRIVATE_ENTERPRISE,
-        node,
-        -1,
-        1_000_000,
-        false,
-    );
-}
-
-fn add_auction(
-    sim: &mut Simulation,
-    f: usize,
-    nation: usize,
-    closes: i32,
-    reserve: i64,
-    for_player: bool,
-) {
-    let auctions = sim.context_mut().world.get_mut::<AuctionTable>();
-    auctions.facility.push(f as i32);
-    auctions.lender.push(nation as i32);
-    auctions.closes_turn.push(closes);
-    auctions.reserve_price.push(reserve);
-    auctions.player_bid.push(0);
-    auctions.for_player_loan.push(u8::from(for_player));
 }
 
 /// One turn of the bank system; returns the events it published.

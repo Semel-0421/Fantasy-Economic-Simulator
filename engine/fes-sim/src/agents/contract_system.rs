@@ -718,8 +718,7 @@ impl Signer<'_> {
             {
                 continue;
             }
-            let def = &self.db().facilities[f.def_index[i] as usize];
-            if self.db().recipes[def.method(self.db().era()).recipe]
+            if f.recipe_of(self.db(), i)
                 .outputs
                 .iter()
                 .any(|l| l.good.0 == good)

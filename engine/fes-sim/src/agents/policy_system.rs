@@ -243,9 +243,7 @@ impl<'a> Review<'a> {
                 continue;
             }
             let db = self.db;
-            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
-                .method(db.era())
-                .recipe];
+            let recipe = facilities.recipe_of(db, f);
             let level = facilities.level[f];
             let value = facility_value(db, facilities, f);
             let owner = self.get(g, nation);

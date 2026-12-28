@@ -252,10 +252,7 @@ impl InputStore {
     pub fn at_start(facilities: &FacilityTable, db: &GameDatabase) -> Self {
         let mut store = Self::default();
         for f in 0..facilities.count() {
-            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
-                .method(db.era())
-                .recipe];
-            store.stock_recipe(f, db, recipe);
+            store.stock_recipe(f, db, facilities.recipe_of(db, f));
         }
         store
     }
@@ -390,9 +387,7 @@ pub fn consign_unused_store(
     f: usize,
 ) {
     let facilities = world.get::<FacilityTable>();
-    let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
-        .method(db.era())
-        .recipe];
+    let recipe = facilities.recipe_of(db, f);
     let used: Vec<i32> = recipe
         .inputs
         .iter()

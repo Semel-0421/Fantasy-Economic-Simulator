@@ -25,7 +25,10 @@ pub fn is_seed(recipe: &RecipeDef, line: &RecipeLine) -> bool {
 
 /// Whether facilities of type `def_index` need seed to run.
 pub fn needs_seed(db: &GameDatabase, def_index: i32) -> bool {
-    let recipe = &db.recipes[db.facilities[def_index as usize].method(db.era()).recipe];
+    takes_seed(db.starting_recipe(def_index))
+}
+
+fn takes_seed(recipe: &RecipeDef) -> bool {
     recipe.inputs.iter().any(|line| is_seed(recipe, line))
 }
 
@@ -39,22 +42,25 @@ pub struct SeedSite {
     pub def: i32,
     pub efficiency: Fx,
     pub level: i32,
+    /// The era of the method it runs.
+    pub method: u8,
 }
 
 impl SeedSite {
-    /// The next facility the table will add, of type `def` at `node`.
-    pub fn new_at(world: &WorldState, node: i32, def: i32) -> Self {
+    /// The next facility the table will add, of type `def` at `node`, built for `method`.
+    pub fn new_at(world: &WorldState, node: i32, def: i32, method: u8) -> Self {
         Self {
             facility: world.get::<FacilityTable>().count(),
             node,
             def,
             efficiency: Fx::ONE,
             level: 1,
+            method,
         }
     }
 
-    /// Facility `f` as type `def` after a change of use, which sets level one.
-    pub fn of(world: &WorldState, f: usize, def: i32) -> Self {
+    /// Facility `f` as type `def` after a change of use, which sets level one and `method`.
+    pub fn of(world: &WorldState, f: usize, def: i32, method: u8) -> Self {
         let facilities = world.get::<FacilityTable>();
         Self {
             facility: f,
@@ -62,6 +68,7 @@ impl SeedSite {
             def,
             efficiency: Fx::from_raw(facilities.efficiency[f]),
             level: 1,
+            method,
         }
     }
 
@@ -70,8 +77,12 @@ impl SeedSite {
         let facilities = world.get::<FacilityTable>();
         Self {
             level: facilities.level[f],
-            ..Self::of(world, f, facilities.def_index[f])
+            ..Self::of(world, f, facilities.def_index[f], facilities.method[f])
         }
+    }
+
+    pub(crate) fn recipe<'d>(&self, db: &'d GameDatabase) -> &'d RecipeDef {
+        &db.recipes[db.facilities[self.def as usize].method(self.method).recipe]
     }
 }
 
@@ -90,8 +101,8 @@ pub fn seed_cost(
     site: SeedSite,
     taken: &mut SeedTaken,
 ) -> Option<i64> {
-    let recipe = &db.recipes[db.facilities[site.def as usize].method(db.era()).recipe];
-    if !needs_seed(db, site.def) {
+    let recipe = site.recipe(db);
+    if !takes_seed(recipe) {
         return Some(0);
     }
     // A store that may hold no seed cannot be seeded.
@@ -169,7 +180,7 @@ fn sells_to(world: &WorldState, nodes: &NodeTable, home: i32, owner: Account) ->
     node.and_then(|n| nodes.continent.get(n as usize)) == Some(&home)
 }
 
-/// Buys facility `f`'s seed for its current type into its store from its own cash; the coins
+/// Buys facility `f`'s seed for the method it runs into its store from its own cash; the coins
 /// spent. `None` when the reach does not hold it or `f` cannot pay it: then nothing changes.
 pub fn buy_seed(
     world: &mut WorldState,
@@ -177,11 +188,10 @@ pub fn buy_seed(
     db: &GameDatabase,
     f: usize,
 ) -> Option<i64> {
-    let def = world.get::<FacilityTable>().def_index[f];
-    if !needs_seed(db, def) {
+    let site = SeedSite::standing(world, f);
+    if !takes_seed(site.recipe(db)) {
         return Some(0);
     }
-    let site = SeedSite::standing(world, f);
     let quote = seed_cost(world, services, db, site, &mut SeedTaken::new())?;
     // A quote of nothing moves no coins: a cash below nothing (a loaded save) does not stop it.
     if quote > 0 && world.get::<FacilityTable>().cash[f] < quote {
@@ -222,7 +232,6 @@ fn with_job<R>(
     act: impl FnOnce(&mut ProductionJob, &dyn Fn(Account, i32) -> bool) -> R,
 ) -> R {
     let nodes = services.get::<NodeTable>();
-    let facilities = world.get::<FacilityTable>();
     let lines = lines_of_one(
         db,
         nodes,
@@ -231,7 +240,7 @@ fn with_job<R>(
         services.get::<NodeSpecialties>(),
         services.get::<RoadDistances>(),
         world.get::<DevelopmentState>(),
-        (f, facilities.node[f], facilities.def_index[f]),
+        SeedSite::standing(world, f),
     );
     let (c, p) = (&db.config, seed_params(world, db));
     let mut taken = TakenColumns::take(world, nodes);

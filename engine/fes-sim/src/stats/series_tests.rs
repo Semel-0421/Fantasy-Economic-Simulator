@@ -254,7 +254,9 @@ mod idle {
             for (&(place, industry, _, _), row) in outputs {
                 *listed.entry((place, industry)).or_insert(0) += row.quantity;
             }
-            let grows = |def| crate::agents::production::seasonal_output(db, def).is_some();
+            let grows = |def| {
+                crate::agents::production::seasonal_output(db, db.starting_recipe(def)).is_some()
+            };
             for (key, row) in quarter.rows.iter().filter(|(key, _)| !grows(key.1)) {
                 assert_eq!(
                     row.made_units,

@@ -142,6 +142,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::facilities::remote_sale::FacilityRemoteSale))?;
     b.add_system(Box::new(super::shorts::ShortSystem))?;
     b.add_system(Box::new(super::eras::EraSystem))?;
+    b.add_system(Box::new(super::eras::MethodReviewSystem))?;
     b.add_system(Box::new(super::income_tax::IncomeTaxSystem))?;
     b.add_system(Box::new(super::nobles::NobleSystem))?;
     b.add_system(Box::new(super::migration_system::MigrationSystem::default()))?;

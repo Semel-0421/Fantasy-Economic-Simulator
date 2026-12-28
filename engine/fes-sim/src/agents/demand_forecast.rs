@@ -2,6 +2,7 @@
 //! `production.forecast_enabled`, the share of capacity makers selling at each market plan to run
 //! at. Households' wants are carried up the chain through the inputs and aids of the makers they
 //! set running; makers serve their own market first, then what the nation's other markets lack.
+use super::eras::TradeState;
 use super::facilities::closing::is_closing;
 use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::investment::output_scale;
@@ -109,6 +110,8 @@ pub struct DemandForecastSystem {
     is_fed: Vec<bool>,
     households: Vec<i64>,
     ordered: Vec<i64>,
+    /// The cells with machines their buyers did not find, and how many.
+    wished: Vec<(usize, i64)>,
     industry: Vec<i64>,
     next_industry: Vec<i64>,
     capacity: Vec<i64>,
@@ -143,7 +146,7 @@ impl System for DemandForecastSystem {
         self.size(world, db, nodes);
         self.measure_markets(world, db, nodes);
         self.list_makers(world, db, &lines);
-        self.industry.fill(0);
+        self.take_wishes(world.get_mut::<TradeState>());
         let markets = world.get::<MarketStore>();
         let state = world.get::<DemandForecast>();
         let run = Run {
@@ -319,6 +322,16 @@ impl DemandForecastSystem {
         }
     }
 
+    /// What industry asks for before any maker is planned: the machines wished for (era change M3).
+    fn take_wishes(&mut self, trade: &mut TradeState) {
+        let wishes = std::mem::take(&mut trade.wishes).into_iter();
+        self.wished = wishes.map(|(cell, units)| (cell as usize, units)).collect();
+        self.industry.fill(0);
+        for &(cell, units) in &self.wished {
+            self.industry[cell] = units;
+        }
+    }
+
     /// C# `ListMakers`.
     fn list_makers(&mut self, world: &WorldState, db: &GameDatabase, lines: &Lines) {
         self.makers.clear();
@@ -416,6 +429,9 @@ impl DemandForecastSystem {
     fn plan_makers(&mut self, run: &Run) {
         for &cell in &self.fed_cells {
             self.next_industry[cell] = 0;
+        }
+        for &(cell, units) in &self.wished {
+            self.next_industry[cell] = units;
         }
         let config = &run.db.config;
         for m in 0..self.makers.len() {

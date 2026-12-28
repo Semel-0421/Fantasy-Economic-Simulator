@@ -2,7 +2,7 @@
 //! has finished its node, known until the first unit of it is found on a shelf, and in trade from
 //! the week after: only then households ask for it and its price moves. Once a year what goods
 //! usually cost follows the methods in use (P1).
-use super::columns::{read_col, write_col};
+use super::columns::{read_col, read_list, write_col};
 use super::order_system::made_goods;
 use super::research::Research;
 use crate::context::SimContext;
@@ -14,14 +14,19 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::QualityGrade;
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodDef;
+use std::collections::BTreeMap;
 
 mod change;
 mod doors;
 pub(crate) mod founding;
+mod review;
+mod shares;
 pub use super::production::machines::Machines;
 pub(crate) use change::has_inputs_for;
 pub use change::{EraCtx, MethodChange, MethodChanged, NoChange, Shut};
 pub(crate) use doors::open_doors;
+pub use review::MethodReviewSystem;
+pub use shares::MethodShares;
 
 /// Section `agents.eras`, version 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +35,8 @@ pub struct TradeState {
     pub in_trade: Vec<u8>,
     /// By base good: its usual price in permille of its base price.
     pub figure: Vec<i32>,
+    /// By market cell: the machines owners looked for in vain since the last forecast.
+    pub wishes: BTreeMap<i32, i64>,
 }
 
 impl TradeState {
@@ -46,7 +53,13 @@ impl TradeState {
         Self {
             in_trade: grades.map(|grades| u8::from(open(grades))).collect(),
             figure: usual_prices::at_start(db),
+            wishes: BTreeMap::new(),
         }
+    }
+
+    pub(crate) fn valid_cells(&self, cells: usize) -> bool {
+        let is_cell = |&cell: &i32| usize::try_from(cell).is_ok_and(|cell| cell < cells);
+        self.wishes.keys().all(is_cell)
     }
 }
 
@@ -62,13 +75,22 @@ impl Component for TradeState {
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.in_trade);
         write_col(w, &self.figure);
+        write_col(w, &self.wishes.keys().copied().collect::<Vec<_>>());
+        write_col(w, &self.wishes.values().copied().collect::<Vec<_>>());
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.in_trade)?;
         read_col(r, &mut self.figure)?;
-        let valid =
-            self.in_trade.iter().all(|&open| open <= 1) && self.figure.iter().all(|&f| f > 0);
+        let (mut cells, mut units) = (Vec::new(), Vec::new());
+        read_list(r, &mut cells)?;
+        read_list(r, &mut units)?;
+        let valid = self.in_trade.iter().all(|&open| open <= 1)
+            && self.figure.iter().all(|&f| f > 0)
+            && cells.len() == units.len()
+            && cells.windows(2).all(|pair| pair[0] < pair[1])
+            && units.iter().all(|&wished| wished > 0);
+        self.wishes = cells.into_iter().zip(units).collect();
         valid.then_some(()).ok_or(IoError::InvalidLength)
     }
 }

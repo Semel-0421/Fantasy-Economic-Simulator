@@ -104,6 +104,17 @@ impl Buyer {
     }
 }
 
+/// What a fund offers is what it holds. Once this week's offers are built, whoever moves the funds'
+/// coins past them calls this again.
+pub(crate) fn offer_fund_coins(offers: &mut BondOffers, world: &WorldState, turn: i32) {
+    if offers.turn == turn {
+        offers.funds = world.try_get::<FundTable>().map_or(Vec::new(), |funds| {
+            let coins = |&bank: &i32| funds.coins[bank as usize];
+            funds.bank.iter().map(coins).collect()
+        });
+    }
+}
+
 /// The nation's funds, the one with more coins first (lower row on a tie).
 pub(crate) fn fund_buyers(world: &WorldState, offers: &BondOffers, nation: i32) -> Vec<Buyer> {
     let Some(funds) = world.try_get::<FundTable>() else {

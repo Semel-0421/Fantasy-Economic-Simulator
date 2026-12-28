@@ -1,12 +1,17 @@
 //! The statistics section as an in-memory rollback point. A rollback region inside the quarter
 //! opening posts to the journal and leaves the other evidence alone, and archived journal periods
-//! change only at a quarter close, so the point copies the journal and keeps the rest in place.
-use super::{read_section, write_section, JournalParts, Periods};
-use crate::{SimError, WorldState};
+//! change only at a quarter close, so the point copies the journal and puts only that back.
+use super::journal_bytes;
+#[cfg(feature = "testing")]
+use super::{read_section, write_section, Periods};
+use crate::stats::Journal;
+use crate::WorldState;
+#[cfg(any(test, feature = "testing"))]
 use fes_save::RawSection;
 
 pub(crate) struct StatsRollback {
-    journal: JournalParts,
+    /// The journal itself, with what a save leaves out of it.
+    journal: Journal,
     skipped: usize,
     /// The section the earlier rollback point copied whole.
     #[cfg(feature = "testing")]
@@ -15,21 +20,13 @@ pub(crate) struct StatsRollback {
     full: RawSection,
 }
 
-fn borrowed(section: &RawSection) -> RawSection<&[u8]> {
-    RawSection {
-        key: section.key.clone(),
-        version: section.version,
-        bytes: section.bytes.as_slice(),
-    }
-}
-
 impl StatsRollback {
     pub(crate) fn capture(world: &WorldState) -> Self {
         let rollback = Self {
-            journal: JournalParts::capture(world),
+            journal: world.journal.clone(),
             skipped: world.journal_archive.settled_len(),
             #[cfg(feature = "testing")]
-            live: write_section(world, Periods::Live, None),
+            live: Self::live_section(world),
             #[cfg(feature = "testing")]
             full: super::save_section(world),
         };
@@ -42,9 +39,9 @@ impl StatsRollback {
         rollback
     }
 
-    /// Bytes the rollback point copied.
+    /// Bytes the rollback point copied, as a section holds them.
     pub(crate) fn bytes(&self) -> u64 {
-        self.journal.bytes() as u64
+        journal_bytes(&self.journal) as u64
     }
 
     /// Bytes of archived periods the rollback point copied: only the comparison copy has them.
@@ -62,53 +59,77 @@ impl StatsRollback {
         self.skipped as u64
     }
 
-    /// The section at the rollback point: the copied journal beside the evidence left in place.
-    fn section(&self, world: &WorldState) -> RawSection {
-        let section = write_section(world, Periods::Live, Some(&self.journal));
+    /// Puts the journal back. The other evidence stands as it was at the capture.
+    pub(crate) fn restore(&self, world: &mut WorldState) {
         #[cfg(feature = "testing")]
-        assert!(
-            section == self.live,
-            "a rollback region changed statistics outside the journal"
-        );
-        section
+        self.assert_restorable(world);
+        self.put_back(world);
+        #[cfg(feature = "testing")]
+        self.check_against_full_restore(world);
     }
 
+    fn put_back(&self, world: &mut WorldState) {
+        world.journal = self.journal.clone();
+    }
+}
+
+/// The restores this point replaces, kept to check it.
+#[cfg(feature = "testing")]
+impl StatsRollback {
     /// Checks that only the journal changed since the capture.
-    #[cfg(feature = "testing")]
     pub(crate) fn assert_restorable(&self, world: &WorldState) {
-        self.section(world);
+        assert!(
+            write_section(world, &self.journal, Periods::Live) == self.live,
+            "a rollback region changed statistics outside the journal"
+        );
     }
 
     /// The section the earlier rollback point would copy now.
-    #[cfg(feature = "testing")]
     pub(crate) fn live_section(world: &WorldState) -> RawSection {
-        write_section(world, Periods::Live, None)
+        write_section(world, &world.journal, Periods::Live)
     }
 
-    /// The earlier restore: reads the section copied whole at the capture.
-    #[cfg(feature = "testing")]
-    pub(crate) fn restore_whole(&self, world: &mut WorldState) -> Result<(), SimError> {
-        read_section(world, &borrowed(&self.live), Periods::Live, true)
-    }
-
-    pub(crate) fn restore(&self, world: &mut WorldState) -> Result<(), SimError> {
-        read_section(world, &borrowed(&self.section(world)), Periods::Live, true)?;
-        #[cfg(feature = "testing")]
-        self.check_against_full_restore(world)?;
-        Ok(())
+    /// Runs `check` on the world after the restore from the section copied whole, then puts back
+    /// what that reread drops from the journal.
+    pub(crate) fn with_whole_restore(
+        &self,
+        world: &mut WorldState,
+        check: impl FnOnce(&WorldState),
+    ) {
+        self.reread(world, &self.live, Periods::Live, check);
     }
 
     /// Replays the restore from the whole saved section and compares the two saved results.
-    #[cfg(feature = "testing")]
-    fn check_against_full_restore(&self, world: &mut WorldState) -> Result<(), SimError> {
+    fn check_against_full_restore(&self, world: &mut WorldState) {
         let kept = super::save_section(world);
-        read_section(world, &borrowed(&self.full), Periods::Stored, true)?;
-        let reread = super::save_section(world);
-        assert!(
-            kept.version == reread.version && kept.bytes == reread.bytes,
-            "restoring without the archived periods must match a full restore"
-        );
-        Ok(())
+        self.reread(world, &self.full, Periods::Stored, |world| {
+            assert!(
+                kept == super::save_section(world),
+                "restoring without the archived periods must match a full restore"
+            );
+        });
+    }
+
+    fn reread(
+        &self,
+        world: &mut WorldState,
+        section: &RawSection,
+        periods: Periods,
+        check: impl FnOnce(&WorldState),
+    ) {
+        read_section(world, &borrowed(section), periods, true)
+            .expect("the section of a rollback point can be read");
+        check(world);
+        self.put_back(world);
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn borrowed(section: &RawSection) -> RawSection<&[u8]> {
+    RawSection {
+        key: section.key.clone(),
+        version: section.version,
+        bytes: section.bytes.as_slice(),
     }
 }
 
@@ -129,14 +150,111 @@ fn rollback_keeps_archived_periods_and_matches_the_saved_section() {
     world.journal.clear();
     assert_ne!(super::save_section(world).bytes, saved.bytes);
 
-    rollback.restore(world).unwrap();
+    rollback.restore(world);
     let restored = super::save_section(world);
     assert_eq!(restored.version, saved.version);
     assert_eq!(restored.bytes, saved.bytes);
     assert_eq!(world.journal_archive.closing_turns().count(), periods);
 }
 
-/// The series are in the live section a restore writes and reads back, and not in the copy.
+/// After a change of the journal the point, the reread of the whole section and a world without the
+/// change give one save, and one more quarter keeps them equal.
+#[cfg(test)]
+#[test]
+fn a_restored_journal_plays_on_as_after_a_full_restore() {
+    let play = |sim: &mut crate::Simulation, weeks| {
+        for _ in 0..weeks {
+            sim.step().unwrap();
+        }
+    };
+    let played = || {
+        let mut sim = crate::stats::journal_tests::seeded_fixture();
+        play(&mut sim, 15);
+        sim
+    };
+    let untouched = played();
+    let saved = super::save_section(untouched.world());
+    assert!(untouched.world().journal_archive.closing_turns().count() > 0);
+    assert!(!untouched.world().journal.records().is_empty());
+    let changed = |restore: &dyn Fn(&mut WorldState, &StatsRollback)| {
+        let mut sim = played();
+        let world = &mut sim.context_mut().world;
+        let rollback = StatsRollback::capture(world);
+        world.journal.clear();
+        world.journal.accrue(crate::stats::Accrual {
+            week: 14,
+            payer: crate::stats::Account::Merchant(0),
+            payee: crate::stats::Account::Households(0),
+            amount: 5,
+            kind: crate::stats::TransferKind::WriteOff,
+        });
+        assert!(super::save_section(world) != saved);
+        restore(world, &rollback);
+        sim
+    };
+    let mut worlds = [
+        untouched,
+        changed(&|world, rollback| rollback.restore(world)),
+        changed(&|world, _| super::load_section(world, &borrowed(&saved)).unwrap()),
+    ];
+    for weeks in [0, crate::clock::WEEKS_PER_QUARTER] {
+        let [untouched, restored, reread] = worlds.each_mut().map(|sim| {
+            play(sim, weeks);
+            sim.save()
+        });
+        assert!(
+            restored == untouched && reread == untouched,
+            "{weeks} weeks on"
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_restore_brings_back_what_a_save_leaves_out_of_the_journal() {
+    let mut sim = crate::stats::journal_tests::seeded_fixture();
+    let world = &mut sim.context_mut().world;
+    let title = crate::stats::TitleChange {
+        turn: 0,
+        facility: 0,
+        owner: 3,
+        group: 0,
+        cash: 0,
+        accruals: 0,
+        goods: 0,
+    };
+    let sale = crate::stats::PlayerConsignmentSettled {
+        market: 0,
+        good: 0,
+        filled: 1,
+        proceeds: 2,
+        operator_fee: 0,
+        continent: 0,
+        turn: 0,
+    };
+    let unvalued = crate::stats::inventory::ExternalInventoryCost {
+        goods_index: 0,
+        group: 0,
+        continent: 0,
+        basis: None,
+    };
+    world.journal.change_title(title);
+    world.journal.player_consignments.push(sale);
+    world.journal.external_inventory_costs.push(unvalued);
+    world.journal.relocation_cash_posted = true;
+    let rollback = StatsRollback::capture(world);
+    for _ in 0..2 {
+        world.journal.clear();
+        rollback.restore(world);
+        let journal = &world.journal;
+        assert!(journal.title_changes(0).eq([&title]));
+        assert_eq!(journal.player_consignments, [sale]);
+        assert_eq!(journal.external_inventory_costs, [unvalued]);
+        assert!(journal.relocation_cash_posted);
+    }
+}
+
+/// The series are neither in the copy nor written by a restore.
 #[cfg(test)]
 #[test]
 fn rollback_leaves_the_series_as_they_are() {
@@ -215,7 +333,7 @@ fn rollback_leaves_the_series_as_they_are() {
     let rollback = StatsRollback::capture(world);
 
     world.journal.clear();
-    rollback.restore(world).unwrap();
+    rollback.restore(world);
     assert_eq!(world.stats_series, series);
     assert_eq!(super::save_section(world).bytes, saved.bytes);
 }

@@ -521,6 +521,6 @@ fn a_rollback_in_the_first_week_of_a_quarter_restores_the_idle_log() {
     row.or_default().record(ran, 5, 4);
     let before = world.stats_series.clone();
     let rollback = super::StatsRollback::capture(world);
-    rollback.restore(world).unwrap();
+    rollback.restore(world);
     assert_eq!(world.stats_series, before);
 }

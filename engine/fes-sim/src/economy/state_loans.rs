@@ -1,6 +1,7 @@
 //! How a king fills the treasury, and what the state owes him and its nobles for it (dispositions
 //! design G10 to G14). These loans are no bonds: no rule of money, credit or default reads them.
 use super::fiscal::Fiscal;
+use crate::agents::asset_prices::Refs;
 use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::BondRate;
 use crate::agents::dispositions::{Dispositions, Ruling};
@@ -161,17 +162,26 @@ pub(crate) fn lend(
     paid
 }
 
-/// G14: what the king left lacking is shared by the nobles of one nation whose week it is, each up
-/// to its part (`part_for_state`), so that their order makes no difference. An extractor keeps its
-/// share for new bonds of the state, the others lend it without interest.
+/// The coins a treasury with that excess lacks for its target and its arrears.
+fn lacking(world: &WorldState, nation: i32, excess: i64) -> i64 {
+    let arrears = world.get::<Fiscal>().arrears[nation as usize];
+    arrears.saturating_sub(excess).max(0)
+}
+
+/// G14: what the king left lacking, as far as the treasury still lacks it, is shared by the nobles
+/// of one nation whose week it is, each up to its part (`part_for_state`), so that their order makes
+/// no difference. An extractor keeps its share for new bonds of the state, the others lend it
+/// without interest.
 pub(crate) fn help_state(
     world: &mut WorldState,
     offers: &mut BondOffers,
-    config: &SimulationConfig,
+    Refs { db, nodes, banks }: Refs,
     (nation, houses): (i32, &[i32]),
 ) {
-    let short = world.get::<LocalRule>().short_after_king[nation as usize];
-    let part = |&house: &i32| part_for_state(world, config, (nation, house));
+    let excess = raw_state_excess(world, nodes, banks, &db.config, nation);
+    let left = world.get::<LocalRule>().short_after_king[nation as usize];
+    let short = left.min(lacking(world, nation, excess));
+    let part = |&house: &i32| part_for_state(world, &db.config, (nation, house));
     let parts: Vec<i64> = houses.iter().map(part).collect();
     for (&house, coins) in houses.iter().zip(split_by_sums(short, &parts)) {
         if world.get::<Dispositions>().ruler(house) == Ruling::Extractor {
@@ -295,7 +305,8 @@ pub(crate) fn close_week(ctx: &mut SimContext, nation: i32) {
     let excess = raw_state_excess(&ctx.world, nodes, banks, &db.config, nation);
     let arrears = ctx.world.get::<Fiscal>().arrears[n];
     let held = ctx.world.get::<BankState>().held(n);
-    fill_treasury(ctx, nation, arrears.saturating_sub(excess));
+    let short = lacking(&ctx.world, nation, excess);
+    fill_treasury(ctx, nation, short);
     let world = &mut ctx.world;
     let weeks = &mut world.get_mut::<LocalRule>().stable_weeks[n];
     let stable = excess >= 0 && arrears == 0 && !held;

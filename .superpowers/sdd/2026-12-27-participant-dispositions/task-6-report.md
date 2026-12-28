@@ -58,3 +58,11 @@ No rule of the spec was changed.
 - **Task 9** changes `agents/state_projects.rs` too. Here it got `project_share`, one import, and in `plan` the three lines that make `budget`.
 - An improver lends free whenever the treasury is short. When Task 9 gives it something to build, that comes first; the place is `part_for_state`.
 - `agents.dispositions` and `agents.local_rule` are not in `Docs/GDD/02_Data_Formats.md` yet; the task for the texts can add both.
+
+## R9: nobles help only while the treasury is still short (G14)
+
+- `help_state` shares the smaller of `short_after_king` and what the treasury lacks at that moment. `lacking` in `state_loans.rs` works out the latter (arrears less `raw_state_excess`, never under 0) for `help_state` and `close_week` alike. `short_after_king` stays as it is.
+- New test `nobles_help_only_while_the_treasury_is_still_short`: five rows for each of the three types. At its target nobody lends or keeps coins; a treasury that lacks less, by its excess or its arrears, gets only that; one that lacks more gets no more than the king left.
+- `a_noble_helps_last_and_only_above_its_keep` and `the_royal_house_gives_through_the_king_alone` set the treasury short as well.
+- Checks: before the repair 19 run, 18 passed, the new test failed (7,500 and 2,500 lent to a treasury at its target). After it `royal_vote` and `state_loans`: 31 run, 31 passed. fmt and clippy clean.
+- On the balancing list, as you decided: the king's third in "the nation's influence" (O1 with G8), and that he abstains on the company tax and still raises its threshold by half.

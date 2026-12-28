@@ -401,7 +401,7 @@ pub fn step(ctx: &mut SimContext) {
         for nation in 0..banks.nation_count(nodes) {
             let own = houses.iter().filter(|(_, house)| house.nation == nation);
             let own: Vec<i32> = own.map(|&(node, _)| node).collect();
-            help_state(desk.world, desk.offers, &db.config, (nation, &own));
+            help_state(desk.world, desk.offers, desk.r, (nation, &own));
         }
         for (node, house) in &houses {
             let for_state = desk.offers.nobles_state[*node as usize];

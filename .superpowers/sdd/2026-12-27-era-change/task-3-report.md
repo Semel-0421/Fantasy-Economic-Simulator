@@ -125,3 +125,14 @@ highest memory: 47424 kB
 ```
 
 Stopped here, as ordered. Task 12 and package B are not begun.
+
+## The client's test code
+
+`cargo check --tests --locked` in `Tools/v44/native`, only the check: **it compiles**, `asset_tests.rs` and
+`delivery_tests.rs` included (Task 1 changed one line in each; both are in the list of files the compiler read). Engine
+and client at `242a6795`. The first try stopped at `gdk-sys`, before the client's own code, because the container had no
+GTK; with the packages `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` of Ubuntu 24.04 it went through. Nothing in the client
+was changed and no test was run.
+
+Built without `testing`, `fes-sim` warns that `ResearchTree::finish` is not used: only tests finish a node until the
+package that brings research. Two more such warnings are older than this package.

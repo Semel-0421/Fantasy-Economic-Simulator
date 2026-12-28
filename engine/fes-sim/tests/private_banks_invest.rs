@@ -122,6 +122,10 @@ fn customer_accounts_are_never_invested() {
         if last {
             break;
         }
+        // The funds may have placed all their coins this week.
+        if customer_coins(&sim)[3] > 0 {
+            fill_funds(&mut sim, 10_000);
+        }
         all_four = customer_coins(&sim).iter().all(|&coins| coins > 0);
     }
     assert!(all_four, "{:?}", customer_coins(&sim));

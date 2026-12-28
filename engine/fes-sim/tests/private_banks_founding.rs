@@ -1,6 +1,7 @@
 //! Private banks exist (Plan 4a Task 2): founding, capital, branches and demand deposits.
 use crate::common;
 
+use common::bank_kit::{fill_funds, savers, with};
 use common::banks::{assert_full_reserve, player_at_branch};
 use common::{
     assert_conserved, assert_saved_and_loaded, build, build_sample, continent_money, sample_config,
@@ -8,6 +9,8 @@ use common::{
 use fes_data::{DataError, DataSource};
 use fes_sim::agents::asset_prices::PLAYER_HOLDER;
 use fes_sim::agents::banks::SeizedShip;
+use fes_sim::agents::bond_desk::raise;
+use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::groups::{KIND_POSTAL_BANK, KIND_TRADE_BANK};
 use fes_sim::agents::private_banks::deposits::{deposit, player_account_in};
 use fes_sim::agents::private_banks::lender::LenderId;
@@ -171,7 +174,25 @@ fn bank_groups_take_no_part_in_ordinary_group_rules() {
         .flat_map(|n| banks(&sim).of_nation(n))
         .collect();
     let bonds_before = household_bonds(&sim);
-    let mut issued_to_funds = 0;
+    // The funds have coins, and a company of the nation sells a bond.
+    fill_funds(&mut sim, 1_000_000);
+    let nation = NATION as i32;
+    let [Account::Group(company)] = savers(&mut sim, 1, 0)[..] else {
+        panic!("a company")
+    };
+    with(&mut sim, |w, c| {
+        let payment = (Account::Group(company), 10_000);
+        raise(
+            w,
+            &mut BondOffers::default(),
+            c,
+            0,
+            company,
+            nation,
+            payment,
+        )
+    });
+    let mut issued_to_funds = households_buy_no_new_issue(&sim, 0);
     for turn in 0..104 {
         sim.step().expect("step");
         bank_groups_stay_apart(&sim, &all, turn);

@@ -20,7 +20,7 @@ use fes_sim::commands::Command;
 use fes_sim::economy::markets::{InventoryBasis, LotFill};
 use fes_sim::economy::{clear_market_order, HouseholdCash, MarketOrder, MarketStore};
 use fes_sim::seasons::crops::{Closing, StandingCrops};
-use fes_sim::stats::{Account, Record, TransferKind};
+use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Simulation, System};
 use std::collections::BTreeMap;
@@ -453,7 +453,12 @@ fn a_fund_pays_the_households_for_the_shares_it_sold_short() {
     let [homes, _, _] = scene.holders();
     scene.hold(&[(homes, 20)]);
     scene.sell_short(10);
-    scene.set_cash(1_000, 1_000);
+    scene.set_cash(1_000, 1_100);
+    // The fund may have placed all its coins: the owner gives it what it will owe.
+    let (owner, fund) = (scene.owner(), Account::BankFund(scene.banks()[1]));
+    let world = &mut scene.sim.context_mut().world;
+    let given = transfer(world, owner, fund, 100, TransferKind::Transfer);
+    assert_eq!(given, 100);
     let (money, since) = (scene.money(), scene.sim.world().journal.records().len());
 
     scene.close();

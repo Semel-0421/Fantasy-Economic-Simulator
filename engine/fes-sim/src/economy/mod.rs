@@ -29,6 +29,7 @@ pub mod recoinage;
 pub(crate) mod settlement;
 pub mod sovereign_sales;
 pub mod standard_coin;
+pub mod state_loans;
 pub mod treasure;
 pub mod treasure_demand;
 pub mod world_events;

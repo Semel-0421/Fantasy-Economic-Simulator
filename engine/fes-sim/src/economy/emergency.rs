@@ -4,8 +4,9 @@
 use super::coinage::{Coinage, CoinageRules, ARGEN, SOLITH};
 use super::coinage_split::metal_for;
 use super::credibility::Credibility;
-use super::fiscal::{give_from_purse, Fiscal};
+use super::fiscal::Fiscal;
 use super::metal_purchases::{offer_bullion_lots, withdraw_bullion_lots};
+use super::state_loans::fill_treasury;
 use super::treasure::{offer, on_offer, take_back, Holder};
 use crate::agents::credit::CreditStats;
 use crate::agents::credit_system::sell_for_state;
@@ -162,7 +163,7 @@ pub fn draw_emergencies(ctx: &mut SimContext, year: i32) {
     }
 }
 
-/// X3: pays the week's bill to the nation's towns: from the wallet's excess, the crown's grant
+/// X3: pays the week's bill to the nation's towns: from the wallet's excess, the king's coins
 /// (SC11), new bonds within the room, then the wallet under its target; the rest is dropped. A
 /// nation behind on its bonds, or without a town to pay, drops the bill whole (A6).
 pub fn pay_bill(ctx: &mut SimContext, nation: usize, bill: i64) {
@@ -180,7 +181,7 @@ pub fn pay_bill(ctx: &mut SimContext, nation: usize, bill: i64) {
     let excess = signed_excess(ctx, nation).max(0);
     let own = ctx.world.get::<BankState>().reserve[nation];
     let granted = match ctx.world.try_get::<Fiscal>() {
-        Some(_) => give_from_purse(&mut ctx.world, n, bill - excess),
+        Some(_) => fill_treasury(ctx, n, bill - excess),
         None => 0,
     };
     let rest = bill - granted;

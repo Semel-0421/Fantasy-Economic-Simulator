@@ -118,6 +118,8 @@ pub enum TransferKind {
     EstateRecovery,
     /// What a house or the crown pays another holder for a bond.
     BondSale,
+    /// What a king or a noble lends the state outside the bonds, and its principal coming back.
+    CrownLoan,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

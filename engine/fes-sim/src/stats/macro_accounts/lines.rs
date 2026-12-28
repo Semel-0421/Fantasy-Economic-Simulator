@@ -118,6 +118,7 @@ pub fn boundary_line(record: &Record) -> Option<BoundaryLine> {
         | T::BondIssue
         | T::BondRedeem
         | T::BondSale
+        | T::CrownLoan
         | T::Loan
         | T::Repay
         | T::Deposit

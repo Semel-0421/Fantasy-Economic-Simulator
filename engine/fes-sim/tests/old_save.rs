@@ -171,7 +171,7 @@ impl fes_data::DataSource for RunConfig {
 /// A real save from before the aid habits (outer format 2, `agents.groups` and
 /// `agents.development` at version 1): the groups, read on their own, are all customary; the states'
 /// projects are of a version that names routes. The whole save is refused since the stock market
-/// package (`agents.asset_markets` below version 4, no converter).
+/// package (`agents.asset_markets` below version 5, no converter).
 #[test]
 fn a_save_from_before_aid_habits_reads_its_old_sections_and_is_refused_whole() {
     use fes_core::io::DotNetReader;

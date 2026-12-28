@@ -2,13 +2,25 @@
 
 Commit `908b0337`, parent `b4811038`. Model: Opus.
 
-## A question for the lead (nothing waits for it)
+## After the review: a forecast expects the usual price (commit `7c46f419`)
 
-`wholesale_retail` (`agents/demand_forecast.rs`, line 592 at the plan's commit, 622 now) stands in the plan's table under
-"keeps the base price", so it does. By the rule the table states it would belong to the other side: it does not ask how
-much is wanted, it is the price at which a dealer expects to sell in a market where nobody asked last week, and the
-dealer's bid is worked out from it. Once a figure is well under 1000 a dealer bids too much in such a market. At (1, 1)
-there is no difference. **Shall it take the usual price?** It is one word in one line.
+The lead's decision on the question that stood here, and on one more reader of the same kind.
+
+- `wholesale_retail` takes the usual price: it is what a dealer expects to sell at where nobody asked last week.
+- `at_anchor` asks what households take at the usual price; the anchor of the curve stays the base price, as in `own_wish`.
+  It reads need and usual price from the `MarketStore` it is given, so a caller cannot hand over a price of another good.
+  All three callers have it now, `start/demand.rs` too: the store of a start holds the figures of `at_start` from its first
+  day (`layout.rs`), so nothing of this is left for Task 12.
+- Plan, English and Korean: the two readers moved, marked "[Lead 12-29]".
+- One difference stays as it was: a plan leaves out what the rich fifth has put by (`luxury_wealth_mul`), the wish of a week
+  counts it. The test that compares both sets `luxury_wealth_per_year` to 0.
+
+| Check | Result |
+|---|---|
+| `plans_count_on_what_is_wanted_at_the_usual_price` (bread, fine clothes; figures 1000 and 700), `a_dealer_expects_the_usual_price_where_nobody_asked` (figure 500; demand seen), in `economy/pricing/era_tests.rs` | both failed before the change, pass now |
+| Nothing changes at (1, 1): sample and free world, seed 42, 26 weeks, the commit before against this one | all 80 and 81 sections byte for byte equal |
+| Neighbouring tests (forecast, pricing, contracts, starts, eras, remote sales, dealers) | 481 run, 481 passed |
+| fmt, clippy | clean |
 
 ## What was built
 
@@ -31,8 +43,8 @@ there is no difference. **Shall it take the usual price?** It is one word in one
 | `merchants/job_search` (rumours), `merchants/job_freight` (worth at the deadline without a market) | usual |
 | `intermediation/custody/freight`, `intermediation/relocation/assets` (worth without a market) | usual |
 | `layout::fill_cell` (start price) | usual |
-| `pricing/consumption`, `pricing/fresh`, `demand_forecast::at_anchor` and `weekly_order`, `bid_pass`, `merchants/needs` | base |
-| `demand_forecast::wholesale_retail` | base, see the question |
+| `demand_forecast::wholesale_retail`; `at_anchor` (its price; the anchor of the curve is base) | usual, see above |
+| `pricing/consumption`, `pricing/fresh`, `demand_forecast::weekly_order`, `bid_pass`, `merchants/needs` | base |
 | `order_system::Ask::units` (goods made to order; not in the plan's table) | base: how much is ordered at a price |
 | `commands/licenses`, `policy_system::add_trade` | base (S2) |
 | `views::goods` | base; the client gets the usual price when it is refitted |

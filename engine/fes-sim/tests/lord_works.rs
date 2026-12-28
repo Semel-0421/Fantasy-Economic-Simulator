@@ -21,8 +21,7 @@ use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::testing::{dispatch_alone, run_alone};
 use fes_sim::views::{map_tiles, MapWorkHolder};
 use fes_sim::world::{
-    Component, LandSource, NodeTable, RouteTable, TileCosts, TileGround, TileRoads, TileWorks,
-    Work, WorkHolder, WorkKind,
+    Component, NodeTable, TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind,
 };
 use fes_sim::Simulation;
 use TransferKind::{Construction, Wage};
@@ -252,7 +251,7 @@ fn each_type_sets_its_part_aside() {
         manor.finished(manor.paving(neighbour, from, &[17], 52));
         manor.review(4_000)
     };
-    // Nothing repays an extractor, and what has no work is not set aside.
+    // The extractor has no toll here, and what has no work is not set aside.
     assert_eq!([IMPROVER, MATCHER, EXTRACTOR].map(aside), [3_200, 2_000, 0]);
 }
 
@@ -404,35 +403,36 @@ fn an_extractor_paves_only_where_it_takes_the_toll() {
         .database
         .config
         .clone();
-    assert!(repays(PRICE, (54_500, 500), config));
-    assert!(!repays(PRICE, (54_499, 500), config));
-    assert!(!repays(PRICE, (54_500, 499), config));
-    assert!(!repays(PRICE, (0, 1_000), config), "no toll");
-    assert!(!repays(PRICE, (54_500, 0), config), "no week saved");
+    assert!(repays(PRICE, 54_500, (500, 1_000), config));
+    assert!(!repays(PRICE, 54_499, (500, 1_000), config));
+    assert!(!repays(PRICE, 54_500, (499, 1_000), config));
+    assert!(!repays(PRICE, 0, (1_000, 1_000), config), "no toll");
+    assert!(!repays(PRICE, 54_500, (0, 1_000), config), "nothing saved");
 }
 
-/// A paving takes nothing off the time of a way, only off its charge and danger, so by P-h as it
-/// stands no road repays.
+/// P-h: the paving takes an eleventh off the charge of the way to West City. A paved tile costs six
+/// tenths, the ends count half and one of the eight tiles is paved before: 6.6 tiles become 6.
+/// 218,000 are 8 years of an eleventh of 299,750, which are three tenths of the tolls.
 #[test]
-fn no_road_repays_an_extractor_today() {
-    let mut manor = Manor::new(EXTRACTOR);
-    let region = node(&manor.sim, "x_n1_r2") as usize;
-    let rule = manor.world_mut::<LocalRule>();
-    rule.toll_year[region] = 1_000_000_000;
-    rule.toll_last[region] = 1_000_000_000;
-    assert_eq!(manor.next(), None);
-    assert_eq!(manor.review(50_000), 0);
+fn an_extractor_paves_a_road_whose_toll_repays_it() {
+    const TOLLS: i64 = 999_167;
+    let tolled = |year, last| {
+        let mut manor = Manor::new(EXTRACTOR);
+        let region = node(&manor.sim, "x_n1_r2") as usize;
+        let rule = manor.world_mut::<LocalRule>();
+        (rule.toll_year[region], rule.toll_last[region]) = (year, last);
+        manor
+    };
+    assert_eq!(tolled(0, TOLLS).next(), Some((WAY.to_vec(), PRICE)));
+    assert_eq!(tolled(0, TOLLS - 1).next(), None);
 
-    let s = &manor.sim.context().services;
-    let (costs, to) = (s.get::<TileCosts>(), node(&manor.sim, WEST));
-    let routes = s.get::<RouteTable>();
-    let mut out = routes.out_of(manor.place as usize).iter();
-    let route = out.find(|&&route| routes.to[route as usize] == to);
-    let way = &routes.entry(*route.unwrap() as usize).unwrap().tiles;
-    let paved = LandSource::of(s).unwrap().paved_way(costs, way, &WAY);
-    let (now, then) = (costs.way(way).unwrap(), paved.unwrap());
-    assert_eq!(now.half_permille(), then.half_permille());
-    assert!(now.charge() > then.charge() && now.danger() > then.danger());
+    let begun = |tolls| {
+        let mut manor = tolled(tolls, 0);
+        let aside = manor.review(50_000);
+        (aside, manor.work().map(|work| work.tiles.clone()))
+    };
+    assert_eq!(begun(TOLLS), (PRICE, Some(WAY.to_vec())));
+    assert_eq!(begun(TOLLS - 1), (0, None), "a coin too little");
 }
 
 #[test]

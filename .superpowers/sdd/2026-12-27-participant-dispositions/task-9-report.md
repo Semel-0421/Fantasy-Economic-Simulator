@@ -2,13 +2,14 @@
 
 Built on a merge of `origin/rust-port`. `agents.local_rule` stays version 1 with one more column (`set_aside`, by node), so a save made before this commit does not load.
 
-## A rule that does not fit the code (P-h), to be decided
+## P-h, decided after this report
 
-P-h compares the cost with "last year's toll part × the share of the route's travel weeks that the paving saves". In this code a paving saves no travel time: a tile's time depends on its terrain once it has a road; paving lowers only charge and danger (`tile_costs.rs`, `Rates::tile`). The share is always 0, so **an extractor never paves**.
+P-h compared the cost with the share of the route's *travel weeks* that the paving saves. A paving saves no travel time in this code (`Rates::tile`), so an extractor never paved. **Decision of the lead (12-29): the share of the route's *charge*** (W16 of the tile design). The commit "An extractor counts the charge that a paving saves" changes it:
 
-I built the rule as it is written: `repays` with given facts, and `Builder::saved`, which works out both ways of the route. `no_road_repays_an_extractor_today` shows the state of things.
-
-**Proposal:** take the share of the route's *charge* that the paving saves. The change is `half_permille()` to `doubled_charge()` in `Builder::saved` (it is crate-visible in `world` and needs a wider `pub`), and the last test goes.
+- `Builder::saved` gives what the paving saves and the charge of the whole way, both **before the charge is rounded to whole silver** (`doubled_charge`, as `way_search.rs` does; decided by the session that leads this package). `repays` takes the two as they are, not as thousandths, so nothing is rounded on the way. Danger is not counted, no new number.
+- `an_extractor_paves_a_road_whose_toll_repays_it` replaces `no_road_repays_an_extractor_today`: through `choose` and through the yearly review it paves with a toll part of 299,750 and does not with 299,749. With the old rule the test failed (nothing chosen).
+- `an_extractor_paves_only_where_it_takes_the_toll`: the arguments of `repays`, and "nothing saved" for "no week saved". `each_type_sets_its_part_aside`: the comment only.
+- Checks: `cargo nextest run -p fes-sim --all-features lord_works::an_extractor lord_works::each_type`: 3 tests run, 3 passed. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings`: clean. Nothing else was run.
 
 ## Built
 

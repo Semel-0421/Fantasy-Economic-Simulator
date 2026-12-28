@@ -190,6 +190,8 @@ pub struct BondOffers {
     pub nobles_state: Vec<i64>,
     /// Per nation: the same of a safe king's crown purse.
     pub crown: Vec<i64>,
+    /// The banks whose funds buy nothing while they raise coins for one payment together.
+    pub raising: Vec<i32>,
 }
 
 impl BondOffers {
@@ -215,6 +217,7 @@ impl Default for BondOffers {
             nobles: Vec::new(),
             nobles_state: Vec::new(),
             crown: Vec::new(),
+            raising: Vec::new(),
         }
     }
 }

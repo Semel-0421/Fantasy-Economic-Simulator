@@ -3,6 +3,7 @@
 use super::fund::{fund_bank, fund_holder, FundTable};
 use super::invest::liquidity_floor;
 use super::lender::LenderId;
+use super::types::fund_waits;
 use super::PrivateBanks;
 use crate::agents::asset_prices::{households_holder, share_fundamental, Refs, PLAYER_HOLDER};
 use crate::agents::banks::LoanTable;
@@ -154,10 +155,10 @@ pub(super) fn policy_rows(columns: [Vec<i32>; 4]) -> Option<Vec<BankPolicy>> {
     })
 }
 
-/// The controlling player's offset on `bank`'s loan rate, in permille of it; 0 without one.
+/// A trade bank's offset on its loan rate, in permille of it; 0 at the postal bank.
 pub fn rate_offset(world: &WorldState, bank: i32) -> i32 {
     let banks = world.get::<PrivateBanks>();
-    if banks.trade.contains(&bank) && controller_is_player(world, bank) {
+    if banks.trade.contains(&bank) {
         banks.policy[bank as usize].loan_rate_offset_permille
     } else {
         0
@@ -315,13 +316,13 @@ pub fn controller_is_player(world: &WorldState, bank: i32) -> bool {
     held > 0 && held * 2 > outstanding(world, bank)
 }
 
-/// The policy that holds at `bank`: the controlling player's at a trade bank, else the defaults
-/// (rules O4, N7).
+/// The policy that holds at `bank`: at a trade bank its type's or the controlling player's, at the
+/// postal bank the defaults (rules O4, N7).
 pub fn policy(world: &WorldState, config: &SimulationConfig, bank: i32) -> BankPolicy {
     let Some(banks) = world.try_get::<PrivateBanks>() else {
         return BankPolicy::defaults(config);
     };
-    if banks.trade.contains(&bank) && controller_is_player(world, bank) {
+    if banks.trade.contains(&bank) {
         banks.policy[bank as usize]
     } else {
         BankPolicy::defaults(config)
@@ -488,7 +489,7 @@ impl Desk<'_> {
             .bank
             .iter()
             .copied()
-            .filter(|&b| banks.nation_of(b) == nation)
+            .filter(|&b| banks.nation_of(b) == nation && !fund_waits(self.world, self.config(), b))
             .collect();
         rows.sort_by_key(|&b| (std::cmp::Reverse(funds.coins[b as usize]), b));
         let mut left = count;

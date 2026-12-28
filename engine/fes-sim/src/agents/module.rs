@@ -9,6 +9,7 @@ use super::licenses::LicenseTable;
 use super::local_rule::LocalRule;
 use super::merchants::AgentTable;
 use super::player::PlayerState;
+use super::private_banks::types::set_type_policies;
 use super::research::{Research, ResearchTree};
 use super::seeding::{seed_column, seed_money};
 use super::ship::PlayerShip;
@@ -114,6 +115,7 @@ impl Module for AgentsModule {
             .draw_habits(seed, &db.config);
         let nodes = b.services.get::<NodeTable>().count();
         draw_new(&mut b.world, seed, nodes, &db.config.dispositions);
+        set_type_policies(&mut b.world, &db.config);
         let books = TradeBooks::at_start(b.world.get());
         b.world.add(books)?;
         register_systems(b)

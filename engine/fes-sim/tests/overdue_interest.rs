@@ -2,7 +2,9 @@
 //! (order W7, design 2026-12-26 sections 1 and 2).
 use crate::common;
 
-use common::banks::{found_player_company, fund_national_bank, player_at_branch};
+use common::banks::{
+    found_player_company, fund_national_bank, player_at_branch, without_bank_types,
+};
 use common::{assert_saved_and_loaded, build_sample, continent_count, continent_money};
 use fes_core::Fx;
 use fes_save::{read_save, write_save};
@@ -43,6 +45,7 @@ fn refs(sim: &Simulation) -> Refs<'_> {
 }
 
 fn set_every_rate(sim: &mut Simulation, permille: i64) {
+    without_bank_types(sim);
     let finance = sim.context_mut().world.get_mut::<FinanceState>();
     finance.lender_rate.fill(Fx::from_permille(permille).raw());
 }

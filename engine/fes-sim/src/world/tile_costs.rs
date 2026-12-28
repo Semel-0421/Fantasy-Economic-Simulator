@@ -46,7 +46,8 @@ impl WayCost {
         }
     }
 
-    pub(super) fn doubled_charge(&self) -> i64 {
+    /// The charge before it is rounded: 2000 are a silver a unit.
+    pub(crate) fn doubled_charge(&self) -> i64 {
         self.charge
     }
 

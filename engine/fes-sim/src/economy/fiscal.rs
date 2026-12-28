@@ -8,6 +8,7 @@ use super::fiscal_math::{
 };
 use super::{read_i32s, read_i64s, state_loans, write_i32s, write_i64s};
 use crate::agents::credit_system::{state_room, state_service_due, BOND_PLAYER_HOLDER};
+use crate::agents::local_rule::toll::pay_parts;
 use crate::agents::{BankState, BondTable};
 use crate::clock::{SimClock, WEEKS_PER_YEAR};
 use crate::context::SimContext;
@@ -390,14 +391,16 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::AgencyPenalty
         | K::StorageReimbursement
         | K::ProfitShare
-        | K::PartnerDistribution => ReceiptClass::Unexpected,
+        | K::PartnerDistribution
+        | K::TollPart => ReceiptClass::Unexpected,
     }
 }
 
-/// A coin leaving the wallet that is tax going back or being held.
+/// A coin leaving the wallet that is tax going back or being held, or the part of a toll that is
+/// not the state's.
 pub fn is_tax_outflow(kind: TransferKind, payee: Account) -> bool {
     match kind {
-        TransferKind::CompanyTaxRefund => true,
+        TransferKind::CompanyTaxRefund | TransferKind::TollPart => true,
         TransferKind::Transfer => matches!(payee, Account::CompanyTaxHold(_)),
         _ => false,
     }
@@ -514,6 +517,7 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     let db = Arc::clone(&s.database);
     let keep = db.config.fiscal.expect_keep_permille;
     let (turn, week) = (ctx.clock().turn, ctx.clock().week());
+    pay_parts(ctx);
     let receipts = week_receipts(&mut ctx.world);
     for (n, &net) in receipts.net_tax.iter().enumerate() {
         pledge_week(&mut ctx.world, &db.config, n, net);

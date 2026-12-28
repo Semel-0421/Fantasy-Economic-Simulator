@@ -194,6 +194,7 @@ impl JobState {
         }
         crate::agents::intermediation::arrears::record_job_debts(world, s.job_debts);
         world.journal.append(s.journal);
+        s.tolls_taken.settle(world);
         for (market, good, units) in s.household_deliveries {
             world
                 .price_evidence

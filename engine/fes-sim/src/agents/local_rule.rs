@@ -9,13 +9,53 @@ use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::state_loans::StateLoan;
 use crate::economy::HouseholdState;
+use crate::error::SimError;
+use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{Account, Record, TransferKind};
 use crate::world::{Component, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::WorldLevel;
+use fes_data::config::DispositionRules;
 use fes_data::SimulationConfig;
 use std::collections::BTreeSet;
+
+pub mod toll;
+
+/// One after the national review.
+pub const ORDER: i32 = sim_order::LATE + 31;
+
+/// `agents.local_rule`: once a year each house reviews what it rules.
+pub struct LocalRuleSystem;
+
+impl System for LocalRuleSystem {
+    fn id(&self) -> &'static str {
+        "agents.local_rule"
+    }
+
+    fn phase(&self) -> SimPhase {
+        SimPhase::Finance
+    }
+
+    fn order(&self) -> i32 {
+        ORDER
+    }
+
+    fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let rules = &ctx.services.database.config.dispositions;
+        if ctx.world.get::<LocalRule>().steps_are_sound(rules) {
+            return Ok(());
+        }
+        Err(SimError::Invalid("invalid saved step of a lord".into()))
+    }
+
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        if ctx.clock().is_new_year() && ctx.turn() > 0 {
+            toll::review(ctx);
+        }
+        Ok(())
+    }
+}
 
 /// Version 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +76,14 @@ pub struct LocalRule {
     /// By node: what the house had placed with its state, added up week by week, and what it gave.
     pub placed_sum: Vec<i64>,
     pub gifts_year: Vec<i64>,
+    /// By region: the lord's step on its toll, and the way he moved it last.
+    pub toll_step: Vec<i8>,
+    pub toll_dir: Vec<i8>,
+    /// By region: what it took in tolls since the first week of this year, and the year before.
+    pub toll_year: Vec<i64>,
+    pub toll_last: Vec<i64>,
+    /// By place: what it took in tolls this week.
+    pub toll_week: Vec<i64>,
     pub loans: Vec<StateLoan>,
 }
 
@@ -58,6 +106,11 @@ impl LocalRule {
             vote_dir: vec![0; nations],
             placed_sum: vec![0; nodes.count()],
             gifts_year: vec![0; nodes.count()],
+            toll_step: vec![0; nodes.count()],
+            toll_dir: vec![1; nodes.count()],
+            toll_year: vec![0; nodes.count()],
+            toll_last: vec![0; nodes.count()],
+            toll_week: vec![0; nodes.count()],
             loans: Vec::new(),
         }
     }
@@ -66,8 +119,10 @@ impl LocalRule {
         std::mem::swap(&mut self.income_last, &mut self.income_year);
         self.income_year.fill(0);
         std::mem::swap(&mut self.gate_income_last, &mut self.gate_income_year);
+        std::mem::swap(&mut self.toll_last, &mut self.toll_year);
         for year in [
             &mut self.gate_income_year,
+            &mut self.toll_year,
             &mut self.placed_sum,
             &mut self.gifts_year,
         ] {
@@ -84,14 +139,24 @@ impl LocalRule {
             &self.gate_income_last,
             &self.placed_sum,
             &self.gifts_year,
+            &self.toll_year,
+            &self.toll_last,
+            &self.toll_week,
         ];
         let (nations, nodes) = (self.stable_weeks.len(), self.income_year.len());
         let rows: BTreeSet<_> = self.loans.iter().map(StateLoan::key).collect();
         coins.into_iter().flatten().all(|&coins| coins >= 0)
             && self.stable_weeks.iter().all(|&weeks| weeks >= 0)
             && self.vote_dir.iter().all(|dir| (-1..=1).contains(dir))
+            && self.toll_dir.iter().all(|&dir| dir == -1 || dir == 1)
             && self.loans.iter().all(|loan| loan.is_sound(nations, nodes))
             && rows.len() == self.loans.len()
+    }
+
+    fn steps_are_sound(&self, rules: &DispositionRules) -> bool {
+        let most = toll::most_steps(rules);
+        let bounds = -most..=most;
+        self.toll_step.iter().all(|step| bounds.contains(step))
     }
 
     /// Whether every noble lends to its own nation; `nation_of` is by node.
@@ -122,6 +187,11 @@ impl Component for LocalRule {
         write_col(w, &self.vote_dir);
         write_col(w, &self.placed_sum);
         write_col(w, &self.gifts_year);
+        write_col(w, &self.toll_step);
+        write_col(w, &self.toll_dir);
+        write_col(w, &self.toll_year);
+        write_col(w, &self.toll_last);
+        write_col(w, &self.toll_week);
         let _ = w.write_i32(self.loans.len() as i32);
         for loan in &self.loans {
             loan.write(w);
@@ -138,6 +208,11 @@ impl Component for LocalRule {
         read_col(r, &mut self.vote_dir)?;
         read_col(r, &mut self.placed_sum)?;
         read_col(r, &mut self.gifts_year)?;
+        read_col(r, &mut self.toll_step)?;
+        read_col(r, &mut self.toll_dir)?;
+        read_col(r, &mut self.toll_year)?;
+        read_col(r, &mut self.toll_last)?;
+        read_col(r, &mut self.toll_week)?;
         let rows = u32::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
         self.loans = (0..rows)
             .map(|_| StateLoan::read(r))
@@ -169,6 +244,7 @@ fn earner(record: &Record) -> Option<i32> {
     let earned = match record.kind {
         TransferKind::Tax
         | TransferKind::CompanyTaxDistribution
+        | TransferKind::TollPart
         | TransferKind::Dividend
         | TransferKind::Interest => true,
         TransferKind::Transfer => {
@@ -214,7 +290,7 @@ fn placed(world: &WorldState) -> Vec<(i32, i64)> {
     lent.chain(held).collect()
 }
 
-fn add(column: &mut [i64], rows: Vec<(i32, i64)>) {
+fn add(column: &mut [i64], rows: impl IntoIterator<Item = (i32, i64)>) {
     for (row, coins) in rows {
         column[row as usize] += coins;
     }
@@ -237,7 +313,9 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     };
     let (earned, gates, gifts) = (week(earner), week(gate), week(giver));
     let placed = placed(&ctx.world);
+    let nodes = ctx.services.get::<NodeTable>();
     let rule = ctx.world.get_mut::<LocalRule>();
+    let tolls = toll::by_region(nodes, &rule.toll_week);
     add(&mut rule.income_year, earned);
     if closes {
         rule.close_year();
@@ -245,6 +323,8 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     add(&mut rule.gate_income_year, gates);
     add(&mut rule.gifts_year, gifts);
     add(&mut rule.placed_sum, placed);
+    add(&mut rule.toll_year, tolls);
+    rule.toll_week.fill(0);
 }
 
 #[cfg(test)]
@@ -287,9 +367,10 @@ mod tests {
                 (Account::Noble(1), 4_000, Transfer),
                 (Account::Group(0), 50_000, Dividend),
                 (state, 600_000, Interest),
+                (state, 7_000_000, TollPart),
             ],
         );
-        assert_eq!(books(ctx), (654_321, 9));
+        assert_eq!(books(ctx), (7_654_321, 9));
         week(
             ctx,
             2,
@@ -303,7 +384,7 @@ mod tests {
                 (Account::Noble(1), 1, BondSale),
             ],
         );
-        assert_eq!(books(ctx), (654_321, 9), "its own coins coming back");
+        assert_eq!(books(ctx), (7_654_321, 9), "its own coins coming back");
     }
 
     #[test]

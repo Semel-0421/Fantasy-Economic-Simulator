@@ -260,6 +260,7 @@ const FAILURES: &[(&str, &str)] = &[
     ("bank.auction_floor_permille,1001", "bank.auction_floor_permille must be between 0 and 1000."),
     ("policy.max_steps,20", "policy.step_permille x policy.max_steps must stay below 1000."),
     ("policy.max_steps,-1", "policy.step_permille x policy.max_steps must stay below 1000."),
+    ("lord.toll_max_steps,10", "lord.toll_step_permille x lord.toll_max_steps must stay below 1000."),
     ("demand.necessity_choke_permille,1000", "demand.necessity_choke_permille must be above 1000."),
     ("demand.max_cheap_permille,999", "demand.max_cheap_permille must be >= 1000."),
     ("households.q1.income_share_permille,0", "household income shares must be positive."),

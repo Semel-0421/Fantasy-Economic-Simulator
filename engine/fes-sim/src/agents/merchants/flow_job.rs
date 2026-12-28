@@ -3,6 +3,7 @@
 //! the per-unit charge and toll, as a share of the origin's stock within the node's pooled cargo
 //! capacity. Nodes, cells and routes run in order; the Burst job runs here as a plain loop.
 use crate::agents::credit::{Liens, PaidLot};
+use crate::agents::local_rule::toll::TollsTaken;
 use crate::economy::markets::is_sovereign;
 use crate::economy::markets::{InventoryBasis, LotBook, LotFill};
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
@@ -60,6 +61,7 @@ pub struct FlowJob<'a> {
     pub price: &'a [i32],
     pub node_float: &'a [i32],
     pub imports: &'a mut [i64],
+    pub tolls_taken: &'a mut TollsTaken,
 }
 
 #[cfg(test)]
@@ -733,6 +735,7 @@ impl FlowJob<'_> {
             turn,
         };
         assert_eq!(journal.transfer_buffered(record, cash, reserve), amount);
+        self.tolls_taken.add(node, amount);
     }
 
     /// A destination price in the origin's coin after the exchange fee.

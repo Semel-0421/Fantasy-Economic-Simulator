@@ -2,17 +2,19 @@
 //! farm needs only a week of its seed on the market.
 use super::cap_tests::with_investor;
 use super::*;
-use crate::agents::production::lines::OutputMarkets;
+use crate::agents::orders::DemandForecast;
+use crate::agents::production::lines::{find_nearest_market, OutputMarkets};
+use crate::economy::MarketStore;
 use crate::Simulation;
 use fes_core::GoodId;
-use fes_data::defs::{AidKind, RecipeDef};
+use fes_data::defs::{AidKind, RecipeDef, RecipeLine};
 
-fn world() -> Simulation {
+pub(crate) fn world() -> Simulation {
     crate::stats::journal_tests::fixture()
 }
 
 /// The node of the first facility: where the tests price goods.
-fn node(sim: &Simulation) -> i32 {
+pub(crate) fn node(sim: &Simulation) -> i32 {
     sim.world().get::<FacilityTable>().node[0]
 }
 
@@ -34,7 +36,7 @@ fn set_price(sim: &mut Simulation, good: i32, price: i32) {
 }
 
 /// The first facility type whose recipe has an aid of `kind` and whose outputs all sell nearby.
-fn def_with(sim: &Simulation, kind: AidKind) -> FacilityDef {
+pub(crate) fn def_with(sim: &Simulation, kind: AidKind) -> FacilityDef {
     def_where(sim, kind, |_| true)
 }
 
@@ -64,11 +66,12 @@ fn margin(sim: &mut Simulation, def: &FacilityDef) -> i64 {
     let db = (*sim.context().services.database).clone();
     let at = node(sim);
     with_investor(sim, &db, |i| {
-        i.unit_margin(&i.site_at(at), db.starting_recipe(def.index))
+        i.site_at(at)
+            .unit_margin(db.starting_recipe(def.index), Terms::PLAIN)
     })
 }
 
-fn price_aid(sim: &mut Simulation, def: &FacilityDef, price: i32) {
+pub(crate) fn price_aid(sim: &mut Simulation, def: &FacilityDef, price: i32) {
     let aids = sim.context().services.database.recipes
         [def.method(sim.context().services.database.era()).recipe]
         .aids
@@ -79,7 +82,7 @@ fn price_aid(sim: &mut Simulation, def: &FacilityDef, price: i32) {
 }
 
 /// Every output at 1,000 and its next grade `gap` above.
-fn price_grades(sim: &mut Simulation, def: &FacilityDef, gap: i32) {
+pub(crate) fn price_grades(sim: &mut Simulation, def: &FacilityDef, gap: i32) {
     let outputs = sim.context().services.database.recipes
         [def.method(sim.context().services.database.era()).recipe]
         .outputs
@@ -139,7 +142,7 @@ fn a_grade_gap_past_the_input_cap_buys_nothing() {
 
 /// Every market `def` at `at` would buy and sell at is empty at the base price and the full plan, but for
 /// `weeks` of each input.
-pub(super) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
+pub(crate) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
     let recipe = sim.context().services.database.starting_recipe(def.index);
     open_markets_of(sim, at, &recipe.clone(), weeks);
 }
@@ -204,9 +207,7 @@ fn a_farm_is_wanted_with_a_week_of_seed_on_the_market() {
     let at = node(&sim);
     // Two weeks of each input in stock, short of the four asked of other inputs.
     open_markets(&mut sim, at, &def, 2);
-    assert!(with_investor(&mut sim, &db, |i| i.wanted(
-        &i.site_at(at),
-        db.starting_recipe(def.index),
-        Fx::ONE
-    )));
+    assert!(with_investor(&mut sim, &db, |i| i
+        .site_at(at)
+        .wanted(db.starting_recipe(def.index), Fx::ONE)));
 }

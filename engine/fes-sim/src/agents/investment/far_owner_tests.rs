@@ -5,8 +5,11 @@ use super::cap_tests::with_investor;
 use super::*;
 use crate::agents::bank_system::auction_rule_tests::two_nations;
 use crate::agents::credit::BondTable;
+use crate::agents::production::lines::{find_nearest_market, OutputMarkets};
+use crate::economy::MarketStore;
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::free_data_dir;
+use fes_data::defs::RecipeLine;
 use fes_data::FileDataSource;
 
 /// Weeks of inputs on the markets: enough for the highest level.

@@ -2,8 +2,9 @@
 use super::aid_tests::{open_markets, open_markets_of};
 use super::cap_tests::with_investor;
 use super::*;
+use crate::economy::MarketStore;
 use crate::Simulation;
-use fes_core::GoodId;
+use fes_core::{GoodId, QualityGrade};
 
 /// Two bakeries of one owner at one place, the second on its method of era 2.
 struct Bakeries {

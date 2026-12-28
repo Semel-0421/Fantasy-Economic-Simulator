@@ -384,6 +384,8 @@ mod tests {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
+            method: 1,
+            method_turn: -1,
         });
         facilities.group[facility] = TRADER;
         world.add(facilities).unwrap();

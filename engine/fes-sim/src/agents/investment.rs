@@ -33,7 +33,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, GoodId, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
-use fes_data::defs::{AidKind, FacilityDef, RecipeLine};
+use fes_data::defs::{AidKind, FacilityDef, RecipeDef, RecipeLine};
 use fes_data::SimulationConfig;
 use std::borrow::Cow;
 
@@ -108,16 +108,6 @@ pub(crate) fn has_crop(world: &WorldState, f: usize) -> bool {
     world
         .try_get::<crate::seasons::crops::StandingCrops>()
         .is_some_and(|crops| crops.is_standing(f))
-}
-
-impl FacilityTable {
-    /// C# `FacilityTable.ChangeUse` (the unsaved `UseChanges` counter is not needed: Rust
-    /// production rebuilds its lines every turn).
-    pub fn change_use(&mut self, f: usize, def_index: i32) {
-        self.def_index[f] = def_index;
-        self.level[f] = 1;
-        self.repurposable[f] = 0;
-    }
 }
 
 /// The best use of a group's money so far: a facility to expand, or else a type to found.
@@ -343,12 +333,21 @@ impl Investor<'_> {
         self.site(node, Cow::Borrowed(&self.sys.used))
     }
 
-    /// The node of facility `f` once it has become a `def`.
-    fn site_after(&self, f: usize, def: &FacilityDef) -> Site<'_> {
+    /// A workshop of type `def` founded at `node`, and facility `f` changed into one.
+    fn new_site(&self, node: i32, def: i32) -> SeedSite {
+        SeedSite::new_at(self.world, node, def, self.db.starting_method(def))
+    }
+
+    fn changed_site(&self, f: usize, def: i32) -> SeedSite {
+        SeedSite::of(self.world, f, def, self.db.starting_method(def))
+    }
+
+    /// The node of facility `f` once it runs `recipe`.
+    fn site_after(&self, f: usize, recipe: &RecipeDef) -> Site<'_> {
         let facilities = self.world.get::<FacilityTable>();
         let node = facilities.node[f];
         let rows = &self.sys.facilities_at[node as usize];
-        let used = GoodsUsed::after_change(self.db, facilities, rows, (f, def));
+        let used = GoodsUsed::after_change(self.db, facilities, rows, (f, recipe));
         self.site(node, Cow::Owned(used))
     }
 
@@ -510,15 +509,16 @@ impl Investor<'_> {
                 continue;
             }
             let at = facilities.level[f];
+            let recipe = facilities.recipe_of(self.db, f);
             let cost = expansion_cost(def, at, config);
             if cost > cash
                 || !expansion_possible(def, at, config)
-                || !self.wanted(&site, def, output_scale(at + 1, config))
+                || !self.wanted(&site, recipe, output_scale(at + 1, config))
             {
                 continue;
             }
             let step = output_scale(at + 1, config) - output_scale(at, config);
-            let gain = step.mul_int(self.unit_margin(&site, def))
+            let gain = step.mul_int(self.unit_margin(&site, recipe))
                 - config.facility_upkeep[def.tier as usize];
             if self.better(gain, cost, best, cash) {
                 *best = Project {
@@ -572,9 +572,8 @@ impl Investor<'_> {
                 continue;
             }
             let current = &self.db.facilities[facilities.def_index[f] as usize];
-            let now = self
-                .facility_gain(&site, current, facilities.level[f])
-                .max(0);
+            let runs = (current, facilities.recipe_of(self.db, f));
+            let now = self.facility_gain(&site, runs, facilities.level[f]).max(0);
             let adds = full && !counts_toward_node_cap(current.tier);
             self.weigh_uses_of(f, (now, cash), adds, seeds, best);
         }
@@ -595,18 +594,16 @@ impl Investor<'_> {
             let Some(seed) = seeds.use_of(self.db, f, def.index) else {
                 continue;
             };
-            let Some(fee) = first_fee(
-                self.world,
-                self.services,
-                SeedSite::of(self.world, f, def.index),
-            ) else {
+            let Some(fee) = first_fee(self.world, self.services, self.changed_site(f, def.index))
+            else {
                 continue; // no right for sale
             };
             if fee > 0 && self.world.get::<FacilityTable>().cash[f] < 0 {
                 continue; // the fee's coins would not buy it
             }
             let cost = repurpose_cost(def, &self.db.config) + seed + fee;
-            let gain = self.facility_gain(&site, def, 1) - now;
+            let gain =
+                self.facility_gain(&site, (def, self.db.starting_recipe(def.index)), 1) - now;
             if self.better(gain, cost, best, cash) {
                 *best = Project {
                     facility: f as i32,
@@ -621,9 +618,14 @@ impl Investor<'_> {
         }
     }
 
-    fn facility_gain(&self, site: &Site, def: &FacilityDef, level: i32) -> i64 {
+    fn facility_gain(
+        &self,
+        site: &Site,
+        (def, recipe): (&FacilityDef, &RecipeDef),
+        level: i32,
+    ) -> i64 {
         let config = &self.db.config;
-        output_scale(level, config).mul_int(self.unit_margin(site, def))
+        output_scale(level, config).mul_int(self.unit_margin(site, recipe))
             - config.facility_upkeep[def.tier as usize] * i64::from(level)
     }
 
@@ -648,11 +650,8 @@ impl Investor<'_> {
             let Some(seed) = seeds.new_type(self.db, def.index) else {
                 continue;
             };
-            let Some(fee) = first_fee(
-                self.world,
-                self.services,
-                SeedSite::new_at(self.world, node, def.index),
-            ) else {
+            let Some(fee) = first_fee(self.world, self.services, self.new_site(node, def.index))
+            else {
                 continue; // no right for sale
             };
             let building = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
@@ -660,7 +659,7 @@ impl Investor<'_> {
             if cost > cash {
                 continue;
             }
-            let gain = self.unit_margin(&site, def) - config.facility_upkeep[tier];
+            let gain = self.facility_gain(&site, (def, self.db.starting_recipe(def.index)), 1);
             if self.better(gain, cost, best, cash) {
                 *best = Project {
                     facility: -1,
@@ -692,7 +691,7 @@ impl Investor<'_> {
                 && fits
                 && allowed(def, self.nodes, node)
                 && self.is_known(def, group, node)
-                && self.wanted(&site, def, Fx::ONE)
+                && self.wanted(&site, self.db.starting_recipe(def.index), Fx::ONE)
         })
     }
 
@@ -713,8 +712,9 @@ impl Investor<'_> {
                 && !(adds && counts_toward_node_cap(def.tier))
                 && may_stand(def, self.nodes, node)
                 && self.is_known(def, group, node);
-            let site = fits.then(|| self.site_after(f, def))?;
-            self.wanted(&site, def, Fx::ONE).then_some((def, site))
+            let recipe = self.db.starting_recipe(def.index);
+            let site = fits.then(|| self.site_after(f, recipe))?;
+            self.wanted(&site, recipe, Fx::ONE).then_some((def, site))
         })
     }
 
@@ -739,7 +739,7 @@ impl Investor<'_> {
             let tier = def.tier as usize;
             let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
             if cost <= cash && needs_seed(db, def.index) {
-                let site = SeedSite::new_at(self.world, node, def.index);
+                let site = self.new_site(node, def.index);
                 seeds.new.insert(def.index, self.seed_quote(site));
             }
         }
@@ -771,7 +771,7 @@ impl Investor<'_> {
                 .map(|(def, _)| def)
                 .filter(|def| repurpose_cost(def, config) <= cash && needs_seed(db, def.index));
             for def in seeded {
-                let quote = self.seed_quote(SeedSite::of(self.world, f, def.index));
+                let quote = self.seed_quote(self.changed_site(f, def.index));
                 // Seed coins on a negative cash (a loaded save) would not buy it: out.
                 let quote = quote.filter(|&q| q == 0 || facilities.cash[f] >= 0);
                 seeds.uses.insert((f, def.index), quote);
@@ -803,9 +803,9 @@ impl Investor<'_> {
             if project.seed > 0 && self.world.get::<FacilityTable>().cash[f] < 0 {
                 return false;
             }
-            SeedSite::of(self.world, f, project.def)
+            self.changed_site(f, project.def)
         } else {
-            SeedSite::new_at(self.world, node, project.def)
+            self.new_site(node, project.def)
         };
         let quote = seed_cost(
             self.world,
@@ -820,9 +820,11 @@ impl Investor<'_> {
     fn repurpose(&mut self, group: i32, project: &Project) {
         let f = project.facility as usize;
         self.world.facility_basis.reset(f);
-        self.world
-            .get_mut::<FacilityTable>()
-            .change_use(f, project.def);
+        self.world.get_mut::<FacilityTable>().change_use(
+            f,
+            project.def,
+            self.db.starting_method(project.def),
+        );
         consign_unused_store(self.world, self.db, self.nodes, f);
         withdraw_facility(self.world, self.events, self.turn, f);
         let first = project.first_costs();
@@ -924,10 +926,9 @@ impl Investor<'_> {
     /// A week's output of one level one facility at what it brings where it sells, less its inputs
     /// where it buys them, run with its aid or without, whichever earns more (aid redesign 5.2);
     /// 0 when an input is not in reach, as it cannot run.
-    fn unit_margin(&self, site: &Site, def: &FacilityDef) -> i64 {
+    fn unit_margin(&self, site: &Site, recipe: &RecipeDef) -> i64 {
         let config = &self.db.config;
         let markets = self.world.get::<MarketStore>();
-        let recipe = &self.db.recipes[def.method(self.db.era()).recipe];
         let roads = self.services.get();
         let cost = |lines: &[RecipeLine]| -> Option<i64> {
             let price = |good| input_price(self.nodes, markets, roads, site.node, good);
@@ -970,10 +971,9 @@ impl Investor<'_> {
         aided.map_or(unaided, |aided| aided.max(unaided)) - inputs
     }
 
-    fn wanted(&self, site: &Site, def: &FacilityDef, scale: Fx) -> bool {
+    fn wanted(&self, site: &Site, recipe: &RecipeDef, scale: Fx) -> bool {
         let node = site.node;
         let markets = self.world.get::<MarketStore>();
-        let recipe = &self.db.recipes[def.method(self.db.era()).recipe];
         let min_plan = self.db.config.investment_min_plan.raw();
         for (i, line) in recipe.outputs.iter().enumerate() {
             let Some((at, cell, _)) = site.sold_at.find(node, line.good) else {
@@ -1048,7 +1048,12 @@ pub(crate) fn founding_cost(
     (db, services): (&GameDatabase, &Services),
     project: &Founding,
 ) -> Option<(i64, FirstCosts)> {
-    let site = SeedSite::new_at(world, project.node, project.def_index);
+    let site = SeedSite::new_at(
+        world,
+        project.node,
+        project.def_index,
+        db.starting_method(project.def_index),
+    );
     let first = FirstCosts::quote(world, (db, services), site, Founder::Owner)?;
     let stake = if family_at_node(world, project.node) < 0 {
         db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
@@ -1115,6 +1120,8 @@ pub(crate) fn found_facility(
         level: 1,
         efficiency: Fx::ONE,
         cash: 0,
+        method: db.starting_method(def_index),
+        method_turn: -1,
     });
     facilities.group[id] = group;
     // This payment combines the building and land. A partial payment has no allocation.
@@ -1150,6 +1157,8 @@ mod cap_tests;
 mod far_owner_tests;
 #[cfg(test)]
 mod margin_tests;
+#[cfg(test)]
+mod method_tests;
 #[cfg(test)]
 mod plan_tests;
 #[cfg(test)]

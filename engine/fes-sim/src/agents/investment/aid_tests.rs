@@ -5,7 +5,7 @@ use super::*;
 use crate::agents::production::lines::OutputMarkets;
 use crate::Simulation;
 use fes_core::GoodId;
-use fes_data::defs::AidKind;
+use fes_data::defs::{AidKind, RecipeDef};
 
 fn world() -> Simulation {
     crate::stats::journal_tests::fixture()
@@ -39,11 +39,7 @@ fn def_with(sim: &Simulation, kind: AidKind) -> FacilityDef {
 }
 
 /// `def_with`, of a recipe that also passes `keep`.
-fn def_where(
-    sim: &Simulation,
-    kind: AidKind,
-    keep: impl Fn(&fes_data::defs::RecipeDef) -> bool,
-) -> FacilityDef {
+fn def_where(sim: &Simulation, kind: AidKind, keep: impl Fn(&RecipeDef) -> bool) -> FacilityDef {
     let db = &sim.context().services.database;
     db.facilities
         .iter()
@@ -58,7 +54,7 @@ fn def_where(
 }
 
 /// Whether an output of `r` may move a grade up under its inputs' lowest grade.
-fn may_grade_up(r: &fes_data::defs::RecipeDef) -> bool {
+fn may_grade_up(r: &RecipeDef) -> bool {
     let cap = r.inputs.iter().map(|l| l.good.grade()).min();
     let cap = cap.unwrap_or(fes_core::QualityGrade::Best);
     r.outputs.iter().any(|l| l.good.grade() < cap)
@@ -67,7 +63,9 @@ fn may_grade_up(r: &fes_data::defs::RecipeDef) -> bool {
 fn margin(sim: &mut Simulation, def: &FacilityDef) -> i64 {
     let db = (*sim.context().services.database).clone();
     let at = node(sim);
-    with_investor(sim, &db, |i| i.unit_margin(&i.site_at(at), def))
+    with_investor(sim, &db, |i| {
+        i.unit_margin(&i.site_at(at), db.starting_recipe(def.index))
+    })
 }
 
 fn price_aid(sim: &mut Simulation, def: &FacilityDef, price: i32) {
@@ -142,8 +140,13 @@ fn a_grade_gap_past_the_input_cap_buys_nothing() {
 /// Every market `def` at `at` would buy and sell at is empty at the base price and the full plan, but for
 /// `weeks` of each input.
 pub(super) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
+    let recipe = sim.context().services.database.starting_recipe(def.index);
+    open_markets_of(sim, at, &recipe.clone(), weeks);
+}
+
+/// `open_markets` for what `recipe` takes and yields.
+pub(super) fn open_markets_of(sim: &mut Simulation, at: i32, recipe: &RecipeDef, weeks: i32) {
     let ctx = sim.context_mut();
-    let recipe = &ctx.services.database.recipes[def.method(ctx.services.database.era()).recipe];
     let nodes = ctx.services.get::<NodeTable>();
     let markets = ctx.world.get::<MarketStore>();
     let sold_at = OutputMarkets::of(&ctx.services, markets, ctx.world.get());
@@ -203,7 +206,7 @@ fn a_farm_is_wanted_with_a_week_of_seed_on_the_market() {
     open_markets(&mut sim, at, &def, 2);
     assert!(with_investor(&mut sim, &db, |i| i.wanted(
         &i.site_at(at),
-        &def,
+        db.starting_recipe(def.index),
         Fx::ONE
     )));
 }

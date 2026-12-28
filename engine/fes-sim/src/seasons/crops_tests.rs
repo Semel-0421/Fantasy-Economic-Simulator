@@ -258,6 +258,8 @@ fn a_sold_facility_keeps_only_the_book_cost_of_its_crop() {
                 level: 1,
                 efficiency: Fx::ONE,
                 cash: 0,
+                method: 1,
+                method_turn: -1,
             });
             facilities.group[id] = 1;
             crops.grow(f, GRAIN, 10, Some(first));

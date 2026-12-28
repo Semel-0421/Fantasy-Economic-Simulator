@@ -1,7 +1,7 @@
 //! A world that holds four eras and starts in the first: what no nation knows does not stand, is
 //! not founded and is not asked for, until its door opens (era change U1 to U3, L4, C3, T3).
 use crate::common;
-use common::eras::{build_in, build_with, fund, know, know_one, mid, shelve};
+use common::eras::{build_in, build_with, fund, know, know_all, know_one, mid, shelve};
 use common::{assert_conserved, assert_saved_and_loaded, sample_config};
 use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -88,13 +88,6 @@ fn nation_count(sim: &Simulation) -> i32 {
 fn market_of(markets: &MarketStore, cell: usize) -> i32 {
     let starts = &markets.market_cell_start;
     starts.partition_point(|&start| start as usize <= cell) as i32 - 1
-}
-
-/// Finishes every node up to `era` in every nation.
-fn know_all(sim: &mut Simulation, era: u8) {
-    for nation in 0..nation_count(sim) {
-        know(sim, nation, era);
-    }
 }
 
 #[test]

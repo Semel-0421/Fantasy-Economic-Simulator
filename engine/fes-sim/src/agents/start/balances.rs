@@ -30,7 +30,7 @@ pub(crate) fn seed(
     let cash = (0..facilities.count())
         .map(|f| {
             let def = &db.facilities[facilities.def_index[f] as usize];
-            let recipe = &db.recipes[def.method(db.era()).recipe];
+            let recipe = facilities.recipe_of(db, f);
             let scale = output_scale(facilities.level[f], &db.config);
             let inputs: i64 = recipe
                 .inputs
@@ -48,7 +48,7 @@ pub(crate) fn seed(
                 .sum();
             let upkeep =
                 db.config.facility_upkeep[def.tier as usize] * i64::from(facilities.level[f]);
-            let season = seasonal_output(db, facilities.def_index[f]).map_or(0, |good| {
+            let season = seasonal_output(db, recipe).map_or(0, |good| {
                 let weeks = weeks_to_season_end(calendar, facilities.node[f], good);
                 let worth: i64 = recipe
                     .outputs

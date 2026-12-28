@@ -15,6 +15,7 @@ mod preview_fullscale;
 
 mod agents_society;
 mod bank_commands;
+mod bank_types;
 mod build;
 mod bulk_carriage;
 mod chronicle;

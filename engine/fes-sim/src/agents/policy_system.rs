@@ -6,8 +6,8 @@ use super::asset_prices::facility_value;
 use super::eras::is_known;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::groups::{
-    is_bank, GroupTable, KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_MERCHANT_ESTATE,
-    KIND_STATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER,
+    is_bank, GroupTable, HABIT_CALCULATING, HABIT_CUSTOMARY, KIND_CARRIER, KIND_CLOSED_COMPANY,
+    KIND_MERCHANT_ESTATE, KIND_STATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use super::intermediation::tax::{CompanyTaxLedger, NationalTaxRate};
 use super::local_rule::toll::refresh_tolls;
@@ -290,6 +290,8 @@ impl<'a> Review<'a> {
         let count = self.world.get::<GroupTable>().count();
         self.tilt = vec![0; count];
         self.lobbied = vec![0; count];
+        let groups = self.world.get_mut::<GroupTable>();
+        groups.draw_habits(self.seed, config);
         for g in 0..count {
             let last = &mut self.world.get_mut::<PolicyState>().last_worth;
             if g < last.len() && last[g] > 0 && worth[g] < last[g] {
@@ -318,7 +320,7 @@ impl<'a> Review<'a> {
                 continue;
             }
             self.get(g as i32, nation).assets += cash.max(0);
-            if player != 0 || cash <= 0 || business_blocked {
+            if player != 0 || cash <= 0 || business_blocked || !self.pays_lobby(g, nation) {
                 continue;
             }
             let spend = config.npc_lobby_share.mul_int(cash);
@@ -332,13 +334,33 @@ impl<'a> Review<'a> {
         }
     }
 
+    /// O1: owners pay for lobbying out of custom; a calculating one only when it weighed enough
+    /// last year not to ride free, a frugal one never.
+    fn pays_lobby(&self, g: usize, nation: i32) -> bool {
+        let policy = self.world.get::<PolicyState>();
+        match self.world.get::<GroupTable>().aid_habit[g] {
+            HABIT_CUSTOMARY => true,
+            HABIT_CALCULATING => {
+                let own = policy.last_group_influence.get(g).copied().unwrap_or(0);
+                let least = self.config.dispositions.free_ride_permille;
+                own * 1000 >= least * policy.last_influence[nation as usize]
+            }
+            _ => false,
+        }
+    }
+
     fn weigh(&mut self, year: i32) {
         let policy = self.world.get::<PolicyState>();
         let nations = policy.nation_count;
         let mut votes = Votes::new(policy);
+        let mut home = vec![0; self.lobbied.len()];
         for h in &self.holdings {
-            self.count_holding(h, &mut votes);
+            let influence = self.count_holding(h, &mut votes);
+            if self.is_home(h) {
+                home[h.group as usize] = influence;
+            }
         }
+        self.world.get_mut::<PolicyState>().last_group_influence = home;
         let lobbying = self.world.get::<PolicyState>().lobbying.clone();
         for e in &lobbying {
             self.count_lobbying(e, &mut votes);
@@ -349,13 +371,19 @@ impl<'a> Review<'a> {
         }
     }
 
-    fn count_holding(&self, h: &Holding, votes: &mut Votes) {
+    fn is_home(&self, h: &Holding) -> bool {
+        let groups = self.world.get::<GroupTable>();
+        self.nation_of(groups.node[h.group as usize]) == h.nation
+    }
+
+    /// Counts what a holding wants and returns its influence.
+    fn count_holding(&self, h: &Holding, votes: &mut Votes) -> i64 {
         let config = self.config;
         let groups = self.world.get::<GroupTable>();
         let g = h.group as usize;
         let mut influence =
             config.influence_asset_weight.mul_int(h.assets) + h.jobs * config.influence_per_job;
-        if self.nation_of(groups.node[g]) == h.nation {
+        if self.is_home(h) {
             influence += config.influence_lobby_weight.mul_int(self.lobbied[g]);
         }
         let n = h.nation as usize;
@@ -370,7 +398,7 @@ impl<'a> Review<'a> {
             votes.tolls[n] += influence;
             votes.prices[n] += influence;
             votes.all_goods[n] += influence;
-            return;
+            return influence;
         }
         let tilt = self.tilt[g];
         let trade = h.output_value + h.input_value;
@@ -381,6 +409,7 @@ impl<'a> Review<'a> {
         } + tilt;
         votes.tolls[n] += Fx::from_raw(clamp(toll)).mul_int(influence);
         self.count_goods(h, tilt, influence, votes);
+        influence
     }
 
     fn count_goods(&self, h: &Holding, tilt: i64, influence: i64, votes: &mut Votes) {

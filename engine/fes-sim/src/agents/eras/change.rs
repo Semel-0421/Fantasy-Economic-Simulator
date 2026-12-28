@@ -1,11 +1,12 @@
 //! A workshop takes up another method of its type (era change M3 to M5, M7, M8).
 use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::OWNER_BANK;
-use crate::agents::input_store::consign_unused_store;
+use crate::agents::input_store::{consign_unused_store, InputStore};
 use crate::agents::investment::{output_scale, repurpose_cost};
 use crate::agents::production::bankruptcy::has_open_commitments;
 use crate::agents::production::machines::Machines;
-use crate::agents::recipe_profit::RecipeSite;
+use crate::agents::production::seed::{Basket, SeedTaken};
+use crate::agents::recipe_profit::enough_of;
 use crate::agents::requests::settle::withdraw_facility;
 use crate::agents::research::usable;
 use crate::agents::FacilityTable;
@@ -18,7 +19,6 @@ use crate::world::{NodeBanks, WorldState};
 use fes_core::GoodId;
 use fes_data::config::EraRules;
 use fes_data::defs::Method;
-use std::borrow::Cow;
 
 /// What a change of method moves.
 pub struct EraCtx<'a> {
@@ -187,14 +187,21 @@ fn open_method(world: &WorldState, services: &Services, f: usize, to: u8) -> Res
         .ok_or(Shut::NotFinished)
 }
 
-/// Whether workshop `f` can go on by its method for some weeks: if not, a way back to an older one
-/// waits for nothing.
-fn has_failed_input(world: &WorldState, services: &Services, f: usize) -> bool {
+/// Whether an input that workshop `f` cannot run without has failed: its own store and the shelves
+/// it buys from hold too little of it, in any grade. Its method then earns nothing, and a way back
+/// to an older one waits for nothing.
+pub(crate) fn has_failed_input(world: &WorldState, services: &Services, f: usize) -> bool {
     let (db, facilities) = (&services.database, world.get::<FacilityTable>());
-    let place = (facilities.node[f], world.get::<SimClock>().turn);
-    let site = RecipeSite::new((world, services), db, place, Cow::default());
+    let recipe = facilities.recipe_of(db, f);
     let scale = output_scale(facilities.level[f], &db.config);
-    !site.inputs_at_hand(facilities.recipe_of(db, f), scale, Some(f))
+    let store = world.get::<InputStore>();
+    let promised = SeedTaken::new();
+    let mut basket = Basket::new(world, services, (f, facilities.node[f]), &promised);
+    recipe.inputs.iter().any(|line| {
+        let held = store.held_in_any_grade(f, line.good.0);
+        let need = enough_of(recipe, line, scale) - held;
+        basket.add(line.good, need.max(0)) > 0
+    })
 }
 
 /// The rest between two changes of one workshop, then the room at its place.

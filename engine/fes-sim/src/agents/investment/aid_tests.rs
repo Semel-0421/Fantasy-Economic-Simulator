@@ -142,7 +142,7 @@ fn a_grade_gap_past_the_input_cap_buys_nothing() {
 
 /// Every market `def` at `at` would buy and sell at is empty at the base price and the full plan, but for
 /// `weeks` of each input.
-pub(crate) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
+pub(super) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
     let recipe = sim.context().services.database.starting_recipe(def.index);
     open_markets_of(sim, at, &recipe.clone(), weeks);
 }

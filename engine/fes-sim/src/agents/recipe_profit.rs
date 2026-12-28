@@ -1,9 +1,9 @@
 //! What a recipe earns a week at a place and whether it is worth running there, for whoever weighs
 //! one: an investor, an owner who thinks of another method, a screen.
-use super::input_store::InputStore;
 use super::investment::output_scale;
 use super::orders::DemandForecast;
 use super::production::lines::{find_nearest_market, input_price, GoodsUsed, OutputMarkets};
+use super::production::seed::is_seed;
 use crate::context::Services;
 use crate::economy::MarketStore;
 use crate::seasons::offer::{free_stock, kept_weeks};
@@ -158,30 +158,32 @@ impl<'a> RecipeSite<'a> {
                 return false;
             }
         }
-        self.inputs_at_hand(recipe, scale, None)
+        self.inputs_at_hand(recipe, scale)
     }
 
-    /// Whether the nearest markets, with the store of facility `store_of`, hold some weeks of
-    /// every input `recipe` cannot run without.
-    pub fn inputs_at_hand(&self, recipe: &RecipeDef, scale: Fx, store_of: Option<usize>) -> bool {
+    /// Whether the nearest markets hold some weeks of every input `recipe` cannot run without.
+    fn inputs_at_hand(&self, recipe: &RecipeDef, scale: Fx) -> bool {
         let markets = self.world.get::<MarketStore>();
-        let store = self.world.get::<InputStore>();
         let nodes = self.services.get::<NodeTable>();
         recipe.inputs.iter().all(|line| {
             let nearest = find_nearest_market(nodes, markets, self.node, line.good.0);
             let on_sale = nearest.map_or(0, |(_, cell)| {
                 i64::from(markets.stock[cell]) + i64::from(markets.owned_units(cell))
             });
-            let held = store_of.map_or(0, |f| store.held_in_any_grade(f, line.good.0));
-            // A farm's seed is asked for one week: its harvest feeds it after that.
-            let seed = recipe
-                .outputs
-                .iter()
-                .any(|o| o.good.base_index() == line.good.base_index());
-            let weeks = if seed { 1 } else { INPUT_WEEKS_AT_HAND };
-            on_sale + held >= scale.mul_int(i64::from(line.quantity)) * weeks
+            on_sale >= enough_of(recipe, line, scale)
         })
     }
+}
+
+/// The units of input `line` that count as at hand for runs of `recipe` at `scale`: some weeks of
+/// it, but one of a farm's seed, as its harvest feeds it after that.
+pub(crate) fn enough_of(recipe: &RecipeDef, line: &RecipeLine, scale: Fx) -> i64 {
+    let weeks = if is_seed(recipe, line) {
+        1
+    } else {
+        INPUT_WEEKS_AT_HAND
+    };
+    scale.mul_int(i64::from(line.quantity)) * weeks
 }
 
 #[cfg(test)]

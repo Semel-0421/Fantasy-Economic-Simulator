@@ -136,7 +136,7 @@ pub fn seed_cost(
 
 /// What a facility would buy from the shelves in reach now, as `ProductionJob::buy_from` buys:
 /// nearest market first, its own lots for nothing, the road paid for every unit.
-pub(super) struct Basket<'a> {
+pub(crate) struct Basket<'a> {
     world: &'a WorldState,
     services: &'a Services,
     buyer: Account,

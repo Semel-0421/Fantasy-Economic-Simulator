@@ -177,3 +177,14 @@ the directories were compared file by file.
 | world.start_mark | equal | equal | 8 | equal | 8 |
 | world.tile_roads | equal | equal | 1932 | equal | 1932 |
 | world.works | equal | equal | 228 | equal | 228 |
+
+### Added with Task 2: `stats.history`
+
+`Simulation::save` adds the section `stats.history` to those of the world, and the helper above did not see it. Both
+commits were run once more with a helper that reads the sections back from the bytes of `sim.save()` (its text is in
+the report of Task 2). All sections are equal, 76 of 76 in `sample` with 1 and with 8 workers and 77 of 77 in `free`.
+Bytes, here and above: the section with the four bytes of its version.
+
+| Section | sample, 1 worker | sample, 8 workers | bytes | free | bytes |
+|---|---|---|---|---|---|
+| stats.history | equal | equal | 1202844 | equal | 2783106 |

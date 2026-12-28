@@ -39,6 +39,7 @@ mod credibility_standard;
 mod credibility_state;
 mod credibility_views;
 mod deferred_settlement;
+mod dispositions_types;
 mod economy_health;
 mod era_start_vehicle;
 mod eras_shut;

@@ -21,6 +21,7 @@ use crate::context::SimContext;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
 use fes_core::Fx;
+use fes_data::config::{INVEST_SHARE_BOUNDS, LOAN_OFFSET_BOUNDS, TERM_MARGIN_BOUNDS};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
@@ -89,16 +90,16 @@ pub struct BankPolicy {
 
 /// The lowest and highest policy a controlling player may set.
 pub const POLICY_MIN: BankPolicy = BankPolicy {
-    term_margin_permille: 0,
-    loan_rate_offset_permille: -200,
+    term_margin_permille: TERM_MARGIN_BOUNDS.0,
+    loan_rate_offset_permille: LOAN_OFFSET_BOUNDS.0,
     dividend_permille: 0,
-    invest_share_permille: 0,
+    invest_share_permille: INVEST_SHARE_BOUNDS.0,
 };
 pub const POLICY_MAX: BankPolicy = BankPolicy {
-    term_margin_permille: 500,
-    loan_rate_offset_permille: 200,
+    term_margin_permille: TERM_MARGIN_BOUNDS.1,
+    loan_rate_offset_permille: LOAN_OFFSET_BOUNDS.1,
     dividend_permille: 1000,
-    invest_share_permille: 100,
+    invest_share_permille: INVEST_SHARE_BOUNDS.1,
 };
 
 impl BankPolicy {

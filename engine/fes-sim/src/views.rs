@@ -2,6 +2,7 @@
 //! built from the components that own the data, and holds no reference into the world.
 mod coinage;
 mod credibility;
+mod dispositions;
 mod eras;
 mod fiscal;
 mod metals;
@@ -11,6 +12,7 @@ pub use credibility::{
     buy_hoard_quote, credibility, sell_hoard_quote, ContinentMoney, CredibilityView, HoardCounter,
     HoardQuote, HoardRow, MoneyRow, NationCredibility,
 };
+pub use dispositions::{dispositions, DispositionsView, GroupLine, HouseLine};
 pub use eras::{method_view, MethodView};
 pub use fiscal::{FiscalView, NationFiscal};
 pub(crate) use metals::current_metals;

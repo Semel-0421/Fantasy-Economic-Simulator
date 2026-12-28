@@ -18,6 +18,11 @@ pub fn trait_of(personality: i32, occupation: i32) -> u8 {
     (personality * PERSONALITIES + occupation) as u8
 }
 
+/// What `trait_of` was given: cautious, normal or aggressive.
+pub fn personality_of(trait_id: u8) -> u8 {
+    trait_id / PERSONALITIES as u8
+}
+
 impl NodeMemory {
     /// Number of nodes remembered (C# `NodeMemory.Slots`).
     pub const SLOTS: usize = 4;

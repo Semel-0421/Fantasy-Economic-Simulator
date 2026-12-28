@@ -22,6 +22,7 @@ use super::cargo::CargoCapacity;
 use super::credit::Liens;
 use super::demand_forecast::facility_plans;
 use super::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
+use super::dispositions::draw_new;
 use super::facilities::OWNER_PLAYER;
 use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
 use super::intermediation::tax_books::company_period;
@@ -29,7 +30,7 @@ use super::money_ledger::state_excess;
 use super::requests::settle;
 use super::{
     AgentTable, BankState, CargoTable, ContractTable, DemandForecast, DevelopmentState,
-    FacilityTable, GroupTable, IncomeTaxState, InputStore, LodState, PurseState,
+    FacilityTable, GroupTable, IncomeTaxState, InputStore, LodState, NobleState, PurseState,
 };
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
@@ -152,6 +153,8 @@ pub fn aid_habit(w: &WorldState, db: &GameDatabase, f: usize) -> u8 {
 /// Draws the habits of groups added since last week and starts this week's count of aided runs.
 fn open_aid_week(w: &mut WorldState, db: &GameDatabase, seed: u64) {
     w.get_mut::<GroupTable>().draw_habits(seed, &db.config);
+    let nodes = w.get::<NobleState>().cash.len();
+    draw_new(w, seed, nodes, &db.config.dispositions);
     let floats = w.get::<DevelopmentState>().subsidy_left.len();
     let development = w.get_mut::<DevelopmentState>();
     let size = floats * db.base_good_count();

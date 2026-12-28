@@ -13,6 +13,7 @@ mod credit;
 mod danger_travel_and_roads;
 mod defaults;
 mod demand_and_households;
+mod dispositions;
 mod dividends_and_cargo;
 mod eras;
 mod fields;
@@ -54,6 +55,9 @@ use fes_core::det::det_hash;
 use reader::Reader;
 use std::collections::BTreeMap;
 
+pub use dispositions::{
+    DispositionRules, INVEST_SHARE_BOUNDS, LOAN_OFFSET_BOUNDS, TERM_MARGIN_BOUNDS,
+};
 pub use eras::EraRules;
 pub use fes_core::{TierCadence, WorldLevel};
 pub use fields::SimulationConfig;
@@ -187,6 +191,7 @@ impl SimulationConfig {
         statutory::apply(self, r)?;
         self.eras = EraRules::read(r)?;
         self.research = ResearchRules::read(r)?;
+        self.dispositions = DispositionRules::read(r)?;
         self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
         if !(0..=1000).contains(&self.market_commission_permille) {
             return Err(DataError::Format(format!(

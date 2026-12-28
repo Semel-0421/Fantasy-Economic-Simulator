@@ -1,5 +1,6 @@
 //! The agents module (C# `AgentsModule.Register`): every agents component, in C# order.
 use super::cargo::CargoTable;
+use super::dispositions::{draw_new, Dispositions};
 use super::eras::TradeState;
 use super::facilities::FacilityTable;
 use super::genetics::MerchantGenetics;
@@ -88,6 +89,7 @@ impl Module for AgentsModule {
         seed_column(&mut b.world, Account::Facility, facility_cash);
         seed_column(&mut b.world, Account::Merchant, merchant_cash);
         seed_column(&mut b.world, Account::Group, group_cash);
+        b.world.add(Dispositions::default())?;
         b.world.add(GuildMembershipTable::default())?;
         b.world.add(MerchantExitStats::default())?;
         add_society_tables(b)?;
@@ -106,6 +108,8 @@ impl Module for AgentsModule {
         b.world
             .get_mut::<GroupTable>()
             .draw_habits(seed, &db.config);
+        let nodes = b.services.get::<NodeTable>().count();
+        draw_new(&mut b.world, seed, nodes, &db.config.dispositions);
         register_systems(b)
     }
 }

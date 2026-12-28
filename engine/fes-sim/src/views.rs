@@ -60,6 +60,7 @@ use crate::agents::banks::{BankState, LoanTable};
 use crate::agents::cargo::{warehouse_holder, CargoTable, PLAYER_CART};
 use crate::agents::contracts::ContractTable;
 use crate::agents::credit::{BillRoom, BondTable};
+use crate::agents::eras::is_known;
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
@@ -541,6 +542,8 @@ pub struct GoodView {
     /// `base_key@grade`.
     pub key: String,
     pub base_price: i32,
+    /// Whether some nation can make it or it is in trade; lists show no other (era change C3).
+    pub known: bool,
 }
 
 pub fn map(ctx: &SimContext) -> MapView {
@@ -581,6 +584,7 @@ pub fn map(ctx: &SimContext) -> MapView {
 }
 
 pub fn goods(ctx: &SimContext) -> Vec<GoodView> {
+    let in_trade = &ctx.world.get::<MarketStore>().good_in_trade;
     ctx.services
         .database
         .goods
@@ -589,6 +593,8 @@ pub fn goods(ctx: &SimContext) -> Vec<GoodView> {
             id: g.id.0,
             key: g.key(),
             base_price: g.base_price,
+            known: in_trade[g.id.0 as usize] != 0
+                || is_known(&ctx.world, &ctx.services.database, g),
         })
         .collect()
 }

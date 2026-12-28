@@ -112,7 +112,7 @@ impl<'a> WishReaders<'a> {
             let def = &db.goods[good];
             let level_weight = config.level_demand_weight[level].raw();
             let (base, anchor) = cell_base(
-                def.base_demand,
+                markets.need_of(def),
                 def.base_price,
                 level_weight,
                 Fx::ONE_RAW,

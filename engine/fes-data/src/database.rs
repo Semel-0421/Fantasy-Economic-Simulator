@@ -137,6 +137,11 @@ impl GameDatabase {
         self.span.start
     }
 
+    /// The types that stand when the world starts: those of the era in use and before it.
+    pub fn start_types(&self) -> impl Iterator<Item = &FacilityDef> {
+        self.facilities.iter().filter(|def| def.era <= self.era())
+    }
+
     /// The last era whose goods and methods are held.
     pub fn last_era(&self) -> u8 {
         self.span.last

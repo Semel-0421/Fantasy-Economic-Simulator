@@ -16,10 +16,11 @@ use crate::agents::investment::{
 use crate::agents::loans::NpcLoanTable;
 use crate::agents::private_banks::lender::take_repayment;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
+use crate::agents::research::may_found;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::stats::{set_facility_group, set_facility_title, transfer, Account, TransferKind};
-use crate::world::NodeTable;
+use crate::world::{NodeBanks, NodeTable};
 use fes_core::GuidanceAxis;
 
 /// C# `ControlMode.Manual`.
@@ -427,6 +428,13 @@ impl Command for RepurposeFacility {
         let Some(def) = possible else {
             return fail("That use is not possible here.");
         };
+        let nation = ctx
+            .services
+            .get::<NodeBanks>()
+            .nation_of(nodes(ctx), facilities.node[f]);
+        if !may_found(&ctx.world, db, def, facilities.group[f], nation) {
+            return fail("That use is not known here.");
+        }
         if coins_at(ctx, facilities.node[f]) >= repurpose_cost(def, &db.config) {
             CommandResult::Ok
         } else {

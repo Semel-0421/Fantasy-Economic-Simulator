@@ -68,6 +68,11 @@ fn second_year_index(
     fixed_index(base, current, weights, scope == Scope::World)
 }
 
+#[cfg(feature = "testing")]
+pub(crate) fn world_index(ctx: &SimContext, nodes: &NodeTable, period: (i32, u8)) -> Option<i128> {
+    second_year_index(ctx, nodes, Scope::World, period)
+}
+
 /// The same for every scope with an index, in one pass over the markets.
 pub(in crate::stats) fn second_year_indices(
     ctx: &SimContext,

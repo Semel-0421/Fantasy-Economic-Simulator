@@ -8,6 +8,7 @@ fn stockout_quotes_and_uncleared_demand_remain_distinct() {
     markets.market_cell_count[0] = 2;
     markets.cell_good = vec![0, 1];
     markets.good_base_demand[0] = 1;
+    markets.good_full_demand[0] = 1;
     markets.price = vec![8, 70];
     markets.demand[0] = 3;
     let mut evidence = PriceEvidence::default();

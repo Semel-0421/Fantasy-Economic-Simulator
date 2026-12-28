@@ -3,9 +3,10 @@
 use crate::common::{
     assert_conserved, assert_saved_and_loaded, build_sample, clear_market_cell, market_seller,
     metals::{move_coins, set_turn},
-    set_market_offer,
+    sample_config, set_market_offer,
 };
 use fes_core::{QualityGrade, WorldLevel};
+use fes_data::{database::GameDatabase, MapDef};
 use fes_sim::agents::local_rule::{keep, needs, LocalRule};
 use fes_sim::agents::nobles::NobleSystem;
 use fes_sim::agents::{FacilityTable, NobleState};
@@ -16,7 +17,7 @@ use fes_sim::economy::{HouseholdState, MarketStore};
 use fes_sim::pipeline::System;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::NodeTable;
-use fes_sim::Simulation;
+use fes_sim::{Simulation, SimulationBuilder};
 use QualityGrade::{Best, High, Low, Mid};
 
 const LUXURIES: [&str; 2] = ["saffra", "mirel"];
@@ -32,7 +33,7 @@ struct House {
 
 impl House {
     fn at(level: WorldLevel) -> Self {
-        let mut sim = build_sample(&[]);
+        let sim = build_sample(&[]);
         let nodes = sim.context().services.get::<NodeTable>();
         let nobles = sim.world().get::<NobleState>();
         let node = nobles.houses(nodes).find(|&n| nodes.level_of(n) == level);
@@ -41,6 +42,10 @@ impl House {
             WorldLevel::Village => nodes.ancestor_at(node, WorldLevel::City),
             _ => nodes.core[node as usize],
         };
+        Self::buying_at(sim, node, market)
+    }
+
+    fn buying_at(mut sim: Simulation, node: i32, market: i32) -> Self {
         let markets = sim.context_mut().world.get_mut::<MarketStore>();
         markets.good_base_demand.fill(0);
         market_seller(&mut sim, market as usize);
@@ -65,15 +70,19 @@ impl House {
 
     /// Lays down `(price, units)` of the good by grade, the lowest first.
     fn offer(&mut self, good: &str, grades: [(i32, i32); 4]) {
-        for (grade, (price, units)) in [Low, Mid, High, Best].into_iter().zip(grades) {
-            let cell = self.cell(good, grade);
-            let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
-            let item = markets.cell_good[cell] as usize;
-            markets.good_base_demand[item] = 1;
-            markets.price[cell] = price;
-            clear_market_cell(markets, cell);
-            set_market_offer(&mut self.sim, cell, units);
+        for (grade, terms) in [Low, Mid, High, Best].into_iter().zip(grades) {
+            self.lay(good, grade, terms);
         }
+    }
+
+    fn lay(&mut self, good: &str, grade: QualityGrade, (price, units): (i32, i32)) {
+        let cell = self.cell(good, grade);
+        let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
+        let item = markets.cell_good[cell] as usize;
+        markets.good_base_demand[item] = 1;
+        markets.price[cell] = price;
+        clear_market_cell(markets, cell);
+        set_market_offer(&mut self.sim, cell, units);
     }
 
     fn one(&mut self, good: &str, price: i32, units: i32) {
@@ -106,9 +115,14 @@ impl House {
 
     fn buy(&mut self, budget: i64) -> i64 {
         self.fill(budget);
+        self.spend(budget)
+    }
+
+    fn spend(&mut self, budget: i64) -> i64 {
+        let had = self.purse();
         let ctx = self.sim.context_mut();
         let paid = buy_for_house(&mut ctx.world, &ctx.services, self.node, budget);
-        assert_eq!(self.purse(), budget - paid);
+        assert_eq!(self.purse(), had - paid);
         paid
     }
 
@@ -134,6 +148,36 @@ fn a_house_splits_its_week_between_goods_and_wages() {
     assert_eq!(house.paid(TransferKind::Purchase), 100, "two of the 120");
     assert_eq!(house.purse(), 10_000 - 80 - 100);
     assert_eq!(house.left(SEMI), [0, 0, 0, 7]);
+}
+
+#[test]
+fn it_spends_no_more_than_it_has() {
+    let mut house = House::at(WorldLevel::Village);
+    house.one(SEMI, 50, 9);
+    house.fill(120);
+    assert_eq!(house.spend(400), 100);
+}
+
+#[test]
+fn a_village_without_a_city_buys_at_home() {
+    let source = sample_config(&[]);
+    let mut map = MapDef::load(&source).unwrap();
+    let of = |map: &MapDef, level| map.nodes.iter().position(|n| n.level == level).unwrap();
+    let region = map.nodes[of(&map, WorldLevel::Region)].key.clone();
+    let village = of(&map, WorldLevel::Village);
+    map.nodes[village].parent_key = region;
+    let key = map.nodes[village].key.clone();
+    let db = GameDatabase::load(&source).unwrap();
+    let builder = SimulationBuilder::new(db, map, 42).with_default_modules();
+    let sim = builder.unwrap().build().unwrap();
+    let nodes = sim.context().services.get::<NodeTable>();
+    let node = nodes.try_find(&key).unwrap().0;
+    assert_eq!(nodes.ancestor_at(node, WorldLevel::City), -1);
+    let mut house = House::buying_at(sim, node, node);
+    house.lay(SEMI, Low, (50, 9));
+    assert_eq!(house.buy(120), 100);
+    let markets = house.sim.world().get::<MarketStore>();
+    assert_eq!(markets.shelf_units(house.cell(SEMI, Low)), 7);
 }
 
 #[test]

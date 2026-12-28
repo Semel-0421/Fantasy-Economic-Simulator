@@ -10,7 +10,9 @@ use fes_sim::agents::requests::settle::{deliver_to_poster, sweep};
 use fes_sim::agents::requests::town::{anchor_price, reward_cap as town_reward_cap};
 use fes_sim::agents::requests::{Poster, Request, RequestBoard};
 use fes_sim::economy::pricing::fresh::FreshGroups;
+use fes_sim::economy::treasure::Treasure;
 use fes_sim::economy::{CurrencyState, MarketStore};
+use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::Simulation;
 
@@ -121,6 +123,29 @@ fn no_purse_no_request() {
     fund_houses(&mut sim, 1_000_000);
     sim.step().unwrap();
     assert!(!town_requests(&sim).is_empty());
+}
+
+#[test]
+fn what_a_house_lays_by_for_a_request_is_spent() {
+    let mut sim = started(&SHORT);
+    fund_houses(&mut sim, 1_000_000);
+    sim.step().unwrap();
+    let records = common::fiscal::turn_records(&sim);
+    let laid_by = |r: &&Record| matches!(r.payee, Account::RequestEscrow(_));
+    let payer = records.iter().find(laid_by).expect("a request").payer;
+    let Account::Noble(house) = payer else {
+        panic!("{payer:?} pays for a town")
+    };
+    let saved = |r: &Record| match r.kind {
+        TransferKind::Deposit => matches!(r.payee, Account::BankFund(_)),
+        kind => matches!(kind, TransferKind::BondIssue | TransferKind::BondSale),
+    };
+    let spent = records.iter().filter(|r| r.payer == payer && !saved(r));
+    let outflow = &sim.world().get::<Treasure>().last_outflow;
+    assert_eq!(
+        outflow[house as usize],
+        spent.map(|r| r.amount).sum::<i64>()
+    );
 }
 
 #[test]

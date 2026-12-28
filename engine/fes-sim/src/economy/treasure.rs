@@ -9,7 +9,7 @@ use crate::agents::NobleState;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::stats::{Account, TransferKind};
+use crate::stats::{Account, Record, TransferKind};
 use crate::world::{Component, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -62,8 +62,8 @@ pub struct Treasure {
 
 impl Treasure {
     pub(crate) fn new(db: &GameDatabase, nodes: &NodeTable, nations: usize) -> Self {
-        let seat = |n: usize| match nodes.level_of(n as i32) {
-            WorldLevel::Village => nodes.ancestor_at(n as i32, WorldLevel::City),
+        let seat = |n: usize| match nodes.ancestor_at(n as i32, WorldLevel::City) {
+            city if city >= 0 && nodes.level_of(n as i32) == WorldLevel::Village => city,
             _ => nodes.core[n],
         };
         let mut t = Self {
@@ -381,10 +381,12 @@ impl System for TreasureSystem {
     }
 }
 
-/// Whether coins paid this way are still the payer's savings (P-m): fund units and bonds.
-fn is_saved(kind: TransferKind) -> bool {
-    use TransferKind::{BondIssue, BondSale, Deposit};
-    matches!(kind, Deposit | BondIssue | BondSale)
+/// Whether the coins paid are still the payer's savings (P-m): fund units and bonds.
+fn is_saved(paid: &Record) -> bool {
+    match paid.kind {
+        TransferKind::Deposit => matches!(paid.payee, Account::BankFund(_)),
+        kind => matches!(kind, TransferKind::BondIssue | TransferKind::BondSale),
+    }
 }
 
 /// Per house: what it spent this week, by the journal.
@@ -392,7 +394,7 @@ fn noble_outflow(world: &WorldState, houses: usize) -> Vec<i64> {
     let turn = world.get::<SimClock>().turn;
     let mut out = vec![0; houses];
     let week = world.journal.week_records(turn).iter();
-    for r in week.filter(|r| !is_saved(r.kind)) {
+    for r in week.filter(|r| !is_saved(r)) {
         if let Account::Noble(n) = r.payer {
             out[n as usize] += r.amount;
         }

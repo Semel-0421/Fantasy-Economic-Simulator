@@ -321,7 +321,8 @@ pub fn units_for(coins: i64, price: i64) -> i64 {
     if price <= 0 {
         return 0;
     }
-    (i128::from(coins.max(0)) * i128::from(Fx::ONE_RAW) / i128::from(price)) as i64
+    let units = i128::from(coins.max(0)) * i128::from(Fx::ONE_RAW) / i128::from(price);
+    units.min(i128::from(i64::MAX)) as i64
 }
 
 /// The most units whose worth at a unit price of `price` (raw `Fx`), rounded down, is no more

@@ -2,12 +2,14 @@
 //! not in reach or not paid for (user rule 2026-12-22).
 use super::cap_tests::with_investor;
 use super::*;
+use crate::agents::orders::DemandForecast;
 use crate::agents::production::lines::OutputMarkets;
 use crate::agents::production::seed::tests::{
     clear_shelves, coins, goods, held_seed, offer, other_at, run_need, stage, Stage,
 };
 use crate::agents::production::seed::{seed_cost, SeedSite, SeedTaken};
 use crate::agents::InputStore;
+use crate::economy::MarketStore;
 use crate::seasons::crops::StandingCrops;
 
 /// The best new facility at the stage's village for unlimited money, with `seeds`.
@@ -538,7 +540,7 @@ fn grain_kept_for_the_next_harvest_does_not_stop_a_farm() {
         with_investor(&mut sim, &db, |i| {
             let farm = db.starting_recipe(def);
             assert_eq!(
-                i.wanted(&i.site_at(node), farm, Fx::ONE),
+                i.site_at(node).wanted(farm, Fx::ONE),
                 wanted,
                 "{keep} {extra}"
             );

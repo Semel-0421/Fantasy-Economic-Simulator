@@ -126,6 +126,12 @@ impl InputStore {
             .map_or(0, |s| s.qty)
     }
 
+    /// Units the facility holds of `good` and of its other grades.
+    pub fn held_in_any_grade(&self, facility: usize, good: i32) -> i64 {
+        let grades = input_grades(good);
+        grades.iter().map(|&g| self.held(facility, g)).sum()
+    }
+
     /// The most the facility may hold of `good` (0 when it has no slot).
     pub fn cap(&self, facility: usize, good: i32) -> i64 {
         self.slots(facility)
@@ -188,10 +194,7 @@ impl InputStore {
         qty: i64,
         basis: Option<InventoryBasis>,
     ) -> i64 {
-        let held: i64 = input_grades(line)
-            .iter()
-            .map(|&g| self.held(facility, g))
-            .sum();
+        let held = self.held_in_any_grade(facility, line);
         let put = qty.max(0).min((self.cap(facility, line) - held).max(0));
         self.slot_mut(facility, good).put(put, qty, basis);
         qty.max(0) - put

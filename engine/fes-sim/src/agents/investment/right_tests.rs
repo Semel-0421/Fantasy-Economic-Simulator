@@ -11,6 +11,7 @@ use crate::economy::mining_rights::{
     allowed_this_week, grant_first, mined_metal, Founder, MiningRights, MiningRightsSystem,
     RightRefused,
 };
+use crate::economy::MarketStore;
 use crate::{SimClock, Simulation};
 
 /// A village with a solith site and a free plot, whose mine sells dear, in a new year's first week.
@@ -267,7 +268,10 @@ fn a_mine_is_ranked_by_its_cost_with_the_fee() {
     let upkeep = site.db.config.facility_upkeep[IndustryTier::Primary as usize];
     let db = site.db.clone();
     with_investor(&mut site.sim, &db, |i| {
-        let gain = i.unit_margin(&i.site_at(node), i.db.starting_recipe(mine.index)) - upkeep;
+        let gain = i
+            .site_at(node)
+            .unit_margin(i.db.starting_recipe(mine.index), Terms::PLAIN)
+            - upkeep;
         for (rival_cost, chosen) in [(building + fee - 1, false), (building + fee + 1, true)] {
             let mut best = Project {
                 facility: -1,

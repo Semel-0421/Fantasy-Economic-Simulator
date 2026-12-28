@@ -6,6 +6,7 @@ pub(crate) mod first_costs;
 pub mod job;
 pub mod lines;
 pub(crate) mod lines_cache;
+pub(crate) mod machines;
 pub mod seed;
 #[cfg(feature = "testing")]
 mod staging;

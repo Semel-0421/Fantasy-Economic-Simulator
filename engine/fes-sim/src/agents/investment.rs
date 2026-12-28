@@ -126,7 +126,7 @@ impl Project {
         FirstCosts {
             seed: self.seed,
             fee: self.fee,
-            founder: Founder::Owner,
+            ..FirstCosts::default()
         }
     }
 
@@ -942,13 +942,10 @@ pub(crate) fn founding_cost(
     (db, services): (&GameDatabase, &Services),
     project: &Founding,
 ) -> Option<(i64, FirstCosts)> {
-    let site = SeedSite::new_at(
-        world,
-        project.node,
-        project.def_index,
-        db.starting_method(project.def_index),
-    );
-    let first = FirstCosts::quote(world, (db, services), site, Founder::Owner)?;
+    let def = project.def_index;
+    let site = SeedSite::new_at(world, project.node, def, db.starting_method(def));
+    let method = db.facilities[def as usize].methods[0];
+    let first = FirstCosts::quote(world, (db, services), site, method, Founder::Owner)?;
     let stake = if family_at_node(world, project.node) < 0 {
         db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
     } else {

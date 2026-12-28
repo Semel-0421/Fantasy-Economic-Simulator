@@ -2,7 +2,9 @@
 //! change M1, M8, S1, S3).
 use crate::common;
 use common::bank_kit::{add_auction, fund_local_bidder, refs};
-use common::eras::{build_in, db, know_all, made, mid, open_rows, still_place, ERAS};
+use common::eras::{
+    build_in, db, know_all, made, mid, open_rows, price_by_grade, still_place, worth, ERAS,
+};
 use common::seasons::Farmland;
 use common::{assert_saved_and_loaded, free_config};
 use fes_core::io::{DotNetReader, DotNetWriter};
@@ -32,16 +34,6 @@ use std::sync::Arc;
 
 /// What a store holds of each input before a run: enough for any method.
 const HELD: i64 = 100;
-
-/// What the tests ask for a unit: more for a better grade, so that a quality aid pays.
-fn price(good: GoodId) -> i64 {
-    100 * (1 + good.grade() as i64)
-}
-
-fn worth(lines: &[RecipeLine]) -> i64 {
-    let each = |l: &RecipeLine| i64::from(l.quantity) * price(l.good);
-    lines.iter().map(each).sum()
-}
 
 /// Bakeries at one still place, from full stores.
 struct Bakeries {
@@ -101,12 +93,6 @@ impl Bakeries {
     /// What was made of bread and pastries in the last run.
     fn made(&self) -> [i64; 2] {
         made(&self.sim, ["bread", "pastries"])
-    }
-
-    fn price_all(&mut self) {
-        let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
-        let cells = markets.price.iter_mut().zip(&markets.cell_good);
-        cells.for_each(|(asked, &good)| *asked = price(GoodId(good)) as i32);
     }
 }
 
@@ -175,7 +161,7 @@ fn a_kept_line_table_notices_the_change() {
 fn worth_cash_need_and_aid_follow_the_method() {
     let mut b = Bakeries::new(1);
     let f = b.rows[0];
-    b.price_all();
+    price_by_grade(&mut b.sim);
     let read = |b: &Bakeries| {
         let (world, refs) = (b.sim.world(), refs(&b.sim));
         (
@@ -195,7 +181,7 @@ fn worth_cash_need_and_aid_follow_the_method() {
 
     let before = read(&b);
     assert_eq!(aids(&mut b), [0, 0], "no aid to use");
-    b.price_all();
+    price_by_grade(&mut b.sim);
     b.change(f);
     let after = read(&b);
     assert_eq!(after.0 - before.0, earned(&new) - earned(&old));

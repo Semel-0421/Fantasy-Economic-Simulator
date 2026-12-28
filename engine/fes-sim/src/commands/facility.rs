@@ -35,7 +35,7 @@ pub fn coins_at(ctx: &SimContext, node: i32) -> i64 {
     player(ctx).coins[nodes(ctx).continent[node as usize] as usize]
 }
 
-fn player_at(ctx: &SimContext, node: i32) -> Account {
+pub(super) fn player_at(ctx: &SimContext, node: i32) -> Account {
     Account::Player(nodes(ctx).continent[node as usize])
 }
 

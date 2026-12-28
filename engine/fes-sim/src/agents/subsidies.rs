@@ -497,9 +497,13 @@ impl Opener<'_> {
                 def.index,
                 self.db.starting_method(def.index),
             );
-            let Some(first) =
-                FirstCosts::quote(self.world, (db, self.services), new, Founder::Nation)
-            else {
+            let Some(first) = FirstCosts::quote(
+                self.world,
+                (db, self.services),
+                new,
+                def.methods[0],
+                Founder::Nation,
+            ) else {
                 continue; // its seed or its right cannot be bought
             };
             if !self.can_build(node, nation, cost + plot + first.total()) {

@@ -10,6 +10,7 @@ use super::facility::{
 use super::hoard::{BuyHoard, SellHoard};
 use super::journey::PlannedJourney;
 use super::licenses::{BuyLicense, BuyShip, BuyTradeLicense, Lobby, SellShip};
+use super::method::ChangeMethod;
 use super::mining::BuyMiningRight;
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
 use super::private_bank::{
@@ -90,6 +91,11 @@ pub enum PlayerCommand {
     RepurposeFacility {
         facility: i32,
         def_key: String,
+    },
+    ChangeMethod {
+        facility: i32,
+        /// The era of the method.
+        method: u8,
     },
     JoinGuild {
         guild: i32,
@@ -338,6 +344,7 @@ impl PlayerCommand {
             P::BuyLicense { good } => Box::new(BuyLicense { good }),
             P::BuyTradeLicense { kind } => Box::new(BuyTradeLicense { kind }),
             P::BuyMiningRight { facility } => Box::new(BuyMiningRight { facility }),
+            P::ChangeMethod { facility, method } => Box::new(ChangeMethod { facility, method }),
             P::BuyShip => Box::new(BuyShip),
             P::SellShip => Box::new(SellShip),
             P::Lobby {
@@ -566,6 +573,7 @@ from_command! {
     BuyLicense { good },
     BuyTradeLicense { kind },
     BuyMiningRight { facility },
+    ChangeMethod { facility, method },
     BuyShip {},
     SellShip {},
     Lobby {

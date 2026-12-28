@@ -640,7 +640,7 @@ fn v54_opening_evidence_stays_fixed_as_rows_are_assigned() {
     let mut rig = DispatchRig::seeded();
     let ctx = rig.sim.context_mut();
     let nodes = ctx.services.get::<NodeTable>();
-    let banks = ctx.services.get::<NodeBanks>();
+    let banks = ctx.services.get::<crate::world::NodeBanks>();
     let nation = banks.nation_of(nodes, rig.origin);
     let home_rows = ctx
         .world

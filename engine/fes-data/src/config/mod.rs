@@ -198,6 +198,7 @@ impl SimulationConfig {
                 "config.csv: {MARKET_COMMISSION_KEY} needs 0 to 1000 permille."
             )));
         }
+        policy::check_lords(&self.dispositions)?;
         self.market_storage_permille_per_week = r.int(MARKET_STORAGE_KEY, 0)?;
         if !(0..=1000).contains(&self.market_storage_permille_per_week) {
             return Err(DataError::Format(format!(

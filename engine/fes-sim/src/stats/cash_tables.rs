@@ -45,6 +45,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (CompanyTaxDistribution, "기업세 배분", Ordinary),
     (ShipperToll, "화물 통행세", Ordinary),
     (RoadToll, "상인 통행세", Ordinary),
+    (TollPart, "통행세 영주 몫", Ordinary),
     (Subsidy, "보조금", Ordinary),
     (Premium, "보험료", Ordinary),
     (Claim, "보험금", Ordinary),

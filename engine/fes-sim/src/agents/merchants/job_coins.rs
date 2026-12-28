@@ -521,6 +521,7 @@ impl DetailedJob<'_> {
             let fill = self.convert_pay(shipper, from, destination, treasury, limit, kind);
             (shipper, fill)
         };
+        self.s.tolls_taken.add(destination, fill.destination);
         let unpaid = due - fill.destination;
         if unpaid > 0 {
             self.accrue_job_debt(a, debtor, treasury, (here, unpaid), (DebtKind::Toll, kind));

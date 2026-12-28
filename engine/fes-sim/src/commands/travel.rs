@@ -8,6 +8,7 @@ use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::licenses::{
     LicenseTable, TRADE_LICENSE_INTERCONTINENTAL, TRADE_LICENSE_INTERNATIONAL,
 };
+use crate::agents::local_rule::toll::count_toll;
 use crate::agents::money_ledger::{pay_from_group, state_account};
 use crate::agents::player::PlayerState;
 use crate::agents::production::lines::find_nearest_market;
@@ -451,13 +452,9 @@ impl Command for Travel {
         for (place, toll) in tolls(&ctx.world, &ctx.services, q.route as usize, &cart) {
             let customs = state_account(n, ctx.services.get::<NodeBanks>(), place);
             let traveller = Account::Player(q.toll_continent);
-            transfer(
-                &mut ctx.world,
-                traveller,
-                customs,
-                toll,
-                TransferKind::RoadToll,
-            );
+            let kind = TransferKind::RoadToll;
+            let paid = transfer(&mut ctx.world, traveller, customs, toll, kind);
+            count_toll(&mut ctx.world, place, paid);
         }
         let routes = ctx.services.get::<RouteTable>();
         let route = q.route as usize;

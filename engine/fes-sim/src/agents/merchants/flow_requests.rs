@@ -13,6 +13,7 @@
 use super::aggregate::{FlowInputs, Pool};
 use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::intermediation::tax::quarterly_taxpayer;
+use crate::agents::local_rule::toll::count_toll;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::requests::{request_id, settle::poster_account, Poster, Request, RequestBoard};
 use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState};
@@ -36,14 +37,21 @@ struct Source {
     turns: i32,
     price: i64,
     margin_raw: i64,
-    tolls: Vec<(Account, i64)>,
+    tolls: Vec<Toll>,
+}
+
+/// What a place takes on a unit, for its treasury.
+struct Toll {
+    place: i32,
+    treasury: Account,
+    per_unit: i64,
 }
 
 /// What the road charges per unit: the per-unit charges (raw Fx) and the sum of the toll rates at
 /// the ends of its hops.
 struct Road {
     unit_raw: i64,
-    tolls: Vec<(Account, i64)>,
+    tolls: Vec<Toll>,
 }
 
 /// What the flow fills each week: every open request at an aggregate node.
@@ -202,7 +210,7 @@ impl Fill<'_> {
         }
         let price = i64::from(markets.price[cell]);
         let road = self.road(s, q, price)?;
-        let toll: i64 = road.tolls.iter().map(|(_, amount)| amount).sum();
+        let toll: i64 = road.tolls.iter().map(|toll| toll.per_unit).sum();
         let margin_raw = ((q.reward - price - toll) << Fx::FRACTION_BITS) - road.unit_raw;
         if margin_raw <= 0 || margin_raw < self.pool.min_margin[n] * price {
             return None;
@@ -236,9 +244,10 @@ impl Fill<'_> {
             if nodes.continent[routes.to[route] as usize] != nodes.continent[s as usize] {
                 return None;
             }
-            let paid = |(place, toll)| {
-                let treasury = crate::agents::money_ledger::state_account(nodes, banks, place);
-                (treasury, toll)
+            let paid = |(place, per_unit)| Toll {
+                place,
+                treasury: crate::agents::money_ledger::state_account(nodes, banks, place),
+                per_unit,
             };
             tolls.extend(self.tolls_by(route, q.good, price).map(paid));
         }
@@ -397,11 +406,7 @@ impl Fill<'_> {
 
 /// What the reward leaves after the source price and tolls, and the wage taken from it.
 fn freight_margin(q: &Request, source: &Source, qty: i64, wage_raw: i64) -> (i64, i64) {
-    let tolls: i64 = source
-        .tolls
-        .iter()
-        .map(|&(_, per_unit)| per_unit * qty)
-        .sum();
+    let tolls: i64 = source.tolls.iter().map(|toll| toll.per_unit * qty).sum();
     let margin = (q.reward - source.price) * qty - tolls;
     let wage =
         Fx::mul_int_clamped(Fx::mul_int_clamped(qty, source.margin_raw), wage_raw).clamp(0, margin);
@@ -461,16 +466,17 @@ fn pay_tolls(
     balance: &mut i64,
     turn: i32,
 ) {
-    for &(payee, per_unit) in &source.tolls {
-        let amount = per_unit * qty;
+    for toll in &source.tolls {
+        let amount = toll.per_unit * qty;
         let record = Record {
             payer: escrow,
-            payee,
+            payee: toll.treasury,
             amount,
             kind: TransferKind::RoadToll,
             turn,
         };
         assert_eq!(transfer_from_buffer(w, record, balance), amount);
+        count_toll(w, toll.place, amount);
     }
 }
 

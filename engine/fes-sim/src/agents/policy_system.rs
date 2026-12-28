@@ -1,7 +1,7 @@
 //! `agents.policy` (C# `PolicySystem`, DEC-058 to DEC-060): the yearly review. Every group's
 //! influence in each nation (assets, jobs, lobbying) weighs its stance on tolls, license prices
 //! and licensed goods, then the nobles and the king vote (`royal_vote`); a policy whose balance passes a growing share of the nation's
-//! influence moves one step. A toll step change rescales the nation's `NodeTolls`.
+//! influence moves one step. The rates of the tolls are set anew after it.
 use super::asset_prices::facility_value;
 use super::eras::is_known;
 use super::facilities::{FacilityTable, OWNER_BANK};
@@ -11,6 +11,7 @@ use super::groups::{
     KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use super::intermediation::tax::{CompanyTaxLedger, NationalTaxRate};
+use super::local_rule::toll::refresh_tolls;
 use super::merchants::{capital_start, AgentTable};
 use super::policy::PolicyState;
 use super::requests::RequestBoard;
@@ -21,7 +22,7 @@ use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeBanks, NodeTable, NodeTolls, WorldState};
+use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
@@ -65,20 +66,6 @@ fn clamp(raw: i64) -> i64 {
 /// `agents.policy`.
 pub struct PolicySystem;
 
-impl PolicySystem {
-    fn apply_tolls(ctx: &mut SimContext) {
-        let steps = ctx.world.get::<PolicyState>().toll_step.clone();
-        let mut tolls = std::mem::take(ctx.services.get_mut::<NodeTolls>());
-        let s = &ctx.services;
-        let (nodes, banks) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
-        for (n, &step) in steps.iter().enumerate() {
-            let scale = scale(&s.database.config, step);
-            tolls.scale_nation(nodes, banks.nation_node(nodes, n as i32), scale);
-        }
-        *ctx.services.get_mut::<NodeTolls>() = tolls;
-    }
-}
-
 impl System for PolicySystem {
     fn id(&self) -> &'static str {
         "agents.policy"
@@ -93,12 +80,12 @@ impl System for PolicySystem {
     }
 
     fn initialize(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        Self::apply_tolls(ctx);
+        refresh_tolls(ctx);
         Ok(())
     }
 
     fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        Self::apply_tolls(ctx);
+        refresh_tolls(ctx);
         Ok(())
     }
 
@@ -107,12 +94,11 @@ impl System for PolicySystem {
             return Ok(());
         }
         let year = ctx.clock().year() - 1;
-        let mut tolls = std::mem::take(ctx.services.get_mut::<NodeTolls>());
-        let mut review = Review::new(ctx, &mut tolls);
+        let mut review = Review::new(ctx);
         review.gather();
         review.weigh(year);
         review.world.get_mut::<PolicyState>().lobbying.clear();
-        *ctx.services.get_mut::<NodeTolls>() = tolls;
+        refresh_tolls(ctx);
         Ok(())
     }
 }
@@ -165,7 +151,6 @@ struct Review<'a> {
     banks: &'a NodeBanks,
     world: &'a mut WorldState,
     events: &'a mut EventBus,
-    tolls: &'a mut NodeTolls,
     seed: u64,
     holdings: Vec<Holding>,
     by_key: HashMap<i64, usize>,
@@ -177,7 +162,7 @@ struct Review<'a> {
 }
 
 impl<'a> Review<'a> {
-    fn new(ctx: &'a mut SimContext, tolls: &'a mut NodeTolls) -> Self {
+    fn new(ctx: &'a mut SimContext) -> Self {
         let seed = ctx.seed();
         let s = &ctx.services;
         Self {
@@ -191,7 +176,6 @@ impl<'a> Review<'a> {
                 .collect(),
             world: &mut ctx.world,
             events: &mut ctx.events,
-            tolls,
             seed,
             holdings: Vec::new(),
             by_key: HashMap::new(),
@@ -495,8 +479,7 @@ impl<'a> Review<'a> {
         let change = licensed_change(self.world.get::<PolicyState>(), n);
         let resisted = resisted(config, threshold, change);
         let policy = self.world.get_mut::<PolicyState>();
-        let toll_before = policy.toll_step[n];
-        policy.toll_step[n] = step(config, toll_before, votes.tolls[n], threshold);
+        policy.toll_step[n] = step(config, policy.toll_step[n], votes.tolls[n], threshold);
         policy.license_price_step[n] = step(
             config,
             policy.license_price_step[n],
@@ -507,10 +490,6 @@ impl<'a> Review<'a> {
         policy.last_influence[n] = votes.total[n];
         let (toll, price) = (policy.toll_step[n], policy.license_price_step[n]);
         let nation_node = self.banks.nation_node(self.nodes, n as i32);
-        if toll != toll_before {
-            self.tolls
-                .scale_nation(self.nodes, nation_node, scale(config, toll));
-        }
         self.events.publish(PolicyReviewed {
             nation: nation_node,
             year,

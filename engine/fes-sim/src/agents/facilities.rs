@@ -6,7 +6,7 @@ use crate::world::{NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
-use fes_data::defs::FacilityDef;
+use fes_data::defs::{FacilityDef, RecipeDef};
 use std::collections::HashSet;
 
 pub(crate) mod closing;
@@ -23,8 +23,8 @@ pub const MODE_AUTOMATED: u8 = 1;
 const TIERS: usize = 3;
 
 native_table! {
-    /// Producers: farms, mines, workshops, services (C# `FacilityTable`, version 5).
-    FacilityTable, "agents.facilities", 5,
+    /// Producers: farms, mines, workshops, services (C# `FacilityTable`).
+    FacilityTable, "agents.facilities", 6,
     {
         node: i32,
         def_index: i32,
@@ -40,6 +40,8 @@ native_table! {
         loss_years: i32,
         repurposable: u8,
     }
+    since 6 { method: u8 = 1 }
+    since 6 { method_turn: i32 = -1 }
 }
 
 /// What a new facility starts with (the arguments of C# `FacilityTable.Add`).
@@ -51,9 +53,36 @@ pub struct NewFacility {
     pub level: i32,
     pub efficiency: Fx,
     pub cash: i64,
+    /// The era of the method it runs (`Method::era`).
+    pub method: u8,
+    /// The turn that method was taken up; -1 for the one it was built with.
+    pub method_turn: i32,
 }
 
 impl FacilityTable {
+    /// The recipe facility `f` runs: that of its own method, whatever else its type knows.
+    pub fn recipe_of<'d>(&self, db: &'d GameDatabase, f: usize) -> &'d RecipeDef {
+        &db.recipes[self.def_of(db, f).method(self.method[f]).recipe]
+    }
+
+    fn def_of<'d>(&self, db: &'d GameDatabase, f: usize) -> &'d FacilityDef {
+        &db.facilities[self.def_index[f] as usize]
+    }
+
+    /// Facility `f` works by the method of `era` from `turn` on.
+    pub fn set_method(&mut self, f: usize, era: u8, turn: i32) {
+        self.method[f] = era;
+        self.method_turn[f] = turn;
+    }
+
+    /// Facility `f` becomes a new workshop of another type, built for `method`.
+    pub fn change_use(&mut self, f: usize, def_index: i32, method: u8) {
+        self.def_index[f] = def_index;
+        self.level[f] = 1;
+        self.repurposable[f] = 0;
+        self.set_method(f, method, -1);
+    }
+
     /// C# `FacilityTable.Add`; returns the new row.
     pub fn add(&mut self, new: NewFacility) -> usize {
         self.node.push(new.node);
@@ -68,6 +97,8 @@ impl FacilityTable {
         self.group.push(-1);
         self.loss_years.push(0);
         self.repurposable.push(0);
+        self.method.push(new.method);
+        self.method_turn.push(new.method_turn);
         self.count() - 1
     }
 
@@ -189,6 +220,8 @@ impl<'a> FacilitySpawn<'a> {
             level: 1,
             efficiency: Fx::ONE,
             cash: self.db.config.facility_start_cash[def.tier as usize],
+            method: self.db.starting_method(def.index),
+            method_turn: -1,
         });
     }
 
@@ -252,6 +285,8 @@ fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDataba
                 level: 1,
                 efficiency: Fx::ONE,
                 cash: db.config.facility_start_cash[def.tier as usize],
+                method: db.starting_method(def.index),
+                method_turn: -1,
             });
             k += 1;
         }
@@ -291,6 +326,8 @@ fn spawn_missing(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase
                     level: 1,
                     efficiency: Fx::ONE,
                     cash: db.config.facility_start_cash[def.tier as usize],
+                    method: db.starting_method(def.index),
+                    method_turn: -1,
                 });
             }
         }

@@ -209,6 +209,8 @@ fn run_with_works(years: i32) {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
+            method: table.method[first],
+            method_turn: -1,
         }));
     }
     for &f in &works {

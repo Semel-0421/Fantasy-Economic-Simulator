@@ -93,7 +93,8 @@ impl std::ops::AddAssign for Spend {
 pub struct ProductionJob<'a> {
     pub p: JobParams,
     pub lines: &'a Lines,
-    pub cell_plan: &'a [i64],
+    /// Raw Fx: the share of its capacity the market's forecast asks of each facility.
+    pub facility_plan: &'a [i64],
     pub facility_node: &'a [i32],
     pub facility_owner: &'a [i32],
     pub facility_group: &'a [i32],
@@ -584,20 +585,14 @@ impl ProductionJob<'_> {
     }
 
     /// The part of `output` the market's forecast asks for; the player's facilities do not follow it.
-    fn market_output(&self, f: usize, mut output: Fx) -> Fx {
+    fn market_output(&self, f: usize, output: Fx) -> Fx {
         if self.facility_owner[f] == OWNER_PLAYER {
             return output;
         }
         if !self.has_outlet(f) {
             return Fx::ZERO;
         }
-        if let Some(k) = self.range(f).find(|&k| self.lines.is_input[k] == 0) {
-            let cell = self.lines.cell[k];
-            if cell >= 0 {
-                output = output * Fx::from_raw(self.cell_plan[cell as usize]);
-            }
-        }
-        output
+        output * Fx::from_raw(self.facility_plan[f])
     }
 
     /// The facility's output before variance and the demand plan: what its stores are sized to.

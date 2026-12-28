@@ -35,7 +35,7 @@ pub fn coins_at(ctx: &SimContext, node: i32) -> i64 {
     player(ctx).coins[nodes(ctx).continent[node as usize] as usize]
 }
 
-fn player_at(ctx: &SimContext, node: i32) -> Account {
+pub(super) fn player_at(ctx: &SimContext, node: i32) -> Account {
     Account::Player(nodes(ctx).continent[node as usize])
 }
 
@@ -459,9 +459,11 @@ impl Command for RepurposeFacility {
         );
         // Change of use resets the level; the remaining old building is not appraised.
         ctx.world.facility_basis.reset(f);
-        ctx.world
-            .get_mut::<FacilityTable>()
-            .change_use(f, def.index);
+        ctx.world.get_mut::<FacilityTable>().change_use(
+            f,
+            def.index,
+            db.starting_method(def.index),
+        );
         consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
         let turn = ctx.turn();
         withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);

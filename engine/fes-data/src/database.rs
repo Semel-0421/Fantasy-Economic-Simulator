@@ -142,6 +142,16 @@ impl GameDatabase {
         self.facilities.iter().filter(|def| def.era <= self.era())
     }
 
+    /// The era of the method that a new workshop of a type is built for.
+    pub fn starting_method(&self, def: i32) -> u8 {
+        self.facilities[def as usize].method(self.era()).era
+    }
+
+    /// The recipe of `starting_method`.
+    pub fn starting_recipe(&self, def: i32) -> &RecipeDef {
+        &self.recipes[self.facilities[def as usize].method(self.era()).recipe]
+    }
+
     /// The last era whose goods and methods are held.
     pub fn last_era(&self) -> u8 {
         self.span.last
@@ -150,6 +160,15 @@ impl GameDatabase {
     /// The machine a workshop builds in for a method of `era`, and how many a level.
     pub fn machine_need(&self, era: u8) -> Option<(GoodId, i64)> {
         self.era_scale(era).machine
+    }
+
+    /// The output of a recipe that is a machine of an era held, as an index into its outputs.
+    pub fn machine_output(&self, recipe: usize) -> Option<usize> {
+        let machines = || self.era_scales.iter().filter_map(|era| era.machine);
+        let is_machine = |line: &RecipeLine| {
+            machines().any(|(good, _)| good.base_index() == line.good.base_index())
+        };
+        self.recipes[recipe].outputs.iter().position(is_machine)
     }
 
     /// The research nodes of eras 2 to the last one held, in file order.

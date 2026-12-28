@@ -369,6 +369,8 @@ mod tests {
             level: 1,
             efficiency: fes_core::Fx::ONE,
             cash: 1_000,
+            method: table.method[like],
+            method_turn: -1,
         });
         table.group[new] = table.group[like];
         assert_eq!(ctx.world.get::<ShareCapital>().facility_shares.len(), new);

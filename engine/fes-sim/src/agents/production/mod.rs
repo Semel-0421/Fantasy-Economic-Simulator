@@ -6,6 +6,7 @@ pub(crate) mod first_costs;
 pub mod job;
 pub mod lines;
 pub(crate) mod lines_cache;
+pub(crate) mod machines;
 pub mod seed;
 #[cfg(feature = "testing")]
 mod staging;
@@ -19,6 +20,7 @@ use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
 use super::credit::Liens;
+use super::demand_forecast::facility_plans;
 use super::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::facilities::OWNER_PLAYER;
 use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
@@ -46,6 +48,7 @@ use crate::world::{NodeBanks, NodeSpecialties, NodeTable, RoadDistances, WorldSt
 use fes_core::det::det_hash;
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
+use fes_data::defs::RecipeDef;
 use std::sync::Arc;
 
 #[cfg(feature = "testing")]
@@ -115,9 +118,7 @@ pub fn aid_week(w: &WorldState, db: &GameDatabase) -> AidWeek {
 /// Facility `f`'s nation (its float) and the base good of its first output (-1 without one).
 fn aid_place(w: &WorldState, db: &GameDatabase, f: usize) -> (i32, i32) {
     let facilities = w.get::<FacilityTable>();
-    let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
-        .method(db.era())
-        .recipe];
+    let recipe = facilities.recipe_of(db, f);
     let nation = w.get::<PurseState>().node_float[facilities.node[f] as usize];
     let base = recipe
         .outputs
@@ -409,15 +410,14 @@ pub(crate) fn seasons_now(ctx: &SimContext) -> Vec<Option<SeasonNow>> {
     let facilities = ctx.world.get::<FacilityTable>();
     (0..facilities.count())
         .map(|f| {
-            let good = seasonal_output(db, facilities.def_index[f])?;
+            let good = seasonal_output(db, facilities.recipe_of(db, f))?;
             SeasonNow::at(calendar, facilities.node[f], good, ctx.turn())
         })
         .collect()
 }
 
-/// The base good whose calendar facilities of type `def` follow.
-pub(crate) fn seasonal_output(db: &GameDatabase, def: i32) -> Option<i32> {
-    let recipe = &db.recipes[db.facilities[def as usize].method(db.era()).recipe];
+/// The base good whose calendar facilities that run `recipe` follow.
+pub(crate) fn seasonal_output(db: &GameDatabase, recipe: &RecipeDef) -> Option<i32> {
     let mut goods = recipe.outputs.iter().map(|out| out.good.base_index());
     goods.find(|&good| db.is_seasonal(good))
 }
@@ -439,7 +439,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let mut job = ProductionJob {
         p,
         lines: &lines,
-        cell_plan: &w.get::<DemandForecast>().plan,
+        facility_plan: &facility_plans(w, &ctx.services.database, &lines),
         facility_node: &facilities.node,
         facility_owner: &facilities.owner,
         facility_group: &facilities.group,

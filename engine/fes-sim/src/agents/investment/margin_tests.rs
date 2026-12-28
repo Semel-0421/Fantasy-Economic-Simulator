@@ -3,13 +3,17 @@
 use super::cap_tests::with_investor;
 use super::plan_tests::Village;
 use super::*;
-use crate::agents::production::lines::OutputMarkets;
+use crate::agents::production::lines::{find_nearest_market, OutputMarkets};
+use crate::economy::MarketStore;
 use crate::world::{RoadDistances, RouteTable};
 use fes_core::GoodId;
+use fes_data::defs::AidKind;
 
 fn margin(v: &mut Village) -> i64 {
-    let (node, def) = (v.node, &v.def);
-    with_investor(&mut v.sim, &v.db, |i| i.unit_margin(&i.site_at(node), def))
+    let (node, recipe) = (v.node, v.db.starting_recipe(v.def.index));
+    with_investor(&mut v.sim, &v.db, |i| {
+        i.site_at(node).unit_margin(recipe, Terms::PLAIN)
+    })
 }
 
 fn nearest(v: &Village, good: i32) -> usize {
@@ -143,15 +147,12 @@ fn a_change_of_use_moves_the_market_asked() {
     let f = v.found(v.def.index);
     v.plan(v.own, v.db.config.forecast_min_plan);
     let (node, group, user) = (v.node, v.group(), v.user());
-    let maker = &v.def;
+    let maker = v.db.starting_recipe(v.def.index);
     with_investor(&mut v.sim, &v.db, |i| {
-        assert!(
-            i.wanted(&i.site_at(node), maker, Fx::ONE),
-            "sold at the town"
-        );
+        assert!(i.site_at(node).wanted(maker, Fx::ONE), "sold at the town");
         i.repurpose(group, &Village::project(f, user));
         assert!(
-            !i.wanted(&i.site_at(node), maker, Fx::ONE),
+            !i.site_at(node).wanted(maker, Fx::ONE),
             "sold at the village"
         );
     });

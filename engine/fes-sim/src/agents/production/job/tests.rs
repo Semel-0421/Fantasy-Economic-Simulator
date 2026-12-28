@@ -108,7 +108,7 @@ fn run_recipe(
     ProductionJob {
         p,
         lines: &lines,
-        cell_plan: &[Fx::ONE_RAW; 3],
+        facility_plan: &[Fx::ONE_RAW],
         facility_node: &[0],
         facility_owner: &[-1],
         facility_group: &[-1],
@@ -577,7 +577,7 @@ fn run_job_on(case: AidCase, lines: &Lines, act: impl FnOnce(&mut ProductionJob)
         harvests: Harvests::new(&season, &mut crops),
         p: aid_params(case),
         lines,
-        cell_plan: &[Fx::from_permille(case.plan).raw(); 3],
+        facility_plan: &vec![Fx::from_permille(case.plan).raw(); n],
         facility_node: &vec![0; n],
         facility_owner: &vec![case.owner; n],
         facility_group: &vec![-1; n],

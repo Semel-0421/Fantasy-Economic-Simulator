@@ -25,6 +25,10 @@ fn player_commands_round_trip() {
         to_continent: 1,
         amount: 500,
     });
+    round_trip(&PlayerCommand::ChangeMethod {
+        facility: 3,
+        method: 2,
+    });
     round_trip(&PlayerCommand::RepurposeFacility {
         facility: 3,
         def_key: "mill".to_string(),

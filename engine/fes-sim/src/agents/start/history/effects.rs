@@ -31,7 +31,8 @@ fn sources(ctx: &SimContext, region: &Region) -> Vec<usize> {
             facilities.level[f] > 0
                 && region.nodes.contains(&facilities.node[f])
                 && def.tier == IndustryTier::Primary
-                && db.recipes[def.method(db.era()).recipe]
+                && facilities
+                    .recipe_of(db, f)
                     .outputs
                     .iter()
                     .any(|l| matches!(db.good(l.good).base_key.as_str(), "ore" | "salt"))
@@ -142,7 +143,7 @@ fn boom_sites(
         if !investment::may_stand(def, nodes, node) {
             continue;
         }
-        let site = SeedSite::new_at(&ctx.world, node, def.index);
+        let site = SeedSite::new_at(&ctx.world, node, def.index, db.starting_method(def.index));
         let Some(fee) = first_fee(&ctx.world, &ctx.services, site) else {
             continue; // no right for sale
         };

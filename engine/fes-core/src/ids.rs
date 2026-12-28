@@ -15,6 +15,8 @@ impl NodeId {
 
 /// Flat good id: `base_index * QualityGrade::COUNT + grade`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
 pub struct GoodId(pub i32);
 
 const GRADES: i32 = QualityGrade::COUNT as i32;

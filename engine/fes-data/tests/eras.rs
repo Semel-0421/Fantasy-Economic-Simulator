@@ -1,6 +1,7 @@
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::QualityGrade;
 use fes_data::database::GameDatabase;
+use fes_data::defs::FacilityDef;
 use fes_data::{
     CsvTable, DataError, EraSpan, FileDataSource, InMemoryDataSource, OverlaySource,
     SimulationConfig,
@@ -67,6 +68,35 @@ fn each_later_era_names_its_machines() {
         let two = GameDatabase::load_eras(&source, EraSpan { start: 1, last: 2 }).unwrap();
         assert!(two.machine_need(2).is_some());
         assert_eq!(two.machine_need(3), None);
+    }
+}
+
+#[test]
+fn no_recipe_of_era_one_makes_a_machine() {
+    for dir in [free_data_dir(), fullscale_data_dir()] {
+        let source = FileDataSource::new(dir);
+        let makers = |last| {
+            let db = GameDatabase::load_eras(&source, EraSpan { start: 1, last }).unwrap();
+            let machine = |def: &FacilityDef, era| {
+                let method = def.method(era);
+                Some((
+                    db.machine_output(method.recipe)?,
+                    def.key.clone(),
+                    method.era,
+                ))
+            };
+            let each = |era| {
+                db.facilities
+                    .iter()
+                    .filter_map(move |def| machine(def, era))
+            };
+            each(last).collect::<Vec<_>>()
+        };
+        let named = |key: &str, era, output| (output, key.to_string(), era);
+        assert_eq!(makers(1), []);
+        assert_eq!(makers(2), [named("toolsmith", 2, 1)]);
+        let of_three = [named("gear_foundry", 3, 0), named("toolsmith", 3, 1)];
+        assert_eq!(makers(3), of_three);
     }
 }
 

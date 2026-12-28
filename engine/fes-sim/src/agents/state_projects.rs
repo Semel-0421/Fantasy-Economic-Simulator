@@ -351,8 +351,20 @@ impl Planner<'_> {
             let Some(tiles) = FreeLand::tiles_for(free.as_ref(), project.node, def) else {
                 continue; // no tile of its land suits it
             };
-            let site = SeedSite::new_at(self.world, project.node, def.index);
-            if FirstCosts::quote(self.world, (db, self.services), site, Founder::Nation).is_none() {
+            let site = SeedSite::new_at(
+                self.world,
+                project.node,
+                def.index,
+                self.db.starting_method(def.index),
+            );
+            let first = FirstCosts::quote(
+                self.world,
+                (db, self.services),
+                site,
+                def.methods[0],
+                Founder::Nation,
+            );
+            if first.is_none() {
                 continue;
             }
             let ratio = self.output_dearness(project.node, def);
@@ -597,8 +609,20 @@ impl Planner<'_> {
     /// rules 2026-12-22 and 2026-12-26; waiting decided by the lead, rework 1).
     fn opening_costs(&self, p: &StateProject) -> Option<FirstCosts> {
         let db = self.db;
-        let site = SeedSite::new_at(self.world, p.node, p.def_index);
-        let first = FirstCosts::quote(self.world, (db, self.services), site, Founder::Nation)?;
+        let site = SeedSite::new_at(
+            self.world,
+            p.node,
+            p.def_index,
+            self.db.starting_method(p.def_index),
+        );
+        let method = db.facilities[p.def_index as usize].methods[0];
+        let first = FirstCosts::quote(
+            self.world,
+            (db, self.services),
+            site,
+            method,
+            Founder::Nation,
+        )?;
         if first.total() == 0 {
             return Some(first);
         }
@@ -656,6 +680,8 @@ impl Planner<'_> {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
+            method: self.db.starting_method(p.def_index),
+            method_turn: -1,
         });
         facilities.group[id] = state;
         transfer(

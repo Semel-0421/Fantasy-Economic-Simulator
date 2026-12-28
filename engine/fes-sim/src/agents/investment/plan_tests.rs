@@ -3,11 +3,13 @@ use super::aid_tests::open_markets;
 use super::cap_tests::with_investor;
 use super::*;
 use crate::agents::demand_forecast::DemandForecastSystem;
-use crate::agents::production::lines::{output_cells, OutputMarkets};
+use crate::agents::orders::DemandForecast;
+use crate::agents::production::lines::{find_nearest_market, output_cells, OutputMarkets};
 use crate::agents::production::lines_of;
+use crate::economy::MarketStore;
 use crate::{Simulation, System};
 use fes_core::GoodId;
-use fes_data::defs::RecipeDef;
+use fes_data::defs::{RecipeDef, RecipeLine};
 
 #[test]
 fn a_cell_whose_only_maker_closed_is_wanted_again() {
@@ -30,7 +32,10 @@ fn a_cell_whose_only_maker_closed_is_wanted_again() {
     sim.context_mut().clock_mut().turn = 13;
     open_markets(&mut sim, node, &def, 4);
     let wanted = |sim: &mut Simulation| {
-        with_investor(sim, &db, |i| i.wanted(&i.site_at(node), &def, Fx::ONE))
+        with_investor(sim, &db, |i| {
+            i.site_at(node)
+                .wanted(db.starting_recipe(def.index), Fx::ONE)
+        })
     };
     assert!(wanted(&mut sim), "at the full plan");
     let world = &mut sim.context_mut().world;
@@ -168,9 +173,9 @@ impl Village {
     }
 
     pub fn wanted(&mut self) -> bool {
-        let (node, def) = (self.node, &self.def);
+        let (node, recipe) = (self.node, self.db.starting_recipe(self.def.index));
         with_investor(&mut self.sim, &self.db, |i| {
-            i.wanted(&i.site_at(node), def, Fx::ONE)
+            i.site_at(node).wanted(recipe, Fx::ONE)
         })
     }
 }
@@ -207,11 +212,11 @@ fn a_user_founded_at_the_village_moves_the_market_asked() {
     v.plan(v.own, v.db.config.forecast_min_plan);
     assert!(v.wanted(), "sold at the town");
     let (node, group, user) = (v.node, v.group(), v.user());
-    let maker = &v.def;
+    let maker = v.db.starting_recipe(v.def.index);
     with_investor(&mut v.sim, &v.db, |i| {
         i.found(node, group, &Village::project(-1, user));
         assert!(
-            !i.wanted(&i.site_at(node), maker, Fx::ONE),
+            !i.site_at(node).wanted(maker, Fx::ONE),
             "sold at the village"
         );
     });

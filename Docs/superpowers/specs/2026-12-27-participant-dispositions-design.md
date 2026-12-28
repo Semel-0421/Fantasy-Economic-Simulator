@@ -194,7 +194,7 @@ Within approach 1 two sets are shared where the decision is the same **[Call]**:
 
 - **W1 [Draft]** The margin of the type replaces the fixed one of 1 gold where it is larger. A dealer pays sellers less by that much; the sale price is the market's as today.
 - **W2 [Draft] Reaction.** Each quarter: if it bought fewer units than the quarter before while buyers went unserved, its margin is halved, twice at most; else it returns one step.
-- **W3 [User D5, form Draft] The bridge has no hoard.** The dealer acts for the market. Once a quarter it keeps its working money, `wholesale.keep_weeks` (13) of its weekly purchases and at least its opening coins. On the rest it pays the company-tax rate at its place, and what remains goes to the households of that market. This closes L1 and answers the open owner question of DEC-143: the dealer has no owner, the market it serves has the gain.
+- **W3 [User D5, form Draft] The bridge has no hoard.** The dealer acts for the market. Once a quarter it keeps its working money, `wholesale.keep_weeks` (13) of its weekly purchases and at least its opening coins. On the rest it pays the company-tax rate at its place, and what remains goes to the households of that market. This closes L1 and answers the open owner question of DEC-143: the dealer has no owner, the market it serves has the gain. **[Lead 12-29]** In a quarter in which a dealer bought nothing it pays nothing out, neither tax nor to the households: opening coins are 0 in the code, so the floor of the draft does not exist, and an idle dealer with an empty shelf could never buy again.
 - **W4 [Draft]** It serves all three sides at the same price, has no vote and buys no securities. An agent of the market takes no side.
 
 ### 7.6 Trade bank and its fund

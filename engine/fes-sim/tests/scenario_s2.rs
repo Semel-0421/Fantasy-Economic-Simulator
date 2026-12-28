@@ -4,11 +4,9 @@
 #![cfg(feature = "scenario")]
 use crate::scenario_play;
 
-use fes_sim::agents::asset_prices::{share_price, Refs};
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::share_capital::{outside_cap, outstanding, ShareIssuer};
 use fes_sim::commands::securities::{BuyShare, SellShare};
-use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimEventRecord as E, Simulation};
 use scenario_play::*;
 
@@ -36,11 +34,11 @@ fn paid(events: &[E], id: &str) -> i64 {
         .map_or(0, |d| d.1)
 }
 
-/// The texts talk of a level-1 tool workshop in k0n0r1c3 and, as the first week ends, of about 140
-/// gold a share.
+/// The texts talk of a level-1 tool workshop in k0n0r1c3. Its share price after the first week is
+/// a recorded number and no gate until the records are made again (user 12-25).
 #[test]
 fn workshop_row_is_the_toolsmith_in_its_town() {
-    let mut sim = s2();
+    let sim = s2();
     let company = workshop(&sim);
     let row = company as usize;
     let table = sim.world().get::<FacilityTable>();
@@ -54,15 +52,6 @@ fn workshop_row_is_the_toolsmith_in_its_town() {
         100
     );
     assert_eq!(outside_cap(sim.world(), config, row), 49);
-    week(&mut sim);
-    let ctx = sim.context();
-    let r = Refs {
-        db: &ctx.services.database,
-        nodes: ctx.services.get::<NodeTable>(),
-        banks: ctx.services.get::<NodeBanks>(),
-    };
-    let price = share_price(sim.world(), r, row);
-    assert!((12_600..=15_400).contains(&price), "price {price}");
 }
 
 /// The workshop's group cannot pay for all of them when the rumour comes: the nation's households

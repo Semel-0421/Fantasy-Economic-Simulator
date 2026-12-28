@@ -1,6 +1,6 @@
 //! A rollback point for the quarter opening. Component sections are copied when the guarded
 //! region first writes them; the journal and the unsaved state a region touches are copied at
-//! once. A restore reloads the world exactly as a whole-world capture would.
+//! once. A restore saves the same world as the reload of a whole-world capture would.
 use crate::agents::intermediation::tax_books;
 use crate::agents::orders::MerchantTripStats;
 use crate::agents::ContractTable;
@@ -67,7 +67,7 @@ impl OpeningCheckpoint {
         ctx.world.probe().count(Counter::CheckpointRestore, 1);
         ctx.world.probe().count(site, 1);
         ctx.world.rewind(self.depth)?;
-        self.stats.restore(&mut ctx.world)?;
+        self.stats.restore(&mut ctx.world);
         #[cfg(feature = "testing")]
         self.whole.assert_same_restore(ctx, &self.stats)?;
         self.restore_unsaved(ctx);
@@ -93,8 +93,9 @@ impl OpeningCheckpoint {
         let cost = ctx.world.close_rollback(self.depth);
         let probe = ctx.world.probe();
         probe.count(Counter::CheckpointSections, cost.sections);
-        probe.count(Counter::CheckpointBytes, cost.bytes + self.stats.bytes());
-        probe.count(Counter::CopiedStatsJournal, self.stats.bytes());
+        let journal = || self.stats.bytes();
+        probe.count_with(Counter::CheckpointBytes, || cost.bytes + journal());
+        probe.count_with(Counter::CopiedStatsJournal, journal);
     }
 
     /// Restores and ends the region.
@@ -124,7 +125,7 @@ impl OpeningCheckpoint {
 #[cfg(feature = "testing")]
 mod shadow {
     use crate::stats::StatsRollback;
-    use crate::{SimContext, SimError};
+    use crate::{SimContext, SimError, WorldState};
     use fes_save::RawSection;
 
     pub(super) struct WholeCapture(Vec<RawSection>);
@@ -134,11 +135,8 @@ mod shadow {
             Self(ctx.world.sections())
         }
 
-        fn saved(ctx: &SimContext) -> (Vec<RawSection>, RawSection) {
-            (
-                ctx.world.sections(),
-                StatsRollback::live_section(&ctx.world),
-            )
+        fn saved(world: &WorldState) -> (Vec<RawSection>, RawSection) {
+            (world.sections(), StatsRollback::live_section(world))
         }
 
         /// Call after the new restore: replays the whole-world restore and compares the saves.
@@ -147,13 +145,14 @@ mod shadow {
             ctx: &mut SimContext,
             stats: &StatsRollback,
         ) -> Result<(), SimError> {
-            let restored = Self::saved(ctx);
+            let restored = Self::saved(&ctx.world);
             ctx.world.reload_whole(&self.0)?;
-            stats.restore_whole(&mut ctx.world)?;
-            assert!(
-                restored == Self::saved(ctx),
-                "the rollback point must restore what a whole-world capture restores"
-            );
+            stats.with_whole_restore(&mut ctx.world, |world| {
+                assert!(
+                    restored == Self::saved(world),
+                    "the rollback point must restore what a whole-world capture restores"
+                );
+            });
             Ok(())
         }
 

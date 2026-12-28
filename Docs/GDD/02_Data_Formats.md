@@ -210,7 +210,7 @@ changing a default in code does.
 | production.forecast_primary, production.forecast_household_permille, production.forecast_cover_permille; investment.min_plan_permille | 0, 1000, 1000; 0 | market plans that reach raw goods; investors skip goods whose makers run below the share (DEC-091) |
 | demand.semi.{low,mid,high,best}.luxury_share_permille | 250, 650, 900, 1000 | how far a semi-necessity is bought like a luxury (DEC-091) |
 | traders.loan_share_permille, traders.loan_keep_weeks, traders.bank_loan_share_permille, traders.loan_interest_permille, traders.loan_weeks, traders.loan_repay_permille | 0 (sample data 10, DEC-094), 26, 0, 50, 52, 250 | loans to the traders' float, off while no share is set (DEC-092) |
-| investment.payback_years, investment.max_per_node, investment.projects_per_node | 0, 24, 2 | NPC investment (DEC-080) |
+| investment.payback_years, investment.max_per_node, investment.projects_per_node | 0, 24, 2 | NPC investment (DEC-080); the last one holds for the town's investor and for each family that holds a facility there |
 | migration.emancipation_earliest_years | 0 | years before emancipation can be enacted (DEC-080) |
 | tax.household_permille, tax.company_permille | 100, 100 | yearly income tax (DEC-071) |
 | state.defense_permille, state.defense_maintenance_permille, state.defense_interval_weeks | 50, 200, 4 | defense as a share of the yearly budget, maintenance on top, weeks between purchases (DEC-072) |

@@ -13,6 +13,7 @@ use super::purses::PurseState;
 use crate::economy::coinage_split::split_by_remainder;
 use crate::economy::hoards::idle_money;
 use crate::economy::HouseholdCash;
+use crate::probe::{Counter, Probe};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
@@ -432,7 +433,8 @@ impl BondTable {
         self.overdue[to] += overdue;
     }
 
-    fn issue_rows(&self, issuer: i32) -> BTreeMap<i32, usize> {
+    fn issue_rows(&self, issuer: i32, probe: &Probe) -> BTreeMap<i32, usize> {
+        probe.count(Counter::BondRowsRead, self.count() as u64);
         let mut rows = BTreeMap::new();
         for r in 0..self.count() {
             if self.issuer[r] == issuer {
@@ -521,15 +523,26 @@ fn bond_buyers(
     resale: bool,
 ) -> Vec<Buyer> {
     let mut buyers = fund_buyers(world, offers, nation);
-    buyers.extend(group_subscribers(world, nation, issuer, !resale));
+    buyers.extend(group_subscribers(world, offers, nation, issuer, !resale));
     buyers
 }
 
-/// The nation's groups apart from `issuer`; banks only for new issues (rule I2).
-fn group_subscribers(world: &WorldState, nation: i32, issuer: i32, issue: bool) -> Vec<Buyer> {
+/// The nation's groups with coins on offer apart from `issuer`; banks only for new issues
+/// (rule I2).
+fn group_subscribers(
+    world: &WorldState,
+    offers: &BondOffers,
+    nation: i32,
+    issuer: i32,
+    issue: bool,
+) -> Vec<Buyer> {
     let groups = world.get::<GroupTable>();
     let float = &world.get::<PurseState>().node_float;
-    (0..groups.count())
+    let probe = world.probe();
+    let offers = offers.groups.iter().take(groups.count()).enumerate();
+    offers
+        .filter_map(|(g, &coins)| (coins > 0).then_some(g))
+        .inspect(|_| probe.count(Counter::BondGroupsAsked, 1))
         .filter(|&g| {
             let bank = is_bank(groups.kind[g]);
             g as i32 != issuer
@@ -621,19 +634,20 @@ fn subscription(
     (payee, amount): (Account, i64),
     resale: bool,
 ) -> Vec<(Buyer, i64)> {
-    if !resale && world.get::<GroupTable>().blocks_new_business(issuer) {
+    // Under one gold nobody takes a part.
+    let blocked = !resale && world.get::<GroupTable>().blocks_new_business(issuer);
+    if blocked || amount < LEAST_BOND_PART {
         return Vec::new();
     }
     let mut buyers = bond_buyers(world, offers, nation, issuer, resale);
     buyers.retain(|b| b.payer() != payee);
     let mut offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
-    let sentiment = if issuer >= 0 {
+    let sentiment = if issuer >= 0 && offered >= LEAST_BOND_PART {
         buyer_sentiment(world, config, nation, Some(issuer))
     } else {
         0
     };
     let mut want = amount.min(willing(offered, sentiment));
-    // Under one gold nobody takes a part.
     if want < LEAST_BOND_PART {
         return Vec::new();
     }
@@ -726,17 +740,15 @@ fn raise_as(
         return 0;
     }
     offers_of(offers, world, config, turn);
+    let sale = (payee, amount);
+    let parts = subscription(world, offers, config, (issuer, nation), sale, resale);
+    if parts.is_empty() {
+        return 0;
+    }
     // One issue only appends holdings; no row can move until this local index is dropped.
-    let mut rows = world.get::<BondTable>().issue_rows(issuer);
+    let mut rows = world.get::<BondTable>().issue_rows(issuer, world.probe());
     let mut raised = 0;
-    for (buyer, want) in subscription(
-        world,
-        offers,
-        config,
-        (issuer, nation),
-        (payee, amount),
-        resale,
-    ) {
+    for (buyer, want) in parts {
         let part = buyer.pay(world, offers, (payee, want), kind);
         if part <= 0 {
             continue;
@@ -841,6 +853,7 @@ impl CompanyRooms {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::probed;
     use crate::Simulation;
 
     #[test]
@@ -1094,6 +1107,13 @@ mod tests {
         (nation, offers)
     }
 
+    /// The groups of `nation` that buy resold bonds when they have coins.
+    fn possible_buyers(world: &WorldState, nation: i32) -> Vec<Buyer> {
+        let (_, mut offers) = no_offers(world);
+        offers.groups.fill(1);
+        group_subscribers(world, &offers, nation, -1, false)
+    }
+
     /// Gives node `n` `coins` and puts all of them on offer.
     fn offer(world: &mut WorldState, offers: &mut BondOffers, n: usize, coins: i64) {
         offers.houses[n] = coins;
@@ -1130,7 +1150,7 @@ mod tests {
         let mut sim = crate::stats::journal_tests::fixture();
         let ctx = sim.context_mut();
         let (nation, mut offers) = no_offers(&ctx.world);
-        let mut buyers = group_subscribers(&ctx.world, nation, -1, false);
+        let mut buyers = possible_buyers(&ctx.world, nation);
         buyers.truncate(2);
         for (buyer, coins) in buyers.iter().zip([6_000_000_000, 4_000_000_000]) {
             let Account::Group(group) = buyer.payer() else {
@@ -1311,7 +1331,7 @@ mod tests {
     }
 
     fn check_issue(indexed: &mut BondTable, scanned: &mut BondTable, issuer: i32) {
-        let mut rows = indexed.issue_rows(issuer);
+        let mut rows = indexed.issue_rows(issuer, &Probe::default());
         for (holder, face) in [(3, 5), (-2, 7), (99, 11), (99, 0), (3, -1)] {
             scanned.add(issuer, holder, face);
             indexed.add_issued(issuer, holder, face, &mut rows);
@@ -1322,7 +1342,7 @@ mod tests {
     /// Three companies of one nation that offer 5, 7 and 11 gold, the second with only 4 left.
     fn three_companies(world: &mut WorldState) -> (i32, BondOffers, Vec<(i32, i64)>) {
         let (nation, mut offers) = no_offers(world);
-        let buyers = group_subscribers(world, nation, -1, false);
+        let buyers = possible_buyers(world, nation);
         let mut rooms = Vec::new();
         for (buyer, (offer, coins)) in buyers.iter().zip([(500, 900), (700, 400), (1100, 1100)]) {
             let Account::Group(group) = buyer.payer() else {
@@ -1365,6 +1385,39 @@ mod tests {
         assert_eq!(split(250), [116, 0, 134]);
         // 434, 608 (400 coins left) and 956 by the offers.
         assert_eq!(split(2000), [500, 400, 1100]);
+    }
+
+    #[test]
+    fn a_sale_asks_only_the_groups_with_coins_on_offer() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (nation, offers, rooms) = three_companies(&mut ctx.world);
+        let sale = (Account::BankReserve(nation), 1_000);
+        let (parts, counters) = probed(ctx, |ctx| {
+            let config = &ctx.services.database.config;
+            allotment(&ctx.world, &offers, config, (-1, nation), sale, true)
+        });
+        assert_eq!(parts.len(), rooms.len());
+        if cfg!(feature = "probe") {
+            assert_eq!(counters[Counter::BondGroupsAsked.label()], 3);
+        }
+    }
+
+    #[test]
+    fn an_issue_without_a_taker_reads_no_bond() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let (nation, mut offers) = no_offers(&ctx.world);
+        ctx.world.get_mut::<BondTable>().add(0, 1, 100);
+        let (raised, counters) = probed(ctx, |ctx| {
+            let config = &ctx.services.database.config;
+            let payment = (Account::Group(0), 1_000);
+            raise(&mut ctx.world, &mut offers, config, 0, 0, nation, payment)
+        });
+        assert_eq!(raised, 0);
+        if cfg!(feature = "probe") {
+            assert_eq!(counters[Counter::BondRowsRead.label()], 0);
+        }
     }
 
     #[test]

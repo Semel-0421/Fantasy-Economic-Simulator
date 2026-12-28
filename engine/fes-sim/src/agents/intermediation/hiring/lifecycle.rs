@@ -32,7 +32,7 @@ use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::{Account, Record, TransferKind};
 use crate::world::{node_currency, NodeTable, RoadDistances, StartMark, WorldState};
 use crate::{SimContext, SimError};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "checkpoint.rs"]
 mod checkpoint;
@@ -566,12 +566,20 @@ struct PreparedHires {
 fn prepare_hires(ctx: &mut SimContext, hires: &[HireRequest]) -> Result<PreparedHires, SimError> {
     let now = ctx.turn();
     let mut prepared = PreparedHires::default();
+    // Coins that reach an employer between this check and the payment do not count here.
+    let mut promised = BTreeMap::<i32, i64>::new();
     for hire in hires {
         let Some(previous) = old_owner(ctx, hire.row) else {
             continue;
         };
-        if previous != hire.employer && !hire_available(ctx, hire, previous, false) {
-            continue;
+        if previous != hire.employer {
+            let promised = promised
+                .entry(hire.employer)
+                .or_insert_with(|| succession::pending_tax_cost(ctx, hire.employer));
+            let Some(cost) = hire_cost(ctx, hire, previous, *promised) else {
+                continue;
+            };
+            *promised += cost;
         }
         prepared.eligible.insert((hire.employer, hire.row));
     }
@@ -603,7 +611,7 @@ fn complete_hires(
             continue;
         };
         if !prepared.eligible.contains(&(hire.employer, hire.row))
-            || (previous != hire.employer && !hire_available(ctx, hire, previous, true))
+            || (previous != hire.employer && !pay_hire(ctx, hire, previous))
         {
             continue;
         }
@@ -793,33 +801,65 @@ fn currency(ctx: &SimContext, group: i32) -> i32 {
     node_currency(ctx.services.get::<NodeTable>(), node)
 }
 
-fn hire_available(ctx: &mut SimContext, hire: &HireRequest, previous: i32, post: bool) -> bool {
-    let Some(values) = row_transfer_values(ctx, hire.row, previous, currency(ctx, previous)) else {
-        return false;
-    };
-    pay_consideration(ctx, hire.employer, previous, values.market, post)
+fn hire_price(ctx: &SimContext, hire: &HireRequest, previous: i32) -> Option<i64> {
+    row_transfer_values(ctx, hire.row, previous, currency(ctx, previous)).map(|v| v.market)
 }
 
-/// Pays exactly `amount` of the receiver's coins, or nothing; without `post` it only asks.
-fn pay_consideration(
+/// The employer's coins the hire takes, if they are there beside those `promised` to its tax and
+/// its other hires.
+fn hire_cost(
+    ctx: &mut SimContext,
+    hire: &HireRequest,
+    previous: i32,
+    promised: i64,
+) -> Option<i64> {
+    let price = hire_price(ctx, hire, previous)?;
+    consideration_cost(ctx, hire.employer, previous, price, promised)
+}
+
+fn pay_hire(ctx: &mut SimContext, hire: &HireRequest, previous: i32) -> bool {
+    hire_price(ctx, hire, previous)
+        .is_some_and(|price| pay_consideration(ctx, hire.employer, previous, price))
+}
+
+/// What `pay_consideration` would take from the payer, fee included, with `promised` of its coins
+/// already spoken for; `None` when it would not pay.
+fn consideration_cost(
     ctx: &mut SimContext,
     payer: i32,
     receiver: i32,
     amount: i64,
-    post: bool,
-) -> bool {
-    if amount == 0 {
-        return true;
+    promised: i64,
+) -> Option<i64> {
+    if amount <= 0 {
+        return (amount == 0).then_some(0);
     }
-    if amount < 0 {
-        return false;
+    let payment = consideration(ctx, payer, receiver, amount);
+    let budget = ExchangeBudget::take(&mut ctx.world);
+    let fill = budget.quote_exactly(&ctx.world, payment, promised);
+    budget.put_back(&mut ctx.world);
+    fill.map(|fill| fill.source + fill.fee)
+}
+
+/// Pays exactly `amount` of the receiver's coins, or nothing.
+fn pay_consideration(ctx: &mut SimContext, payer: i32, receiver: i32, amount: i64) -> bool {
+    if amount <= 0 {
+        return amount == 0;
     }
+    let payment = consideration(ctx, payer, receiver, amount);
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let paid = budget.pay_exactly(&mut ctx.world, payment);
+    budget.put_back(&mut ctx.world);
+    paid.is_some()
+}
+
+fn consideration(ctx: &SimContext, payer: i32, receiver: i32, amount: i64) -> ExchangePayment {
     let pair = (currency(ctx, payer), currency(ctx, receiver));
     let rate = ctx
         .world
         .get::<CurrencyState>()
         .rate(pair.0 as usize, pair.1 as usize);
-    let payment = ExchangePayment {
+    ExchangePayment {
         pair,
         payer: Account::Group(payer),
         payee: Account::Group(receiver),
@@ -830,15 +870,7 @@ fn pay_consideration(
         fee_payer: FeePayer::Payer,
         kind: TransferKind::Transfer,
         turn: ctx.turn(),
-    };
-    let mut budget = ExchangeBudget::take(&mut ctx.world);
-    let paid = if post {
-        budget.pay_exactly(&mut ctx.world, payment)
-    } else {
-        budget.quote_exactly(&ctx.world, payment)
-    };
-    budget.put_back(&mut ctx.world);
-    paid.is_some()
+    }
 }
 
 /// A row whose receiver is a trading company or a carrier enters it as a paid hire.

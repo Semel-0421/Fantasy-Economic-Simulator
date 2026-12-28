@@ -26,7 +26,7 @@ enum Seat {
 }
 
 /// The free map with the second region of its first nation as a nation of its own.
-fn two_nations() -> MapDef {
+pub(crate) fn two_nations() -> MapDef {
     let mut map = map();
     let at = |map: &MapDef, key: &str| map.nodes.iter().position(|node| node.key == key).unwrap();
     let mut nation = map.nodes[at(&map, "aur_n1")].clone();

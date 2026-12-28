@@ -328,6 +328,12 @@ impl LotBook {
         Some(())
     }
 
+    /// Whether pledged units of this lot are sold and their seller is not paid yet.
+    pub(crate) fn has_unpaid_lien(&self, cell: usize, sequence: u64) -> bool {
+        let mut bills = self.pledges_by_cell.get(&cell).into_iter().flatten();
+        bills.any(|id| self.pledges[id].sold.contains_key(&sequence))
+    }
+
     /// Whether a sale of pledged units is being paid.
     pub(crate) fn has_unpaid_liens(&self) -> bool {
         self.pledges.values().any(|pledge| !pledge.sold.is_empty())

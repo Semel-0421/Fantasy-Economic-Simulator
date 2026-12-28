@@ -3,6 +3,8 @@
 Date: 2026-12-20. Status: **approved by the user on 2026-12-20; the plan follows when M2 is near**. Korean copy: `2026-12-20-unified-stock-market-design.ko.md`.
 Marks: **[User 12-20]** is decided by the user on that day; **[Doctrine]** follows from the monetarist line the user set as the goal; **[Approved 12-20]** is a Planner's proposal the user approved that day; **[Draft]** is a value that only works for now and is set in the final balancing pass, after all building (user 12-20). This package fixes rules, not values.
 
+**[User 12-23, reaffirmed 12-28] Later amendment, not built.** The target is one pan-continental stock market that lists every share, beside stock markets that each cover only their own continent. This document describes the package as built, in which the continent's market stands in for it. Open: its premium, NPC access (M5) and its relation to the unified exchanges (U5). See DEC-152 in `Docs/GDD/03_Decisions.md`.
+
 ## 1. Why
 
 Plan 4 is monetarist: the price level is steered by coin issue alone, and banks hold full reserve (4a design, section 1). One stock exchange per nation splits share trading into small markets, so the user decided on 2026-12-20 to trade shares on one market per continent.

@@ -267,16 +267,18 @@ impl ExchangeBudget {
         world: &mut crate::WorldState,
         payment: ExchangePayment,
     ) -> Option<ExchangeFill> {
-        let fill = self.quote_exactly(world, payment)?;
+        let fill = self.quote_exactly(world, payment, 0)?;
         self.post_fill(world, payment, &fill);
         Some(fill)
     }
 
-    /// What `pay_exactly` would pay; nothing moves. One currency has no fee.
+    /// What `pay_exactly` would pay with the payer's coins less `promised`; nothing moves. One
+    /// currency has no fee.
     pub(crate) fn quote_exactly(
         &self,
         world: &crate::WorldState,
         payment: ExchangePayment,
+        promised: i64,
     ) -> Option<ExchangeFill> {
         let (source, destination) = (payment.amount, payment.destination_limit);
         let fee_base = match payment.fee_payer {
@@ -293,6 +295,7 @@ impl ExchangeBudget {
             },
         };
         let funds = payment.payer.spendable(world).unwrap_or(0);
+        let funds = funds.saturating_sub(promised);
         let available = self.available(payment.pair);
         let balance = |account: Account| account.spendable(world);
         Self::exact_fill_fits(payment, &fill, funds, available, balance).then_some(fill)

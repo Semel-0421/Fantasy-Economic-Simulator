@@ -582,8 +582,11 @@ fn a_seized_facilitys_week_stays_in_the_books_of_its_old_group() {
         tax_company(sim, group);
         let world = &mut sim.context_mut().world;
         fail(world, f, Failing::Borrower);
-        // Enough for a part of the payroll: an incomplete one counts toward the bankruptcy.
-        world.get_mut::<FacilityTable>().cash[f] = 1;
+        // Enough for a part of the payroll: an incomplete one counts toward the bankruptcy. The
+        // payroll follows the level, so the week's sales do not cover it.
+        let facilities = world.get_mut::<FacilityTable>();
+        facilities.cash[f] = 1;
+        facilities.level[f] *= 50;
         let cost = TaxAmount::from_coins(5).raw();
         world
             .get_mut::<MarketStore>()

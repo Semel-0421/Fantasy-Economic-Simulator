@@ -75,6 +75,7 @@ data name 47 types; the other five have no workshop in this start. For the balan
 | `e4a0ac64` (P1, P2) | pass | **fails** |
 | `1477b0e1` (P1, P2, P5) | pass | **fails** |
 | `bab17f5c` (this branch, everything merged) | pass | **fails** |
+| `1409bd82` (review head of P3: P1, P2, P3, P5) | pass | **fails** |
 | `25fcd09d` to `9764311d` (this branch before the merges) | fails | fails |
 
 Coins below are silver, 100 to the gold. The figures come from throwaway prints and switches in a second checkout; nothing of them is in the
@@ -122,9 +123,41 @@ With other ways the first goal can be reached, the second was not. All on `1477b
 Holding helps because the dealer resells each unit at a shelf price that rises every week, and pays that much for the next one. These are
 eight tries, not a search for the best way.
 
-**On this branch it is worse by 1,720 gold:** the jewellery licence costs 1,892,010, not 1,720,000 (licences 1,922,010 in all, loss 13,774 gold).
-That is one step of the nation's licence price (`policy_step`, a tenth) to the coin. `1477b0e1`, `7c46f419` and the tree of `f6e74a76` just
-before its commit do not have it, so it came with one of the two merges. Which one, and who voted for it, was not looked for.
+### With P3 (`1409bd82`): the same, and the licence is dearer
+
+`campaigns::`, 4 tests in 5 min 13 s: `first_venture`, `investments` and `missed_delivery_expires_without_reward` pass, `foreign_trade` fails.
+
+| | `1477b0e1` | `1409bd82` | `1409bd82`, rulers' vote off |
+|---|---|---|---|
+| Coins of the dealer when the player arrives (turn 67) | 81,846 | 77,681 | 77,681 |
+| Bought | 5, 282,630 | 5, 282,630 | 5, 282,630 |
+| Licences (trade, jewellery) | 30,000; 1,720,000 | 30,000; **1,892,010** | 30,000; 1,720,000 |
+| Guards and insurance; travel, tolls in it | 80,429; 19,244 | 80,429; 19,244 | 80,429; 19,244 |
+| Sold | 5 | 5 | 5 |
+| Revenue | 932,669 | 926,944 | 929,007 |
+| Net profit in week 30 | -1,199,634 | -1,377,369 (-13,774 gold) | -1,203,296 |
+| Goal 1 gold; goal 3,000 gold | neither | neither | neither |
+
+This branch (`bab17f5c`) has the same costs, revenue and net profit as `1409bd82`.
+
+**Why the licence costs 1,892,010.** The vote of the king of k0n1, where the player buys it, in the yearly review of turn 52 (four weeks before
+the chapter begins). The licence price of that nation goes from step 0 to 1, a tenth (`policy_step`), to the coin.
+
+| Review of k0n1, turn 52 | Influence in all | For dearer licences | Needed (a tenth) | Step |
+|---|---|---|---|---|
+| Owners, guilds, merchants, lobbying | 949,367,449 | -7,221,896 | 94,942,539 | 0 |
+| Nobles | 0 | 0 | | |
+| King, an improver, half of the others | 474,683,724 | +474,683,724 | | |
+| Together | 1,424,051,173 | +467,461,828 | 142,413,809 | **1** |
+
+- The king alone does it: with the rulers' vote switched off the price stays at 1,720,000. The toll step goes to 1 with and without the king.
+- He votes up because his treasury is under its target; an improver does so by G8. **The rule does what the design says**, no fault of the code
+  seen.
+- It is not special to this nation. At turn 52 no treasury of the 25 is at its target. So all 14 improvers vote up, and all 5 extractors do in
+  their first vote: 19 nations raise the licence price, the 6 with a matcher do not. Without the rulers' vote none raises it and one lowers it.
+- No noble has a voice in that review, in any nation: none had placed anything with its state in the first year. Why not was not looked for.
+
+For the chapter this is the smaller part: it fails by W3 without it.
 
 ### `investments`: not P2, not P5, and gone since the merge
 

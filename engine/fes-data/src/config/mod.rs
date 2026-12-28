@@ -6,6 +6,7 @@
 mod aid;
 mod asset_markets;
 mod bank_rates_and_finance;
+mod buildings;
 mod contracts_and_associations;
 mod cores_hedges_and_forecast;
 mod credibility;
@@ -55,6 +56,7 @@ use fes_core::det::det_hash;
 use reader::Reader;
 use std::collections::BTreeMap;
 
+pub use buildings::BuildingRules;
 pub use dispositions::{
     DispositionRules, INVEST_SHARE_BOUNDS, LOAN_OFFSET_BOUNDS, TERM_MARGIN_BOUNDS,
 };

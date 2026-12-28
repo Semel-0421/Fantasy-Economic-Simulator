@@ -100,3 +100,23 @@ Not a set-up: `cash_fields_have_no_direct_runtime_writes` (its list of lines tha
 - **Task 10:** the share table already pays and values a house as a holder; no code puts one there yet.
 - In week 1 of the sample world the towns hold about half the coins they held before Task 2, because houses spend 600 permille of their spending on goods.
 - In `a_yearly_tax_is_placed_once_...` a house buys once in the first year and up to twice in later ones: the second purchase places what the year before left over. It never sells.
+
+## After the review
+
+Six points, built on `148f7a44`. For each a test that failed first, for the reason given.
+
+| Point | What the test showed before | Now |
+|---|---|---|
+| **R1** tax week | In the real order of the week (`agents.private_banks`, then `agents.income_tax`) a house of node 13 with 1,000 units and bonds of 100,000 went into turn 52 and had 1 unit and no bond left before its tax came. | `needs_before_tax` in `investing.rs` is 0 when `turn > 0` in a new year. `needs` is unchanged. Same test at turns 52 and 104: nothing sold, tax in the purse. |
+| **R2** order of the houses | Short house with bonds, safe house with coins: 29,250 sold when the safe one had the lower node, 0 the other way. Buyer and seller of units at a fund without coins: 25,000 paid or 0. The fund offered 50,000 or 0 for bonds. | `step` asks `offers_of` once at its start. First pass: houses, then crowns, place. Second pass: houses give back. Both orders give the same figures. |
+| **R3** escrow | A house that laid by for a town's request showed an outflow of 2,760; it had spent 799,300. | `is_saved` takes a `Deposit` for savings only when a fund is the payee. |
+| **R4** budget | A budget of 400 with 120 in the purse ended in the assertion of `charges.rs`. | `buy_for_house` bounds the budget by the purse. |
+| **R5** units | `units_for(i64::MAX, 1)` gave -65,536. | Bounded by `i64::MAX`. |
+| **R6** village without a city | `buy_for_house` indexed with -1. | Such a village keeps its own market as its seat (`nodes.core`, as every other place). No other code of the engine gives it a market: `nobles.rs` only names the nation as its lord. |
+
+- `a_yearly_tax_is_placed_once_and_not_sold_back` now pays the tax after the investing and runs for a house of week 0 and one of week 1. The house of week 0 places its first tax in week 13, when a quarter of spending has gone: 49 units instead of 598.
+- **What changes with the two passes:** a safe house that still holds units offers for bonds what it had before it gave units back. The coins it gets that week it offers in its next one, 13 weeks later.
+- `offers_of` now runs every week at `LATE + 1`, also when no house trades. Before, the first buyer or seller of the week called it.
+- Older tests touched: `a_yearly_tax_is_placed_once_...` alone, as said above; its old set-up credited the tax before the investing, which the engine never does.
+
+**Checks:** the nine tests of the six points failed before the code and pass now. Tests of the touched code: 1,142 run, 1,142 passed. fmt and clippy (`-D warnings`) clean. The whole suite is left to the `engine` check, as ordered.

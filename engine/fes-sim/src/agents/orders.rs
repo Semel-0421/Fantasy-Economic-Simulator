@@ -4,6 +4,8 @@ use super::columns::{read_col, read_items, read_list, write_col, write_items, El
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::Fx;
+use fes_data::database::GameDatabase;
+use std::collections::BTreeMap;
 
 /// Orders for goods made on request and funded standing bids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -201,10 +203,10 @@ pub struct MerchantTripStats {
 }
 
 /// What makers selling at each market plan to make (C# `DemandForecast`, `agents.demand_forecast`,
-/// version 2); every column is per market cell.
+/// version 3); every column is per market cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DemandForecast {
-    /// Raw Fx: the share of capacity factories selling there run at.
+    /// Raw Fx: the share of capacity the busiest factories selling there run at.
     pub plan: Vec<i64>,
     /// Units factories made this quarter.
     pub produced: Vec<i64>,
@@ -212,11 +214,38 @@ pub struct DemandForecast {
     pub spoiled: Vec<i64>,
     pub forecast: Vec<i64>,
     pub stock_at_start: Vec<i64>,
+    /// The makers of each recipe that sells its first output at a cell, by `(cell, recipe)`.
+    pub by_recipe: BTreeMap<(i32, u32), RecipePlan>,
+}
+
+/// What the makers of one recipe at one market plan, raw Fx.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RecipePlan {
+    /// The share of capacity they run at.
+    pub plan: i64,
+    /// The share they would sell, which the least plan does not lift.
+    pub used: i64,
+}
+
+impl RecipePlan {
+    /// A saved row: cell, recipe, plan, use.
+    const ROW_BYTES: usize = 4 + 4 + 8 + 8;
 }
 
 impl DemandForecast {
     /// The plan of a cell without a maker: full capacity.
     pub(crate) const START_PLAN: i64 = Fx::ONE_RAW;
+
+    /// What a maker of `recipe` that sells at `cell` plans: as the others of its recipe there, or
+    /// as the busiest maker of the cell. One that makes machines does not wait for what else the
+    /// cell sells (era change N3).
+    pub fn plan_of(&self, db: &GameDatabase, cell: usize, recipe: usize) -> i64 {
+        match self.by_recipe.get(&(cell as i32, recipe as u32)) {
+            Some(own) => own.plan,
+            None if db.machine_output(recipe).is_some() => Self::START_PLAN,
+            None => self.plan[cell],
+        }
+    }
 
     pub fn new(cells: usize) -> Self {
         Self {
@@ -225,6 +254,7 @@ impl DemandForecast {
             spoiled: vec![0; cells],
             forecast: vec![0; cells],
             stock_at_start: vec![0; cells],
+            by_recipe: BTreeMap::new(),
         }
     }
 }
@@ -235,7 +265,7 @@ impl Component for DemandForecast {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -244,6 +274,13 @@ impl Component for DemandForecast {
         write_col(w, &self.spoiled);
         write_items(w, &self.forecast);
         write_items(w, &self.stock_at_start);
+        w.write_u32(self.by_recipe.len() as u32).unwrap();
+        for (&(cell, recipe), own) in &self.by_recipe {
+            w.write_i32(cell).unwrap();
+            w.write_u32(recipe).unwrap();
+            w.write_i64(own.plan).unwrap();
+            w.write_i64(own.used).unwrap();
+        }
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -255,6 +292,20 @@ impl Component for DemandForecast {
             self.spoiled = vec![0; self.plan.len()];
         }
         read_items(r, &mut self.forecast)?;
-        read_items(r, &mut self.stock_at_start)
+        read_items(r, &mut self.stock_at_start)?;
+        self.by_recipe.clear();
+        if version < 3 {
+            return Ok(());
+        }
+        let count = r.read_u32()? as usize;
+        if count > r.remaining() / RecipePlan::ROW_BYTES {
+            return Err(IoError::InvalidLength);
+        }
+        for _ in 0..count {
+            let key = (r.read_i32()?, r.read_u32()?);
+            let (plan, used) = (r.read_i64()?, r.read_i64()?);
+            self.by_recipe.insert(key, RecipePlan { plan, used });
+        }
+        Ok(())
     }
 }

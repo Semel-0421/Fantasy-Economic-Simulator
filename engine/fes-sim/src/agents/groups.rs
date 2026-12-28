@@ -211,8 +211,7 @@ impl GroupTable {
             if city < 0 {
                 continue;
             }
-            let def = &db.facilities[facilities.def_index[f] as usize];
-            for line in &db.recipes[def.method(db.era()).recipe].outputs {
+            for line in &facilities.recipe_of(db, f).outputs {
                 guilds.insert((city, db.good(line.good).category_index));
             }
         }

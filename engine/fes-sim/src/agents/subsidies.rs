@@ -415,6 +415,8 @@ impl Opener<'_> {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
+            method: self.db.starting_method(def.index),
+            method_turn: -1,
         });
         facilities.group[id] = group;
         transfer(
@@ -489,10 +491,19 @@ impl Opener<'_> {
             if !self.can_build(node, nation, cost + plot) {
                 continue;
             }
-            let new = SeedSite::new_at(self.world, node, def.index);
-            let Some(first) =
-                FirstCosts::quote(self.world, (db, self.services), new, Founder::Nation)
-            else {
+            let new = SeedSite::new_at(
+                self.world,
+                node,
+                def.index,
+                self.db.starting_method(def.index),
+            );
+            let Some(first) = FirstCosts::quote(
+                self.world,
+                (db, self.services),
+                new,
+                def.methods[0],
+                Founder::Nation,
+            ) else {
                 continue; // its seed or its right cannot be bought
             };
             if !self.can_build(node, nation, cost + plot + first.total()) {

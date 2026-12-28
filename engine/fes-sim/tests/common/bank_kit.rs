@@ -1,10 +1,11 @@
 //! A nation's two private banks and the money around them, for the Plan 4a bank tests.
 use fes_data::SimulationConfig;
 use fes_sim::agents::asset_prices::Refs;
+use fes_sim::agents::groups::KIND_PRIVATE_ENTERPRISE;
 use fes_sim::agents::private_banks::fund::{subscribe, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::share_capital::{with_desk, Desk};
-use fes_sim::agents::{BankState, FacilityTable, GroupTable, PlayerState};
+use fes_sim::agents::{AuctionTable, BankState, FacilityTable, GroupTable, PlayerState};
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::Account;
 use fes_sim::world::{NodeBanks, NodeTable, WorldState};
@@ -126,4 +127,34 @@ pub fn player_income(sim: &Simulation) -> i64 {
         .map(|r| custody.amount[r])
         .sum();
     cash(sim, purse) + sim.world().get::<BankState>().player_deposit[NATION] + banked
+}
+
+/// A group with coins at the node of facility `f`, to bid for it.
+pub fn fund_local_bidder(sim: &mut Simulation, f: usize) {
+    let node = sim.world().get::<FacilityTable>().node[f];
+    sim.context_mut().world.get_mut::<GroupTable>().add(
+        KIND_PRIVATE_ENTERPRISE,
+        node,
+        -1,
+        1_000_000,
+        false,
+    );
+}
+
+/// Facility `f` goes under the hammer of a nation's bank until turn `closes`.
+pub fn add_auction(
+    sim: &mut Simulation,
+    f: usize,
+    nation: usize,
+    closes: i32,
+    reserve: i64,
+    for_player: bool,
+) {
+    let auctions = sim.context_mut().world.get_mut::<AuctionTable>();
+    auctions.facility.push(f as i32);
+    auctions.lender.push(nation as i32);
+    auctions.closes_turn.push(closes);
+    auctions.reserve_price.push(reserve);
+    auctions.player_bid.push(0);
+    auctions.for_player_loan.push(u8::from(for_player));
 }

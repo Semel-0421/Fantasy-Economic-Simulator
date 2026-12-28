@@ -284,9 +284,9 @@ fn site_capacity(services: &Services, site: SeedSite) -> i64 {
     let db = &services.database;
     let bonus = db.config.facility_expansion_bonus.raw();
     let output = capacity_output(site.efficiency.raw(), site.level, bonus);
-    let def = &db.facilities[site.def as usize];
     let specialties = services.get::<NodeSpecialties>();
-    let week: i64 = db.recipes[def.method(db.era()).recipe]
+    let week: i64 = site
+        .recipe(db)
         .outputs
         .iter()
         .map(|line| {

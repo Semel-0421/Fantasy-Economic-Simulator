@@ -51,6 +51,8 @@ pub(crate) fn sized(nodes: &NodeTable, db: &GameDatabase, world: &WorldState) ->
                 level: p.level,
                 efficiency: Fx::ONE,
                 cash: db.config.facility_start_cash[tier],
+                method: db.starting_method(p.facility_def),
+                method_turn: -1,
             });
         }
     }

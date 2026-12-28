@@ -125,6 +125,8 @@ fn village_good_used_locally_stays_local() {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
+            method: 1,
+            method_turn: -1,
         });
     let lines = lines_of(sim.context());
     let markets = sim.world().get::<MarketStore>();

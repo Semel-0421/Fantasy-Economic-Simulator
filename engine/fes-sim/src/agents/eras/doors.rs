@@ -58,10 +58,7 @@ fn in_workshops<'a>(
 ) -> impl Iterator<Item = usize> + 'a {
     let facilities = world.get::<FacilityTable>();
     let open = (0..facilities.count()).filter(|&f| facilities.level[f] > 0);
-    let outputs = open.flat_map(|f| {
-        let def = &db.facilities[facilities.def_index[f] as usize];
-        &db.recipes[def.method(db.era()).recipe].outputs
-    });
+    let outputs = open.flat_map(|f| &facilities.recipe_of(db, f).outputs);
     outputs
         .filter(|line| db.good(line.good).traits.made_to_order)
         .map(|line| line.good.base_index() as usize)

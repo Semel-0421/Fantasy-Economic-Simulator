@@ -6,6 +6,7 @@ pub mod facility;
 pub mod hoard;
 pub mod journey;
 pub mod licenses;
+pub mod method;
 pub mod mining;
 pub mod places;
 pub mod player_command;

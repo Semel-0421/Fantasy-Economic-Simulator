@@ -74,6 +74,8 @@ mod metals_lots;
 mod metals_math;
 mod metals_purchases;
 mod metals_rights;
+mod method_change;
+mod methods;
 mod money_commands;
 mod money_long;
 mod old_save;

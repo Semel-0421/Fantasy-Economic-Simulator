@@ -1,8 +1,8 @@
 //! One build of every facility's lines shared by production and requests, and kept across turns
 //! while nothing the build reads has changed.
 //!
-//! `lines_of` is a pure function of the facility table (node, type, level), the land levels, the
-//! market cell layout and base demand, the road distances, the specialties, the flow table's
+//! `lines_of` is a pure function of the facility table (node, type, method, level), the land levels,
+//! the market cell layout and base demand, the road distances, the specialties, the flow table's
 //! category count, the definitions it reads (facility recipes and tiers, recipe lines, good
 //! categories, the crops category, two config values), the node tree and the crop failures in
 //! force this turn. The cache keeps a copy of exactly those inputs and reuses the lines only while
@@ -33,8 +33,13 @@ fn database_inputs(db: &GameDatabase) -> impl Iterator<Item = i64> + '_ {
         db.categories.len() as i64,
     ];
     let facilities = db.facilities.iter().flat_map(|d| {
-        let recipe = d.method(db.era()).recipe as i64;
-        [recipe, i64::from(d.tier == IndustryTier::Primary)]
+        let head = [
+            i64::from(d.tier == IndustryTier::Primary),
+            d.methods.len() as i64,
+        ];
+        let methods = d.methods.iter();
+        head.into_iter()
+            .chain(methods.flat_map(|m| [i64::from(m.era), m.recipe as i64]))
     });
     let aids = db.recipes.iter().map(|r| r.aid_kind as i64);
     let recipes = db
@@ -70,6 +75,7 @@ struct LinesKey {
     specialty_good: Vec<i32>,
     facility_node: Vec<i32>,
     facility_def: Vec<i32>,
+    facility_method: Vec<u8>,
     facility_level: Vec<i32>,
     land_level: Vec<i32>,
     market_cell_start: Vec<i32>,
@@ -92,6 +98,7 @@ struct KeyView<'a> {
     specialty_good: &'a [i32],
     facility_node: &'a [i32],
     facility_def: &'a [i32],
+    facility_method: &'a [u8],
     facility_level: &'a [i32],
     land_level: &'a [i32],
     market_cell_start: &'a [i32],
@@ -135,6 +142,7 @@ impl<'a> KeyView<'a> {
             specialty_good: &specialties.base_good,
             facility_node: &facilities.node,
             facility_def: &facilities.def_index,
+            facility_method: &facilities.method,
             facility_level: &facilities.level,
             land_level: &ctx.world.get::<DevelopmentState>().land_level,
             market_cell_start: &markets.market_cell_start,
@@ -155,6 +163,7 @@ impl<'a> KeyView<'a> {
             && self.specialty_good == key.specialty_good.as_slice()
             && self.facility_node == key.facility_node.as_slice()
             && self.facility_def == key.facility_def.as_slice()
+            && self.facility_method == key.facility_method.as_slice()
             && self.facility_level == key.facility_level.as_slice()
             && self.land_level == key.land_level.as_slice()
             && self.market_cell_start == key.market_cell_start.as_slice()
@@ -181,6 +190,7 @@ impl<'a> KeyView<'a> {
             specialty_good: self.specialty_good.to_vec(),
             facility_node: self.facility_node.to_vec(),
             facility_def: self.facility_def.to_vec(),
+            facility_method: self.facility_method.to_vec(),
             facility_level: self.facility_level.to_vec(),
             land_level: self.land_level.to_vec(),
             market_cell_start: self.market_cell_start.to_vec(),
@@ -241,15 +251,22 @@ mod tests {
     use super::*;
     use fes_core::testing::free_data_dir;
     use fes_core::Fx;
-    use fes_data::defs::AidKind;
-    use fes_data::FileDataSource;
+    use fes_data::defs::{AidKind, Method};
+    use fes_data::{EraSpan, FileDataSource};
+
+    fn later_method(db: &mut GameDatabase) -> &mut Method {
+        let methods = db.facilities.iter_mut().map(|def| &mut def.methods);
+        let mut later = methods.filter(|methods| methods.len() > 1);
+        &mut later.next().expect("a type with two methods")[1]
+    }
 
     #[test]
     fn every_definition_the_build_reads_is_in_the_key() {
-        let db = GameDatabase::load(&FileDataSource::new(free_data_dir())).unwrap();
+        let source = FileDataSource::new(free_data_dir());
+        let db = GameDatabase::load_eras(&source, EraSpan { start: 1, last: 2 }).unwrap();
         let key = |db: &GameDatabase| database_inputs(db).collect::<Vec<_>>();
         type Change = fn(&mut GameDatabase);
-        let changes: [(&str, Change); 9] = [
+        let changes: [(&str, Change); 11] = [
             ("specialty multiplier", |db| {
                 db.config.specialty_output_multiplier = Fx::from_permille(7);
             }),
@@ -259,6 +276,10 @@ mod tests {
             ("facility recipe", |db| {
                 db.facilities[0].methods[0].recipe += 1
             }),
+            ("recipe of a later method", |db| {
+                later_method(db).recipe += 1;
+            }),
+            ("era of a later method", |db| later_method(db).era += 1),
             ("facility tier", |db| {
                 let primary = db.facilities[0].tier == IndustryTier::Primary;
                 db.facilities[0].tier = match primary {

@@ -855,6 +855,12 @@ async function test(){
     const buttonsFit=selector=>page.locator(selector).evaluateAll(buttons=>buttons.length>0 && buttons.every(b=>
       b.scrollHeight<=b.clientHeight+1 && b.scrollWidth<=b.clientWidth+1))
     assert(await buttonsFit('#talkHere'),'The merchant portrait must not scroll the talk button')
+    assert(await page.locator('.shopFront').evaluate(stall=>{
+      const {left,width}=stall.getBoundingClientRect()
+      const label=stall.querySelector('.talkPlate').getBoundingClientRect()
+      const aside=stall.querySelector('#byStall').getBoundingClientRect()
+      return label.right<=left+width*.3 && aside.left>=left+width*.7
+    }),'Keep the middle of the counter clear for hands and merchandise')
     await page.click('#talkHere')
     assert.equal(await page.locator('[data-chair]').count(),10)
     assert(await buttonsFit('.shopTalk button'),'Portraits must fit their selection buttons')

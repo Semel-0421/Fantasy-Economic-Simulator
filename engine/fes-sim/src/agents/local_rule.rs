@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod relief;
 pub mod toll;
+pub mod works;
 
 /// One after the national review.
 pub const ORDER: i32 = sim_order::LATE + 31;
@@ -54,6 +55,9 @@ impl System for LocalRuleSystem {
         if ctx.clock().is_new_year() && ctx.turn() > 0 {
             toll::review(ctx);
             relief::review(ctx);
+            let nodes = ctx.services.get::<NodeTable>();
+            let houses: Vec<i32> = ctx.world.get::<NobleState>().houses(nodes).collect();
+            houses.into_iter().for_each(|house| works::year(ctx, house));
         }
         Ok(())
     }
@@ -90,6 +94,9 @@ pub struct LocalRule {
     /// their necessities the people got last year, in thousandths.
     pub relief_step: Vec<i8>,
     pub supply_last: Vec<i64>,
+    /// By node: the coins above its keep that the house there saves for a work or has promised to
+    /// an open one.
+    pub set_aside: Vec<i64>,
     pub loans: Vec<StateLoan>,
 }
 
@@ -119,6 +126,7 @@ impl LocalRule {
             toll_week: vec![0; nodes.count()],
             relief_step: vec![0; nodes.count()],
             supply_last: vec![1000; nodes.count()],
+            set_aside: vec![0; nodes.count()],
             loans: Vec::new(),
         }
     }
@@ -151,6 +159,7 @@ impl LocalRule {
             &self.toll_last,
             &self.toll_week,
             &self.supply_last,
+            &self.set_aside,
         ];
         let (nations, nodes) = (self.stable_weeks.len(), self.income_year.len());
         let rows: BTreeSet<_> = self.loans.iter().map(StateLoan::key).collect();
@@ -204,6 +213,7 @@ impl Component for LocalRule {
         write_col(w, &self.toll_week);
         write_col(w, &self.relief_step);
         write_col(w, &self.supply_last);
+        write_col(w, &self.set_aside);
         let _ = w.write_i32(self.loans.len() as i32);
         for loan in &self.loans {
             loan.write(w);
@@ -227,6 +237,7 @@ impl Component for LocalRule {
         read_col(r, &mut self.toll_week)?;
         read_col(r, &mut self.relief_step)?;
         read_col(r, &mut self.supply_last)?;
+        read_col(r, &mut self.set_aside)?;
         let rows = u32::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
         self.loans = (0..rows)
             .map(|_| StateLoan::read(r))
@@ -240,6 +251,17 @@ pub fn keep(world: &WorldState, config: &SimulationConfig, house: i32) -> i64 {
     let income = world.get::<LocalRule>().income_last[house as usize];
     let weeks = config.dispositions.house_keep_weeks;
     (i128::from(income) * i128::from(weeks) / i128::from(WEEKS_PER_YEAR)) as i64
+}
+
+/// What a house does not place: its keep, and what it has set aside.
+pub(crate) fn held_back(world: &WorldState, config: &SimulationConfig, house: i32) -> i64 {
+    keep(world, config, house) + world.get::<LocalRule>().set_aside[house as usize]
+}
+
+/// The coins a house can build with.
+pub(crate) fn above_keep(world: &WorldState, config: &SimulationConfig, house: i32) -> i64 {
+    let coins = world.get::<NobleState>().cash[house as usize];
+    (coins - keep(world, config, house)).max(0)
 }
 
 fn covers_keep(world: &WorldState, config: &SimulationConfig, house: i32) -> bool {

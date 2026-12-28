@@ -6,7 +6,7 @@ use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::BondRate;
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::{self, permille};
-use crate::agents::local_rule::{keep, LocalRule};
+use crate::agents::local_rule::{held_back, LocalRule};
 use crate::agents::money_ledger::raw_state_excess;
 use crate::agents::private_banks::fund::coins_of;
 use crate::agents::{BankState, NobleState};
@@ -113,7 +113,7 @@ pub(crate) fn fill_treasury(ctx: &mut SimContext, nation: i32, wanted: i64) -> i
     let form = world.get::<Dispositions>().ruler(king);
     let from_crown = give(world, (nation, form), purse, wanted);
     let house = Account::Noble(king);
-    let spare = coins_of(world, house) - keep(world, &db.config, king);
+    let spare = coins_of(world, house) - held_back(world, &db.config, king);
     let from_house = give(world, (nation, form), house, spare.min(wanted - from_crown));
     world.get_mut::<Fiscal>().crown_granted[n] += from_crown;
     world.get_mut::<LocalRule>().short_after_king[n] = wanted - from_crown - from_house;
@@ -204,7 +204,7 @@ fn part_for_state(
     if broken || house == world.account_nation_node(nation) {
         return 0;
     }
-    let spare = coins_of(world, Account::Noble(house)) - keep(world, config, house);
+    let spare = coins_of(world, Account::Noble(house)) - held_back(world, config, house);
     permille(spare.max(0), config.dispositions.lend_permille)
 }
 

@@ -70,6 +70,7 @@ mod living_start;
 mod long_run_report;
 mod lord_relief;
 mod lord_toll;
+mod lord_works;
 mod map_view_tags;
 mod market_reach;
 mod merchant_exits;

@@ -4,11 +4,15 @@ use crate::world::roads::{NO_OWNER, PLAYER_OWNER};
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
+/// The house of node 0; those of the others count down from here.
+const FIRST_HOUSE: i32 = -1000;
+
 impl WorkHolder {
-    /// The nation index, `PLAYER_OWNER` or `NO_OWNER`.
+    /// The nation index, `PLAYER_OWNER`, `NO_OWNER`, or the code of a house.
     pub fn code(self) -> i32 {
         match self {
             Self::Nation(nation) => nation,
+            Self::House(node) => FIRST_HOUSE - node,
             Self::Player => PLAYER_OWNER,
             Self::Nobody => NO_OWNER,
         }
@@ -19,6 +23,7 @@ impl WorkHolder {
             PLAYER_OWNER => Some(Self::Player),
             NO_OWNER => Some(Self::Nobody),
             nation if nation >= 0 => Some(Self::Nation(nation)),
+            house if house <= FIRST_HOUSE => FIRST_HOUSE.checked_sub(house).map(Self::House),
             _ => None,
         }
     }

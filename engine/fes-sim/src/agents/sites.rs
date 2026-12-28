@@ -3,6 +3,7 @@
 use super::banks::{pay_from_deposit, BankState};
 use super::buildings::BuildingState;
 use super::development::DevelopmentState;
+use super::local_rule::{above_keep, LocalRule};
 use super::player::PlayerState;
 use super::production::lines::input_sources;
 use crate::context::{Services, SimContext};
@@ -97,6 +98,7 @@ pub fn hands(world: &WorldState, node: i32) -> i64 {
 fn payer(nodes: &NodeTable, work: &Work) -> Account {
     match work.holder {
         WorkHolder::Nation(nation) => Account::BankReserve(nation),
+        WorkHolder::House(house) => Account::Noble(house),
         // Nobody holds only old paving, which has no site.
         WorkHolder::Player | WorkHolder::Nobody => {
             Account::Player(nodes.continent[work.from as usize])
@@ -111,8 +113,8 @@ fn deposit(world: &WorldState, services: &Services, place: i32) -> Option<(i32, 
     held.map(|&coins| (nation, coins))
 }
 
-/// The coins its builder can pay this week: the treasury's (K-f), or the player's deposit and purse
-/// (K-g).
+/// The coins its builder can pay this week: the treasury's (K-f), the player's deposit and purse
+/// (K-g), or what a house has above its keep (K-h).
 pub fn purse_left(world: &WorldState, services: &Services, work: &Work) -> i64 {
     match payer(services.get(), work) {
         Account::BankReserve(nation) => world.get::<BankState>().spendable(nation as usize),
@@ -120,6 +122,7 @@ pub fn purse_left(world: &WorldState, services: &Services, work: &Work) -> i64 {
             let saved = deposit(world, services, work.from).map_or(0, |(_, coins)| coins);
             saved + world.get::<PlayerState>().coins[continent as usize]
         }
+        Account::Noble(house) => above_keep(world, &services.database.config, house),
         _ => 0,
     }
 }
@@ -349,10 +352,15 @@ impl<'a> SiteWeek<'a> {
         true
     }
 
-    /// Whether the purse holds so many coins; the player's deposit goes first.
+    /// Whether the purse holds so many coins, which are paid next: the player's deposit goes first,
+    /// and what a house has set aside falls by them.
     fn fund(&mut self, coins: i64) -> bool {
         if purse_left(self.world, self.services, self.work()) < coins {
             return false;
+        }
+        if let Account::Noble(house) = self.payer {
+            let aside = &mut self.world.get_mut::<LocalRule>().set_aside[house as usize];
+            *aside = (*aside - coins).max(0);
         }
         let Account::Player(continent) = self.payer else {
             return true;

@@ -155,6 +155,15 @@ impl NobleState {
         }
     }
 
+    /// The place a house sits in: a king's is the city he holds.
+    pub fn seat_of(&self, nodes: &NodeTable, house: i32) -> Option<i32> {
+        if nodes.level_of(house) != WorldLevel::Nation {
+            return Some(house);
+        }
+        let seat = self.city_holder.iter().position(|&holder| holder == house);
+        seat.map(|city| city as i32)
+    }
+
     /// Every node with a house of its own: a king's city has none.
     pub fn houses<'a>(&'a self, nodes: &'a NodeTable) -> impl Iterator<Item = i32> + 'a {
         (0..self.cash.len() as i32).filter(|&n| match nodes.level_of(n) {

@@ -351,6 +351,7 @@ fn roads(sim: &Simulation, week: i32) {
         let state = if lost { "gone" } else { state };
         let holder = match work.holder {
             WorkHolder::Nation(_) => "nation",
+            WorkHolder::House(_) => "house",
             WorkHolder::Player => "player",
             WorkHolder::Nobody => "nobody",
         };

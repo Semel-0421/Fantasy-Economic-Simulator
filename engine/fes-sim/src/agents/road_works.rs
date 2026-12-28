@@ -4,12 +4,14 @@
 pub(crate) mod samples;
 use super::development::{DevelopmentState, StateProject};
 use super::places::project_kind;
+use super::NobleState;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::world::tiles::FULL_PAVING;
-use crate::world::{TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind};
+use crate::world::{NodeTable, TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind};
 use fes_data::database::GameDatabase;
 use fes_data::{RoadGrade, SimulationConfig};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a builder does on the tiles of a way, and its price.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +98,7 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let fits = works.fits(ground, ctx.world.get::<TileRoads>())
         && levels_fit(works, development)
         && projects_fit(works, development, ground.tiles.terrain.len())
+        && houses_fit(works, ctx.world.get::<NobleState>(), ground.nodes)
         && sites_fit(works, &ctx.services.database);
     fits.then_some(())
         .ok_or_else(|| SimError::Invalid("Saved works do not fit the tiles.".into()))
@@ -117,9 +120,27 @@ fn levels_fit(works: &TileWorks, development: &DevelopmentState) -> bool {
     })
 }
 
+/// A house builds roads and farmland at its place, one work at a time and week by week.
+fn houses_fit(works: &TileWorks, nobles: &NobleState, nodes: &NodeTable) -> bool {
+    let seats: BTreeMap<i32, i32> = nobles
+        .houses(nodes)
+        .filter_map(|house| Some((house, nobles.seat_of(nodes, house)?)))
+        .collect();
+    let mut builders = BTreeSet::new();
+    works.iter().all(|work| {
+        let WorkHolder::House(house) = work.holder else {
+            return true;
+        };
+        seats.get(&house) == Some(&work.from)
+            && matches!(work.kind, WorkKind::Farmland | WorkKind::Paving)
+            && (work.finished || work.site.is_some() && builders.insert(house))
+    })
+}
+
 /// Each project of a state that has begun has its work, and no other work of a state is begun.
 fn projects_fit(works: &TileWorks, development: &DevelopmentState, size: usize) -> bool {
-    let state = |work: &&Work| !work.finished && work.holder != WorkHolder::Player;
+    let of_state = |work: &Work| matches!(work.holder, WorkHolder::Nation(_));
+    let state = |work: &&Work| !work.finished && of_state(work);
     let begun = development.projects.iter().filter(|p| p.done_turn >= 0);
     let on_map = |p: &StateProject| p.tiles.iter().all(|&tile| (tile as usize) < size);
     begun.clone().count() == works.iter().filter(state).count()

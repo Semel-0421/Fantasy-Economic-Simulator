@@ -142,7 +142,8 @@ impl<'a> RecipeSite<'a> {
                 return false;
             };
             // The forecast plans a maker at the market of its first output.
-            if i == 0 && self.world.get::<DemandForecast>().plan[cell] < min_plan {
+            let forecast = self.world.get::<DemandForecast>();
+            if i == 0 && forecast.plan_of(self.db, cell, recipe.index as usize) < min_plan {
                 return false;
             }
             // The market's own price shows it is short; the road charge is `unit_margin`'s.

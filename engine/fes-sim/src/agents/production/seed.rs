@@ -3,7 +3,7 @@
 use super::job::{capacity_output, Harvests, JobParams, LackBook, ProductionJob};
 use super::lines::{input_grades, input_sources, lines_of_one};
 use super::{company_taxpayer, warehouse_capacity, AidWeek, TakenColumns};
-use crate::agents::{AgentTable, DemandForecast, DevelopmentState, FacilityTable, GroupTable};
+use crate::agents::{AgentTable, DevelopmentState, FacilityTable, GroupTable};
 use crate::agents::{InputStore, LodState, PurseState};
 use crate::context::Services;
 use crate::economy::markets::sovereign_seat;
@@ -255,7 +255,7 @@ fn with_job<R>(
         &mut ProductionJob {
             p,
             lines: &lines,
-            cell_plan: &w.get::<DemandForecast>().plan,
+            facility_plan: &[],
             facility_node: &facilities.node,
             facility_owner: &facilities.owner,
             facility_group: &facilities.group,

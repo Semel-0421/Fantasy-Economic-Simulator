@@ -2,44 +2,36 @@
 //! change M1, M8, S1, S3).
 use crate::common;
 use common::bank_kit::{add_auction, fund_local_bidder, refs};
-use common::eras::{build_in, build_with, know_all, mid};
+use common::eras::{build_in, db, know_all, made, mid, open_rows, still_place, ERAS};
 use common::seasons::Farmland;
-use common::{assert_saved_and_loaded, clear_market_cell, free_config};
+use common::{assert_saved_and_loaded, free_config};
+use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::{Fx, GoodId};
-use fes_data::database::GameDatabase;
 use fes_data::defs::{RecipeDef, RecipeLine};
 use fes_data::EraSpan;
 use fes_sim::agents::asset_prices::weekly_earnings;
 use fes_sim::agents::bank_system::BankSystem;
 use fes_sim::agents::credit_system::working_cash_need;
+use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::eras::TradeState;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC};
+use fes_sim::agents::order_system::QUARTER_WEEKS;
+use fes_sim::agents::orders::RecipePlan;
+use fes_sim::agents::production::lines::find_nearest_market;
 use fes_sim::agents::production::{aid_week, lines_of};
 use fes_sim::agents::{
-    DemandForecast, DevelopmentState, FacilityTable, InputStore, LodState, ProductionSystem,
+    DemandForecast, DevelopmentState, FacilityTable, InputStore, ProductionSystem,
 };
 use fes_sim::economy::mining_rights::yearly_capacity;
 use fes_sim::economy::MarketStore;
 use fes_sim::seasons::crops::CropLine;
 use fes_sim::testing::{dispatch_alone, run_alone};
+use fes_sim::world::{Component, NodeTable};
 use fes_sim::{Simulation, SimulationBuilder, System};
 use std::sync::Arc;
 
-const ERAS: (u8, u8) = (1, 2);
 /// What a store holds of each input before a run: enough for any method.
 const HELD: i64 = 100;
-
-fn db(sim: &Simulation) -> Arc<GameDatabase> {
-    sim.context().services.database.clone()
-}
-
-/// The open workshops of a type.
-fn open_rows(sim: &Simulation, key: &str) -> Vec<usize> {
-    let (db, table) = (db(sim), sim.world().get::<FacilityTable>());
-    (0..table.count())
-        .filter(|&f| db.facilities[table.def_index[f] as usize].key == key && table.level[f] > 0)
-        .collect()
-}
 
 /// What the tests ask for a unit: more for a better grade, so that a quality aid pays.
 fn price(good: GoodId) -> i64 {
@@ -51,8 +43,7 @@ fn worth(lines: &[RecipeLine]) -> i64 {
     lines.iter().map(each).sum()
 }
 
-/// The sample world of two known eras in which nothing works but `rows` bakeries at one place,
-/// from full stores and beside empty shelves.
+/// Bakeries at one still place, from full stores.
 struct Bakeries {
     sim: Simulation,
     rows: Vec<usize>,
@@ -60,31 +51,7 @@ struct Bakeries {
 
 impl Bakeries {
     fn new(count: usize) -> Self {
-        let still = [
-            "production.variance_permille,0",
-            "facility.output_wage_permille,0",
-        ];
-        let mut sim = build_with(ERAS, 42, &still);
-        know_all(&mut sim, 2);
-        let first = open_rows(&sim, "bakery")[0];
-        let table = sim.context_mut().world.get_mut::<FacilityTable>();
-        // Rows that stand become the others, so that no table has to learn of a new one.
-        let others = (0..table.count()).filter(|&f| f != first).take(count - 1);
-        let rows: Vec<usize> = others.chain([first]).collect();
-        let (node, def) = (table.node[first], table.def_index[first]);
-        table.level.fill(0);
-        for &f in &rows {
-            (table.node[f], table.def_index[f]) = (node, def);
-            (table.level[f], table.cash[f]) = (1, 1_000_000);
-            table.efficiency[f] = Fx::ONE_RAW;
-        }
-        let world = &mut sim.context_mut().world;
-        *world.get_mut::<InputStore>() = InputStore::default();
-        world.get_mut::<DemandForecast>().plan.fill(Fx::ONE_RAW);
-        let markets = world.get_mut::<MarketStore>();
-        (0..markets.cell_count()).for_each(|cell| clear_market_cell(markets, cell));
-        let services = &mut sim.context_mut().services;
-        services.get_mut::<LodState>().detail.fill(0);
+        let (sim, rows) = still_place(&vec!["bakery"; count]);
         let mut bakeries = Self { sim, rows };
         bakeries.fill_stores();
         bakeries
@@ -131,16 +98,9 @@ impl Bakeries {
         ["flour", "produce", "mill_gear"].map(|key| HELD - store.held(f, mid(&self.sim, key).0))
     }
 
-    /// What was made of `bread` and `pastries` in the last run, in any grade.
+    /// What was made of bread and pastries in the last run.
     fn made(&self) -> [i64; 2] {
-        let markets = self.sim.world().get::<MarketStore>();
-        let produced = &self.sim.world().get::<DemandForecast>().produced;
-        ["bread", "pastries"].map(|key| {
-            let base = mid(&self.sim, key).base_index();
-            let cells = markets.cell_good.iter().zip(produced);
-            let of_good = cells.filter(|(&good, _)| GoodId(good).base_index() == base);
-            of_good.map(|(_, &units)| units).sum()
-        })
+        made(&self.sim, ["bread", "pastries"])
     }
 
     fn price_all(&mut self) {
@@ -384,4 +344,217 @@ fn methods_come_back_from_a_save() {
         (2, 9)
     );
     assert_eq!(lines_of(sim.context()), lines_of(loaded.context()));
+}
+
+/// A quarter of planning at a still place, where a market wants what a test says and nothing else.
+struct Town {
+    sim: Simulation,
+    rows: Vec<usize>,
+}
+
+impl Town {
+    fn new(kinds: &[&str]) -> Self {
+        let (mut sim, rows) = still_place(kinds);
+        sim.context_mut().clock_mut().turn = QUARTER_WEEKS;
+        let db = Arc::make_mut(&mut sim.context_mut().services.database);
+        // What the quarter before sold is all that is wanted.
+        db.config.forecast_household_weight = Fx::ZERO;
+        db.config.forecast_cover = Fx::ZERO;
+        let forecast = sim.context_mut().world.get_mut::<DemandForecast>();
+        *forecast = DemandForecast::new(forecast.plan.len());
+        Self { sim, rows }
+    }
+
+    /// Lodges and butcheries that sell mid meat first: of the shipped types no two share the good
+    /// they make first. A lodge has hides beside it.
+    fn of_meat(kinds: &[&str]) -> Self {
+        let mut town = Self::new(kinds);
+        let (meat, hides) = (mid(&town.sim, "meat"), mid(&town.sim, "hides"));
+        let mut makes = |kind: &str, goods: &[(GoodId, i32)]| {
+            let recipe = town.recipe(kind, 1);
+            let db = Arc::make_mut(&mut town.sim.context_mut().services.database);
+            let line = |&(good, quantity): &(GoodId, i32)| RecipeLine { good, quantity };
+            db.recipes[recipe].outputs = goods.iter().map(line).collect();
+        };
+        makes("hunting_lodge", &[(meat, 7), (hides, 10)]);
+        makes("butchery", &[(meat, 24)]);
+        town
+    }
+
+    /// The recipe of a type in an era, as an index.
+    fn recipe(&self, kind: &str, era: u8) -> usize {
+        let db = db(&self.sim);
+        let def = db.facilities.iter().find(|def| def.key == kind);
+        def.expect("a type").method(era).recipe
+    }
+
+    /// The cell the workshops of the place sell a good at.
+    fn cell(&self, key: &str) -> usize {
+        let good = mid(&self.sim, key).0;
+        let (node, sim) = (self.table().node[self.rows[0]], self.sim.context());
+        let (nodes, markets) = (
+            sim.services.get::<NodeTable>(),
+            sim.world.get::<MarketStore>(),
+        );
+        let found = find_nearest_market(nodes, markets, node, good);
+        found.expect("a market").1
+    }
+
+    fn table(&self) -> &FacilityTable {
+        self.sim.world().get::<FacilityTable>()
+    }
+
+    fn forecast(&self) -> &DemandForecast {
+        self.sim.world().get::<DemandForecast>()
+    }
+
+    /// Plans a quarter in which `wanted` units of these goods are asked for.
+    fn plan(&mut self, wanted: &[(&str, i64)]) {
+        for &(key, units) in wanted {
+            let cell = self.cell(key);
+            let forecast = self.sim.context_mut().world.get_mut::<DemandForecast>();
+            (forecast.forecast[cell], forecast.produced[cell]) = (units, units);
+        }
+        let mut system = DemandForecastSystem::default();
+        system.execute(self.sim.context_mut()).unwrap();
+    }
+
+    /// The method of era 2 for the workshop `at`.
+    fn change(&mut self, at: usize) {
+        let table = self.sim.context_mut().world.get_mut::<FacilityTable>();
+        table.set_method(self.rows[at], 2, QUARTER_WEEKS);
+    }
+
+    /// The plan of the recipe a type runs in an era, in permille.
+    fn plan_of(&self, kind: &str, era: u8, first: &str) -> i64 {
+        let (recipe, cell) = (self.recipe(kind, era), self.cell(first));
+        permille(self.forecast().plan_of(&db(&self.sim), cell, recipe))
+    }
+
+    /// A week's production at `level` with all that the workshops need. Gives what each took of
+    /// its first input.
+    fn work(&mut self, level: i32) -> Vec<i64> {
+        let (db, held) = (db(&self.sim), 1_000 * i64::from(level));
+        let world = &mut self.sim.context_mut().world;
+        world.get_mut::<DemandForecast>().produced.fill(0);
+        let table = world.get_mut::<FacilityTable>();
+        self.rows.iter().for_each(|&f| table.level[f] = level);
+        let recipes: Vec<&RecipeDef> = self.rows.iter().map(|&f| table.recipe_of(&db, f)).collect();
+        let store = world.get_mut::<InputStore>();
+        for (&f, recipe) in self.rows.iter().zip(&recipes) {
+            for line in recipe.inputs.iter().chain(&recipe.aids) {
+                store.set_cap(f, line.good.0, held);
+                store.add(f, line.good.0, held - store.held(f, line.good.0));
+            }
+        }
+        ProductionSystem.execute(self.sim.context_mut()).unwrap();
+        let store = self.sim.world().get::<InputStore>();
+        let took = |(&f, recipe): (&usize, &&RecipeDef)| {
+            let input = recipe.inputs.first();
+            input.map_or(0, |line| held - store.held(f, line.good.0))
+        };
+        self.rows.iter().zip(&recipes).map(took).collect()
+    }
+}
+
+fn permille(raw: i64) -> i64 {
+    Fx::from_raw(raw).mul_int(1000)
+}
+
+/// More than any test's workshops can make.
+const IN_FULL: i64 = 1_000_000;
+
+#[test]
+fn two_recipes_of_one_cell_keep_their_own_plans() {
+    let mut town = Town::of_meat(&["hunting_lodge", "butchery"]);
+    town.plan(&[("meat", IN_FULL), ("hides", 0)]);
+    // 7 of the lodge's 17 units are wanted.
+    assert_eq!(town.plan_of("hunting_lodge", 1, "meat"), 412);
+    assert_eq!(town.plan_of("butchery", 1, "meat"), 1000);
+    // Level 5 runs 10 times the recipe.
+    assert_eq!(town.work(5), [0, 300], "livestock");
+    assert_eq!(made(&town.sim, ["meat", "hides"]), [240 + 29, 41]);
+}
+
+#[test]
+fn row_order_does_not_change_a_plan() {
+    let plans = |kinds: &[&str]| {
+        let mut town = Town::of_meat(kinds);
+        town.plan(&[("meat", IN_FULL)]);
+        let of_cell = permille(town.forecast().plan[town.cell("meat")]);
+        (of_cell, town.forecast().clone())
+    };
+    let [first, last] =
+        [["hunting_lodge", "butchery"], ["butchery", "hunting_lodge"]].map(|kinds| plans(&kinds));
+    assert_eq!((first.0, last.0), (1000, 1000), "the largest of the cell");
+    assert_eq!(first.1, last.1);
+    assert_eq!(first.1.by_recipe.len(), 2);
+}
+
+#[test]
+fn a_recipe_new_to_a_cell_starts_with_the_cells_plan() {
+    let mut town = Town::new(&["tailor", "tailor"]);
+    // Half of what two of them sew in 13 weeks at 28.
+    town.plan(&[("clothes", 364)]);
+    assert_eq!(town.plan_of("tailor", 1, "clothes"), 500);
+    town.change(1);
+    assert_eq!(town.plan_of("tailor", 2, "clothes"), 500);
+    assert_eq!(town.work(5), [120, 120], "cloth");
+    // A quarter later each has its own: 6 of the new one's 48 are fine clothes nobody asked for.
+    town.plan(&[("clothes", IN_FULL)]);
+    let plans = [1, 2].map(|era| town.plan_of("tailor", era, "clothes"));
+    assert_eq!(plans, [1000, 875]);
+    assert_eq!(town.work(5), [240, 210], "cloth");
+}
+
+#[test]
+fn the_use_of_a_glutted_maker_is_seen_below_the_least_plan() {
+    let mut town = Town::of_meat(&["butchery"]);
+    let f = town.rows[0];
+    let table = town.sim.context_mut().world.get_mut::<FacilityTable>();
+    table.level[f] = 5;
+    // A twentieth of 13 weeks at 240.
+    town.plan(&[("meat", 156)]);
+    let key = (town.cell("meat") as i32, town.recipe("butchery", 1) as u32);
+    let RecipePlan { plan, used } = town.forecast().by_recipe[&key];
+    assert_eq!((permille(plan), permille(used)), (100, 50));
+}
+
+#[test]
+fn a_toolsmith_runs_for_the_gears() {
+    let mut town = Town::new(&["toolsmith", "toolsmith"]);
+    town.plan(&[("hand_tools", 0)]);
+    assert_eq!(town.plan_of("toolsmith", 1, "hand_tools"), 100);
+    town.change(1);
+    // New to its cell it does not wait for the hand tools.
+    assert_eq!(town.plan_of("toolsmith", 2, "hand_tools"), 1000);
+    assert_eq!(town.work(5), [6, 60], "iron");
+    town.plan(&[("hand_tools", 0), ("mill_gear", IN_FULL)]);
+    assert_eq!(town.plan_of("toolsmith", 1, "hand_tools"), 100);
+    assert_eq!(town.plan_of("toolsmith", 2, "hand_tools"), 1000);
+    assert_eq!(town.work(5), [6, 60], "iron");
+    town.plan(&[("hand_tools", IN_FULL), ("mill_gear", 0)]);
+    assert_eq!(town.plan_of("toolsmith", 2, "hand_tools"), 100);
+}
+
+#[test]
+fn plans_of_recipes_come_back_from_a_save() {
+    let mut town = Town::of_meat(&["hunting_lodge", "butchery"]);
+    town.plan(&[("meat", IN_FULL)]);
+    let kept = town.forecast();
+    assert_eq!(kept.by_recipe.len(), 2);
+    let mut bytes = DotNetWriter::new(Vec::new());
+    kept.write(&mut bytes);
+    let mut read = DemandForecast::new(kept.plan.len());
+    let bytes = bytes.into_inner();
+    read.read(&mut DotNetReader::new(&bytes), kept.version())
+        .unwrap();
+    assert_eq!(&read, kept);
+    // A save from before has the plans of the cells alone.
+    let before = &bytes[..bytes.len() - 4 - 2 * 24];
+    read.read(&mut DotNetReader::new(before), 2).unwrap();
+    assert!(read.by_recipe.is_empty());
+    assert_eq!(read.plan, kept.plan);
+    let short = &bytes[..bytes.len() - 1];
+    assert!(read.read(&mut DotNetReader::new(short), 3).is_err());
 }

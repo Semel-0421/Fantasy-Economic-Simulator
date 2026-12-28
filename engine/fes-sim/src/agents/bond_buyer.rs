@@ -15,6 +15,9 @@ pub(crate) enum Buyer {
     Fund(usize, i32),
     /// The house seated at a node.
     House(i32),
+    /// The same house when its state sells new bonds: it also offers what it kept for them
+    /// (`BondOffers::nobles_state`).
+    StateLender(i32),
     /// The crown's purse of a nation.
     Crown(i32),
 }
@@ -24,7 +27,7 @@ impl Buyer {
         match self {
             Buyer::Group(g) => Account::Group(g),
             Buyer::Fund(_, bank) => Account::BankFund(bank),
-            Buyer::House(node) => Account::Noble(node),
+            Buyer::House(node) | Buyer::StateLender(node) => Account::Noble(node),
             Buyer::Crown(nation) => Account::CrownPurse(nation),
         }
     }
@@ -42,7 +45,7 @@ impl Buyer {
         match self {
             Buyer::Group(g) => group_holder(g),
             Buyer::Fund(_, bank) => fund_holder(bank),
-            Buyer::House(node) => house_holder(node),
+            Buyer::House(node) | Buyer::StateLender(node) => house_holder(node),
             Buyer::Crown(nation) => crown_holder(nation),
         }
     }
@@ -73,6 +76,9 @@ impl Buyer {
             Buyer::Group(g) => offers.of_group(g),
             Buyer::Fund(..) => self.coins(world),
             Buyer::House(node) => offers.nobles[node as usize],
+            Buyer::StateLender(node) => {
+                offers.nobles[node as usize] + offers.nobles_state[node as usize]
+            }
             Buyer::Crown(nation) => offers.crown[nation as usize],
         }
     }
@@ -94,6 +100,12 @@ impl Buyer {
             Buyer::Group(g) => offers.groups[g as usize] -= part,
             Buyer::Fund(..) => {}
             Buyer::House(node) => offers.nobles[node as usize] -= part,
+            Buyer::StateLender(node) => {
+                let kept = &mut offers.nobles_state[node as usize];
+                let own = part.min(*kept);
+                *kept -= own;
+                offers.nobles[node as usize] -= part - own;
+            }
             Buyer::Crown(nation) => offers.crown[nation as usize] -= part,
         }
         part
@@ -123,6 +135,7 @@ pub(super) fn purse_buyers(
     offers: &BondOffers,
     nation: i32,
     issuer: i32,
+    resale: bool,
 ) -> Vec<Buyer> {
     let nodes = &world.get::<PurseState>().nation_nodes;
     let Some(nodes) = nodes.get(nation as usize) else {
@@ -130,8 +143,16 @@ pub(super) fn purse_buyers(
     };
     let (company, royal) = (issuer >= 0, world.account_nation_node(nation));
     let offered = |column: &[i64], row: i32| column.get(row as usize).is_some_and(|&c| c > 0);
-    let houses = nodes.iter().copied();
-    let houses = houses.filter(|&n| offered(&offers.nobles, n) && (company || n != royal));
+    let new_state = !company && !resale;
+    let houses = nodes.iter().copied().filter(|&n| {
+        offered(&offers.nobles, n) && (company || n != royal)
+            || new_state && offered(&offers.nobles_state, n)
+    });
+    let house = if new_state {
+        Buyer::StateLender
+    } else {
+        Buyer::House
+    };
     let crown = (company && offered(&offers.crown, nation)).then_some(Buyer::Crown(nation));
-    houses.map(Buyer::House).chain(crown).collect()
+    houses.map(house).chain(crown).collect()
 }

@@ -508,7 +508,7 @@ impl Command for Lobby {
             payer,
             Account::BankReserve(nation),
             self.amount,
-            TransferKind::Fee,
+            TransferKind::LobbyFee,
         );
         let group = player_company(ctx.world.get::<GroupTable>());
         ctx.world

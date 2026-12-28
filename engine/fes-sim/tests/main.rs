@@ -121,6 +121,7 @@ mod requests_player;
 mod requests_post;
 mod requests_town;
 mod road_distance;
+mod royal_vote;
 mod save_continuation;
 mod save_load_run;
 mod scenario_contract_text;

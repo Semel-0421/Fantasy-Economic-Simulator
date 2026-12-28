@@ -15,6 +15,7 @@ use fes_sim::commands::travel::LOSS_CASH;
 use fes_sim::commands::walk::{LeaveGoods, WalkTiles};
 use fes_sim::commands::Command;
 use fes_sim::economy::MarketStore;
+use fes_sim::stats::TransferKind;
 use fes_sim::views::{map_tiles, player_place, tiles_in_reach, TileInReach};
 use fes_sim::world::{NodeSpecialties, NodeTable, NodeTolls, TileCosts};
 use fes_sim::{PlayerCommand, RejectCode, RejectReason, SimEventRecord as E, Simulation, System};
@@ -275,6 +276,9 @@ fn a_toll_is_due_where_a_road_enters_another_region() {
     // Out through another region and back: both, each to its own nation's account.
     let way = walk.row(ROAD, [5, 6, 7]);
     assert_eq!(tolls(&walk.go(&way)), [middle]);
+    let records = walk.sim.world().journal.records().iter();
+    let booked = records.filter(|record| record.kind == TransferKind::RoadToll);
+    assert_eq!(booked.map(|record| record.amount).sum::<i64>(), middle.1);
     walk.close();
     let way = walk.row(ROAD, [6, 5, 4]);
     assert_eq!(tolls(&walk.go(&way)), [west]);

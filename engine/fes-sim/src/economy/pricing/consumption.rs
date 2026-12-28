@@ -336,7 +336,7 @@ impl Scratch<'_> {
 
     /// Accumulate market wishes; only goods already eaten are fulfilled here. `value_mul` is
     /// the cell's anchor multiplier, `value_mul(market, c)` when `None` (read only if the cell's
-    /// wish was not surveyed).
+    /// wish was not surveyed). Nobody wishes for what is not in trade.
     pub fn consume_cell(
         &self,
         market: usize,
@@ -346,6 +346,9 @@ impl Scratch<'_> {
         tally: &mut Tally,
     ) {
         let m = &mut *b.markets;
+        if m.rests(c) {
+            return;
+        }
         let cash = &mut *b.cash;
         let price = m.price[c];
         let value_mul = |m: &MarketStore| value_mul.unwrap_or_else(|| self.value_mul(market, c, m));

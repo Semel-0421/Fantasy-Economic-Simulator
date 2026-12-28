@@ -311,3 +311,36 @@ seasons.bumper_permille,1130
 seasons.keep_spoil_permille,5
 # [Draft] Seasons R5: the fewest weeks a kept stock is spread over.
 seasons.min_offer_weeks,4
+# [Draft] Era change during play (era-change design 7.4 to 7.8): how many workshops of a place take up a new method in 52 weeks, the years between two changes of one, the part of a trade a customary owner waits for, the years in which a change must repay a thrifty one; how far the usual price moves each year toward the cost of making, and its floor; the years until a new price basket; when a workshop counts as left behind, how many of those close at a place in 52 weeks, and the years before a closed row is used again.
+era.changes_per_place,2
+era.change_rest_years,3
+era.customary_share_permille,250
+era.thrifty_payback_years,2
+era.figure_step_permille,300
+era.figure_floor_permille,100
+era.basket_years,2
+era.left_loss_years,3
+era.left_use_permille,300
+era.closures_per_place,1
+era.row_rest_years,2
+# [Draft] Research (era-change design 7.2): points and pay of a house a week and level, the extra points for a project of 1, 2, 4 and 8 years, the unpaid weeks that end one, the years after which an idle house closes, houses an owner; the years a trade needs to take up a method and the least return an owner asks for; the years of a right, its royalty, the giver's share that is free of it, the yearly gift to nations behind, the fee for a use abroad; points and grade-up of a step of quality; what a state gives of its reserve, and at most.
+research.points_a_week,100
+research.pay_a_week,20000
+research.extra_1y_permille,0
+research.extra_2y_permille,50
+research.extra_4y_permille,150
+research.extra_8y_permille,300
+research.break_off_weeks,13
+research.idle_years,2
+research.houses_an_owner,2
+research.adoption_years,15
+research.least_return_permille,2000
+research.right_years,5
+research.royalty_permille,50
+research.free_share_permille,100
+research.gift_permille,100
+research.entry_fee_permille,100
+research.quality_points,25000
+research.quality_step_permille,100
+research.state_share_permille,100
+research.state_houses,3

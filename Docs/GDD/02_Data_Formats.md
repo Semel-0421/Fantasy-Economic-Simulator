@@ -24,7 +24,7 @@ except `config.csv`, which is hashed by its effective values (see below).
 | weight | weight of one unit, shared by all grades (optional, default 1) |
 | size | size (volume) of one unit, shared by all grades (optional, default 1) |
 | stage | `raw`, `material` or `product` (DEC-137) |
-| era | 1 to 4: the first era whose world loads the good |
+| era | 1 to 4: the first era whose world loads the good; a world holds the goods up to its last era |
 | tags | `|`-separated: `consumer` (needs base_demand above 0), `capital`, `power`, `crop`, `precious`, `treasure` (kept after purchase), `upgrade_part`, `licensed` (selling needs a license), `made_to_order`, `preserved` (home-grown units are kept, not sold) |
 | home_output | units a village's households grow per 1,000 people a week (optional) |
 | class | `necessity`, `semi` or `luxury` (optional, default necessity); sets the price elasticity ([Draft], `semi` DEC-091) |
@@ -58,6 +58,24 @@ in config; the facility type is picked deterministically among that tier's defs 
 whose inputs are all made in the node's subtree, or among the primary defs that fit when none qualifies
 (DEC-069). A type whose terrain is exclusive (see specialties.csv) is not picked: `producers.per_continent` of it
 (default 3) spawn in the villages carrying its tag (DEC-137).
+A world keeps every recipe of a type up to its last era as the type's methods; each must make the same good first.
+
+## eras.csv
+
+One row an era, 1 to 4: `population_permille,income_permille,facility_level_cap,merchants_<level>` set the start in
+that era. `machine_good,machine_units` (optional): the machine a workshop builds in for a method of the era, and how
+many for each level. Without a good the units are 0; the first era has no machine.
+
+## research.csv
+
+`trade,era,points,before` — the research tree. A node is one trade (the category of a type's first output) in one era
+from 2 on and opens that trade's methods of the era. `points` is the work until it is finished, `before` the nodes that
+must be finished first, as `trade:era` separated by `|`, each of the same era or an earlier one. A world whose last era
+is later than 1 needs the file: every method after the first era has a node, every node opens a method, and no node
+waits for itself.
+
+A load names the era in use at the start and the last era held (`EraSpan`). Both are part of the data hash, except for
+a world of the first era alone, whose hash is that of the files.
 
 ## events.csv
 
@@ -351,6 +369,14 @@ changing a default in code does.
 | player.start_node, player.start_cash | random village from the seed, 500 | player start; start_node is a test/debug override |
 | cargo.cart.max_weight, cargo.cart.max_size | 400, 300 | player cart capacity ([Draft] placeholders) |
 | cargo.warehouse.max_weight, cargo.warehouse.max_size | 2000, 1500 | warehouse at each player facility ([Draft]) |
+| era.changes_per_place, era.change_rest_years, era.customary_share_permille, era.thrifty_payback_years | 2, 3, 250, 2 | [Draft] workshops of a place that take up a new method in 52 weeks, years between two changes of one, share of a trade a customary owner waits for, years in which a change must repay a thrifty one |
+| era.figure_step_permille, era.figure_floor_permille, era.basket_years | 300, 100, 2 | [Draft] yearly step of the usual price toward the cost of making, its floor, and years until a new price basket |
+| era.left_loss_years, era.left_use_permille, era.closures_per_place, era.row_rest_years | 3, 300, 1, 2 | [Draft] when a workshop is left behind, how many of those close at a place in 52 weeks, and years before a closed row is used again |
+| research.points_a_week, research.pay_a_week, research.extra_<n>y_permille | 100, 20000; 0, 50, 150, 300 for 1, 2, 4, 8 years | [Draft] points and pay of a house a week and level, and extra points by length of the project |
+| research.break_off_weeks, research.idle_years, research.houses_an_owner | 13, 2, 2 | [Draft] unpaid weeks that end a project, years after which an idle house closes, houses an owner |
+| research.adoption_years, research.least_return_permille | 15, 2000 | [Draft] years a trade needs to take up a method, and the least return an owner asks for |
+| research.right_years, research.royalty_permille, research.free_share_permille, research.gift_permille, research.entry_fee_permille | 5, 50, 100, 100, 100 | [Draft] years of a right, royalty, giver's share that is free of it, yearly gift to nations behind, fee for a use abroad |
+| research.quality_points, research.quality_step_permille, research.state_share_permille, research.state_houses | 25000, 100, 100, 3 | [Draft] points and grade-up of a step of quality, yearly part of its reserve a state gives, and the most houses it pays for |
 
 `<level>` = continent, nation, region, city, village. `<tier>` = primary, secondary, tertiary.
 `<grade>` = low, mid, high, best.

@@ -1,5 +1,8 @@
-use fes_data::database::GameDatabase;
-use fes_data::{DataError, InMemoryDataSource};
+use fes_core::testing::free_data_dir;
+use fes_data::database::{data_hash, GameDatabase};
+use fes_data::defs::Method;
+use fes_data::{DataError, EraSpan, FileDataSource, InMemoryDataSource, MapDef};
+use std::collections::BTreeSet;
 
 const GOODS: &str = "key,category,base_price,base_demand,stage,era,tags\n\
 wheat,grain,10,0,raw,1,crop\n\
@@ -18,8 +21,11 @@ bake,in,flour,Mid,4\n\
 bake,out,bread,Mid,6\n\
 forge,in,flour,Mid,1\n\
 forge,out,steel,Mid,2\n\
-build,in,steel,Mid,2\n\
+build,in,flour,Mid,2\n\
 build,out,machine,Mid,1\n";
+
+/// What each recipe that opens a node makes first: its trade.
+const TRADES: [(&str, &str); 3] = [("mill3", "grain"), ("forge", "metal"), ("build", "tools")];
 
 const SPECIALTIES: &str = "tag,good,kind\nplains,wheat,affinity\nhills,flour,affinity\n";
 
@@ -29,10 +35,28 @@ fn source(facilities: &str, specialties: Option<&str>) -> InMemoryDataSource {
     source.add("recipes.csv", RECIPES);
     source.add("facilities.csv", facilities);
     source.add("market_profiles.csv", "level,category,grades,tag\n");
+    source.add("research.csv", &tree_of(facilities));
     if let Some(text) = specialties {
         source.add("specialties.csv", text);
     }
     source
+}
+
+/// One node for each trade and era after the first in which a facility has a recipe of its own.
+fn tree_of(facilities: &str) -> String {
+    let mut nodes = BTreeSet::new();
+    for row in facilities.lines().skip(1) {
+        for (era, recipe) in (1..).zip(row.split(',').skip(2).take(4)) {
+            let trade = TRADES.iter().find(|(key, _)| *key == recipe);
+            nodes.extend(trade.filter(|_| era > 1).map(|(_, trade)| (era, *trade)));
+        }
+    }
+    let rows = nodes
+        .iter()
+        .map(|(era, trade)| format!("{trade},{era},100,\n"));
+    std::iter::once("trade,era,points,before\n".to_string())
+        .chain(rows)
+        .collect()
 }
 
 fn load(facilities: &str, specialties: Option<&str>, era: u8) -> Result<GameDatabase, DataError> {
@@ -47,6 +71,132 @@ fn error_text(facilities: &str, specialties: Option<&str>, era: u8) -> String {
 
 const ERA_HEADER: &str = "key,tier,recipe_e1,recipe_e2,recipe_e3,recipe_e4\n";
 
+fn load_span(facilities: &str, start: u8, last: u8) -> Result<GameDatabase, DataError> {
+    GameDatabase::load_eras(&source(facilities, None), EraSpan { start, last })
+}
+
+fn recipe_of(db: &GameDatabase, def: usize, era: u8) -> &str {
+    &db.recipes[db.facilities[def].method(era).recipe].key
+}
+
+fn methods_of(db: &GameDatabase, methods: &[Method]) -> Vec<(u8, String)> {
+    let key = |m: &Method| (m.era, db.recipes[m.recipe].key.clone());
+    methods.iter().map(key).collect()
+}
+
+fn spans() -> impl Iterator<Item = EraSpan> {
+    (1..=4).flat_map(|start| (start..=4).map(move |last| EraSpan { start, last }))
+}
+
+#[test]
+fn a_type_keeps_every_recipe_up_to_the_last_era() {
+    let facilities = format!("{ERA_HEADER}mill,Secondary,mill1,,mill3,\n");
+    let first = (1, "mill1".to_string());
+    let third = (3, "mill3".to_string());
+    let db = load_span(&facilities, 1, 4).unwrap();
+    let mill = &db.facilities[0];
+    assert_eq!(methods_of(&db, &mill.methods), [first.clone(), third]);
+    assert_eq!(mill.methods_to(2), &mill.methods[..1]);
+    assert_eq!(mill.methods_to(3), mill.methods);
+    let db = load_span(&facilities, 1, 2).unwrap();
+    assert_eq!(methods_of(&db, &db.facilities[0].methods), [first]);
+}
+
+#[test]
+fn the_newest_known_method_is_picked() {
+    let facilities =
+        format!("{ERA_HEADER}mill,Secondary,mill1,,mill3,\nsmelter,Secondary,,,forge,\n");
+    let db = load_span(&facilities, 1, 4).unwrap();
+    for (era, expected) in [(1, "mill1"), (2, "mill1"), (3, "mill3"), (4, "mill3")] {
+        assert_eq!(recipe_of(&db, 0, era), expected, "era {era}");
+        assert_eq!(recipe_of(&db, 1, era), "forge", "era {era}");
+    }
+    assert!(db.facilities[1].methods_to(2).is_empty());
+}
+
+#[test]
+fn a_type_that_changes_its_first_good_is_refused() {
+    let facilities = format!("{ERA_HEADER}mill,Secondary,mill1,bake,,\n");
+    assert!(load_span(&facilities, 1, 1).is_ok());
+    let text = load_span(&facilities, 1, 2).unwrap_err().to_string();
+    for part in ["facilities.csv row 1", "mill", "flour", "bread"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[test]
+fn goods_and_types_of_later_eras_are_held() {
+    let facilities =
+        format!("{ERA_HEADER}mill,Secondary,mill1,,mill3,\nplant,Secondary,,,,build\n");
+    let db = load_span(&facilities, 1, 4).unwrap();
+    assert_eq!((db.era(), db.last_era()), (1, 4));
+    assert!(db
+        .try_get_good("machine", fes_core::QualityGrade::Mid)
+        .is_some());
+    assert_eq!(db.facilities[1].era, 4);
+}
+
+#[test]
+fn one_era_loads_as_before() {
+    let shipped = FileDataSource::new(free_data_dir());
+    let first = GameDatabase::load(&shipped).unwrap();
+    let same = GameDatabase::load_eras(&shipped, EraSpan::FIRST).unwrap();
+    assert_eq!((first.era(), first.last_era()), (1, 1));
+    assert!(first.techs().is_empty());
+    assert_eq!(first.goods, same.goods);
+    assert_eq!(first.facilities, same.facilities);
+    assert!(first.facilities.iter().all(|def| def.methods.len() == 1));
+    let third = GameDatabase::load_at_era(&shipped, 3).unwrap();
+    let span = EraSpan { start: 3, last: 3 };
+    let same = GameDatabase::load_eras(&shipped, span).unwrap();
+    assert_eq!((third.era(), third.last_era()), (3, 3));
+    assert_eq!(third.goods, same.goods);
+    assert_eq!(third.content_hash(), same.content_hash());
+}
+
+/// The recipe a type is written with is that of the era in use, whatever is held beyond it.
+#[cfg(feature = "parity")]
+#[test]
+fn the_parity_text_shows_the_recipe_in_use() {
+    let shipped = FileDataSource::new(free_data_dir());
+    let first = GameDatabase::load(&shipped).unwrap().to_parity_json(&[]);
+    let held = GameDatabase::load_eras(&shipped, EraSpan { start: 1, last: 4 })
+        .unwrap()
+        .to_parity_json(&[]);
+    let recipe = |json: &serde_json::Value| json["Facilities"][0]["Recipe"]["Key"].clone();
+    assert_eq!(recipe(&first), "grain_farm_e1");
+    assert_eq!(recipe(&held), recipe(&first));
+}
+
+#[test]
+fn every_span_has_its_own_hash_and_is_found_by_it() {
+    let shipped = FileDataSource::new(free_data_dir());
+    let map = MapDef::load(&shipped).unwrap();
+    let mut hashes = BTreeSet::new();
+    for span in spans() {
+        let db = GameDatabase::load_eras(&shipped, span).unwrap();
+        let hash = data_hash(&db, &map);
+        assert_eq!(EraSpan::of_hash(&shipped, hash), Some(span));
+        hashes.insert(hash);
+    }
+    assert_eq!(hashes.len(), 10);
+    let other = (0..).find(|hash| !hashes.contains(hash)).unwrap();
+    assert_eq!(EraSpan::of_hash(&shipped, other), None);
+    assert_eq!(EraSpan::of_hash(&InMemoryDataSource::new(), other), None);
+}
+
+#[test]
+fn a_span_out_of_order_is_refused() {
+    let facilities = format!("{ERA_HEADER}mill,Secondary,mill1,,mill3,\n");
+    for (start, last) in [(3, 2), (0, 1), (1, 5)] {
+        let result = load_span(&facilities, start, last);
+        assert!(
+            matches!(result, Err(DataError::Format(_))),
+            "{start} {last}"
+        );
+    }
+}
+
 #[test]
 fn facility_recipe_follows_era() {
     let facilities = format!("{ERA_HEADER}mill,Secondary,mill1,,mill3,\n");
@@ -55,7 +205,7 @@ fn facility_recipe_follows_era() {
         assert_eq!(db.era(), era);
         assert_eq!(db.facilities.len(), 1, "era {era}");
         let def = &db.facilities[0];
-        assert_eq!(db.recipes[def.recipe].key, expected, "era {era}");
+        assert_eq!(recipe_of(&db, 0, era), expected, "era {era}");
         assert_eq!(def.era, 1);
         assert_eq!(def.terrain_mask, 0);
     }

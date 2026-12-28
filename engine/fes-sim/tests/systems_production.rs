@@ -356,7 +356,7 @@ fn players_farm(sim: &mut Simulation) -> usize {
         .into_iter()
         .find(|&f| {
             let def = &db.facilities[sim.world().get::<FacilityTable>().def_index[f] as usize];
-            !def.state_owned && db.recipes[def.recipe].outputs.len() == 1
+            !def.state_owned && db.recipes[def.method(db.era()).recipe].outputs.len() == 1
         })
         .expect("a farm");
     sim.context_mut().world.get_mut::<FacilityTable>().owner[farm] = OWNER_PLAYER;
@@ -376,7 +376,7 @@ fn player_output_goes_to_the_warehouse() {
         .collect();
     let facilities = sim.world().get::<FacilityTable>();
     let def = &db.facilities[facilities.def_index[farm] as usize];
-    let output = db.recipes[def.recipe].outputs[0].good;
+    let output = db.recipes[def.method(db.era()).recipe].outputs[0].good;
     assert_eq!(rows.len(), 1);
     // A specialty may come out a grade higher.
     assert_eq!(

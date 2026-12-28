@@ -14,6 +14,7 @@ mod danger_travel_and_roads;
 mod defaults;
 mod demand_and_households;
 mod dividends_and_cargo;
+mod eras;
 mod fields;
 mod fiscal;
 mod grades_vehicles_and_food;
@@ -36,6 +37,7 @@ mod prices_and_currency;
 mod private_banks;
 mod reader;
 mod request;
+mod research;
 mod road;
 mod seasons;
 mod start;
@@ -52,9 +54,11 @@ use fes_core::det::det_hash;
 use reader::Reader;
 use std::collections::BTreeMap;
 
+pub use eras::EraRules;
 pub use fes_core::{TierCadence, WorldLevel};
 pub use fields::SimulationConfig;
 pub use merchant_exits::MerchantExits;
+pub use research::ResearchRules;
 pub use statutory::{LateDebt, StatutoryShares};
 
 /// The name of the config file in a data source.
@@ -181,6 +185,8 @@ impl SimulationConfig {
         fiscal::apply(self, r)?;
         merchant_exits::apply(self, r)?;
         statutory::apply(self, r)?;
+        self.eras = EraRules::read(r)?;
+        self.research = ResearchRules::read(r)?;
         self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
         if !(0..=1000).contains(&self.market_commission_permille) {
             return Err(DataError::Format(format!(

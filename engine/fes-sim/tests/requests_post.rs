@@ -61,7 +61,7 @@ fn one_input_facility(sim: &Simulation) -> (usize, usize, i32, usize) {
     let lines = lines(sim);
     for f in 0..facilities.count() {
         let def = &db.facilities[facilities.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         if def.state_owned || recipe.inputs.len() != 1 || !recipe.aids.is_empty() {
             continue;
         }
@@ -900,7 +900,9 @@ fn a_frugal_owner_asks_for_no_aid_unless_mandated() {
     let nation = sim.world().get::<PurseState>().node_float[node];
     let db = &sim.context().services.database;
     let def = &db.facilities[sim.world().get::<FacilityTable>().def_index[f] as usize];
-    let base = db.recipes[def.recipe].outputs[0].good.base_index();
+    let base = db.recipes[def.method(db.era()).recipe].outputs[0]
+        .good
+        .base_index();
     let policy = AidPolicy {
         kind: AID_MANDATE,
         nation,

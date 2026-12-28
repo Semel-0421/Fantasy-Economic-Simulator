@@ -3,6 +3,7 @@
 //! and licensed goods; a policy whose balance passes a growing share of the nation's
 //! influence moves one step. A toll step change rescales the nation's `NodeTolls`.
 use super::asset_prices::facility_value;
+use super::eras::is_known;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::groups::{
     city_of, is_bank, GroupTable, KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_GUILD,
@@ -21,7 +22,7 @@ use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, NodeTolls, WorldState};
 use fes_core::det::det_hash;
-use fes_core::{DetRandom, Fx, GoodId};
+use fes_core::{DetRandom, Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::defs::RecipeDef;
 use fes_data::SimulationConfig;
@@ -102,25 +103,8 @@ impl System for PolicySystem {
             return Ok(());
         }
         let year = ctx.clock().year() - 1;
-        let seed = ctx.seed();
-        let guilds = guild_index(ctx.world.get::<GroupTable>());
         let mut tolls = std::mem::take(ctx.services.get_mut::<NodeTolls>());
-        let s = &ctx.services;
-        let mut review = Review {
-            db: &s.database,
-            config: &s.database.config,
-            nodes: s.get::<NodeTable>(),
-            banks: s.get::<NodeBanks>(),
-            world: &mut ctx.world,
-            events: &mut ctx.events,
-            tolls: &mut tolls,
-            seed,
-            holdings: Vec::new(),
-            by_key: HashMap::new(),
-            tilt: Vec::new(),
-            lobbied: Vec::new(),
-            guilds,
-        };
+        let mut review = Review::new(ctx, &mut tolls);
         review.gather();
         review.weigh(year);
         review.world.get_mut::<PolicyState>().lobbying.clear();
@@ -155,6 +139,21 @@ struct Votes {
     per_good: Vec<i64>,
 }
 
+impl Votes {
+    fn new(policy: &PolicyState) -> Self {
+        let (nations, goods) = (policy.nation_count, policy.base_good_count);
+        Self {
+            goods,
+            total: vec![0; nations],
+            company_tax: vec![0; nations],
+            tolls: vec![0; nations],
+            prices: vec![0; nations],
+            all_goods: vec![0; nations],
+            per_good: vec![0; nations * goods],
+        }
+    }
+}
+
 struct Review<'a> {
     db: &'a GameDatabase,
     config: &'a SimulationConfig,
@@ -169,9 +168,34 @@ struct Review<'a> {
     tilt: Vec<i64>,
     lobbied: Vec<i64>,
     guilds: BTreeMap<(i32, i32), i32>,
+    /// By base good: whether the world knows it.
+    known: Vec<bool>,
 }
 
-impl Review<'_> {
+impl<'a> Review<'a> {
+    fn new(ctx: &'a mut SimContext, tolls: &'a mut NodeTolls) -> Self {
+        let seed = ctx.seed();
+        let s = &ctx.services;
+        Self {
+            db: &s.database,
+            config: &s.database.config,
+            nodes: s.get::<NodeTable>(),
+            banks: s.get::<NodeBanks>(),
+            guilds: guild_index(ctx.world.get::<GroupTable>()),
+            known: (s.database.goods.iter().step_by(QualityGrade::COUNT))
+                .map(|good| is_known(&ctx.world, &s.database, good))
+                .collect(),
+            world: &mut ctx.world,
+            events: &mut ctx.events,
+            tolls,
+            seed,
+            holdings: Vec::new(),
+            by_key: HashMap::new(),
+            tilt: Vec::new(),
+            lobbied: Vec::new(),
+        }
+    }
+
     fn get(&mut self, group: i32, nation: i32) -> &mut Holding {
         let key = (i64::from(group) << 32) | i64::from(nation as u32);
         let i = *self.by_key.entry(key).or_insert_with(|| {
@@ -219,7 +243,9 @@ impl Review<'_> {
                 continue;
             }
             let db = self.db;
-            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize].recipe];
+            let recipe = &db.recipes[db.facilities[facilities.def_index[f] as usize]
+                .method(db.era())
+                .recipe];
             let level = facilities.level[f];
             let value = facility_value(db, facilities, f);
             let owner = self.get(g, nation);
@@ -331,16 +357,8 @@ impl Review<'_> {
 
     fn weigh(&mut self, year: i32) {
         let policy = self.world.get::<PolicyState>();
-        let (nations, goods) = (policy.nation_count, policy.base_good_count);
-        let mut votes = Votes {
-            goods,
-            total: vec![0; nations],
-            company_tax: vec![0; nations],
-            tolls: vec![0; nations],
-            prices: vec![0; nations],
-            all_goods: vec![0; nations],
-            per_good: vec![0; nations * goods],
-        };
+        let nations = policy.nation_count;
+        let mut votes = Votes::new(policy);
         for h in &self.holdings {
             self.count_holding(h, &mut votes);
         }
@@ -394,7 +412,8 @@ impl Review<'_> {
         let requires = |b: i32| policy.licensed[n * goods + b as usize] != 0;
         let mut involved: BTreeSet<i32> = h.produces.union(&h.buys).copied().collect();
         if h.licensed_merchants + h.unlicensed_merchants > 0 {
-            involved.extend((0..goods as i32).filter(|&b| requires(b)));
+            let known = |&b: &i32| self.known[b as usize];
+            involved.extend((0..goods as i32).filter(known).filter(|&b| requires(b)));
         }
         let (mut price_stance, mut licensed_involved) = (0i64, 0i64);
         for b in involved {
@@ -452,8 +471,7 @@ impl Review<'_> {
             votes.prices[n],
             threshold,
         );
-        let (added, removed) =
-            change_licensed_goods(policy, n, &votes.per_good, votes.all_goods[n], resisted);
+        let (added, removed) = change_licensed_goods(policy, n, &self.known, votes, resisted);
         policy.last_influence[n] = votes.total[n];
         let (toll, price) = (policy.toll_step[n], policy.license_price_step[n]);
         let nation_node = self.banks.nation_node(self.nodes, n as i32);
@@ -530,19 +548,20 @@ fn good_stance(h: &Holding, b: i32, licensed: bool, tilt: i64) -> Option<i64> {
     involved.then(|| clamp(stance + tilt))
 }
 
-/// One good per review: the strongest case to license an unlicensed good or to free a licensed one.
+/// One good per review, of those the world knows: the strongest case to license an unlicensed
+/// good or to free a licensed one.
 fn change_licensed_goods(
     policy: &mut PolicyState,
     n: usize,
-    per_good: &[i64],
-    all_goods: i64,
+    known: &[bool],
+    votes: &Votes,
     threshold: i64,
 ) -> (i32, i32) {
     let goods = policy.base_good_count;
     let (mut added, mut removed) = (-1i32, -1i32);
     let (mut best_add, mut best_remove) = (0i64, 0i64);
-    for b in 0..goods {
-        let net = per_good[n * goods + b] + all_goods;
+    for b in (0..goods).filter(|&b| known[b]) {
+        let net = votes.per_good[n * goods + b] + votes.all_goods[n];
         let requires = policy.licensed[n * goods + b] != 0;
         if !requires && net >= threshold && net > best_add {
             best_add = net;
@@ -642,6 +661,9 @@ fn review_company_tax_rate(
         );
     }
 }
+
+#[cfg(test)]
+mod era_tests;
 
 #[cfg(test)]
 mod tests {

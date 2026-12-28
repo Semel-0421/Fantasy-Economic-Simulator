@@ -37,7 +37,7 @@ fn made(db: &GameDatabase) -> BTreeSet<i32> {
     db.facilities
         .iter()
         .flat_map(|f| {
-            db.recipes[f.recipe]
+            db.recipes[f.method(db.era()).recipe]
                 .outputs
                 .iter()
                 .map(|l| l.good.base_index())
@@ -61,7 +61,7 @@ fn every_input_is_made_earlier() {
     for db in eras() {
         let made = made(&db);
         for f in &db.facilities {
-            let recipe = &db.recipes[f.recipe];
+            let recipe = &db.recipes[f.method(db.era()).recipe];
             for line in recipe.inputs.iter().chain(&recipe.aids) {
                 assert!(
                     made.contains(&line.good.base_index()),
@@ -102,7 +102,7 @@ fn every_facility_profits_at_base_prices() {
                 .sum()
         };
         for f in &db.facilities {
-            let recipe = &db.recipes[f.recipe];
+            let recipe = &db.recipes[f.method(db.era()).recipe];
             let upkeep = db.config.facility_upkeep[f.tier as usize];
             let (out, inputs) = (
                 value(&recipe.outputs),
@@ -172,7 +172,7 @@ fn specialty_raws_are_exclusive() {
             .facilities
             .iter()
             .filter(|f| {
-                db.recipes[f.recipe]
+                db.recipes[f.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|l| l.good.base_index() == good)

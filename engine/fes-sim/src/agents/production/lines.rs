@@ -383,7 +383,7 @@ impl GoodsUsed {
     }
 
     fn add_type(&mut self, db: &GameDatabase, node: i32, def: &FacilityDef) {
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         let makes = |good: i32| recipe.outputs.iter().any(|o| o.good.base_index() == good);
         let lines = recipe.inputs.iter().chain(&recipe.aids);
         let bought = lines.map(|l| l.good.base_index()).filter(|&g| !makes(g));
@@ -481,7 +481,7 @@ impl Builder<'_> {
     fn add_facility(&mut self, node: i32, def_index: i32, development: &DevelopmentState) {
         let db = self.db;
         let def = &db.facilities[def_index as usize];
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         let kind = match recipe.aid_kind {
             AidKind::None => AID_NONE,
             AidKind::Quantity => AID_QUANTITY,

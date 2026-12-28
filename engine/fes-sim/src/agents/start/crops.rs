@@ -24,7 +24,7 @@ pub(crate) fn seed(world: &mut WorldState, calendar: &Calendar, db: &GameDatabas
         let season = SeasonNow::at(calendar, node, good, 0).expect("a seasonal good");
         let since = -calendar.last_start(node, good, 0).expect("a seasonal good");
         let scale = output_scale(facilities.level[f], &db.config);
-        let outputs = &db.recipes[db.facilities[def as usize].recipe].outputs;
+        let outputs = &db.recipes[db.facilities[def as usize].method(db.era()).recipe].outputs;
         let weekly = outputs
             .iter()
             .map(|out| (out.good.0, scale.mul_int(i64::from(out.quantity))));

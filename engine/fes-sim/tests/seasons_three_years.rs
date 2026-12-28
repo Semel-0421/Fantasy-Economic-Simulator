@@ -217,7 +217,9 @@ fn season(sim: &Simulation, f: usize, turn: i32) -> Option<SeasonNow> {
     let ctx = sim.context();
     let db = &ctx.services.database;
     let table = ctx.world.get::<FacilityTable>();
-    let recipe = &db.recipes[db.facilities[table.def_index[f] as usize].recipe];
+    let recipe = &db.recipes[db.facilities[table.def_index[f] as usize]
+        .method(db.era())
+        .recipe];
     let mut goods = recipe.outputs.iter().map(|out| out.good.base_index());
     let good = goods.find(|&good| db.is_seasonal(good))?;
     SeasonNow::at(ctx.services.get::<Calendar>(), table.node[f], good, turn)

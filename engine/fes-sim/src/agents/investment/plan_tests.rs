@@ -74,7 +74,7 @@ impl Village {
         let sold_at = OutputMarkets::of(&ctx.services, markets, ctx.world.get());
         let nearest = |node, good: GoodId| find_nearest_market(nodes, markets, node, good.0);
         let site = |node: i32, def: &FacilityDef| {
-            let recipe = &db.recipes[def.recipe];
+            let recipe = &db.recipes[def.method(db.era()).recipe];
             let [output] = &recipe.outputs[..] else {
                 return None;
             };
@@ -136,7 +136,7 @@ impl Village {
     pub fn user(&self) -> i32 {
         let is_good = |l: &RecipeLine| l.good.base_index() == self.good.base_index();
         let uses = |def: &&FacilityDef| {
-            let recipe = &self.db.recipes[def.recipe];
+            let recipe = &self.db.recipes[def.method(self.db.era()).recipe];
             recipe.inputs.iter().any(is_good) && !recipe.outputs.iter().any(is_good)
         };
         self.db.facilities.iter().find(uses).unwrap().index

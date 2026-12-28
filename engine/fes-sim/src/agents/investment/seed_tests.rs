@@ -17,7 +17,7 @@ fn pick(i: &Investor, node: i32, cash: i64, seeds: &SeedCosts) -> Project {
         def: -1,
         ..Project::default()
     };
-    i.weigh_new_facilities(node, cash, false, seeds, &mut best);
+    i.weigh_new_facilities(node, -1, cash, false, seeds, &mut best);
     best
 }
 
@@ -157,7 +157,7 @@ fn a_change_of_use_to_a_farm_buys_its_seed() {
         i.repurpose(group, &project);
     });
     let ctx = sim.context();
-    let recipe = &db.recipes[db.facilities[def as usize].recipe];
+    let recipe = &db.recipes[db.facilities[def as usize].method(db.era()).recipe];
     let line = recipe.inputs.iter().find(|l| l.good.0 == good).unwrap();
     let need = Fx::mul_int_raw(i64::from(line.quantity), efficiency.raw());
     assert!(held_seed(ctx, f, good) >= need, "one run's seed is held");

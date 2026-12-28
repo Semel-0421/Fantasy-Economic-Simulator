@@ -36,7 +36,7 @@ fn one_input_facility(sim: &Simulation) -> (usize, i32) {
     let markets = sim.world().get::<MarketStore>();
     for f in 0..facilities.count() {
         let def = &db.facilities[facilities.def_index[f] as usize];
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         if def.state_owned || recipe.inputs.len() != 1 || !recipe.aids.is_empty() {
             continue;
         }

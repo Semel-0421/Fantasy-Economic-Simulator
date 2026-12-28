@@ -4,13 +4,14 @@ use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::demand_forecast::{RetailPrice, RetailProjection, RetailQueue};
 use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMargin};
 use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
-use crate::agents::{ContractTable, GroupTable};
+use crate::agents::{eras::TradeState, ContractTable, GroupTable};
 use crate::seasons::spoilage::survival_permille;
 use crate::stats::Account;
 use crate::world::{Component, EditUndo, NodeBanks, NodeTable, PartialUndo, RollbackRegion};
 use crate::SimContext;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
-use fes_core::Fx;
+use fes_core::{Fx, GoodId};
+use fes_data::defs::GoodDef;
 use fes_data::money::{LEAST_DEALER_MARGIN, LEAST_LAST_BID, MOST_PRICE_WITHOUT_BID};
 use std::collections::BTreeMap;
 use storage::StorageBook;
@@ -43,7 +44,12 @@ pub struct MarketStore {
     pub cell_specialty: Vec<u8>,
     // Per-good static data copied from definitions.
     pub good_base_price: Vec<i32>,
+    /// What households ask of the good now: its full demand, or 0 while it is not in trade.
     pub good_base_demand: Vec<i32>,
+    /// The same for a good in trade (static); it says which cells the price statistics keep.
+    pub good_full_demand: Vec<i32>,
+    /// Per good: 1 when it is in trade (`TradeState`; not saved here).
+    pub good_in_trade: Vec<u8>,
     pub good_category: Vec<i32>,
     pub good_weight: Vec<i32>,
     pub good_size: Vec<i32>,
@@ -713,7 +719,7 @@ mod wholesale_tests {
 }
 
 impl MarketStore {
-    /// An all-zero store of this shape.
+    /// An all-zero store of this shape, every good in trade.
     pub fn new(market_count: usize, cell_count: usize, good_count: usize) -> Self {
         Self {
             market_cell_start: vec![0; market_count],
@@ -722,6 +728,8 @@ impl MarketStore {
             cell_specialty: vec![0; cell_count],
             good_base_price: vec![0; good_count],
             good_base_demand: vec![0; good_count],
+            good_full_demand: vec![0; good_count],
+            good_in_trade: vec![1; good_count],
             good_category: vec![0; good_count],
             good_weight: vec![0; good_count],
             good_size: vec![0; good_count],
@@ -745,6 +753,51 @@ impl MarketStore {
             cleared_demand: vec![0; cell_count],
             basis_log: basis_edits::BasisLog::default(),
         }
+    }
+
+    /// Takes over which goods are in trade; what does not change keeps its demand.
+    pub(crate) fn apply_eras(&mut self, trade: &TradeState) {
+        for good in 0..self.good_in_trade.len() {
+            let open = trade.in_trade[GoodId(good as i32).base_index() as usize];
+            if self.good_in_trade[good] != open {
+                self.good_in_trade[good] = open;
+                self.good_base_demand[good] = self.good_full_demand[good] * i32::from(open);
+            }
+        }
+    }
+
+    /// Whether the cell's good is not in trade: nobody asks for it and its price stands still.
+    pub(crate) fn rests(&self, cell: usize) -> bool {
+        self.good_in_trade[self.cell_good[cell] as usize] == 0
+    }
+
+    /// The end of a resting cell's week: what workshops looked for there in vain does not pile up
+    /// until its good comes into trade.
+    pub(crate) fn end_rest(&mut self, cell: usize) {
+        self.input_bid[cell] = 0;
+    }
+
+    /// Forgets what was laid down and sold in the cells that rest, so that the first week of trade
+    /// counts its own alone. For after the week's look at the doors, which reads the marks.
+    pub(crate) fn clear_rest_marks(&mut self) {
+        for cell in 0..self.cell_count() {
+            if self.rests(cell) {
+                self.deposited_owned[cell] = 0;
+                self.sold_owned[cell] = 0;
+            }
+        }
+    }
+
+    /// Whether the cell holds units or was given some since its last clearing: for a cell that
+    /// rests, since the last look at the doors.
+    pub(crate) fn was_supplied(&self, cell: usize) -> bool {
+        self.stock[cell] > 0 || self.shelf_units(cell) > 0 || self.deposited_owned[cell] > 0
+    }
+
+    /// What is asked of the good now, by the need the data give it. Goods made to order have one
+    /// too, though no market sees it (`good_base_demand`).
+    pub(crate) fn need_of(&self, good: &GoodDef) -> i32 {
+        good.base_demand * i32::from(self.good_in_trade[good.id.0 as usize])
     }
 
     pub fn market_count(&self) -> usize {

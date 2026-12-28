@@ -32,10 +32,10 @@ fn database_inputs(db: &GameDatabase) -> impl Iterator<Item = i64> + '_ {
         db.goods.len() as i64,
         db.categories.len() as i64,
     ];
-    let facilities = db
-        .facilities
-        .iter()
-        .flat_map(|d| [d.recipe as i64, i64::from(d.tier == IndustryTier::Primary)]);
+    let facilities = db.facilities.iter().flat_map(|d| {
+        let recipe = d.method(db.era()).recipe as i64;
+        [recipe, i64::from(d.tier == IndustryTier::Primary)]
+    });
     let aids = db.recipes.iter().map(|r| r.aid_kind as i64);
     let recipes = db
         .recipes
@@ -256,7 +256,9 @@ mod tests {
             ("land bonus", |db| {
                 db.config.state_land_bonus = Fx::from_permille(7);
             }),
-            ("facility recipe", |db| db.facilities[0].recipe += 1),
+            ("facility recipe", |db| {
+                db.facilities[0].methods[0].recipe += 1
+            }),
             ("facility tier", |db| {
                 let primary = db.facilities[0].tier == IndustryTier::Primary;
                 db.facilities[0].tier = match primary {

@@ -4,7 +4,8 @@
 //! market and cell order on the calling thread (`Reprice::apply_step`).
 //! A cell with agency stock quotes its shelf with the pass's shared conversion draft, so it is
 //! stepped there as before; when any currency pair is in play every cell is, and so with
-//! `Reprice::step_markets` 0 (tests compare against it).
+//! `Reprice::step_markets` 0 (tests compare against it). A cell whose good is not in trade takes
+//! no step (era change L4).
 use super::{Books, Reprice, Scratch, Stepped, SupplyDraft};
 use crate::economy::markets::CellTitles;
 use crate::economy::MarketStore;
@@ -45,8 +46,7 @@ impl Reprice {
             let start = b.markets.market_cell_start[market] as usize;
             let end = start + b.markets.market_cell_count[market] as usize;
             for c in start..end {
-                let stepped = next.next().expect("every due cell was surveyed");
-                self.finish_cell(s, (market, c, level), b, &mut supply, stepped);
+                self.finish_cell(s, (market, c, level), b, &mut supply, &mut next);
             }
         }
         assert!(
@@ -55,15 +55,20 @@ impl Reprice {
         );
     }
 
-    /// Applies a surveyed step, or steps the cell here when it was left for the calling thread.
+    /// Applies the next surveyed step, or steps the cell here when it was left for the calling
+    /// thread. A cell that rests was not surveyed.
     fn finish_cell(
         &self,
         s: &Scratch<'_>,
         (market, c, level): (usize, usize, usize),
         b: &mut Books,
         supply: &mut SupplyDraft,
-        stepped: Option<Stepped>,
+        surveyed: &mut impl Iterator<Item = Option<Stepped>>,
     ) {
+        if b.markets.rests(c) {
+            return b.markets.end_rest(c);
+        }
+        let stepped = surveyed.next().expect("every due cell was surveyed");
         let Some(stepped) = stepped else {
             return self.step_cell(s, market, c, level, b, supply);
         };
@@ -106,7 +111,8 @@ impl Reprice {
             let level = usize::from(s.level[market]);
             let start = markets.market_cell_start[market] as usize;
             let end = start + markets.market_cell_count[market] as usize;
-            for (c, kept) in titles.iter().enumerate().take(end).skip(start) {
+            let cells = titles.iter().enumerate().take(end).skip(start);
+            for (c, kept) in cells.filter(|&(c, _)| !markets.rests(c)) {
                 surveyed += u64::from(!kept.agency);
                 out.push(self.survey_cell(s, markets, (market, c, level), kept));
             }

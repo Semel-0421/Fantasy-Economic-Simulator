@@ -237,10 +237,13 @@ pub fn mined_metal(db: &GameDatabase, def_index: i32) -> Option<usize> {
     if def.tier != IndustryTier::Primary {
         return None;
     }
-    db.recipes[def.recipe].outputs.iter().find_map(|line| {
-        let key = &db.good(line.good).base_key;
-        METAL_KEYS.iter().position(|metal| metal == key)
-    })
+    db.recipes[def.method(db.era()).recipe]
+        .outputs
+        .iter()
+        .find_map(|line| {
+            let key = &db.good(line.good).base_key;
+            METAL_KEYS.iter().position(|metal| metal == key)
+        })
 }
 
 /// The metal an open mine digs. A closed facility (level 0) is no mine.
@@ -283,7 +286,7 @@ fn site_capacity(services: &Services, site: SeedSite) -> i64 {
     let output = capacity_output(site.efficiency.raw(), site.level, bonus);
     let def = &db.facilities[site.def as usize];
     let specialties = services.get::<NodeSpecialties>();
-    let week: i64 = db.recipes[def.recipe]
+    let week: i64 = db.recipes[def.method(db.era()).recipe]
         .outputs
         .iter()
         .map(|line| {

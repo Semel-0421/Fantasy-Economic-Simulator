@@ -5,7 +5,7 @@
 //! week, groups x wear / 52 vehicles of each kind, rounded up and never below one, which also
 //! guarantees every vehicle good of the era a maker on every continent (`keep_makers`).
 use super::demand::Region;
-use crate::agents::merchant_vehicles::{vehicle_good, CART, WAGON};
+use crate::agents::merchant_vehicles::{start_vehicle_good, CART, WAGON};
 use crate::agents::merchants::AgentTable;
 use crate::world::NodeTable;
 use fes_core::Fx;
@@ -30,7 +30,7 @@ pub(super) fn add_demand(
         }
     }
     for kind in [CART, WAGON] {
-        let Some(good) = vehicle_good(db, kind) else {
+        let Some(good) = start_vehicle_good(db, kind) else {
             continue;
         };
         let base = db.goods[good as usize].id.base_index() as usize;

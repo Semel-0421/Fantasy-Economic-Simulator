@@ -181,7 +181,9 @@ fn groups_feed_their_facilities_from_their_own_money_then_from_bonds() {
         .find(|&i| {
             facilities.group[i] >= 0
                 && facilities.owner[i] == OWNER_NPC
-                && db.recipes[db.facilities[facilities.def_index[i] as usize].recipe]
+                && db.recipes[db.facilities[facilities.def_index[i] as usize]
+                    .method(db.era())
+                    .recipe]
                     .inputs
                     .is_empty()
                 && (purses.node_float[facilities.node[i] as usize] as usize) < purses.nation_count

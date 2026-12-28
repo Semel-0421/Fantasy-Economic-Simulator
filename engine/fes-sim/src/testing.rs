@@ -2,6 +2,7 @@
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
 
+pub mod eras;
 pub mod merchant_exits;
 
 /// Whether the merchant row rests after a bankruptcy and takes no new business.

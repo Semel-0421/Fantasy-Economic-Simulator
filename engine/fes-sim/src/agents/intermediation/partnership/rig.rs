@@ -379,7 +379,7 @@ impl Firm {
         let markets = world.get_mut::<MarketStore>();
         let cell = markets.try_find_cell(home as usize, good).unwrap();
         markets.price[cell] = bid + LEAST_DEALER_MARGIN;
-        assert_eq!(dealer_offer(bid + LEAST_DEALER_MARGIN), bid);
+        assert_eq!(dealer_offer(bid + LEAST_DEALER_MARGIN, 0), bid);
         let households = world.get_mut::<HouseholdCash>();
         households.cash[payer] = 100_000;
         households.pending_units[cell] = 1000;

@@ -104,6 +104,8 @@ disposition_rules! {
         project_tilt_permille: "king.project_tilt_permille" = 200, PERMILLE;
         stable_weeks: "crown.stable_weeks" = 13, COUNT;
         repay_permille: "crown.repay_permille" = 500, PERMILLE;
+        /// How often a wholesaler halves its margin at most.
+        margin_max_steps: "wholesale.margin_max_steps" = 2, COUNT;
         wholesale_keep_weeks: "wholesale.keep_weeks" = 13, COUNT;
         /// The premium over which the fund of a prudent bank buys no new shares.
         prudent_premium_permille: "bank.prudent_premium_permille" = 1100, RATIO;

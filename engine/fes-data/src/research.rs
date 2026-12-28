@@ -1,9 +1,11 @@
 //! `research.csv`: the tree of what a nation can find out (era change R1, R2). A node is one trade
 //! in one era; it opens the methods of that era for every type of the trade.
 use crate::database::GameDatabase;
+use crate::defs::FacilityDef;
 use crate::era_span::ERAS;
 use crate::tables::missing;
 use crate::{CsvTable, DataError};
+use fes_core::GoodId;
 
 pub const RESEARCH_FILE: &str = "research.csv";
 
@@ -102,8 +104,8 @@ fn resolve(rows: &[Row], i: usize, db: &GameDatabase) -> Result<Tech, DataError>
     })
 }
 
-/// Every node opens a method, every method after the first era has its node, and the nodes can be
-/// finished one after the other.
+/// Every node opens a method, every method after the first era has its node, the nodes can be
+/// finished one after the other, and what each opens first can run.
 pub(crate) fn check(db: &GameDatabase) -> Result<(), DataError> {
     let mut opens = vec![false; db.techs().len()];
     for def in &db.facilities {
@@ -122,7 +124,65 @@ pub(crate) fn check(db: &GameDatabase) -> Result<(), DataError> {
         db,
         &finished(db.techs()),
         "stands in a circle or behind one",
-    )
+    )?;
+    (0..db.techs().len()).try_for_each(|node| check_first_workshops(db, node))
+}
+
+/// The first workshops of a node can get what they cannot do without (R2): their inputs, and
+/// their machines where they are no new type, come from the start, the node or one before it. A
+/// type that only changes its method beside a new one keeps the old method until they are there.
+fn check_first_workshops(db: &GameDatabase, node: usize) -> Result<(), DataError> {
+    let era = db.techs()[node].era;
+    let of_node = |def: &&FacilityDef| {
+        def.method(era).era == era && db.tech(def, era).map(usize::from) == Some(node)
+    };
+    let opened = || db.facilities.iter().filter(of_node);
+    let is_new = |def: &&FacilityDef| def.era == era;
+    let any_new = opened().any(|def| is_new(&def));
+    let machine = db.machine_need(era).filter(|_| !any_new);
+    let known = known_with(db.techs(), node);
+    for def in opened().filter(|def| !any_new || is_new(def)) {
+        let inputs = &db.recipes[def.method(era).recipe].inputs;
+        let needs = inputs.iter().map(|line| line.good);
+        let mut needs = needs.chain(machine.map(|(good, _)| good));
+        if let Some(good) = needs.find(|&good| !can_be_had(db, good, &known)) {
+            return Err(bad(&format!(
+                "node '{}' opens '{}', which needs '{}' before anybody can make it.",
+                name(db, node),
+                def.key,
+                db.good(good).base_key
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Whether a good is made from the start or by a node that is `known`. One of the first era that
+/// no type makes comes from elsewhere.
+fn can_be_had(db: &GameDatabase, good: GoodId, known: &[bool]) -> bool {
+    match db.first_maker(good.base_index()) {
+        Some((era, maker)) => db
+            .tech(maker, era)
+            .is_none_or(|node| known[usize::from(node)]),
+        None => db.good(good).era <= 1,
+    }
+}
+
+/// The node and all that must be finished before it, directly or through others.
+fn known_with(techs: &[Tech], node: usize) -> Vec<bool> {
+    let mut known = vec![false; techs.len()];
+    let mut open = vec![node];
+    while let Some(next) = open.pop() {
+        if !std::mem::replace(&mut known[next], true) {
+            open.extend(techs[next].before.iter().map(|&b| usize::from(b)));
+        }
+    }
+    known
+}
+
+fn name(db: &GameDatabase, node: usize) -> String {
+    let Tech { trade, era, .. } = db.techs()[node];
+    format!("{}:{era}", db.categories[trade as usize].key)
 }
 
 /// Which nodes can be finished when each waits for those before it.
@@ -142,7 +202,5 @@ fn all_true(db: &GameDatabase, nodes: &[bool], otherwise: &str) -> Result<(), Da
     let Some(node) = nodes.iter().position(|ok| !ok) else {
         return Ok(());
     };
-    let Tech { trade, era, .. } = db.techs()[node];
-    let trade = &db.categories[trade as usize].key;
-    Err(bad(&format!("node '{trade}:{era}' {otherwise}.")))
+    Err(bad(&format!("node '{}' {otherwise}.", name(db, node))))
 }

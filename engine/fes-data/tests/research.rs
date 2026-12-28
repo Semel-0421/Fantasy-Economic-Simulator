@@ -2,10 +2,8 @@
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::QualityGrade;
 use fes_data::database::GameDatabase;
-use fes_data::defs::FacilityDef;
 use fes_data::research::{Tech, TechId};
-use fes_data::{DataError, EraSpan, FileDataSource, InMemoryDataSource};
-use std::collections::BTreeSet;
+use fes_data::{DataError, DataSource, EraSpan, FileDataSource, InMemoryDataSource, OverlaySource};
 
 const GOODS: &str = "key,category,base_price,base_demand,stage,era,tags\n\
 wheat,grain,10,0,raw,1,crop\n\
@@ -21,11 +19,24 @@ mill2,out,flour,Mid,12\n\
 forge2,in,flour,Mid,1\n\
 forge2,out,steel,Mid,2\n\
 forge3,in,flour,Mid,1\n\
-forge3,out,steel,Mid,3\n";
+forge3,out,steel,Mid,3\n\
+mill4,in,steel,Mid,1\n\
+mill4,out,flour,Mid,20\n\
+forge4,in,flour,Mid,1\n\
+forge4,out,steel,Mid,4\n";
 
 const FACILITIES: &str = "key,tier,recipe_e1,recipe_e2,recipe_e3,recipe_e4\n\
-mill,Secondary,mill1,mill2,,\n\
-smelter,Secondary,,forge2,forge3,\n";
+mill,Secondary,mill1,mill2,,mill4\n\
+smelter,Secondary,,forge2,forge3,forge4\n";
+
+/// Era 4 asks every change for steel, which the smelter makes from era 2 on.
+const ERAS: &str = "era,population_permille,income_permille,facility_level_cap,\
+merchants_continent,merchants_nation,merchants_region,merchants_city,merchants_village,\
+machine_good,machine_units\n\
+1,1000,1000,5,2,2,8,6,2,,0\n\
+2,1000,1000,5,2,2,8,6,2,,0\n\
+3,1000,1000,5,2,2,8,6,2,,0\n\
+4,1000,1000,5,2,2,8,6,2,steel,1\n";
 
 const TREE: &str = "grain,2,100,\nmetal,2,200,grain:2\nmetal,3,300,metal:2|grain:2\n";
 
@@ -34,6 +45,7 @@ fn small(tree: Option<&str>) -> InMemoryDataSource {
     source.add("goods.csv", GOODS);
     source.add("recipes.csv", RECIPES);
     source.add("facilities.csv", FACILITIES);
+    source.add("eras.csv", ERAS);
     source.add("market_profiles.csv", "level,category,grades,tag\n");
     if let Some(rows) = tree {
         source.add("research.csv", &format!("trade,era,points,before\n{rows}"));
@@ -54,17 +66,6 @@ fn shipped(last: u8) -> Vec<GameDatabase> {
 
 fn name(db: &GameDatabase, tech: &Tech) -> String {
     format!("{}:{}", db.categories[tech.trade as usize].key, tech.era)
-}
-
-/// The node and all that must come before it, directly or through others.
-fn known_with(db: &GameDatabase, tech: TechId) -> BTreeSet<TechId> {
-    let mut known = BTreeSet::from([tech]);
-    let mut open = vec![tech];
-    while let Some(next) = open.pop() {
-        let before = &db.techs()[usize::from(next)].before;
-        open.extend(before.iter().filter(|&&b| known.insert(b)));
-    }
-    known
 }
 
 #[test]
@@ -150,49 +151,71 @@ fn a_bad_tree_is_refused() {
         ("grain,1,100,\n", 1, "era"),
         ("grain,5,100,\n", 1, "era"),
     ];
-    for (tree, last, part) in cases {
+    // An input that comes from a node beside this one, and a machine that does.
+    let of_four = |grain: &str, metal: &str| {
+        let later = "metal,3,300,metal:2\n";
+        format!("grain,2,100,\nmetal,2,200,\n{later}grain,4,400,{grain}\nmetal,4,400,{metal}\n")
+    };
+    load(Some(&of_four("metal:3", "metal:2")), 4).expect("each has steel before it");
+    let input = of_four("grain:2", "metal:2");
+    let machine = of_four("metal:2", "grain:2");
+    let needs = [
+        (
+            input.as_str(),
+            4,
+            "'grain:4' opens 'mill', which needs 'steel'",
+        ),
+        (
+            machine.as_str(),
+            4,
+            "'metal:4' opens 'smelter', which needs 'steel'",
+        ),
+    ];
+    for (tree, last, part) in cases.into_iter().chain(needs) {
         let text = load(Some(tree), last).unwrap_err().to_string();
         assert!(text.contains(part), "{tree}: {text}");
     }
 }
 
-/// The types that appear first with the node; without any, all types that change with it.
-fn first_types(db: &GameDatabase, tech: TechId) -> (bool, Vec<&FacilityDef>) {
-    let era = db.techs()[usize::from(tech)].era;
-    let of_node =
-        |def: &&FacilityDef| def.method(era).era == era && db.tech(def, era) == Some(tech);
-    let all: Vec<&FacilityDef> = db.facilities.iter().filter(of_node).collect();
-    let new: Vec<&FacilityDef> = all.iter().copied().filter(|d| d.era == era).collect();
-    if new.is_empty() {
-        (false, all)
-    } else {
-        (true, new)
-    }
+#[test]
+fn a_type_that_changes_its_method_waits_for_nobody_where_another_is_new() {
+    // The mill of era 4 needs steel, but its node also brings a bakery that needs flour alone.
+    let mut source = small(Some(
+        "grain,2,100,\nmetal,2,200,\nmetal,3,300,\ngrain,4,400,\nmetal,4,400,metal:2\n",
+    ));
+    let recipes = format!("{RECIPES}bake4,in,flour,Mid,1\nbake4,out,flour,Mid,2\n");
+    source.add("recipes.csv", &recipes);
+    let facilities = format!("{FACILITIES}bakery,Secondary,,,,bake4\n");
+    source.add("facilities.csv", &facilities);
+    GameDatabase::load_eras(&source, EraSpan { start: 1, last: 4 }).expect("the bakery can run");
 }
 
 #[test]
+fn a_later_good_that_nobody_makes_is_missing() {
+    let mut source = small(Some(TREE));
+    let recipes = RECIPES.replace("forge3,in,flour", "forge3,in,machine");
+    source.add("recipes.csv", &recipes);
+    let error = GameDatabase::load_eras(&source, EraSpan { start: 1, last: 3 }).unwrap_err();
+    let part = "'metal:3' opens 'smelter', which needs 'machine'";
+    assert!(error.to_string().contains(part), "{error}");
+}
+
+/// `research::check` holds the rule; without the order of the shipped tree it is broken.
+#[test]
 fn the_first_workshops_of_a_node_can_get_what_they_need() {
-    for db in shipped(4) {
-        for tech in 0..db.techs().len() as TechId {
-            let node = &db.techs()[usize::from(tech)];
-            let known = known_with(&db, tech);
-            let (new, types) = first_types(&db, tech);
-            assert!(!types.is_empty());
-            let inputs = types
-                .iter()
-                .flat_map(|def| &db.recipes[def.method(node.era).recipe].inputs)
-                .map(|line| line.good);
-            let machine = db.machine_need(node.era).map(|(good, _)| good);
-            for good in inputs.chain(machine.filter(|_| !new)) {
-                let from = db.tech_of_good(good.base_index());
-                assert!(
-                    from.is_none_or(|t| known.contains(&t)),
-                    "{} needs {}",
-                    name(&db, node),
-                    db.good(good).base_key
-                );
-            }
-        }
+    assert_eq!(shipped(4).len(), 2, "both load");
+    let span = EraSpan { start: 1, last: 4 };
+    for dir in [free_data_dir(), fullscale_data_dir()] {
+        let shipped = FileDataSource::new(dir);
+        let tree = shipped.read_text("research.csv").unwrap();
+        let cut = |line: &str| match line.rsplit_once(',') {
+            Some((row, before)) if before.contains(':') => format!("{row},\n"),
+            _ => format!("{line}\n"),
+        };
+        let mut top = InMemoryDataSource::new();
+        top.add("research.csv", &tree.lines().map(cut).collect::<String>());
+        let error = GameDatabase::load_eras(&OverlaySource::new(top, shipped), span).unwrap_err();
+        assert!(error.to_string().contains("which needs"), "{error}");
     }
 }
 

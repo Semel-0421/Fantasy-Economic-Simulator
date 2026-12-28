@@ -21,7 +21,7 @@ bake,in,flour,Mid,4\n\
 bake,out,bread,Mid,6\n\
 forge,in,flour,Mid,1\n\
 forge,out,steel,Mid,2\n\
-build,in,steel,Mid,2\n\
+build,in,flour,Mid,2\n\
 build,out,machine,Mid,1\n";
 
 /// What each recipe that opens a node makes first: its trade.

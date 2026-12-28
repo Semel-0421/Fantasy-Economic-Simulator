@@ -111,18 +111,20 @@ With other ways the first goal can be reached, the second was not. All on `1477b
 | As the test | 5 of 5 | -1,199,634 | no | no |
 | Holds the goods, sells from week 19 | 5 of 5 | -165,410 | no | no |
 | Holds the goods, sells from week 23 | 4 of 5 | -243,738 | no | no |
-| Holds the goods, sells from week 27 | 0 of 5, no buyer | -2,132,303 | no | no |
+| Holds the goods, sells from week 27 | 0 of 5, refused | -2,132,303 | no | no |
 | Licence first, sells in three villages of that town | 2 of 5 | -1,609,870 | no | no |
-| Licence first, goes on to the village of k0n1r0c0 with the richest dealer | 0 of 5, no buyer | -2,154,637 | no | no |
+| Licence first, goes on to the village of k0n1r0c0 with the richest dealer | 0 of 5, refused | -2,154,637 | no | no |
 | Buys all 8 before the licence, sells at once | 8 of 8 | 7,526 | week 26 | no |
 | Buys all 8 before the licence, sells from week 19 | 6 of 8 | 284,347 | week 29 | no, 157 gold short |
+
+"Refused" is `no_bidder` or `no_demand`; which of the two was not printed. In both cases the dealer had coins (93,941 to 126,957; 2,015,383).
 
 Holding helps because the dealer resells each unit at a shelf price that rises every week, and pays that much for the next one. These are
 eight tries, not a search for the best way.
 
 **On this branch it is worse by 1,720 gold:** the jewellery licence costs 1,892,010, not 1,720,000 (licences 1,922,010 in all, loss 13,774 gold).
-It is one tenth, as after one step of the policy's licence price. `1477b0e1` and `f6e74a76` do not have it, so it came with the merges; the royal
-vote of P3 is the likely cause, not checked.
+That is one step of the nation's licence price (`policy_step`, a tenth) to the coin. `1477b0e1`, `7c46f419` and the tree of `f6e74a76` just
+before its commit do not have it, so it came with one of the two merges. Which one, and who voted for it, was not looked for.
 
 ### `investments`: not P2, not P5, and gone since the merge
 
@@ -134,8 +136,8 @@ vote of P3 is the likely cause, not checked.
 | `9764311d` | 313,537 | 17,419 | **20: 5 and 15** |
 
 Nobody else bids: first the group that owns the workshop, as far as its coins go, then the households of the nation. The test fails when all 20
-are sold (`1..held`). That happened only on this branch before the merges, while it held Tasks 1 and 4 of the dispositions (later 11 too) without 2 and 3: the
-share cost 37% less there than now. Which rule lowered the price was not looked for, as that tree is gone. The rule of the sale is unchanged. The test has
+are sold (`1..held`). That happened only on this branch before the merges, while it held Tasks 1 and 4 of the dispositions (later
+11 too) without 2 and 3: the share cost 37% less there than now. Which rule lowered the price was not looked for, as that tree is gone. The rule of the sale is unchanged. The test has
 little room: with a somewhat lower price or somewhat richer households all 20 go again.
 
 ### Time of the story tests
@@ -166,7 +168,7 @@ cargo test --manifest-path Tools/v44/native/Cargo.toml -- campaigns:: story::
 **The eighth fails for another reason and is not repaired:** `build::step_without_state_changing_systems_only_advances_the_clock`. That world
 starts flat, nobody lends there, and houses without coins change nothing. What differs is `agents.local_rule` alone: `stable_weeks` goes from
 0 to 1 in both nations. `state_loans::close_week` counts a week in which the treasury needed nobody (G12), and this runs with the week, not in
-a system that the test can remove. So it is the check that has to allow it, as it does for `core.clock`; that is for the lead to decide.
+a system that the test can remove. So it is the check that has to allow it, as it does for `core.clock`. The lead has settled it on the review head (`7f5e4b72`); it comes with the next merge.
 
 ## Not done, not checked
 

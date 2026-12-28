@@ -149,6 +149,14 @@ impl NobleState {
             lord,
         }
     }
+
+    /// Every node with a house of its own: a king's city has none.
+    pub fn houses<'a>(&'a self, nodes: &'a NodeTable) -> impl Iterator<Item = i32> + 'a {
+        (0..self.cash.len() as i32).filter(|&n| match nodes.level_of(n) {
+            WorldLevel::City => self.city_holder[n as usize] == n,
+            level => matches!(level, WorldLevel::Nation | WorldLevel::Village),
+        })
+    }
 }
 
 impl Component for NobleState {

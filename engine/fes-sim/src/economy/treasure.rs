@@ -381,11 +381,13 @@ impl System for TreasureSystem {
     }
 }
 
-/// Whether the coins paid are still the payer's savings (P-m): fund units and bonds.
+/// Whether the coins are not spent on living (P-m): fund units, bonds, and what goes to the state
+/// as a loan or gift.
 fn is_saved(paid: &Record) -> bool {
+    use TransferKind::{BondIssue, BondSale, CrownGrant, CrownLoan, Deposit};
     match paid.kind {
-        TransferKind::Deposit => matches!(paid.payee, Account::BankFund(_)),
-        kind => matches!(kind, TransferKind::BondIssue | TransferKind::BondSale),
+        Deposit => matches!(paid.payee, Account::BankFund(_)),
+        kind => matches!(kind, BondIssue | BondSale | CrownLoan | CrownGrant),
     }
 }
 
@@ -435,6 +437,11 @@ mod tests {
             let outflow = noble_outflow(world, houses);
             assert_eq!(outflow[0], 11 * week);
             assert_eq!(outflow, over_the_whole_quarter(world, houses));
+            for kind in [TransferKind::CrownLoan, TransferKind::CrownGrant] {
+                let (from, to) = (Account::Noble(0), Account::BankReserve(0));
+                assert_eq!(transfer(world, from, to, 100, kind), 100);
+            }
+            assert_eq!(noble_outflow(world, houses), outflow, "given to the state");
             let turns: Vec<i32> = world.journal.records().iter().map(|r| r.turn).collect();
             assert!(turns.first() < turns.last(), "earlier weeks stand before");
         }

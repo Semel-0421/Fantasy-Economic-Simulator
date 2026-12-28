@@ -346,12 +346,13 @@ pub fn set_short(sim: &mut Simulation, nation: usize, coins: i64) {
     assert_eq!(raw_excess_of(sim, nation), -coins);
 }
 
-/// The crown's grants to `nation` in `records`.
+/// What the crown's purse gave `nation` in `records`, in whatever form its king gives.
 pub fn grants(records: &[Record], nation: usize) -> Vec<i64> {
     let purse = Account::CrownPurse(nation as i32);
+    let forms = [TransferKind::CrownGrant, TransferKind::CrownLoan];
     records
         .iter()
-        .filter(|r| r.kind == TransferKind::CrownGrant && r.payer == purse)
+        .filter(|r| forms.contains(&r.kind) && r.payer == purse)
         .inspect(|r| assert_eq!(r.payee, wallet(nation)))
         .map(|r| r.amount)
         .collect()

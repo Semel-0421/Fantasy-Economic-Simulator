@@ -143,6 +143,7 @@ mod spoilage;
 mod start_demand;
 mod start_money;
 mod start_spawn;
+mod state_loans;
 mod stats_series;
 mod stock_market;
 mod supply_dispatch;

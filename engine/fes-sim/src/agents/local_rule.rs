@@ -1,21 +1,31 @@
-//! `agents.local_rule`: what each house took in, by which it keeps, invests and rules.
+//! `agents.local_rule`: what each house took in, by which it keeps, invests and rules, and what
+//! each state owes its king and nobles.
 use super::columns::{read_col, write_col};
 use super::NobleState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
+use crate::economy::state_loans::StateLoan;
 use crate::economy::HouseholdState;
 use crate::stats::{Account, Record, TransferKind};
 use crate::world::{Component, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_core::WorldLevel;
 use fes_data::SimulationConfig;
+use std::collections::BTreeSet;
 
-/// Version 1, by node: the house seated there.
+/// Version 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalRule {
-    /// Its income since the first week of this year, and that of the year before.
+    /// By node: the income of the house seated there since the first week of this year, and that
+    /// of the year before.
     pub income_year: Vec<i64>,
     pub income_last: Vec<i64>,
+    /// By nation: the weeks in a row in which the treasury needed nobody, and what it still lacked
+    /// when the king had last filled it.
+    pub stable_weeks: Vec<i32>,
+    pub short_after_king: Vec<i64>,
+    pub loans: Vec<StateLoan>,
 }
 
 impl LocalRule {
@@ -26,15 +36,37 @@ impl LocalRule {
         config: &SimulationConfig,
     ) -> Self {
         let (nobles, people) = (world.get::<NobleState>(), world.get::<HouseholdState>());
+        let nations = nodes.level_count(WorldLevel::Nation) as usize;
         Self {
             income_year: vec![0; nodes.count()],
             income_last: nobles.opening_purses(nodes, people, config, WEEKS_PER_YEAR),
+            stable_weeks: vec![0; nations],
+            short_after_king: vec![0; nations],
+            loans: Vec::new(),
         }
     }
 
     fn close_year(&mut self) {
         std::mem::swap(&mut self.income_last, &mut self.income_year);
         self.income_year.fill(0);
+    }
+
+    fn is_sound(&self) -> bool {
+        let coins = [&self.income_year, &self.income_last, &self.short_after_king];
+        let (nations, nodes) = (self.stable_weeks.len(), self.income_year.len());
+        let rows: BTreeSet<_> = self.loans.iter().map(StateLoan::key).collect();
+        coins.into_iter().flatten().all(|&coins| coins >= 0)
+            && self.stable_weeks.iter().all(|&weeks| weeks >= 0)
+            && self.loans.iter().all(|loan| loan.is_sound(nations, nodes))
+            && rows.len() == self.loans.len()
+    }
+
+    /// Whether every noble lends to its own nation; `nation_of` is by node.
+    pub(crate) fn lenders_are_sound(&self, nation_of: &[i32]) -> bool {
+        self.loans.iter().all(|loan| match loan.lender {
+            Account::Noble(house) => nation_of.get(house as usize) == Some(&loan.nation),
+            _ => true,
+        })
     }
 }
 
@@ -50,14 +82,24 @@ impl Component for LocalRule {
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.income_year);
         write_col(w, &self.income_last);
+        write_col(w, &self.stable_weeks);
+        write_col(w, &self.short_after_king);
+        let _ = w.write_i32(self.loans.len() as i32);
+        for loan in &self.loans {
+            loan.write(w);
+        }
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.income_year)?;
         read_col(r, &mut self.income_last)?;
-        let mut coins = self.income_year.iter().chain(&self.income_last);
-        let sound = coins.all(|&coins| coins >= 0);
-        sound.then_some(()).ok_or(IoError::InvalidLength)
+        read_col(r, &mut self.stable_weeks)?;
+        read_col(r, &mut self.short_after_king)?;
+        let rows = u32::try_from(r.read_i32()?).map_err(|_| IoError::InvalidLength)?;
+        self.loans = (0..rows)
+            .map(|_| StateLoan::read(r))
+            .collect::<Result<_, _>>()?;
+        self.is_sound().then_some(()).ok_or(IoError::InvalidLength)
     }
 }
 
@@ -165,6 +207,7 @@ mod tests {
                 (people, 1, Purchase),
                 (state, 1, BondRedeem),
                 (state, 1, Repay),
+                (state, 1, CrownLoan),
                 (state, 1, Transfer),
                 (Account::Group(0), 1, Withdraw),
                 (Account::Noble(1), 1, BondSale),

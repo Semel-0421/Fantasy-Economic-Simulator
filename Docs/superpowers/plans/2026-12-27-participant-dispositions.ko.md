@@ -279,7 +279,7 @@ pub(crate) fn close_week(ctx: &mut SimContext);             // sums the week fro
 - `bought`와 `bought_coins`는 그 주의 상품 기록 가운데 산 쪽이 그 도매상인 것을 더합니다. 이것 때문에 거래 경로를 건드리지 않습니다.
 - `weeks_thin/stock`: 도매상은 그 칸에 있는 자기 재고가 그 주 수만큼의 판매량보다 적을 때만 값을 부릅니다. 한 주 판매량은 `RetailProjection.funded_sales`를 `period`로 나눈 값입니다. 바깥 한도는 그대로 `WholesaleProjection.capacity`입니다.
 - 대응: `bought < bought_before && unserved`이면 `margin_step + 1`, 최대 2. 아니면 `- 1`, 최소 0. `unserved`: 분기의 어느 주에 그 시장의 칸에 채워지지 않은 수요가 있었다는 뜻입니다(`pricing/reprice.rs`에서 `wanted`가 공급보다 큼).
-- W3: `keep = max(시작 자금, bought_coins * keep_weeks / 13)`. `cash - keep`에서 그 장소의 `collect_tax`로 `config.tax_company`만큼 법인세를 내고, 나머지는 `Account::Households(market)`에 `ProfitShare`로 줍니다. 빚이 있거나 `blocks_new_business`인 도매상은 아무것도 내놓지 않습니다.
+- W3: `keep = max(시작 자금, bought_coins * keep_weeks / 13)`. `cash - keep`에서 그 장소의 `collect_tax`로 `config.tax_company`만큼 법인세를 내고, 나머지는 `Account::Households(market)`에 `ProfitShare`로 줍니다. 빚이 있거나 `blocks_new_business`인 도매상은 아무것도 내놓지 않습니다. **[리드 12-29]** 아무것도 사지 않은 분기에는 도매상이 세금도 가계 몫도 내놓지 않습니다. 코드에서 시작 자금이 0이라 초안의 하한이 없는 셈이고, 쉬던 도매상이 빈 진열대로 마지막 돈까지 내놓으면 다시는 살 수 없기 때문입니다.
 
 - [ ] **1단계: 실패하는 시험:**
 

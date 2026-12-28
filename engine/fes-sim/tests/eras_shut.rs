@@ -7,6 +7,7 @@ use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{MarketProfileRule, RecipeLine};
 use fes_data::{EraSpan, MapDef};
+use fes_save::RawSection;
 use fes_sim::agents::eras::TradeState;
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::merchant_vehicles::{CART, WAGON};
@@ -263,6 +264,119 @@ fn an_unknown_good_on_a_shelf_opens_nothing() {
         sim.step().unwrap();
         assert!(!in_trade(&sim, soap));
         assert_eq!(markets(&sim).weekly_demand[cell], 0);
+    }
+}
+
+/// Lays `units` of a good down in a city and sells them in the same week.
+fn pass_through(sim: &mut Simulation, (node, cell): (usize, usize), good: GoodId, units: i32) {
+    shelve(sim, node, good, units);
+    let world = &mut sim.context_mut().world;
+    let buyer = Account::Households(node as i32);
+    let bought = buy_open_lots(world, cell, buyer, None, units);
+    assert_eq!(bought, i64::from(units));
+}
+
+#[test]
+fn an_unknown_good_that_is_gone_again_opens_nothing_when_it_becomes_known() {
+    let mut sim = build_in((1, 4), 42);
+    sim.step().unwrap();
+    let soap = mid(&sim, "soap");
+    let there = cells_at(&sim, soap, WorldLevel::City)[0];
+    pass_through(&mut sim, there, soap, 3);
+    sim.step().unwrap();
+    know_all(&mut sim, 2);
+    for week in 0..3 {
+        sim.step().unwrap();
+        assert!(!in_trade(&sim, soap), "week {week}");
+    }
+}
+
+#[test]
+fn the_first_week_of_trade_counts_nothing_from_before() {
+    // What lies in a city when the door opens elsewhere: nothing, or much laid down and sold.
+    let first_week = |before: i32| {
+        let mut sim = build_in((1, 4), 42);
+        sim.step().unwrap();
+        let soap = mid(&sim, "soap");
+        let cities = cells_at(&sim, soap, WorldLevel::City);
+        let (first, other) = (cities[0], cities[1].1);
+        let held = sim.context_mut().world.get_mut::<MarketStore>();
+        (held.deposited_owned[other], held.sold_owned[other]) = (before, before);
+        know_all(&mut sim, 2);
+        pass_through(&mut sim, first, soap, 3);
+        sim.step().unwrap();
+        assert!(in_trade(&sim, soap));
+        let held = markets(&sim);
+        let of_soap = |&c: &usize| GoodId(held.cell_good[c]).base_index() == soap.base_index();
+        for c in (0..held.cell_count()).filter(of_soap) {
+            let marks = (held.deposited_owned[c], held.sold_owned[c]);
+            assert_eq!(marks, (0, 0), "cell {c}, {before} before");
+        }
+        sim.step().unwrap();
+        let held = markets(&sim);
+        (held.price[other], held.weekly_demand[other])
+    };
+    assert_eq!(first_week(1000), first_week(0));
+}
+
+/// The section `key` of the world as it stands.
+fn section(sim: &Simulation, key: &str) -> RawSection {
+    let mut sections = sim.world().sections().into_iter();
+    sections.find(|s| s.key == key).expect("a section")
+}
+
+#[test]
+fn an_older_section_shuts_the_door_again() {
+    let mut sim = build_in((1, 4), 42);
+    let soap = mid(&sim, "soap");
+    let state = |sim: &Simulation| {
+        let held = markets(sim);
+        let good = soap.0 as usize;
+        (held.good_in_trade[good], held.good_base_demand[good])
+    };
+    let (before, shut) = (section(&sim, "agents.eras"), state(&sim));
+    assert_eq!(shut, (0, 0));
+    know_all(&mut sim, 2);
+    let city = cells_at(&sim, soap, WorldLevel::City)[0].0;
+    shelve(&mut sim, city, soap, 1);
+    sim.step().unwrap();
+    assert!(in_trade(&sim, soap) && state(&sim).1 > 0);
+    sim.context_mut().world.load_section(&before).unwrap();
+    assert!(!in_trade(&sim, soap));
+    assert_eq!(state(&sim), shut);
+}
+
+#[test]
+fn a_damaged_section_of_doors_or_nodes_is_refused() {
+    let mut sim = build_in((1, 4), 42);
+    let [doors, nodes] = ["agents.eras", "agents.research"].map(|key| section(&sim, key));
+    let refused = |sim: &mut Simulation, damaged: &RawSection| {
+        let result = sim.context_mut().world.load_section(damaged);
+        assert!(result.is_err(), "{}: {:?}", damaged.key, damaged.bytes);
+    };
+    // A column is its length and its items: one byte a door, four a turn.
+    let with_last = |section: &RawSection, item: &[u8]| {
+        let mut damaged = section.clone();
+        let kept = damaged.bytes.len() - item.len();
+        damaged.bytes.truncate(kept);
+        damaged.bytes.extend(item);
+        damaged
+    };
+    refused(&mut sim, &with_last(&doors, &[2]));
+    refused(&mut sim, &with_last(&nodes, &(-2i32).to_le_bytes()));
+    for section in [&doors, &nodes] {
+        for change in [-1, 1] {
+            let mut damaged = section.clone();
+            let first = i32::from_le_bytes(damaged.bytes[..4].try_into().unwrap());
+            damaged.bytes[..4].copy_from_slice(&(first + change).to_le_bytes());
+            refused(&mut sim, &damaged);
+        }
+        let mut short = section.clone();
+        short.bytes.pop();
+        refused(&mut sim, &short);
+    }
+    for section in [&doors, &nodes] {
+        sim.context_mut().world.load_section(section).unwrap();
     }
 }
 

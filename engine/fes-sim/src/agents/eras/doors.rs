@@ -15,6 +15,7 @@ pub(crate) fn open_doors(world: &mut WorldState, db: &GameDatabase) {
     }
     let mut opening = on_shelves(world, db, trade);
     opening.extend(in_workshops(world, db, trade));
+    world.get_mut::<MarketStore>().clear_rest_marks();
     if opening.is_empty() {
         return;
     }
@@ -26,8 +27,8 @@ pub(crate) fn open_doors(world: &mut WorldState, db: &GameDatabase) {
     world.get_mut::<MarketStore>().apply_eras(&trade);
 }
 
-/// The base goods found on a shelf. One that was sold in the week it came still counts: a resting
-/// cell keeps what was laid down in it.
+/// The base goods found on a shelf. One that was sold in the week it came still counts: the marks
+/// of a resting cell last until this look.
 fn on_shelves(world: &WorldState, db: &GameDatabase, trade: &TradeState) -> Vec<usize> {
     let waits = |(base, &open): (usize, &u8)| {
         let good = &db.goods[base * QualityGrade::COUNT];

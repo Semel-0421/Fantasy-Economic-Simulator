@@ -777,7 +777,19 @@ impl MarketStore {
         self.input_bid[cell] = 0;
     }
 
-    /// Whether the cell holds units or was given some since its last clearing.
+    /// Forgets what was laid down and sold in the cells that rest, so that the first week of trade
+    /// counts its own alone. For after the week's look at the doors, which reads the marks.
+    pub(crate) fn clear_rest_marks(&mut self) {
+        for cell in 0..self.cell_count() {
+            if self.rests(cell) {
+                self.deposited_owned[cell] = 0;
+                self.sold_owned[cell] = 0;
+            }
+        }
+    }
+
+    /// Whether the cell holds units or was given some since its last clearing: for a cell that
+    /// rests, since the last look at the doors.
     pub(crate) fn was_supplied(&self, cell: usize) -> bool {
         self.stock[cell] > 0 || self.shelf_units(cell) > 0 || self.deposited_owned[cell] > 0
     }

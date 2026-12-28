@@ -176,6 +176,12 @@ impl GameDatabase {
 
     /// The node of the first method that makes `base_good`; `None` for one made from the start.
     pub fn tech_of_good(&self, base_good: i32) -> Option<TechId> {
+        let (era, maker) = self.first_maker(base_good)?;
+        self.tech(maker, era)
+    }
+
+    /// The type with the oldest method that makes `base_good`, and the era of that method.
+    pub(crate) fn first_maker(&self, base_good: i32) -> Option<(u8, &FacilityDef)> {
         let makes = |m: &&Method| {
             let outputs = &self.recipes[m.recipe].outputs;
             outputs.iter().any(|l| l.good.base_index() == base_good)
@@ -184,8 +190,7 @@ impl GameDatabase {
             .facilities
             .iter()
             .filter_map(|def| Some((def.methods.iter().find(makes)?.era, def)));
-        let (era, maker) = makers.min_by_key(|(era, _)| *era)?;
-        self.tech(maker, era)
+        makers.min_by_key(|(era, _)| *era)
     }
 
     /// The category of what a type makes first, the same in every method.

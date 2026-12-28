@@ -1103,7 +1103,7 @@ impl Play {
         drop(lots);
         let owed = self.below(150) + 1;
         let holder = self.creditor(home, (owed, self.firm().currency()));
-        let bid = i64::from(dealer_offer(price));
+        let bid = i64::from(dealer_offer(price, 0));
         let (coins, storage) = (bid * (self.below(3) + 1), self.below(100) + 1);
         let firm = self.firm_mut();
         firm.ctx_mut().schedule = TierSchedule::every_turn();

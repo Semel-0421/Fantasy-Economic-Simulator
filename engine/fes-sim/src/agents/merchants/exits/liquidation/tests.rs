@@ -54,7 +54,7 @@ impl Case {
         }
         let cell = markets.market_cell_start[node as usize] as usize;
         let good = markets.cell_good[cell];
-        let price = (1..).find(|&price| i64::from(dealer_offer(price)) == BID);
+        let price = (1..).find(|&price| i64::from(dealer_offer(price, 0)) == BID);
         markets.price[cell] = price.unwrap();
         let households = world.get_mut::<HouseholdCash>();
         households.cash[payer] = 100_000;
@@ -614,7 +614,11 @@ fn free_shelf_lots_are_offered_to_the_dealer() {
 #[test]
 fn a_pledged_lot_is_not_sold_as_a_free_one() {
     for units in [2, 5] {
-        let price = i64::from((1..).find(|&p| i64::from(dealer_offer(p)) == BID).unwrap());
+        let price = i64::from(
+            (1..)
+                .find(|&p| i64::from(dealer_offer(p, 0)) == BID)
+                .unwrap(),
+        );
         let fee = (BID * 1000 + 1) / (i64::from(units) * price) + 1;
         let mut s = Case::of(
             Solo::with(0, |config| {

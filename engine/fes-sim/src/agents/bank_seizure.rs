@@ -17,6 +17,7 @@ use super::production::lines::find_nearest_market;
 use super::requests::settle::leave_board;
 use super::securities::{ShareTable, VentureTable};
 use super::ship::PlayerShip;
+use super::trade_books::margin_permille;
 use crate::economy::settlement::exchange::source_to_cover;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::{
@@ -42,17 +43,17 @@ pub(crate) fn dealer_bid(
     cell: usize,
     quantity: i32,
 ) -> Option<DealerBid> {
-    let markets = world.get::<MarketStore>();
-    let price = dealer_offer(markets.price[cell]);
-    if quantity <= 0 || price <= 0 {
+    if quantity <= 0 {
         return None;
     }
+    let markets = world.get::<MarketStore>();
     let groups = world.get::<GroupTable>();
-    let g = (0..groups.count()).find(|&g| {
-        groups.kind[g] == super::groups::KIND_WHOLESALER
-            && groups.node[g] == market
-            && groups.cash[g] >= i64::from(price)
-    })?;
+    let rules = &services.database.config.dispositions;
+    let (g, price) = (0..groups.count())
+        .filter(|&g| groups.kind[g] == super::groups::KIND_WHOLESALER && groups.node[g] == market)
+        .map(|g| (g, margin_permille(world, rules, g as i32)))
+        .map(|(g, margin)| (g, dealer_offer(markets.price[cell], margin)))
+        .find(|&(g, price)| price > 0 && groups.cash[g] >= i64::from(price))?;
     let max = i64::from(quantity.min(markets.consign_room(cell)))
         .min(groups.cash[g] / i64::from(price)) as i32;
     let units = max.min(crate::commands::trade::resale_room_at(

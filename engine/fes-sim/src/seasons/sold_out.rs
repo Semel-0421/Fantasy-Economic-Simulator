@@ -13,7 +13,8 @@ pub fn longest_sold_out(weeks: &[bool]) -> usize {
         .unwrap_or(0)
 }
 
-/// Per market cell, what was wanted this week and not had; an observation, read by no rule.
+/// Per market cell, what was wanted this week and not had. A dealer sees in it whether its market
+/// went short (`agents::trade_books`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WeekDemand {
     /// Needs of the input lines short in reach, whether or not their facility could pay.

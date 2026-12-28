@@ -12,6 +12,7 @@ use super::player::PlayerState;
 use super::research::{Research, ResearchTree};
 use super::seeding::{seed_column, seed_money};
 use super::ship::PlayerShip;
+use super::trade_books::TradeBooks;
 use super::{add_finance_and_state_tables, add_securities_tables, add_society_tables};
 use crate::clock::SimClock;
 use crate::error::SimError;
@@ -113,6 +114,8 @@ impl Module for AgentsModule {
             .draw_habits(seed, &db.config);
         let nodes = b.services.get::<NodeTable>().count();
         draw_new(&mut b.world, seed, nodes, &db.config.dispositions);
+        let books = TradeBooks::at_start(b.world.get());
+        b.world.add(books)?;
         register_systems(b)
     }
 }

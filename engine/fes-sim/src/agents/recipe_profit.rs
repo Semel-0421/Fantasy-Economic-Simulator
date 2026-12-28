@@ -106,10 +106,10 @@ impl<'a> RecipeSite<'a> {
         for line in &recipe.outputs {
             let price = self.sold_at.net_price(self.node, line.good);
             output += i64::from(line.quantity) * price;
-            let base_price = markets.good_base_price[line.good.0 as usize];
-            let base = i64::from(line.quantity) * i64::from(base_price);
-            output -= config.facility_output_wage.mul_int(base);
-            output -= base * terms.royalty_permille / 1000;
+            let usual = markets.good_usual_price[line.good.0 as usize];
+            let made = i64::from(line.quantity) * i64::from(usual);
+            output -= config.facility_output_wage.mul_int(made);
+            output -= made * terms.royalty_permille / 1000;
             if line.good.grade() < cap {
                 let moved = config
                     .facility_aided_grade_up
@@ -147,7 +147,7 @@ impl<'a> RecipeSite<'a> {
                 return false;
             }
             // The market's own price shows it is short; the road charge is `unit_margin`'s.
-            if markets.price[cell] < markets.good_base_price[line.good.0 as usize] {
+            if markets.price[cell] < markets.good_usual_price[line.good.0 as usize] {
                 return false;
             }
             let enough = scale.mul_int(i64::from(line.quantity)) * STOCK_WEEKS_ENOUGH;

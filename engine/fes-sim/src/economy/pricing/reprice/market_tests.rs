@@ -506,7 +506,7 @@ fn foreign_necessity_offer_matches_domestic_when_gross_conversion_is_funded() {
         );
         let good = markets.cell_good[rig.cell] as usize;
         markets.good_base_demand[good] = 2;
-        markets.good_base_price[good] = 20;
+        crate::testing::eras::set_base_price(&mut markets, good as i32, 20);
         let mut scratch = super::super::scratch(&ctx.services, &ctx.world, 0, &mut cash);
         scratch.level_weight.fill(Fx::ONE.raw());
         scratch.necessity_weight[rig.market] = Fx::ONE.raw();

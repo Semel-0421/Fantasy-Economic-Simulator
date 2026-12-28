@@ -245,7 +245,7 @@ impl Opener<'_> {
                 continue;
             };
             let price = i128::from(markets.price[cell]);
-            let anchor = i128::from(markets.good_base_price[good as usize]);
+            let anchor = i128::from(markets.good_usual_price[good as usize]);
             if anchor <= 0
                 || price * 1000 <= anchor * limit
                 || self.has_aid_policy(AID_MANDATE, nation, base)

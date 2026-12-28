@@ -86,7 +86,7 @@ fn market_at(mut sim: Simulation, node: i32, shelf: i32, old: i32) -> Market {
     let markets = ctx.world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(node as usize, good).unwrap();
     markets.good_base_demand[good as usize] = 400;
-    markets.good_base_price[good as usize] = 1_000;
+    fes_sim::testing::eras::set_base_price(markets, good, 1_000);
     markets.price[cell] = 1_000;
     clear_market_cell(markets, cell);
     if shelf > 0 {
@@ -221,6 +221,7 @@ impl Market {
         let markets = sim.context_mut().world.get_mut::<MarketStore>();
         markets.good_base_demand.clone_from(&live.good_base_demand);
         markets.good_base_price.clone_from(&live.good_base_price);
+        markets.good_usual_price.clone_from(&live.good_usual_price);
         Self { sim, ..*self }
     }
 

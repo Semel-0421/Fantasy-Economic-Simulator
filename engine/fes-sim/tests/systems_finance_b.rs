@@ -795,7 +795,7 @@ fn price_at(sim: &mut Simulation, base: i32, permille: i32) {
         .world
         .get_mut::<fes_sim::economy::MarketStore>();
     let cell = markets.try_find_cell(capital, good).expect("cell");
-    markets.good_base_price[good as usize] = 1_000;
+    fes_sim::testing::eras::set_base_price(markets, good, 1_000);
     markets.price[cell] = permille;
 }
 

@@ -1,11 +1,12 @@
 //! `agents.eras`: which goods are in trade (era change U1, U2). A good is unknown until a nation
 //! has finished its node, known until the first unit of it is found on a shelf, and in trade from
-//! the week after: only then households ask for it and its price moves.
+//! the week after: only then households ask for it and its price moves. Once a year what goods
+//! usually cost follows the methods in use (P1).
 use super::columns::{read_col, write_col};
 use super::order_system::made_goods;
 use super::research::Research;
 use crate::context::SimContext;
-use crate::economy::MarketStore;
+use crate::economy::{usual_prices, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::world::{Component, WorldState};
@@ -25,6 +26,8 @@ pub(crate) use doors::open_doors;
 pub struct TradeState {
     /// By base good: 1 when it is in trade.
     pub in_trade: Vec<u8>,
+    /// By base good: its usual price in permille of its base price.
+    pub figure: Vec<i32>,
 }
 
 impl TradeState {
@@ -40,6 +43,7 @@ impl TradeState {
         };
         Self {
             in_trade: grades.map(|grades| u8::from(open(grades))).collect(),
+            figure: usual_prices::at_start(db),
         }
     }
 }
@@ -55,11 +59,14 @@ impl Component for TradeState {
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.in_trade);
+        write_col(w, &self.figure);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.in_trade)?;
-        let valid = self.in_trade.iter().all(|&open| open <= 1);
+        read_col(r, &mut self.figure)?;
+        let valid =
+            self.in_trade.iter().all(|&open| open <= 1) && self.figure.iter().all(|&f| f > 0);
         valid.then_some(()).ok_or(IoError::InvalidLength)
     }
 }
@@ -89,7 +96,11 @@ impl System for EraSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        open_doors(&mut ctx.world, &ctx.services.database);
+        let db = &ctx.services.database;
+        if ctx.clock().is_new_year() && ctx.turn() > 0 {
+            usual_prices::close_year(&mut ctx.world, db);
+        }
+        open_doors(&mut ctx.world, db);
         Ok(())
     }
 }

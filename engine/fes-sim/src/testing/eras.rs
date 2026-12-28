@@ -1,4 +1,5 @@
 //! What the tests of the era change do to a world by hand.
+use crate::agents::eras::TradeState;
 use crate::agents::research::Research;
 use crate::economy::MarketStore;
 use crate::stats::prices::PricePeriod;
@@ -18,11 +19,25 @@ pub fn four_eras() -> Simulation {
 /// Asks `times` the usual price for a good in every market.
 pub fn make_dear(world: &mut WorldState, good: GoodId, times: i32) {
     let markets = world.get_mut::<MarketStore>();
-    let price = markets.good_base_price[good.0 as usize] * times;
+    let price = markets.good_usual_price[good.0 as usize] * times;
     let cells = markets.cell_good.iter().zip(&mut markets.price);
     for (_, asked) in cells.filter(|(&held, _)| held == good.0) {
         *asked = price;
     }
+}
+
+/// Gives a good another base price, which is also what it usually costs.
+pub fn set_base_price(markets: &mut MarketStore, good: i32, price: i32) {
+    markets.good_base_price[good as usize] = price;
+    markets.good_usual_price[good as usize] = price;
+}
+
+/// Gives the base good of `good` a cost figure, in permille of its base price.
+pub fn set_figure(world: &mut WorldState, good: GoodId, figure: i32) {
+    let trade = world.get_mut::<TradeState>();
+    trade.figure[good.base_index() as usize] = figure;
+    let trade = trade.clone();
+    world.get_mut::<MarketStore>().apply_eras(&trade);
 }
 
 /// Finishes a node of the research tree in `nation`.

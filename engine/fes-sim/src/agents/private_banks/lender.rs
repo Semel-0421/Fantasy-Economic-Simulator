@@ -309,8 +309,7 @@ pub(crate) fn lent_by_lender(world: &WorldState, nodes: &NodeTable, seats: &Node
     lent
 }
 
-/// The lender's yearly loan rate, set every quarter.
-/// The lender's rate this quarter; a controlling player's offset moves a trade bank's (rule O4).
+/// The lender's yearly loan rate this quarter; a trade bank's policy moves its own (rule O4).
 pub fn loan_rate(world: &WorldState, lender: LenderId) -> Fx {
     let rate = world.get::<FinanceState>().lender_rate[column(world, lender)];
     let offset = lender

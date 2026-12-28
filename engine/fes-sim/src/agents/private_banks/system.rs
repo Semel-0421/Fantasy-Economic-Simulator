@@ -1,6 +1,7 @@
 //! The weekly step of the private banks.
-use super::{fund, invest, postal, resolution, shares, term};
+use super::{fund, invest, postal, resolution, shares, term, types};
 use crate::agents::{bank_system, investing, share_capital};
+use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
 use crate::economy::hoards::household_hoarding;
 use crate::error::SimError;
@@ -25,6 +26,9 @@ impl System for PrivateBankSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let db = Arc::clone(&ctx.services.database);
+        if ctx.turn() % WEEKS_PER_QUARTER == 0 {
+            types::set_type_policies(&mut ctx.world, &db.config);
+        }
         household_hoarding(&mut ctx.world, &db.config);
         term::step(ctx);
         postal::step(ctx);

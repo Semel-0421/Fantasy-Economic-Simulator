@@ -5,6 +5,7 @@ use fes_sim::agents::bond_desk::{allotment, offers_of};
 use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
 use fes_sim::agents::credit_system::{self, state_room, state_service_due};
 use fes_sim::agents::dispositions::{Dispositions, Ruling};
+use fes_sim::agents::local_rule::LocalRule;
 use fes_sim::agents::private_banks::fund::FundTable;
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{BankState, BondOffers, BondTable, GroupTable, PurseState};
@@ -301,10 +302,12 @@ pub fn indebted_world() -> Simulation {
 }
 
 /// No ruler takes interest for what he lends the state (G10), so all that its wallet pays is on
-/// bonds.
+/// bonds. The loans of the weeks before the start are forgotten: an extractor's bear interest.
 pub fn lending_free(mut sim: Simulation) -> Simulation {
-    let types = sim.context_mut().world.get_mut::<Dispositions>();
+    let world = &mut sim.context_mut().world;
+    let types = world.get_mut::<Dispositions>();
     types.ruling.fill(Ruling::Matcher as u8);
+    world.get_mut::<LocalRule>().loans.clear();
     sim
 }
 

@@ -17,13 +17,13 @@ use super::needs::refresh_needs;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
-use crate::agents::groups::insurance_guild;
 use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::custody;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::local_rule::toll::refresh_tolls;
 use crate::agents::private_banks::resolution::resting;
+use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
     DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PrivateBanks,
@@ -730,8 +730,9 @@ impl Caches {
             return;
         }
         let nodes = ctx.services.get::<NodeTable>();
+        let guilds = GuildIndex::of(groups);
         self.node_insurer = (0..nodes.count() as i32)
-            .map(|n| insurance_guild(groups, nodes, n))
+            .map(|n| guilds.merchants(guild_region(nodes, n)).unwrap_or(-1))
             .collect();
         self.dealer = vec![-1; nodes.count()];
         for (g, &kind) in groups.kind.iter().enumerate() {

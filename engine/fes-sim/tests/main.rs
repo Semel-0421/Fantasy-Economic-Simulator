@@ -117,6 +117,7 @@ mod private_banks_wallet;
 mod probe;
 mod purchase_cancel;
 mod receipt_tags;
+mod regional_guilds;
 mod reject_reasons;
 mod replay;
 mod requests_aggregate;

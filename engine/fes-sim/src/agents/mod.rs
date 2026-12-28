@@ -64,6 +64,7 @@ pub mod purses;
 pub mod purses_systems;
 pub mod receipts;
 pub mod recipe_profit;
+pub mod regional_guilds;
 pub mod requests;
 pub mod research;
 pub mod road_works;

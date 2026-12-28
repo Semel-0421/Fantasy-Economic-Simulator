@@ -10,7 +10,7 @@ use fes_core::WorldLevel;
 use fes_sim::agents::contract_system::{ContractRoute, NewContract};
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::facilities::OWNER_NPC;
-use fes_sim::agents::groups::{city_of, KIND_COMPANY, KIND_GUILD};
+use fes_sim::agents::groups::{KIND_COMPANY, KIND_GUILD};
 use fes_sim::agents::merchant_membership::MerchantMembershipSystem;
 use fes_sim::agents::merchant_vehicles::{CART, PACK};
 use fes_sim::agents::order_system::MerchantVehicleBought;
@@ -372,8 +372,9 @@ fn association_helps_a_member_running_short() {
 }
 
 #[test]
-fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
+fn every_group_joins_the_merchant_guild_of_its_region_or_a_company_when_all_join() {
     use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+    use fes_sim::agents::regional_guilds::guild_region;
     use fes_sim::testing::is_dormant;
 
     let mut sim = build_sample(&["merchants.join_permille,1000"]);
@@ -414,14 +415,15 @@ fn every_group_joins_the_richest_open_guild_or_company_when_all_join() {
             continue;
         }
         let home = agents.home[a];
-        let city = city_of(nodes, home);
-        let (kind, at) = if city >= 0 {
-            (KIND_GUILD, city)
+        let region = guild_region(nodes, home);
+        let (kind, at) = if nodes.level_of(region) == WorldLevel::Region {
+            (KIND_GUILD, region)
         } else {
-            (KIND_COMPANY, nodes.ancestor_at(home, WorldLevel::Nation))
+            (KIND_COMPANY, region)
         };
         let open: Vec<usize> = (0..groups.count())
             .filter(|&g| groups.kind[g] == kind && groups.node[g] == at && groups.is_player[g] == 0)
+            .filter(|&g| groups.category[g] < 0)
             .collect();
         let expected = open.iter().copied().fold(-1i32, |best, g| {
             if best < 0 || groups.cash[g] > groups.cash[best as usize] {

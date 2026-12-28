@@ -186,7 +186,10 @@ fn build(sim: &mut Simulation, (from, to): (i32, i32), turn: i32) -> Work {
     let work = works(sim).iter().last().unwrap().clone();
     let config = sim.context().services.database.config.clone();
     let price = i64::from(config.road_build_cost_per_tile) * work.tiles.len() as i64;
-    assert_eq!(cash(sim, from), paid + price);
+    assert_eq!(cash(sim, from), paid, "paid by the week");
+    let site = work.site.as_ref().unwrap();
+    assert_eq!((site.price, site.weeks), (price, config.road_build_weeks));
+    supply_sites(&mut sim.context_mut().world);
     assert_eq!((work.holder, work.finished), (WorkHolder::Player, false));
     let again = refusal(sim, to);
     assert_eq!(
@@ -274,7 +277,12 @@ fn a_loaded_world_with_a_road_under_way_goes_on_as_the_first() {
         loaded.step().unwrap();
         assert_eq!(first.world_hash(), loaded.world_hash());
     }
-    assert!(!works(&first).iter().any(begun));
+    for sim in [&mut first, &mut loaded] {
+        supply_sites(&mut sim.context_mut().world);
+        sim.step().unwrap();
+        assert!(!works(sim).iter().any(begun));
+    }
+    assert_eq!(first.world_hash(), loaded.world_hash());
 }
 
 /// The first small map with open roads on which another road pushes out a way that `fits`.
@@ -312,11 +320,14 @@ fn a_road_under_way_is_finished_after_its_way_left_the_table() {
     keep(&mut sim, begun.finished_by - 1);
     assert_eq!(last(&sim), begun);
     keep(&mut sim, begun.finished_by);
-    let finished = true;
+    assert_eq!(last(&sim), begun, "its site is open");
+    supply_sites(&mut sim.context_mut().world);
+    keep(&mut sim, begun.finished_by);
     assert_eq!(
         last(&sim),
         Work {
-            finished,
+            finished: true,
+            site: None,
             ..begun.clone()
         }
     );

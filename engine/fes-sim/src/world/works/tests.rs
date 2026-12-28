@@ -48,6 +48,7 @@ impl Built {
             finished_by: 3,
             finished: false,
             condition: MAX_CONDITION,
+            site: None,
         }
     }
 }
@@ -59,8 +60,24 @@ fn bytes(works: &TileWorks) -> Vec<u8> {
 }
 
 fn read(size: usize, bytes: &[u8]) -> Result<TileWorks, IoError> {
+    read_as(2, size, bytes)
+}
+
+fn read_as(version: i32, size: usize, bytes: &[u8]) -> Result<TileWorks, IoError> {
     let mut works = TileWorks::new(size);
-    works.read(&mut DotNetReader::new(bytes), 1).map(|()| works)
+    let mut r = DotNetReader::new(bytes);
+    works.read(&mut r, version).map(|()| works)
+}
+
+fn site(id: i32) -> Site {
+    Site {
+        id,
+        price: 800,
+        weeks: 16,
+        steps: 3,
+        got: vec![4, 0],
+        idle: 2,
+    }
 }
 
 #[test]
@@ -216,7 +233,7 @@ fn works_are_read_as_written_and_a_wrong_section_is_refused() {
     assert!(read(size + 1, &good).is_err());
     assert!(read(size, &good[..good.len() - 1]).is_err());
     assert!(read(size, &[&good[..], &[0]].concat()).is_err());
-    assert!(!works.reads_version(0) && !works.reads_version(2));
+    assert!(!works.reads_version(0) && !works.reads_version(3));
     let faults: [fn(&mut Work); 7] = [
         |w| w.tiles.clear(),
         |w| w.tiles = vec![1, 1],
@@ -252,6 +269,75 @@ fn works_are_read_as_written_and_a_wrong_section_is_refused() {
             "fault {k}"
         );
     }
+}
+
+#[test]
+fn sites_are_read_as_written_and_a_wrong_one_is_refused() {
+    let mut built = Built::new(2);
+    let mut works = built.works();
+    let land = built.land();
+    let size = built.sample.tiles().terrain.len();
+    works.begin(built.work(WorkKind::Farmland, &land[..1]));
+    let paid_whole = bytes(&works);
+    works.works.last_mut().unwrap().site = Some(site(0));
+    works.begin(built.work(WorkKind::Road, &land[1..4]));
+    works.works.last_mut().unwrap().site = Some(site(2));
+    assert_eq!(read(size, &bytes(&works)), Ok(works.clone()));
+    let faults: [fn(&mut Site); 8] = [
+        |s| s.id = -1,
+        |s| s.id = 0,
+        |s| s.price = -1,
+        |s| s.price = i64::MAX,
+        |s| s.weeks = 0,
+        |s| s.steps = 17,
+        |s| s.got[1] = -1,
+        |s| s.idle = -1,
+    ];
+    for (k, fault) in faults.into_iter().enumerate() {
+        let mut wrong = works.clone();
+        fault(wrong.works.last_mut().unwrap().site.as_mut().unwrap());
+        assert!(read(size, &bytes(&wrong)).is_err(), "fault {k}");
+    }
+    let mut wrong = works.clone();
+    wrong.works.last_mut().unwrap().finished = true;
+    assert!(read(size, &bytes(&wrong)).is_err(), "a finished work");
+    // Version 1 ends each work where version 2 says whether it has a site.
+    let last = paid_whole.len() - 1;
+    assert_eq!(paid_whole[last], 0);
+    let farm = built.work(WorkKind::Farmland, &land[..1]);
+    let mut old = TileWorks::new(size);
+    old.begin(farm);
+    let old_bytes = bytes(&old);
+    let old_bytes = &old_bytes[..old_bytes.len() - 1];
+    assert_eq!(read_as(1, size, old_bytes), Ok(old.clone()));
+    assert!(read(size, old_bytes).is_err());
+    works.finish(works.count() - 1, &mut built.sample.roads);
+    assert_eq!(works.iter().last().unwrap().site, None);
+}
+
+#[test]
+fn a_site_takes_the_lowest_free_id_and_is_done_with_its_last_week() {
+    let built = Built::new(2);
+    let land = built.land();
+    let mut works = TileWorks::new(built.sample.tiles().terrain.len());
+    assert_eq!(works.free_site(), 0);
+    for (tile, id) in [(0, 0), (1, 1), (2, 3)] {
+        let mut work = built.work(WorkKind::Farmland, &land[tile..=tile]);
+        work.site = Some(site(id));
+        works.begin(work);
+    }
+    assert_eq!(works.free_site(), 2);
+    works.give_up(0);
+    assert_eq!(works.free_site(), 0);
+    assert_eq!(works.promised(|_| true), 2 * (800 * 13 / 16));
+
+    let work = works.get_mut(0);
+    (3..15).for_each(|week| work.step(week));
+    assert!(!work.is_ready(50), "a week of work is left");
+    assert_eq!(work.finished_by, 3);
+    work.step(21);
+    assert_eq!(work.finished_by, 21);
+    assert!(!work.is_ready(20) && work.is_ready(21));
 }
 
 /// The dead end beside a kept way does not take the tile of the city from it.

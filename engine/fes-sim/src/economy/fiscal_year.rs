@@ -5,8 +5,7 @@ use super::credibility::Credibility;
 use super::fiscal::Fiscal;
 use super::fiscal_math::debt_ratio;
 use crate::agents::credit_system::state_service_due;
-use crate::agents::money_ledger::raw_state_excess;
-use crate::agents::BankState;
+use crate::agents::money_ledger::{raw_state_excess, state_target};
 use crate::context::SimContext;
 use crate::world::{NodeBanks, NodeTable};
 
@@ -26,7 +25,7 @@ pub(crate) fn snapshot_year_end(ctx: &mut SimContext) {
         let nation = n as i32;
         // V0 measures the wallet as it is, held or not.
         let excess = raw_state_excess(&ctx.world, nodes, banks, &db.config, nation);
-        let wallet = ctx.world.get::<BankState>().reserve[n];
+        let target = state_target(&ctx.world, nodes, banks, &db.config, nation);
         // A7: yearly service over the pledged part of the `E` fixed at this year's end.
         let ratio = ctx.world.try_get::<Fiscal>().map_or(0, |fiscal| {
             let due = state_service_due(&ctx.world, &db.config, nation, &[]);
@@ -34,7 +33,7 @@ pub(crate) fn snapshot_year_end(ctx: &mut SimContext) {
         });
         let cred = ctx.world.get_mut::<Credibility>();
         cred.year_end_excess[n] = excess;
-        cred.year_end_target[n] = wallet - excess;
+        cred.year_end_target[n] = target;
         cred.year_end_debt_ratio[n] = ratio;
         cred.behind_at_year_end[n] = cred.behind_now[n];
     }

@@ -1,4 +1,5 @@
 //! The agents module (C# `AgentsModule.Register`): every agents component, in C# order.
+use super::buildings::BuildingState;
 use super::cargo::CargoTable;
 use super::dispositions::{draw_new, Dispositions};
 use super::eras::TradeState;
@@ -93,6 +94,8 @@ impl Module for AgentsModule {
         seed_column(&mut b.world, Account::Merchant, merchant_cash);
         seed_column(&mut b.world, Account::Group, group_cash);
         b.world.add(Dispositions::default())?;
+        let nodes = b.services.get::<NodeTable>().count();
+        b.world.add(BuildingState::new(nodes))?;
         b.world.add(GuildMembershipTable::default())?;
         b.world.add(MerchantExitStats::default())?;
         add_society_tables(b)?;
@@ -127,6 +130,9 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::MerchantSystem::default()))?;
     b.add_system(Box::new(crate::seasons::spoilage::StoreSpoilageSystem))?;
     b.add_system(Box::new(super::ProductionSystem))?;
+    if b.services.get::<crate::world::RouteTable>().on_tiles() {
+        b.add_system(Box::new(super::sites::SiteSystem))?;
+    }
     b.add_system(Box::new(super::requests::RequestSystem::default()))?;
     b.add_system(Box::new(super::HouseholdSpendingSystem))?;
     b.add_system(Box::new(super::HomeSurplusSystem))?;

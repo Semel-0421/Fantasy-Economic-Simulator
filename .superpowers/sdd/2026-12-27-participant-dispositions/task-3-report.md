@@ -153,3 +153,13 @@ For the balancing: what groups, banks and households offer is fixed at `LATE + 1
 - **Other tests looked through**, by where they set or read a premium, step weeks or count shares: `systems_securities`, `stock_market`, `share_capital`, `player_commands_b`, `private_banks_margin`, `private_banks_ownership`, `systems_credit`. No other one holds one market and reads another; those that need buyers fill the funds themselves. `a_group_short_of_cash_lists_shares_to_households` and the worlds of `listed()` and `short_world()` take the shares there are after 30 weeks: these come from facilities short of cash. With the groups' listing switched off the count is the same in each of the 30 weeks.
 
 **Checks:** the four tests of R7 failed before the code and pass now. `systems_securities`, `stock_market`, `share_capital`, `player_commands_*`, the funds' tests and those of the touched code: 997 run, 997 passed. fmt and clippy (`-D warnings`) clean. The whole suite is left to the `engine` check.
+
+## R8: the funds' offers are no longer stored
+
+R7 set the stored offer again at two places. A fund also pays past the desk when it has sold short (income tax, credit), when a right is sold to it before other rights and when the player redeems units; there the stored offer stayed.
+
+- `Buyer::offer` reads the world: for a fund it is its coins, so `BondOffers.funds` and `offer_fund_coins` are gone with all calls, and paying draws down nothing. `fund_buyers` sorts by the coins. The row in `Buyer::Fund` stays: a sale of shares names the fund's holder by it.
+- New test, failed first: `a_fund_offers_no_coins_it_has_paid_out`. A fund pays 50,000 of its coins to households after the week's offers are built. Before, `offered` stayed at 100,000; now it is 50,000, and an issue of 50,000 is sold whole.
+- Tests that emptied `offers.funds` empty the funds' coins (`drain_funds` in `tests/common/fiscal.rs`, a part of `drain_buyers`): `fiscal_state` (4), `investing_types`, `player_commands_b`, `invest.rs`. `sell_bonds_like_row_by_row` draws random coins for the funds. `private_banks_ownership`, `investing_types` and `private_banks_fund` ask `offered` or read the coins. `credibility_emergency` and the unit tests of `bond_desk.rs` drop the field.
+
+**Checks** on this head: these tests, 130 run, 130 passed. fmt and clippy (`-D warnings`) clean.

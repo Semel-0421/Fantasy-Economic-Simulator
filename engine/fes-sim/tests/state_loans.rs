@@ -4,13 +4,12 @@ use crate::common::bank_kit::{cash, issue, refs, with};
 use crate::common::fiscal::*;
 use crate::common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_save::read_save_borrowed;
-use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::credit_system::{state_debt, state_service_due, state_spread, BondRate};
 use fes_sim::agents::dispositions::Dispositions;
 use fes_sim::agents::finance_system::base_rate;
 use fes_sim::agents::investing::crown_holder;
 use fes_sim::agents::local_rule::{keep, LocalRule};
-use fes_sim::agents::private_banks::fund::{chosen_fund, subscribe, units_held, FundTable};
+use fes_sim::agents::private_banks::fund::{chosen_fund, subscribe, units_held};
 use fes_sim::agents::{AssetMarkets, BankState, BondTable, NobleState};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::state_loans::{owed, StateLoan};
@@ -195,9 +194,6 @@ fn the_crown_sells_its_savings_before_its_house_gives() {
         (raw_excess_of(&sim, 0), fiscal(&sim).crown_received[0]),
         (0, 10_000)
     );
-    let offered = sim.context().services.get::<BondOffers>().funds[units.0];
-    let fund = sim.world().get::<FundTable>().bank[units.0];
-    assert_eq!(offered, cash(&sim, Account::BankFund(fund)));
     let c = continent_of(&sim, 0);
     let flow = |sim: &Simulation| sim.world().get::<AssetMarkets>().invest_flow[c];
     assert!(flow(&sim) < 0, "the next market week sees the sale");

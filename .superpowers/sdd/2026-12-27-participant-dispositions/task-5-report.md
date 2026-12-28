@@ -21,7 +21,7 @@ Built on `4b817a9a` (Task 3 with R7). Section `agents.local_rule` stays version 
 | `short_after_king` | set at every filling, the emergency bill's too; the week's close sets it again. |
 | Interest to the crown | added to `crown_received` at the payment, since the close has read the crown's income by then. |
 | `invest_flow` | is saved now (`agents.asset_markets` version 5). What the crown takes out of a fund at the close moves the premium of the next week, so a save between the two would lose it. |
-| Offers of the funds (R7) | the crown gives units back at the close and before an emergency bill, after the week's offers are built. `at_desk` now sets the funds' offers after every such sale, not only after the houses' week. |
+| Offers of the funds | the crown gives units back at the close and before an emergency bill, after the week's offers are built. Since R8 a fund's offer is read from its coins, so `at_desk` sets nothing after the sale. |
 | Small loans | the weekly interest is rounded down, so a loan too small for one coin a week bears none. |
 
 No rule of the spec was changed.
@@ -38,9 +38,10 @@ No rule of the spec was changed.
 ## Checks
 
 - The 12 tests of `tests/state_loans.rs` ran first without the code: 22 tests of the filter run, 10 failed for the missing rule, 12 passed.
-- `the_crown_sells_its_savings_before_its_house_gives` also asks for the fund's offer. Without the refresh it failed: offer 10,000, coins 9,000.
+- `the_crown_sells_its_savings_before_its_house_gives` asked for the fund's stored offer too; with R8 there is none, and `a_fund_offers_no_coins_it_has_paid_out` covers every path.
 - Before R7, on `0f0beb72`: 1,124 tests of the touched code run, 1,124 passed.
 - On R7, by the new order: the 12 tests of `state_loans` and those of the changed tests and units (`local_rule`, `treasure`, `cash_tables`, `old_save`, `stock_market`, `write_guard`): 83 run, 83 passed. fmt and clippy (`-D warnings`) clean.
+- R8 (`4311d89a`) sits on P1's own last commit, `4b817a9a`, and is merged here, so it moves alone onto P1's head. The merge takes out what Task 5 had of it: the call in `at_desk` and one assertion of `state_loans`. `state_loans`, `private_banks_fund` and `investing_types` after the merge: 56 run, 56 passed. fmt and clippy clean.
 
 ## Not checked
 

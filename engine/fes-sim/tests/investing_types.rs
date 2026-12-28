@@ -11,7 +11,7 @@ use fes_data::config::DispositionRules;
 use fes_data::money::LEAST_BOND_PART;
 use fes_sim::agents::asset_markets::AssetMarketSystem;
 use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
-use fes_sim::agents::bond_desk::{allotment, group_holder, offers_of, raise, resell};
+use fes_sim::agents::bond_desk::{allotment, group_holder, offered, offers_of, raise, resell};
 use fes_sim::agents::credit::{BondOffers, BondTable};
 use fes_sim::agents::dispositions::{Dispositions, Investing};
 use fes_sim::agents::investing::{
@@ -168,7 +168,7 @@ impl Nation {
         fiscal::wallet_of(&self.sim, NATION) - fiscal::raw_excess_of(&self.sim, NATION)
     }
 
-    /// Runs `sale` with this week's offers after groups and funds took theirs back.
+    /// Runs `sale` with this week's offers after groups took theirs back and funds lost their coins.
     fn alone<R>(
         &mut self,
         sale: impl FnOnce(&mut WorldState, &mut BondOffers, &fes_data::SimulationConfig, i32) -> R,
@@ -176,9 +176,9 @@ impl Nation {
         let turn = self.sim.turn();
         let mut offers = self.offers().clone();
         let result = with(&mut self.sim, |world, config| {
+            fiscal::drain_funds(world, NATION);
             offers_of(&mut offers, world, config, turn);
             offers.groups.fill(0);
-            offers.funds.fill(0);
             sale(world, &mut offers, config, turn)
         });
         *self.sim.context_mut().services.get_mut::<BondOffers>() = offers;
@@ -497,7 +497,10 @@ fn a_seller_of_units_is_paid_from_what_the_week_brings_in() {
 fn the_funds_offer_what_they_hold_after_the_houses_traded() {
     let offered = on_either_side(|mut n, pair| {
         trade_units(&mut n, pair);
-        n.offers().funds[n.fund]
+        let (turn, mut offers) = (n.sim.turn(), n.offers().clone());
+        with(&mut n.sim, |w, c| {
+            offered(&mut offers, w, c, turn, NATION_ID, STATE)
+        })
     });
     assert_eq!(offered, 50_000 - 25_000);
 }

@@ -2,7 +2,6 @@
 //! hold or give back fund units by what the stock market showed at the last quarter's close; a
 //! house or king who plays safe lends by bonds instead.
 use super::asset_prices::Refs;
-use super::bond_buyer::offer_fund_coins;
 use super::bond_desk::offers_of;
 use super::credit::{BondOffers, BondTable};
 use super::dispositions::{Dispositions, Investing};
@@ -372,7 +371,6 @@ fn at_desk(ctx: &mut SimContext, deal: impl FnOnce(&mut UnitDesk)) {
     let mut desk = UnitDesk::new(&mut ctx.world, &mut offers, (r, turn));
     deal(&mut desk);
     desk.close();
-    offer_fund_coins(&mut offers, &ctx.world, turn);
     *ctx.services.get_mut::<BondOffers>() = offers;
 }
 

@@ -570,8 +570,8 @@ pub(crate) fn take_issue(
     sentiment: i32,
 ) -> i64 {
     offers_of(offers, world, config, turn);
-    let buyers = fund_buyers(world, offers, nation);
-    let offered: i64 = buyers.iter().map(|b| b.offer(offers)).sum();
+    let buyers = fund_buyers(world, nation);
+    let offered: i64 = buyers.iter().map(|b| b.offer(world, offers)).sum();
     let mut left = want.min(willing(offered, sentiment));
     let mut taken = 0;
     for buyer in buyers {

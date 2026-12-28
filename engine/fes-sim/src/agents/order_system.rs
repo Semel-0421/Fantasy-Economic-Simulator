@@ -32,11 +32,11 @@ pub struct MerchantVehicleBought {
     pub vehicle: u8,
 }
 
-/// Goods some facility makes (C# `OrderSystem._made`).
-pub fn made_goods(db: &GameDatabase) -> Vec<bool> {
+/// Goods some facility makes with a method of the eras up to `era` (C# `OrderSystem._made`).
+pub fn made_goods(db: &GameDatabase, era: u8) -> Vec<bool> {
     let mut made = vec![false; db.good_count()];
-    for def in &db.facilities {
-        for line in &db.recipes[def.method(db.era()).recipe].outputs {
+    for method in db.facilities.iter().flat_map(|def| def.methods_to(era)) {
+        for line in &db.recipes[method.recipe].outputs {
             made[line.good.0 as usize] = true;
         }
     }
@@ -494,7 +494,7 @@ fn households_order(world: &mut WorldState, db: &GameDatabase, nodes: &NodeTable
     let ask = Ask {
         db,
         demand: DemandParams::from_config(config),
-        made: made_goods(db),
+        made: made_goods(db, db.last_era()),
         markets: world.get::<MarketStore>(),
         population: world.get::<HouseholdState>(),
     };
@@ -542,11 +542,12 @@ impl Ask<'_> {
     fn units(&self, n: usize, level: usize, index: i64, c: usize, share: i64) -> i64 {
         let config = &self.db.config;
         let def = &self.db.goods[self.markets.cell_good[c] as usize];
-        if !def.traits.made_to_order || def.base_demand <= 0 || !self.made[def.id.0 as usize] {
+        let need = self.markets.need_of(def);
+        if !def.traits.made_to_order || need <= 0 || !self.made[def.id.0 as usize] {
             return 0;
         }
         let (base, anchor) = cell_base(
-            def.base_demand,
+            need,
             def.base_price,
             config.level_demand_weight[level].raw(),
             Fx::ONE_RAW,

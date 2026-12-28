@@ -165,7 +165,7 @@ fn def_infos(db: &GameDatabase) -> Vec<DefInfo> {
     let tools = db
         .try_get_good("hand_tools", QualityGrade::Mid)
         .map(|g| g.base_index() as usize);
-    for def in &db.facilities {
+    for def in db.start_types() {
         let recipe = &db.recipes[def.method(db.era()).recipe];
         if recipe.outputs.is_empty() {
             continue;
@@ -468,7 +468,8 @@ fn households(
             let start = markets.market_cell_start[node] as usize;
             for c in start..start + markets.market_cell_count[node] as usize {
                 let good = &db.goods[markets.cell_good[c] as usize];
-                let units = at_anchor(&params, config, level, good, index, necessity, luxury);
+                let asked = (good, markets.need_of(good));
+                let units = at_anchor(&params, config, level, asked, index, necessity, luxury);
                 out[r * goods + good.id.base_index() as usize] += units;
             }
         }

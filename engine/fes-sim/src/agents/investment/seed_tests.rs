@@ -17,7 +17,7 @@ fn pick(i: &Investor, node: i32, cash: i64, seeds: &SeedCosts) -> Project {
         def: -1,
         ..Project::default()
     };
-    i.weigh_new_facilities(node, cash, false, seeds, &mut best);
+    i.weigh_new_facilities(node, -1, cash, false, seeds, &mut best);
     best
 }
 

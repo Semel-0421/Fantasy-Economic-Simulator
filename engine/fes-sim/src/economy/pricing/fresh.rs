@@ -187,7 +187,7 @@ impl Scratch<'_> {
         self.groups = groups;
     }
 
-    /// The cells of `goods` in `market`, lowest grade first.
+    /// The cells of `goods` in `market` that are in trade, lowest grade first.
     fn members(
         &self,
         m: &MarketStore,
@@ -204,6 +204,7 @@ impl Scratch<'_> {
                     .map(move |&grade| GoodId::from(base, grade))
             })
             .filter_map(|good| m.try_find_cell(market, good.0))
+            .filter(|&cell| !m.rests(cell))
             .map(|cell| {
                 let good = m.cell_good[cell] as usize;
                 let value = self.value_mul(market, cell, m);

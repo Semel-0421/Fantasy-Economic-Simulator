@@ -12,6 +12,7 @@ use super::production::first_costs::FirstCosts;
 use super::production::refresh_subsidy_rates;
 use super::production::seed::SeedSite;
 use super::purses::PurseState;
+use super::research::may_found;
 use crate::context::{Services, SimContext};
 use crate::economy::mining_rights::{Founder, MiningRightGranted};
 use crate::economy::{HouseholdState, MarketStore};
@@ -295,7 +296,8 @@ impl Opener<'_> {
     fn dearest_good(&self, nation: i32) -> i32 {
         let nation_node = self.banks.nation_node(self.nodes, nation);
         let db = self.db;
-        let lines = db.facilities.iter().flat_map(|def| {
+        let known = |def: &&FacilityDef| may_found(self.world, db, def, -1, nation);
+        let lines = db.facilities.iter().filter(known).flat_map(|def| {
             db.recipes[def.method(db.era()).recipe]
                 .outputs
                 .iter()
@@ -334,8 +336,14 @@ impl Opener<'_> {
         (anchor > 0).then(|| price * 1000 / anchor)
     }
 
-    fn producer_of(db: &GameDatabase, good: i32) -> Option<&FacilityDef> {
-        db.facilities.iter().find(|d| {
+    /// The first type known in the nation that makes the good.
+    fn producer_of<'d>(
+        (world, db): (&WorldState, &'d GameDatabase),
+        nation: i32,
+        good: i32,
+    ) -> Option<&'d FacilityDef> {
+        let known = |def: &&FacilityDef| may_found(world, db, def, -1, nation);
+        db.facilities.iter().filter(known).find(|d| {
             let outputs = &db.recipes[d.method(db.era()).recipe].outputs;
             outputs.iter().any(|l| l.good.0 == good)
         })
@@ -345,7 +353,7 @@ impl Opener<'_> {
     fn open_producer(&mut self, policy: &SubsidyPolicy) -> Option<MiningRightGranted> {
         let db = self.db;
         let config = &db.config;
-        let def = Self::producer_of(db, policy.good)?;
+        let def = Self::producer_of((self.world, db), policy.nation, policy.good)?;
         let facility_cash = config.facility_start_cash[def.tier as usize];
         let start = &config.group_start_cash;
         let most_group_cash = start[KIND_COMPANY as usize]
@@ -496,6 +504,10 @@ impl Opener<'_> {
         site
     }
 }
+
+#[cfg(test)]
+#[path = "subsidies_era_tests.rs"]
+mod era_tests;
 
 #[cfg(test)]
 #[path = "subsidies_seed_tests.rs"]

@@ -38,7 +38,8 @@ fn a_subsidised_farm_stands_only_with_seed_and_buys_it() {
         .nation_of(ctx.services.get::<NodeTable>(), node);
     ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000_000;
     let db = std::sync::Arc::clone(&ctx.services.database);
-    let def = Opener::producer_of(&db, good).expect("a producer of the seed's good");
+    let def = Opener::producer_of((&ctx.world, &db), nation, good)
+        .expect("a producer of the seed's good");
     let (site, seed) = opener(ctx, |o| o.site(nation, def, 0));
     assert!(site >= 0, "the village with seed on sale is a site");
     assert!(seed.seed > 0, "the site's seed is priced");
@@ -75,7 +76,8 @@ fn a_subsidised_site_needs_the_money_for_its_seed_to_the_coin() {
     let nation = banks.nation_of(nodes, node);
     ctx.world.get_mut::<BankState>().reserve[nation as usize] += 1_000_000_000;
     let db = std::sync::Arc::clone(&ctx.services.database);
-    let def = Opener::producer_of(&db, good).expect("a producer of the seed's good");
+    let def = Opener::producer_of((&ctx.world, &db), nation, good)
+        .expect("a producer of the seed's good");
     let excess = state_excess(&ctx.world, nodes, banks, &db.config, nation);
     let (site, seed) = opener(ctx, |o| o.site(nation, def, 0));
     let coins = seed.total();

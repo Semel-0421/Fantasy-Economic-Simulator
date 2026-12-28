@@ -23,7 +23,8 @@ struct Part {
 }
 
 impl Scratch<'_> {
-    /// Fills `wishes` for every cell of the markets whose level bit is set in `level_mask`.
+    /// Fills `wishes` for every cell in trade of the markets whose level bit is set in
+    /// `level_mask`.
     /// `curves` holds one curve memo per worker, kept across turns; a memo only remembers what
     /// the curve gives, so which worker reads a cell does not matter.
     pub(super) fn survey_wishes(
@@ -97,7 +98,7 @@ impl Scratch<'_> {
                     .iter()
                     .map(|&a| markets.market_cell_start[a as usize] as usize),
             );
-            for c in start..end {
+            for c in (start..end).filter(|&c| !markets.rests(c)) {
                 let value_mul = self.value_mul(market, c, markets);
                 let good = markets.cell_good[c] as usize;
                 let wish = self.wish(market, c, markets.price[c], value_mul, markets, curve);

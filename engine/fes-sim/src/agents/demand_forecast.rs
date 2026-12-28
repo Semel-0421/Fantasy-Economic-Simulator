@@ -36,21 +36,22 @@ pub const ORDER: i32 = sim_order::LATE + 24;
 /// Enough for the longest chain, tools to bars to ore.
 const CHAIN_PASSES: usize = 6;
 
-/// C# `HouseholdDemand.AtAnchor`: units a week a cell's households take at the anchor price.
+/// C# `HouseholdDemand.AtAnchor`: units a week a cell's households take at the anchor price of a
+/// good with this need (`MarketStore::need_of`).
 pub fn at_anchor(
     p: &DemandParams,
     config: &SimulationConfig,
     level: usize,
-    good: &GoodDef,
+    (good, need): (&GoodDef, i32),
     price_index: i64,
     necessity_weight: i64,
     luxury_weight: i64,
 ) -> i64 {
-    if good.base_demand <= 0 {
+    if need <= 0 {
         return 0;
     }
     let (base, anchor) = cell_base(
-        good.base_demand,
+        need,
         good.base_price,
         config.level_demand_weight[level].raw(),
         Fx::ONE_RAW,
@@ -278,6 +279,7 @@ impl DemandForecastSystem {
             let luxury = population.luxury_weight(n, level, config).raw();
             for c in start..end {
                 let good = &db.goods[markets.cell_good[c] as usize];
+                let good = (good, markets.need_of(good));
                 let at = at_anchor(&demand, config, level, good, index, necessity, luxury);
                 self.households[c] = at * i64::from(QUARTER_WEEKS);
             }

@@ -163,3 +163,29 @@ R7 set the stored offer again at two places. A fund also pays past the desk when
 - Tests that emptied `offers.funds` empty the funds' coins (`drain_funds` in `tests/common/fiscal.rs`, a part of `drain_buyers`): `fiscal_state` (4), `investing_types`, `player_commands_b`, `invest.rs`. `sell_bonds_like_row_by_row` draws random coins for the funds. `private_banks_ownership`, `investing_types` and `private_banks_fund` ask `offered` or read the coins. `credibility_emergency` and the unit tests of `bond_desk.rs` drop the field.
 
 **Checks** on this head: these tests, 130 run, 130 passed. fmt and clippy (`-D warnings`) clean.
+
+## R11: tests that lean on the coins of a fund
+
+`a_fund_pays_the_households_for_the_shares_it_sold_short` paid 0 instead of 100. **The rule holds, the test leaned on the sample world.** Measured right before the closing (week 52, nation 1):
+
+| | Trade bank's fund | Postal bank's fund |
+|---|---|---|
+| Coins | 0 | 0 |
+| Units, value | 6,075, 1,209,054 coins | 320, 60,028 coins |
+| Bonds (face) | 130,350 in 7 rows, all of companies | 100 |
+| Shares of facilities | 0 | 0 |
+| Shares of ventures (nothing sells these for a fund) | 72 | 4 |
+
+- **Room of the buyers for a resale:** the other fund 0, one company 91, houses of nobles and the crown 0. The least part is 100, so `resale_has_room` is false for each of the seven issuers. Banks have 188,907 on offer, for new issues only. The households hold 24.8 million coins and have 183,786 on offer, but buy shares, not bonds, and the fund has no share they could buy.
+- **The fund is not empty for good.** It takes in 500 to 700 coins a week from redeemed bonds and about 170 interest and places them the same week: from week 39 on it closed each week with 0 to 104 coins. Households put 30,000 to 44,000 a week into it from week 13 to 37. In weeks 39 to 41 they took out 83,852, for which it sold bonds to companies for 86,724, and they have put in nothing since.
+- **Repair:** the owner of the workshop gives the fund the 100 coins by a transfer, before the money is counted.
+
+**Other tests that rested on a fund's coins or holdings, repaired the same way:**
+- `listed_with` (`player_commands_b`, 11 tests): a facility has outside shares only if a fund had coins for a new issue in the first 30 weeks. Where there are none, the households get 20.
+- `the_lender_is_paid_a_fee_each_week`: took the facility of which the funds held the most. Now the one with the dearest share; what is lent does not depend on who holds shares.
+- `bank_groups_take_no_part_in_ordinary_group_rules`: asks that funds bought a new issue within two years. Now the funds get coins and a company sells a bond first.
+- `customer_accounts_are_never_invested`: asks for coins in a fund at a week's end. Now savers put 10,000 into each fund before the check.
+
+Read and left, since they set the coins or holdings themselves or use the world as founded: `share_capital`, `stock_market`, `systems_securities`, `private_banks_events`, `_fund`, `_ownership`, `_term`, `_views`, `credibility_emergency`, `fiscal_state`, `investing_types`, `web_fixtures`, `requests_town`, the unit tests of auctions and regional sales.
+
+**Checks:** the 14 touched tests on `93888710`: 14 run, 14 passed. fmt and clippy (`-D warnings`) clean.

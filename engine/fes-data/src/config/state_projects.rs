@@ -1,7 +1,7 @@
-//! C# `ApplyStateProjects`.
+//! C# `ApplyStateProjects`, and what works are built of.
 
 use super::reader::{Reader, SHARE_TAKEN_OFF};
-use super::SimulationConfig;
+use super::{BuildingRules, SimulationConfig};
 use crate::DataError;
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
@@ -24,5 +24,6 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         SHARE_TAKEN_OFF,
     )?;
     c.state_facility_levy = r.permille("state.facility_levy_permille", c.state_facility_levy)?;
+    c.buildings = BuildingRules::read(r)?;
     Ok(())
 }

@@ -1,0 +1,13 @@
+# Works and buildings (building race design 8.9). price and weeks of one level, empty for the works whose price and weeks stand in config.csv (state.*, road.build_cost_per_tile); levels a place may have, 0: no limit; weight: permille of the price that shows; bill: permille of the material half by good, together 1000. [Draft] until the balancing pass.
+key,price,weeks,levels,weight,bill
+temple,500000,16,3,500,cut_stone:500|brick:300|lumber:200
+wall,800000,26,2,250,cut_stone:800|lumber:200
+checkpoint,60000,8,1,250,brick:600|lumber:400
+villa,300000,16,3,1000,brick:500|lumber:300|furniture:200
+castle,600000,26,5,1000,cut_stone:600|lumber:250|furniture:150
+farmland,,,0,250,lumber:600|hand_tools:400
+mine,,,0,0,lumber:600|hand_tools:400
+harbour,,,0,0,cut_stone:700|lumber:300
+road,,,0,250,cut_stone:1000
+paving,,,0,250,cut_stone:1000
+highway,,,0,0,cut_stone:1000

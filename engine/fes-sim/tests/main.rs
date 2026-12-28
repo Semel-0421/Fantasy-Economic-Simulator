@@ -142,6 +142,7 @@ mod seasons_three_years;
 mod serde_roundtrip;
 mod settlement_view;
 mod share_capital;
+mod site_bill;
 mod spoilage;
 mod start_demand;
 mod start_money;

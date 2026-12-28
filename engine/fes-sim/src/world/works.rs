@@ -94,14 +94,30 @@ pub struct Work {
     pub from: i32,
     /// Where a road leads; `from` for any other work.
     pub to: i32,
-    /// The week it is due, or was; `BEFORE_START` for a work of the map file.
+    /// The week it is due at the earliest, or was; `BEFORE_START` for a work of the map file.
     pub finished_by: i32,
     pub finished: bool,
     /// Permille; it falls on paving nobody keeps.
     pub condition: i32,
+    /// `None` for a finished work and for one that was paid whole when it began (K-m).
+    pub site: Option<Site>,
 }
 
 impl Work {
+    /// Whether it can be finished: `finished_by` is the earliest week as long as its site is open.
+    pub fn is_ready(&self, turn: i32) -> bool {
+        turn >= self.finished_by && self.site.as_ref().is_none_or(Site::is_done)
+    }
+
+    /// A week of its work is done; the last one makes `finished_by` the real week.
+    pub(crate) fn step(&mut self, turn: i32) {
+        let site = self.site.as_mut().expect("an open site");
+        site.steps += 1;
+        if site.is_done() {
+            self.finished_by = self.finished_by.max(turn);
+        }
+    }
+
     pub fn duty(&self) -> WorkDuty {
         if self.kind.is_paved() {
             WorkDuty::Upkeep
@@ -138,7 +154,7 @@ impl Work {
     }
 }
 
-/// Every work, begun or finished. Section `world.works`, version 1; only where the tiles hold the
+/// Every work, begun or finished. Section `world.works`, version 2; only where the tiles hold the
 /// roads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileWorks {
@@ -197,6 +213,27 @@ impl TileWorks {
         self.find_begun(on_way).is_some()
     }
 
+    pub(crate) fn get_mut(&mut self, at: usize) -> &mut Work {
+        &mut self.works[at]
+    }
+
+    /// The lowest id no site has.
+    pub fn free_site(&self) -> i32 {
+        let taken: BTreeSet<i32> = self.sites().map(|(_, site)| site.id).collect();
+        (0..).find(|id| !taken.contains(id)).expect("a free id")
+    }
+
+    pub fn sites(&self) -> impl Iterator<Item = (&Work, &Site)> {
+        let works = self.works.iter();
+        works.filter_map(|work| Some((work, work.site.as_ref()?)))
+    }
+
+    /// What the open sites of these works still need.
+    pub fn promised(&self, of: impl Fn(&Work) -> bool) -> i64 {
+        let sites = self.sites().filter(|(work, _)| of(work));
+        sites.map(|(_, site)| site.promised()).sum()
+    }
+
     /// A begun work is given up.
     pub fn give_up(&mut self, at: usize) {
         self.works.remove(at);
@@ -206,6 +243,7 @@ impl TileWorks {
     /// they were in.
     pub fn finish(&mut self, at: usize, roads: &mut TileRoads) {
         self.works[at].finished = true;
+        self.works[at].site = None;
         let work = self.works[at].clone();
         match work.kind {
             WorkKind::Road => work.set_roads(roads, |roads, tile| {
@@ -309,6 +347,7 @@ impl<'a> TileGround<'a> {
             finished_by,
             finished: false,
             condition: MAX_CONDITION,
+            site: None,
         }
     }
 

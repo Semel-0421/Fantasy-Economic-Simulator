@@ -165,5 +165,6 @@ event_records! {
     TollPaid => crate::commands::walk::TollPaid,
     TripEncounter => crate::commands::travel::TripEncounter,
     TripStarted => crate::commands::travel::TripStarted,
+    WorkGivenUp => crate::agents::sites::WorkGivenUp,
     WorldEventStarted => crate::economy::world_events::WorldEventStarted,
 }

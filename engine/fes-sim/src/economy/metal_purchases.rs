@@ -16,12 +16,13 @@ use super::sovereign_sales::{settle_sales, settle_sovereign_sales};
 use super::treasure::{is_piece, metal_content};
 use super::treasure_demand::pieces;
 use crate::agents::money_ledger::state_excess;
+use crate::agents::sites::promised;
 use crate::agents::{BankState, DemandForecast, FacilityTable, PurseState};
 use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{record_goods, Account, GoodsRecord};
-use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::world::{NodeBanks, NodeTable, WorkHolder, WorldState};
 use crate::SimClock;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
@@ -145,9 +146,11 @@ pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Ne
     }
     let wallet = world.get::<BankState>().reserve[nation];
     let excess = state_excess(world, nodes, banks, config, nation as i32);
-    let floor =
-        i128::from((wallet - excess).max(0)) * i128::from(config.mint_wallet_floor_permille) / 1000;
-    let floor = floor.min(i128::from(i64::MAX)) as i64;
+    // K-f: what the state's works under way still need stays whole.
+    let promised = promised(world, WorkHolder::Nation(nation as i32));
+    let aim = i128::from((wallet - excess - promised).max(0));
+    let floor = aim * i128::from(config.mint_wallet_floor_permille) / 1000;
+    let floor = (floor + i128::from(promised)).min(i128::from(i64::MAX)) as i64;
     Need {
         // X3a: metal on offer is still the nation's.
         gap_value: (target - coinage.metal_value(nation, rules.par)).max(0),

@@ -1,8 +1,36 @@
 //! How a work is built: its bill of material and wages, and how far its site has come (building
 //! race design, BM1).
+use super::WorkKind;
 use fes_core::{GoodId, QualityGrade};
 use fes_data::buildings::BuildingDef;
 use fes_data::database::GameDatabase;
+use fes_data::SimulationConfig;
+
+impl WorkKind {
+    /// Its row in `buildings.csv`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Farmland => "farmland",
+            Self::Mine => "mine",
+            Self::Harbour => "harbour",
+            Self::Road => "road",
+            Self::Paving => "paving",
+            Self::Highway => "highway",
+        }
+    }
+
+    /// What it costs on so many tiles today.
+    pub fn price(self, config: &SimulationConfig, tiles: usize) -> i64 {
+        let each = match self {
+            Self::Farmland => config.state_farmland_cost,
+            Self::Mine => config.state_mine_cost,
+            Self::Harbour => config.state_harbor_cost,
+            Self::Road | Self::Paving => i64::from(config.road_build_cost_per_tile),
+            Self::Highway => i64::from(config.state_highway_cost_per_tile),
+        };
+        each * tiles as i64
+    }
+}
 
 /// What one work takes, over all its tiles.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +96,10 @@ impl Bill {
 }
 
 impl Site {
+    pub fn is_done(&self) -> bool {
+        self.steps == self.weeks
+    }
+
     /// What the rest of the work costs at base prices.
     pub fn promised(&self) -> i64 {
         part(self.price, self.weeks - self.steps, self.weeks)

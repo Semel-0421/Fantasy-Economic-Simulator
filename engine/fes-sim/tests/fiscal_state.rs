@@ -214,7 +214,7 @@ fn every_kind_has_a_decided_class() {
     );
     assert_eq!(
         kinds_classed(ReceiptClass::Sale, group),
-        [Purchase, MetalPurchase]
+        [Purchase, MetalPurchase, SiteGoods]
     );
     assert_eq!(
         receipt_class(Transfer, Account::CompanyTaxHold(0)),

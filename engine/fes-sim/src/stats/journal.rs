@@ -122,6 +122,8 @@ pub enum TransferKind {
     CrownLoan,
     /// The part of a territory's tolls that the state passes on to the noble who sets them.
     TollPart,
+    /// Material that a work under way bought.
+    SiteGoods,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

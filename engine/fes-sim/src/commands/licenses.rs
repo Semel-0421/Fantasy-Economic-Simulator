@@ -35,7 +35,7 @@ pub struct LicenseBought {
     pub price: i64,
 }
 
-/// C# `GuildBenefits.MemberOfTrade`.
+/// Whether a guild the player pays recommends for a trade in a nation.
 pub fn member_of_trade(
     world: &WorldState,
     nodes: &NodeTable,
@@ -48,7 +48,7 @@ pub fn member_of_trade(
     (0..m.count()).any(|r| {
         let g = m.guild[r] as usize;
         turn < m.expires_turn[r]
-            && groups.category[g] == category
+            && groups.recommends(g, category)
             && nodes.ancestor_at(groups.node[g], WorldLevel::Nation) == nation_node
     })
 }

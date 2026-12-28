@@ -113,7 +113,7 @@ pub(crate) fn holder_owns(holder: i32, owner: Account) -> bool {
     match owner {
         Account::Merchant(id) => holder == merchant_holder(id),
         Account::Facility(id) => holder == warehouse_holder(id),
-        Account::Player(_) => holder == PLAYER_CART || guild_hall_of(holder).is_some(),
+        Account::Player(_) => holder == PLAYER_CART || guild_hall_city(holder).is_some(),
         _ => false,
     }
 }
@@ -514,15 +514,15 @@ pub fn merchant_holder(agent: i32) -> i32 {
     (2 << 28) + agent
 }
 
-/// C# `CargoHolders.GuildHall`: the holder id of a guild's hall.
-pub fn guild_hall_holder(guild: i32) -> i32 {
-    GUILD_HALL_BASE + guild
+/// The holder id of the guild hall in a city, which its region's merchant guild keeps.
+pub fn guild_hall_holder(city: i32) -> i32 {
+    GUILD_HALL_BASE + city
 }
 
-/// C# `CargoHolders.IsGuildHall`: the guild whose hall `holder` is, if it is one.
-pub fn guild_hall_of(holder: i32) -> Option<i32> {
-    let guild = holder.wrapping_sub(GUILD_HALL_BASE);
-    (holder >= GUILD_HALL_BASE && guild < (1 << 28)).then_some(guild)
+/// The city whose guild hall `holder` is, if it is one.
+pub fn guild_hall_city(holder: i32) -> Option<i32> {
+    let city = holder.wrapping_sub(GUILD_HALL_BASE);
+    (holder >= GUILD_HALL_BASE && city < (1 << 28)).then_some(city)
 }
 
 /// A carrier's or store's limits (C# `CargoCapacity`).

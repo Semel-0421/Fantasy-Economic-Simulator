@@ -404,8 +404,16 @@ pub fn is_tax_outflow(kind: TransferKind, payee: Account) -> bool {
     }
 }
 
-/// Per nation, from the records of this turn only: the net tax and the credits of the crown
-/// purse.
+/// Whether the coins only come back to who placed them: principal, a bond sold, units given back.
+fn only_comes_back(kind: TransferKind) -> bool {
+    matches!(
+        kind,
+        TransferKind::BondRedeem | TransferKind::BondSale | TransferKind::Withdraw
+    )
+}
+
+/// Per nation, from the records of this turn only: the net tax, and the credits of the crown
+/// purse but for what only comes back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WeekReceipts {
     pub net_tax: Vec<i64>,
@@ -432,7 +440,7 @@ pub fn week_receipts(world: &mut WorldState) -> WeekReceipts {
                     week.net_tax[n] += r.amount;
                 }
             }
-            Account::CrownPurse(n) => {
+            Account::CrownPurse(n) if !only_comes_back(r.kind) => {
                 if let Some(n) = slot(n) {
                     week.crown_income[n] += r.amount;
                 }

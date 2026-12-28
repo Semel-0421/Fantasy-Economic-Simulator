@@ -192,9 +192,9 @@ impl Component for NobleState {
     }
 }
 
-/// Income tax raised at a node (C# `Nobles.CollectTax`): the royal house takes its share first, then
-/// the city's holder and the village's noble; the state's reserve gets the rest. Outside a nation it
-/// all goes to the state.
+/// Income tax raised at a node (C# `Nobles.CollectTax`): the royal house takes its share first,
+/// then the city's holder and the village's noble; the state's reserve gets the rest. Outside a
+/// nation it all goes to the state.
 pub fn collect_tax(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -276,7 +276,8 @@ pub struct NobleContractBroken {
 pub const ORDER: i32 = crate::pipeline::sim_order::LATE + 16;
 
 /// `agents.nobles` (C# `NobleSystem`, DEC-076): each week a house spends a share of its purse on
-/// goods for itself and on the wages of its fief's people; each year lords pay protection, then vassals pay aid, villages first.
+/// goods for itself and on the wages of its fief's people; each year lords pay protection, then
+/// vassals pay aid, villages first.
 pub struct NobleSystem;
 
 impl crate::pipeline::System for NobleSystem {

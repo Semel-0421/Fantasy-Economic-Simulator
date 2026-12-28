@@ -669,7 +669,7 @@ fn raise_as(
     let mut raised = 0;
     for (buyer, want) in parts {
         let kind = if resale {
-            buyer.resale_kind()
+            buyer.resale_kind(payee)
         } else {
             TransferKind::BondIssue
         };

@@ -704,7 +704,8 @@ impl Investor<'_> {
                 node,
                 group,
                 def_index: project.def,
-                method: project.method,
+                method: project.method.expect("a new facility has its method"),
+                equipped: false,
                 plot,
                 cost: project.works() - plot.cost(),
                 opens: self.turn + 1,
@@ -775,8 +776,9 @@ pub(crate) struct Founding {
     pub node: i32,
     pub group: i32,
     pub def_index: i32,
-    /// None before the game: the method of the era the world starts in, its machines long built in.
-    pub method: Option<Method>,
+    pub method: Method,
+    /// Before the game: its machines were built in long ago.
+    pub equipped: bool,
     pub plot: Plot,
     pub cost: i64,
     pub opens: i32,
@@ -790,10 +792,13 @@ pub(crate) fn founding_cost(
     project: &Founding,
 ) -> Option<(i64, FirstCosts)> {
     let def = &db.facilities[project.def_index as usize];
-    let built_for = project.method_era(db);
-    let site = SeedSite::new_at(world, project.node, def.index, built_for);
+    let site = SeedSite::new_at(world, project.node, def.index, project.method.era);
     // The first method of a type is the one without machines.
-    let method = project.method.unwrap_or(def.methods[0]);
+    let method = if project.equipped {
+        def.methods[0]
+    } else {
+        project.method
+    };
     let founder = Founder::Group(project.group);
     let first = FirstCosts::quote(world, (db, services), site, method, founder)?;
     let stake = if family_at_node(world, project.node) < 0 {
@@ -806,11 +811,6 @@ pub(crate) fn founding_cost(
 }
 
 impl Founding {
-    fn method_era(&self, db: &GameDatabase) -> u8 {
-        let before = || db.starting_method(self.def_index);
-        self.method.map_or_else(before, |method| method.era)
-    }
-
     /// The row it opens as, before its coins.
     fn row(&self, db: &GameDatabase, turn: i32) -> NewFacility {
         let def = &db.facilities[self.def_index as usize];
@@ -822,8 +822,12 @@ impl Founding {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
-            method: self.method_era(db),
-            method_turn: self.method.map_or(-1, |m| method_turn(def, m, turn)),
+            method: self.method.era,
+            method_turn: if self.equipped {
+                -1
+            } else {
+                method_turn(def, self.method, turn)
+            },
         }
     }
 }

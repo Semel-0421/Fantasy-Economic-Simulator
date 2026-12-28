@@ -4,6 +4,7 @@ use crate::agents::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken
 use crate::agents::research::may_found;
 use crate::agents::road_works::RoadPlan;
 use crate::agents::start::demand::Region;
+use crate::agents::start::methods::StartMethods;
 use crate::agents::{
     facilities::closing::{can_close, close_facility},
     groups::*,
@@ -140,11 +141,13 @@ fn boom_sites(
     let mut projected_land = land.clone();
     let mut taken = SeedTaken::new();
     let seeded = seed && needs_seed(db, def.index);
+    let methods = ctx.services.get::<StartMethods>();
+    let method = methods.of(nodes.continent[region.city as usize], def.index);
     for &node in &region.nodes {
         if !investment::may_stand(def, nodes, node) {
             continue;
         }
-        let site = SeedSite::new_at(&ctx.world, node, def.index, db.starting_method(def.index));
+        let site = SeedSite::new_at(&ctx.world, node, def.index, method.era);
         let Some(fee) = first_fee(&ctx.world, &ctx.services, site) else {
             continue; // no right for sale
         };
@@ -308,11 +311,13 @@ fn found_places(
             let Some(plot) = plot_for(&ctx.world, with, node, Account::Group(group)) else {
                 break;
             };
+            let methods = ctx.services.get::<StartMethods>();
             let founding = investment::Founding {
                 node,
                 group,
                 def_index,
-                method: None,
+                method: methods.of(nodes.continent[node as usize], def_index),
+                equipped: true,
                 plot,
                 cost: db.config.facility_value[tier] + db.config.facility_start_cash[tier],
                 opens: ctx.turn(),

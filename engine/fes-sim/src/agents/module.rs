@@ -12,6 +12,7 @@ use super::private_banks::types::set_type_policies;
 use super::research::{Research, ResearchTree};
 use super::seeding::{seed_column, seed_money};
 use super::ship::PlayerShip;
+use super::start::methods::StartMethods;
 use super::trade_books::TradeBooks;
 use super::{add_finance_and_state_tables, add_securities_tables, add_society_tables};
 use crate::clock::SimClock;
@@ -46,6 +47,9 @@ impl Module for AgentsModule {
             tree: ResearchTree::at_start(&db, nations),
         })?;
         b.world.add(TradeState::at_start(&db))?;
+        let methods = StartMethods::new(&db, nodes);
+        b.services.add(methods)?;
+        let nodes = b.services.get::<NodeTable>();
         let mut player = if db.config.world_prehistory_weeks > 0 {
             PlayerState::new(nodes)
         } else {

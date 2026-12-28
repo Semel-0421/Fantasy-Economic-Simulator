@@ -387,9 +387,9 @@ fn a_farm_saved_in_the_week_of_its_change_goes_on_the_same() {
         rows: land.farms.iter().copied().filter(in_field).collect(),
         sim: land.sim,
     };
-    let free = |&f: &usize| matches!(place.quote(f, 2), Err(NoChange::NoMachines { .. }));
+    let free = |&f: &usize| matches!(place.quote(f, 2), Ok(_) | Err(NoChange::NoMachines { .. }));
     let f = place.rows.iter().copied().find(free);
-    let f = f.expect("a farm with a crop in the field that waits for gears");
+    let f = f.expect("a farm with a crop in the field that lacks no more than gears");
     place.rows = vec![f];
     place.shelve("mill_gear", 40);
     let standing = place.crop(f);

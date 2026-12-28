@@ -9,7 +9,7 @@ use crate::pipeline::TurnPipeline;
 use crate::scenario::{ObjectiveView, ScenarioContract, ScenarioRun, StatementView};
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
-use fes_data::MapDef;
+use fes_data::{DataSource, EraSpan, MapDef};
 use fes_save::{
     read_save_borrowed, write_save, SaveHeader, FORMAT_VERSION, STATISTICS_SECTION_KEY,
 };
@@ -250,6 +250,16 @@ impl Simulation {
     /// into it. The save must come from the same definitions and map.
     pub fn load(db: GameDatabase, map: MapDef, bytes: &[u8]) -> Result<Simulation, SimError> {
         Self::load_with(db, map, bytes, |b| b)
+    }
+
+    /// `load` with the eras the save was made with. One that no eras of `source` fit is refused like
+    /// any save of other definitions.
+    pub fn open(source: &dyn DataSource, bytes: &[u8]) -> Result<Simulation, SimError> {
+        let (header, _) = read_save_borrowed(bytes)?;
+        let span = EraSpan::of_hash(source, header.data_hash).unwrap_or(EraSpan::FIRST);
+        let unread = |error: fes_data::DataError| SimError::Invalid(error.to_string());
+        let db = GameDatabase::load_eras(source, span).map_err(unread)?;
+        Self::load(db, MapDef::load(source).map_err(unread)?, bytes)
     }
 
     /// Like `load`, with `configure` applied to the builder (after the default modules) so a caller

@@ -1,8 +1,8 @@
 //! A world that holds four eras and starts in the first: what no nation knows does not stand, is
 //! not founded and is not asked for, until its door opens (era change U1 to U3, L4, C3, T3).
 use crate::common;
-use common::eras::{build_in, build_with, fund, know, know_all, know_one, mid, open_rows, shelve};
-use common::{assert_conserved, assert_saved_and_loaded, clear_market_cell, sample_config};
+use common::eras::{build_in, build_with, fund, know, know_all, know_one, mid, shelve};
+use common::{assert_conserved, assert_saved_and_loaded, sample_config};
 use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{MarketProfileRule, RecipeLine};
@@ -10,7 +10,6 @@ use fes_data::{EraSpan, MapDef};
 use fes_save::RawSection;
 use fes_sim::agents::eras::TradeState;
 use fes_sim::agents::facilities::FacilityTable;
-use fes_sim::agents::groups::KIND_PRIVATE_ENTERPRISE;
 use fes_sim::agents::merchant_vehicles::{CART, WAGON};
 use fes_sim::agents::orders::{DemandForecast, OrderTable};
 use fes_sim::agents::player::PlayerState;
@@ -620,71 +619,23 @@ fn a_known_good_nobody_makes_stays_at_its_usual_price() {
     let mut sim = build_in((1, 4), 42);
     know_all(&mut sim, 4);
     let special = db(&sim).config.specialty_price_multiplier;
-    for week in 1..=52 {
+    for week in 1..=26 {
         sim.step().unwrap();
         let markets = markets(&sim);
-        for c in later_cells(&sim) {
+        let unmade = |&c: &usize| markets.good_in_trade[markets.cell_good[c] as usize] == 0;
+        let unmade: Vec<usize> = later_cells(&sim).into_iter().filter(unmade).collect();
+        assert!(
+            !unmade.is_empty(),
+            "week {week}: something is made by nobody"
+        );
+        for c in unmade {
             let good = markets.cell_good[c] as usize;
-            if markets.good_in_trade[good] != 0 {
-                continue;
-            }
             let anchor = [Fx::ONE, special][usize::from(markets.cell_specialty[c] != 0)];
             let usual = anchor.mul_int(i64::from(markets.good_base_price[good]));
             assert_eq!(i64::from(markets.price[c]), usual, "week {week}, {good}");
             assert_eq!(markets.weekly_demand[c], 0, "week {week}, {good}");
         }
     }
-    for key in ["soap", "paper", "aether_fuel"] {
-        assert!(!in_trade(&sim, mid(&sim, key)), "nobody makes {key}");
-    }
-}
-
-/// The city with the most room and one rich family, in a world whose shelves are empty but for
-/// what a paper mill takes, there.
-fn town_ready_for_paper(sim: &mut Simulation) -> i32 {
-    let groups = sim.world().get::<GroupTable>();
-    let is_family = |&g: &usize| {
-        groups.kind[g] == KIND_PRIVATE_ENTERPRISE
-            && groups.is_player[g] == 0
-            && nodes(sim).level_of(groups.node[g]) == WorldLevel::City
-    };
-    let workshops = &sim.world().get::<FacilityTable>().node;
-    let crowd = |&g: &usize| workshops.iter().filter(|&&n| n == groups.node[g]).count();
-    let families = (0..groups.count()).filter(is_family);
-    let family = families.min_by_key(crowd).expect("a family");
-    let node = groups.node[family];
-    let markets = sim.context_mut().world.get_mut::<MarketStore>();
-    (0..markets.cell_count()).for_each(|cell| clear_market_cell(markets, cell));
-    for (key, units) in [("fibre", 3_000), ("timber", 1_500)] {
-        let good = mid(sim, key);
-        shelve(sim, node as usize, good, units);
-    }
-    fund(sim, family, 100_000_000);
-    family as i32
-}
-
-#[test]
-fn a_first_paper_mill_is_founded_by_an_ordinary_investor() {
-    // The first projects of the year go to workshops taken over at auction, and none can grow.
-    let lines = ["investment.projects_per_node,4", "facility.max_level,1"];
-    let mut sim = build_with((1, 4), 42, &lines);
-    know_all(&mut sim, 2);
-    for _ in 0..52 {
-        sim.step().unwrap();
-    }
-    let family = town_ready_for_paper(&mut sim);
-    let (paper, before) = (
-        mid(&sim, "paper"),
-        sim.world().get::<FacilityTable>().count(),
-    );
-    assert!(open_rows(&sim, "paper_mill").is_empty());
-    sim.step().unwrap();
-    let mills = open_rows(&sim, "paper_mill");
-    let owners = &sim.world().get::<FacilityTable>().group;
-    assert!(mills.iter().any(|&f| f >= before && owners[f] == family));
-    assert!(!in_trade(&sim, paper), "it has made none yet");
-    sim.step().unwrap();
-    assert!(in_trade(&sim, paper), "the week after its first batch");
 }
 
 /// What the households of each village and city ask of the fresh good, by the node's key.

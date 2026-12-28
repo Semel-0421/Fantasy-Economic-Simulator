@@ -9,7 +9,7 @@ use common::eras::{db, know_all, know_one, mid, shelve, still_unlearned};
 use fes_core::{Fx, GoodId, WorldLevel};
 use fes_data::defs::{FacilityDef, RecipeLine};
 use fes_sim::agents::development::{DevelopmentState, StateProject, SubsidyPolicy};
-use fes_sim::agents::eras::Machines;
+use fes_sim::agents::eras::{Machines, TradeState};
 use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::groups::KIND_PRIVATE_ENTERPRISE;
 use fes_sim::agents::investment::{repurpose_cost, InvestmentSystem};
@@ -208,6 +208,20 @@ fn a_new_kind_needs_no_gears() {
     town.ready_for("paper_mill", 0);
     let f = town.found();
     assert_eq!(town.way(f), way("paper_mill", 2, -1));
+}
+
+/// The first maker of a good is an ordinary investor (era change U3).
+#[test]
+fn a_first_mill_brings_paper_into_trade() {
+    let mut town = Town::new(&["mill"]);
+    town.ready_for("paper_mill", 0);
+    let paper = mid(&town.sim, "paper").base_index() as usize;
+    let in_trade = |town: &Town| town.sim.world().get::<TradeState>().in_trade[paper] == 1;
+    let mill = town.found();
+    assert_eq!(town.table().group[mill], town.family as i32);
+    assert!(!in_trade(&town), "it has made none yet");
+    town.sim.step().expect("the week of its first batch");
+    assert!(in_trade(&town));
 }
 
 #[test]

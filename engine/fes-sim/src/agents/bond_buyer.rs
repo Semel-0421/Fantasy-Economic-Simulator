@@ -47,12 +47,14 @@ impl Buyer {
         }
     }
 
-    /// How it pays another holder for a bond. A house's investment is no spending of its own and
-    /// no income of the house it buys from, so it has a kind apart.
-    pub(super) fn resale_kind(self) -> TransferKind {
-        match self {
-            Buyer::House(_) | Buyer::Crown(_) => TransferKind::BondSale,
-            Buyer::Group(_) | Buyer::Fund(..) => TransferKind::Transfer,
+    /// How it pays another holder for a bond. For a house or crown that is no spending and no
+    /// income of its own, so it has a kind apart whichever side it is on.
+    pub(super) fn resale_kind(self, seller: Account) -> TransferKind {
+        let sovereign = |of| matches!(of, Account::Noble(_) | Account::CrownPurse(_));
+        if sovereign(self.payer()) || sovereign(seller) {
+            TransferKind::BondSale
+        } else {
+            TransferKind::Transfer
         }
     }
 

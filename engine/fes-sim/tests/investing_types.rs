@@ -27,7 +27,10 @@ use fes_sim::agents::{AssetMarkets, GroupTable, NobleState, ShareTable};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::national_credibility::{count_entrusted, GroupDeposits};
 use fes_sim::economy::treasure::{Treasure, TreasureSystem};
-use fes_sim::economy::{fiscal::Fiscal, HouseholdCash};
+use fes_sim::economy::{
+    fiscal::{week_receipts, Fiscal},
+    HouseholdCash,
+};
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::testing::run_alone;
 use fes_sim::{Simulation, WorldState};
@@ -437,6 +440,53 @@ fn a_safe_kings_purses_buy_company_bonds() {
         });
         assert!(interest.map(|r| r.amount).sum::<i64>() > 0, "{purse:?}");
     }
+}
+
+#[test]
+fn repaid_principal_is_no_income_of_the_crown() {
+    let mut n = Nation::new();
+    let company = n.a_company();
+    n.follow(n.royal, SAFE);
+    n.fill(CROWN, n.target() + 100_000_000);
+    n.invest(NATION_ID % 13);
+    let lender = Account::Group(company);
+    assert_eq!(n.issue_bonds(company, lender, 100_000), 100_000);
+    let received = |n: &Nation| n.sim.world().get::<Fiscal>().crown_received[NATION];
+    let before = received(&n);
+    n.sim.step().unwrap();
+    let records = fiscal::turn_records(&n.sim);
+    let paid = |kind| -> i64 {
+        let of_kind = records
+            .iter()
+            .filter(|r| (r.payee, r.kind) == (CROWN, kind));
+        of_kind.map(|r| r.amount).sum()
+    };
+    let interest = paid(TransferKind::Interest);
+    assert!(interest > 0 && paid(TransferKind::BondRedeem) > 0);
+    assert_eq!(received(&n) - before, interest);
+}
+
+#[test]
+fn a_bond_sold_and_a_unit_given_back_are_no_income_of_the_crown() {
+    let mut n = Nation::new();
+    let (company, fund) = (n.a_company(), n.fund);
+    savers(&mut n.sim, 3, 10_000_000);
+    n.give_units(CROWN, 100);
+    let given = redeem(n.world(), fund, CROWN, 1);
+    n.world()
+        .get_mut::<BondTable>()
+        .add(company, crown_holder(NATION_ID), 100_000);
+    let row = n.sim.world().get::<BondTable>().count() - 1;
+    let turn = n.sim.turn();
+    let sold = with(&mut n.sim, |world, config| {
+        let mut offers = BondOffers::default();
+        offers_of(&mut offers, world, config, turn);
+        let of = (turn, company, NATION_ID);
+        resell(world, &mut offers, config, of, (CROWN, 100_000), row)
+    });
+    assert!(sold > 0 && given > 0, "{sold} {given}");
+    assert_eq!(cash(&n.sim, CROWN), sold + given);
+    assert_eq!(week_receipts(n.world()).crown_income[NATION], 0);
 }
 
 /// What it gives back when the treasury needs coins comes with G10.

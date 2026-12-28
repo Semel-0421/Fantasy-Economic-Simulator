@@ -12,6 +12,7 @@ use crate::agents::intermediation::custody;
 use crate::agents::intermediation::expected_profit::{
     CarrierRoleForecast, ProfitForecast, QuarterlyRoleForecasts, RoleForecast,
 };
+use crate::agents::intermediation::partnership::rig::without_house_coins;
 use crate::agents::intermediation::tax::{
     TaxAccrual, TaxEntryKind, TaxJurisdictionPeriod, TaxPeriodKey, TaxQuarterKey,
 };
@@ -212,7 +213,7 @@ fn assert_absorption_replays_once(sim: &crate::Simulation, records: usize) {
 #[test]
 fn r55_absorption_assesses_the_old_quarter_then_pays_senior_claims_and_principal() {
     for mode in [1, 2] {
-        let mut sim = fixture(mode);
+        let mut sim = without_house_coins(fixture(mode));
         let ctx = sim.context_mut();
         at(ctx, 24);
         let (debtor, home) = company(ctx, 5);

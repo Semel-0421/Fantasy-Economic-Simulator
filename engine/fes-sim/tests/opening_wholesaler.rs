@@ -32,8 +32,11 @@ fn assert_opening_allocations(sim: &fes_sim::Simulation) {
 
 #[test]
 fn first_household_purchases_pay_the_owners_of_seeded_merchandise() {
-    let mut sim =
-        common::build_unspoiled(&["world.sized_start,1", "households.luxury_tax_permille,0"]);
+    let mut sim = common::build_unspoiled(&[
+        "world.sized_start,1",
+        "households.luxury_tax_permille,0",
+        "start.noble_purse_weeks,0",
+    ]);
     let world = sim.world();
     let opening = world.get::<MarketStore>().clone();
     let groups = world.get::<GroupTable>();

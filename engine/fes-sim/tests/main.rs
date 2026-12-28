@@ -72,6 +72,7 @@ mod lien_sales;
 mod living_start;
 mod lord_relief;
 mod lord_toll;
+mod lord_works;
 mod map_view_tags;
 mod market_reach;
 mod merchant_exits;

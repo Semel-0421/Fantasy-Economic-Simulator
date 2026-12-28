@@ -107,13 +107,8 @@ impl TileCosts {
         danger: &RegionDanger,
         config: &SimulationConfig,
     ) -> Self {
-        let rates = Rates { config };
-        let cost = |tile: usize| {
-            let terrain = map.terrain[tile];
-            let factor = danger.of(holders.region(tile));
-            (terrain != TileTerrain::Water)
-                .then(|| rates.tile(terrain, map.river[tile], roads[tile], factor))
-        };
+        let factor = |tile| danger.of(holders.region(tile));
+        let cost = |tile| Rates { config }.on(map, tile, roads[tile], factor(tile));
         Self {
             tiles: (0..map.terrain.len()).map(cost).collect(),
         }
@@ -133,31 +128,50 @@ impl TileCosts {
     /// The step between two neighbours, the mean of the two and a week at most (W20); `None` when
     /// one is water.
     pub fn step(&self, from: usize, to: usize) -> Option<WayCost> {
-        let (a, b) = (self.tiles[from]?, self.tiles[to]?);
+        Some(Self::between(self.tiles[from]?, self.tiles[to]?))
+    }
+
+    fn between(a: TileCost, b: TileCost) -> WayCost {
         let whole = i64::from(a.time) + i64::from(b.time);
         let time = whole.min(WEEK);
         let danger = [a, b].map(|t| i128::from(t.time) * i128::from(t.danger));
         let danger = (danger[0] + danger[1]) * i128::from(time) / i128::from(whole);
-        Some(WayCost {
+        WayCost {
             time,
             charge: i64::from(a.charge) + i64::from(b.charge),
             danger: i64::try_from(danger).unwrap_or(i64::MAX),
-        })
+        }
     }
 
     /// The steps along `tiles`, each beside the one before; `None` when one is water.
     pub fn way(&self, tiles: &[u32]) -> Option<WayCost> {
+        self.way_with(tiles, |_| None)
+    }
+
+    /// As `way`, but some of its tiles would cost this instead.
+    pub(super) fn way_with(
+        &self,
+        tiles: &[u32],
+        other: impl Fn(usize) -> Option<TileCost>,
+    ) -> Option<WayCost> {
+        let cost = |tile: u32| other(tile as usize).or(self.tiles[tile as usize]);
         tiles.windows(2).try_fold(WayCost::default(), |sum, pair| {
-            Some(sum + self.step(pair[0] as usize, pair[1] as usize)?)
+            Some(sum + Self::between(cost(pair[0])?, cost(pair[1])?))
         })
     }
 }
 
-struct Rates<'a> {
-    config: &'a SimulationConfig,
+pub(super) struct Rates<'a> {
+    pub config: &'a SimulationConfig,
 }
 
 impl Rates<'_> {
+    /// `None` on water.
+    pub fn on(&self, map: &TileMap, tile: usize, road: TileRoad, factor: Fx) -> Option<TileCost> {
+        let terrain = map.terrain[tile];
+        (terrain != TileTerrain::Water).then(|| self.tile(terrain, map.river[tile], road, factor))
+    }
+
     fn tile(&self, terrain: TileTerrain, river: bool, road: TileRoad, factor: Fx) -> TileCost {
         let (c, t) = (self.config, terrain as usize);
         if road.grade == RoadGrade::None {

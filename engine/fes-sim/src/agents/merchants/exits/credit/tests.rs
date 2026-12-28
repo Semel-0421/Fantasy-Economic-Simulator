@@ -213,7 +213,7 @@ fn a_cart_steps_down_two_weeks_before_the_limit() {
         world.get_mut::<AgentTable>().vehicle[0] = CART;
         let markets = world.get_mut::<MarketStore>();
         let cell = markets.try_find_cell(home, cart).expect("a cart market");
-        let price = (1..).find(|&price| dealer_offer(price) == 35);
+        let price = (1..).find(|&price| dealer_offer(price, 0) == 35);
         markets.price[cell] = price.unwrap();
         world.get_mut::<HouseholdCash>().pending_units[cell] = 1000;
         let creditor = s.solo.households();

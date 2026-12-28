@@ -4,7 +4,7 @@ use crate::agents::asset_prices::{
     asking_price, households_holder, share_fundamental, share_price, take_issue, venture_price,
     Refs, PLAYER_HOLDER,
 };
-use crate::agents::bond_buyer::{fund_buyers, Buyer};
+use crate::agents::bond_buyer::Buyer;
 use crate::agents::bond_desk::offers_of;
 use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::working_cash_need;
@@ -15,6 +15,7 @@ use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::private_banks::fund::{
     fund_bank, fund_holder, raise_bank_fund_coins, FundTable, FundVentureShares,
 };
+use crate::agents::private_banks::types::share_buyers;
 use crate::agents::share_income::{with_income, Holding};
 use crate::agents::ventures::venture_fundamental;
 use crate::agents::{FacilityTable, NpcLoanTable, ShareTable, ShortTable, VentureTable};
@@ -388,7 +389,7 @@ impl<'a> Desk<'a> {
         }
         offers_of(self.offers, self.world, self.config(), self.turn);
         let mut left = count;
-        for buyer in fund_buyers(self.world, nation) {
+        for buyer in share_buyers(self.world, self.config(), nation) {
             let n = left.min(buyer.available(self.world, self.offers) / price);
             if n <= 0 {
                 continue;

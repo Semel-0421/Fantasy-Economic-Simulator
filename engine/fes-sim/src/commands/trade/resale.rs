@@ -8,7 +8,7 @@ use crate::agents::receipts::{
 use crate::commands::support::fail_code;
 use crate::commands::{CommandResult, RejectCode};
 use crate::context::{Services, SimContext};
-use crate::economy::markets::{dealer_offer, player_consign_room, ShelfView, WholesaleBids};
+use crate::economy::markets::{player_consign_room, ShelfView, WholesaleBids};
 use crate::economy::settlement::settle_funded_purchase;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::scenario::rules::{opening_bid, release_opening, OpeningBid, OpeningReserve};
@@ -113,7 +113,7 @@ pub(crate) fn resale_room_at(
 
 impl SellGoods {
     fn market_offer(&self, ctx: &SimContext, cell: usize) -> i32 {
-        dealer_offer(ctx.world.get::<MarketStore>().price[cell])
+        crate::views::sell_offer(ctx, ctx.world.get::<MarketStore>().price[cell])
     }
 
     fn ordinary_bids(

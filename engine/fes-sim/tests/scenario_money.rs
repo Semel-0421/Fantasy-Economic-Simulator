@@ -6,6 +6,7 @@ use crate::common;
 use common::{assert_conserved, data_dir};
 use fes_core::WorldLevel;
 use fes_data::FileDataSource;
+use fes_sim::agents::dispositions::{Dispositions, NO_TYPE};
 use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::groups::{GroupTable, KIND_STATE_ENTERPRISE};
 use fes_sim::agents::nobles::{fief_purse, NobleState};
@@ -288,7 +289,10 @@ fn set_resale_demand(
     player: Account,
     dealer: usize,
 ) {
-    // Vary actual retail demand independently of the first purchase and of the guarantee.
+    // Vary actual retail demand independently of the first purchase and of the guarantee. The
+    // dealer's shelf is full after the opening: one without a type has no weeks it stops at.
+    let types = sim.context_mut().world.get_mut::<Dispositions>();
+    types.set_style(dealer as i32, NO_TYPE);
     let m = sim
         .context_mut()
         .world

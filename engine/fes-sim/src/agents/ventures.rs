@@ -10,6 +10,7 @@ use super::private_banks::fund::{FundTable, FundVentureShares};
 use super::production::lines::find_nearest_market;
 use super::securities::VentureTable;
 use super::share_capital::{outstanding, pay_for_short, Desk, ShareIssuer};
+use super::trade_books::market_margin;
 use super::ShortTable;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::clock::WEEKS_PER_YEAR;
@@ -24,6 +25,7 @@ use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// C# `FinanceOrder.Ventures`.
@@ -511,6 +513,7 @@ impl Voyages<'_> {
         let need = Fx::ONE + self.config.venture_min_margin;
         let mut best_ratio = Fx::ZERO;
         let mut best = None;
+        let mut margins = BTreeMap::new();
         let start = store.market_cell_start[market] as usize;
         for cell in start..start + store.market_cell_count[market] as usize {
             if store.owned_units(cell) <= 0
@@ -519,12 +522,15 @@ impl Voyages<'_> {
             {
                 continue;
             }
-            let Some((_, home_cell)) =
+            let Some((home_market, home_cell)) =
                 find_nearest_market(self.nodes, store, port, store.cell_good[cell])
             else {
                 continue;
             };
-            let offer = dealer_offer(store.price[home_cell]);
+            let margin = *margins.entry(home_market).or_insert_with(|| {
+                market_margin(self.world, &self.config.dispositions, home_market as i32)
+            });
+            let offer = dealer_offer(store.price[home_cell], margin);
             let cost = self.outfit_cost(i64::from(store.price[cell]), far_continent, home);
             if cost <= 0 {
                 continue;

@@ -1,7 +1,7 @@
 //! Who lends, at what rate, to whom (Plan 4a Task 3).
 use crate::common;
 
-use common::banks::{found_player_company, player_at_branch};
+use common::banks::{found_player_company, player_at_branch, without_bank_types};
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::Fx;
 use fes_sim::agents::asset_prices::Refs;
@@ -130,6 +130,7 @@ fn npc_borrows_from_the_cheapest_lender_with_money() {
 #[test]
 fn tie_goes_private_before_national_then_lower_id() {
     let mut sim = build_sample(&[]);
+    without_bank_types(&mut sim);
     let [postal, trade, national] = lenders(&sim);
     set_excess(&mut sim, 10_000);
     set_rates(&mut sim, [60, 60, 60]);

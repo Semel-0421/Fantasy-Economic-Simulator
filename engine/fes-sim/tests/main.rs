@@ -15,6 +15,7 @@ mod preview_fullscale;
 
 mod agents_society;
 mod bank_commands;
+mod bank_types;
 mod build;
 mod bulk_carriage;
 mod chronicle;
@@ -182,6 +183,7 @@ mod walk;
 mod walk_state;
 mod web_fixtures;
 mod wholesaler_settlement;
+mod wholesaler_types;
 mod world_module;
 mod world_state;
 

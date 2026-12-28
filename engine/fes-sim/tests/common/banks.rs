@@ -1,13 +1,28 @@
 //! Private-bank test helpers for Plan 4a (`tests/private_banks_*.rs`).
 use fes_core::GuidanceAxis;
+use fes_sim::agents::dispositions::{Dispositions, NO_TYPE};
 use fes_sim::agents::private_banks::deposits::{player_accounts, player_deposit_in};
 use fes_sim::agents::private_banks::term::{TermBuckets, TermDeposits, TermFunding};
+use fes_sim::agents::private_banks::BankPolicy;
 use fes_sim::agents::{
     BankState, BillRoom, CustodyTable, MoneyOrders, PlayerState, PrivateBanks, PurseState,
 };
 use fes_sim::commands::facility::FoundCompany;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, Simulation};
+
+/// Takes the trade banks' types away: each lends at its own rate, with the default policy.
+pub fn without_bank_types(sim: &mut Simulation) {
+    let ctx = sim.context_mut();
+    let defaults = BankPolicy::defaults(&ctx.services.database.config);
+    let banks = ctx.world.get_mut::<PrivateBanks>();
+    banks.policy.fill(defaults);
+    let trade = banks.trade.clone();
+    let types = ctx.world.get_mut::<Dispositions>();
+    trade
+        .iter()
+        .for_each(|&bank| types.set_style(bank, NO_TYPE));
+}
 
 /// O-identity (Task 10): every bank's holdings sum to its shares outstanding.
 pub fn assert_shares_identity(sim: &Simulation, what: &str) {

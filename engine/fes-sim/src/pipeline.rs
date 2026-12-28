@@ -285,6 +285,14 @@ pub(crate) fn dispatch_phase(ctx: &mut SimContext) -> Result<(), SimError> {
     Ok(())
 }
 
+/// The dealers settle first, for the fiscal week counts their tax; the houses' books come last, for
+/// they count their share of it. All read the journal while it holds every record of the turn.
+fn close_public_books(ctx: &mut SimContext) {
+    ctx.timed("finish:trade_books", crate::agents::trade_books::close_week);
+    ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
+    ctx.timed("finish:local_rule", crate::agents::local_rule::close_week);
+}
+
 /// Close period statistics after the final dispatch while the clock still names this turn.
 pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     ctx.timed("finish:consignments", |ctx| {
@@ -341,9 +349,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         let close = crate::agents::intermediation::partnership::week::close_merchant_week;
         ctx.timed("finish:merchant_week", close)?;
     }
-    // Package C1b: the week's tax is read while the journal still holds every record of the turn.
-    ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
-    ctx.timed("finish:local_rule", crate::agents::local_rule::close_week);
+    close_public_books(ctx);
     ctx.timed("finish:stats", crate::stats::finish_turn);
     if ctx.events.pending_len() > 0 {
         ctx.timed("finish:dispatch", dispatch_phase)?;

@@ -43,11 +43,13 @@ pub(super) type Writer = DotNetWriter<Vec<u8>>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Periods {
     Stored,
+    /// Left in the world: only a rollback point's comparison copy is read and written so.
+    #[cfg(feature = "testing")]
     Live,
 }
 
 pub(crate) fn save_section(world: &WorldState) -> RawSection {
-    write_section(world, Periods::Stored, None)
+    write_section(world, &world.journal, Periods::Stored)
 }
 
 /// The journal's parts of the section, in section order.
@@ -69,42 +71,21 @@ fn write_journal_part(
     }
 }
 
-/// The journal as it is written into a section of `version`.
-struct JournalParts {
-    parts: [Vec<u8>; JOURNAL_PARTS],
+/// The bytes the journal takes in a section.
+fn journal_bytes(journal: &Journal) -> usize {
+    let mut w = Writer::new(Vec::new());
+    (0..JOURNAL_PARTS)
+        .try_for_each(|part| write_journal_part(journal, STATS_VERSION, part, &mut w))
+        .expect("writing to Vec");
+    w.into_inner().len()
 }
 
-impl JournalParts {
-    fn capture(world: &WorldState) -> Self {
-        let version = STATS_VERSION;
-        let parts = std::array::from_fn(|part| {
-            let mut w = Writer::new(Vec::new());
-            write_journal_part(&world.journal, version, part, &mut w).expect("writing to Vec");
-            w.into_inner()
-        });
-        Self { parts }
-    }
-
-    fn bytes(&self) -> usize {
-        self.parts.iter().map(Vec::len).sum()
-    }
-}
-
-/// With `journal`, the section holds those journal parts beside the world's other evidence.
-fn write_section(
-    world: &WorldState,
-    periods: Periods,
-    journal: Option<&JournalParts>,
-) -> RawSection {
+/// The section with `journal` beside the world's other evidence.
+fn write_section(world: &WorldState, journal: &Journal, periods: Periods) -> RawSection {
     let version = STATS_VERSION;
     let mut w = Writer::new(Vec::new());
-    let journal_part = |w: &mut Writer, part: usize| match journal {
-        Some(saved) => {
-            let mut bytes = std::mem::replace(w, Writer::new(Vec::new())).into_inner();
-            bytes.extend_from_slice(&saved.parts[part]);
-            *w = Writer::new(bytes);
-        }
-        None => write_journal_part(&world.journal, version, part, w).expect("writing to Vec"),
+    let journal_part = |w: &mut Writer, part: usize| {
+        write_journal_part(journal, version, part, w).expect("writing to Vec");
     };
     world.stats_history.write(&mut w).expect("writing to Vec");
     journal_part(&mut w, 0);
@@ -214,13 +195,9 @@ pub(crate) fn probe_section_parts(world: &WorldState) -> Vec<(&'static str, usiz
         write(&mut w).expect("writing to Vec");
         w.into_inner().len()
     }
-    let journal = |w: &mut Writer| {
-        (0..JOURNAL_PARTS)
-            .try_for_each(|part| write_journal_part(&world.journal, STATS_VERSION, part, w))
-    };
     vec![
         ("history", bytes(|w| world.stats_history.write(w))),
-        ("journal", bytes(journal)),
+        ("journal", journal_bytes(&world.journal)),
         ("price_evidence", bytes(|w| world.price_evidence.write(w))),
         ("loss_evidence", bytes(|w| world.loss_evidence.write(w))),
         (
@@ -354,10 +331,9 @@ fn read_parts(
     if !bonds.valid_for(world) {
         return Err(invalid("invalid bond principal observations"));
     }
-    let journal_archive = match periods {
-        Periods::Stored => Some(JournalArchive::read(r)?),
-        Periods::Live => None,
-    };
+    let journal_archive = (periods == Periods::Stored)
+        .then(|| JournalArchive::read(r))
+        .transpose()?;
     let tail = read_tail(r, world, (&mut journal, &mut losses))?;
     Ok(SectionParts {
         history,

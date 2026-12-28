@@ -75,7 +75,7 @@ fn pending_period_survives_compare_rollback_and_load() {
     let world = &mut sim.context_mut().world;
     let rollback = StatsRollback::capture(world);
     world.journal.clear();
-    rollback.restore(world).unwrap();
+    rollback.restore(world);
     assert!(save_section(world) == section);
 
     let (mut sim, _) = closed_quarter();

@@ -169,6 +169,7 @@ pub struct ForeignFlow {
 }
 
 /// A gross goods sale and its local deductions, linked to a principal-only foreign flow.
+#[derive(Clone)]
 pub(super) struct ForeignHouseholdSale {
     pub(super) goods: usize,
     pub(super) first_charge: usize,
@@ -177,6 +178,7 @@ pub(super) struct ForeignHouseholdSale {
 }
 
 /// Exclusive record positions immediately before the engine changed its exchange rates.
+#[derive(Clone)]
 pub(super) struct RateSpan {
     pub cash: usize,
     pub goods: usize,
@@ -193,6 +195,7 @@ pub(crate) enum Lane {
 }
 
 /// The prior owning group for records before this facility changed hands.
+#[derive(Clone)]
 pub(super) struct OwnerChange {
     pub facility: i32,
     pub previous: i32,
@@ -226,6 +229,7 @@ impl TitleChange {
 }
 
 /// First posting index for the receiving group in each lane.
+#[derive(Clone)]
 pub(super) struct MerchantOwnerChange {
     pub merchant: i32,
     pub turn: i32,
@@ -244,7 +248,7 @@ pub struct PlayerSaleCost {
 }
 
 /// Active source postings and their audit metadata, kept outside determinism hashes.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Journal {
     pub(crate) external_inventory_costs: Vec<super::inventory::ExternalInventoryCost>,
     pub(super) player_sale_costs: BTreeMap<usize, Vec<PlayerSaleCost>>,

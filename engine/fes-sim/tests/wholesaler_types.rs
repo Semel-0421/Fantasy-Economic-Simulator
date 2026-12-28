@@ -14,6 +14,7 @@ use fes_sim::commands::trade::SellGoods;
 use fes_sim::economy::markets::{dealer_margin, dealer_offer};
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::{Account, TransferKind};
+use fes_sim::testing::eras::set_base_price;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{views, Simulation, System, TierSchedule};
 
@@ -44,8 +45,8 @@ fn want(sim: &mut Simulation, node: i32, cell: usize, price: i32) {
     homes.pending_units[cell] = 100;
     let markets = world.get_mut::<MarketStore>();
     clear_market_cell(markets, cell);
-    let good = markets.cell_good[cell] as usize;
-    (markets.price[cell], markets.good_base_price[good]) = (price, price);
+    set_base_price(markets, markets.cell_good[cell], price);
+    markets.price[cell] = price;
 }
 
 fn margin_now(sim: &Simulation, dealer: i32) -> i64 {

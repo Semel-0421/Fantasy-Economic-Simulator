@@ -49,6 +49,28 @@ debug print that is gone again):
 - 195 weighed one. In 67 of them it would have repaid, nearly all in the first weeks; later the gain is about 0.
 - In none of the 67 did the owner hold the cost: 58,442 at most above its reserve, against 540,000 to 790,000. Bonds did not bring the rest.
 
+What stopped the 67 (the same run repeated once on `c542d9f9`: again 307, 195 and 67; none weighed two methods that repay):
+
+| Reason | Looks |
+|---|---|
+| No borrower: a workshop without a group | 0 |
+| No borrower: a thrifty owner | 1 |
+| No borrower: a state enterprise | 3 |
+| Room below what is missing (in all 12 the offers were too small as well) | 12 |
+| Room enough, offers of that week below what is missing | 51 |
+| None of these, the rounded parts included | 0 |
+
+| Median | Looks | Coins | Lowest to highest |
+|---|---|---|---|
+| Cost | 67 | 540,000 | 540,000 to 790,000 |
+| The owner's coins above its reserve | 67 | -49,070 | -1,669,730 to 58,442 |
+| Room | 63 with a borrower | 1,050,000 | 74 to 5,291,554 |
+| Offers | 63 with a borrower | 424,679 | 233,729 to 559,508 |
+
+So the offers of the week were too small in all 63 looks with a borrower: what was missing had a median of 624,903. The nearest look lacked
+40,098. In all 67 the gears themselves were on no shelf either, so the cost is what they would cost at the price of that market, and with the
+money the owner would have asked for them, not changed.
+
 As an owner who cannot pay does not ask, no demand for gears starts either. The sample world is poor and small; the free world was not
 measured. Worth a look before the values are set.
 

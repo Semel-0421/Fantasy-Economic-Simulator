@@ -38,6 +38,7 @@ macro_rules! data_set {
             "map_tiles.csv",
             "market_profiles.csv",
             "recipes.csv",
+            "research.csv",
             "specialties.csv"
         )
     };

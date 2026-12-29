@@ -29,9 +29,7 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     }
     let tally = world.get_mut::<RequestBoard>().take_tally();
     let mut books = std::mem::take(world.get_mut::<GuildBooks>());
-    let groups = world.get::<GroupTable>();
-    books.entries.resize(groups.count(), [0; 3]);
-    books.units.resize(groups.count(), [0; 3]);
+    books.fit(world);
     for (guild, orders) in tally.rows() {
         let mut row = books.row(guild as usize);
         row.add(orders);
@@ -47,6 +45,18 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
 }
 
 impl GuildBooks {
+    pub(crate) fn at_start(world: &WorldState) -> Self {
+        let mut books = Self::default();
+        books.fit(world);
+        books
+    }
+
+    fn fit(&mut self, world: &WorldState) {
+        let groups = world.get::<GroupTable>().count();
+        self.entries.resize(groups, [0; 3]);
+        self.units.resize(groups, [0; 3]);
+    }
+
     fn row(&self, guild: usize) -> GuildOrders {
         GuildOrders {
             entries: self.entries[guild],

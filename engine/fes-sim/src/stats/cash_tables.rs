@@ -76,6 +76,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (BondIssue, "채권 발행", Financing),
     (BondRedeem, "채권 상환", Financing),
     (BondSale, "채권 매매", Financing),
+    (CrownLoan, "국고 대여금", Financing),
     (Loan, "대출 실행", Financing),
     (Repay, "채무 상환", Financing),
     (Deposit, "예치", Financing),

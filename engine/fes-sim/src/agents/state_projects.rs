@@ -13,6 +13,7 @@ use super::production::first_costs::FirstCosts;
 use super::production::seed::SeedSite;
 use super::purses::PurseState;
 use super::research::may_found;
+use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::road_works::RoadPlan;
 use crate::context::{Services, SimContext};
 use crate::economy::mining_rights::Founder;
@@ -51,6 +52,17 @@ pub fn is_mine(def: &FacilityDef) -> bool {
 /// Other primary producers work farmland.
 pub fn is_farm(def: &FacilityDef) -> bool {
     def.tier == IndustryTier::Primary && !def.state_owned
+}
+
+/// G9: the part of the treasury's excess that goes into works, by the king's type.
+pub fn project_share(config: &fes_data::SimulationConfig, king: Ruling) -> Fx {
+    let tilt = Fx::from_permille(config.dispositions.project_tilt_permille);
+    let share = match king {
+        Ruling::Improver => config.state_project_share + tilt,
+        Ruling::Extractor => config.state_project_share - tilt,
+        Ruling::Matcher => config.state_project_share,
+    };
+    share.clamp(Fx::ZERO, Fx::ONE)
 }
 
 /// `agents.state_projects`. `count` is scratch: live facilities per node.
@@ -210,7 +222,9 @@ impl Planner<'_> {
         let given_up: Vec<StateProject> = projects.extract_if(.., gives_up).collect();
         given_up.iter().for_each(|p| self.give_up_work(p));
         let excess = state_excess(self.world, self.nodes, self.banks, config, nation);
-        let mut budget = config.state_project_share.mul_int(excess.max(0));
+        let king = self.banks.nation_node(self.nodes, nation);
+        let king = self.world.get::<Dispositions>().ruler(king);
+        let mut budget = project_share(config, king).mul_int(excess.max(0));
         let mut scores = [0i64; 5];
         scores[kind::FARMLAND as usize] = self.necessity_gap_permille(nation);
         scores[kind::MINE as usize] = self.mined_goods_dearness_permille(nation);

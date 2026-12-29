@@ -186,14 +186,25 @@ pub struct BondOffers {
     pub groups: Vec<i64>,
     /// Per node: what the safe house seated there places in bonds in its week of the quarter.
     pub nobles: Vec<i64>,
+    /// Per node: what the house keeps for new bonds of its state while that is short.
+    pub nobles_state: Vec<i64>,
     /// Per nation: the same of a safe king's crown purse.
     pub crown: Vec<i64>,
+    /// The banks whose funds buy nothing while they raise coins for one payment together.
+    pub raising: Vec<i32>,
 }
 
 impl BondOffers {
     /// What group `g` offers. One founded after the offers were made has none this turn.
     pub(crate) fn of_group(&self, g: i32) -> i64 {
         self.groups.get(g as usize).copied().unwrap_or(0)
+    }
+
+    /// Houses and crowns offer nothing before they have placed their week's coins.
+    pub(super) fn clear_purses(&mut self, nodes: usize, nations: usize) {
+        self.nobles = vec![0; nodes];
+        self.nobles_state = vec![0; nodes];
+        self.crown = vec![0; nations];
     }
 }
 
@@ -204,7 +215,9 @@ impl Default for BondOffers {
             houses: Vec::new(),
             groups: Vec::new(),
             nobles: Vec::new(),
+            nobles_state: Vec::new(),
             crown: Vec::new(),
+            raising: Vec::new(),
         }
     }
 }

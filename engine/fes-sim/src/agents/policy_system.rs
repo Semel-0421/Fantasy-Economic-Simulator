@@ -1,6 +1,6 @@
 //! `agents.policy` (C# `PolicySystem`, DEC-058 to DEC-060): the yearly review. Every group's
 //! influence in each nation (assets, jobs, lobbying) weighs its stance on tolls, license prices
-//! and licensed goods; a policy whose balance passes a growing share of the nation's
+//! and licensed goods, then the nobles and the king vote (`royal_vote`); a policy whose balance passes a growing share of the nation's
 //! influence moves one step. A toll step change rescales the nation's `NodeTolls`.
 use super::asset_prices::facility_value;
 use super::eras::is_known;
@@ -28,6 +28,9 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::RecipeDef;
 use fes_data::SimulationConfig;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+mod royal_vote;
+pub use royal_vote::{stance, Stance, VoteFacts};
 
 /// C# `FinanceOrder.Policy`.
 pub const ORDER: i32 = sim_order::LATE + 30;
@@ -387,6 +390,7 @@ impl<'a> Review<'a> {
         for e in &lobbying {
             self.count_lobbying(e, &mut votes);
         }
+        self.count_rulers(&mut votes);
         for n in 0..nations {
             self.decide_nation(n, year, &votes);
         }

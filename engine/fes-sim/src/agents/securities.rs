@@ -244,11 +244,11 @@ pub struct AssetMarkets {
     /// Per stock market: the coins of the week's new short sales (negative) and buy-backs.
     pub short_flow: Vec<i64>,
     /// Per stock market: the weighed coins that households, houses and the crown put into fund
-    /// units this week, less what they took out. The market's step of the same week uses them up,
-    /// so they are not saved.
+    /// units since the market's last step, which uses them up, less what they took out. What the
+    /// crown takes out at a week's close waits for the next week's step.
     pub invest_flow: Vec<i64>,
     /// Per stock market: what its funds' units were worth before the week's buying and selling,
-    /// by which `invest_flow` is weighed; as short-lived as that.
+    /// by which `invest_flow` is weighed. Used up in the same week, so not saved.
     pub fund_worth: Vec<i64>,
     /// Per book.
     pub debt: Vec<i64>,
@@ -354,7 +354,7 @@ impl AssetMarkets {
 }
 
 /// The section version of `AssetMarkets`; older layouts are refused (no converter).
-const ASSET_MARKETS_VERSION: i32 = 4;
+const ASSET_MARKETS_VERSION: i32 = 5;
 
 impl Component for AssetMarkets {
     fn key(&self) -> &'static str {
@@ -383,6 +383,7 @@ impl Component for AssetMarkets {
             let _ = w.write_i32(self.bursts[m]);
         }
         write_items(w, &self.short_flow);
+        write_items(w, &self.invest_flow);
         write_items(w, &self.debt);
         write_items(w, self.debt_by_bank.as_flattened());
         let _ = w.write_i32(self.written_off.len() as i32);
@@ -406,6 +407,7 @@ impl Component for AssetMarkets {
             self.bursts[m] = r.read_i32()?;
         }
         read_items(r, &mut self.short_flow)?;
+        read_items(r, &mut self.invest_flow)?;
         read_items(r, &mut self.debt)?;
         read_items(r, self.debt_by_bank.as_flattened_mut())?;
         read_len(r, self.written_off.len())?;

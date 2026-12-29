@@ -844,7 +844,7 @@ fn a_nation_over_the_cap_sells_nothing_and_does_not_panic() {
 #[test]
 fn the_schedule_matches_what_the_engine_charges() {
     for fiscal_credit in [1_000, 500] {
-        let mut sim = build_sample(&[BONDS_OFF]);
+        let mut sim = lending_free(build_sample(&[BONDS_OFF]));
         sim.context_mut().world.get_mut::<Credibility>().fiscal[0] = fiscal_credit;
         for face in [10_400_000, 70_000, 3000, 100] {
             push_player_state_bond(&mut sim, 0, face);

@@ -493,7 +493,7 @@ A save from before this package does not load: the three sections below changed 
 
 | section | holds |
 |---|---|
-| `agents.asset_markets` (version 4) | the markets, one stock market per continent then one property market per node; the books, nations then nodes; each nation's continent; per stock market the week's short flow and the published short interest. |
+| `agents.asset_markets` (version 5) | the markets, one stock market per continent then one property market per node; the books, nations then nodes; each nation's continent; per stock market the week's short flow, what the crown took out of its funds at the week's close, and the published short interest. |
 | `agents.shorts` (version 3) | each short: its seller (the player, or a bank's fund), share or venture, asset, count, proceeds, and the private bank whose vault holds the margin (the share's nation's bank). |
 | `agents.short_licences` (version 2) | per continent: the turn of its first trade and whether the player holds its licence; per bank slot the turn of a margin call. |
 | `agents.share_income` (version 1, new) | the cost of each of the player's holdings (for a short, what its sales brought) and, per nation, the year's share income: gains on closing and dividends, less dividends paid on shorts. Taxed at the year's income tax and cleared. |

@@ -241,9 +241,10 @@ fn player_consignment_persists_and_later_receipt_matches_cash_and_title() {
 
 #[test]
 fn household_grain_purchase_reconciles_at_week_and_quarter_close() {
+    use crate::agents::intermediation::partnership::rig::without_house_coins;
     use crate::agents::intermediation::tax::quarterly_taxpayer;
 
-    let mut sim = super::journal_tests::fixture();
+    let mut sim = without_house_coins(super::journal_tests::fixture());
     let ctx = sim.context_mut();
     let db = Arc::make_mut(&mut ctx.services.database);
     crate::testing::stop_spoilage(db);

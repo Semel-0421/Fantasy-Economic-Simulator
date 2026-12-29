@@ -13,6 +13,11 @@ pub fn is_dormant(world: &WorldState, row: i32) -> bool {
     crate::agents::merchants::exits::dormancy::is_dormant(world, row)
 }
 
+/// The merchant row rests as after a bankruptcy its group cannot pay for.
+pub fn lay_to_rest(ctx: &mut crate::SimContext, row: i32) {
+    crate::agents::merchants::exits::dormancy::enter_dormancy(ctx, row);
+}
+
 /// For tests of what moves goods other than spoilage.
 pub fn stop_spoilage(db: &mut GameDatabase) {
     for good in &mut db.goods {

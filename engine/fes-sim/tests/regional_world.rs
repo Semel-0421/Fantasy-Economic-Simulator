@@ -24,7 +24,7 @@ use fes_sim::agents::{
 use fes_sim::economy::markets::LotMark;
 use fes_sim::economy::MarketStore;
 use fes_sim::pipeline::sim_order;
-use fes_sim::testing::names;
+use fes_sim::testing::{lay_to_rest, names};
 use fes_sim::views::{
     dispositions, requests, settlement, GroupLine, GuildFacts, NameView, SettlementView,
 };
@@ -161,7 +161,16 @@ fn see_the_order(order: &Order) {
     assert_eq!((row.guild, row.take), (order.guild, Take::MembersFirst(3)));
 }
 
-/// A craft guild of the region with one of two names left.
+/// The region of another craft guild and the guild.
+fn craft_elsewhere(sim: &Simulation, region: i32) -> (i32, i32) {
+    let groups = sim.world().get::<GroupTable>();
+    let mut guilds = (0..groups.count()).filter(|&g| groups.is_craft_guild(g));
+    let other = guilds.find(|&g| groups.node[g] != region);
+    let other = other.expect("a craft guild elsewhere");
+    (groups.node[other], other as i32)
+}
+
+/// A craft guild of the region with one of two names left, and a third name in another region.
 fn see_the_craft(sim: &mut Simulation, (region, guild): (i32, i32), named: i32) {
     let shops = workshops(sim, guild);
     assert!(shops.len() > 1);
@@ -169,6 +178,9 @@ fn see_the_craft(sim: &mut Simulation, (region, guild): (i32, i32), named: i32) 
     names::grant(world(sim), (region, guild), named + 1);
     let books = world(sim).get_mut::<GuildBooks>();
     books.names.last_mut().unwrap().lost = 9;
+    let other = craft_elsewhere(sim, region);
+    names::grant(world(sim), other, named + 2);
+    let books = world(sim).get_mut::<GuildBooks>();
     books.units.resize(groups, [0; 3]);
     books.units[guild as usize] = [40, 7, 5];
     books.right_off.resize(groups, false);
@@ -200,10 +212,14 @@ fn see_the_merchants(sim: &mut Simulation, region: i32) {
     let seen = facts(sim, merchants);
     assert_eq!((seen.region, seen.trade), (region, MERCHANT_TRADE));
     assert_eq!((seen.members, seen.orders_open), (3, 0));
+    assert!(seen.names.is_empty(), "the names are the craft's");
     let turn = sim.turn();
     let fees = world(sim).get_mut::<GuildMembershipTable>();
     fees.extend(merchants, turn);
     assert_eq!(facts(sim, merchants).members, 4, "and the player");
+    lay_to_rest(sim.context_mut(), 0);
+    world(sim).get_mut::<AgentTable>().association[0] = merchants;
+    assert_eq!(facts(sim, merchants).members, 3, "one trades no more");
 }
 
 /// Twenty sealed units on the shelf of the place, which lies in the region of the name.

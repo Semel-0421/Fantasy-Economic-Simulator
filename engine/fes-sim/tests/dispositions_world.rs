@@ -12,10 +12,14 @@ use crate::state_loans::{differing, money_figures};
 use crate::tax_collection::money_rules;
 use fes_core::{GoodId, QualityGrade, WorldLevel};
 use fes_data::config::DispositionRules;
+use fes_sim::agents::asset_prices::PLAYER_HOLDER;
 use fes_sim::agents::dispositions::Dispositions;
 use fes_sim::agents::groups::{KIND_CARRIER, KIND_TRADE_BANK};
+use fes_sim::agents::local_rule::toll::holder_of;
 use fes_sim::agents::local_rule::{keep, LocalRule, LocalRuleSystem};
+use fes_sim::agents::private_banks::shares::{controller_is_player, BankShareTable};
 use fes_sim::agents::regional_guilds::guild_region;
+use fes_sim::agents::sites::bill;
 use fes_sim::agents::trade_books::TradeBooks;
 use fes_sim::agents::{GroupTable, NobleState, PrivateBanks};
 use fes_sim::economy::state_loans::StateLoan;
@@ -25,7 +29,7 @@ use fes_sim::testing::{names, run_alone};
 use fes_sim::views::{
     dispositions, CarriageRecord, DispositionsView, GroupLine, HouseLine, HouseWork, NationDebt,
 };
-use fes_sim::world::{NodeBanks, NodeTable, TileWorks, WorkHolder};
+use fes_sim::world::{NodeBanks, NodeTable, TileWorks, Work, WorkHolder};
 use fes_sim::{Simulation, SimulationBuilder};
 
 /// Both plans' rules at work on the sample continents and on the small map, whose tolls, farms and
@@ -69,9 +73,10 @@ fn sell_named_goods(sim: &mut Simulation) {
     }
 }
 
-/// Every house has so many coins above its keep, and has just held its yearly review.
+/// Every house has so many coins above its keep, enough to live on them until its works are done,
+/// and has just held its yearly review.
 fn rule_the_first_nation(sim: &mut Simulation) {
-    const SPARE: i64 = 100_000;
+    const SPARE: i64 = 1_000_000;
     const TYPES: [u8; 4] = [EXTRACTOR, IMPROVER, MATCHER, IMPROVER];
     let services = &sim.context().services;
     let nodes = services.get::<NodeTable>();
@@ -96,9 +101,51 @@ fn rule_the_first_nation(sim: &mut Simulation) {
     set_turn(sim, 52);
     run_alone(&mut LocalRuleSystem, sim.context_mut()).unwrap();
     set_turn(sim, 0);
+    bring_works_forward(sim, 52);
+    raise_steps(sim, &own);
+}
+
+/// The works begun in a later week end as many weeks earlier. No market near has stone enough, so
+/// the first of them has all its goods.
+fn bring_works_forward(sim: &mut Simulation, weeks: i32) {
+    let context = sim.context_mut();
+    let Some(works) = context.world.try_get_mut::<TileWorks>() else {
+        return;
+    };
+    let begun = works.iter().filter(|work| !work.finished);
+    let begun: Vec<_> = begun.cloned().collect();
+    for (n, mut work) in begun.into_iter().enumerate() {
+        let at = works.find_begun(|other| *other == work).expect("begun");
+        works.give_up(at);
+        work.finished_by -= weeks;
+        if n == 0 {
+            let bill = bill(&context.services.database, &work);
+            let site = work.site.as_mut().expect("an open site");
+            site.got = bill.goods.iter().map(|&(_, units)| units).collect();
+        }
+        works.begin(work);
+    }
+}
+
+/// Each house forgoes a part of its tax at its seat and has a higher toll in the region it holds.
+fn raise_steps(sim: &mut Simulation, houses: &[i32]) {
+    let nodes = sim.context().services.get::<NodeTable>();
+    let nobles = sim.world().get::<NobleState>();
+    let seat = |&house: &i32| Some((house, nobles.seat_of(nodes, house)?));
+    let seats: Vec<_> = houses.iter().filter_map(seat).collect();
+    let land = |&(house, seat): &(i32, i32)| {
+        let region = nodes.ancestor_at(seat, WorldLevel::Region);
+        let held = region >= 0 && holder_of(nodes, nobles, region) == Some(house);
+        held.then_some(region as usize)
+    };
+    let regions: Vec<_> = seats.iter().filter_map(land).collect();
+    assert!(!regions.is_empty(), "a house holds a territory");
     let rule = sim.context_mut().world.get_mut::<LocalRule>();
-    for house in own.into_iter().map(|house| house as usize) {
-        (rule.toll_step[house], rule.relief_step[house]) = (1, 1);
+    for (_, seat) in seats {
+        rule.relief_step[seat as usize] = 1;
+    }
+    for region in regions {
+        rule.toll_step[region] = 1;
     }
 }
 
@@ -114,15 +161,28 @@ fn load(like: &Simulation, save: &[u8]) -> Simulation {
     Simulation::load(data, map, save).expect("load")
 }
 
+/// The works that houses began and have finished.
+fn finished_works(sim: &Simulation) -> usize {
+    let works = sim.world().try_get::<TileWorks>().into_iter();
+    let built = |work: &&Work| {
+        let of_house = matches!(work.holder, WorkHolder::House(_));
+        of_house && work.finished && work.finished_by > 0
+    };
+    works.flat_map(TileWorks::iter).filter(built).count()
+}
+
 /// The first week of the second year is played too: the lords hold their reviews in it.
 #[test]
 fn a_year_with_all_rules_conserves_every_coin() {
+    let mut finished = 0;
     for (world, mut sim) in worlds(&[]).into_iter().enumerate() {
         for week in 0..=52 {
             sim.step().unwrap();
             assert_conserved(&sim, &format!("world {world}, week {week}"));
         }
+        finished += finished_works(&sim);
     }
+    assert!(finished > 0, "no work of a house ended");
 }
 
 #[test]
@@ -292,6 +352,17 @@ impl Dealers {
             assert_eq!(line(firm), &hidden, "its record, no word of a founder");
         }
     }
+
+    /// The player holds more than half of the bank, so its type no longer acts.
+    fn give_the_bank_to_the_player(&self, manor: &mut Manor) {
+        let shares = manor.world_mut::<PrivateBanks>().shares_outstanding[self.bank as usize];
+        let held = manor.world_mut::<BankShareTable>();
+        held.add(self.bank, PLAYER_HOLDER, shares / 2 + 1);
+        assert!(controller_is_player(manor.sim.world(), self.bank));
+        let lines = dispositions(manor.sim.context()).groups;
+        let line = lines.iter().find(|line| line.group == self.bank);
+        assert_eq!(line, None, "it has nothing of a type to show");
+    }
 }
 
 #[test]
@@ -338,4 +409,5 @@ fn every_type_is_shown_and_no_hidden_one() {
     assert_eq!(view.nations[0], debt);
     let config = &manor.sim.context().services.database.config;
     dealers.are_shown(&view, &config.dispositions);
+    dealers.give_the_bank_to_the_player(&mut manor);
 }

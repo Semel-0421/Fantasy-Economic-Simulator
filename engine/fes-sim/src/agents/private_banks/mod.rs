@@ -16,11 +16,12 @@ pub mod types;
 use super::columns::{read_list, write_col, Elem};
 use super::groups::{is_bank, GroupTable, KIND_POSTAL_BANK, KIND_TRADE_BANK};
 use super::seeding::seed_column;
+use super::AgentTable;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::module::SimBuilder;
 use crate::stats::Account;
-use crate::world::{Component, NodeBanks, NodeTable};
+use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use deposits::CustodyTable;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::SimulationConfig;
@@ -163,6 +164,15 @@ fn banks_are_sized(banks: &PrivateBanks) -> bool {
     .all(|&n| n == groups)
 }
 
+/// The bank that keeps a merchant's coins: the trade bank of the nation the row has its home in.
+pub(crate) fn merchants_bank(world: &WorldState, row: i32) -> Option<i32> {
+    let homes = &world.get::<AgentTable>().home;
+    let home = *homes.get(usize::try_from(row).ok()?)?;
+    let trade = &world.get::<PrivateBanks>().trade;
+    let nation = usize::try_from(postal::nation_at(world, home)).ok()?;
+    trade.get(nation).copied()
+}
+
 /// What each private bank of `continent` starts with, and the coins that do not divide evenly.
 pub(crate) fn start_capital(
     nodes: &NodeTable,
@@ -285,9 +295,16 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
                 .contains(&banks.player_main_bank[nation as usize])
         })
         && groups.kind.iter().filter(|&&k| is_bank(k)).count() == 2 * nations as usize;
-    let purse = |bank: i32| {
-        let node = seats.nation_node(nodes, banks.nation_of(bank));
-        Account::Player(nodes.continent[node as usize])
+    let is_customer = |holder: Account, bank: i32| {
+        let nation = banks.nation_of(bank);
+        if nation < 0 {
+            return false;
+        }
+        if let Account::Merchant(row) = holder {
+            return merchants_bank(&ctx.world, row) == Some(bank);
+        }
+        let node = seats.nation_node(nodes, nation);
+        holder == Account::Player(nodes.continent[node as usize])
     };
     let config = &ctx.services.database.config;
     let markets_hold = ctx
@@ -295,7 +312,7 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         .try_get::<super::AssetMarkets>()
         .is_none_or(super::AssetMarkets::margin_debt_is_sound);
     if !banks_hold
-        || !custody.is_full(banks, purse)
+        || !custody.is_full(is_customer)
         || !lender::lenders_are_sound(&ctx.world, nations)
         || !ctx.world.get::<MoneyOrders>().are_full(&ctx.world)
         || !term::terms_are_sound(&ctx.world, config, banks)

@@ -1,6 +1,7 @@
 //! Setting off and what happens on the road (C# `DetailedMerchantJob`: `SetOff`, `HeadHome`,
 //! `EncounterChance`, `TripCharges`, `Depart`, `BuyProtection`, `RollEncounter`, `TakePremium`,
 //! `RefundFrom`; DEC-015, DEC-026, DEC-061, DEC-095, DEC-096, DEC-099, DEC-106).
+use super::coins_at_bank::Leave;
 use super::job::{u, DetailedJob};
 use super::job_coins::{job_balance, CashPreview, Limit};
 use super::job_risk::MeanChance;
@@ -30,6 +31,8 @@ struct Load {
     owners: Vec<(Account, i64)>,
     /// How likely the price of the own part falls on the way, by the value of its goods (raw).
     fall_chance: i64,
+    /// Coins of the group that do not travel with it.
+    coins_left: i64,
 }
 
 /// Add a positive own value to its owner's sum.
@@ -206,12 +209,18 @@ impl DetailedJob<'_> {
         self.mark_cargo_dispatched(a);
         // Plan 3 line 290: the whole load draws encounters and prices guards; only own cargo is
         // insured or covered against a price fall.
-        let load = self.load_at(a, route, facility);
+        let mut load = self.load_at(a, route, facility);
         let mut chance = self.encounter_chance(a, route, load.total);
+        let way = match facility {
+            None => self.plan_coins(a, (node, route), load.own > 0, chance),
+            Some(_) => Leave::Hand,
+        };
+        load.coins_left = self.coins_left(way);
         self.x.trip_stats[0] += 1;
         let insurer = self.buy_protection(a, (node, route), &load, &mut chance);
         if facility.is_none() {
             self.buy_cover(a, destination, load.own, load.fall_chance);
+            self.leave_coins(a, (node, route), way);
         }
         self.roll_encounter(a, node, &load, chance, insurer);
     }
@@ -262,6 +271,7 @@ impl DetailedJob<'_> {
             own: owners.iter().map(|&(_, value)| value).sum(),
             owners,
             fall_chance: falls.mean(),
+            coins_left: 0,
         }
     }
 
@@ -297,7 +307,7 @@ impl DetailedJob<'_> {
         let guard_cost =
             r.guard_base_cost + Fx::mul_int_clamped(load.total, r.guard_cost_share_raw);
         // The policy covers no coins: only guards keep them safe.
-        let cash = self.s.cash[a].max(0);
+        let cash = (self.s.cash[a] - load.coins_left).max(0);
         let coins_at_risk =
             Fx::mul_int_clamped(Fx::mul_int_clamped(cash, r.cash_loss_raw), *chance) / 2;
         if !abroad

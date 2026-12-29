@@ -252,8 +252,10 @@ fn observe(world: &WorldState, period: &mut BondPeriod, opening: bool) {
         }
     }
     if let Some(custody) = world.try_get::<CustodyTable>() {
-        for (bank, &coins) in custody.vault.iter().enumerate() {
-            add(Account::BankVault(bank as i32).node(world), DEPOSITS, coins);
+        // Merchants' coins, like those of households, are on neither side of the nation's credit.
+        let claims = custody.claims();
+        for (_, bank, coins) in claims.filter(|claim| !matches!(claim.0, Account::Merchant(_))) {
+            add(Account::BankVault(bank).node(world), DEPOSITS, coins);
         }
     }
     if let Some(loans) = world.try_get::<NpcLoanTable>() {
@@ -529,8 +531,8 @@ mod tests {
     use crate::agents::bank_system::interest;
     use crate::agents::credit_system::BOND_PLAYER_HOLDER;
     use crate::agents::groups::KIND_COMPANY;
-    use crate::agents::private_banks::BankPolicy;
-    use crate::agents::{FinanceState, GroupTable, PlayerState};
+    use crate::agents::private_banks::{deposits::deposit, merchants_bank, BankPolicy};
+    use crate::agents::{AgentTable, FinanceState, GroupTable, PlayerState};
     use crate::commands::bank::{BankTransfer, RepayLoan, TakeLoan};
     use crate::stats::journal_tests::fixture;
     use crate::stats::office::{office_table, Period, Table};
@@ -577,6 +579,32 @@ mod tests {
             assert_eq!(command.validate(ctx), CommandResult::Ok);
             command.apply(ctx);
         }
+    }
+
+    #[test]
+    fn merchants_coins_in_a_vault_are_no_deposits_of_the_nation() {
+        let mut sim = fixture();
+        begin(sim.context_mut());
+        let world = &mut sim.context_mut().world;
+        // What is there and what was paid in.
+        let deposits = |world: &WorldState| {
+            let mut now = BondPeriod::default();
+            observe(world, &mut now, false);
+            [&now, &world.bond_evidence.current].map(|period| {
+                let of_kind = period.nodes.iter();
+                let of_kind = of_kind.filter(|((_, kind), _)| *kind == DEPOSITS);
+                let coins = of_kind.map(|(_, row)| row.closing.local + row.issued.local);
+                coins.sum::<i128>()
+            })
+        };
+        let before = deposits(world);
+        let bank = merchants_bank(world, 0).expect("a trade bank");
+        world.get_mut::<AgentTable>().cash[0] = 700;
+        assert_eq!(deposit(world, Account::Merchant(0), bank, 700), 700);
+        assert_eq!(deposits(world), before);
+        world.get_mut::<PlayerState>().coins.fill(500);
+        assert_eq!(deposit(world, Account::Player(0), bank, 500), 500);
+        assert_eq!(deposits(world), before.map(|coins| coins + 500));
     }
 
     /// The rows of each table of the office, in its own order.

@@ -14,6 +14,7 @@ use crate::agents::intermediation::arrears::{
 use crate::agents::intermediation::custody::settle_memberless_estate;
 use crate::agents::intermediation::tax::{pass_company_tax_allotment, TaxAmount};
 use crate::agents::intermediation::Debt;
+use crate::agents::merchants::coins_at_bank::draw;
 use crate::agents::merchants::exits::rank_of;
 use crate::agents::ContractTable;
 use crate::economy::{CurrencyState, MarketStore};
@@ -168,6 +169,7 @@ fn pay_company(ctx: &mut SimContext, company: i32, row: i32, owed: i64) -> i64 {
 
 /// Coins first, then goods. Returns what the leaver still owes.
 fn pay_in_kind(ctx: &mut SimContext, company: i32, row: i32, mut owed: i64) -> i64 {
+    draw(&mut ctx.world, row, owed);
     owed -= Desk::open(ctx, |desk| {
         let coins = owed.min(desk.coins(row));
         desk.collect(company, row, coins, Purpose::CapitalReturn)

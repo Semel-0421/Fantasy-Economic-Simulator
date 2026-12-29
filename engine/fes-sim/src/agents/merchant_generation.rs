@@ -7,6 +7,7 @@ use super::genetics::MerchantGenetics;
 use super::lod::LodState;
 use super::merchants::exits::dormancy::is_dormant;
 use super::merchants::{AgentTable, NodeMemory, TRAIT_COUNT};
+use crate::agents::merchants::coins_at_bank::all_own_coins;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -48,9 +49,10 @@ impl System for MerchantGenerationSystem {
         let (seed, turn) = (ctx.seed(), ctx.turn());
         let nodes = ctx.services.get::<NodeTable>();
         let active = active_rows(ctx);
+        let coins = all_own_coins(&ctx.world);
         let (agents, genetics) = ctx.world.get2_mut::<AgentTable, MerchantGenetics>();
         for c in 0..genetics.continent_count {
-            self.score(config, nodes, &active, agents, genetics, c);
+            self.score(config, nodes, (&active, &coins), agents, genetics, c);
         }
         if config.merchant_generation_share.raw() <= 0 {
             return Ok(());
@@ -109,7 +111,7 @@ impl MerchantGenerationSystem {
         &mut self,
         config: &SimulationConfig,
         nodes: &NodeTable,
-        active: &[bool],
+        (active, coins): (&[bool], &[i64]),
         agents: &AgentTable,
         genetics: &mut MerchantGenetics,
         continent: i32,
@@ -121,7 +123,7 @@ impl MerchantGenerationSystem {
             if nodes.continent[agents.home[a] as usize] != continent || !active {
                 continue;
             }
-            let cash = agents.cash[a].max(0);
+            let cash = coins[a].max(0);
             let t = agents.trait_id[a] as usize;
             self.capital[t] += cash;
             self.count[t] += 1;

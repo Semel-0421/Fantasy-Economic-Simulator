@@ -11,6 +11,7 @@ use crate::stats::{read_account_code, transfer, write_account_code, Account, Tra
 use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::SimulationConfig;
+use std::collections::BTreeMap;
 
 /// Coins handed in at one post office to be paid out at another (`agents.money_orders`, version 1).
 /// The postal bank holds them in full until then.
@@ -23,6 +24,8 @@ pub struct MoneyOrders {
     pub due_turn: Vec<i32>,
     /// Per nation: the coins its postal bank holds for open orders.
     pub transit: Vec<i64>,
+    /// The coins under way for each who gets some; not saved.
+    under_way: BTreeMap<Account, i64>,
 }
 
 impl MoneyOrders {
@@ -31,6 +34,37 @@ impl MoneyOrders {
             transit: vec![0; nations],
             ..Self::default()
         }
+    }
+
+    /// Everyone with an open order, and the coins under way for them.
+    pub fn senders(&self) -> impl Iterator<Item = (Account, i64)> + '_ {
+        self.under_way.iter().map(|(&owner, &coins)| (owner, coins))
+    }
+
+    pub fn under_way(&self, owner: Account) -> i64 {
+        self.under_way.get(&owner).copied().unwrap_or(0)
+    }
+
+    fn add(&mut self, from: Account, to_node: i32, amount: i64, due_turn: i32) {
+        self.from.push(from);
+        self.to_node.push(to_node);
+        self.amount.push(amount);
+        self.due_turn.push(due_turn);
+        *self.under_way.entry(from).or_default() += amount;
+    }
+
+    /// Takes an order out: where its coins are held for whom.
+    fn remove(&mut self, row: usize) -> (Account, i32, i64) {
+        self.due_turn.remove(row);
+        let (from, to_node) = (self.from.remove(row), self.to_node.remove(row));
+        let amount = self.amount.remove(row);
+        let left = self.under_way(from) - amount;
+        if left > 0 {
+            self.under_way.insert(from, left);
+        } else {
+            self.under_way.remove(&from);
+        }
+        (from, to_node, amount)
     }
 
     /// Every order goes to a place of a nation and to one who could have sent it, and every postal
@@ -81,6 +115,11 @@ impl Component for MoneyOrders {
         self.from = (0..self.amount.len())
             .map(|_| read_account_code(r))
             .collect::<Result<_, _>>()?;
+        self.under_way.clear();
+        for (&from, &amount) in self.from.iter().zip(&self.amount) {
+            let sum = self.under_way.entry(from).or_default();
+            *sum = sum.saturating_add(amount);
+        }
         Ok(())
     }
 }
@@ -202,8 +241,23 @@ pub enum OrderError {
 
 /// The fee on sending or collecting `amount` by post.
 fn order_fee(config: &SimulationConfig, amount: i64) -> i64 {
-    let fee = i128::from(amount) * i128::from(config.post_order_fee_permille) / 1000;
-    fee as i64
+    fee_at(i64::from(config.post_order_fee_permille), amount)
+}
+
+pub(crate) fn fee_at(permille: i64, amount: i64) -> i64 {
+    (i128::from(amount) * i128::from(permille) / 1000) as i64
+}
+
+/// The largest order `coins` pay for with its fee.
+pub(crate) fn largest_order(permille: i64, coins: i64) -> i64 {
+    let amount = (i128::from(coins.max(0)) * 1000 / i128::from(1000 + permille)) as i64;
+    let next = amount + 1;
+    // The fee is rounded down, so one more coin may still fit.
+    if next + fee_at(permille, next) <= coins {
+        next
+    } else {
+        amount
+    }
 }
 
 /// The nation and the fee of a money order `payer` can send (rule N4).
@@ -256,38 +310,51 @@ pub fn send_order(
     let held = transfer(world, payer, transit, amount, TransferKind::Deposit);
     assert_eq!(held, amount, "the sender has the coins");
     let orders = world.get_mut::<MoneyOrders>();
-    orders.from.push(payer);
-    orders.to_node.push(to_node);
-    orders.amount.push(amount);
-    orders.due_turn.push(due_turn);
+    orders.add(payer, to_node, amount, due_turn);
     Ok(())
 }
 
-/// Whether the one who gets an order can take it at `node`: the player has to be there.
-fn is_there(world: &WorldState, owner: Account, node: i32) -> bool {
-    let player = world.get::<PlayerState>();
-    !matches!(owner, Account::Player(_)) || player.node == node && !player.is_travelling()
+/// Whether the one who gets an order can take it at `node`: the player and a merchant have to be
+/// there.
+fn is_there(world: &WorldState, owner: Account, node: i32, turn: i32) -> bool {
+    match owner {
+        Account::Player(_) => {
+            let player = world.get::<PlayerState>();
+            player.node == node && !player.is_travelling()
+        }
+        Account::Merchant(row) => world.get::<AgentTable>().stands_at(row, turn) == Some(node),
+        _ => true,
+    }
 }
 
-/// Pays out the orders due, in the order they were sent.
-fn pay_out_orders(world: &mut WorldState, turn: i32) {
+/// Pays out the orders due of those `whose` picks, in the order they were sent.
+pub(crate) fn pay_out_orders(world: &mut WorldState, turn: i32, whose: impl Fn(Account) -> bool) {
     let mut row = 0;
     while let Some(&to_node) = world.get::<MoneyOrders>().to_node.get(row) {
         let orders = world.get::<MoneyOrders>();
-        let (owner, amount) = (orders.from[row], orders.amount[row]);
-        if turn < orders.due_turn[row] || !is_there(world, owner, to_node) {
+        let (owner, due_turn) = (orders.from[row], orders.due_turn[row]);
+        if turn < due_turn || !whose(owner) || !is_there(world, owner, to_node, turn) {
             row += 1;
-            continue;
+        } else {
+            pay_out(world, row);
         }
-        let nation = nation_at(world, to_node);
-        let transit = Account::PostalTransit(world.get::<PrivateBanks>().postal[nation as usize]);
-        let paid = transfer(world, transit, owner, amount, TransferKind::Withdraw);
-        assert_eq!(paid, amount, "an order is held in full");
-        let orders = world.get_mut::<MoneyOrders>();
-        orders.from.remove(row);
-        orders.to_node.remove(row);
-        orders.amount.remove(row);
-        orders.due_turn.remove(row);
+    }
+}
+
+fn pay_out(world: &mut WorldState, row: usize) {
+    let (owner, to_node, amount) = world.get_mut::<MoneyOrders>().remove(row);
+    let nation = nation_at(world, to_node);
+    let transit = Account::PostalTransit(world.get::<PrivateBanks>().postal[nation as usize]);
+    let paid = transfer(world, transit, owner, amount, TransferKind::Withdraw);
+    assert_eq!(paid, amount, "an order is held in full");
+}
+
+/// Gives `owner` the coins of all its open orders back, wherever they are.
+pub(crate) fn call_back_orders(world: &mut WorldState, owner: Account) {
+    while world.get::<MoneyOrders>().under_way(owner) > 0 {
+        let mut senders = world.get::<MoneyOrders>().from.iter();
+        let row = senders.position(|&from| from == owner);
+        pay_out(world, row.expect("an open order"));
     }
 }
 
@@ -311,5 +378,5 @@ pub(crate) fn charge_collection(
 pub(super) fn step(ctx: &mut SimContext) {
     let turn = ctx.turn();
     collect_postage(&mut ctx.world, &ctx.services.database.config);
-    pay_out_orders(&mut ctx.world, turn);
+    pay_out_orders(&mut ctx.world, turn, |_| true);
 }

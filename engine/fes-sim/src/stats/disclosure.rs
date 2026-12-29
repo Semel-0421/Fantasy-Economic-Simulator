@@ -5,6 +5,7 @@ use crate::agents::bond_desk::holder_group;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::groups::KIND_GUILD;
 use crate::agents::intermediation::DebtKind;
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::production::job::bill_holder_facility;
 use crate::agents::regional_guilds::guild_region;
 use crate::agents::share_capital::{outside_equity, wrote_off_lately};
@@ -250,7 +251,7 @@ pub(super) fn balance_sheets_at(ctx: &SimContext, as_of_turn: i32) -> Vec<Balanc
     for a in 0..merchants.count() {
         let g = merchants.group[a] as usize;
         if let Some(b) = out.get_mut(g) {
-            b.cash += convert(merchants.cash[a], rates.continent(merchants.home[a]), g);
+            b.cash += convert(own_coins(w, a), rates.continent(merchants.home[a]), g);
         }
     }
     add_credit_balances(w, nodes, &mut out, convert);

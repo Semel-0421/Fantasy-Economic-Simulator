@@ -16,6 +16,7 @@ use super::policy::PolicyState;
 use super::regional_guilds::GuildIndex;
 use super::requests::RequestBoard;
 use super::ContractTable;
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -263,7 +264,7 @@ impl<'a> Review<'a> {
             if g < 0 {
                 continue;
             }
-            let cash = agents.cash[a].max(0);
+            let cash = own_coins(self.world, a).max(0);
             worth[g as usize] += cash;
             let nation = self.nation_of(agents.home[a]);
             if nation < 0 {

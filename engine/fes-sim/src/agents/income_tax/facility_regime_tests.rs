@@ -1,5 +1,5 @@
 use super::*;
-use crate::agents::groups::{KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
+use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
 use crate::agents::intermediation::carriage::CarriageLoad;
 use crate::agents::intermediation::partnership::rig::without_members;
 use crate::agents::intermediation::tax::{settle_weekly_company_tax, TaxEntryKind, TaxQuarterKey};
@@ -7,6 +7,7 @@ use crate::agents::intermediation::{
     queue_quarter_hire, queue_quarter_release, CarriageIntake, DatedHireLoad, Employment,
     HireRequest,
 };
+use crate::agents::regional_guilds::guild_region;
 use crate::agents::GroupTable;
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::InventoryBasis;
@@ -49,13 +50,11 @@ fn at(ctx: &mut SimContext, turn: i32) {
     ctx.world.get_mut::<SimClock>().turn = turn;
 }
 
+/// The merchant guild of the recipient's region pays, and is given the coins for it.
 fn pay_claim(ctx: &mut SimContext, recipient: Account, amount: i64) {
-    let node = recipient.node(&ctx.world);
-    let insurer = ctx
-        .world
-        .get_mut::<GroupTable>()
-        .add(KIND_GUILD, node, -1, 0, false);
-    let insurer = Account::Group(insurer);
+    let region = guild_region(ctx.services.get(), recipient.node(&ctx.world));
+    let guild = ctx.world.get::<GroupTable>().merchant_guild_of(region);
+    let insurer = Account::Group(guild.expect("a merchant guild of the region"));
     transfer(
         &mut ctx.world,
         Account::Genesis,

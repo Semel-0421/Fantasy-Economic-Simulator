@@ -360,6 +360,11 @@ fn a_guild_in_a_city_is_refused_at_load() {
 }
 
 #[test]
+fn a_guild_of_no_trade_is_refused_at_load() {
+    is_refused(|r, groups| groups.category[r.craft as usize] = MERCHANT_TRADE - 1);
+}
+
+#[test]
 fn a_second_guild_of_a_region_and_trade_is_refused_at_load() {
     is_refused(|r, groups| {
         let trade = groups.category[r.craft as usize];

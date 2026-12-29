@@ -4,7 +4,7 @@ use crate::common::credibility::start_emergency;
 use crate::common::fiscal::*;
 use crate::common::land::{node, LandMap, EAST, MIDDLE, VILLAGE, WEST};
 use crate::common::metals::set_turn;
-use crate::metals_purchases::{crown, slack_market, Crown};
+use crate::metals_purchases::{crown, slack_market};
 use crate::walk::Traveller;
 use fes_core::QualityGrade::Mid;
 use fes_core::{DetRandom, Fx, GoodId, RouteTerrain, WorldLevel};
@@ -654,19 +654,19 @@ fn one_and_eight_workers_count_the_same() {
     assert_eq!((rule, hash), books(8));
 }
 
-/// The land of a noble in the crown's nation took that toll this week; the noble.
-fn take_in_a_nobles_land(crown: &mut Crown, toll: i64) -> i32 {
-    let services = &crown.sim.context().services;
+/// The land of a noble in this nation took that toll this week; the noble.
+pub(crate) fn take_in_a_nobles_land(sim: &mut Simulation, nation: usize, toll: i64) -> i32 {
+    let services = &sim.context().services;
     let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
-    let nobles = crown.sim.world().get::<NobleState>();
+    let nobles = sim.world().get::<NobleState>();
     let first = nodes.level_start(WorldLevel::Region);
     let regions = first..first + nodes.level_count(WorldLevel::Region);
-    let own = regions.filter(|&region| banks.nation_of(nodes, region) == crown.nation as i32);
+    let own = regions.filter(|&region| banks.nation_of(nodes, region) == nation as i32);
     let mut held = own.filter_map(|region| Some((region, holder_of(nodes, nobles, region)?)));
     let noble = held.find(|&(_, house)| nodes.level_of(house) != WorldLevel::Nation);
     let (region, house) = noble.expect("a noble's land");
     let town = nodes.core[region as usize] as usize;
-    let world = &mut crown.sim.context_mut().world;
+    let world = &mut sim.context_mut().world;
     world.get_mut::<LocalRule>().toll_week[town] = toll;
     house
 }
@@ -682,7 +682,7 @@ fn the_crown_takes_no_metal_for_the_lords_part() {
         let target = crown.wallet() - crown.excess();
         let floor = target * permille / 1_000;
         crown.set_excess(floor - target + 100_000);
-        let house = take_in_a_nobles_land(&mut crown, 100_000);
+        let house = take_in_a_nobles_land(&mut crown.sim, crown.nation, 100_000);
         crown.produce();
         assert_eq!(crown.paid(), 8 * 8_000, "a floor of {permille}");
         run_alone(&mut TollParts, crown.sim.context_mut()).unwrap();
@@ -706,7 +706,7 @@ fn no_subsidy_comes_out_of_the_lords_part() {
     crown.stage(&[(Mid, 40)]);
     crown.set_excess(30 * 8_000 + 90_000);
     assert_eq!(crown.wallet(), crown.excess(), "no target");
-    let house = take_in_a_nobles_land(&mut crown, 300_000);
+    let house = take_in_a_nobles_land(&mut crown.sim, crown.nation, 300_000);
     let base = |&good: &i32| GoodId(good).base_index();
     let before = crown.goods_made_before_the_mine();
     let before: BTreeSet<i32> = before.iter().map(base).collect();
@@ -735,7 +735,7 @@ fn no_subsidy_comes_out_of_the_lords_part() {
 fn the_crown_asks_its_mines_for_nothing_on_the_lords_part() {
     let dug = [0, 300_000].map(|coins| {
         let mut crown = slack_market(4_000_000, coins);
-        take_in_a_nobles_land(&mut crown, 1_000_000);
+        take_in_a_nobles_land(&mut crown.sim, crown.nation, 1_000_000);
         crown.produce();
         assert_eq!(crown.paid(), 0);
         crown.dug()
@@ -750,7 +750,7 @@ fn the_mint_holds_nothing_back() {
         let mut crown = crown(&[]);
         crown.set_gap(300_000);
         crown.set_spendable(30_000);
-        take_in_a_nobles_land(&mut crown, toll);
+        take_in_a_nobles_land(&mut crown.sim, crown.nation, toll);
         let mid = crown.solith(Mid);
         crown.offer(mid, 7_000, 50);
         crown.bid();

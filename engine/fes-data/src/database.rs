@@ -58,6 +58,8 @@ pub struct GameDatabase {
     /// Indexed by `GoodId.0`.
     pub goods: Vec<GoodDef>,
     pub recipes: Vec<RecipeDef>,
+    /// Whether a recipe puts the good out in this grade, indexed like `goods`.
+    made: Vec<bool>,
     pub facilities: Vec<FacilityDef>,
     pub events: Vec<WorldEventDef>,
     pub history_events: Vec<crate::history_events::HistoryEffectDef>,
@@ -102,6 +104,7 @@ impl GameDatabase {
             categories: Vec::new(),
             goods: Vec::new(),
             recipes: Vec::new(),
+            made: Vec::new(),
             facilities: Vec::new(),
             events: Vec::new(),
             history_events: crate::history_events::load(tables.history_events.as_ref())?,
@@ -206,6 +209,16 @@ impl GameDatabase {
             .iter()
             .filter_map(|def| Some((def.methods.iter().find(makes)?.era, def)));
         makers.min_by_key(|(era, _)| *era)
+    }
+
+    /// The grade an order asks for among `grades` of one good, the lowest first: the lowest that a
+    /// recipe held makes, or the lowest of all where nobody makes one of them.
+    pub fn grade_to_order(
+        &self,
+        mut grades: impl Iterator<Item = GoodId> + Clone,
+    ) -> Option<GoodId> {
+        let is_made = |good: &GoodId| self.made[good.0 as usize];
+        grades.clone().find(is_made).or_else(|| grades.next())
     }
 
     /// The category of what a type makes first, the same in every method.
@@ -442,6 +455,10 @@ impl GameDatabase {
                 aids: rows.aids,
                 aid_kind,
             });
+        }
+        self.made = vec![false; self.goods.len()];
+        for line in self.recipes.iter().flat_map(|recipe| &recipe.outputs) {
+            self.made[line.good.0 as usize] = true;
         }
         Ok((recipe_by_key, later))
     }

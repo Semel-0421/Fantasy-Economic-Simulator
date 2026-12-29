@@ -2,8 +2,9 @@
 //! 8.3, RB3 and RB4).
 //!
 //! A town stands for its households as a body. Each week, for each good with a base demand (in the
-//! lowest grade the market carries), it compares what the market offers this week (stock, supply
-//! and what the households grew at home) with what the households wish to buy at the current price.
+//! lowest grade a recipe makes that the market carries), it compares what the market offers this
+//! week (stock, supply and what the households grew at home) with what the households wish to buy at
+//! the current price.
 //! A cell whose offer stays under `request.town_short_permille` of that wish for
 //! `request.town_short_weeks` weeks in a row posts a request for four times the week's shortfall,
 //! one request per town and good (a new shortfall raises its quantity). Places that share the
@@ -30,7 +31,7 @@ use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::stats::Account;
 use crate::world::NodeTable;
-use fes_core::{Fx, GoodId, QualityGrade};
+use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
 use std::cmp::Reverse;
 
@@ -72,16 +73,26 @@ pub(super) fn is_necessity(db: &GameDatabase, good: i32) -> bool {
     !traits.is_luxury && !traits.is_semi
 }
 
-/// The part of the cell's wish its place orders: none unless households buy the good, the cell has
-/// the lowest grade its market carries and the place has a purse of its own.
+/// Whether an order of its market for the good asks for the grade of the cell.
+fn has_ordered_grade(db: &GameDatabase, markets: &MarketStore, node: usize, cell: usize) -> bool {
+    let good = |c: usize| GoodId(markets.cell_good[c]);
+    let start = markets.market_cell_start[node] as usize;
+    let end = start + markets.market_cell_count[node] as usize;
+    let is_same = |&c: &usize| good(c).base_index() == good(cell).base_index();
+    let first = (start..cell).rev().take_while(is_same).last();
+    let grades = (first.unwrap_or(cell)..end).take_while(is_same).map(good);
+    db.grade_to_order(grades) == Some(good(cell))
+}
+
+/// The part of the cell's wish its place orders: none unless households buy the good, an order asks
+/// for the grade of the cell and the place has a purse of its own.
 fn ordered_part(ctx: &SimContext, node: usize, cell: usize) -> Option<WishPart> {
     let (db, markets) = (&ctx.services.database, ctx.world.get::<MarketStore>());
     let good = markets.cell_good[cell];
-    let grades = QualityGrade::COUNT as i32;
-    let lowest = cell == markets.market_cell_start[node] as usize
-        || markets.cell_good[cell - 1] / grades != good / grades;
     let own_purse = ctx.world.household_account_node(node as i32) == node as i32;
-    let ordered = lowest && own_purse && markets.need_of(&db.goods[good as usize]) > 0;
+    let ordered = own_purse
+        && markets.need_of(&db.goods[good as usize]) > 0
+        && has_ordered_grade(db, markets, node, cell);
     ordered.then_some(if is_necessity(db, good) {
         WishPart::Necessities
     } else {

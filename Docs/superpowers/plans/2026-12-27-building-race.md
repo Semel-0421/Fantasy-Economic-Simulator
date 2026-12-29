@@ -207,7 +207,7 @@ pub(crate) fn order_missing(ctx: &mut SimContext, at: usize);
 pub(crate) fn withdraw(world: &mut WorldState, site: i32);    // at the end of a site; coins back to the builder
 ```
 
-- One order for each good, lowest grade, through `open_entry`, paid from `purse_left`, deadline as for a place. Its reward rises weekly like that of a place, never over the cap.
+- One order for each good, lowest grade, through `open_entry`, paid from `purse_left`, deadline as for a place. [Lead 12-30] The grade is the lowest that a recipe makes, by the same helper as for a place. Its reward rises weekly like that of a place, never over the cap.
 - A delivery goes to `got`, not to the market. The site buys on the market only `units - got - reserved`, and the open part of an order shrinks to what is still missing, so nothing comes twice.
 - A place's order for the same good is a want of its own: each counts its own lack less its own order.
 - Escrow of a site stands in the sector of its builder.

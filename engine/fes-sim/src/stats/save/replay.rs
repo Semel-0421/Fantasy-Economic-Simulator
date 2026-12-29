@@ -83,6 +83,7 @@ struct Observations {
     accruals: Vec<Accrual>,
     carriage_links: BTreeMap<usize, Vec<(i32, i32)>>,
     goods_currencies: BTreeMap<usize, i32>,
+    withheld_taxes: BTreeMap<usize, i64>,
     freight_services: BTreeMap<usize, FreightDelivery>,
     external_inventory: Vec<InventoryCost>,
     household_sales: Vec<HouseholdSale>,
@@ -96,6 +97,7 @@ wire_struct!(Observations {
     accruals: Vec<Accrual>,
     carriage_links: BTreeMap<usize, Vec<(i32, i32)>>,
     goods_currencies: BTreeMap<usize, i32>,
+    withheld_taxes: BTreeMap<usize, i64>,
     freight_services: BTreeMap<usize, FreightDelivery>,
     external_inventory: Vec<InventoryCost>,
     household_sales: Vec<HouseholdSale>,
@@ -142,6 +144,11 @@ impl JournalCursor {
                 .goods_currencies
                 .range(start.goods..)
                 .map(|(&index, &currency)| (index, currency))
+                .collect(),
+            withheld_taxes: journal
+                .withheld_taxes
+                .range(start.goods..)
+                .map(|(&index, &tax)| (index, tax))
                 .collect(),
             freight_services: journal
                 .freight_services
@@ -215,6 +222,9 @@ pub(crate) fn apply_journal_observations(
             .insert(journal.foreign.len(), sale);
         journal.foreign.push(flow);
     }
+    for (index, tax) in observations.withheld_taxes {
+        journal.note_withheld_tax(index, tax);
+    }
     for change in observations.titles {
         journal.change_title(change);
     }
@@ -235,6 +245,9 @@ impl Observations {
         }
         if self.goods_currencies.iter().any(|(&index, &currency)| {
             currency < 0 || offset(index, self.start.goods, &self.goods).is_none()
+        }) || self.withheld_taxes.iter().any(|(&index, tax)| {
+            offset(index, self.start.goods, &self.goods)
+                .is_none_or(|sale| !(1..=sale.value).contains(tax))
         }) || self.external_inventory.iter().any(|InventoryCost(cost)| {
             offset(cost.goods_index, self.start.goods, &self.goods).is_none()
                 || cost.group < 0
@@ -408,6 +421,27 @@ mod tests {
         let fees = replayed.foreign_household_commissions();
         let fees = fees.map(|(at, currency, fee)| (replayed.goods[at], currency, fee));
         assert_eq!(fees.collect::<Vec<_>>(), [(sale, 0, 2)]);
+    }
+
+    #[test]
+    fn replay_brings_the_tax_withheld_from_a_sale() {
+        let mut live = Journal::default();
+        let cursor = JournalCursor::new(&live, 13);
+        live.goods.push(GoodsRecord {
+            seller: Account::Group(5),
+            buyer: Account::Households(3),
+            good: 7,
+            qty: 2,
+            value: 10,
+            turn: 13,
+        });
+        live.note_withheld_tax(0, 1);
+        let mut replayed = Journal::default();
+        apply_journal_observations(&cursor.capture(&live), &mut replayed, 13).unwrap();
+        assert_eq!(replayed.withheld_tax(0), Some(1));
+        live.withheld_taxes.insert(0, 11);
+        let beyond = apply_journal_observations(&cursor.capture(&live), &mut replayed, 13);
+        assert!(beyond.is_err(), "more than the sale");
     }
 
     #[test]

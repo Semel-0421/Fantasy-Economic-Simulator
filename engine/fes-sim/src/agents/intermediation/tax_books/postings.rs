@@ -440,7 +440,7 @@ impl<'a> Week<'a> {
         }
     }
 
-    /// Goods revenue in full, and the tax cost of noted external sales.
+    /// Goods revenue in full, what was withheld from it, and the tax cost of noted external sales.
     fn sales(&mut self) {
         let (world, turn) = (self.world, self.turn);
         let goods = world.journal.goods();
@@ -485,28 +485,27 @@ impl<'a> Week<'a> {
 }
 
 impl Week<'_> {
-    /// Goods revenue of the sales at `rows`.
+    /// Goods revenue of the sales at `rows`, and the luxury tax the shop withheld from each.
     fn goods_rows(&mut self, rows: Range<usize>) {
         let (world, turn) = (self.world, self.turn);
         let goods = &world.journal.goods()[rows.clone()];
         for (index, sale) in rows.zip(goods) {
             let posting = (Lane::Goods, index);
-            if sale.turn == turn
-                && sale.value > 0
-                && !self.same_taxpayer(sale.seller, sale.buyer, posting)
+            if sale.turn != turn
+                || sale.value <= 0
+                || self.same_taxpayer(sale.seller, sale.buyer, posting)
             {
-                let currency = world
-                    .journal
-                    .goods_currency(index)
-                    .or_else(|| account_currency(world, self.nodes, sale.seller));
-                self.push_in_currency(
-                    sale.seller,
-                    posting,
-                    TaxEntryKind::GoodsRevenue,
-                    sale.value,
-                    &[],
-                    currency,
-                );
+                continue;
+            }
+            let currency = world
+                .journal
+                .goods_currency(index)
+                .or_else(|| account_currency(world, self.nodes, sale.seller));
+            let withheld = world.journal.withheld_tax(index);
+            let revenue = (TaxEntryKind::GoodsRevenue, sale.value);
+            let tax = withheld.map(|tax| (TaxEntryKind::Fee, tax));
+            for (kind, amount) in std::iter::once(revenue).chain(tax) {
+                self.push_in_currency(sale.seller, posting, kind, amount, &[], currency);
             }
         }
     }

@@ -7,6 +7,9 @@ use crate::stats::{Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
 use crate::{SimContext, Simulation};
 
+#[path = "withheld_tax_tests.rs"]
+mod withheld_tax;
+
 struct MarketFixture {
     sim: Simulation,
     market: usize,

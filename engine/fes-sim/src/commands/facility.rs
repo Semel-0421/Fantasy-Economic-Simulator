@@ -16,9 +16,11 @@ use crate::agents::investment::{
     FacilityRepurposed,
 };
 use crate::agents::loans::NpcLoanTable;
+use crate::agents::local_rule::farm::is_lords_farm;
 use crate::agents::private_banks::lender::take_repayment;
 use crate::agents::recipe_profit::{RecipeSite, Terms};
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
+use crate::agents::share_capital::with_desk;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::stats::{set_facility_group, set_facility_title, transfer, Account, TransferKind};
@@ -249,6 +251,11 @@ impl Command for BuyFacility {
             proceeds,
             TransferKind::Purchase,
         );
+        if is_lords_farm(&ctx.world, f) {
+            // The partnership ends with a new owner, as at an auction (dispositions design G6).
+            let sale = (self.price, self.price - proceeds);
+            with_desk(ctx, |desk| desk.write_off_facility(f, seller, sale, seller));
+        }
         let turn = ctx.turn();
         leave_board(&mut ctx.world, &mut ctx.events, turn, f);
         let company = player_company(ctx.world.get::<GroupTable>());

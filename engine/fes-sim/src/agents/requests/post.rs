@@ -8,7 +8,7 @@
 use super::least::{self, best_price_around, open_entry, Offer};
 use super::purse::OrderPurses;
 use super::{player, settle, town};
-use super::{NewRequest, Poster, RequestBoard, RequestPosted};
+use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
 use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use crate::agents::groups::{business_blocked, GroupTable, HABIT_FRUGAL, KIND_GUILD};
@@ -53,15 +53,21 @@ impl System for RequestSystem {
         sim_order::LATE
     }
 
-    /// An entry names a guild or none.
+    /// An entry names a guild or none, and only a craft guild's members come first.
     fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let kinds = &ctx.world.get::<GroupTable>().kind;
+        let groups = ctx.world.get::<GroupTable>();
         let rows = ctx.world.get::<RequestBoard>().requests();
-        let is_guild = |guild: i32| kinds.get(guild as usize) == Some(&KIND_GUILD);
+        let is_guild = |guild: i32| groups.kind.get(guild as usize) == Some(&KIND_GUILD);
         let houses = ctx.world.get::<NobleState>().cash.len();
         let error = |what: &str| Err(SimError::Invalid(format!("invalid {what} of a request")));
         if !rows.iter().all(|q| q.guild == -1 || is_guild(q.guild)) {
             return error("guild");
+        }
+        let from_a_craft = |q: &Request| {
+            q.members_until > q.posted && q.guild >= 0 && groups.is_craft_guild(q.guild as usize)
+        };
+        if !rows.iter().all(|q| q.members_until == 0 || from_a_craft(q)) {
+            return error("first right");
         }
         if !rows
             .iter()

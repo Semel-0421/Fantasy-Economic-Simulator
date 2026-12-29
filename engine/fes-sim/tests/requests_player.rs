@@ -73,6 +73,7 @@ fn request(poster: Poster, node: i32, good: i32, quantity: i64, deadline: i32) -
 pub(crate) fn scene(have: i32, filler: bool) -> Scene {
     let mut sim = build_sample(&[NO_DIVIDENDS]);
     quiet_merchants(&mut sim);
+    common::open_guilds(&mut sim);
     let (f, good) = one_input_facility(&sim);
     let node = sim.world().get::<FacilityTable>().node[f];
     let turn = sim.context().turn();

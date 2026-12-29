@@ -137,6 +137,7 @@ pub(crate) fn scene(
     let mut config = vec!["facility.dividend_permille,0", "lod.mode,2"];
     config.extend_from_slice(extra);
     let mut sim = common::build(&sample_config(&config), 42);
+    common::open_guilds(&mut sim);
     let (f, good) = find_one_input_facility(&sim);
     let node = sim.world().get::<FacilityTable>().node[f];
     let (source, turns) = find_source_market(&sim, node, good, min_turns);

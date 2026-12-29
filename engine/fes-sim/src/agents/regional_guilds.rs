@@ -51,11 +51,13 @@ impl GroupTable {
         let places = 0..nodes.count() as i32;
         let mut guilds = BTreeSet::new();
         (0..self.count()).all(|g| {
-            let node = self.node[g];
+            let (node, trade) = (self.node[g], self.category[g]);
             let is_guild = self.kind[g] == KIND_GUILD;
             places.contains(&node)
                 && (!is_guild
-                    || guild_region(nodes, node) == node && guilds.insert((node, self.category[g])))
+                    || trade >= MERCHANT_TRADE
+                        && guild_region(nodes, node) == node
+                        && guilds.insert((node, trade)))
         })
     }
 

@@ -77,7 +77,7 @@ fn a_facility(db: &GameDatabase, node: i32, def: usize) -> NewFacility {
         level: 1,
         efficiency: Fx::ONE,
         cash: 0,
-        method: db.starting_method(def as i32),
+        method: db.facilities[def].method(db.era()).era,
         method_turn: -1,
     }
 }

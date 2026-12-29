@@ -2,7 +2,7 @@
 use super::support::{fail_code, nodes, player};
 use crate::agents::cargo::{CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::development::DevelopmentState;
-use crate::agents::groups::{city_of, insurance_guild, GroupTable, GuildMembershipTable};
+use crate::agents::groups::{insurance_guild, GroupTable, GuildMembershipTable};
 use crate::agents::intermediation::arrears::record_job_debts;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::licenses::{
@@ -270,15 +270,10 @@ pub fn roll_encounter(seed: u64, turn: i32, entity: i32, salt: u32, chance: i64)
     }
 }
 
-/// C# `GuildBenefits.MemberHere`.
+/// Whether the player is a member of the guild that insures trips from `node`.
 pub fn member_here(world: &WorldState, nodes: &NodeTable, node: i32, turn: i32) -> bool {
-    let groups = world.get::<GroupTable>();
-    let m = world.get::<GuildMembershipTable>();
-    let city = city_of(nodes, node);
-    if city < 0 {
-        return false;
-    }
-    (0..m.count()).any(|r| turn < m.expires_turn[r] && groups.node[m.guild[r] as usize] == city)
+    let guild = insurance_guild(world.get::<GroupTable>(), nodes, node);
+    world.get::<GuildMembershipTable>().is_member(guild, turn)
 }
 
 /// C# `PlayerTrip.TryQuote`.

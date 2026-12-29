@@ -2,7 +2,8 @@ use crate::common;
 
 use fes_sim::agents::credit::{fill_pledged, issue_bill, CollateralOrder};
 use fes_sim::agents::credit_system::CreditSystem;
-use fes_sim::agents::groups::{KIND_GUILD, KIND_PRIVATE_ENTERPRISE, KIND_WHOLESALER};
+use fes_sim::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_WHOLESALER};
+use fes_sim::agents::regional_guilds::{guild_region, GuildIndex};
 use fes_sim::agents::{BillRoom, CreditStats, FacilityTable, GroupTable, PrivateBanks};
 use fes_sim::economy::{markets::InventoryBasis, MarketStore};
 use fes_sim::stats::{Account, Accrual, TransferKind};
@@ -10,7 +11,7 @@ use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{SimContext, Simulation, System};
 
 /// Ten units of a facility's goods, worth 200, and who could lend on them: the nation's postal bank
-/// and the facility's guild, with 98 coins each. The trade bank has none.
+/// and the merchant guild of the region as the facility's owner, with 98 coins each. The trade bank has none.
 pub(crate) struct Scene {
     pub(crate) sim: Simulation,
     pub(crate) borrower: Account,
@@ -118,8 +119,10 @@ pub(crate) fn scene_seeded(extra: &[&str], price: i32, seed: u64) -> Scene {
         .services
         .get::<NodeBanks>()
         .nation_of(ctx.services.get::<NodeTable>(), market);
+    let region = guild_region(ctx.services.get::<NodeTable>(), market);
     let groups = ctx.world.get_mut::<GroupTable>();
-    let guild = groups.add(KIND_GUILD, market, -1, 98, false);
+    let guild = GuildIndex::of(groups).merchants(region).unwrap();
+    groups.cash[guild as usize] = 98;
     let buyer = groups.add(KIND_PRIVATE_ENTERPRISE, market, -1, 120, false);
     let operator = (0..groups.count())
         .find(|&g| groups.kind[g] == KIND_WHOLESALER && groups.node[g] == market)

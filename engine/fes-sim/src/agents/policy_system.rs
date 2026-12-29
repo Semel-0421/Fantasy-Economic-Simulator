@@ -6,14 +6,14 @@ use super::asset_prices::facility_value;
 use super::eras::is_known;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::groups::{
-    city_of, is_bank, GroupTable, HABIT_CALCULATING, HABIT_CUSTOMARY, KIND_CARRIER,
-    KIND_CLOSED_COMPANY, KIND_GUILD, KIND_MERCHANT_ESTATE, KIND_STATE_ENTERPRISE,
-    KIND_TRADING_COMPANY, KIND_WHOLESALER,
+    is_bank, GroupTable, HABIT_CALCULATING, HABIT_CUSTOMARY, KIND_CARRIER, KIND_CLOSED_COMPANY,
+    KIND_MERCHANT_ESTATE, KIND_STATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use super::intermediation::tax::{CompanyTaxLedger, NationalTaxRate};
 use super::local_rule::toll::refresh_tolls;
 use super::merchants::{capital_start, AgentTable};
 use super::policy::PolicyState;
+use super::regional_guilds::GuildIndex;
 use super::requests::RequestBoard;
 use super::ContractTable;
 use crate::clock::WEEKS_PER_QUARTER;
@@ -28,7 +28,7 @@ use fes_core::{DetRandom, Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::defs::RecipeDef;
 use fes_data::SimulationConfig;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 mod royal_vote;
 pub use royal_vote::{stance, Stance, VoteFacts};
@@ -156,7 +156,7 @@ struct Review<'a> {
     by_key: HashMap<i64, usize>,
     tilt: Vec<i64>,
     lobbied: Vec<i64>,
-    guilds: BTreeMap<(i32, i32), i32>,
+    guilds: GuildIndex,
     /// By base good: whether the world knows it.
     known: Vec<bool>,
 }
@@ -170,7 +170,7 @@ impl<'a> Review<'a> {
             config: &s.database.config,
             nodes: s.get::<NodeTable>(),
             banks: s.get::<NodeBanks>(),
-            guilds: guild_index(ctx.world.get::<GroupTable>()),
+            guilds: GuildIndex::of(ctx.world.get::<GroupTable>()),
             known: (s.database.goods.iter().step_by(QualityGrade::COUNT))
                 .map(|good| is_known(&ctx.world, &s.database, good))
                 .collect(),
@@ -214,53 +214,61 @@ impl<'a> Review<'a> {
         self.gather_groups(&worth);
     }
 
+    /// A closed facility and one in the hands of a bank speak for nobody.
     fn gather_facilities(&mut self, worth: &mut [i64]) {
-        let jobs_per = i64::from(self.config.jobs_per_facility_level);
         for f in 0..self.world.get::<FacilityTable>().count() {
             let facilities = self.world.get::<FacilityTable>();
-            let g = facilities.group[f];
-            if g < 0 || facilities.owner[f] == OWNER_BANK {
-                continue;
-            }
-            let money = facilities.cash[f] + self.world.get::<RequestBoard>().escrow_of(f as i32);
-            let cash = money.max(0);
-            worth[g as usize] += cash;
-            let node = facilities.node[f];
-            let nation = self.nation_of(node);
-            if nation < 0 {
-                continue;
-            }
-            let db = self.db;
-            let recipe = facilities.recipe_of(db, f);
             let level = facilities.level[f];
-            let value = facility_value(db, facilities, f);
-            let owner = self.get(g, nation);
-            owner.assets += value + cash;
-            owner.jobs += i64::from(level) * jobs_per;
-            add_trade(db, owner, recipe, level);
-            self.guild_speaks(node, nation, recipe, level);
+            if level == 0 || facilities.owner[f] == OWNER_BANK {
+                continue;
+            }
+            let nation = self.nation_of(facilities.node[f]);
+            let recipe = facilities.recipe_of(self.db, f);
+            self.owner_speaks(f, nation, (recipe, level), worth);
+            if nation >= 0 {
+                self.guild_speaks(f, nation, recipe, level);
+            }
         }
     }
 
-    /// Guilds speak for the trades their city's facilities work in (DEC-055).
-    fn guild_speaks(&mut self, node: i32, nation: i32, recipe: &RecipeDef, level: i32) {
-        let city = city_of(self.nodes, node);
-        if city < 0 {
+    /// The group that owns the facility, if one does.
+    fn owner_speaks(
+        &mut self,
+        f: usize,
+        nation: i32,
+        (recipe, level): (&RecipeDef, i32),
+        worth: &mut [i64],
+    ) {
+        let facilities = self.world.get::<FacilityTable>();
+        let g = facilities.group[f];
+        if g < 0 {
             return;
         }
-        let db = self.db;
-        for line in &recipe.outputs {
-            let category = db.good(line.good).category_index;
-            let guild = self.guilds.get(&(city, category)).copied().unwrap_or(-1);
-            if guild < 0 {
-                continue;
-            }
-            let jobs = i64::from(level) * i64::from(self.config.jobs_per_facility_level);
-            let members = self.get(guild, nation);
-            members.jobs += jobs;
-            add_trade(db, members, recipe, level);
-            break;
+        let money = facilities.cash[f] + self.world.get::<RequestBoard>().escrow_of(f as i32);
+        let cash = money.max(0);
+        worth[g as usize] += cash;
+        if nation < 0 {
+            return;
         }
+        let value = facility_value(self.db, facilities, f);
+        let jobs = i64::from(level) * i64::from(self.config.jobs_per_facility_level);
+        let db = self.db;
+        let owner = self.get(g, nation);
+        owner.assets += value + cash;
+        owner.jobs += jobs;
+        add_trade(db, owner, recipe, level);
+    }
+
+    /// A craft guild speaks for its members (CG2, CG3).
+    fn guild_speaks(&mut self, facility: usize, nation: i32, recipe: &RecipeDef, level: i32) {
+        let data = (self.nodes, self.db);
+        let Some(guild) = self.guilds.member_of(self.world, data, facility) else {
+            return;
+        };
+        let jobs = i64::from(level) * i64::from(self.config.jobs_per_facility_level);
+        let members = self.get(guild, nation);
+        members.jobs += jobs;
+        add_trade(data.1, members, recipe, level);
     }
 
     fn gather_merchants(&mut self, worth: &mut [i64]) {
@@ -502,17 +510,6 @@ impl<'a> Review<'a> {
     }
 }
 
-/// Rebuilt for each yearly review; groups cannot be added or removed during the review.
-fn guild_index(groups: &GroupTable) -> BTreeMap<(i32, i32), i32> {
-    let mut guilds = BTreeMap::new();
-    for g in 0..groups.count() {
-        if groups.kind[g] == KIND_GUILD {
-            guilds.insert((groups.node[g], groups.category[g]), g as i32);
-        }
-    }
-    guilds
-}
-
 /// What a facility sells and buys in a week at full output, valued at base prices.
 fn add_trade(db: &GameDatabase, h: &mut Holding, recipe: &RecipeDef, level: i32) {
     for line in &recipe.outputs {
@@ -679,8 +676,9 @@ mod era_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::groups::{KIND_COMPANY, KIND_GUILD};
-    use crate::agents::subsidies::guild_of;
+    use crate::agents::facilities::OWNER_PLAYER;
+    use crate::agents::groups::GuildMembershipTable;
+    use crate::agents::regional_guilds::member_of;
 
     #[test]
     fn r17_company_rate_takes_one_resisted_step_at_the_next_quarter() {
@@ -702,37 +700,77 @@ mod tests {
         assert_eq!(ledger.rate_at(1, 377, 995), 995);
     }
 
-    #[test]
-    fn guild_index_matches_reverse_scan_after_group_changes() {
-        let mut groups = GroupTable::default();
-        for (kind, node, category) in [
-            (KIND_GUILD, 1, 2),
-            (KIND_GUILD, 3, 4),
-            (KIND_GUILD, 1, 2),
-            (KIND_COMPANY, 1, 2),
-        ] {
-            groups.add(kind, node, category, 0, false);
-        }
-        for stage in 0..3 {
-            check_guilds(&groups);
-            if stage == 0 {
-                groups.add(KIND_GUILD, 3, 4, 0, false);
-            }
-            if stage == 1 {
-                groups.remove_row_swap_back(0);
-            }
-        }
+    /// Group, jobs and goods made, as the facilities speak for them.
+    fn voices(ctx: &mut SimContext) -> Vec<(i32, i64, usize)> {
+        let mut worth = vec![0; ctx.world.get::<GroupTable>().count()];
+        let mut review = Review::new(ctx);
+        review.gather_facilities(&mut worth);
+        let holdings = review.holdings.iter();
+        holdings
+            .map(|h| (h.group, h.jobs, h.produces.len()))
+            .collect()
     }
 
-    fn check_guilds(groups: &GroupTable) {
-        let index = guild_index(groups);
-        for city in -1..5 {
-            for category in -1..6 {
-                assert_eq!(
-                    index.get(&(city, category)).copied().unwrap_or(-1),
-                    guild_of(groups, city, category)
-                );
-            }
-        }
+    /// The jobs a group speaks for, in all nations.
+    fn jobs_of(ctx: &mut SimContext, group: i32) -> i64 {
+        let own = voices(ctx).into_iter().filter(|voice| voice.0 == group);
+        own.map(|(_, jobs, _)| jobs).sum()
+    }
+
+    /// Facility 0, its guild, and what the facility brings to the guild's voice.
+    fn a_member() -> (crate::Simulation, i32, i64) {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        let guild = member_of(&ctx.world, &ctx.services, 0).expect("a guild");
+        let level = i64::from(ctx.world.get::<FacilityTable>().level[0]);
+        let own = level * i64::from(ctx.services.database.config.jobs_per_facility_level);
+        assert!(own > 0);
+        (sim, guild, own)
+    }
+
+    #[test]
+    fn a_craft_guild_speaks_for_its_members_not_for_the_states_facility() {
+        let (mut sim, guild, own) = a_member();
+        let ctx = sim.context_mut();
+        let all = jobs_of(ctx, guild);
+        let groups = ctx.world.get::<GroupTable>();
+        let state = groups.kind.iter().position(|&k| k == KIND_STATE_ENTERPRISE);
+        let facilities = ctx.world.get_mut::<FacilityTable>();
+        facilities.group[0] = state.unwrap() as i32;
+        assert_eq!(jobs_of(ctx, guild), all - own);
+    }
+
+    #[test]
+    fn the_guild_speaks_for_the_players_facility_while_the_fee_is_paid() {
+        let (mut sim, guild, own) = a_member();
+        let ctx = sim.context_mut();
+        let all = jobs_of(ctx, guild);
+        let facilities = ctx.world.get_mut::<FacilityTable>();
+        (facilities.owner[0], facilities.group[0]) = (OWNER_PLAYER, -1);
+        assert_eq!(jobs_of(ctx, guild), all - own, "no fee");
+        let turn = ctx.turn();
+        let paid = ctx.world.get_mut::<GuildMembershipTable>();
+        paid.extend(guild, turn);
+        assert_eq!(jobs_of(ctx, guild), all, "no company is asked for");
+    }
+
+    #[test]
+    fn a_facility_in_the_hands_of_a_bank_is_no_member() {
+        let (mut sim, guild, own) = a_member();
+        let ctx = sim.context_mut();
+        let all = jobs_of(ctx, guild);
+        let facilities = ctx.world.get_mut::<FacilityTable>();
+        (facilities.owner[0], facilities.group[0]) = (OWNER_BANK, -1);
+        assert_eq!(member_of(&ctx.world, &ctx.services, 0), None);
+        assert_eq!(jobs_of(ctx, guild), all - own);
+    }
+
+    #[test]
+    fn a_closed_facility_speaks_for_nobody() {
+        let (mut sim, ..) = a_member();
+        let ctx = sim.context_mut();
+        assert!(!voices(ctx).is_empty());
+        ctx.world.get_mut::<FacilityTable>().level.fill(0);
+        assert_eq!(voices(ctx), []);
     }
 }

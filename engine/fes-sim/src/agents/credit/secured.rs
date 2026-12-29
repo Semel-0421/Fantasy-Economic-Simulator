@@ -10,6 +10,7 @@ use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
 use crate::agents::private_banks::resolution::resting;
 use crate::agents::private_banks::{guarantee, postal, PrivateBanks};
 use crate::agents::receipts::ReceiptBook;
+use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::agents::{AgentTable, FacilityTable, FinanceState, GroupTable};
 use crate::context::SimContext;
 use crate::economy::settlement::{charges_seller, record_shelf_sale};
@@ -217,7 +218,7 @@ fn available_lender_cash(
         let good = collateral.cell_good[cell] as usize;
         let guild_node = groups.node[g as usize];
         (group == g
-            || (guild_node == super::super::groups::city_of(nodes, market)
+            || (guild_node == guild_region(nodes, market)
                 && groups.category[g as usize] == collateral.good_category[good]))
             && ctx.services.get::<NodeBanks>().nation_of(nodes, guild_node) == nation
     };
@@ -846,27 +847,6 @@ impl ShortRows {
     }
 }
 
-/// The first guild of each `(city, trade)` in row order, read once per pass.
-fn first_guilds(groups: &GroupTable) -> std::collections::BTreeMap<(i32, i32), i32> {
-    let mut first = std::collections::BTreeMap::new();
-    for g in (0..groups.count()).filter(|&g| groups.kind[g] == KIND_GUILD) {
-        first
-            .entry((groups.node[g], groups.category[g]))
-            .or_insert(g as i32);
-    }
-    first
-}
-
-/// The guild lookup `first_guilds` replaces, kept to check it.
-#[cfg(feature = "testing")]
-fn first_guild_by_scan(groups: &GroupTable, city: i32, category: i32) -> Option<Account> {
-    (0..groups.count())
-        .find(|&g| {
-            groups.kind[g] == KIND_GUILD && groups.node[g] == city && groups.category[g] == category
-        })
-        .map(|g| Account::Group(g as i32))
-}
-
 /// Cells per chunk of the candidate walk.
 const CANDIDATE_CHUNK: usize = 4096;
 
@@ -923,7 +903,7 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
     world
         .probe()
         .count(Counter::FinanceEntries, entries.len() as u64);
-    let guilds = first_guilds(world.get::<GroupTable>());
+    let guilds = GuildIndex::of(world.get::<GroupTable>());
     for (cell, borrower, units) in entries {
         let Some(&need) = borrowers.get(&borrower) else {
             continue;
@@ -940,18 +920,11 @@ pub(crate) fn finance_consignments(ctx: &mut SimContext) {
             continue;
         }
         let markets = ctx.world.get::<MarketStore>();
-        let city = super::super::groups::city_of(
-            ctx.services.get::<NodeTable>(),
-            market_of(markets, cell).unwrap() as i32,
-        );
-        let category = markets.good_category[markets.cell_good[cell] as usize];
+        let market = market_of(markets, cell).unwrap() as i32;
+        let region = guild_region(ctx.services.get::<NodeTable>(), market);
+        let trade = markets.good_category[markets.cell_good[cell] as usize];
         ctx.world.probe().count(Counter::FinanceGuildLookups, 1);
-        let guild = guilds.get(&(city, category)).map(|&g| Account::Group(g));
-        #[cfg(feature = "testing")]
-        assert_eq!(
-            guild,
-            first_guild_by_scan(ctx.world.get::<GroupTable>(), city, category)
-        );
+        let guild = guilds.craft(region, trade).map(Account::Group);
         let own = (group >= 0).then_some(Account::Group(group));
         let guilds = [own, guild];
         if finance_lot(ctx, (cell, borrower, units), nation, guilds, (want, value)) {
@@ -996,7 +969,7 @@ fn finance_lot(
 }
 
 /// A bill names the issuer's post office when its holder is not at the issuer's place: a guild of
-/// another place, or a trade bank without a branch there.
+/// another region, or a trade bank without a branch there.
 fn payment_place(ctx: &SimContext, issuer: Account, holder: Account) -> i32 {
     let Account::Group(group) = holder else {
         return -1;
@@ -1009,40 +982,12 @@ fn payment_place(ctx: &SimContext, issuer: Account, holder: Account) -> i32 {
     let nation = postal::office_nation(world, place);
     let holder_is_there = banks.postal.contains(&group)
         || banks.has_branch(nodes, seats, group, place)
-        || holder.node(world) == place;
+        || holder.node(world) == place
+        || holder.node(world) == guild_region(nodes, place)
+            && world.get::<GroupTable>().kind[group as usize] == KIND_GUILD;
     if nation < 0 || holder_is_there {
         -1
     } else {
         place
-    }
-}
-
-#[cfg(all(test, feature = "testing"))]
-mod tests {
-    use super::*;
-    use crate::agents::groups::KIND_COMPANY;
-
-    #[test]
-    fn first_guilds_match_the_row_scan() {
-        let mut groups = GroupTable::default();
-        for (kind, node, category) in [
-            (KIND_COMPANY, 3, 1),
-            (KIND_GUILD, 3, 1),
-            (KIND_GUILD, 3, 1),
-            (KIND_GUILD, 3, 2),
-            (KIND_GUILD, 4, 1),
-        ] {
-            groups.add(kind, node, category, 0, false);
-        }
-        let first = first_guilds(&groups);
-        for city in 2..=4 {
-            for category in 0..=2 {
-                assert_eq!(
-                    first.get(&(city, category)).map(|&g| Account::Group(g)),
-                    first_guild_by_scan(&groups, city, category)
-                );
-            }
-        }
-        assert_eq!(first[&(3, 1)], 1);
     }
 }

@@ -537,7 +537,7 @@ fn group_statement_values_inventory_in_seat_currency_without_counting_internal_m
         .unwrap();
     let cell = markets.market_cell_start[market] as usize;
     assert!(markets.consign_owned_with_basis(cell, Account::Group(group), 2, basis));
-    let holder = guild_hall_holder(group);
+    let holder = guild_hall_holder(market as i32);
     ctx.world.get_mut::<CargoTable>().add_with_basis(
         holder,
         0,

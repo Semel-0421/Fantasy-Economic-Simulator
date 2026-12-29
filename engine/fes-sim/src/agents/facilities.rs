@@ -11,6 +11,7 @@ use fes_data::defs::{FacilityDef, Method, RecipeDef};
 use std::collections::HashSet;
 
 pub(crate) mod closing;
+pub mod founding;
 pub(crate) mod remote_sale;
 #[cfg(test)]
 mod remote_sale_tests;
@@ -110,15 +111,27 @@ impl FacilityTable {
     }
 
     /// Facility `f` becomes a new workshop of another type, built for `method`.
-    pub fn change_use(&mut self, f: usize, def_index: i32, method: u8) {
+    fn turn_to(&mut self, f: usize, def_index: i32, method: u8) {
         self.def_index[f] = def_index;
         self.level[f] = 1;
         self.repurposable[f] = 0;
         self.set_method(f, method, -1);
     }
 
-    /// C# `FacilityTable.Add`; returns the new row.
+    /// A row alone, for tests: `founding::change_use` is the way in a world in play.
+    #[cfg(test)]
+    pub fn change_use(&mut self, f: usize, def_index: i32, method: u8) {
+        self.turn_to(f, def_index, method);
+    }
+
+    /// A row alone, for tests: `founding::found` opens a workshop in a world in play.
+    #[cfg(any(test, feature = "testing"))]
     pub fn add(&mut self, new: NewFacility) -> usize {
+        self.push(new)
+    }
+
+    /// C# `FacilityTable.Add`; returns the new row.
+    fn push(&mut self, new: NewFacility) -> usize {
         self.node.push(new.node);
         self.def_index.push(new.def_index);
         self.owner.push(new.owner);
@@ -149,6 +162,17 @@ impl FacilityTable {
         spawn.add_producers(&mut table);
         spawn_exclusive(&mut table, nodes, db, &methods);
         spawn_missing(&mut table, nodes, db, &methods);
+        table
+    }
+}
+
+/// The facilities a world begins with; `GroupTable::found` founds their guilds.
+impl FromIterator<NewFacility> for FacilityTable {
+    fn from_iter<T: IntoIterator<Item = NewFacility>>(rows: T) -> Self {
+        let mut table = Self::default();
+        for new in rows {
+            table.push(new);
+        }
         table
     }
 }
@@ -259,7 +283,7 @@ impl<'a> FacilitySpawn<'a> {
             at = nodes.core[nodes.ancestor_at(node as i32, WorldLevel::Region) as usize];
         }
         let method = self.method(node, def).era;
-        table.add(NewFacility::at_start(self.db, def, at, method));
+        table.push(NewFacility::at_start(self.db, def, at, method));
     }
 
     fn draw(&self, node: usize, tier: usize, k: i32) -> Option<&'a FacilityDef> {
@@ -320,7 +344,7 @@ fn spawn_exclusive(
         while k < per && count > 0 {
             let at = villages[((def.index + k * count / per) % count) as usize];
             let method = methods.of(nodes.continent[at as usize], def.index).era;
-            table.add(NewFacility::at_start(db, def, at, method));
+            table.push(NewFacility::at_start(db, def, at, method));
             k += 1;
         }
     }
@@ -357,7 +381,7 @@ fn spawn_missing(
             });
             if let Some(node) = site {
                 let method = methods.of(continent, def.index).era;
-                table.add(NewFacility::at_start(db, def, node, method));
+                table.push(NewFacility::at_start(db, def, node, method));
             }
         }
     }

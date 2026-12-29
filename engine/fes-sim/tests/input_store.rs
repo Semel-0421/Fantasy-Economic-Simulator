@@ -4,6 +4,7 @@ use crate::common;
 
 use common::{assert_saved_and_loaded, build_sample, clear_market_cell, set_market_offer};
 use fes_core::{Fx, IndustryTier};
+use fes_sim::agents::facilities::founding::change_use;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use fes_sim::agents::groups::{KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
 use fes_sim::agents::input_store::consign_unused_store;
@@ -514,9 +515,7 @@ fn repurposing_lists_unused_store_without_paying_the_facility() {
     let listed = sim.world().get::<MarketStore>().owned_by(input.cell, owner);
     let cash = sim.world().get::<FacilityTable>().cash[f];
     let ctx = sim.context_mut();
-    ctx.world
-        .get_mut::<FacilityTable>()
-        .change_use(f, target, 1);
+    change_use(&mut ctx.world, &ctx.services, f, target, 1);
     consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     assert_eq!(ctx.world.get::<InputStore>().held(f, input.good), 0);
     assert!(qty > 0);
@@ -571,9 +570,7 @@ fn repurposing_keeps_units_that_do_not_fit_at_market() {
         fes_sim::stats::Account::Facility(f as i32),
         room - 1
     ));
-    ctx.world
-        .get_mut::<FacilityTable>()
-        .change_use(f, target, 1);
+    change_use(&mut ctx.world, &ctx.services, f, target, 1);
     consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
     let left = ctx.world.get::<InputStore>().held(f, input.good);
     assert_eq!(left, held - 1);

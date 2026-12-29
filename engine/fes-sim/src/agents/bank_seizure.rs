@@ -7,7 +7,7 @@ use super::asset_prices::{
 use super::balance_sheet::{margin_shortfall, nation_continent};
 use super::bank_system::{Bank, CollateralKind, CollateralSeized};
 use super::banks::{AuctionTable, BankState};
-use super::cargo::{guild_hall_of, warehouse_holder, CargoTable, PLAYER_CART};
+use super::cargo::{guild_hall_city, warehouse_holder, CargoTable, PLAYER_CART};
 use super::facilities::{FacilityTable, MODE_AUTOMATED, OWNER_BANK, OWNER_PLAYER};
 use super::groups::GroupTable;
 use super::land::LandState;
@@ -326,10 +326,9 @@ impl Bank<'_> {
             if self.owed(l) <= 0 {
                 break;
             }
-            let Some(guild) = guild_hall_of(holder) else {
+            let Some(city) = guild_hall_city(holder) else {
                 continue;
             };
-            let city = self.world.get::<GroupTable>().node[guild as usize];
             let value = self.sell_cargo(l, holder, city);
             if value > 0 {
                 self.publish_seized(l, CollateralKind::WarehouseCargo, -1, value);

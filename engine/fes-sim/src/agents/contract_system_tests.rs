@@ -6,6 +6,9 @@ use crate::SimulationBuilder;
 use fes_core::testing::flat_free_data_dir;
 use fes_data::FileDataSource;
 
+#[path = "contract_system_tests/carriers.rs"]
+mod carriers;
+
 fn delivery_world() -> crate::Simulation {
     let source = FileDataSource::new(flat_free_data_dir());
     SimulationBuilder::from_data(&source, 1)
@@ -213,7 +216,7 @@ fn signing_world(workers: usize) -> crate::Simulation {
 }
 
 /// `run` on a signer of `signing_world`, as the year's signing starts.
-fn with_signer<R>(workers: usize, run: impl FnOnce(&mut Signer<'_>) -> R) -> R {
+pub(super) fn with_signer<R>(workers: usize, run: impl FnOnce(&mut Signer<'_>) -> R) -> R {
     let mut sim = signing_world(workers);
     let ctx = sim.context_mut();
     let db = std::sync::Arc::clone(&ctx.services.database);

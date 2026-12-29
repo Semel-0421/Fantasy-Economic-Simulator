@@ -345,6 +345,23 @@ struct GapScan {
     hint: i64,
 }
 
+fn price_index(ctx: &SimContext, node: i32) -> i64 {
+    let continent = ctx.services.get::<NodeTable>().continent[node as usize];
+    ctx.world.get::<CurrencyState>().price_index[continent as usize].raw()
+}
+
+fn anchor_price(ctx: &SimContext, node: i32, cell: usize) -> i64 {
+    let markets = ctx.world.get::<MarketStore>();
+    let base = i64::from(markets.good_base_price[markets.cell_good[cell] as usize]);
+    Fx::round_shift(base.wrapping_mul(price_index(ctx, node)))
+}
+
+/// What the goods of a cell sell for over a contract's term.
+fn settled_price(ctx: &SimContext, node: i32, cell: usize) -> i64 {
+    let price = i64::from(ctx.world.get::<MarketStore>().price[cell]);
+    price.min(anchor_price(ctx, node, cell))
+}
+
 impl Signer<'_> {
     fn db(&self) -> &GameDatabase {
         &self.ctx.services.database
@@ -363,9 +380,7 @@ impl Signer<'_> {
     }
 
     fn index_of(&self, node: i32) -> i64 {
-        self.ctx.world.get::<CurrencyState>().price_index
-            [self.nodes().continent[node as usize] as usize]
-            .raw()
+        price_index(self.ctx, node)
     }
 
     /// What a market takes a week: its households at the settled price, or what left it lately.
@@ -389,13 +404,11 @@ impl Signer<'_> {
     }
 
     fn anchor_of(&self, node: i32, cell: usize) -> i64 {
-        let markets = self.markets();
-        let base = i64::from(markets.good_base_price[markets.cell_good[cell] as usize]);
-        Fx::round_shift(base.wrapping_mul(self.index_of(node)))
+        anchor_price(self.ctx, node, cell)
     }
 
     fn settled_price(&self, node: i32, cell: usize) -> i64 {
-        i64::from(self.markets().price[cell]).min(self.anchor_of(node, cell))
+        settled_price(self.ctx, node, cell)
     }
 
     /// C# `Sign`: the widest net gap in the nation not yet under contract (R-44).

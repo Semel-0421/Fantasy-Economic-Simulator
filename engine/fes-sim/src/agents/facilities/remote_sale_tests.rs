@@ -29,6 +29,9 @@ use fes_core::testing::{fullscale_data_dir, written_roads_data_dir};
 use fes_core::{Fx, SimDetail};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
+#[path = "remote_sale_tests/carriers.rs"]
+mod carriers;
+
 fn facility_sim(mode: i32) -> Simulation {
     sale_sim(mode, FileDataSource::new(written_roads_data_dir()))
 }
@@ -474,31 +477,6 @@ impl SaleRig {
         )
         .expect("funded households buy the local shelf");
         UNITS - sale.unfilled
-    }
-}
-
-#[test]
-fn quarterly_facility_sale_freight_changes_the_winning_destination() {
-    for mode in [1, 2] {
-        for (expensive, destination) in [(false, 0), (true, 1)] {
-            let mut rig = SaleRig::new(mode, 10_000_000);
-            rig.provider(KIND_CARRIER, rig.origin, 10_000_000);
-            let ctx = rig.sim.context_mut();
-            ctx.world.get_mut::<MarketStore>().price[rig.destinations[1].1] = 180_000;
-            let routes = ctx.services.get_mut::<RouteTable>();
-            routes.base_fee.fill(0);
-            routes.base_fee[rig.destinations[0].2 as usize] = if expensive { 800_000 } else { 0 };
-            rig.finance();
-            let world = rig.sim.world();
-            let contracts = world.get::<ContractTable>();
-            let (id, terms) = contracts.intermediation.carriage.iter().next().unwrap();
-            assert_eq!(terms.shipper, rig.owner());
-            assert_eq!(
-                contracts.detailed_carriage[id].destination,
-                rig.destinations[destination].0
-            );
-            assert_eq!(rig.shelf(rig.cell), UNITS - terms.signed_units);
-        }
     }
 }
 

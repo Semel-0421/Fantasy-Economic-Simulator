@@ -39,9 +39,10 @@ fn operating_cash_converts_the_net_of_foreign_proceeds_and_withholding() {
 
 #[test]
 fn facility_escrow_cash_moves_out_of_group_only_when_paid_to_an_outsider() {
-    use crate::agents::requests::{request_id, settle::pay_detached, NewRequest, Poster, Request};
+    use crate::agents::requests::{least::open_entry, settle::pay_detached};
+    use crate::agents::requests::{request_id, NewRequest, Poster};
     use crate::agents::RequestBoard;
-    use crate::stats::{set_facility_group, transfer};
+    use crate::stats::set_facility_group;
     use fes_core::GoodId;
 
     let mut sim = fixture();
@@ -52,7 +53,7 @@ fn facility_escrow_cash_moves_out_of_group_only_when_paid_to_an_outsider() {
     ctx.world.get_mut::<FacilityTable>().cash[0] = 100;
     let opening = balance_sheets(ctx)[0].cash;
     let poster = Poster::Facility(0);
-    let request = Request::new(NewRequest {
+    let request = NewRequest {
         poster,
         node,
         good: 0,
@@ -61,22 +62,10 @@ fn facility_escrow_cash_moves_out_of_group_only_when_paid_to_an_outsider() {
         reward: 15,
         posted: ctx.turn(),
         deadline: ctx.turn() + 2,
-    });
+    };
     let escrow = Account::RequestEscrow(request_id(poster, request.good));
-    let row = ctx.world.get_mut::<RequestBoard>().push(Request {
-        escrow: 0,
-        ..request
-    });
-    assert_eq!(
-        transfer(
-            &mut ctx.world,
-            Account::Facility(0),
-            escrow,
-            30,
-            TransferKind::Deposit
-        ),
-        30
-    );
+    let paid = [(Account::Facility(0), 30)];
+    let row = open_entry(&mut ctx.world, &ctx.services, request, &paid).unwrap();
     assert_eq!(balance_sheets(ctx)[0].cash, opening);
     let amount = ctx.world.get_mut::<RequestBoard>().deliver(row, 1);
     let household = Account::Households(ctx.world.household_account_node(node));

@@ -1,6 +1,7 @@
 //! Phases, systems and the turn pipeline (C# `Core/Pipeline.cs`).
 use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::{hiring::Conversion, tax::settle_weekly_company_tax};
+use crate::agents::regional_guilds::books as guild_books;
 use crate::context::SimContext;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::error::SimError;
@@ -291,6 +292,7 @@ fn close_public_books(ctx: &mut SimContext) {
     ctx.timed("finish:trade_books", crate::agents::trade_books::close_week);
     ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
     ctx.timed("finish:local_rule", crate::agents::local_rule::close_week);
+    ctx.timed("finish:guild_books", guild_books::close_week);
 }
 
 /// Close period statistics after the final dispatch while the clock still names this turn.

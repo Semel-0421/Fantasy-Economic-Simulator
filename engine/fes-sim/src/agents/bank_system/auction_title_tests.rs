@@ -4,10 +4,11 @@ use crate::agents::facilities::OWNER_BANK;
 use crate::agents::money_ledger::family_at;
 use crate::agents::private_banks::{deposits::CustodyTable, fund::FundTable};
 use crate::agents::requests::settle::land_flights;
-use crate::agents::requests::{NewRequest, Poster, Request};
+use crate::agents::requests::{NewRequest, Poster};
 use crate::agents::BillRoom;
 use crate::economy::markets::{InventoryBasis, LotFill};
 use crate::economy::{HouseholdCash, MarketStore};
+use crate::testing::requests::post_funded;
 use crate::{Simulation, SimulationBuilder};
 use fes_core::{testing::free_data_dir, QualityGrade};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
@@ -54,20 +55,22 @@ pub(super) fn pledged_bill(rig: &mut Rig) -> u64 {
 /// A request of the facility with one unit on its way until turn 9.
 pub(super) fn flying_request(rig: &mut Rig) {
     let node = rig.sim.world().get::<FacilityTable>().node[rig.f];
-    let request = Request::new(NewRequest {
+    let request = NewRequest {
         poster: Poster::Facility(rig.f as i32),
         node,
         good: 0,
         min_grade: QualityGrade::Low,
-        quantity: 2,
-        reward: 0,
+        quantity: 1,
+        reward: 1,
         posted: 0,
         deadline: 9,
-    });
+    };
     let world = &mut rig.sim.context_mut().world;
+    // Paid by others: the facility itself may be failing.
+    let r = post_funded(world, request, Account::Households(node));
+    world.journal.clear();
     let board = world.get_mut::<RequestBoard>();
-    let r = board.push(request);
-    assert_eq!(board.send_flight(r, 1, node, 9), Some(0));
+    assert_eq!(board.send_flight(r, 1, node, 9), Some(1));
 }
 
 /// A bank-held facility with a due auction, a funded local family and unsold output on the shelf.

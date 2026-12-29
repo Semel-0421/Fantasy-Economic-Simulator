@@ -3,8 +3,9 @@ use super::figures::RowFigures;
 use super::rig::{Firm, OPENING};
 use super::CapitalDebt;
 use crate::agents::intermediation::{Debt, DebtKind};
-use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+use crate::agents::requests::{NewRequest, Poster, RequestBoard};
 use crate::stats::Account;
+use crate::testing::requests::post_funded;
 use fes_core::QualityGrade;
 
 /// (loss, own capital left, profit) of a row.
@@ -67,8 +68,7 @@ fn a_bond_and_a_deposit_count_as_coins_set_aside() {
     let row = firm.rows[0];
     let home = firm.world().get::<crate::agents::AgentTable>().home[row as usize];
     assert_eq!(firm.assets(0).set_aside, 0);
-    let board = firm.world_mut().get_mut::<RequestBoard>();
-    let request = board.push(Request::new(NewRequest {
+    let new = NewRequest {
         poster: Poster::Town(home),
         node: home,
         good: 0,
@@ -77,7 +77,9 @@ fn a_bond_and_a_deposit_count_as_coins_set_aside() {
         reward: 3,
         posted: OPENING,
         deadline: OPENING + 4,
-    }));
+    };
+    let request = post_funded(firm.world_mut(), new, Account::Noble(home));
+    let board = firm.world_mut().get_mut::<RequestBoard>();
     assert!(board.take_lot(request, row, 2, 17, home));
     let table = firm.table_mut();
     let quantity = |column: &mut Vec<i32>, value| column.push(value);

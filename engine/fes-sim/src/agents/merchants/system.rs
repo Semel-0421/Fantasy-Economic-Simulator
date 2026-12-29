@@ -12,7 +12,9 @@ use super::exits::{
     waits::end_held_arrivals,
     BankruptcyCause,
 };
-use super::job::{DetailedJob, JobGroups, JobPlaces, JobRules, JobState, Scratch};
+use super::job::{
+    DetailedJob, GuildOf, JobGroups, JobPlaces, JobRules, JobState, OrderTax, Scratch,
+};
 use super::needs::refresh_needs;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
@@ -24,6 +26,7 @@ use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::local_rule::toll::refresh_tolls;
 use crate::agents::private_banks::resolution::resting;
 use crate::agents::regional_guilds::{guild_region, GuildIndex};
+use crate::agents::requests::Request;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::{
@@ -457,7 +460,12 @@ impl MerchantSystem {
                 company_period(&ctx.world, actor, ctx.turn())
                     .is_some_and(|period| period.taxpayer == Account::Group(group))
             };
-            let groups = groups_of(ctx, statics, traits, &in_company_tax);
+            let guilds = GuildIndex::of(ctx.world.get());
+            let data = (ctx.services.get(), &*ctx.services.database);
+            let guild_of = |facility: i32| guilds.member_of(&ctx.world, data, facility as usize);
+            let order_tax = |q: &Request, coins| q.luxury_tax(&ctx.world, &ctx.services, coins);
+            let orders = (&guild_of as _, &order_tax as _);
+            let groups = groups_of(ctx, statics, traits, &in_company_tax, orders);
             DetailedJob {
                 r: &rules,
                 p: &places,
@@ -896,6 +904,7 @@ fn groups_of<'a>(
     statics: &'a Statics,
     traits: &'a MerchantTraitTable,
     in_company_tax: &'a dyn Fn(Account, i32) -> bool,
+    (guild_of, order_tax): (GuildOf<'a>, OrderTax<'a>),
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
     let facilities = ctx.world.get::<crate::agents::FacilityTable>();
@@ -909,6 +918,8 @@ fn groups_of<'a>(
         companies: &agents.group,
         facility_companies: &facilities.group,
         in_company_tax,
+        guild_of,
+        order_tax,
         association: &agents.association,
         mode: &agents.mode,
         scale: &agents.scale,

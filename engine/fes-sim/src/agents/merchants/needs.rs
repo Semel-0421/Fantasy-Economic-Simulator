@@ -2,7 +2,9 @@
 //! week at the price that nothing at hand covers (their stores, the stock, this week's supply).
 //! Arriving merchants sell into it first. A pure function of saved state, refreshed every turn.
 use crate::context::SimContext;
-use crate::economy::pricing::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
+use crate::economy::pricing::demand::{
+    cell_base, weekly_memo, CurveMemo, DemandParams, WeeklyWish,
+};
 use crate::economy::pricing::fresh::FreshGroups;
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore};
@@ -18,7 +20,8 @@ pub fn refresh_needs(ctx: &SimContext, units: &mut Vec<i64>, memos: &mut [&mut C
     #[cfg(feature = "testing")]
     {
         let mut expected = Vec::new();
-        household_wish(ctx, &mut expected, &mut CurveMemo::default(), |_, _| sells);
+        let part = |_, _| sells.then_some(WishPart::Necessities);
+        household_wish(ctx, &mut expected, &mut CurveMemo::default(), part);
         assert_eq!(*units, expected, "household wish of the merchant needs");
     }
     let markets = ctx.world.get::<MarketStore>();
@@ -55,6 +58,23 @@ const AT_HAND_CHUNK: usize = 4096;
 /// Markets in one piece of the parallel wish.
 const WISH_CHUNK: usize = 32;
 
+/// Which units of a cell's wish are asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WishPart {
+    /// What is bought as a necessity: nothing of a good bought as a luxury alone.
+    Necessities,
+    Whole,
+}
+
+impl WishPart {
+    fn of(self, wish: WeeklyWish) -> i64 {
+        match self {
+            Self::Necessities => wish.met,
+            Self::Whole => wish.units,
+        }
+    }
+}
+
 /// What a household wish reads, shared by the threads that work it out.
 struct WishReaders<'a> {
     ctx: &'a SimContext,
@@ -77,13 +97,13 @@ impl<'a> WishReaders<'a> {
         }
     }
 
-    /// The wish of market `n`'s cells, in cell order: 0 for a cell `include(n, cell)` refuses
-    /// or that is bought mostly as a luxury.
+    /// The wish of market `n`'s cells, in cell order: the part `include(n, cell)` asks for, 0 for
+    /// a cell it refuses.
     fn market(
         &self,
         memo: &mut CurveMemo,
         n: usize,
-        include: impl Fn(usize, usize) -> bool,
+        include: impl Fn(usize, usize) -> Option<WishPart>,
     ) -> Vec<i64> {
         let db = &self.ctx.services.database;
         let config = &db.config;
@@ -96,17 +116,17 @@ impl<'a> WishReaders<'a> {
         let necessity = self.population.necessity_weight(n, level, config).raw();
         let luxury = self.population.luxury_weight(n, level, config).raw();
         for (c, slot) in (start..end).zip(cells.iter_mut()) {
-            if !include(n, c) {
+            let Some(part) = include(n, c) else {
                 continue;
-            }
+            };
             let groups = self.ctx.world.get::<FreshGroups>();
             if let Some(wish) = groups.wish(c, &self.demand, Some(memo), markets.price[c]) {
-                *slot = wish.met;
+                *slot = part.of(wish);
                 continue;
             }
             let good = markets.cell_good[c] as usize;
             let share = luxury_share(config, &db.goods[good]).raw();
-            if share >= Fx::ONE_RAW {
+            if part == WishPart::Necessities && share >= Fx::ONE_RAW {
                 continue;
             }
             let def = &db.goods[good];
@@ -118,7 +138,7 @@ impl<'a> WishReaders<'a> {
                 Fx::ONE_RAW,
                 index,
             );
-            *slot = weekly_memo(
+            *slot = part.of(weekly_memo(
                 &self.demand,
                 memo,
                 base,
@@ -127,8 +147,7 @@ impl<'a> WishReaders<'a> {
                 share,
                 necessity,
                 luxury,
-            )
-            .met;
+            ));
         }
         cells
     }
@@ -169,7 +188,7 @@ fn household_wish_parallel(
         &mut memos[..workers.max(1)],
         |memo, _, &n| {
             if sells {
-                r.market(memo, n, |_, _| true)
+                r.market(memo, n, |_, _| Some(WishPart::Necessities))
             } else {
                 vec![0; r.markets.market_cell_count[n] as usize]
             }
@@ -179,13 +198,12 @@ fn household_wish_parallel(
 }
 
 /// Fills `wish` (one entry per market cell) with the units a cell's households wish to buy this
-/// week at its price, for the cells `include(market, cell)` accepts and that are bought mostly as
-/// necessities; 0 for the rest.
+/// week at its price: the part `include(market, cell)` asks for, 0 where it asks for none.
 pub fn household_wish(
     ctx: &SimContext,
     wish: &mut Vec<i64>,
     memo: &mut CurveMemo,
-    include: impl Fn(usize, usize) -> bool,
+    include: impl Fn(usize, usize) -> Option<WishPart>,
 ) {
     let r = WishReaders::new(ctx);
     memo.prepare(&r.demand);

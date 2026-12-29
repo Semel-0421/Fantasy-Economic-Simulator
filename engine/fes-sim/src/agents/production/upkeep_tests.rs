@@ -1,8 +1,9 @@
 use super::*;
 use crate::agents::facilities::{NewFacility, MODE_AUTOMATED, OWNER_PLAYER};
-use crate::agents::requests::{NewRequest, Request};
+use crate::agents::requests::NewRequest;
 use crate::economy::HouseholdCash;
 use crate::stats::{Account, TransferKind};
+use crate::testing::requests::post_funded;
 use fes_core::{testing::free_data_dir, QualityGrade};
 use fes_data::{FileDataSource, MapDef};
 
@@ -92,18 +93,18 @@ fn recovered_escrow_can_cover_payroll_before_bankruptcy() {
     let nodes = crate::world::build_nodes(&MapDef::load(&source).unwrap(), &db.config).unwrap();
     let mut world = payroll_world(1, 3);
     let poster = Poster::Facility(0);
-    world
-        .get_mut::<RequestBoard>()
-        .push(Request::new(NewRequest {
-            poster,
-            node: 0,
-            good: 0,
-            min_grade: QualityGrade::Low,
-            quantity: 1,
-            reward: 2,
-            posted: 0,
-            deadline: 1,
-        }));
+    let new = NewRequest {
+        poster,
+        node: 0,
+        good: 0,
+        min_grade: QualityGrade::Low,
+        quantity: 1,
+        reward: 2,
+        posted: 0,
+        deadline: 1,
+    };
+    post_funded(&mut world, new, Account::Facility(0));
+    world.journal.clear();
     let mut refunds = Vec::new();
     Upkeep {
         db: &db,

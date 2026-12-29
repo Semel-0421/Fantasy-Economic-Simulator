@@ -4,6 +4,7 @@
 //! time. Until then they are reserved on the request, so merchants and the next week's flow do not
 //! fill them twice. A flight carries what it needs to land even when its request has been closed
 //! or swept away meanwhile.
+use super::tally::FILLED;
 use super::{Poster, RequestBoard};
 use crate::economy::markets::InventoryBasis;
 use crate::world::{EditLog, SettlementEdits};
@@ -108,7 +109,8 @@ impl RequestBoard {
         let coins = (q.reward * qty).min(q.escrow);
         q.open -= qty;
         q.reserved += qty;
-        q.escrow -= coins;
+        q.take_out(coins);
+        self.tally.units(q.guild, FILLED, qty);
         let flight = Flight {
             request: r as i32,
             poster: q.poster,

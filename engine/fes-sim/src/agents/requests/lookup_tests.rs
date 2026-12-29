@@ -7,6 +7,9 @@ use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use std::path::PathBuf;
 
+/// A week in which every entry of these tests is read.
+const LATER: i32 = 100;
+
 fn world(dir: PathBuf, seed: u64) -> Simulation {
     let source = FileDataSource::new(dir);
     let mut db = GameDatabase::load(&source).unwrap();
@@ -47,7 +50,9 @@ fn check_visible(board: &RequestBoard, sim: &Simulation, caps: &[i32]) {
     for node in 0..sim.context().services.get::<NodeTable>().count() as i32 {
         for &cap in caps {
             assert_eq!(
-                board.visible_from(node, reach, cap).collect::<Vec<_>>(),
+                board
+                    .visible_from(node, reach, cap, LATER)
+                    .collect::<Vec<_>>(),
                 full_scan(board, reach, node, cap),
                 "node={node}, cap={cap}"
             );
@@ -83,6 +88,7 @@ fn synthetic(nodes: usize) -> RequestBoard {
                 q.escrow = 0;
             }
             2 => {
+                (q.open, q.escrow) = (0, 0);
                 q.closed = true;
             }
             _ => {}
@@ -182,6 +188,7 @@ fn withdrawal_keeps_board_order_across_goods_and_duplicate_keys() {
                 node: q.node,
                 good: q.good,
                 coins: q.escrow,
+                purse_part: q.purse_part,
                 units: q.outstanding(),
             })
             .collect();
@@ -218,15 +225,18 @@ fn topups_and_flights_update_the_lookups() {
         deadline: 10,
     }));
     assert_eq!(board.reserve(r, 10), 10);
-    assert_eq!(board.visible_from(0, reach, 0).count(), 0);
+    assert_eq!(board.visible_from(0, reach, 0, LATER).count(), 0);
     assert_eq!(board.find(Poster::Facility(0), 0), Some(r));
     board.update_request(r, |q| {
         q.open += 3;
         q.escrow += 6;
     });
-    assert_eq!(board.visible_from(0, reach, 0).collect::<Vec<_>>(), vec![r]);
+    assert_eq!(
+        board.visible_from(0, reach, 0, LATER).collect::<Vec<_>>(),
+        vec![r]
+    );
     assert_eq!(board.send_flight(r, 3, 0, 2), Some(6));
-    assert_eq!(board.visible_from(0, reach, 0).count(), 0);
+    assert_eq!(board.visible_from(0, reach, 0, LATER).count(), 0);
     assert_eq!(board.take_arrived(2).len(), 1);
     assert_eq!(board.find(Poster::Facility(0), 0), Some(r));
     assert_eq!(board.deliver(r, 10), 20);

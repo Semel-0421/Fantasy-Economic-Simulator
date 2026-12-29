@@ -3,6 +3,7 @@
 //! it at the request's node, like the escrow). It goes back to the taker with the payment, or to the
 //! poster when the lot is not delivered; coins that cannot reach their owner inside the board wait
 //! in `owed` until `settle::pay_owed` credits them.
+use super::purse::split_back;
 use super::{Poster, RequestBoard};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
@@ -28,7 +29,8 @@ pub enum Payee {
     Group(i32),
     /// The player: the bond back, in the coins of this continent.
     Player(i32),
-    /// A poster: a forfeited bond. `payer` is the paying house of a town's request (-1 otherwise).
+    /// A poster: a forfeited bond. `payer` is the paying house of a town's request, -1 for its
+    /// households.
     Poster { poster: Poster, payer: i32 },
 }
 
@@ -162,20 +164,21 @@ impl RequestBoard {
         })
     }
 
-    /// Credits the poster of a request with forfeited bond coins (they wait in `owed`).
+    /// Credits the poster of a request with forfeited bond coins (they wait in `owed`): those who
+    /// pay for it by their parts of its account.
     pub fn forfeit_to_poster(&mut self, request: usize, coins: i64) {
-        if coins <= 0 {
-            return;
-        }
         let q = self.requests[request];
-        self.owed.push(Owed {
-            to: Payee::Poster {
-                poster: q.poster,
-                payer: q.payer,
-            },
-            coins,
-            node: q.node,
-        });
+        let (households, house) = split_back(coins, q.purse_part, q.escrow);
+        for (payer, coins) in [(-1, households), (q.payer, house)] {
+            if coins > 0 {
+                let to = Payee::Poster {
+                    poster: q.poster,
+                    payer,
+                };
+                let node = q.node;
+                self.owed.push(Owed { to, coins, node });
+            }
+        }
     }
 
     /// Takes the coins the board owes out of the queue.
@@ -202,12 +205,11 @@ impl RequestBoard {
                 continue;
             }
             let lot = self.lots.remove(i);
-            let to = if forfeit {
-                Payee::Poster {
-                    poster: q.poster,
-                    payer: q.payer,
-                }
-            } else if lot.group == super::player::PLAYER_GROUP {
+            if forfeit {
+                self.forfeit_to_poster(r, lot.bond);
+                continue;
+            }
+            let to = if lot.group == super::player::PLAYER_GROUP {
                 Payee::Player(lot.source.max(0))
             } else {
                 Payee::Group(lot.group)

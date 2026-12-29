@@ -140,6 +140,12 @@ impl InputStore {
             .map_or(0, |s| s.cap)
     }
 
+    /// What still fits under the cap of `line`'s slot, which every grade held counts against:
+    /// production takes any of them.
+    pub fn room_under(&self, facility: usize, line: i32) -> i64 {
+        (self.cap(facility, line) - self.held_in_any_grade(facility, line)).max(0)
+    }
+
     fn slot_mut(&mut self, facility: usize, good: i32) -> &mut Slot {
         if self.rows.len() <= facility {
             self.rows.resize_with(facility + 1, Vec::new);
@@ -184,8 +190,7 @@ impl InputStore {
         qty.max(0) - put
     }
 
-    /// `add_with_basis` for `good`, any grade of `line`'s base, under the cap of `line`'s slot,
-    /// which every grade held counts against.
+    /// `add_with_basis` for `good`, any grade of `line`'s base, as far as `room_under` goes.
     pub fn add_under(
         &mut self,
         facility: usize,
@@ -194,8 +199,7 @@ impl InputStore {
         qty: i64,
         basis: Option<InventoryBasis>,
     ) -> i64 {
-        let held = self.held_in_any_grade(facility, line);
-        let put = qty.max(0).min((self.cap(facility, line) - held).max(0));
+        let put = qty.max(0).min(self.room_under(facility, line));
         self.slot_mut(facility, good).put(put, qty, basis);
         qty.max(0) - put
     }

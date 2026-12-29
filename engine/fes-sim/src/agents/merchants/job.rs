@@ -9,7 +9,7 @@ use crate::agents::cargo::{CargoBasis, CargoLot};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::local_rule::toll::TollsTaken;
 use crate::agents::private_banks::PrivateBanks;
-use crate::agents::requests::RequestBoard;
+use crate::agents::requests::{Request, RequestBoard};
 use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::InputStore;
 use crate::economy::markets::InventoryBasis;
@@ -136,6 +136,12 @@ pub struct LevelLimits {
     pub upkeep: i64,
 }
 
+/// The guild a facility belongs to.
+pub(super) type GuildOf<'a> = &'a dyn Fn(i32) -> Option<i32>;
+
+/// The luxury tax in coins an order pays for goods, and who gets it (`Request::luxury_tax`).
+pub(super) type OrderTax<'a> = &'a dyn Fn(&Request, i64) -> (i64, Account);
+
 /// Read-only group columns and per-trait and per-vehicle tables (C# `SetTraits`, `SetGroups`).
 pub struct JobGroups<'a> {
     pub home: &'a [i32],
@@ -143,6 +149,8 @@ pub struct JobGroups<'a> {
     pub group_kinds: &'a [u8],
     pub facility_companies: &'a [i32],
     pub in_company_tax: &'a dyn Fn(Account, i32) -> bool,
+    pub guild_of: GuildOf<'a>,
+    pub order_tax: OrderTax<'a>,
     /// Each group's node, whose currency its cash is held in.
     pub group_nodes: &'a [i32],
     pub facility_nodes: &'a [i32],
@@ -588,14 +596,17 @@ impl DetailedJob<'_> {
             for lot in lots {
                 self.deposit_direct_cargo(node, good, cell, lot);
             }
-            self.s.deposited_owned[cell] = self.s.deposited_owned[cell].saturating_add(units);
             blocked |= units < due;
         }
         blocked
     }
 
     fn deposit_direct_cargo(&mut self, node: i32, good: i32, cell: usize, lot: CargoLot) {
+        self.observe_unload(node, good, lot);
         let owner = lot.title().expect("direct load has title");
+        let Some(lot) = self.fill_orders_with((node, good), owner, lot) else {
+            return;
+        };
         assert!(self.s.lots.deposit(
             cell,
             owner,
@@ -607,7 +618,7 @@ impl DetailedJob<'_> {
         if self.carriage_currency(owner) != self.p.continent[u(node)] {
             self.s.lots.reserve_for_foreign_settlement(cell, owner);
         }
-        self.observe_unload(node, good, lot);
+        self.s.deposited_owned[cell] = self.s.deposited_owned[cell].saturating_add(lot.units);
     }
 
     pub(super) fn has_cargo(&self, a: usize) -> bool {

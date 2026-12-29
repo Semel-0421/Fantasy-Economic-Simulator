@@ -6,11 +6,13 @@ use crate::common;
 use common::{continent_count, continent_money, sample_config};
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use fes_sim::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
-use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+use fes_sim::agents::requests::least::open_entry;
+use fes_sim::agents::requests::{NewRequest, Poster, RequestBoard};
 use fes_sim::agents::{
     AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, InputStore,
 };
 use fes_sim::economy::MarketStore;
+use fes_sim::stats::Account;
 use fes_sim::world::{NodeTable, RoadDistances};
 use fes_sim::Simulation;
 
@@ -24,14 +26,14 @@ const SMALL: [&str; 5] = [
     "merchants.village.max_weight,20",
 ];
 
-struct Scene {
-    sim: Simulation,
-    f: usize,
-    good: i32,
-    source: i32,
+pub(crate) struct Scene {
+    pub(crate) sim: Simulation,
+    pub(crate) f: usize,
+    pub(crate) good: i32,
+    pub(crate) source: i32,
     /// Road turns from the source to the poster.
-    turns: i32,
-    money0: Vec<i64>,
+    pub(crate) turns: i32,
+    pub(crate) money0: Vec<i64>,
 }
 
 fn find_one_input_facility(sim: &Simulation) -> (usize, i32) {
@@ -125,7 +127,13 @@ fn idle_automated_groups(sim: &mut Simulation, groups: usize, source: i32) {
 
 /// Every node aggregate; a request for `quantity` units at a facility; `groups` identical idle
 /// groups at a source market `min_turns`..3 road turns away that stocks `stock` units of the good.
-fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i32) -> Scene {
+pub(crate) fn scene(
+    extra: &[&str],
+    quantity: i64,
+    stock: i32,
+    groups: usize,
+    min_turns: i32,
+) -> Scene {
     let mut config = vec!["facility.dividend_permille,0", "lod.mode,2"];
     config.extend_from_slice(extra);
     let mut sim = common::build(&sample_config(&config), 42);
@@ -147,20 +155,21 @@ fn scene(extra: &[&str], quantity: i64, stock: i32, groups: usize, min_turns: i3
     }
     let turn = sim.context().turn();
     let reward = price * 4;
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] -= reward * quantity;
-    sim.context_mut()
-        .world
-        .get_mut::<RequestBoard>()
-        .push(Request::new(NewRequest {
-            poster: Poster::Facility(f as i32),
-            node,
-            good,
-            min_grade: fes_core::GoodId(good).grade(),
-            quantity,
-            reward,
-            posted: turn,
-            deadline: turn + 12,
-        }));
+    let new = NewRequest {
+        poster: Poster::Facility(f as i32),
+        node,
+        good,
+        min_grade: fes_core::GoodId(good).grade(),
+        quantity,
+        reward,
+        posted: turn - 1,
+        deadline: turn + 12,
+    };
+    let paid = [(Account::Facility(f as i32), reward * quantity)];
+    if quantity > 0 {
+        let ctx = sim.context_mut();
+        open_entry(&mut ctx.world, &ctx.services, new, &paid).expect("a paid entry");
+    }
     let money0 = money(&sim);
     Scene {
         sim,
@@ -188,7 +197,7 @@ fn assert_money(s: &Scene, what: &str) {
     assert_eq!(s.money0, money(&s.sim), "{what}");
 }
 
-fn in_flight(s: &Scene) -> i64 {
+pub(crate) fn in_flight(s: &Scene) -> i64 {
     mine(s).iter().map(|fl| fl.qty).sum()
 }
 
@@ -221,6 +230,14 @@ fn aggregate_fill_takes_real_stock() {
         .unwrap();
     assert_eq!(s.sim.world().get::<MarketStore>().owned_units(cell), 0);
     assert_money(&s, "after departure");
+}
+
+#[test]
+fn aggregate_fill_sends_nothing_to_a_store_full_of_another_grade() {
+    let mut s = scene(&[], 20, 6, 1, 1);
+    common::overfill_with_another_grade(&mut s.sim, s.f, s.good);
+    step(&mut s);
+    assert_eq!(in_flight(&s), 0);
 }
 
 /// Plan 4m Task 3A: a nation's lot on the source market fills a request on its continent.
@@ -500,6 +517,18 @@ fn aggregate_fill_arrives_after_travel() {
     }
     assert!(held(&s) >= fl.qty, "the goods reached the poster's store");
     assert_money(&s, "after arrival");
+}
+
+#[test]
+fn a_flight_lands_beside_a_store_that_another_grade_has_filled() {
+    let mut s = scene(&[], 20, 6, 1, 1);
+    step(&mut s);
+    assert_eq!(in_flight(&s), 6);
+    common::overfill_with_another_grade(&mut s.sim, s.f, s.good);
+    for _ in 0..s.turns {
+        step(&mut s);
+    }
+    assert_eq!((in_flight(&s), held(&s)), (0, 0));
 }
 
 #[test]

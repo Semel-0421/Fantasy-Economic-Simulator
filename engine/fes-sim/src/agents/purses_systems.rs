@@ -5,7 +5,7 @@ use super::intermediation::agency::{self, ShelfSale};
 use super::labor::LaborState;
 use super::money_ledger::state_account;
 use super::purses::PurseState;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::pricing::MarketReservations;
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -15,12 +15,20 @@ use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{
     record_goods, transfer_from_buffer, Account, GoodsRecord, Record, TransferKind,
 };
-use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::world::{NodeTable, WorldState};
 use fes_core::Fx;
 
-/// C# `HouseholdCash.LuxuryTax`: what a node paid beyond the week's necessities, taxed.
-fn luxury_tax(spent: i64, desired_necessity: i64, rate_raw: i64) -> i64 {
-    Fx::mul_int_clamped((spent - desired_necessity).max(0), rate_raw)
+/// C# `HouseholdCash.LuxuryTax`: the tax on what the households of a node paid, in shops or for an
+/// order, beyond necessities, and the account that gets it.
+pub(crate) fn luxury_tax(
+    services: &Services,
+    node: i32,
+    spent: i64,
+    necessity: i64,
+) -> (i64, Account) {
+    let rate = services.database.config.luxury_tax.raw();
+    let due = Fx::mul_int_clamped((spent - necessity).max(0), rate);
+    (due, state_account(services.get(), services.get(), node))
 }
 
 /// `agents.household_spending`.
@@ -53,7 +61,6 @@ pub(crate) fn settle_spending(
     mut reservations: Option<&mut MarketReservations>,
 ) {
     let turn = ctx.turn();
-    let rate = ctx.services.database.config.luxury_tax.raw();
     let cash = ctx.world.get_mut::<HouseholdCash>();
     if cash.consumption_sales.is_empty() {
         return;
@@ -62,14 +69,16 @@ pub(crate) fn settle_spending(
     let sales = std::mem::take(&mut cash.consumption_sales);
     let mut local = Vec::with_capacity(spent.len());
     let mut tax = Vec::with_capacity(spent.len());
+    let mut receivers = Vec::with_capacity(spent.len());
     for (node, &amount) in spent.iter().enumerate() {
         cash.spent_year[node] += amount;
         let own = (amount - cash.reach_out[node]).max(0);
         local.push(own);
-        tax.push(luxury_tax(amount, cash.desired_necessity[node], rate).clamp(0, own));
+        let necessity = cash.desired_necessity[node];
+        let (due, receiver) = luxury_tax(&ctx.services, node as i32, amount, necessity);
+        tax.push(due.clamp(0, own));
+        receivers.push(receiver);
     }
-    let nodes = ctx.services.get::<NodeTable>();
-    let banks = ctx.services.get::<NodeBanks>();
     let mut domestic_tax = tax.clone();
     let sales: Vec<_> = sales
         .into_iter()
@@ -94,7 +103,7 @@ pub(crate) fn settle_spending(
                 &mut ctx.world,
                 Record {
                     payer: Account::Households(node as i32),
-                    payee: state_account(nodes, banks, node as i32),
+                    payee: receivers[node],
                     amount,
                     kind: TransferKind::Tax,
                     turn,

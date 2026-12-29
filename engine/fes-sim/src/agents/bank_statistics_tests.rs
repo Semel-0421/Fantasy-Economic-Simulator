@@ -571,7 +571,7 @@ fn merchant_foreclosure_counts_funded_unload_and_releases_its_basis() {
 
 #[test]
 fn a_funded_bid_waits_for_the_previous_operators_paid_delivery() {
-    use crate::agents::requests::{NewRequest, Poster, Request};
+    use crate::agents::requests::{NewRequest, Poster};
     let mut sim = fixture();
     let ctx = sim.context_mut();
     let r = Refs {
@@ -597,8 +597,7 @@ fn a_funded_bid_waits_for_the_previous_operators_paid_delivery() {
     a.reserve_price.push(10);
     a.player_bid.push(10);
     a.for_player_loan.push(1);
-    let board = world.get_mut::<RequestBoard>();
-    let row = board.push(Request::new(NewRequest {
+    let new = NewRequest {
         poster: Poster::Facility(f as i32),
         node,
         good: 0,
@@ -607,7 +606,9 @@ fn a_funded_bid_waits_for_the_previous_operators_paid_delivery() {
         reward: 5,
         posted: turn,
         deadline: turn + 4,
-    }));
+    };
+    let row = crate::testing::requests::post_funded(world, new, Account::Facility(f as i32));
+    let board = world.get_mut::<RequestBoard>();
     assert_eq!(board.send_flight(row, 1, node, turn + 1), Some(5));
     world.journal.clear();
     let mut bank = Bank {

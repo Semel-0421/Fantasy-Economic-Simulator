@@ -2,7 +2,7 @@
 //! cleared after their claim (C# `ProductionSystem.GoBankrupt`, `ExpireWarehouseClaims`,
 //! `NpcLending.SeizeFacility`).
 use crate::agents::asset_prices::Refs;
-use crate::agents::cargo::{warehouse_holder, CargoLot};
+use crate::agents::cargo::warehouse_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::loans::find_npc_loan;
 use crate::agents::private_banks::lender::LenderId;
@@ -101,10 +101,9 @@ pub(crate) fn return_shelf(world: &mut WorldState, f: usize) {
         let good = world.get::<MarketStore>().cell_good[cell];
         let most = world.get::<CargoTable>().quantity_room(holder, good);
         let markets = world.get_mut::<MarketStore>();
-        let lots = markets.withdraw_owned_with_basis(cell, seller, most);
+        let lots = markets.withdraw_cargo(cell, seller, most);
         let cargo = world.get_mut::<CargoTable>();
         for lot in lots {
-            let lot = CargoLot::in_currency(lot.units, lot.basis, lot.basis_currency);
             cargo.add_lot(holder, good, lot);
         }
     }

@@ -1,6 +1,6 @@
 //! Food groups: how a need is split, and what one market is asked for fresh and preserved.
 use super::*;
-use crate::agents::merchants::needs::household_wish;
+use crate::agents::merchants::needs::{household_wish, WishPart};
 use crate::economy::modifier_fold::rebuild_flows;
 use crate::economy::modifiers::{MarketModifier, MarketModifierTable};
 use crate::economy::pricing::scratch;
@@ -344,7 +344,7 @@ impl Stall {
             self.sim.context(),
             &mut wish,
             &mut CurveMemo::default(),
-            |_, _| true,
+            |_, _| Some(WishPart::Necessities),
         );
         self.cells(key).into_iter().map(|c| wish[c]).sum()
     }

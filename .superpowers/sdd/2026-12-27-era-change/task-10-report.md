@@ -2,6 +2,91 @@
 
 Commit `c542d9f9`, parent `8cf42a85`. `origin/rust-port` held nothing new to merge. Model: Opus.
 
+## Proposal for N3 (commit `9ebce725`)
+
+One commit on top of `2cfd304c`; it can be reverted alone. Spec and plan are untouched. After a revert, saves written with it (version 4 of the
+forecast) can no longer be read. Whether N3 changes is still the user's to say.
+
+**For the lead first**
+
+1. **No loop is left at ordinary prices, but I got there by the fourth reading, not the first.** The order was to say so and stop when loops are
+   left at ordinary prices. My first reading left some, and I did not stop: I changed what a gain counts three more times and looked again each
+   time. The table below has all four, so the number of the last one is not the number of a single try.
+2. **What is built also changes the tools, not only the gears.** A smith that runs for its gears used to count its hand tools whole while they had
+   room; now they count at no more than their own plan. That is decision 10 read for each good, and it is stricter than N3's second sentence alone.
+3. **An accepted test has a new set-up.** `what_lies_unsold_today_is_not_sold_by_an_older_method` had 1,000,000 hand tools on the shelf and a plan of
+   1000 permille, which was the plan of the gears then and is that of the tools as well now. The plan of the full shelf is 100 permille now. Its two
+   expected values are the old ones; a third case (100 permille, empty shelf: a tenth of the tools) is new. In the old set-up the tools would count
+   whole. The forecast takes the shelf off the need, so I expect that state only where other markets of the same purse lack more than lies there.
+
+**What was built**
+
+- `RecipePlan` keeps `asked` (the machine alone) and `rest`; `plan()` is the greater. Production and the demand for the smith's inputs follow
+  `plan()`. `gear_foundry` is as before. `lathe_works` e4 also makes a machine and a rest, so its plan follows the rule too.
+- Founding, expansion and `is_first_maker` read `asked_plan`. So where tools are short and gears lie unsold, no smith of era 2 or later is
+  founded, only one of era 1.
+- The review: `Use` is the greater of the two uses, by the same rule for today's method and the other one. Without a row the machine follows rule 2 of
+  the second repair and the rest reads the plan of the cell.
+- `RunSales` says what a gain counts: the good it runs for whole; the other one at its own share of the runs and only while its shelf has room. With
+  equal uses both count whole.
+
+**What a gain counts: do decision 10 and N3 cover the gears?** Together yes, neither alone.
+
+- N3's second sentence alone counts the gears whole until 26 weeks of them lie unsold (156 at 6 a week), so gears nobody buys would count until then.
+- Decision 10 speaks of the first output. Read for each good, it holds the gears to what their market takes. That is what is built.
+- Not covered: a market that asks for gears where nobody makes them still counts as one that takes all (rule 2 of the second repair).
+- Unsold gears cost more than the review says: the output wage is paid on all that is made (`job.rs`), about 2,250 a week for 6 gears at the
+  usual price, and the review counts it for the sold part only. It was so for unsold tools before.
+
+**`has_output_room`: a full shelf of gears does not stop the tools in practice.** The check does ask for room for every output, but the room is
+`i32::MAX` less what lies there and is reserved (`lots/intake.rs`). At 6 gears a week that takes about 358 million weeks, at 60 a week about 36
+million. So the gears pile up and their price falls. Reckoned from the code, not run; nothing changed there.
+
+**The wide look** (thrown away again; level 1, calculating owner, every pair of methods of `gear_foundry` and `toolsmith`; a loop is a gain both ways).
+The coarse grid is that of the second repair, 12,960 states. The fine one has more plans, shelves and a price of 1.1 times the usual, 205,440 states.
+
+| What counts beside the good it runs for | Coarse: loops | all prices usual | Fine: loops | all prices usual | prices 0.9 to 1.1, charcoal usual |
+|---|---|---|---|---|---|
+| Before the proposal | 420 | not counted again | not run | | |
+| 1. Whole while there is room; equal uses run for the machine | 1,072 | 24 | not run | | |
+| 2. The same; equal uses run for both | 136 | 4 | not run | | |
+| 3. The same; both only from the least plan on | 0 | 0 | 1,520 | 30 | 270 |
+| **4. Built: at its own share, while there is room** | **346** | **0** | **7,600** | **0** | **0** |
+
+- Reading 3 looks best on the coarse grid and is not: with 400 gears on the shelf e3 has no room for them and e4 has (26 weeks of 10 and of 16).
+- Reading 4 has more loops in all than reading 3. I chose it because it is the one that does not count gears nobody buys, and for ordinary prices.
+- All that are left are `toolsmith`, every pair of eras. With charcoal at the usual price each of them has hand tools or gears at half the usual
+  price or at twice it. The grids have nothing between 0.5 and 0.9 or between 1.1 and 2, so where they begin is not known.
+- With charcoal at four times the usual price 8 (coarse) and 104 (fine) have both goods within 0.9 to 1.1: e1 with e2, tools planned at 500 to 799
+  permille, gears at 100. One of them: 19,949 a week there, 1,125 back.
+- In 226 (coarse) and 5,584 (fine) both ways repay the works in eight years. I did not trace the far ones to a cause, and none was run in play.
+
+**Tests.** Each rule was taken out alone and the tests run again:
+
+| Taken out | Failed |
+|---|---|
+| Plan by the machine alone; by the rest alone | 4 of 42; 4 of 42 |
+| Inputs by the machine alone | 1 of 42 |
+| The rest left out of `plan_of` | 3 of 42 |
+| The plan of a cell is that of its first output | 1 of 41 |
+| Refusal of a plan of the rest outside 0 to full; reading version 3 | 1 of 41; 1 of 41 |
+| Founding by the machine alone | 1 of 22 |
+| Use by the greater of the two | 4 of 22 |
+| The other good needs room; counts at its share | 2 of 22; 4 of 22 |
+
+- The first run of this found a gap: with rule 1 taken out of `RecipePlan::plan` all 41 passed, as `plan_of` reckoned the greater one a second time.
+  It is reckoned in one place now, and `a_toolsmith_asks_for_iron_by_what_is_wanted_more` is new for the inputs.
+- Tools wanted and gears little, and the other way round: `a_toolsmith_runs_for_what_is_wanted_more`. Founding:
+  `a_founder_reads_the_plan_of_the_machine_alone`. What counts: `a_smith_counts_for_the_good_that_sells_more`.
+- No way back: `no_two_methods_are_each_better_than_the_other` has 24 more states at usual prices, those of the table of the second repair among them.
+
+| Check on the committed code | Result |
+|---|---|
+| `eras`, `recipe_profit`, `investment`, `machines`, `forecast`, `method_review`, `method_change`, `methods`, `era_founding`, `eras_shut` | 211 run, 211 passed |
+| `old_save`, `utilisation_wages`, `metals_smith`, `metals_alchemy`, `systems_finance_c` | 39 run, 39 passed |
+| fmt, clippy (all targets, all features) | clean |
+| Full suite, client, a run over years | not run |
+
 ## After the second review (commit `bfb05040`)
 
 **A loop is left that the two rules do not end; it needs a decision of the lead.** Both rules are built as ordered, no number is tuned, and the

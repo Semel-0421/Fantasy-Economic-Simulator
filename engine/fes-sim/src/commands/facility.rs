@@ -18,7 +18,7 @@ use crate::agents::investment::{
 use crate::agents::loans::NpcLoanTable;
 use crate::agents::local_rule::farm::is_lords_farm;
 use crate::agents::private_banks::lender::take_repayment;
-use crate::agents::recipe_profit::{RecipeSite, Terms};
+use crate::agents::recipe_profit::RecipeSite;
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
 use crate::agents::share_capital::with_desk;
 use crate::commands::{Command, CommandResult};
@@ -26,7 +26,7 @@ use crate::context::SimContext;
 use crate::stats::{set_facility_group, set_facility_title, transfer, Account, TransferKind};
 use crate::world::NodeTable;
 use fes_core::GuidanceAxis;
-use fes_data::defs::FacilityDef;
+use fes_data::defs::{FacilityDef, Method};
 
 /// C# `ControlMode.Manual`.
 const MODE_MANUAL: u8 = 0;
@@ -429,9 +429,10 @@ impl RepurposeFacility {
         let (world, db, services) = (&ctx.world, &*ctx.services.database, &ctx.services);
         let f = self.facility as usize;
         let new = NewWorkshop::changed((world, db, services), def, f);
-        let gain = |recipe| {
+        let gain = |method: Method| {
+            let recipe = &db.recipes[method.recipe];
             let site = RecipeSite::after_change((world, services), (f, recipe));
-            site.weekly_gain(def, recipe, 1, Terms::PLAIN)
+            site.weekly_gain(def, recipe, 1, new.terms(method))
         };
         let methods = new.methods();
         if methods.is_empty() {
@@ -439,7 +440,7 @@ impl RepurposeFacility {
         }
         let starts = methods.into_iter().filter_map(|method| {
             let first = new.machines(method)?;
-            let gain = gain(&db.recipes[method.recipe]);
+            let gain = gain(method);
             Some(Start {
                 method,
                 first,

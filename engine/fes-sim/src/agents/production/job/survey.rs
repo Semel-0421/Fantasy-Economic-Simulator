@@ -336,6 +336,7 @@ impl ProductionJob<'_> {
         self.facility_output_capacity[f] = plan.capacity;
         self.facility_handed[f] = 0;
         self.facility_output_wage[f] = 0;
+        self.facility_output_worth[f] = 0;
         self.set_store_caps(f);
         self.facility_input_cost[f] = plan.input_cost;
         let lines = self.lines;

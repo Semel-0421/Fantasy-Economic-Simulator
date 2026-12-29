@@ -1,142 +1,15 @@
 //! Research houses, their projects and the bars they fill (era change R3 to R6, C4).
 use crate::common;
 
-use common::banks::found_player_company;
-use common::eras::{build_in, build_with, db, fund, know_one};
+use common::eras::{build_in, build_with, db, know_one};
+use common::research::{Lab, ERAS, PLENTY};
 use common::{assert_conserved, assert_saved_and_loaded, coin_gap};
-use fes_core::{GuidanceAxis, WorldLevel};
-use fes_sim::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use fes_sim::agents::land::LandState;
-use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::research::{
-    group_ended, Aim, EraEntered, Giver, House, NodeFinished, Project, Research, ResearchSystem,
-};
+use fes_sim::agents::research::{group_ended, Aim, EraEntered, Giver, NodeFinished, Research};
 use fes_sim::agents::{FacilityTable, GroupTable, PurseState};
-use fes_sim::commands::facility::{player_company, FoundCompany};
-use fes_sim::commands::{Command, CommandResult};
-use fes_sim::pipeline::System;
 use fes_sim::stats::news::ArticleKind;
 use fes_sim::stats::Account;
-use fes_sim::world::NodeTable;
-use fes_sim::{PlayerCommand, SimClock, Simulation};
-
-const ERAS: (u8, u8) = (1, 3);
-const PLENTY: i64 = 1_000_000_000;
-
-/// A house: its owner and its number.
-type Key = (i32, u8);
-
-/// A world with research houses in which nothing happens but the week of the research.
-struct Lab {
-    sim: Simulation,
-}
-
-impl Lab {
-    fn new() -> Self {
-        Self {
-            sim: build_in(ERAS, 42),
-        }
-    }
-
-    /// Owners with a home in `nation`, the player aside.
-    fn owners(&self, nation: i32) -> Vec<i32> {
-        let groups = self.sim.world().get::<GroupTable>();
-        let may_own = |&g: &i32| {
-            let kind = groups.kind[g as usize];
-            matches!(kind, KIND_COMPANY | KIND_PRIVATE_ENTERPRISE) && self.nation_of(g) == nation
-        };
-        (0..groups.count() as i32).filter(may_own).collect()
-    }
-
-    fn tech(&self, trade: &str, era: u8) -> u8 {
-        let db = db(&self.sim);
-        let is_it = |tech: &fes_data::research::Tech| {
-            tech.era == era && Some(tech.trade) == db.category(trade)
-        };
-        db.techs().iter().position(is_it).expect("a node") as u8
-    }
-
-    fn research(&mut self) -> &mut Research {
-        self.sim.context_mut().world.get_mut()
-    }
-
-    fn house(&self, key: Key) -> Option<&House> {
-        self.sim.world().get::<Research>().houses.rows.get(&key)
-    }
-
-    fn runs(&self, key: Key) -> Option<&Project> {
-        self.house(key).expect("a house").project.as_ref()
-    }
-
-    fn points(&self, nation: i32, tech: u8) -> i64 {
-        self.sim
-            .world()
-            .get::<Research>()
-            .tree
-            .bar(nation, tech)
-            .points
-    }
-
-    /// Puts up a house at the home of `owner`, who has no coin.
-    fn put_up(&mut self, owner: i32, slot: u8, level: i32) -> Key {
-        let node = self.sim.world().get::<GroupTable>().node[owner as usize];
-        let house = House {
-            node,
-            level,
-            project: None,
-            idle_since: 0,
-        };
-        self.research().houses.rows.insert((owner, slot), house);
-        self.take_coins(owner);
-        (owner, slot)
-    }
-
-    /// The coins of `owner` go to the households of its home.
-    fn take_coins(&mut self, owner: i32) {
-        let world = &mut self.sim.context_mut().world;
-        let node = world.get::<GroupTable>().node[owner as usize];
-        let coins = world.get::<GroupTable>().cash[owner as usize];
-        fes_sim::stats::transfer(
-            world,
-            Account::Group(owner),
-            Account::Households(node),
-            coins,
-            fes_sim::stats::TransferKind::Transfer,
-        );
-    }
-
-    fn start(&mut self, key: Key, tech: u8, years: u8) {
-        let project = Project::new(Aim::Node(tech), years);
-        let house = self.research().houses.rows.get_mut(&key);
-        house.expect("a house").project = Some(project);
-    }
-
-    fn fund(&mut self, owner: i32, coins: i64) {
-        fund(&mut self.sim, owner as usize, coins);
-    }
-
-    /// The research of one more week.
-    fn week(&mut self) {
-        let ctx = self.sim.context_mut();
-        ctx.world.get_mut::<SimClock>().turn += 1;
-        ResearchSystem.execute(ctx).expect("a week");
-    }
-
-    fn weeks(&mut self, count: i32) {
-        (0..count).for_each(|_| self.week());
-    }
-
-    fn cash(&self, account: Account) -> i64 {
-        account.spendable(self.sim.world()).expect("an account")
-    }
-
-    /// The home of `owner` and the first nation, whose tree the tests fill.
-    fn first() -> (Self, i32) {
-        let lab = Self::new();
-        let owner = lab.owners(0)[0];
-        (lab, owner)
-    }
-}
+use fes_sim::PlayerCommand;
 
 #[test]
 fn a_week_of_a_house_costs_20_000_and_gives_100_points() {
@@ -505,8 +378,8 @@ fn at_era_one_alone_there_is_no_research() {
     lab.week();
     let sections = lab.sim.world().sections();
     let section = sections.iter().find(|s| s.key == "agents.research");
-    // No node, no bar and no house.
-    assert_eq!(section.expect("the section").bytes, [0; 12]);
+    // No node, no bar, no house, no right and no royalty.
+    assert_eq!(section.expect("the section").bytes, [0; 32]);
 }
 
 #[test]
@@ -541,67 +414,4 @@ fn a_project_comes_back_from_a_save() {
         lab.sim.save()
     };
     assert!(run(1) == run(8));
-}
-
-/// What the tests do to a nation and to the player.
-impl Lab {
-    fn finish(&mut self, nation: i32, tech: u8) {
-        fes_sim::testing::eras::finish(&mut self.sim.context_mut().world, nation, tech);
-    }
-
-    /// Gives what a node takes, in nobody's name.
-    fn fill(&mut self, nation: i32, tech: u8) {
-        let points = db(&self.sim).techs()[usize::from(tech)].points;
-        self.research().tree.gift(nation, tech, points);
-    }
-
-    fn nation_of(&self, group: i32) -> i32 {
-        let world = self.sim.world();
-        let node = world.get::<GroupTable>().node[group as usize];
-        world.get::<PurseState>().node_float[node as usize]
-    }
-
-    fn players_company(&mut self) -> i32 {
-        found_player_company(&mut self.sim);
-        player_company(self.sim.world().get())
-    }
-
-    /// The player's company at the capital of `nation`.
-    fn players_company_in(&mut self, nation: i32) -> i32 {
-        let ctx = self.sim.context_mut();
-        let capitals = ctx.services.get::<NodeTable>();
-        let headquarters = capitals.level_start(WorldLevel::Nation) + nation;
-        ctx.world.get_mut::<PlayerState>().node = headquarters;
-        let found = FoundCompany {
-            headquarters,
-            focus: GuidanceAxis::Trade as u8,
-            cost: 0,
-        };
-        found.apply(self.sim.context_mut());
-        player_company(self.sim.world().get())
-    }
-
-    fn price_of_land(&self, group: i32) -> i64 {
-        let world = self.sim.world();
-        let node = world.get::<GroupTable>().node[group as usize];
-        let (services, db) = (&self.sim.context().services, db(&self.sim));
-        let nodes = services.get::<NodeTable>();
-        fes_sim::agents::asset_prices::land_price(world, nodes, &db.config, node as usize)
-    }
-
-    fn validate(&self, command: &PlayerCommand) -> CommandResult {
-        let object = command.clone().into_command();
-        let back = PlayerCommand::from_command(object.as_ref());
-        assert_eq!(back.as_ref(), Some(command));
-        object.validate(self.sim.context())
-    }
-
-    fn refuses(&self, command: &PlayerCommand) -> bool {
-        self.validate(command) != CommandResult::Ok
-    }
-
-    fn run(&mut self, command: &PlayerCommand) {
-        assert_eq!(self.validate(command), CommandResult::Ok, "{command:?}");
-        command.clone().into_command().apply(self.sim.context_mut());
-    }
 }

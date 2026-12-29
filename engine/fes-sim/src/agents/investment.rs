@@ -3,6 +3,7 @@
 //! group that may act at each node takes the projects paying back fastest, an expansion, a change of
 //! use or a new facility, raising corporate bonds for what its own money lacks. Then the families
 //! that hold facilities there, seated in the town or elsewhere, extend or change their own.
+use super::asset_prices::Refs;
 use super::bond_desk::{offered, raise, CompanyRooms};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
@@ -20,6 +21,7 @@ use super::production::seed::SeedSite;
 use super::purses::PurseState;
 use super::recipe_profit::{RecipeSite, Terms};
 use super::requests::settle::withdraw_facility;
+use super::research::{terms_of, Dues};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
 use crate::economy::mining_rights::Founder;
@@ -465,7 +467,7 @@ impl Investor<'_> {
                 continue;
             }
             let step = grown - output_scale(at, config);
-            let gain = step.mul_int(site.unit_margin(recipe, grown, Terms::PLAIN))
+            let gain = step.mul_int(site.unit_margin(recipe, grown, self.terms(f)))
                 - config.facility_upkeep[def.tier as usize];
             if self.pays(gain, cost, cash) && best.is_beaten_by(gain, cost) {
                 *best = Project {
@@ -512,7 +514,7 @@ impl Investor<'_> {
             let current = &self.db.facilities[facilities.def_index[f] as usize];
             let runs = facilities.recipe_of(self.db, f);
             let now = site
-                .weekly_gain(current, runs, facilities.level[f], Terms::PLAIN)
+                .weekly_gain(current, runs, facilities.level[f], self.terms(f))
                 .max(0);
             let adds = full && !counts_toward_node_cap(current.tier);
             self.weigh_uses_of(f, (now, cash), adds, best);
@@ -575,6 +577,16 @@ impl Investor<'_> {
         }
     }
 
+    /// What the owner of workshop `f` counts on by its method.
+    fn terms(&self, f: usize) -> Terms {
+        let refs = Refs {
+            db: self.db,
+            nodes: self.services.get(),
+            banks: self.services.get(),
+        };
+        terms_of(Dues::of_workshop(self.world, refs, f))
+    }
+
     /// The best start of `new` that pays within `cash`, for `works` beside its first costs and for
     /// what it earns more than `now`.
     fn best_way(&self, new: &NewWorkshop, (works, now, cash): (i64, i64, i64)) -> Option<Start> {
@@ -586,7 +598,7 @@ impl Investor<'_> {
             // best may win.
             let first = new.first_costs(method)?;
             let recipe = &self.db.recipes[method.recipe];
-            let gain = site.weekly_gain(new.def, recipe, 1, Terms::PLAIN) - now;
+            let gain = site.weekly_gain(new.def, recipe, 1, new.terms(method)) - now;
             let start = Start {
                 method,
                 first,

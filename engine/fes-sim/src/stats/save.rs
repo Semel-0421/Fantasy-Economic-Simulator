@@ -35,7 +35,7 @@ const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
 /// The statistics series with the transfers of the merchant exits.
-const STATS_VERSION: i32 = 27;
+const STATS_VERSION: i32 = 28;
 pub(super) type Reader<'a> = DotNetReader<'a>;
 pub(super) type Writer = DotNetWriter<Vec<u8>>;
 
@@ -1027,6 +1027,7 @@ wire_enum!(TransferKind {
     44 => CompanyTaxDistribution, 45 => MiningRight, 46 => MetalPurchase, 47 => CrownGrant,
     48 => RoadToll, 49 => ProfitShare, 50 => PartnerDistribution, 51 => EstateRecovery,
     52 => BondSale, 53 => CrownLoan, 54 => TollPart, 55 => SiteGoods, 56 => MakersPart,
+    57 => Royalty,
 });
 
 /// Every transfer kind the save table knows, in tag order.

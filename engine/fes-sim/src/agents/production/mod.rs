@@ -15,7 +15,7 @@ pub mod upkeep;
 use self::bankruptcy::expire_warehouse_claims;
 use self::demand::FacilityDemand;
 use self::job::survey::Batching;
-use self::job::{Harvests, JobParams, ProductionJob};
+use self::job::{FullWeek, Harvests, JobParams, ProductionJob};
 use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
@@ -31,6 +31,7 @@ use super::regional_guilds::books::GuildBooks;
 use super::regional_guilds::names::law::NameWeek;
 use super::requests::makers::plans_with_orders;
 use super::requests::settle;
+use super::research::Dues;
 use super::{
     AgentTable, BankState, CargoTable, ContractTable, DemandForecast, DevelopmentState,
     FacilityTable, GroupTable, IncomeTaxState, InputStore, LodState, NobleState, PurseState,
@@ -242,11 +243,12 @@ fn job_params(ctx: &SimContext) -> JobParams {
 struct Week {
     input_cost: Vec<i64>,
     output_wage: Vec<i64>,
+    output_worth: Vec<i64>,
     output_capacity: Vec<i64>,
     handed: Vec<i64>,
     idle: IdleWeek,
     lack: job::LackBook,
-    seasonal_cost: Vec<i64>,
+    seasonal: Vec<FullWeek>,
 }
 
 impl Week {
@@ -254,11 +256,12 @@ impl Week {
         Self {
             input_cost: vec![0; count],
             output_wage: vec![0; count],
+            output_worth: vec![0; count],
             output_capacity: vec![0; count],
             handed: vec![0; count],
             idle: IdleWeek::new(count),
             lack: job::LackBook::default(),
-            seasonal_cost: Vec::new(),
+            seasonal: Vec::new(),
         }
     }
 }
@@ -489,6 +492,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         player_cash: &mut taken.player_cash,
         cell_produced: &mut taken.produced,
         facility_output_wage: &mut week.output_wage,
+        facility_output_worth: &mut week.output_worth,
         facility_output_capacity: &mut week.output_capacity,
         facility_handed: &mut week.handed,
         idle: &mut week.idle,
@@ -516,7 +520,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         #[cfg(feature = "testing")]
         staged: ctx.services.try_get(),
     };
-    week.seasonal_cost = job.open_harvests();
+    week.seasonal = job.open_harvests();
     job.execute_forked(
         ctx.services.fork_join,
         sizes,
@@ -524,10 +528,8 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         may_work(w, &metal_allowance),
         company_taxpayer(w, p.turn),
         record_observations(
+            (w, nodes),
             &mut taken.production,
-            nodes,
-            &w.get::<CurrencyState>().exchange_rate,
-            facilities,
             &taken.household_account_node,
         ),
     );
@@ -546,12 +548,12 @@ fn may_work<'a>(
 
 /// Books each facility's observations in the production accounts at its node.
 fn record_observations<'a>(
+    (w, nodes): (&'a WorldState, &'a NodeTable),
     production: &'a mut crate::stats::production_accounts::ProductionPeriod,
-    nodes: &'a NodeTable,
-    rates: &'a [fes_core::Fx],
-    facilities: &'a FacilityTable,
     account_node: &'a [i32],
 ) -> impl FnMut(usize, crate::stats::production_accounts::Observation) + 'a {
+    let rates = &w.get::<CurrencyState>().exchange_rate;
+    let facilities = w.get::<FacilityTable>();
     move |f, event| {
         let node = facilities.node[f];
         production.record_facility(
@@ -663,6 +665,7 @@ impl System for ProductionSystem {
         let before = snapshot_dividends(&ctx.world);
         let away_share = node_wage_away(ctx);
         let fee_savings = fee_savings(ctx);
+        let dues = Dues::of_all(&ctx.world, &ctx.services);
         let mut offers = std::mem::take(ctx.services.get_mut::<super::credit::BondOffers>());
         let nodes = ctx.services.get::<NodeTable>();
         let banks = ctx.services.get::<NodeBanks>();
@@ -674,9 +677,11 @@ impl System for ProductionSystem {
             node_wage_away: &away_share,
             input_cost: &week.input_cost,
             output_wage: &week.output_wage,
+            output_worth: &week.output_worth,
             output_capacity: &week.output_capacity,
             handed: &week.handed,
-            seasonal_cost: &week.seasonal_cost,
+            seasonal: &week.seasonal,
+            dues: &dues,
             fee_savings: &fee_savings,
             group_dividend: &mut group_dividend,
             bankrupt: &mut bankrupt,

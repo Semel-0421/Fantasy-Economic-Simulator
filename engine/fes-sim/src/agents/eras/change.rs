@@ -9,7 +9,7 @@ use crate::agents::production::machines::Machines;
 use crate::agents::production::seed::{Basket, SeedTaken};
 use crate::agents::recipe_profit::enough_of;
 use crate::agents::requests::settle::withdraw_facility;
-use crate::agents::research::usable;
+use crate::agents::research::{usable, Research};
 use crate::agents::FacilityTable;
 use crate::clock::{SimClock, WEEKS_PER_YEAR};
 use crate::context::{Services, SimContext};
@@ -76,6 +76,8 @@ pub enum NoChange {
 pub enum Shut {
     /// Its node is not finished in the nation, or its type has no such method.
     NotFinished,
+    /// Another keeps the right to its node.
+    Kept,
 }
 
 /// A change of method and what it costs at the moment of its quote.
@@ -188,9 +190,16 @@ fn open_method(world: &WorldState, services: &Services, f: usize, to: u8) -> Res
     let nation = banks.nation_of(services.get(), facilities.node[f]);
     let open = usable(world, db, def, facilities.group[f], nation);
     let mut methods = open.into_iter().map(|(method, _)| method);
-    methods
-        .find(|method| method.era == to)
-        .ok_or(Shut::NotFinished)
+    methods.find(|method| method.era == to).ok_or_else(|| {
+        let tree = &world.get::<Research>().tree;
+        let is_finished = |tech| tree.finished(nation, tech);
+        let has_method = def.methods.iter().any(|method| method.era == to);
+        if has_method && db.tech(def, to).is_some_and(is_finished) {
+            Shut::Kept
+        } else {
+            Shut::NotFinished
+        }
+    })
 }
 
 /// Whether an input that workshop `f` cannot run without has failed. Its method then earns nothing,

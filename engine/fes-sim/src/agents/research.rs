@@ -1,6 +1,7 @@
 //! Section `agents.research`: what each nation has found out, who works on the rest, and who may
-//! use it (era change R1 to R6). In code a node of the tree is a `tech`, since a node is a place.
-use crate::agents::eras::EraCtx;
+//! use it (era change R1 to R13). In code a node of the tree is a `tech`, since a node is a place.
+use crate::agents::groups::KIND_STATE_ENTERPRISE;
+use crate::agents::state_projects::is_mine;
 use crate::agents::GroupTable;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -10,11 +11,20 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{FacilityDef, Method};
 use fes_data::research::TechId;
+use std::sync::Arc;
 
 mod houses;
+mod patent;
+mod rights;
+mod royalties;
 mod tree;
 pub(crate) use houses::{extra_permille, NewHouse, NoHouse};
 pub use houses::{Aim, House, Project, ResearchHouses};
+pub(crate) use patent::sell;
+pub use patent::{PatentKept, RightSold};
+pub use rights::{Right, Rights};
+pub(crate) use royalties::{terms_of, Dues};
+pub use royalties::{Purse, RoyaltyBooks, RoyaltyYear};
 pub use tree::{Bar, Giver, ResearchTree};
 
 /// Version 1.
@@ -22,6 +32,7 @@ pub use tree::{Bar, Giver, ResearchTree};
 pub struct Research {
     pub tree: ResearchTree,
     pub houses: ResearchHouses,
+    pub rights: Rights,
 }
 
 impl Research {
@@ -29,8 +40,15 @@ impl Research {
         Self {
             tree: ResearchTree::at_start(db, nations),
             houses: ResearchHouses::default(),
+            rights: Rights::at_start(db.techs().len()),
         }
     }
+}
+
+/// The length of a saved list.
+fn read_count(r: &mut DotNetReader) -> Result<i32, IoError> {
+    let count = r.read_i32()?;
+    (count >= 0).then_some(count).ok_or(IoError::InvalidLength)
 }
 
 impl Component for Research {
@@ -45,11 +63,13 @@ impl Component for Research {
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         self.tree.write(w);
         self.houses.write(w);
+        self.rights.write(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         self.tree.read(r)?;
-        self.houses.read(r)
+        self.houses.read(r)?;
+        self.rights.read(r)
     }
 }
 
@@ -68,7 +88,9 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         };
         known && owner < groups && (house.node as usize) < nodes.count()
     };
-    let is_sound = research.tree.last_group() < groups && research.houses.rows.iter().all(is_sound);
+    let is_sound = research.tree.last_group() < groups
+        && research.houses.rows.iter().all(is_sound)
+        && research.rights.is_sound(&research.tree, groups);
     let error = || SimError::Invalid("invalid saved research".into());
     is_sound.then_some(()).ok_or_else(error)
 }
@@ -105,40 +127,53 @@ impl System for ResearchSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let turn = ctx.turn();
-        let ctx = &mut EraCtx::of(ctx);
-        let config = &ctx.services.database.config;
-        if !ctx.services.database.techs().is_empty() {
-            ResearchHouses::work(ctx.world, config, turn);
-            finish_full_bars(ctx, turn);
-            ResearchHouses::close_idle(ctx.world, &config.research, turn);
+        if ctx.services.database.techs().is_empty() {
+            return Ok(());
         }
+        let turn = ctx.turn();
+        ctx.world.get_mut::<Research>().end_rights(turn);
+        if ctx.clock().is_new_year() && turn > 0 {
+            let research = ctx.world.get_mut::<Research>();
+            research.give_gifts(&ctx.services.database);
+            patent::weigh_again(ctx);
+        }
+        let config = &ctx.services.database.config;
+        ResearchHouses::work(&mut ctx.world, config, turn);
+        finish_full_bars(ctx, turn);
+        let rules = &ctx.services.database.config.research;
+        ResearchHouses::close_idle(&mut ctx.world, rules, turn);
         Ok(())
     }
 }
 
 /// Finishes every full bar whose turn has come; one may open the next.
-fn finish_full_bars(ctx: &mut EraCtx, turn: i32) {
-    let db = &ctx.services.database;
-    let tree = |ctx: &EraCtx| ctx.world.get::<Research>().tree.next_full(db);
-    while let Some((nation, tech)) = tree(ctx) {
+fn finish_full_bars(ctx: &mut SimContext, turn: i32) {
+    let db = Arc::clone(&ctx.services.database);
+    let next = |ctx: &SimContext| ctx.world.get::<Research>().tree.next_full(&db);
+    while let Some((nation, tech)) = next(ctx) {
         let era = db.techs()[usize::from(tech)].era;
         let tree = &mut ctx.world.get_mut::<Research>().tree;
-        let was_in = tree.entered(db, nation, era);
+        let was_in = tree.entered(&db, nation, era);
         tree.finish(nation, tech, turn);
-        let is_in = tree.entered(db, nation, era);
-        ResearchHouses::end_projects(ctx.world, nation, tech, turn);
+        let is_in = tree.entered(&db, nation, era);
+        ResearchHouses::end_projects(&mut ctx.world, nation, tech, turn);
         ctx.events.publish(NodeFinished { nation, tech });
         if is_in && !was_in {
             ctx.events.publish(EraEntered { nation, era });
         }
+        Rights::begin(&mut ctx.world, &ctx.services, nation, tech, turn);
+        patent::weigh_first(ctx, nation, tech);
     }
 }
 
-/// A group that closes leaves its points in nobody's name, and its houses.
+/// A group that closes leaves its points in nobody's name, its rights to the state, and its
+/// houses.
 pub fn group_ended(world: &mut WorldState, group: i32) {
-    let research = world.get_mut::<Research>();
+    let Some(research) = world.try_get_mut::<Research>() else {
+        return;
+    };
     research.tree.forget_giver(Giver::Group(group));
+    research.rights.forget_group(group);
     research.houses.rows.retain(|&(owner, _), _| owner != group);
 }
 
@@ -152,18 +187,25 @@ pub enum Use {
     },
 }
 
-/// Whether an owner in `nation` may use what `tech` opens for the type; the one question of
-/// founding, change, player and lists. `_group` is -1 for an owner without one, `nation` for a
-/// place outside every nation, which may use what every nation has finished.
+/// Whether an owner in `nation` may take up what `tech` opens for the type; the one question of
+/// founding, change, player and lists. `group` is -1 for an owner without one, `nation` for a
+/// place outside every nation, which may use what every nation has finished. A workshop that runs
+/// the method is not asked again: it owes by `Dues`.
 pub fn may_use(
     world: &WorldState,
-    _group: i32,
+    group: i32,
     nation: i32,
-    _def: &FacilityDef,
+    def: &FacilityDef,
     tech: TechId,
 ) -> Option<Use> {
-    let tree = &world.get::<Research>().tree;
-    tree.finished(nation, tech).then_some(Use::Free)
+    let research = world.get::<Research>();
+    if !research.tree.finished(nation, tech) {
+        return None;
+    }
+    let is_states =
+        || group < 0 || world.get::<GroupTable>().kind[group as usize] == KIND_STATE_ENTERPRISE;
+    let asker = (group, is_mine(def) && is_states());
+    research.rights.opens(asker, nation, tech)
 }
 
 fn open_methods<'a>(

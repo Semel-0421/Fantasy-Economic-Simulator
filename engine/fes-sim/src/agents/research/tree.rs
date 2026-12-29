@@ -1,5 +1,6 @@
 //! The research tree of every nation: what is finished, and who has given what for the rest
 //! (era change R1 to R3, R6, R9).
+use super::read_count;
 use crate::agents::columns::{read_len, Elem};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::database::GameDatabase;
@@ -13,10 +14,30 @@ const OPEN: i32 = -1;
 const STATE: i32 = -1;
 
 /// Who gives points for a node. This order settles equal points: the lower number, the state last.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Giver {
     Group(i32),
+    #[default]
     State,
+}
+
+impl Elem for Giver {
+    const SIZE: usize = i32::SIZE;
+
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        match self {
+            Self::Group(group) => group.put(w),
+            Self::State => STATE.put(w),
+        }
+    }
+
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        match i32::get(r)? {
+            STATE => Ok(Self::State),
+            group if group >= 0 => Ok(Self::Group(group)),
+            _ => Err(IoError::InvalidLength),
+        }
+    }
 }
 
 /// What one nation has given for one node.
@@ -40,10 +61,7 @@ impl Bar {
         self.points.put(w);
         (self.givers.len() as i32).put(w);
         for (&giver, &points) in &self.givers {
-            match giver {
-                Giver::Group(group) => group.put(w),
-                Giver::State => STATE.put(w),
-            }
+            giver.put(w);
             points.put(w);
         }
     }
@@ -52,13 +70,9 @@ impl Bar {
         let (finished, points) = (i32::get(r)?, i64::get(r)?);
         let mut givers = BTreeMap::new();
         let mut rest = points;
-        for _ in 0..i32::get(r)? {
-            let (id, part) = (i32::get(r)?, i64::get(r)?);
-            let giver = match id {
-                STATE => Giver::State,
-                group => Giver::Group(group),
-            };
-            let is_sound = id >= STATE && part > 0 && part <= rest;
+        for _ in 0..read_count(r)? {
+            let (giver, part) = (Giver::get(r)?, i64::get(r)?);
+            let is_sound = part > 0 && part <= rest;
             if !is_sound || givers.insert(giver, part).is_some() {
                 return Err(IoError::InvalidLength);
             }
@@ -94,6 +108,10 @@ impl ResearchTree {
             techs: one.len(),
             bars: vec![one; nations].concat(),
         }
+    }
+
+    pub(super) fn nations(&self) -> i32 {
+        (self.bars.len() / self.techs.max(1)) as i32
     }
 
     fn row(&self, nation: usize) -> &[Bar] {
@@ -165,7 +183,7 @@ impl ResearchTree {
     /// Points in the giver's name, more of them by the share of the other nations that have
     /// finished the node, up to double (R9).
     pub fn give(&mut self, nation: i32, tech: TechId, giver: Giver, points: i64) {
-        let others = (self.bars.len() / self.techs) as i64 - 1;
+        let others = i64::from(self.nations()) - 1;
         let ahead = self.of_tech(tech).filter(|bar| bar.is_finished()).count() as i64;
         let points = if others > 0 {
             (i128::from(points) * i128::from(others + ahead) / i128::from(others)) as i64
@@ -187,6 +205,11 @@ impl ResearchTree {
         for bar in &mut self.bars {
             bar.givers.remove(&giver);
         }
+    }
+
+    /// The points of the node stay, all in nobody's name.
+    pub(super) fn forget_givers(&mut self, nation: i32, tech: TechId) {
+        self.bar_mut(nation, tech).givers.clear();
     }
 
     /// The largest number of a group among the givers, -1 for none.

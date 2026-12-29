@@ -149,6 +149,7 @@ fn run_with_lots(
         merchant_cash: &mut [],
         player_cash: &mut [],
         facility_output_wage: &mut wage,
+        facility_output_worth: &mut [0; 2],
         facility_output_capacity: &mut [0; 2],
         facility_handed: &mut [0; 2],
         idle: &mut fes_sim::stats::series::idle::IdleWeek::new(2),

@@ -1,11 +1,11 @@
 //! Research houses and the projects in them (era change R4, R5).
-use super::{Giver, Research};
+use super::{read_count, Giver, Purse, Research, RoyaltyYear};
 use crate::agents::columns::Elem;
 use crate::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use crate::agents::plots::{plot_for, take_plot, Plot};
 use crate::agents::private_banks::postal::nation_at;
 use crate::agents::GroupTable;
-use crate::clock::WEEKS_PER_YEAR;
+use crate::clock::{SimClock, WEEKS_PER_YEAR};
 use crate::context::Services;
 use crate::economy::metals_math::permille_of;
 use crate::stats::{transfer, Account, TransferKind};
@@ -125,7 +125,7 @@ impl House {
         let (payer, scholars) = (Account::Group(owner), Account::Households(self.node));
         let (rules, level) = (&config.research, i64::from(self.level));
         let upkeep = config.facility_upkeep[TIER] * level;
-        transfer(world, payer, scholars, upkeep, TransferKind::Wage);
+        pay_scholars(world, owner, scholars, upkeep);
         let project = self.project.as_mut()?;
         let pay = rules.pay_a_week * level;
         if payer.spendable(world).unwrap_or(0) < pay {
@@ -135,7 +135,7 @@ impl House {
             }
             return None;
         }
-        transfer(world, payer, scholars, pay, TransferKind::Wage);
+        pay_scholars(world, owner, scholars, pay);
         let work = (
             project.aim,
             project.work(rules, rules.points_a_week * level),
@@ -201,6 +201,15 @@ impl House {
         };
         self.node >= 0 && self.level > 0 && self.project.as_ref().is_none_or(runs)
     }
+}
+
+/// `owner` pays for its research, which lowers what it is taxed for its rights.
+fn pay_scholars(world: &mut WorldState, owner: i32, scholars: Account, coins: i64) {
+    let payer = Account::Group(owner);
+    let paid = transfer(world, payer, scholars, coins, TransferKind::Wage);
+    let year = world.get::<SimClock>().year();
+    let books = &mut world.get_mut::<Research>().rights.books;
+    books.book(year, Purse::Group(owner), RoyaltyYear::paid(paid));
 }
 
 /// By owner and number: 0 is its first house, 1 its second.
@@ -270,15 +279,14 @@ impl ResearchHouses {
 
     pub(super) fn read(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
         self.rows.clear();
-        let count = i32::get(r)?;
-        for _ in 0..count {
+        for _ in 0..read_count(r)? {
             let key = (i32::get(r)?, u8::get(r)?);
             let house = House::read(r)?;
             if key.0 < 0 || self.rows.insert(key, house).is_some() {
                 return Err(IoError::InvalidLength);
             }
         }
-        (count >= 0).then_some(()).ok_or(IoError::InvalidLength)
+        Ok(())
     }
 }
 

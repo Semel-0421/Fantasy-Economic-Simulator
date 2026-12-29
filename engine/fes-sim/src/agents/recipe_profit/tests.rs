@@ -3,6 +3,7 @@ use super::*;
 use crate::agents::investment::aid_tests::{
     def_with, node, open_markets, open_markets_of, price_aid, price_grades, world,
 };
+use crate::agents::orders::RecipePlan;
 use crate::testing::eras::{four_eras, set_base_price, set_figure};
 use crate::world::{RoadDistances, RouteTable};
 use crate::Simulation;
@@ -154,4 +155,39 @@ fn a_maker_of_machines_is_asked_for_the_machine_alone() {
     assert_eq!(asked(&sim).1, unsold.1, "nor do they cost their wage");
     stock(&mut sim, gears, 1_000_000);
     assert!(!asked(&sim).0, "gears lie unsold");
+}
+
+/// Tools wanted in full keep a smith at work; they found no new one while gears are not planned.
+#[test]
+fn a_founder_reads_the_plan_of_the_machine_alone() {
+    let mut sim = four_eras();
+    let db = sim.context().services.database.clone();
+    let smith = db.facilities.iter().find(|def| def.key == "toolsmith");
+    let [recipe, sibling] =
+        [2, 3].map(|era| &db.recipes[smith.expect("a toolsmith").method(era).recipe]);
+    let here = node(&sim);
+    open_markets_of(&mut sim, here, recipe, 8);
+    let cell = at_first(&sim, |site| {
+        let market = site.sold_at.find(site.node, recipe.outputs[0].good);
+        market.expect("a market").1
+    });
+    let plan = |permille: i64| {
+        let plan = Fx::from_permille(permille).raw();
+        RecipePlan::new(plan, plan)
+    };
+    for maker in [recipe, sibling] {
+        let mut wanted = |gears: i64, tools: i64| {
+            let forecast = sim.context_mut().world.get_mut::<DemandForecast>();
+            let row = RecipePlan::of_machine(plan(gears), plan(tools));
+            forecast.plan[cell] = plan(tools).asked;
+            forecast.by_recipe = [((cell as i32, maker.index as u32), row)].into();
+            at_first(&sim, |site| {
+                let runs = site.planned(recipe, DemandForecast::plan_of);
+                let runs = runs.expect("a market");
+                (site.wanted(recipe, Fx::ONE), runs)
+            })
+        };
+        assert_eq!(wanted(100, 1000), (false, Fx::ONE), "tools alone");
+        assert_eq!(wanted(1000, 100), (true, Fx::ONE), "gears alone");
+    }
 }

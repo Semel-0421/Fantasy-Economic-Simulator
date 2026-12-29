@@ -50,7 +50,7 @@ fn a_full_market_gives_no_gain_from_more_of_the_same() {
     let permille = Fx::from_permille;
     let used = |plan| used_at(permille(plan), permille(800), permille(300));
     assert_eq!([799, 800].map(used), [permille(300), Fx::ONE]);
-    let same = |old, new| same_units(permille(500), old, new);
+    let same = |old, new| same_units(permille(500).raw() * old, new);
     assert_eq!(same(8, 12).raw(), permille(500).raw() * 8 / 12);
     assert_eq!(same(12, 4), Fx::ONE, "never more than all");
     assert_eq!(same(0, 12), Fx::ZERO, "no room for what it never sold");
@@ -58,24 +58,33 @@ fn a_full_market_gives_no_gain_from_more_of_the_same() {
 
 /// How the market of a good stands, with what its makers plan.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Market {
-    /// Dear, its shelf empty.
-    Short,
-    /// Less than the usual price is paid, though the shelf is empty.
-    Cheap,
-    /// Its shelf full, at the usual price.
-    Full,
-    /// Its shelf empty, at the usual price: it asks, for less than its makers could make.
-    Slow,
+struct Market {
+    /// In thousandths of the usual price.
+    price: i64,
+    stock: i32,
+    /// In permille of capacity.
+    plan: i64,
 }
 
 impl Market {
-    /// What its makers plan, in permille.
-    fn plan(self) -> i64 {
-        match self {
-            Self::Short => 1000,
-            Self::Cheap | Self::Full | Self::Slow => 100,
-        }
+    /// Dear, its shelf empty.
+    const SHORT: Self = Self::at(2000, 0, 1000);
+    /// Less than the usual price is paid, though the shelf is empty.
+    const CHEAP: Self = Self::at(900, 0, 100);
+    const FULL: Self = Self::at(1000, 1_000_000, 100);
+
+    const fn at(price: i64, stock: i32, plan: i64) -> Self {
+        Self { price, stock, plan }
+    }
+
+    /// At the usual price with an empty shelf it asks, for `plan` of what its makers could make.
+    const fn asking(plan: i64) -> Self {
+        Self::at(1000, 0, plan)
+    }
+
+    fn row(self) -> RecipePlan {
+        let plan = Fx::from_permille(self.plan).raw();
+        RecipePlan::new(plan, plan)
     }
 }
 
@@ -176,7 +185,7 @@ impl Workshop {
         let forecast = self.sim.context_mut().world.get_mut::<DemandForecast>();
         for (recipe, plan) in recipes.into_iter().zip(plans) {
             let plan = Fx::from_permille(plan).raw();
-            let row = RecipePlan { plan, used: plan };
+            let row = RecipePlan::new(plan, plan);
             forecast.by_recipe.insert((cell, recipe), row);
         }
     }
@@ -186,32 +195,23 @@ impl Workshop {
         let site = self.look().today().site;
         let cell = site.sold_at.find(site.node, good).expect("a market").1;
         let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
-        let usual = markets.good_usual_price[good.0 as usize];
-        (markets.price[cell], markets.stock[cell]) = match state {
-            Market::Short => (usual * 2, 0),
-            Market::Cheap => (usual - 1, 0),
-            Market::Full => (usual, 1_000_000),
-            Market::Slow => (usual, 0),
-        };
+        let usual = i64::from(markets.good_usual_price[good.0 as usize]);
+        markets.price[cell] = (usual * state.price / 1000) as i32;
+        markets.stock[cell] = state.stock;
     }
 
-    /// Runs the method of `era` alone at its market: the forecast has its row and no other, of the
-    /// makers of machines the plan for `machine`, else that for what they sell first.
+    /// Runs the method of `era` alone at its market: the forecast has its row and no other, by the
+    /// markets of what it sells first and of its machine.
     fn runs_alone(&mut self, era: u8, [first, machine]: [Market; 2]) {
         self.runs(era);
         let (cell, recipe) = (self.cell(), self.method(era).recipe);
         let ctx = self.sim.context_mut();
-        let runs_for = match ctx.services.database.machine_made(recipe) {
-            Some(_) => machine,
-            None => first,
-        };
-        let raw = |state: Market| Fx::from_permille(state.plan()).raw();
-        let row = RecipePlan {
-            plan: raw(runs_for),
-            used: raw(runs_for),
+        let row = match ctx.services.database.machine_made(recipe) {
+            Some(_) => RecipePlan::of_machine(machine.row(), first.row()),
+            None => first.row(),
         };
         let forecast = ctx.world.get_mut::<DemandForecast>();
-        forecast.plan[cell] = raw(first);
+        forecast.plan[cell] = first.row().asked;
         forecast.by_recipe = [((cell as i32, recipe as u32), row)].into();
     }
 
@@ -248,7 +248,7 @@ impl Workshop {
         let (look, today) = (self.look(), self.look().today());
         let recipe = &look.services.database.recipes[self.method(era).recipe];
         let site = RecipeSite::after_change((look.world, look.services), (self.f, recipe));
-        [today.used, look.used_by(recipe, &site, &today)]
+        [today.used, look.used_by(recipe, &site, &today)].map(|used| used.share)
     }
 
     /// What it earns today and what it would earn by the method of `era`.
@@ -321,17 +321,22 @@ fn a_worse_method_is_no_gain_at_any_plan() {
     }
 }
 
-/// Hand tools a smith makes beside its gears are sold only while their market has room.
+/// Of the hand tools a smith makes beside its gears no more are sold than their market takes, and
+/// none while too many lie there.
 #[test]
 fn what_lies_unsold_today_is_not_sold_by_an_older_method() {
-    let mut smith = Workshop::new("toolsmith");
-    smith.runs(2);
-    smith.plan([100, 1000]);
-    let cell = smith.cell();
-    for (stock, then) in [(0, Fx::ONE), (1_000_000, Fx::ZERO)] {
-        let markets = smith.sim.context_mut().world.get_mut::<MarketStore>();
-        markets.stock[cell] = stock;
-        assert_eq!(smith.shares(1), [Fx::ONE, then], "{stock} on the shelf");
+    let mut smith = Workshop::supplied("toolsmith");
+    let gears = Market::asking(1000);
+    let tenth = same_units(Fx::from_permille(100).raw() * 12, 8);
+    for (tools, then) in [
+        (Market::asking(1000), Fx::ONE),
+        (Market::asking(100), tenth),
+        (Market::FULL, Fx::ZERO),
+    ] {
+        smith.set_market("hand_tools", tools);
+        smith.set_market("mill_gear", gears);
+        smith.runs_alone(2, [tools, gears]);
+        assert_eq!(smith.shares(1), [Fx::ONE, then], "{tools:?}");
     }
 }
 
@@ -339,16 +344,24 @@ fn what_lies_unsold_today_is_not_sold_by_an_older_method() {
 /// is worth a change is not worth the way back.
 #[test]
 fn no_two_methods_are_each_better_than_the_other() {
-    let states = [Market::Short, Market::Cheap, Market::Full];
+    let states = [Market::SHORT, Market::CHEAP, Market::FULL];
     let mut foundry = Workshop::supplied("gear_foundry");
     for gears in states {
         foundry.no_way_back(&[3, 4], ["rune_gears"; 2], [gears; 2]);
     }
     let mut smith = Workshop::supplied("toolsmith");
-    for states in states
-        .map(|tools| states.map(|gears| [tools, gears]))
-        .concat()
-    {
+    let both = states.map(|tools| states.map(|gears| [tools, gears]));
+    // The usual prices, by what is planned of each and what lies there.
+    let tools = [(0, 1000), (600, 1000), (0, 300)];
+    let gears = [0, 400].map(|stock| [100, 500, 700, 1000].map(|plan| (stock, plan)));
+    let usual = |(stock, plan)| Market::at(1000, stock, plan);
+    let usual = tools.map(|tools| {
+        gears
+            .concat()
+            .into_iter()
+            .map(move |gears| [tools, gears].map(usual))
+    });
+    for states in both.concat().into_iter().chain(usual.into_iter().flatten()) {
         smith.no_way_back(&[1, 2, 3, 4], ["hand_tools", "mill_gear"], states);
     }
 }
@@ -358,25 +371,52 @@ fn no_two_methods_are_each_better_than_the_other() {
 #[test]
 fn a_new_way_to_the_same_machine_finds_its_makers_plan() {
     let mut foundry = Workshop::supplied("gear_foundry");
-    foundry.no_way_back(&[3, 4], ["rune_gears"; 2], [Market::Slow; 2]);
+    foundry.no_way_back(&[3, 4], ["rune_gears"; 2], [Market::asking(100); 2]);
     let mut smith = Workshop::supplied("toolsmith");
     let goods = ["hand_tools", "mill_gear"];
-    smith.no_way_back(&[2, 3, 4], goods, [Market::Short, Market::Slow]);
+    smith.no_way_back(&[2, 3, 4], goods, [Market::SHORT, Market::asking(100)]);
 }
 
-/// No smith makes gears there yet: they count only where the market asks for them.
+/// By any method for both, a smith counts as used for the good that sells more of its runs. The
+/// other one counts for what its market takes, while its shelf has room. In tenths of a unit.
+#[test]
+fn a_smith_counts_for_the_good_that_sells_more() {
+    let mut smith = Workshop::supplied("toolsmith");
+    let goods = ["hand_tools", "mill_gear"].map(|key| smith.good(key));
+    let (wanted, little) = (Market::asking(1000), Market::asking(100));
+    let cases = [
+        ([wanted, little], [120, 6]),
+        ([wanted, Market::FULL], [120, 0]),
+        ([little, wanted], [12, 60]),
+        ([Market::FULL, wanted], [0, 60]),
+    ];
+    for (states, sold) in cases {
+        for (key, state) in ["hand_tools", "mill_gear"].into_iter().zip(states) {
+            smith.set_market(key, state);
+        }
+        smith.runs_alone(2, states);
+        assert_eq!(smith.shares(3), [Fx::ONE; 2], "{states:?}");
+        let today = smith.look().today();
+        let units = goods.map(|good| today.sells(good) * 10 / Fx::ONE_RAW);
+        assert_eq!(units, sold, "{states:?}");
+    }
+}
+
+/// No smith makes gears there yet: they count only where the market asks for them, and without them
+/// a new method sells the tools of today.
 #[test]
 fn a_smith_takes_up_gears_only_where_they_are_asked_for() {
-    for gears in [Market::Short, Market::Cheap, Market::Full] {
+    for gears in [Market::SHORT, Market::CHEAP, Market::FULL] {
         let mut smith = Workshop::rich_smith();
-        smith.set_market("hand_tools", Market::Full);
+        smith.set_market("hand_tools", Market::FULL);
         smith.set_market("mill_gear", gears);
-        smith.runs_alone(1, [Market::Full, gears]);
-        let (then, method) = match gears {
-            Market::Short => (Fx::ONE, 2),
-            _ => (Fx::ZERO, 1),
+        smith.runs_alone(1, [Market::FULL, gears]);
+        let [today, then] = smith.shares(2);
+        let (used, method) = match gears {
+            Market::SHORT => (Fx::ONE, 2),
+            _ => (same_units(today.raw() * 8, 12), 1),
         };
-        assert_eq!(smith.shares(2)[1], then, "{gears:?}");
+        assert_eq!(then, used, "{gears:?}");
         assert_eq!(smith.reviewed(), method, "{gears:?}");
     }
 }

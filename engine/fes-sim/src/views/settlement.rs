@@ -5,6 +5,7 @@ use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::groups::{GroupTable, KIND_GUILD};
 use crate::agents::land::LandState;
 use crate::agents::player::PlayerState;
+use crate::agents::regional_guilds::guild_region;
 use crate::commands::bank::BankTransfer;
 use crate::commands::facility::BuyFacility;
 use crate::commands::places::{BuyPlot, JoinGuild, SellPlot};
@@ -106,8 +107,9 @@ fn facilities(ctx: &SimContext, node: i32) -> Vec<PlaceEntry> {
 
 fn guilds(ctx: &SimContext, node: i32) -> Vec<PlaceEntry> {
     let groups = ctx.world.get::<GroupTable>();
+    let region = guild_region(ctx.services.get::<NodeTable>(), node);
     (0..groups.count())
-        .filter(|&g| groups.kind[g] == KIND_GUILD && groups.node[g] == node)
+        .filter(|&g| groups.kind[g] == KIND_GUILD && groups.node[g] == region)
         .map(|g| PlaceEntry {
             key: format!("guild:{g}"),
             kind: PlaceKind::Guild,

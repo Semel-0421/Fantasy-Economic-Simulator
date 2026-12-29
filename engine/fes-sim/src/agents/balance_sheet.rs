@@ -5,9 +5,8 @@ use super::asset_prices::{
 };
 use super::bank_npc::merchant_borrower;
 use super::banks::{BankState, LoanTable};
-use super::cargo::{guild_hall_of, warehouse_holder, CargoTable, PLAYER_CART};
+use super::cargo::{guild_hall_city, warehouse_holder, CargoTable, PLAYER_CART};
 use super::facilities::{FacilityTable, OWNER_PLAYER};
-use super::groups::GroupTable;
 use super::land::LandState;
 use super::loans::NpcLoanTable;
 use super::player::PlayerState;
@@ -108,10 +107,9 @@ pub fn collateral_without_assets(world: &WorldState, r: Refs, continent: i32) ->
     }
     let cargo = world.get::<CargoTable>().probed(world.probe());
     for holder in cargo.collect_holders() {
-        let Some(guild) = guild_hall_of(holder) else {
+        let Some(city) = guild_hall_city(holder) else {
             continue;
         };
-        let city = world.get::<GroupTable>().node[guild as usize];
         let goods = cargo_value(world, r, holder, city);
         value += convert(world, goods, r.nodes.continent[city as usize], continent);
     }

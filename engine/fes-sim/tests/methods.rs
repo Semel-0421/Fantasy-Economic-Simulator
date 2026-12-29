@@ -17,12 +17,13 @@ use fes_sim::agents::credit_system::working_cash_need;
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::eras::TradeState;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC};
+use fes_sim::agents::groups::HABIT_CUSTOMARY;
 use fes_sim::agents::order_system::QUARTER_WEEKS;
 use fes_sim::agents::orders::RecipePlan;
 use fes_sim::agents::production::lines::find_nearest_market;
 use fes_sim::agents::production::{aid_week, lines_of};
 use fes_sim::agents::{
-    DemandForecast, DevelopmentState, FacilityTable, InputStore, ProductionSystem,
+    DemandForecast, DevelopmentState, FacilityTable, GroupTable, InputStore, ProductionSystem,
 };
 use fes_sim::economy::mining_rights::yearly_capacity;
 use fes_sim::economy::MarketStore;
@@ -292,6 +293,10 @@ fn a_changed_cartwright_opens_the_trade_in_wagons() {
 fn a_sold_workshop_keeps_its_method() {
     let mut b = Bakeries::new(1);
     let f = b.rows[0];
+    fund_local_bidder(&mut b.sim, f);
+    // The seller and the buyer use the aid alike.
+    let groups = b.sim.context_mut().world.get_mut::<GroupTable>();
+    groups.aid_habit.fill(HABIT_CUSTOMARY);
     b.change(f);
     b.run();
     let made = (b.used(f), b.made());
@@ -299,7 +304,6 @@ fn a_sold_workshop_keeps_its_method() {
     let table = b.sim.context_mut().world.get_mut::<FacilityTable>();
     let group = table.group[f];
     (table.owner[f], table.method_turn[f]) = (OWNER_BANK, 7);
-    fund_local_bidder(&mut b.sim, f);
     add_auction(&mut b.sim, f, 0, turn, 1, false);
     run_alone(&mut BankSystem, b.sim.context_mut()).expect("banks");
     dispatch_alone(b.sim.context_mut()).expect("events");

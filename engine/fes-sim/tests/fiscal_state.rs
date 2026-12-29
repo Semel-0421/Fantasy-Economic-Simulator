@@ -960,6 +960,7 @@ fn overdue_moves_with_the_face_sold() {
     let mut sim = build_sample(&[BONDS_OFF]);
     player_at_branch(&mut sim, 0);
     // Three buyers with equal offers: the desk rounds shares down, so the faces sold divide by 3.
+    without_spare_coins(&mut sim, 0);
     fund_groups(&mut sim, 0, 3, |_| 400);
     push_player_state_bond(&mut sim, 0, 900);
     let row = state_row_indices(&sim, 0)[0];

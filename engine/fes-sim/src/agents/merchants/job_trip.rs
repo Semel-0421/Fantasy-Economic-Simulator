@@ -516,7 +516,8 @@ impl DetailedJob<'_> {
         }
     }
 
-    /// The origin city's guild runs the insurance (DEC-055, DEC-061); without one, its households.
+    /// The merchant guild of the origin's region runs the insurance (DEC-061); without one, the
+    /// households of the origin.
     pub(super) fn insurer(&self, node: i32) -> Account {
         let guild = self.p.node_insurer[u(node)];
         if guild >= 0 {

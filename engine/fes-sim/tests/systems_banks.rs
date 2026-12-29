@@ -33,11 +33,11 @@ use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{views, Command, CommandResult, SimEvent, Simulation};
 use std::sync::Arc;
 
-const CITY: &str = "aur_n1_r1_c1";
+pub(crate) const CITY: &str = "aur_n1_r1_c1";
 const VILLAGE: &str = "aur_n1_r1_c1_v1";
 const ABROAD: &str = "bor_n1_r1_c2";
 /// C# `BankTests.Build`: reserves move only by what a test does.
-const QUIET: &[&str] = &[
+pub(crate) const QUIET: &[&str] = &[
     "road.upkeep,0",
     "bank.npc_max_reserve_share_permille,0",
     "finance.event_chance_permille,0",
@@ -54,7 +54,7 @@ const QUIET: &[&str] = &[
     "market.momentum_permille,0",
 ];
 
-fn refs(sim: &Simulation) -> Refs<'_> {
+pub(crate) fn refs(sim: &Simulation) -> Refs<'_> {
     let services = &sim.context().services;
     Refs {
         db: &services.database,
@@ -78,7 +78,7 @@ fn continent_of(sim: &Simulation, n: i32) -> i32 {
 }
 
 /// C# `PlaceAt`: the player at `key` with exactly `coins` of its continent's coin.
-fn place_at(sim: &mut Simulation, key: &str, coins: i64) {
+pub(crate) fn place_at(sim: &mut Simulation, key: &str, coins: i64) {
     let at = node(sim, key);
     let continent = continent_of(sim, at) as usize;
     let player = sim.context_mut().world.get_mut::<PlayerState>();
@@ -93,7 +93,7 @@ fn local_coins(sim: &Simulation) -> i64 {
 }
 
 /// C# `OwnCityFacility`.
-fn own_city_facility(sim: &mut Simulation) -> usize {
+pub(crate) fn own_city_facility(sim: &mut Simulation) -> usize {
     let city = node(sim, CITY);
     let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
     let f = (0..facilities.count())
@@ -104,7 +104,7 @@ fn own_city_facility(sim: &mut Simulation) -> usize {
 }
 
 /// C# `Borrow`: a `TakeLoan` at the player's branch, for the player's company.
-fn borrow(sim: &mut Simulation, amount: i64) {
+pub(crate) fn borrow(sim: &mut Simulation, amount: i64) {
     found_player_company(sim);
     common::banks::fund_national_bank(sim, 1_000_000);
     let lender = common::banks::national_lender(sim);
@@ -145,7 +145,7 @@ fn run(sim: &mut Simulation) -> Vec<Arc<dyn SimEvent>> {
     events
 }
 
-fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {
+pub(crate) fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {
     events
         .iter()
         .filter_map(|e| (**e).as_any().downcast_ref::<E>().cloned())
@@ -153,7 +153,10 @@ fn of<E: Clone + 'static>(events: &[Arc<dyn SimEvent>]) -> Vec<E> {
 }
 
 /// Runs up to `turns` turns until one publishes an `E`; returns that turn's events.
-fn run_until<E: Clone + 'static>(sim: &mut Simulation, turns: i32) -> Vec<Arc<dyn SimEvent>> {
+pub(crate) fn run_until<E: Clone + 'static>(
+    sim: &mut Simulation,
+    turns: i32,
+) -> Vec<Arc<dyn SimEvent>> {
     let mut events = Vec::new();
     for _ in 0..turns {
         events = run(sim);

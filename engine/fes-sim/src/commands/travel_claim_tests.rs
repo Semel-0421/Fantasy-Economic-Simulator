@@ -1,5 +1,4 @@
 use super::*;
-use crate::agents::groups::KIND_GUILD;
 use crate::agents::intermediation::arrears::claim_tests::close_week;
 use crate::economy::HouseholdCash;
 use crate::stats::aggregate::QuarterStats;
@@ -13,13 +12,7 @@ fn the_players_unpaid_claim_is_a_debt_that_the_guild_pays_later() {
     let ctx = sim.context_mut();
     let node = player(ctx).node;
     let currency = nodes(ctx).continent[node as usize];
-    let city = city_of(nodes(ctx), node);
-    let mut guild = insurance_guild(ctx.world.get::<GroupTable>(), nodes(ctx), node);
-    if guild < 0 {
-        let groups = ctx.world.get_mut::<GroupTable>();
-        guild = groups.add(KIND_GUILD, city, -1, 0, false);
-    }
-    let guild = guild as usize;
+    let guild = insurance_guild(ctx.world.get::<GroupTable>(), nodes(ctx), node) as usize;
     ctx.world.get_mut::<GroupTable>().cash[guild] = 30;
     ctx.world.get_mut::<HouseholdCash>().cash.fill(0);
     let coins = |ctx: &SimContext| ctx.world.get::<PlayerState>().coins[currency as usize];

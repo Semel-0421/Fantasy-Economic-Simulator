@@ -507,6 +507,8 @@ fn licence_is_per_continent() {
 #[test]
 fn forced_buy_back_is_lent_by_the_margin_bank() {
     let (mut sim, f, _, continent, bank) = short_world(0);
+    // Sold at the plain worth: at four times that the proceeds and the margin do not pay it back.
+    markets(&mut sim).premium[continent] = Fx::ONE_RAW;
     let price = share_price(sim.world(), refs(&sim), f as usize);
     let open = sim.context().services.database.config.short_open_share;
     let world = &mut sim.context_mut().world;

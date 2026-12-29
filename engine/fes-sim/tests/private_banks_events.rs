@@ -4,6 +4,7 @@ use crate::common;
 
 use common::bank_kit::*;
 use common::banks::player_at_branch;
+use common::fiscal::without_spare_coins;
 use common::{assert_conserved, build_sample};
 use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use fes_sim::agents::private_banks::fund::{
@@ -204,6 +205,7 @@ fn thin_fund(sim: &mut Simulation) -> (i32, i64) {
 #[test]
 fn a_redemption_the_fund_cannot_pay_in_full_is_told() {
     let mut sim = build_sample(&[]);
+    without_spare_coins(&mut sim, NATION);
     let (postal, units) = thin_fund(&mut sim);
     let fund = sim.world().get::<FundTable>().of_bank(postal).unwrap();
     let purse = Account::Player(continent(&sim) as i32);
@@ -239,6 +241,7 @@ fn a_redemption_paid_in_full_tells_nothing() {
 #[test]
 fn households_short_of_coins_are_told_once_a_fund_and_week() {
     let mut sim = build_sample(&[]);
+    without_spare_coins(&mut sim, NATION);
     let [postal, trade] = banks(&sim);
     let world = sim.world();
     let people = &world.get::<fes_sim::economy::HouseholdState>().population;

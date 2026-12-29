@@ -6,6 +6,7 @@ use common::credibility::{
     build_two_nations, claim, entrusting_group, give_claim, interest_to_player, records_since,
     served_interest, state_interest_to_player,
 };
+use common::fiscal::without_spare_coins;
 use common::{assert_conserved, build_sample, sample_config};
 use fes_core::{Fx, GuidanceAxis};
 use fes_save::RawSection;
@@ -296,6 +297,7 @@ fn arrears_lower_the_years_figure() {
     let figure = |behind: bool| {
         let mut sim = build_sample(&[]);
         cred_mut(&mut sim).custody_share.fill(1000);
+        without_spare_coins(&mut sim, NATION);
         let g = group_with(&mut sim, 0, 1000);
         for week in 0..52 {
             cred_mut(&mut sim).behind_now[NATION] = u8::from(behind && week >= 10);
@@ -359,6 +361,7 @@ fn borrowed_custody_adds_nothing() {
 fn debt_is_netted_at_its_principal() {
     // E5, E6: a loan's interest is not debt netted from custody; a merchant row counts for its group.
     let mut sim = build_sample(&[]);
+    without_spare_coins(&mut sim, NATION);
     let g = group_with(&mut sim, 1000, 0);
     let f = facility_of(&sim, g).expect("a facility of the group");
     let a = (0..sim.world().get::<AgentTable>().count())
@@ -438,6 +441,7 @@ fn a_player_spike_moves_the_year_by_one_capped_week() {
 #[test]
 fn the_player_never_lowers_the_figure() {
     let mut sim = build_sample(&[]);
+    without_spare_coins(&mut sim, NATION);
     group_with(&mut sim, 600, 400);
     let groups_alone = weeks_share(&mut sim, NATION);
     assert!((1..1000).contains(&groups_alone));

@@ -8,7 +8,7 @@ use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::eras::founding::{best_start, method_turn, NewWorkshop, Start};
 use super::facilities::closing::is_closing;
-use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
+use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE};
 use super::input_store::consign_unused_store;
 use super::money_ledger::family_at_node;
@@ -653,9 +653,8 @@ impl Investor<'_> {
         let def = &self.db.facilities[project.def as usize];
         let method = project.method.unwrap_or(def.methods[0]);
         self.world.facility_basis.reset(f);
-        let facilities = self.world.get_mut::<FacilityTable>();
-        facilities.change_use(f, project.def, method.era);
-        facilities.method_turn[f] = method_turn(def, method, self.turn);
+        founding::change_use(self.world, self.services, f, project.def, method.era);
+        self.world.get_mut::<FacilityTable>().method_turn[f] = method_turn(def, method, self.turn);
         let first = project.first;
         if first.total() > 0 {
             transfer(
@@ -854,9 +853,8 @@ pub(crate) fn found_facility(
     let building = project.cost - start;
     let paid = transfer(world, payer, Account::Households(node), building, kind);
     let turn = world.get::<crate::SimClock>().turn;
-    let facilities = world.get_mut::<FacilityTable>();
-    let id = facilities.add(project.row(db, turn));
-    facilities.group[id] = group;
+    let id = founding::found(world, services, project.row(db, turn));
+    world.get_mut::<FacilityTable>().group[id] = group;
     // A partial payment has no allocation.
     if (for_plot, paid) == (plot.cost(), building) {
         let value = config.facility_value[tier];

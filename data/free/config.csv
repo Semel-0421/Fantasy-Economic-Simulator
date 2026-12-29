@@ -268,7 +268,7 @@ request.deadline_weeks,8
 request.start_premium_permille,100
 request.weekly_rise_permille,50
 request.facility_upkeep_floor_weeks,4
-# [Draft] Town requests (economy-flow spec 6.2): a town posts for a necessity whose offered supply (stock plus supply) stayed under `town_short_permille` of its households' weekly demand for `town_short_weeks` weeks; the reward starts at the start premium over the market price and rises, up to the good's anchor price times `town_cap_permille`/1000. The noble house that holds the node pays.
+# [Draft] Town requests (economy-flow spec 6.2): a town posts for a good its households buy whose offered supply (stock plus supply) stayed under `town_short_permille` of its households' weekly demand for `town_short_weeks` weeks; the reward starts at the start premium over the market price and rises, up to the good's anchor price times `town_cap_permille`/1000. The households pay (`order.*`); for a necessity the noble house that holds the node adds what is missing.
 request.town_short_permille,700
 request.town_short_weeks,2
 request.town_cap_permille,2000
@@ -430,6 +430,9 @@ guild.premium_max_steps,3
 guild.merchant_start_permille,300
 # [Draft] The request board: weeks until an entry is read across the sea.
 board.sea_weeks,4
+# [Draft] Orders of households: how many a place may have open (the last one is kept for a necessity), and the part of the coins beyond one week's wants that goes into them a week.
+order.max_open,4
+order.purse_permille,500
 # [Draft] Dispositions, firms: the part of the nation's influence from which a calculating owner pays for lobbying; what a carrier or trading company of a bold, normal or cautious founder adds to its least price.
 policy.free_ride_permille,50
 partner.markup_bold_permille,0

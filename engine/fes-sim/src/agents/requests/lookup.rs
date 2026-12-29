@@ -191,6 +191,13 @@ impl RequestBoard {
             .map(|(r, _)| r)
     }
 
+    /// The goods of the poster's live entries.
+    pub(super) fn live_goods(&self, poster: Poster) -> impl Iterator<Item = i32> + '_ {
+        let rows = self.index.rows_of(poster).iter();
+        let live = rows.map(|&r| &self.requests[r]).filter(|q| q.is_live());
+        live.map(|q| q.good)
+    }
+
     /// Whether goods for entry `r` can be promised from `node`.
     pub fn take_from(
         &self,

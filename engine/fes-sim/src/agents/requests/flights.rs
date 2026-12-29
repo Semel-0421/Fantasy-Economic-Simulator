@@ -108,7 +108,7 @@ impl RequestBoard {
         let coins = (q.reward * qty).min(q.escrow);
         q.open -= qty;
         q.reserved += qty;
-        q.escrow -= coins;
+        q.take_out(coins);
         let flight = Flight {
             request: r as i32,
             poster: q.poster,

@@ -3,6 +3,7 @@
 //! what a loaded entry must hold.
 //!
 //! Nothing here knows what a poster is: the caller names the payers and what each can add.
+use super::purse::note_spent;
 use super::{request_id, settle, NewRequest, Request, RequestBoard};
 use crate::agents::regional_guilds::GuildIndex;
 use crate::context::{Services, SimContext};
@@ -115,6 +116,8 @@ pub(crate) fn enter(
     let payee = Account::RequestEscrow(request_id(new.poster, new.good));
     let turn = world.get::<SimClock>().turn;
     let mut escrow = 0;
+    let mut request = Request::new(new);
+    request.guild = guild;
     for &(payer, amount) in paid.iter().filter(|(_, part)| *part > 0) {
         let entry = Record {
             payer,
@@ -124,44 +127,46 @@ pub(crate) fn enter(
             turn,
         };
         transfer_to_buffer(world, entry, &mut escrow);
+        request.note_payer(payer, amount);
+        note_spent(world, payer, amount);
     }
     assert_eq!(escrow, coins, "a payer is named once");
-    let house = paid.iter().find_map(|&(payer, _)| match payer {
-        Account::Noble(node) => Some(node),
-        _ => None,
-    });
-    let request = Request {
-        payer: house.unwrap_or(-1),
-        guild,
-        ..Request::new(new)
-    };
     Some(world.get_mut::<RequestBoard>().push(request))
 }
 
 /// Adds units at the reward the live entry has.
-pub(super) fn add_units(world: &mut WorldState, r: usize, units: i64, payer: Account) {
-    let q = world.get::<RequestBoard>().requests()[r];
-    let coins = units * q.reward;
-    let paid = pay_escrow(world, &q, &[(payer, coins)], coins);
-    assert_eq!(paid, coins, "the poster holds what it adds");
+pub(super) fn add_units(world: &mut WorldState, r: usize, units: i64, payers: &[(Account, i64)]) {
+    let coins = units * world.get::<RequestBoard>().requests()[r].reward;
+    let paid = pay_escrow(world, r, payers, coins);
+    assert_eq!(paid, coins, "the payers hold what they add");
     world
         .get_mut::<RequestBoard>()
         .update_request(r, |q| q.open += units);
 }
 
-/// Pays `coins` into the entry's escrow, from the first payer as far as its part goes.
-fn pay_escrow(
-    world: &mut WorldState,
-    q: &Request,
-    payers: &[(Account, i64)],
-    mut coins: i64,
-) -> i64 {
-    let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
-    let mut paid = 0;
-    for &(payer, most) in payers {
+/// What each payer gives of `coins`: the first as far as it can, then the next.
+pub(super) fn shares(payers: &[(Account, i64)], mut coins: i64) -> Vec<(Account, i64)> {
+    let part = |&(payer, most): &(Account, i64)| {
         let part = coins.min(most);
         coins -= part;
-        paid += transfer(world, payer, escrow, part, TransferKind::Deposit);
+        (payer, part)
+    };
+    payers.iter().map(part).collect()
+}
+
+/// Pays `coins` into the entry's escrow, from the first payer as far as its part goes.
+fn pay_escrow(world: &mut WorldState, r: usize, payers: &[(Account, i64)], coins: i64) -> i64 {
+    let q = world.get::<RequestBoard>().requests()[r];
+    let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
+    let mut paid = 0;
+    for (payer, part) in shares(payers, coins) {
+        let part = transfer(world, payer, escrow, part, TransferKind::Deposit);
+        if part > 0 {
+            let board = world.get_mut::<RequestBoard>();
+            board.update_request(r, |q| q.note_payer(payer, part));
+            note_spent(world, payer, part);
+            paid += part;
+        }
     }
     paid
 }
@@ -176,13 +181,14 @@ pub(super) struct Offer<'a> {
 }
 
 /// The week of an entry nobody has taken from: up to the least reward first, then the weekly rise.
-/// An entry left without a unit ends.
-pub(super) fn reprice(ctx: &mut SimContext, r: usize, offer: &Offer) {
+/// An entry left without a unit ends. Returns the coins paid in.
+pub(super) fn reprice(ctx: &mut SimContext, r: usize, offer: &Offer) -> i64 {
     let q = ctx.world.get::<RequestBoard>().requests()[r];
     let coins = offer.payers.iter().map(|(_, most)| most).sum::<i64>();
     let mut next = top_up(q.open, q.reward, offer.least, coins);
     if next.open == 0 {
-        return end(ctx, r);
+        end(ctx, r);
+        return 0;
     }
     let rise = i64::from(ctx.services.database.config.request_weekly_rise_permille);
     if rise > 0 {
@@ -195,24 +201,19 @@ pub(super) fn reprice(ctx: &mut SimContext, r: usize, offer: &Offer) {
         next.reward = risen;
     }
     if next.reward == q.reward {
-        return;
+        return 0;
     }
     ctx.world.probe().count(Counter::RequestsRaised, 1);
     let world = &mut ctx.world;
-    let paid = pay_escrow(world, &q, offer.payers, next.pay_in);
+    let paid = pay_escrow(world, r, offer.payers, next.pay_in);
     assert_eq!(paid, next.pay_in, "the payers hold what they offer");
-    world.get_mut::<RequestBoard>().update_request(r, |q| {
-        q.escrow -= next.back;
+    let back = world.get_mut::<RequestBoard>().update_request(r, |q| {
         q.open = next.open;
         q.reward = next.reward;
+        q.give_back(next.back)
     });
-    settle::pay_detached(
-        world,
-        Account::RequestEscrow(request_id(q.poster, q.good)),
-        settle::poster_account(q.poster, q.payer),
-        next.back,
-        TransferKind::Withdraw,
-    );
+    settle::refund(world, &back);
+    paid
 }
 
 /// Ends the entry unfilled and pays its escrow back.
@@ -253,12 +254,13 @@ impl Request {
     /// Whether the escrow is what the units not yet paid for cost.
     fn is_paid(&self, flown: i64) -> bool {
         if self.closed {
-            return self.is_done() && self.escrow == 0;
+            return self.is_done() && (self.escrow, self.purse_part) == (0, 0);
         }
         let held = self.reserved.checked_sub(flown);
         let unpaid = held.and_then(|units| units.checked_add(self.open));
         let whole = self.open >= 0 && (0..=self.reserved).contains(&flown);
         whole
+            && (0..=self.escrow).contains(&self.purse_part)
             && (self.is_done() || self.reward >= 1)
             && unpaid.and_then(|units| units.checked_mul(self.reward)) == Some(self.escrow)
     }
@@ -267,7 +269,7 @@ impl Request {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::requests::Poster;
+    use crate::agents::requests::{lots::Payee, Poster};
     use crate::world::Component;
     use fes_core::io::{DotNetReader, DotNetWriter};
     use fes_core::QualityGrade;
@@ -325,6 +327,39 @@ mod tests {
         let filled = |q: &mut Request| (q.open, q.escrow) = (0, 0);
         assert!(loads(&board(filled)), "filled, before the sweep");
         assert!(!loads(&board(|q| q.open = 0)), "filled with coins left");
+    }
+
+    #[test]
+    fn the_part_of_the_households_is_within_the_account() {
+        for (part, sound) in [
+            (0, true),
+            (150, true),
+            (200, true),
+            (201, false),
+            (-1, false),
+        ] {
+            assert_eq!(loads(&board(|q| q.purse_part = part)), sound, "{part}");
+        }
+        let ended = |q: &mut Request| (q.open, q.escrow, q.purse_part, q.closed) = (0, 0, 1, true);
+        assert!(!loads(&board(ended)));
+    }
+
+    #[test]
+    fn a_forfeited_bond_goes_to_both_payers() {
+        let owed = |part: i64, payer: i32| {
+            let mut board = board(|q| (q.purse_part, q.payer) = (part, payer));
+            board.forfeit_to_poster(0, 10);
+            let coins = board.owed().iter().map(|owed| (owed.to, owed.coins));
+            coins.collect::<Vec<_>>()
+        };
+        let poster = Poster::Town(3);
+        let to = |payer: i32| Payee::Poster { poster, payer };
+        assert_eq!(owed(150, 5), [(to(-1), 7), (to(5), 3)]);
+        assert_eq!(owed(200, -1), [(to(-1), 10)]);
+        assert_eq!(owed(0, 5), [(to(5), 10)]);
+        let account = |payer| settle::poster_account(poster, payer);
+        assert_eq!(account(-1), Account::Households(3));
+        assert_eq!(account(5), Account::Noble(5));
     }
 
     #[test]

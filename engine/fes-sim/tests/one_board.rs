@@ -245,7 +245,6 @@ fn a_save_whose_entry_names_no_guild_is_refused() {
         let mut sections = sections.clone();
         let mut board = sections.iter_mut().filter(|s| s.key == "agents.requests");
         let data = &mut board.next().expect("the board").bytes;
-        // The last of the first entry.
         assert_eq!(data[66..70], guild.to_le_bytes());
         data[66..70].copy_from_slice(&other.to_le_bytes());
         let services = &sim.context().services;

@@ -57,6 +57,7 @@ mod full_run;
 mod fullscale_tags;
 mod guild_insurance;
 mod history_events;
+mod household_orders;
 mod household_reach;
 mod houses_consume;
 mod immediate_trade;

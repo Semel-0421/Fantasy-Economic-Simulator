@@ -101,6 +101,15 @@ impl Request {
         luxury_tax(world, services, node, spent, necessity)
     }
 
+    /// The luxury tax to weigh a unit by, in whole coins: no lot of the open units bears more a
+    /// unit. The tax of a lot is rounded by less than three coins, so one eight times as large as
+    /// the largest hides none of them.
+    pub(crate) fn tax_of_unit(&self, world: &WorldState, services: &Services) -> i64 {
+        let units = 8 * self.open.max(1);
+        let tax = self.luxury_tax(world, services, units * self.reward).0;
+        (tax + units - 1) / units
+    }
+
     /// Takes `coins` out of the account from both parts; returns what each gave.
     pub(super) fn take_out(&mut self, coins: i64) -> (i64, i64) {
         let parts = self.parts_of(coins);

@@ -8,11 +8,15 @@ use crate::requests_merchants as groups;
 use crate::requests_player as player;
 
 use fes_core::Fx;
+use fes_sim::agents::discontent::Discontent;
 use fes_sim::agents::requests::least::open_entry;
 use fes_sim::agents::requests::settle::withdraw_facility;
 use fes_sim::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
+use fes_sim::agents::MerchantSystem;
+use fes_sim::economy::MarketStore;
 use fes_sim::stats::{transfer, Account, GoodsRecord, Record, TransferKind};
-use fes_sim::{PlayerCommand, Simulation};
+use fes_sim::world::NodeTolls;
+use fes_sim::{PlayerCommand, Simulation, System};
 
 /// The households of a place in the stead of its workshop: they order the same at the same reward.
 struct Town {
@@ -25,26 +29,32 @@ struct Town {
 }
 
 impl Town {
-    fn instead_of(mut sim: Simulation, f: usize) -> Self {
+    fn instead_of(sim: Simulation, f: usize) -> Self {
+        let q = sim.world().get::<RequestBoard>().requests()[0];
+        Self::ordering(sim, f, (q.open, q.reward))
+    }
+
+    fn ordering(mut sim: Simulation, f: usize, (quantity, reward): (i64, i64)) -> Self {
         let (turn, q) = (sim.turn(), sim.world().get::<RequestBoard>().requests()[0]);
+        let coins = quantity * reward;
         let ctx = sim.context_mut();
         withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);
         let payer = Account::Households(q.node);
         let payer = Account::Households(payer.node(&ctx.world));
         let kind = TransferKind::Seeding;
-        transfer(&mut ctx.world, Account::Genesis, payer, q.escrow, kind);
+        transfer(&mut ctx.world, Account::Genesis, payer, coins, kind);
         let poster = Poster::Town(q.node);
         let new = NewRequest {
             poster,
             node: q.node,
             good: q.good,
             min_grade: q.min_grade,
-            quantity: q.open,
-            reward: q.reward,
+            quantity,
+            reward,
             posted: q.posted,
             deadline: q.deadline,
         };
-        let paid = [(payer, q.escrow)];
+        let paid = [(payer, coins)];
         open_entry(&mut ctx.world, &ctx.services, new, &paid).expect("a paid entry");
         assert!(
             !ctx.services.database.goods[q.good as usize]
@@ -56,7 +66,7 @@ impl Town {
             sim,
             poster,
             good: q.good,
-            coins: q.escrow,
+            coins,
             gap,
         }
     }
@@ -147,6 +157,60 @@ fn a_flow_leaves_an_order_that_the_tax_makes_worthless() {
     town.sim.step().expect("step");
     let own = town.escrow();
     assert!(turn_records(&town.sim).iter().all(|r| r.payer != own));
+}
+
+/// A flow with a hundred units and no least margin looks at an order for 1,034 coins a unit, a tenth
+/// of which is due, at a place of figure 410. The road charges less than a coin, no toll. What it
+/// paid, the tax and what stayed with the flow.
+fn hundred_units_at(price: i32) -> Vec<Record> {
+    let ranks = ["continent", "nation", "region", "city", "village"];
+    let minds = ["cautious", "normal", "aggressive"];
+    let rows: Vec<String> = (ranks
+        .map(|rank| format!("{rank}.max_weight,1000000"))
+        .into_iter())
+    .chain(minds.map(|mind| format!("{mind}.min_margin_permille,0")))
+    .chain([0, 1, 2].map(|vehicle| format!("vehicle{vehicle}.cost_permille,1")))
+    .chain(["flow_permille,1000".to_owned()])
+    .map(|row| format!("merchants.{row}"))
+    .chain(["households.luxury_tax_permille,100".to_owned()])
+    .collect();
+    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let s = flows::scene(&rows, 20, 100, 1, 1);
+    let mut town = Town::ordering(s.sim, s.f, (1_000_000, 1_034));
+    let (own, Poster::Town(node)) = (town.escrow(), town.poster) else {
+        unreachable!("a town posts");
+    };
+    let ctx = town.sim.context_mut();
+    let tolls = ctx.services.get_mut::<NodeTolls>();
+    tolls.tariff.fill(0);
+    tolls.specialty_surcharge.fill(0);
+    let home = Account::Households(node).node(&ctx.world) as usize;
+    let books = ctx.world.get_mut::<Discontent>();
+    (books.figure[home], books.free[home]) = (410, true);
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let cell = markets.try_find_cell(s.source as usize, s.good).unwrap();
+    markets.price[cell] = price;
+    let first = ctx.world.journal.records().len();
+    MerchantSystem::default().execute(ctx).expect("a week");
+    assert_eq!(coin_gap(&town.sim), town.gap, "coins stay");
+    let records = town.sim.world().journal.records()[first..].iter();
+    records.filter(|r| r.payer == own).copied().collect()
+}
+
+/// One unit pays 81, a hundred pay 8,221: 121 more than a hundred times as much.
+#[test]
+fn a_flow_weighs_a_unit_by_the_tax_of_a_lot() {
+    let left = hundred_units_at(952);
+    assert_eq!(left, [], "the lot would cost 21 coins more than it brings");
+    let of = |kind| {
+        let records = hundred_units_at(950);
+        let paid = records.into_iter().filter(|r| r.kind == kind);
+        paid.map(|r| r.amount).sum::<i64>()
+    };
+    assert_eq!(of(TransferKind::Purchase), 95_000);
+    assert_eq!(of(TransferKind::Tax), 8_221);
+    let rest = of(TransferKind::Wage) + of(TransferKind::Fee);
+    assert_eq!(rest, 103_400 - 95_000 - 8_221);
 }
 
 #[test]

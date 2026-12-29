@@ -44,7 +44,7 @@ pub fn least_reward(
     best_price_around(markets, routes, node, good).map(|price| super::post::start_reward(db, price))
 }
 
-/// What the least reward makes of an entry nobody has taken from.
+/// What a week makes of an entry nobody has taken from. Coins go in or out, never both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TopUp {
     pub reward: i64,
@@ -74,6 +74,23 @@ pub fn top_up(open: i64, reward: i64, least: i64, coins: i64) -> TopUp {
         open: units,
         pay_in: (cost - held).max(0),
         back: (held - cost).max(0),
+    }
+}
+
+impl TopUp {
+    /// The weekly rise to `reward` of an entry with a unit, as far as the coins go: first what the
+    /// escrow has over, then the payers' `coins`.
+    fn risen_to(self, reward: i64, coins: i64) -> Self {
+        let paid = self.pay_in - self.back;
+        let room = (coins - paid) / self.open;
+        let reward = reward.min(self.reward + room).max(self.reward);
+        let due = paid + (reward - self.reward) * self.open;
+        Self {
+            reward,
+            pay_in: due.max(0),
+            back: (-due).max(0),
+            ..self
+        }
     }
 }
 
@@ -198,13 +215,8 @@ pub(super) fn reprice(ctx: &mut SimContext, r: usize, offer: &Offer) -> i64 {
     }
     let rise = i64::from(ctx.services.database.config.request_weekly_rise_permille);
     if rise > 0 {
-        let room = (coins - next.pay_in) / next.open;
-        let risen = super::post::risen(next.reward, rise)
-            .min(offer.ceiling.max(offer.least))
-            .min(next.reward + room)
-            .max(next.reward);
-        next.pay_in += (risen - next.reward) * next.open;
-        next.reward = risen;
+        let risen = super::post::risen(next.reward, rise).min(offer.ceiling.max(offer.least));
+        next = next.risen_to(risen, coins);
     }
     if next.reward == q.reward {
         return 0;
@@ -295,6 +307,41 @@ mod tests {
         assert_eq!(topped(100, 25, 25, 1_000), (25, 100, 0, 0));
         assert_eq!(topped(100, 30, 25, 1_000), (30, 100, 0, 0), "never down");
         assert_eq!(topped(100, 20, 25, -5), (25, 80, 0, 0));
+    }
+
+    #[test]
+    fn coins_never_go_in_and_out_in_one_week() {
+        let mut both = 0;
+        for (open, reward) in (1..=12).flat_map(|open| (1..=12).map(move |reward| (open, reward))) {
+            for (least, coins) in (1..=30).flat_map(|least| (0..=40).map(move |c| (least, c))) {
+                let topped = top_up(open, reward, least, coins);
+                for rise in (0..=4).filter(|_| topped.open > 0) {
+                    let next = topped.risen_to(topped.reward + rise, coins);
+                    let week = (open, reward, least, coins, rise);
+                    let held = open * reward;
+                    let cost = next.open * next.reward;
+                    assert_eq!(cost, held + next.pay_in - next.back, "{week:?}");
+                    assert!(next.pay_in == 0 || next.back == 0, "{week:?}: {next:?}");
+                    assert!((0..=coins).contains(&next.pay_in), "{week:?}: {next:?}");
+                    assert!(next.back >= 0 && next.reward >= topped.reward, "{week:?}");
+                    both += i32::from(topped.back > 0 && next.reward > topped.reward);
+                }
+            }
+        }
+        assert!(both > 0, "a week with coins left over and a rise");
+    }
+
+    #[test]
+    fn a_rise_uses_what_the_least_reward_left_over() {
+        let risen = |coins, rise: i64| {
+            let next = top_up(10, 10, 16, coins).risen_to(16 + rise, coins);
+            (next.reward, next.open, next.pay_in, next.back)
+        };
+        assert_eq!(risen(10, 0), (16, 6, 0, 4));
+        assert_eq!(risen(10, 1), (17, 6, 2, 0));
+        assert_eq!(risen(10, 5), (18, 6, 8, 0), "14 coins for 6 units");
+        assert_eq!(risen(1, 1), (16, 6, 0, 4), "5 coins for 6 units");
+        assert_eq!(risen(2, 1), (17, 6, 2, 0));
     }
 
     fn board(change: impl FnOnce(&mut Request)) -> RequestBoard {

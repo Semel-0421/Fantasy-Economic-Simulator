@@ -127,22 +127,33 @@ impl Place {
 
     /// An entry of 100 units at 20: the households pay 1,500 and the house of the place 500.
     fn paid_by_both(&mut self, good: i32) -> (usize, i32) {
-        self.purse(1_500, 0);
-        let house = self.lord(500);
+        self.entry(good, (100, 20), [1_500, 500])
+    }
+
+    /// An entry of `quantity` units at `reward` that takes all the coins of the households and of
+    /// the house of the place.
+    fn entry(
+        &mut self,
+        good: i32,
+        (quantity, reward): (i64, i64),
+        [homes, lord]: [i64; 2],
+    ) -> (usize, i32) {
+        self.purse(homes, 0);
+        let house = self.lord(lord);
         let turn = self.sim.context().turn();
         let new = NewRequest {
             poster: Poster::Town(self.node),
             node: self.node,
             good,
             min_grade: GoodId(good).grade(),
-            quantity: 100,
-            reward: 20,
+            quantity,
+            reward,
             posted: turn,
             deadline: turn + 8,
         };
         let paid = [
-            (Account::Households(self.node), 1_500),
-            (Account::Noble(house), 500),
+            (Account::Households(self.node), homes),
+            (Account::Noble(house), lord),
         ];
         let ctx = self.sim.context_mut();
         let r = open_entry(&mut ctx.world, &ctx.services, new, &paid);
@@ -410,6 +421,33 @@ fn units_given_up_pay_both_back() {
     place.week();
     assert_eq!(place.orders(), []);
     assert_eq!((place.cash(), place.house_cash(house)), (1_500, 500));
+}
+
+#[test]
+fn the_lord_gets_no_coin_the_households_add() {
+    let wants = Wants::of_city();
+    let (bread, [cloth]) = (wants.bread(), wants.cloths());
+    let mut place = Place::of(posting_sample(&[
+        AT_ONCE[0],
+        AT_ONCE[2],
+        "request.weekly_rise_permille,50",
+        "request.town_cap_permille,100000",
+    ]));
+    let (r, house) = place.entry(bread, (10, 1_000), [0, 10_000]);
+    // The least reward of 1,650 leaves 6 units and 100 coins over, the rise to 1,750 costs 600.
+    place.price(bread, 1_500);
+    place.price(cloth, 150);
+    place.lacks(&[cloth]);
+    place.purse(2_000, 0);
+    place.week();
+    let orders = place.orders();
+    let q = place.sim.world().get::<RequestBoard>().requests()[r];
+    assert_eq!((q.open, q.reward, q.escrow), (6, 1_750, 10_500));
+    assert_eq!((q.purse_part, place.house_cash(house)), (500, 0));
+    // Half of the purse goes into orders: 500 are left for two units at 250.
+    let other = orders.iter().find(|q| q.good == cloth).expect("cloth too");
+    assert_eq!((other.open, other.escrow), (2, 500));
+    assert_eq!(place.cash(), 1_000);
 }
 
 #[test]

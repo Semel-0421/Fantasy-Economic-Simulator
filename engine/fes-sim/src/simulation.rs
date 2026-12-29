@@ -298,6 +298,7 @@ impl Simulation {
         if let Some(reason) = reason {
             return Err(SimError::Invalid(format!("Save turn {} contains {reason} without identifiable counterparties. Keep the original for an explicit migration, or start a new game.", header.turn)));
         }
+        crate::agents::eras::validate(&sim.ctx)?;
         crate::agents::private_banks::validate(&sim.ctx)?;
         crate::agents::private_banks::lender::rate_older_loans(&mut sim.ctx.world);
         crate::agents::intermediation::agency::owe_older_commissions(&mut sim.ctx.world);

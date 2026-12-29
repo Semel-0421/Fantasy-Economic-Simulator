@@ -98,7 +98,9 @@ impl<'a> RecipeSite<'a> {
     }
 
     /// `weekly_gain` of a facility that uses the share `runs` of its capacity. What does not pay
-    /// its inputs is not made: then only the upkeep is lost.
+    /// its inputs is not made. The upkeep counts whole at any use, though hands without work get no
+    /// wage: hands a newer method saves in a full market are no gain, else every farm of a full
+    /// region would change (era change M2).
     pub fn gain_at(
         &self,
         def: &FacilityDef,
@@ -184,7 +186,7 @@ impl<'a> RecipeSite<'a> {
 
     /// The outputs a run brings coins for: what is asked for, and what else a maker of machines
     /// makes while its market has room.
-    fn lines_that_sell<'r>(
+    pub fn lines_that_sell<'r>(
         &'r self,
         recipe: &'r RecipeDef,
     ) -> impl Iterator<Item = &'r RecipeLine> + 'r {

@@ -1,6 +1,7 @@
 //! A workshop takes up another method of its type (era change M3 to M5, M7, M8).
 use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::OWNER_BANK;
+use crate::agents::finance::IncomeTaxState;
 use crate::agents::input_store::{consign_unused_store, InputStore};
 use crate::agents::investment::{output_scale, repurpose_cost};
 use crate::agents::production::bankruptcy::has_open_commitments;
@@ -162,6 +163,11 @@ impl MethodChange {
         }
         assert_eq!(paid, self.total(), "the payer holds what was quoted");
         world.facility_basis.add(f, turn, paid);
+        if payer == row {
+            // Its own coins became a part of the building: no loss of its year.
+            let books = world.get_mut::<IncomeTaxState>();
+            books.move_facility_capital(f, -paid);
+        }
         let facilities = world.get_mut::<FacilityTable>();
         facilities.set_method(f, self.to.era, turn);
         consign_unused_store(world, &services.database, services.get(), f);

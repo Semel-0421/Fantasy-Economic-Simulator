@@ -93,8 +93,7 @@ impl FirstCosts {
     pub fn build_in(self, world: &mut WorldState, services: &Services, f: usize) {
         if let Some((machines, coins)) = self.machines {
             let bought = machines.buy(world, services, f);
-            // Its own that a change of use put on sale cost it nothing.
-            debug_assert!(bought <= coins, "the machines cost their quote at most");
+            debug_assert_eq!(bought, coins, "the machines cost their quote");
         }
     }
 }

@@ -354,19 +354,30 @@ fn a_damaged_section_of_doors_or_nodes_is_refused() {
         let result = sim.context_mut().world.load_section(damaged);
         assert!(result.is_err(), "{}: {:?}", damaged.key, damaged.bytes);
     };
-    // A column is its length and its items: one byte a door, four a figure or a turn.
-    let with_last = |section: &RawSection, item: &[u8]| {
+    // A column is its length and its items: one byte a door, four a figure or a turn. The doors
+    // end with the cells and the units of the wishes, of which there are none yet.
+    let with_end = |section: &RawSection, end: &[u8]| {
         let mut damaged = section.clone();
-        let kept = damaged.bytes.len() - item.len();
+        let kept = damaged.bytes.len() - end.len();
         damaged.bytes.truncate(kept);
-        damaged.bytes.extend(item);
+        damaged.bytes.extend(end);
         damaged
+    };
+    let with_wish = |units: i64| {
+        let mut wished = doors.clone();
+        wished.bytes.truncate(doors.bytes.len() - 8);
+        wished
+            .bytes
+            .extend([1i32, 0, 1].map(i32::to_le_bytes).concat());
+        wished.bytes.extend(units.to_le_bytes());
+        wished
     };
     let mut half_open = doors.clone();
     half_open.bytes[4] = 2;
     refused(&mut sim, &half_open);
-    refused(&mut sim, &with_last(&doors, &0i32.to_le_bytes()));
-    refused(&mut sim, &with_last(&nodes, &(-2i32).to_le_bytes()));
+    refused(&mut sim, &with_end(&doors, &[0; 12]));
+    refused(&mut sim, &with_wish(0));
+    refused(&mut sim, &with_end(&nodes, &(-2i32).to_le_bytes()));
     for section in [&doors, &nodes] {
         for change in [-1, 1] {
             let mut damaged = section.clone();
@@ -378,7 +389,7 @@ fn a_damaged_section_of_doors_or_nodes_is_refused() {
         short.bytes.pop();
         refused(&mut sim, &short);
     }
-    for section in [&doors, &nodes] {
+    for section in [&with_wish(1), &doors, &nodes] {
         sim.context_mut().world.load_section(section).unwrap();
     }
 }

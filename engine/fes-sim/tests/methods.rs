@@ -523,6 +523,19 @@ fn a_toolsmith_runs_for_the_gears() {
     assert_eq!(town.plan_of("toolsmith", 2, "hand_tools"), 100);
 }
 
+/// The plan of a cell speaks of the good sold there, not of the gears its only maker runs for.
+#[test]
+fn the_plan_of_a_cell_is_that_of_its_good() {
+    let mut town = Town::new(&["toolsmith"]);
+    town.change(0);
+    town.plan(&[("hand_tools", 0), ("mill_gear", IN_FULL)]);
+    let plans = [1, 2].map(|era| town.plan_of("toolsmith", era, "hand_tools"));
+    assert_eq!(plans, [100, 1000]);
+    town.plan(&[("hand_tools", IN_FULL), ("mill_gear", 0)]);
+    let plans = [1, 2].map(|era| town.plan_of("toolsmith", era, "hand_tools"));
+    assert_eq!(plans, [1000, 100]);
+}
+
 #[test]
 fn plans_of_recipes_come_back_from_a_save() {
     let mut town = Town::of_meat(&["hunting_lodge", "butchery"]);

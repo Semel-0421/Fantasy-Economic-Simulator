@@ -27,7 +27,7 @@ use crate::stats::Account;
 use crate::world::{NodeBanks, WorldState};
 use fes_core::{Fx, GoodId};
 use fes_data::config::EraRules;
-use fes_data::defs::{FacilityDef, Method, RecipeDef};
+use fes_data::defs::{FacilityDef, Method, RecipeDef, RecipeLine};
 use fes_data::research::TechId;
 use std::cmp::Reverse;
 
@@ -109,13 +109,19 @@ impl Habit {
     }
 }
 
-/// The share of its capacity a workshop would use by a new method: all where the market takes
-/// `min_plan` of its makers' or more, else no more than what sells today (`old_qty` a run).
-pub(crate) fn runs(plan: Fx, min_plan: Fx, old_qty: i32, new_qty: i32) -> Fx {
+/// The share of its capacity a workshop uses by a method: all where the market takes `min_plan` of
+/// its makers' or more, else what it sells there.
+fn used_at(plan: Fx, min_plan: Fx, sells: Fx) -> Fx {
     if plan >= min_plan {
-        return Fx::ONE;
+        Fx::ONE
+    } else {
+        sells
     }
-    let sold = i64::from(old_qty) * plan.raw();
+}
+
+/// The share of its capacity that makes, at `new_qty` a run, what `used` of it makes at `old_qty`.
+fn same_units(used: Fx, old_qty: i32, new_qty: i32) -> Fx {
+    let sold = i64::from(old_qty) * used.raw();
     Fx::min(Fx::ONE, Fx::from_raw(sold / i64::from(new_qty).max(1)))
 }
 
@@ -211,6 +217,27 @@ struct Choice {
     change: Result<MethodChange, Wish>,
 }
 
+/// The recipe a workshop runs, where it sells and the share of its capacity it uses there.
+struct Today<'a> {
+    recipe: &'a RecipeDef,
+    site: RecipeSite<'a>,
+    used: Fx,
+}
+
+impl Today<'_> {
+    /// The units of `good` in any grade that a run brings to a market that takes them.
+    fn sells(&self, good: GoodId) -> i32 {
+        units_of(self.site.lines_that_sell(self.recipe), good)
+    }
+}
+
+/// The units of `good` in any grade in these lines.
+fn units_of<'r>(lines: impl IntoIterator<Item = &'r RecipeLine>, good: GoodId) -> i32 {
+    let alike = |line: &&RecipeLine| line.good.base_index() == good.base_index();
+    let lines = lines.into_iter().filter(alike);
+    lines.map(|line| line.quantity).sum()
+}
+
 /// A workshop under review.
 #[derive(Clone, Copy)]
 struct Look<'a> {
@@ -265,10 +292,12 @@ impl<'a> Look<'a> {
         if priced.is_empty() {
             return Vec::new();
         }
-        let present = self.gain_today();
+        let today = self.today();
+        // A loss counts as nothing: a method that only loses less is no gain.
+        let present = self.gain_today(&today).max(0);
         let choice = |(method, cost, change)| Choice {
             method,
-            gain: self.gain_by(method) - present,
+            gain: self.gain_by(method, &today) - present,
             cost,
             change,
         };
@@ -306,34 +335,45 @@ impl<'a> Look<'a> {
         first_source(nodes, self.world.get::<MarketStore>(), roads, node, good)
     }
 
-    /// What it earns a week as it is, at what its market takes; 0 once an input has failed.
-    fn gain_today(&self) -> i64 {
-        if has_failed_input(self.world, self.services, self.f) {
-            return 0;
-        }
+    fn today(&self) -> Today<'a> {
         let recipe = self.recipe();
         let site = RecipeSite::after_change((self.world, self.services), (self.f, recipe));
         let plan = site.plan(recipe).unwrap_or(Fx::ZERO);
+        let used = used_at(plan, self.min_plan(), plan);
+        Today { recipe, site, used }
+    }
+
+    /// What it earns a week as it is, at what its market takes; 0 once an input has failed.
+    fn gain_today(&self, today: &Today) -> i64 {
+        if has_failed_input(self.world, self.services, self.f) {
+            return 0;
+        }
         let era = self.world.get::<FacilityTable>().method[self.f];
-        self.gain(&site, recipe, Fx::min(plan, self.right_covers(era)))
+        let used = Fx::min(today.used, self.right_covers(era));
+        self.gain(&today.site, today.recipe, used)
     }
 
     /// What it would earn a week by `method`.
-    fn gain_by(&self, method: Method) -> i64 {
-        let db = &self.services.database;
-        let recipe = &db.recipes[method.recipe];
+    fn gain_by(&self, method: Method, today: &Today) -> i64 {
+        let recipe = &self.services.database.recipes[method.recipe];
         let site = RecipeSite::after_change((self.world, self.services), (self.f, recipe));
-        let used = site.plan(recipe).zip(site.asked_for(recipe));
-        let used = used.map_or(Fx::ZERO, |(plan, good)| {
-            let made = |recipe: &RecipeDef| -> i32 {
-                let lines = recipe.outputs.iter();
-                let alike = lines.filter(|line| line.good.base_index() == good.base_index());
-                alike.map(|line| line.quantity).sum()
-            };
-            let min_plan = db.config.investment_min_plan;
-            runs(plan, min_plan, made(self.recipe()), made(recipe))
-        });
+        let used = self.used_by(recipe, &site, today);
         self.gain(&site, recipe, Fx::min(used, self.right_covers(method.era)))
+    }
+
+    /// The share of its capacity it would use by another recipe: where the market does not take
+    /// what its makers make, it sells the units of today and no more.
+    fn used_by(&self, recipe: &RecipeDef, site: &RecipeSite, today: &Today) -> Fx {
+        let used = site.plan(recipe).zip(site.asked_for(recipe));
+        used.map_or(Fx::ZERO, |(plan, good)| {
+            let (sold, made) = (today.sells(good), units_of(&recipe.outputs, good));
+            let sells = same_units(today.used, sold, made);
+            used_at(plan, self.min_plan(), sells)
+        })
+    }
+
+    fn min_plan(&self) -> Fx {
+        self.services.database.config.investment_min_plan
     }
 
     fn gain(&self, site: &RecipeSite, recipe: &RecipeDef, used: Fx) -> i64 {
@@ -396,6 +436,8 @@ impl<'a> Review<'a> {
             }
             match choice.change {
                 Ok(change) if self.pay(&owner, change.total()) => {
+                    // Every look of the week sees the shares from before its first change.
+                    MethodShares::of_week(self.ctx);
                     change.carry_out(&mut EraCtx::of(self.ctx), owner.payer);
                     return;
                 }

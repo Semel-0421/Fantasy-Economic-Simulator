@@ -2,7 +2,7 @@
 use crate::defs::{GoodStage, GoodTags};
 use crate::{CsvTable, DataError};
 
-const TAG_NAMES: [(&str, GoodTags); 10] = [
+const TAG_NAMES: [(&str, GoodTags); 11] = [
     ("treasure", GoodTags::TREASURE),
     ("consumer", GoodTags::CONSUMER),
     ("capital", GoodTags::CAPITAL),
@@ -13,6 +13,7 @@ const TAG_NAMES: [(&str, GoodTags); 10] = [
     ("licensed", GoodTags::LICENSED),
     ("made_to_order", GoodTags::MADE_TO_ORDER),
     ("preserved", GoodTags::PRESERVED),
+    ("lasting", GoodTags::LASTING),
 ];
 
 /// The tag a name stands for, or `None` when the name is not a good tag.

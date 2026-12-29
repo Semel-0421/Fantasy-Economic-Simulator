@@ -49,6 +49,8 @@ impl GoodTags {
     pub const LICENSED: GoodTags = GoodTags(1 << 6);
     pub const MADE_TO_ORDER: GoodTags = GoodTags(1 << 7);
     pub const PRESERVED: GoodTags = GoodTags(1 << 8);
+    /// Its buyer has it for years.
+    pub const LASTING: GoodTags = GoodTags(1 << 10);
 
     pub fn has(self, tag: GoodTags) -> bool {
         self.0 & tag.0 == tag.0

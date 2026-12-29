@@ -465,3 +465,13 @@ policy.free_ride_permille,50
 partner.markup_bold_permille,0
 partner.markup_normal_permille,50
 partner.markup_cautious_permille,100
+# [Draft] Splendour (splendour design 8.8): fine goods that are used up fade by one part in used_weeks a week, those with the tag `lasting` by one in lasting_weeks; treasure counts for treasure_permille of its worth, a good with a protected name for named_permille of its own.
+splendour.used_weeks,52
+splendour.lasting_weeks,208
+splendour.treasure_permille,250
+splendour.named_permille,1500
+# [Draft] How far a rival speeds up spending; the weeks of its costs an owner leaves in the firm, and the part of the rest that goes into a quarter's purchases; what the holders of splendour have to say, of all other influence in the nation.
+splendour.race_permille,1000
+splendour.owner_keep_weeks,52
+splendour.owner_permille,50
+splendour.voice_permille,300

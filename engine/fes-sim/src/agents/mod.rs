@@ -79,6 +79,7 @@ pub mod share_income;
 pub mod ship;
 pub mod shorts;
 pub mod sites;
+pub mod splendour;
 pub mod start;
 pub mod state_projects;
 pub mod state_spending;

@@ -30,13 +30,13 @@ impl Firm {
         let (mut world, nodes) = fixture(CASH);
         let first = nodes.level_start(WorldLevel::City);
         let cities = [first, first + 1];
-        let mut books = Discontent::new(nodes.count());
+        let config = SimulationConfig::defaults();
+        let people = MigrationState::new(&nodes, 1, &config);
+        let mut books = Discontent::new(&people);
         for (city, figure) in cities.into_iter().zip(figures) {
             books.figure[city as usize] = figure;
         }
         world.add(books).unwrap();
-        let config = SimulationConfig::defaults();
-        world.add(MigrationState::new(&nodes, 1, &config)).unwrap();
         let period = open(&mut world, 0, 0, RATE);
         let mut firm = Self {
             world,
@@ -158,7 +158,7 @@ fn a_company_in_a_village_that_is_not_free_pays_whole() {
     let village = firm.nodes.level_start(WorldLevel::Village);
     firm.feel(village, 1_000);
     firm.move_to(village);
-    firm.world.get_mut::<MigrationState>().free_share[village as usize] = 0;
+    firm.world.get_mut::<Discontent>().free[village as usize] = false;
     firm.quarter(|_, _| ());
     assert_eq!(firm.close().1, due(PROFITS.iter().sum()));
 }

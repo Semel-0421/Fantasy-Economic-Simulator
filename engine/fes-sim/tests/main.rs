@@ -204,6 +204,7 @@ mod utilisation_wages;
 mod venture_resale;
 mod views_on_the_road;
 mod views_web;
+mod village_opinion;
 mod wait_on_road;
 mod walk;
 mod walk_state;

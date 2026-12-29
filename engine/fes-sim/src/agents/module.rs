@@ -128,8 +128,8 @@ fn add_books(b: &mut SimBuilder) -> Result<(), SimError> {
     let books = TradeBooks::at_start(b.world.get());
     b.world.add(books)?;
     b.world.add(GuildBooks::default())?;
-    let places = b.services.get::<NodeTable>().count();
-    b.world.add(Discontent::new(places))?;
+    let discontent = Discontent::new(b.world.get());
+    b.world.add(discontent)?;
     Ok(())
 }
 

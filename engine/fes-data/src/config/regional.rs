@@ -30,4 +30,7 @@ whole_number_rules! {
     discontent_cut_permille: i64 = 500, 0..=1000, "discontent.cut_permille";
     /// The figure above which an improver answers.
     discontent_answer_permille: i64 = 300, 0..=1000, "discontent.answer_permille";
+    /// How fast bound people become free where the figure is 0 and where it is 1,000.
+    migration_pace_least_permille: i64 = 500, 0..=10_000, "migration.pace_least_permille";
+    migration_pace_most_permille: i64 = 2000, 0..=10_000, "migration.pace_most_permille";
 }

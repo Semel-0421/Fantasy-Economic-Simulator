@@ -12,7 +12,7 @@ use fes_sim::agents::finance_system::FinanceSystem;
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::local_rule::LocalRule;
 use fes_sim::agents::nobles::collect_tax;
-use fes_sim::agents::{AgentTable, ContractTable, FacilityTable, IncomeTaxState, MigrationState};
+use fes_sim::agents::{AgentTable, ContractTable, FacilityTable, IncomeTaxState};
 use fes_sim::clock::WEEKS_PER_QUARTER;
 use fes_sim::economy::coinage::Coinage;
 use fes_sim::economy::coinage_system::CoinageSystem;
@@ -58,9 +58,9 @@ impl Land {
         self.world().get_mut::<Discontent>().figure[place] = figure;
     }
 
-    fn free(&mut self, place: &str, share: Fx) {
+    fn free(&mut self, place: &str, all: bool) {
         let place = self.at(place) as usize;
-        self.world().get_mut::<MigrationState>().free_share[place] = share.raw();
+        self.world().get_mut::<Discontent>().free[place] = all;
     }
 
     fn collected(&self, place: &str) -> i64 {
@@ -150,12 +150,12 @@ fn the_rest_stays_with_the_payer_and_is_no_debt() {
 fn a_village_that_is_not_free_pays_whole() {
     let mut land = Land::new();
     land.feel(VILLAGE, 1_000);
-    land.free(VILLAGE, Fx::from_raw(Fx::ONE_RAW - 1));
+    land.free(VILLAGE, false);
     assert_eq!(
         (land.collected(VILLAGE), land.tax(VILLAGE).0),
         (1_000, 1_000)
     );
-    land.free(VILLAGE, Fx::ONE);
+    land.free(VILLAGE, true);
     assert_eq!((land.collected(VILLAGE), land.tax(VILLAGE).0), (500, 500));
 }
 

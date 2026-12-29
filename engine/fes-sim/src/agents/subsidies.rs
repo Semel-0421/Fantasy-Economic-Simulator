@@ -3,7 +3,7 @@
 //! producer opens where necessities are shortest, staked from the reserve.
 use super::development::{AidPolicy, DevelopmentState, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::eras::founding::{method_turn, NewWorkshop};
-use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
+use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, allowed_off_terrain, is_land};
@@ -11,7 +11,6 @@ use super::plots::{plot_for, take_plot, Plot};
 use super::production::first_costs::FirstCosts;
 use super::production::refresh_subsidy_rates;
 use super::purses::PurseState;
-use super::regional_guilds::{guild_region, trade_of};
 use super::research::may_found;
 use crate::context::{Services, SimContext};
 use crate::economy::mining_rights::{Founder, MiningRightGranted};
@@ -46,15 +45,6 @@ pub struct AidPolicyEnacted {
     pub nation: i32,
     pub good: i32,
     pub turn: i32,
-}
-
-/// The guild of a trade in a region, or -1; of rows alike the last.
-pub fn guild_of(groups: &GroupTable, region: i32, trade: i32) -> i32 {
-    (0..groups.count())
-        .rposition(|g| {
-            groups.kind[g] == KIND_GUILD && groups.node[g] == region && groups.category[g] == trade
-        })
-        .map_or(-1, |g| g as i32)
 }
 
 /// `agents.subsidies`. `count` is scratch: live facilities per node.
@@ -367,7 +357,6 @@ impl Opener<'_> {
         } = self.site(policy.nation, def, facility_cash + most_group_cash)?;
         let nation_node = self.banks.nation_node(self.nodes, policy.nation);
         let existing = self.existing_producer(policy.nation, def.index);
-        let guild = (guild_region(self.nodes, site), trade_of(db, def.index));
         let new_family = family_at_node(self.world, site) < 0;
         let groups = self.world.get_mut::<GroupTable>();
         let before = groups.count();
@@ -376,14 +365,26 @@ impl Opener<'_> {
         } else {
             groups.add(KIND_COMPANY, nation_node, -1, 0, false)
         };
-        if guild_of(groups, guild.0, guild.1) < 0 {
-            groups.add(KIND_GUILD, guild.0, guild.1, 0, false);
-        }
         // A family must exist to buy the facility at auction, as for the state's own (DEC-072).
         if new_family {
             groups.add(KIND_PRIVATE_ENTERPRISE, site, -1, 0, false);
         }
-        let end = groups.count();
+        let turn = self.world.get::<SimClock>().turn;
+        let new = NewFacility {
+            node: site,
+            def_index: def.index,
+            owner: OWNER_NPC,
+            mode: MODE_AUTOMATED,
+            level: 1,
+            efficiency: Fx::ONE,
+            cash: 0,
+            method: method.era,
+            method_turn: method_turn(def, method, turn),
+        };
+        let id = founding::found(self.world, self.services, new);
+        self.world.get_mut::<FacilityTable>().group[id] = group;
+        // The state stakes each group that is new with it, the guild of its trade too.
+        let end = self.world.get::<GroupTable>().count();
         let payer = Account::BankReserve(policy.nation);
         for id in before..end {
             let kind = self.world.get::<GroupTable>().kind[id] as usize;
@@ -396,20 +397,6 @@ impl Opener<'_> {
             );
         }
         take_plot(self.world, plot, site, payer, TransferKind::Purchase);
-        let turn = self.world.get::<SimClock>().turn;
-        let facilities = self.world.get_mut::<FacilityTable>();
-        let id = facilities.add(NewFacility {
-            node: site,
-            def_index: def.index,
-            owner: OWNER_NPC,
-            mode: MODE_AUTOMATED,
-            level: 1,
-            efficiency: Fx::ONE,
-            cash: 0,
-            method: method.era,
-            method_turn: method_turn(def, method, turn),
-        });
-        facilities.group[id] = group;
         transfer(
             self.world,
             payer,

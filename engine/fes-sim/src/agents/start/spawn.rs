@@ -25,7 +25,7 @@ pub(super) fn sites(def: &FacilityDef, nodes: &NodeTable, region: &Region) -> Ve
 pub(crate) fn sized(nodes: &NodeTable, db: &GameDatabase, world: &WorldState) -> FacilityTable {
     let (_, placements) = solve(db, nodes, world, db.era());
     let regions = regions(nodes);
-    let mut table = FacilityTable::default();
+    let mut rows = Vec::new();
     let mut used = vec![[0; 3]; nodes.count()];
     for p in placements {
         let def = &db.facilities[p.facility_def as usize];
@@ -41,11 +41,11 @@ pub(crate) fn sized(nodes: &NodeTable, db: &GameDatabase, world: &WorldState) ->
                 })
                 .expect("the solver places only on eligible terrain");
             used[node as usize][tier] += 1;
-            table.add(NewFacility {
+            rows.push(NewFacility {
                 level: p.level,
                 ..NewFacility::at_start(db, def, node, p.method)
             });
         }
     }
-    table
+    rows.into_iter().collect()
 }

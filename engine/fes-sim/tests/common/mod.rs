@@ -9,6 +9,9 @@ use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder};
 use std::path::PathBuf;
 
+mod guilds;
+#[allow(unused_imports)]
+pub use guilds::open_guilds;
 mod market_offer;
 #[allow(unused_imports)]
 pub use market_offer::{

@@ -12,7 +12,7 @@
 |---|---|---|
 | 기본 | `cargo nextest run --workspace --all-features` | 약 1,160개, 약 20분 |
 | long 게이트 | `cargo nextest run --workspace --all-features --profile long --run-ignored all` | ignore된 테스트와 ignore되지 않은 long 프로필 테스트, 몇 시간. 사용자가 요청할 때만; `web/tests/fixtures`를 다시 씀 |
-| CI | `cargo nextest run --workspace --all-features --profile ci --partition hash:N/3` | 기본 테스트와 그 프로필이 빼는 테스트 3개. lint 작업 옆에서 작업 4개로 실행(`.github/workflows/engine.yml`): 부분 1~3은 이 명령, `longest`는 `scenario_s2::workshop_row_is_the_toolsmith_in_its_town` 하나만. 처음 네 실행은 12~16분 |
+| CI | `cargo nextest run --workspace --all-features --profile ci --partition hash:N/3` | 기본 테스트와 그 프로필이 빼는 테스트 3개. lint 작업 옆에서 작업 4개로 실행(`.github/workflows/engine.yml`): 부분 1~3은 이 명령에 `-E "not (<longest의 시험>)"`를 더한 것, `longest`는 `scenario_s2::workshop_row_is_the_toolsmith_in_its_town` 하나만. 처음 네 실행은 12~16분 |
 | 빌드 확인 | `cargo check --tests --workspace --all-features` | 테스트는 실행하지 않음 |
 
 ## 설정

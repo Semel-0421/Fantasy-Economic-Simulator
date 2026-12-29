@@ -71,6 +71,8 @@ pub struct Request {
     pub purse_part: i64,
     /// The guild that received the entry (`least::open_entry`); -1 for none.
     pub guild: i32,
+    /// The last week in which only the members of that guild take it; 0: open to all.
+    pub members_until: i32,
     /// Ended without being filled (deadline or withdrawal): the escrow is already refunded and the
     /// event published; the entry waits for the sweep.
     pub closed: bool,
@@ -105,6 +107,7 @@ impl Request {
             payer: -1,
             purse_part: 0,
             guild: -1,
+            members_until: 0,
             closed: false,
         }
     }
@@ -494,6 +497,7 @@ impl Component for RequestBoard {
             let _ = w.write_i32(q.payer);
             let _ = w.write_i32(q.guild);
             let _ = w.write_i64(q.purse_part);
+            let _ = w.write_i32(q.members_until);
         }
         let _ = w.write_i32(self.opted_in.len() as i32);
         for &f in &self.opted_in {
@@ -547,6 +551,7 @@ impl Component for RequestBoard {
                 },
                 guild: if version >= 6 { r.read_i32()? } else { -1 },
                 purse_part: if version >= 6 { r.read_i64()? } else { 0 },
+                members_until: if version >= 6 { r.read_i32()? } else { 0 },
             });
         }
         let opted = r.read_i32()?;

@@ -72,6 +72,7 @@ mod aggregate_tests;
 #[cfg(test)]
 mod office_tests;
 pub(crate) use aggregate::finish_turn;
+pub(crate) use cash_tables::is_financing;
 
 pub(crate) use statement_history::record_company_founding;
 #[cfg(test)]

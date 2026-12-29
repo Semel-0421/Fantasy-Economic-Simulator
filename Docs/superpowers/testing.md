@@ -12,7 +12,7 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 |---|---|---|
 | Default | `cargo nextest run --workspace --all-features` | about 1,160 tests, about 20 min |
 | Long gate | `cargo nextest run --workspace --all-features --profile long --run-ignored all` | the ignored tests plus the long-profile tests that are not ignored, hours; only when the user asks; rewrites `web/tests/fixtures` |
-| CI | `cargo nextest run --workspace --all-features --profile ci --partition hash:N/3` | the default tests plus the three that profile leaves out; four jobs beside a lint job (`.github/workflows/engine.yml`): parts 1 to 3 by this command, and `longest` with `scenario_s2::workshop_row_is_the_toolsmith_in_its_town` alone; 12 to 16 min in the first four runs |
+| CI | `cargo nextest run --workspace --all-features --profile ci --partition hash:N/3` | the default tests plus the three that profile leaves out; four jobs beside a lint job (`.github/workflows/engine.yml`): parts 1 to 3 by this command with `-E "not (<the test of longest>)"`, and `longest` with `scenario_s2::workshop_row_is_the_toolsmith_in_its_town` alone; 12 to 16 min in the first four runs |
 | Build check | `cargo check --tests --workspace --all-features` | no tests run |
 
 ## Settings

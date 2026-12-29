@@ -261,7 +261,8 @@ fn post_for_cell(
         posted: turn,
         deadline,
     };
-    if open_entry(&mut ctx.world, new, &[(house, reward * quantity)]).is_none() {
+    let paid = [(house, reward * quantity)];
+    if open_entry(&mut ctx.world, &ctx.services, new, &paid).is_none() {
         return;
     }
     ctx.events.publish(RequestPosted {

@@ -53,7 +53,7 @@ impl Command for PostFixture {
             Account::Facility(facility as i32),
             request.reward * request.quantity,
         )];
-        open_entry(world, request, &paid).expect("a paid entry");
+        open_entry(world, &ctx.services, request, &paid).expect("a paid entry");
         let player = world.get_mut::<PlayerState>();
         player.node = node;
         player.travel_destination = -1;
@@ -99,6 +99,7 @@ impl Delivery {
         let facilities = ctx.world.get::<FacilityTable>();
         let database = &ctx.services.database;
         let markets = ctx.world.get::<MarketStore>();
+        let board = ctx.world.get::<RequestBoard>();
         let routes = ctx.services.get::<RouteTable>();
         let (facility, node, good, reward) = (0..facilities.count())
             .find_map(|facility| {
@@ -110,7 +111,9 @@ impl Delivery {
                 };
                 markets.try_find_cell(node as usize, input.good.0)?;
                 let reward = least_reward(database, markets, routes, node, input.good.0)?;
+                let poster = Poster::Facility(facility as i32);
                 (!def.state_owned
+                    && board.find(poster, input.good.0).is_none()
                     && recipe.aids.is_empty()
                     && facilities.owner[facility] != OWNER_PLAYER
                     && facilities.cash[facility] >= reward * UNITS)

@@ -194,8 +194,8 @@ impl Place {
             deadline: 8,
         };
         let paid = [(Account::Facility(f as i32), 50 * units)];
-        let world = &mut self.sim.context_mut().world;
-        open_entry(world, request, &paid).expect("a paid entry")
+        let ctx = self.sim.context_mut();
+        open_entry(&mut ctx.world, &ctx.services, request, &paid).expect("a paid entry")
     }
 
     /// Whether the events of the week tell of this change.

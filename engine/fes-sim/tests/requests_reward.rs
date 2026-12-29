@@ -239,7 +239,8 @@ fn an_entry_without_coins_cannot_be_made() {
         ..new
     };
     let before = sim.save();
-    let world = &mut sim.context_mut().world;
+    let ctx = sim.context_mut();
+    let (world, services) = (&mut ctx.world, &ctx.services);
     for (new, paid, why) in [
         (new, vec![], "nobody pays"),
         (new, vec![(payer, 1_999)], "one coin short"),
@@ -249,14 +250,15 @@ fn an_entry_without_coins_cannot_be_made() {
         (free, vec![(payer, 0)], "no reward"),
         (empty, vec![(payer, 0)], "no units"),
     ] {
-        assert_eq!(open_entry(world, new, &paid), None, "{why}");
+        assert_eq!(open_entry(world, services, new, &paid), None, "{why}");
     }
     assert_eq!(sim.save(), before, "nothing moved");
-    let world = &mut sim.context_mut().world;
-    let r = open_entry(world, small, &[(payer, 1_980)]).expect("a paid entry");
+    let ctx = sim.context_mut();
+    let (world, services) = (&mut ctx.world, &ctx.services);
+    let r = open_entry(world, services, small, &[(payer, 1_980)]).expect("a paid entry");
     assert_eq!(world.get::<FacilityTable>().cash[f], 19);
     world.get_mut::<FacilityTable>().cash[f] = 5_000;
-    let again = open_entry(world, small, &[(payer, 1_980)]);
+    let again = open_entry(world, services, small, &[(payer, 1_980)]);
     assert_eq!(again, None, "one entry a poster and good");
     assert_eq!(world.get::<FacilityTable>().cash[f], 5_000);
     assert_eq!(entry(&sim, r).escrow, 1_980);

@@ -162,12 +162,13 @@ pub(crate) fn scene(
         min_grade: fes_core::GoodId(good).grade(),
         quantity,
         reward,
-        posted: turn,
+        posted: turn - 1,
         deadline: turn + 12,
     };
     let paid = [(Account::Facility(f as i32), reward * quantity)];
     if quantity > 0 {
-        open_entry(&mut sim.context_mut().world, new, &paid).expect("a paid entry");
+        let ctx = sim.context_mut();
+        open_entry(&mut ctx.world, &ctx.services, new, &paid).expect("a paid entry");
     }
     let money0 = money(&sim);
     Scene {

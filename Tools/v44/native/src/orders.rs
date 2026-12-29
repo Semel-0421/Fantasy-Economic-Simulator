@@ -1,7 +1,10 @@
 //! Only the player's public board and the exact command the engine accepted.
 use fes_sim::{
-    PlayerCommand, SimContext, SimEventRecord, Simulation, agents::requests::RequestBoard,
-    commands::requests::TakeRequest, views, world::NodeTable,
+    PlayerCommand, SimContext, SimEventRecord, Simulation,
+    agents::requests::{RequestBoard, Take},
+    commands::requests::TakeRequest,
+    views,
+    world::NodeTable,
 };
 use serde_json::{Value, json};
 
@@ -21,21 +24,29 @@ fn lot(ctx: &SimContext, l: views::LotView) -> Value {
     value
 }
 
+fn entry(ctx: &SimContext, r: views::RequestView) -> Value {
+    let mut value = terms(ctx, r.id, r.node, r.good, r.reward, r.deadline);
+    value["open"] = json!(r.open.to_string());
+    value["minGrade"] = json!(r.min_grade);
+    value["turnsAway"] = json!(r.turns_away);
+    value["posterKind"] = json!(r.poster_kind);
+    value["guild"] = json!(r.guild);
+    value["refusal"] = json!(r.take.refusal());
+    value
+}
+
+/// `requests` can be taken from here; `elsewhere` is the rest of the board, to be read only.
 pub fn view(ctx: &SimContext) -> Value {
     let board = views::requests(ctx);
-    let requests: Vec<_> = board
+    let (here, elsewhere): (Vec<_>, Vec<_>) = board
         .requests
         .into_iter()
-        .map(|r| {
-            let mut value = terms(ctx, r.id, r.node, r.good, r.reward, r.deadline);
-            value["open"] = json!(r.open.to_string());
-            value["minGrade"] = json!(r.min_grade);
-            value["turnsAway"] = json!(r.turns_away);
-            value["posterKind"] = json!(r.poster_kind);
-            value
-        })
-        .collect();
-    let mut view = json!({"requests":requests, "lot":board.lot.map(|l| lot(ctx,l))});
+        .partition(|r| r.take == Take::Now);
+    let [requests, elsewhere] =
+        [here, elsewhere].map(|part| part.into_iter().map(|r| entry(ctx, r)).collect::<Vec<_>>());
+    let mut view = json!({
+        "requests":requests, "elsewhere":elsewhere, "lot":board.lot.map(|l| lot(ctx,l))
+    });
     if ctx
         .services
         .try_get::<fes_sim::scenario::ScenarioRules>()

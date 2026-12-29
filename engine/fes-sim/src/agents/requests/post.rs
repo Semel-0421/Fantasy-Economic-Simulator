@@ -10,7 +10,7 @@ use super::{player, settle, town};
 use super::{NewRequest, Poster, RequestBoard, RequestPosted};
 use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
-use crate::agents::groups::{business_blocked, HABIT_FRUGAL};
+use crate::agents::groups::{business_blocked, GroupTable, HABIT_FRUGAL, KIND_GUILD};
 use crate::agents::production::aid_habit;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::{AidTerms, Lines, AID_LINE};
@@ -49,6 +49,16 @@ impl System for RequestSystem {
 
     fn order(&self) -> i32 {
         sim_order::LATE
+    }
+
+    /// An entry names a guild or none.
+    fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let kinds = &ctx.world.get::<GroupTable>().kind;
+        let mut rows = ctx.world.get::<RequestBoard>().requests().iter();
+        let is_guild = |guild: i32| kinds.get(guild as usize) == Some(&KIND_GUILD);
+        let sound = rows.all(|q| q.guild == -1 || is_guild(q.guild));
+        let error = || SimError::Invalid("invalid guild of a request".into());
+        sound.then_some(()).ok_or_else(error)
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
@@ -500,7 +510,8 @@ fn post_for_line(
         posted: turn,
         deadline,
     };
-    if open_entry(&mut ctx.world, new, &[(account, reward * quantity)]).is_none() {
+    let paid = [(account, reward * quantity)];
+    if open_entry(&mut ctx.world, &ctx.services, new, &paid).is_none() {
         return;
     }
     ctx.events.publish(RequestPosted {

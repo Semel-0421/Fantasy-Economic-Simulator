@@ -50,7 +50,7 @@ fn find_one_input_facility(sim: &Simulation) -> (usize, i32) {
     panic!("no facility with one input");
 }
 
-/// A request for `good` at facility `f`, escrow taken from its cash.
+/// A request of last week for `good` at facility `f`, escrow taken from its cash.
 fn post(sim: &mut Simulation, f: usize, good: i32, reward: i64, deadline: i32) -> usize {
     let node = sim.world().get::<FacilityTable>().node[f];
     let turn = sim.context().turn();
@@ -61,11 +61,12 @@ fn post(sim: &mut Simulation, f: usize, good: i32, reward: i64, deadline: i32) -
         min_grade: fes_core::GoodId(good).grade(),
         quantity: UNITS,
         reward,
-        posted: turn,
+        posted: turn - 1,
         deadline,
     };
     let paid = [(Account::Facility(f as i32), reward * UNITS)];
-    open_entry(&mut sim.context_mut().world, new, &paid).expect("a paid entry")
+    let ctx = sim.context_mut();
+    open_entry(&mut ctx.world, &ctx.services, new, &paid).expect("a paid entry")
 }
 
 fn reachable_source(sim: &Simulation, node: i32, good: i32) -> i32 {

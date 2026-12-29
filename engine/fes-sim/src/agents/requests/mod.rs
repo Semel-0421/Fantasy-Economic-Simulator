@@ -27,6 +27,7 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::QualityGrade;
 
 pub use flights::Flight;
+pub use lookup::Take;
 pub use lots::{Lot, LotEnd, Owed, Payee};
 pub use post::RequestSystem;
 
@@ -61,6 +62,8 @@ pub struct Request {
     /// The node of the noble house whose purse paid the escrow of a town's request (refunds go back
     /// there, whoever holds the fief by then); -1 for a facility's request.
     pub payer: i32,
+    /// The guild that received the entry (`least::open_entry`); -1 for none.
+    pub guild: i32,
     /// Ended without being filled (deadline or withdrawal): the escrow is already refunded and the
     /// event published; the entry waits for the sweep.
     pub closed: bool,
@@ -93,6 +96,7 @@ impl Request {
             deadline: n.deadline,
             escrow: n.reward * n.quantity,
             payer: -1,
+            guild: -1,
             closed: false,
         }
     }
@@ -439,7 +443,7 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        5
+        6
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -459,6 +463,7 @@ impl Component for RequestBoard {
             let _ = w.write_i64(q.escrow);
             let _ = w.write_u8(u8::from(q.closed));
             let _ = w.write_i32(q.payer);
+            let _ = w.write_i32(q.guild);
         }
         let _ = w.write_i32(self.opted_in.len() as i32);
         for &f in &self.opted_in {
@@ -505,6 +510,7 @@ impl Component for RequestBoard {
                 escrow: r.read_i64()?,
                 closed: r.read_u8()? != 0,
                 payer: if version >= 2 { r.read_i32()? } else { -1 },
+                guild: if version >= 6 { r.read_i32()? } else { -1 },
             });
         }
         let opted = r.read_i32()?;

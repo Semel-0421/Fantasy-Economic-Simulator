@@ -83,7 +83,9 @@ impl Fill<'_> {
             let q = self.board.requests()[r];
             let aggregate = self.ctx.services.get::<LodState>().detail[q.node as usize]
                 != SimDetail::Detailed as u8;
-            if !q.closed && q.open > 0 && self.ctx.turn() < q.deadline && aggregate {
+            let turn = self.ctx.turn();
+            let offered = !q.closed && q.open > 0 && q.is_read(turn, 1) && turn < q.deadline;
+            if offered && aggregate {
                 let probe = self.ctx.world.probe();
                 probe.count(crate::probe::Counter::AggregateFlowRequests, 1);
                 self.fill(r, &q);

@@ -4,7 +4,8 @@
 //!
 //! Nothing here knows what a poster is: the caller names the payers and what each can add.
 use super::{request_id, settle, NewRequest, Request, RequestBoard};
-use crate::context::SimContext;
+use crate::agents::regional_guilds::GuildIndex;
+use crate::context::{Services, SimContext};
 use crate::economy::MarketStore;
 use crate::probe::Counter;
 use crate::stats::{transfer, transfer_to_buffer, Account, Record, TransferKind};
@@ -78,9 +79,23 @@ pub fn top_up(open: i64, reward: i64, least: i64, coins: i64) -> TopUp {
 /// Makes an entry from coins its payers hold: the payments come to exactly its reward times its
 /// units and go into escrow first. None, and nothing moved, for any other sum, for a reward or
 /// units under one, for a payer who is short, or when the poster has an entry for the good.
+/// The entry names the guild that receives it.
 pub fn open_entry(
     world: &mut WorldState,
+    services: &Services,
     new: NewRequest,
+    paid: &[(Account, i64)],
+) -> Option<usize> {
+    let data = (services.get(), &*services.database);
+    let guild = GuildIndex::of(world.get()).receiver(data, new.node, new.good);
+    enter(world, new, guild.unwrap_or(-1), paid)
+}
+
+/// `open_entry` with the guild known.
+pub(crate) fn enter(
+    world: &mut WorldState,
+    new: NewRequest,
+    guild: i32,
     paid: &[(Account, i64)],
 ) -> Option<usize> {
     let coins = new.reward.checked_mul(new.quantity)?;
@@ -117,6 +132,7 @@ pub fn open_entry(
     });
     let request = Request {
         payer: house.unwrap_or(-1),
+        guild,
         ..Request::new(new)
     };
     Some(world.get_mut::<RequestBoard>().push(request))

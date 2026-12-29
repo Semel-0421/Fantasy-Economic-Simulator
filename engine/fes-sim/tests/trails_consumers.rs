@@ -6,10 +6,8 @@ use fes_core::QualityGrade;
 use fes_sim::agents::facilities::MODE_AUTOMATED;
 use fes_sim::agents::groups::KIND_COMPANY;
 use fes_sim::agents::merchants::traits::{trait_of, AGGRESSIVE, EXPEDITION};
-use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::requests::{NewRequest, Poster, RequestBoard};
+use fes_sim::agents::requests::{NewRequest, Poster, RequestBoard, Take};
 use fes_sim::agents::{AgentTable, CargoTable, GroupTable, MerchantSystem};
-use fes_sim::commands::requests::turns_to;
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::Account;
 use fes_sim::views;
@@ -104,9 +102,7 @@ fn a_merchant_carries_goods_over_a_trail() {
 
 #[test]
 fn the_request_board_sees_a_neighbour_over_a_trail() {
-    let mut with = two_turn_map(&[]);
-    let mut without = TrailMap::new(&[]).without_tiles().build();
-    let seen = |mut sim: Simulation, reach: i32| {
+    let take = |mut sim: Simulation| {
         let (west, east) = (node(&sim, WEST), node(&sim, EAST));
         let good = sim.world().get::<MarketStore>().cell_good[0];
         let turn = sim.context().turn();
@@ -125,21 +121,12 @@ fn the_request_board_sees_a_neighbour_over_a_trail() {
         let r = fes_sim::testing::requests::post_funded(world, new, house);
         let roads = sim.context().services.get::<RoadDistances>();
         let board = sim.world().get::<RequestBoard>();
-        let found = board.visible_from(west, roads, reach).any(|q| q == r);
-        found
+        let listed = board.visible_from(west, roads, 2, turn + 1).any(|q| q == r);
+        (listed, board.take_from(r, roads, west, turn + 1, 2))
     };
-    assert_eq!(turns_to_east(&mut with), Some(2));
-    assert_eq!(turns_to_east(&mut without), Some(4));
-    assert!(seen(with, 2));
-    assert!(!seen(without, 2));
-}
-
-/// The distance of a request in the east for the player in the west; None past the reach.
-fn turns_to_east(sim: &mut Simulation) -> Option<i32> {
-    let (west, east) = (node(sim, WEST), node(sim, EAST));
-    let player = sim.context_mut().world.get_mut::<PlayerState>();
-    player.node = west;
-    turns_to(sim.context(), east)
+    assert_eq!(take(two_turn_map(&[])), (true, Take::Now));
+    let without = TrailMap::new(&[]).without_tiles().build();
+    assert_eq!(take(without), (false, Take::TooFar(4)));
 }
 
 #[test]

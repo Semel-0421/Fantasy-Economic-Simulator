@@ -156,6 +156,15 @@ impl CarriageTerms {
         (signed - settled).clamp(0, signed) as i32
     }
 
+    /// T2: whether an ended carriage was late or lost goods by the carrier's own fault. It gave
+    /// back `original_held`.
+    pub(crate) fn failed(&self, progress: Option<&CarriageProgress>, original_held: i32) -> bool {
+        let late = progress.is_some_and(|progress| progress.fault_weeks > 0);
+        let replaced = self.replacement.as_ref();
+        late || replaced.is_some_and(|extra| extra.cause != LossCause::Raid)
+            || self.missing_units(original_held) > 0
+    }
+
     /// Damages and delay penalty still to pay on an open carriage that holds no goods any more.
     pub(crate) fn unpaid_liability(
         &self,

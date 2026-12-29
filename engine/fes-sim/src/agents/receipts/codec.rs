@@ -87,6 +87,7 @@ fn read_lot(r: &mut DotNetReader) -> Result<LotFill, IoError> {
         basis,
         basis_currency,
         agency,
+        on_order: false,
     })
 }
 

@@ -21,7 +21,8 @@ pub mod way_search;
 pub mod works;
 
 use crate::agents::{
-    dispositions::Dispositions, eras::TradeState, local_rule::LocalRule, AgentTable, CargoTable,
+    dispositions::Dispositions, eras::TradeState, local_rule::LocalRule,
+    regional_guilds::books::books_are_sound, trade_books::TradeBooks, AgentTable, CargoTable,
     ContractTable, FacilityTable, GroupTable, PlayerState, PurseState,
 };
 use crate::economy::mining_rights::MiningRights;
@@ -723,6 +724,14 @@ impl WorldState {
             .zip(self.try_get::<PurseState>());
         if rule.is_some_and(|(rule, purses)| !rule.lenders_are_sound(&purses.node_float)) {
             return Err(SimError::Invalid("invalid saved lender of a state".into()));
+        }
+        let books = self.try_get::<TradeBooks>();
+        let books = books.zip(self.try_get::<GroupTable>());
+        if books.is_some_and(|(books, groups)| !books.is_sound(groups.count())) {
+            return Err(SimError::Invalid("invalid saved books of a trader".into()));
+        }
+        if !books_are_sound(self) {
+            return Err(SimError::Invalid("invalid saved orders of a guild".into()));
         }
         let types = self.try_get::<Dispositions>();
         match types.zip(self.try_get::<GroupTable>()) {

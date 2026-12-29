@@ -11,21 +11,28 @@
 //! during a turn is valid until the next turn's sweep. A request that ends unfilled keeps its
 //! entry with `open = reserved = 0` until that sweep.
 pub mod flights;
+pub mod least;
 mod lookup;
 pub mod lots;
+pub mod makers;
 pub mod player;
 pub mod post;
+pub mod purse;
 pub mod settle;
+pub mod tally;
 pub mod town;
 
 #[cfg(test)]
 mod lookup_tests;
+#[cfg(test)]
+mod tax_tests;
 
 use crate::world::{Component, EditUndo, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::QualityGrade;
 
 pub use flights::Flight;
+pub use lookup::Take;
 pub use lots::{Lot, LotEnd, Owed, Payee};
 pub use post::RequestSystem;
 
@@ -35,12 +42,13 @@ pub use post::RequestSystem;
 pub enum Poster {
     /// A facility (by row), paying from its cash.
     Facility(i32),
-    /// A town (by node), paying from the purse of the noble house that holds the node.
+    /// A town (by node): its households pay, and for a necessity the noble house that holds it.
     Town(i32),
 }
 
 /// One request: `open` units are free to reserve, `reserved` units are held by a taker.
-/// Invariant: `escrow == reward * (open + reserved)`.
+/// Invariant: `escrow == reward * (open + reserved)`, less the units on the road (`flights`), which
+/// are paid when they set off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
     pub poster: Poster,
@@ -56,15 +64,19 @@ pub struct Request {
     pub posted: i32,
     pub deadline: i32,
     pub escrow: i64,
-    /// The node of the noble house whose purse paid the escrow of a town's request (refunds go back
-    /// there, whoever holds the fief by then); -1 for a facility's request.
+    /// The node of the noble house that pays for a town's request (its part goes back there, whoever
+    /// holds the fief by then); -1 when no house does.
     pub payer: i32,
+    /// The coins of the escrow that came from the purse of the households.
+    pub purse_part: i64,
+    /// The guild that received the entry (`least::open_entry`); -1 for none.
+    pub guild: i32,
     /// Ended without being filled (deadline or withdrawal): the escrow is already refunded and the
     /// event published; the entry waits for the sweep.
     pub closed: bool,
 }
 
-/// What a new request is made of (the board sets the escrow from reward and quantity).
+/// What a new request is made of (`least::open_entry` takes its escrow from the payers).
 #[derive(Clone, Copy, Debug)]
 pub struct NewRequest {
     pub poster: Poster,
@@ -78,8 +90,7 @@ pub struct NewRequest {
 }
 
 impl Request {
-    /// A new open request; the caller moves `reward * quantity` into escrow.
-    pub fn new(n: NewRequest) -> Self {
+    pub(super) fn new(n: NewRequest) -> Self {
         Self {
             poster: n.poster,
             node: n.node,
@@ -92,14 +103,10 @@ impl Request {
             deadline: n.deadline,
             escrow: n.reward * n.quantity,
             payer: -1,
+            purse_part: 0,
+            guild: -1,
             closed: false,
         }
-    }
-
-    /// The same request, its escrow paid by the house at `node`.
-    pub fn paid_by(mut self, node: i32) -> Self {
-        self.payer = node;
-        self
     }
 
     /// Units not yet delivered.
@@ -110,6 +117,11 @@ impl Request {
     /// Nothing left to reserve or deliver.
     pub fn is_done(&self) -> bool {
         self.open == 0 && self.reserved == 0
+    }
+
+    /// Still to be filled.
+    pub fn is_live(&self) -> bool {
+        !self.closed && !self.is_done()
     }
 }
 
@@ -122,6 +134,8 @@ pub struct Refund {
     pub node: i32,
     pub good: i32,
     pub coins: i64,
+    /// The coins of these that go to the households (see `Request::purse_part`).
+    pub purse_part: i64,
     pub units: i64,
 }
 
@@ -142,6 +156,7 @@ pub struct RequestBoard {
     owed: Vec<Owed>,
     /// Goods the aggregate flows have on the road to requests, in the order they were sent.
     flights: Vec<Flight>,
+    tally: tally::OrderTally,
     /// The flight bases a closing settlement replaced.
     basis_log: flights::BasisLog,
 }
@@ -187,8 +202,8 @@ impl RequestBoard {
         self.requests.is_empty()
     }
 
-    /// Adds a request; returns its index.
-    pub fn push(&mut self, request: Request) -> usize {
+    /// Adds a paid request (`least::open_entry`, or a save being read); returns its index.
+    pub(super) fn push(&mut self, request: Request) -> usize {
         let r = self.requests.len();
         self.requests.push(request);
         self.index.update(r, None, Some(request));
@@ -204,7 +219,7 @@ impl RequestBoard {
     pub fn find_id(&self, id: i32) -> Option<usize> {
         self.requests
             .iter()
-            .position(|q| !q.closed && !q.is_done() && request_id(q.poster, q.good) == id)
+            .position(|q| q.is_live() && request_id(q.poster, q.good) == id)
     }
 
     /// Reserves up to `qty` open units for a taker; returns what was reserved.
@@ -241,16 +256,27 @@ impl RequestBoard {
     /// Zero when the request is gone, withdrawn or already filled. The units delivered are
     /// `coins / reward`.
     pub fn deliver(&mut self, r: usize, qty: i64) -> i64 {
+        let held = self.get(r).map_or(0, |q| qty.clamp(0, q.reserved));
+        self.pay_out(r, held, qty - held)
+    }
+
+    /// `deliver` of goods nobody reserved: what takers hold stays theirs.
+    pub(crate) fn deliver_open(&mut self, r: usize, qty: i64) -> i64 {
+        self.pay_out(r, 0, qty)
+    }
+
+    fn pay_out(&mut self, r: usize, from_reserved: i64, from_open: i64) -> i64 {
         let Some(q) = self.requests.get_mut(r) else {
             return 0;
         };
         let before = *q;
-        let units = qty.max(0).min(q.outstanding());
-        let from_reserved = units.min(q.reserved);
+        let from_open = from_open.clamp(0, q.open);
         q.reserved -= from_reserved;
-        q.open -= units - from_reserved;
-        let coins = (units * q.reward).min(q.escrow);
-        q.escrow -= coins;
+        q.open -= from_open;
+        let coins = ((from_reserved + from_open) * q.reward).min(q.escrow);
+        q.take_out(coins);
+        let filled = before.unpaid() - q.unpaid();
+        self.tally.units(q.guild, tally::FILLED, filled);
         self.index.update(r, Some(before), Some(*q));
         coins
     }
@@ -309,53 +335,39 @@ impl RequestBoard {
                     "request {r} skipped lot drop but holds a lot"
                 );
             }
-            let q = &mut self.requests[r];
-            let before = *q;
-            let units = q.outstanding();
-            let coins = q.escrow;
-            q.escrow = 0;
-            q.open = 0;
-            q.reserved = 0;
-            q.closed = true;
-            out.push(Refund {
-                poster: q.poster,
-                payer: q.payer,
-                node: q.node,
-                good: q.good,
-                coins,
-                units,
-            });
-            self.index.update(r, Some(before), Some(*q));
+            if q.unpaid() > 0 {
+                self.tally.entry(q.guild, tally::RAN_OUT);
+            }
+            out.push(self.end_entry(r));
         }
         out
+    }
+
+    /// Ends the entry unfilled; the caller pays back what its escrow held.
+    fn end_entry(&mut self, r: usize) -> Refund {
+        let q = self.requests[r];
+        self.tally.entry(q.guild, tally::ENDED);
+        self.tally.units(q.guild, tally::LEFT, q.unpaid());
+        self.update_request(r, |q| {
+            let units = q.outstanding();
+            let refund = Refund {
+                units,
+                ..q.give_back(q.escrow)
+            };
+            (q.open, q.reserved) = (0, 0);
+            q.closed = true;
+            refund
+        })
     }
 
     /// Withdraws every request of `poster`: the whole escrow comes back, reservations end.
     pub(crate) fn withdraw(&mut self, poster: Poster) -> Vec<Refund> {
         let mut out = Vec::new();
         for r in self.index.rows_of(poster).to_vec() {
-            let q = self.requests[r];
-            if q.closed || q.is_done() {
-                continue;
+            if self.requests[r].is_live() {
+                self.drop_lots_of(r, false);
+                out.push(self.end_entry(r));
             }
-            self.drop_lots_of(r, false);
-            let q = &mut self.requests[r];
-            let before = *q;
-            let units = q.outstanding();
-            let coins = q.escrow;
-            q.open = 0;
-            q.reserved = 0;
-            q.escrow = 0;
-            q.closed = true;
-            out.push(Refund {
-                poster: q.poster,
-                payer: q.payer,
-                node: q.node,
-                good: q.good,
-                coins,
-                units,
-            });
-            self.index.update(r, Some(before), Some(*q));
         }
         out
     }
@@ -366,6 +378,7 @@ impl RequestBoard {
         let keep: Vec<bool> = self.requests.iter().map(|q| !q.is_done()).collect();
         for (q, &kept) in self.requests.iter().zip(&keep) {
             if !kept && !q.closed {
+                self.tally.entry(q.guild, tally::ENDED);
                 filled.push(*q);
             }
         }
@@ -385,10 +398,15 @@ impl RequestBoard {
         self.requests[r].deadline = deadline;
     }
 
-    pub(crate) fn update_request(&mut self, r: usize, update: impl FnOnce(&mut Request)) {
+    pub(crate) fn update_request<T>(
+        &mut self,
+        r: usize,
+        update: impl FnOnce(&mut Request) -> T,
+    ) -> T {
         let before = self.requests[r];
-        update(&mut self.requests[r]);
+        let done = update(&mut self.requests[r]);
         self.index.update(r, Some(before), Some(self.requests[r]));
+        done
     }
 
     /// The coins a facility has in escrow: its own money, held by the board.
@@ -454,7 +472,7 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        5
+        6
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -474,6 +492,8 @@ impl Component for RequestBoard {
             let _ = w.write_i64(q.escrow);
             let _ = w.write_u8(u8::from(q.closed));
             let _ = w.write_i32(q.payer);
+            let _ = w.write_i32(q.guild);
+            let _ = w.write_i64(q.purse_part);
         }
         let _ = w.write_i32(self.opted_in.len() as i32);
         for &f in &self.opted_in {
@@ -487,6 +507,7 @@ impl Component for RequestBoard {
         }
         self.write_lots(w);
         self.write_flights(w);
+        self.tally.write(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -519,7 +540,13 @@ impl Component for RequestBoard {
                 deadline: r.read_i32()?,
                 escrow: r.read_i64()?,
                 closed: r.read_u8()? != 0,
-                payer: if version >= 2 { r.read_i32()? } else { -1 },
+                payer: match poster {
+                    _ if version >= 2 => r.read_i32()?,
+                    Poster::Town(node) => node,
+                    Poster::Facility(_) => -1,
+                },
+                guild: if version >= 6 { r.read_i32()? } else { -1 },
+                purse_part: if version >= 6 { r.read_i64()? } else { 0 },
             });
         }
         let opted = r.read_i32()?;
@@ -550,7 +577,11 @@ impl Component for RequestBoard {
         if version >= 4 {
             self.read_flights(r, version)?;
         }
-        Ok(())
+        self.tally = tally::OrderTally::default();
+        if version >= 6 {
+            self.tally.read(r)?;
+        }
+        self.check_loaded()
     }
 
     fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {

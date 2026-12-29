@@ -444,7 +444,7 @@ pub(crate) struct ExchangePayment {
 }
 
 /// The settled principal on each side, plus the separate fee in the fee payer's currency.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct ExchangeFill {
     pub(crate) source: i64,
     pub(crate) destination: i64,

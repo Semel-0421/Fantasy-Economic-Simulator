@@ -79,6 +79,7 @@ const tripQuote = obj({
 });
 
 const poster = tag({ Facility: num, Town: num });
+const take = tag({ Now: null, MembersFirst: num, TooFar: num, NoWay: null });
 const edgeTurn = obj({ from: num, to: num, turn: num });
 const yearOnly = obj({ year: num });
 const goodsTraded = obj({ market: num, good: num, bought: bool, requested: num, filled: num, price: num, price_continent: opt(num), turn: num });
@@ -416,9 +417,9 @@ export const viewSchemas = {
    */
   requests: obj({
     requests: arr(
-      obj({ id: num, node: num, good: num, min_grade: num, open: num, reward: num, deadline: num, turns_away: num, poster_kind: num }),
+      obj({ id: num, node: num, good: num, min_grade: num, open: num, reward: num, deadline: num, turns_away: num, poster_kind: num, guild: num, take }),
     ),
-    lot: opt(obj({ id: num, good: num, quantity: num, node: num, reward: num, deadline_week: num, bond: num })),
+    lot: opt(obj({ id: num, good: num, quantity: num, node: num, reward: num, deadline_week: num, bond: num, barred: num })),
     facilities: arr(obj({ facility: num, node: num, on: bool })),
   }),
   /** The scenario results statement (null in free mode); coins of the start continent. */

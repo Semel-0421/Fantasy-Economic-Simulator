@@ -39,7 +39,7 @@ pub struct Bill {
     pub carriage: i64,
     pub base_fee: i64,
     pub guards: i64,
-    /// For a planned journey only.
+    /// For a planned journey only, which pays it apart.
     pub insurance: i64,
     pub tolls: Vec<Toll>,
 }

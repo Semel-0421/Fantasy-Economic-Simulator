@@ -13,6 +13,9 @@ use crate::{SimClock, Simulation, SimulationBuilder};
 use fes_core::testing::written_roads_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
+#[path = "quote_tests/asks.rs"]
+mod asks;
+
 struct QuoteFixture {
     sim: Simulation,
     load: CarriageLoad,

@@ -304,6 +304,14 @@ impl DetailedJob<'_> {
                 }
             }
             CarriageIntake::MarketShelf => {
+                let own = !self.s.carriage_agencies.contains_key(&id);
+                let left = match own {
+                    true => self.fill_orders_with((node, good), owner, lot),
+                    false => Some(lot),
+                };
+                let Some(lot) = left else {
+                    return;
+                };
                 let cell = u(self.find_cell(node, good));
                 let accepted = if let Some(&agency) = self.s.carriage_agencies.get(&id) {
                     agency::deposit_arrival(

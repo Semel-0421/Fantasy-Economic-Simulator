@@ -1,7 +1,6 @@
 //! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
 use super::columns::{read_list, write_col};
-use super::intermediation::state::Wire;
-use super::receipts::{read_tag, write_tag, ReceiptId, ReceiptTag};
+use super::receipts::{write_tag, ReceiptId, ReceiptTag};
 use crate::economy::markets::InventoryBasis;
 use crate::probe::{Counter, Probe};
 use crate::stats::Account;
@@ -11,7 +10,12 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod carriage;
 mod index;
+mod lot;
+mod requests;
 mod tax;
+
+pub use lot::CargoLot;
+use lot::{read_lot, write_lot, CargoOrigin};
 
 /// One physical quantity row per holder and good; basis lots follow intake order.
 #[derive(Clone, Debug, Default)]
@@ -35,18 +39,6 @@ impl PartialEq for CargoTable {
 }
 
 impl Eq for CargoTable {}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CargoLot {
-    pub units: i32,
-    pub basis: Option<InventoryBasis>,
-    pub basis_currency: Option<i32>,
-    origin: Option<CargoOrigin>,
-    pub(crate) title: Option<(Account, Option<i32>)>,
-    replacement: bool,
-    /// Set on units bought in this turn's input window; cleared at the end of the turn.
-    pub receipt: Option<ReceiptTag>,
-}
 
 /// Title metadata for one physical FIFO lot, saved in `agents.contracts`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,87 +131,13 @@ fn uncommitted_owned(holder: i32, lot: CargoLot) -> bool {
         .is_none_or(|(owner, contract)| contract.is_none() && holder_owns(holder, owner))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CargoOrigin {
-    Loaded(i32),
-    Dispatched(i32),
-    DispatchedUnknown,
-}
-
-impl CargoLot {
-    pub(crate) fn new(units: i32, basis: Option<InventoryBasis>) -> Self {
-        Self {
-            units,
-            basis,
-            basis_currency: None,
-            origin: None,
-            title: None,
-            replacement: false,
-            receipt: None,
-        }
-    }
-
-    pub(crate) fn with_receipt(self, receipt: Option<ReceiptTag>) -> Self {
-        Self { receipt, ..self }
-    }
-
-    pub(crate) fn in_currency(
-        units: i32,
-        basis: Option<InventoryBasis>,
-        currency: Option<i32>,
-    ) -> Self {
-        Self {
-            basis_currency: basis.and(currency),
-            ..Self::new(units, basis)
-        }
-    }
-
-    pub(crate) fn loaded(units: i32, basis: Option<InventoryBasis>, node: i32) -> Self {
-        Self {
-            origin: Some(CargoOrigin::Loaded(node)),
-            ..Self::new(units, basis)
-        }
-    }
-
-    pub(crate) fn freight_source(self) -> Option<i32> {
-        match self.origin {
-            Some(CargoOrigin::Dispatched(node)) => Some(node),
-            Some(CargoOrigin::DispatchedUnknown) => Some(crate::stats::freight::UNKNOWN_SOURCE),
-            _ => None,
-        }
-    }
-
-    /// What is left of the lot once `part`, allocated from it, is gone.
-    pub(crate) fn without(self, part: Self) -> Self {
-        let mut left = self;
-        left.units -= part.units;
-        if let (Some(cost), Some(taken)) = (&mut left.basis, part.basis) {
-            cost.subtract(taken);
-        }
-        left
-    }
-
-    pub(crate) fn allocate(self, units: i32) -> Self {
-        Self {
-            units,
-            basis: self.basis.map(|cost| cost.allocate(units, self.units)),
-            ..self
-        }
-    }
-}
-
 /// A row without a lot entry has no known cost or loading origin.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CargoBasis(BTreeMap<(i32, i32), VecDeque<CargoLot>>);
 
 impl CargoBasis {
     pub(crate) fn add(&mut self, key: (i32, i32), previous: i32, lot: CargoLot) {
-        if lot.basis.is_none()
-            && lot.origin.is_none()
-            && lot.title.is_none()
-            && lot.receipt.is_none()
-            && !self.0.contains_key(&key)
-        {
+        if lot.is_plain() && !self.0.contains_key(&key) {
             return;
         }
         let row = self.0.entry(key).or_insert_with(|| {
@@ -239,8 +157,7 @@ impl CargoBasis {
         let Some(row) = self.0.get_mut(&key) else {
             return;
         };
-        let plain = |lot: &&CargoLot| **lot == CargoLot::new(lot.units, None);
-        let count = row.iter().take_while(plain).count();
+        let count = row.iter().take_while(|lot| lot.is_plain()).count();
         if count == row.len() {
             self.0.remove(&key);
         } else if count > 1 {
@@ -367,61 +284,6 @@ impl Component for CargoTable {
     }
 }
 
-fn write_lot(w: &mut DotNetWriter<Vec<u8>>, lot: &CargoLot) {
-    w.write_i32(lot.units).unwrap();
-    InventoryBasis::write(lot.basis, w);
-    match lot.origin {
-        None => w.write_u8(0).unwrap(),
-        Some(CargoOrigin::Loaded(node)) => {
-            w.write_u8(1).unwrap();
-            w.write_i32(node).unwrap();
-        }
-        Some(CargoOrigin::Dispatched(node)) => {
-            w.write_u8(2).unwrap();
-            w.write_i32(node).unwrap();
-        }
-        Some(CargoOrigin::DispatchedUnknown) => w.write_u8(3).unwrap(),
-    }
-    if lot.basis.is_some() {
-        w.write_i32(lot.basis_currency.unwrap_or(-1)).unwrap();
-    }
-}
-
-/// A lot kept outside a hold. Its holder's record names the owner.
-impl Wire for CargoLot {
-    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
-        debug_assert!(self.title.is_none() && self.receipt.is_none());
-        write_lot(w, self);
-    }
-
-    fn read(r: &mut DotNetReader) -> Result<Self, IoError> {
-        let units = r.read_i32()?;
-        if units <= 0 {
-            return Err(IoError::InvalidLength);
-        }
-        read_lot(r, 4, units)
-    }
-}
-
-fn read_origin(r: &mut DotNetReader) -> Result<Option<CargoOrigin>, IoError> {
-    Ok(match r.read_u8()? {
-        0 => None,
-        3 => Some(CargoOrigin::DispatchedUnknown),
-        tag @ (1 | 2) => {
-            let node = r.read_i32()?;
-            if node < 0 {
-                return Err(IoError::InvalidLength);
-            }
-            Some(if tag == 1 {
-                CargoOrigin::Loaded(node)
-            } else {
-                CargoOrigin::Dispatched(node)
-            })
-        }
-        _ => return Err(IoError::InvalidLength),
-    })
-}
-
 /// Reads `count` lots of a holding of `quantity` units; returns the lots and the units left unassigned.
 fn read_lots(
     r: &mut DotNetReader,
@@ -440,23 +302,6 @@ fn read_lots(
         lots.push_back(read_lot(r, version, units)?);
     }
     Ok((lots, remaining))
-}
-
-fn read_lot(r: &mut DotNetReader, version: i32, units: i32) -> Result<CargoLot, IoError> {
-    let basis = InventoryBasis::read(r)?;
-    let origin = if version == 2 { None } else { read_origin(r)? };
-    let basis_currency = if version >= 4 && basis.is_some() {
-        InventoryBasis::read_currency(r)?
-    } else {
-        None
-    };
-    let receipt = if version >= 5 { read_tag(r)? } else { None };
-    Ok(CargoLot {
-        basis_currency,
-        origin,
-        receipt,
-        ..CargoLot::new(units, basis)
-    })
 }
 
 impl CargoTable {

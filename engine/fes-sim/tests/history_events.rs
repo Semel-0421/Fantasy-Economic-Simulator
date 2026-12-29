@@ -1,12 +1,13 @@
 //! Prehistory effects use the live economy and leave a saved chronicle.
 use crate::common;
 use fes_core::{Fx, IndustryTier};
-use fes_sim::agents::requests::{NewRequest, Poster, Request};
+use fes_sim::agents::requests::{NewRequest, Poster};
 use fes_sim::agents::start::demand::regions;
 use fes_sim::agents::start::history::{apply_due, plan, HistoryEvent, HistoryKind, HistoryLog};
 use fes_sim::agents::{production::lines_of, FacilityTable, GroupTable, RequestBoard};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::Account;
+use fes_sim::testing::requests::post_funded;
 use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
 use fes_sim::Simulation;
 use std::sync::Arc;
@@ -124,20 +125,18 @@ fn worked_out_mine_closes_the_source() {
         .collect();
     // Every possible target has a real escrow and an input-store row before it closes.
     for (f, node) in candidates {
-        sim.context_mut().world.get_mut::<FacilityTable>().cash[f] -= 10;
-        sim.context_mut()
-            .world
-            .get_mut::<RequestBoard>()
-            .push(Request::new(NewRequest {
-                poster: Poster::Facility(f as i32),
-                node,
-                good: 0,
-                min_grade: fes_core::QualityGrade::Low,
-                quantity: 5,
-                reward: 2,
-                posted: 0,
-                deadline: 10,
-            }));
+        let new = NewRequest {
+            poster: Poster::Facility(f as i32),
+            node,
+            good: 0,
+            min_grade: fes_core::QualityGrade::Low,
+            quantity: 5,
+            reward: 2,
+            posted: 0,
+            deadline: 10,
+        };
+        let world = &mut sim.context_mut().world;
+        post_funded(world, new, Account::Facility(f as i32));
     }
     let stores = sim.world().get::<fes_sim::agents::InputStore>().clone();
     let markets = sim.world().get::<MarketStore>().clone();
@@ -210,8 +209,7 @@ fn new_road_is_cheaper_and_faster() {
         let (from, to) = (routes.from[r], routes.to[r]);
         let cap = reach.turns(from, to).unwrap();
         assert!(old_reach.turns(from, to).unwrap() > cap);
-        let mut board = RequestBoard::default();
-        let request = board.push(Request::new(NewRequest {
+        let new = NewRequest {
             poster: Poster::Town(to),
             node: to,
             good: 0,
@@ -220,10 +218,14 @@ fn new_road_is_cheaper_and_faster() {
             reward: 1,
             posted: 0,
             deadline: 10,
-        }));
-        assert_eq!(board.visible_from(from, &old_reach, cap).count(), 0);
+        };
+        let mut other = common::build(&common::written_roads_config(&BASE), 1);
+        let world = &mut other.context_mut().world;
+        let request = post_funded(world, new, Account::Noble(to));
+        let board = world.get::<RequestBoard>();
+        assert_eq!(board.visible_from(from, &old_reach, cap, 1).count(), 0);
         assert_eq!(
-            board.visible_from(from, reach, cap).collect::<Vec<_>>(),
+            board.visible_from(from, reach, cap, 1).collect::<Vec<_>>(),
             vec![request]
         );
     }

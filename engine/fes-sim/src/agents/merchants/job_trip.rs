@@ -6,6 +6,7 @@ use super::job_coins::{job_balance, CashPreview, Limit};
 use crate::agents::intermediation::carriage::{allocate_raid_loss, load_values};
 use crate::agents::intermediation::DebtKind;
 use crate::agents::merchants::VEHICLE_PACK;
+use crate::agents::trip_insurance::{crosses, Membership};
 use crate::economy::settlement::exchange::{principal_within, ExchangePayment, FeePayer};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
@@ -205,11 +206,11 @@ impl DetailedJob<'_> {
         let load = self.load_at(a, destination, facility);
         let mut chance = self.encounter_chance(a, route, load.total);
         self.x.trip_stats[0] += 1;
-        let insured = self.buy_protection(a, (node, route), &load, &mut chance);
+        let insurer = self.buy_protection(a, (node, route), &load, &mut chance);
         if facility.is_none() {
             self.buy_cover(a, destination, load.own, self.r.hedge_chance_raw);
         }
-        self.roll_encounter(a, node, &load, chance, insured);
+        self.roll_encounter(a, node, &load, chance, insurer);
     }
 
     /// The collected rows valued at the destination in the row's coins, whole and own, with the
@@ -258,44 +259,32 @@ impl DetailedJob<'_> {
     }
 
     /// The policy first, then guards for what the group still fears, weighed by its loss aversion
-    /// (DEC-099). Nobody insures a trip over a trail. Returns whether it is insured.
+    /// (DEC-099). Nobody insures a trip over a trail. Returns the insurer that took the premium.
     fn buy_protection(
         &mut self,
         a: usize,
         (node, route): (i32, i32),
         load: &Load,
         chance: &mut i64,
-    ) -> bool {
+    ) -> Option<Account> {
         let abroad = self.abroad(a, node);
         let r = self.r;
         let mut expected =
             Fx::mul_int_clamped(Fx::mul_int_clamped(load.own, r.cargo_loss_raw), *chance) / 2;
         let aversion = i64::from(self.g.traits.loss_aversion[usize::from(self.g.trait_id[a])]);
-        let vehicle = self.g.vehicle[a];
-        let mut premium = Fx::mul_int_clamped(
+        let standard = Fx::mul_int_clamped(
             Fx::mul_int_clamped(load.own, r.insurance_premium_raw),
-            self.g.vehicle_premium[usize::from(vehicle)],
+            self.g.vehicle_premium[usize::from(self.g.vehicle[a])],
         );
-        if self.g.association[a] >= 0
-            && !self.s.intermediation_rows.contains_key(&a)
-            && vehicle > VEHICLE_PACK
-        {
-            premium = Fx::mul_int_clamped(premium, r.member_premium_raw);
-        }
-        let insured = !abroad
-            && !self.p.routes.is_trail(u(route))
-            && Fx::mul_int_clamped(expected, r.insurance_refund_raw) * aversion > premium
-            && self.fund_premium(a, load, premium);
-        if insured {
-            let first = self.s.journal.records().len();
-            let insurer = self.insurer(node);
-            let paid = self.pay(Self::merchant(a), insurer, premium, TransferKind::Premium);
-            if self.s.intermediation_rows.contains_key(&a) {
-                let links = self.carriage_links(a);
-                self.link_carriage_from(first, &links);
-            }
-            self.x.trip_stats[13] += paid;
-            expected -= Fx::mul_int_clamped(expected, r.insurance_refund_raw);
+        let relief = Fx::mul_int_clamped(expected, r.insurance_refund_raw);
+        let insurable = !abroad && !self.p.routes.is_trail(u(route));
+        let insurer = insurable
+            .then(|| self.insurer(a, (node, route), standard))
+            .filter(|&(_, premium)| relief * aversion > premium)
+            .filter(|&(_, premium)| self.fund_premium(a, load, premium))
+            .and_then(|(insurer, premium)| self.pay_premium(a, node, insurer, premium));
+        if insurer.is_some() {
+            expected -= relief;
             self.x.trip_stats[2] += 1;
         }
         let guard_cost =
@@ -324,7 +313,29 @@ impl DetailedJob<'_> {
             *chance -= Fx::round_shift(chance.wrapping_mul(r.guard_reduction_raw));
             self.x.trip_stats[1] += 1;
         }
-        insured
+        insurer
+    }
+
+    /// The insurer, once it has the premium.
+    fn pay_premium(
+        &mut self,
+        a: usize,
+        node: i32,
+        insurer: Account,
+        premium: i64,
+    ) -> Option<Account> {
+        let first = self.s.journal.records().len();
+        let there = match insurer {
+            Account::Group(guild) => self.g.group_nodes[u(guild)],
+            _ => node,
+        };
+        let paid = self.pay_there(a, there, insurer, premium, TransferKind::Premium);
+        if self.s.intermediation_rows.contains_key(&a) {
+            let links = self.carriage_links(a);
+            self.link_carriage_from(first, &links);
+        }
+        self.x.trip_stats[13] += paid;
+        (paid > 0 || premium == 0).then_some(insurer)
     }
 
     /// P7: fund the group's share only after the row can cover the entire premium.
@@ -423,7 +434,14 @@ impl DetailedJob<'_> {
         }
     }
 
-    fn roll_encounter(&mut self, a: usize, node: i32, load: &Load, chance: i64, insured: bool) {
+    fn roll_encounter(
+        &mut self,
+        a: usize,
+        node: i32,
+        load: &Load,
+        chance: i64,
+        insurer: Option<Account>,
+    ) {
         let r = self.r;
         if r.encounters_off {
             return;
@@ -445,17 +463,17 @@ impl DetailedJob<'_> {
             self.raid_row(a, node, u(self.x.rows[i]));
         }
         self.s.hedge[a] -= Fx::mul_int_clamped(self.s.hedge[a], r.cargo_loss_raw);
-        if !insured {
+        let Some(insurer) = insurer else {
             return;
-        }
+        };
         // V37: each owner receives the claim on its own lost cargo; entrusted cargo has none.
-        let insurer = self.insurer(node);
-        let from = self.p.continent[u(node)];
+        let from = self.carriage_currency(insurer);
         for &(owner, value) in &load.owners {
             let claim = Fx::mul_int_clamped(
                 Fx::mul_int_clamped(value, r.cargo_loss_raw),
                 r.insurance_refund_raw,
             );
+            let claim = self.coins_in(claim, self.p.continent[u(node)], from);
             let to = match owner {
                 Account::Group(group) => self.g.group_nodes[u(group)],
                 Account::Facility(facility) => self.g.facility_nodes[u(facility)],
@@ -516,14 +534,57 @@ impl DetailedJob<'_> {
         }
     }
 
-    /// The merchant guild of the origin's region runs the insurance (DEC-061); without one, the
-    /// households of the origin.
-    pub(super) fn insurer(&self, node: i32) -> Account {
-        let guild = self.p.node_insurer[u(node)];
-        if guild >= 0 {
-            Account::Group(guild)
+    /// Who insures a trip and for what premium: the cheapest merchant guild of its ends and the
+    /// group's own (U1); without an able one the households of its start, at the `standard`.
+    pub(super) fn insurer(
+        &self,
+        a: usize,
+        (node, route): (i32, i32),
+        standard: i64,
+    ) -> (Account, i64) {
+        let ends = [node, self.p.route_to[u(route)]];
+        let ends = ends.map(|place| self.p.node_insurer[u(place)]);
+        let home = self.p.continent[u(node)];
+        let own = self.membership(a);
+        let guild = self.p.guild_offers.cheapest(ends, own, |guild| {
+            let there = self.carriage_currency(guild.account);
+            let rates = (
+                self.rate(home, there),
+                Fx::from_raw(self.r.exchange_fee_raw),
+            );
+            there == home
+                || crosses(
+                    guild.premium(standard),
+                    rates,
+                    self.exchangeable(home, there),
+                )
+        });
+        guild.map_or((self.household(node), standard), |guild| {
+            (guild.account, guild.premium(standard))
+        })
+    }
+
+    /// The group's own guild; its hired hands and pack carriers pay as anyone does.
+    fn membership(&self, a: usize) -> Option<Membership> {
+        let guild = self.g.association[a];
+        let discount =
+            !self.s.intermediation_rows.contains_key(&a) && self.g.vehicle[a] > VEHICLE_PACK;
+        let pays_permille = if discount {
+            Fx::mul_int_clamped(1_000, self.r.member_premium_raw)
         } else {
-            self.household(node)
-        }
+            1_000
+        };
+        (guild >= 0).then_some(Membership {
+            guild,
+            pays_permille,
+        })
+    }
+
+    /// Coins of `there` that the exchange can still give for those of `home`.
+    fn exchangeable(&self, home: i32, there: i32) -> i64 {
+        let budget = self.s.exchange.as_ref();
+        let allowed = budget.map_or(0, |budget| budget.available((home, there)));
+        let reserve = job_balance(self.s, Account::InternationalReserve(there));
+        allowed.min(reserve.unwrap_or(0))
     }
 }

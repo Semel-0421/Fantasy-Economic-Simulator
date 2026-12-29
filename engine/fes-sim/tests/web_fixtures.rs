@@ -252,6 +252,7 @@ fn quote() -> TripQuote {
         passage: 3,
         guards: 2,
         insurance: 1,
+        insurer: Some(7),
         cargo_value: 90,
         encounter_chance: 6554,
     }
@@ -731,29 +732,31 @@ fn events_d() -> Vec<E> {
 /// A board view with an open request and the player's lot: two towns post at the player's node.
 fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
     use fes_sim::agents::requests::player::PLAYER_GROUP;
-    use fes_sim::agents::requests::{NewRequest, Request, RequestBoard};
+    use fes_sim::agents::requests::{NewRequest, RequestBoard};
+    use fes_sim::testing::requests::post_funded;
     let node = sim
         .world()
         .get::<fes_sim::agents::player::PlayerState>()
         .node;
     let turn = sim.context().turn();
-    let request = |good, node| {
-        Request::new(NewRequest {
-            poster: Poster::Town(node),
-            node,
-            good,
-            min_grade: fes_core::GoodId(good).grade(),
-            quantity: 20,
-            reward: 30,
-            posted: turn,
-            deadline: turn + 6,
-        })
+    let request = |good, node| NewRequest {
+        poster: Poster::Town(node),
+        node,
+        good,
+        min_grade: fes_core::GoodId(good).grade(),
+        quantity: 20,
+        reward: 30,
+        posted: turn - 1,
+        deadline: turn + 6,
     };
-    let board = sim.context_mut().world.get_mut::<RequestBoard>();
+    let world = &mut sim.context_mut().world;
     // The facilities' own requests are on the board already: the lot is of the first town request.
-    let first = board.len();
-    board.push(request(2, node));
-    board.push(request(5, node));
+    let first = world.get::<RequestBoard>().len();
+    for good in [2, 5] {
+        let house = fes_sim::stats::Account::Noble(node);
+        post_funded(world, request(good, node), house);
+    }
+    let board = world.get_mut::<RequestBoard>();
     assert!(board.take_lot(first, PLAYER_GROUP, 5, 15, 0));
     views::requests(sim.context())
 }

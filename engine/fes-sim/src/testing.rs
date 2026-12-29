@@ -2,8 +2,10 @@
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
 
+pub mod company_tax;
 pub mod eras;
 pub mod merchant_exits;
+pub mod requests;
 
 /// Whether the merchant row rests after a bankruptcy and takes no new business.
 pub fn is_dormant(world: &WorldState, row: i32) -> bool {

@@ -9,6 +9,7 @@ use super::{account, ContractRoute, Signer, Terms, WEEKS_PER_YEAR};
 use crate::agents::contracts::ContractTable;
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY};
+use crate::agents::intermediation::carriage::FreightAsk;
 use crate::agents::intermediation::DeliveryTerm;
 use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::merchants::AgentTable;
@@ -30,13 +31,21 @@ pub(super) struct PairPlan {
     pub unit_cost: i64,
 }
 
-/// One side's cheapest feasible carriage for the weekly load.
+/// One side's cheapest feasible carriage for the weekly load, before its freight is settled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Side {
-    cost: i64,
+    ask: FreightAsk,
     /// Last week whose cumulative obligations all fit on dated departures.
     term: i32,
     booked: Option<i32>,
+}
+
+/// A side's carriage at the freight it settles for, and what it can sign at that freight.
+#[derive(Clone, Copy)]
+struct Settled {
+    cost: i64,
+    booked: Option<i32>,
+    terms: Option<Terms>,
 }
 
 impl Signer<'_> {
@@ -164,43 +173,48 @@ impl Signer<'_> {
             unit_value: base.unit,
         };
         let mark = probe.timer();
-        let sides = [
-            (
-                DeliveryTerm::SupplierCarries,
-                self.side(seller, lane, base.term, fresh),
-            ),
-            (
-                DeliveryTerm::BuyerCarries,
-                self.side(buyer, lane, base.term, fresh),
-            ),
-        ];
+        let mut settled = |party, delivery| {
+            let side = self.side(party, lane, base.term, fresh)?;
+            Some(self.settle(route, base, delivery, side))
+        };
+        let supplier = settled(seller, DeliveryTerm::SupplierCarries);
+        let carrier_buyer = settled(buyer, DeliveryTerm::BuyerCarries);
         probe.stop("contracts/carriage_sides", mark);
-        let q = i64::from(base.quantity);
-        let unit_cost = sides
-            .iter()
-            .filter_map(|(_, side)| side.map(|side| side.cost))
-            .min()?
-            / q;
-        let [(_, supplier), (_, carrier_buyer)] = sides;
-        let order = carrying_order(
-            supplier.map(|side| side.cost),
-            carrier_buyer.map(|side| side.cost),
-        );
+        let costs = [supplier, carrier_buyer].map(|side| side.map(|side| side.cost));
+        let unit_cost = costs.into_iter().flatten().min()? / i64::from(base.quantity);
+        let order = carrying_order(costs[0], costs[1]);
         order.into_iter().find_map(|delivery| {
             let side = match delivery {
                 DeliveryTerm::SupplierCarries => supplier,
                 DeliveryTerm::BuyerCarries => carrier_buyer,
             }?;
-            let terms = self.carried_terms(route, base, delivery, side)?;
             Some(PairPlan {
                 seller,
                 buyer,
-                terms,
+                terms: side.terms?,
                 delivery,
                 booked: side.booked,
                 unit_cost,
             })
         })
+    }
+
+    /// T1: a carrier comes down as far as the side gains nothing at the price it asks.
+    fn settle(
+        &self,
+        route: ContractRoute,
+        base: Terms,
+        delivery: DeliveryTerm,
+        side: Side,
+    ) -> Settled {
+        let terms = |cost| self.carried_terms(route, base, delivery, (cost, side.term));
+        let agreed = side.ask.agreed(|cost| terms(cost).is_some());
+        let cost = agreed.unwrap_or(side.ask.least);
+        Settled {
+            cost,
+            booked: side.booked,
+            terms: terms(cost),
+        }
     }
 
     /// V22 price and the carrying side's expected net profit, then the dated schedule (l.340).
@@ -209,7 +223,7 @@ impl Signer<'_> {
         route: ContractRoute,
         base: Terms,
         delivery: DeliveryTerm,
-        side: Side,
+        (cost, term): (i64, i32),
     ) -> Option<Terms> {
         let config = &self.db().config;
         let q = i64::from(base.quantity);
@@ -220,13 +234,12 @@ impl Signer<'_> {
         );
         let sell = self.settled_price(route.to_node, route.to_cell as usize);
         let (unit, profit) = match delivery {
-            DeliveryTerm::SupplierCarries => (base.unit, q * (base.unit - source) - side.cost),
+            DeliveryTerm::SupplierCarries => (base.unit, q * (base.unit - source) - cost),
             DeliveryTerm::BuyerCarries => {
-                let unit = buyer_carried_price(source, base.unit, side.cost, base.quantity);
-                (unit, q * (sell - unit) - side.cost)
+                let unit = buyer_carried_price(source, base.unit, cost, base.quantity);
+                (unit, q * (sell - unit) - cost)
             }
         };
-        let term = side.term;
         if profit <= 0 || term < config.contract_min_weeks {
             return None;
         }
@@ -255,7 +268,7 @@ impl Signer<'_> {
             } else {
                 self.calendar
                     .signing_plan(ctx, Some(pass), lane, party, self.turn + 1, term)
-                    .map(|(cost, term)| Side::unbooked(cost, term))
+                    .map(|(cost, term)| Side::unbooked(FreightAsk::at_cost(cost), term))
             }
         });
         let outside = || {
@@ -264,8 +277,8 @@ impl Signer<'_> {
                 self.carriers
                     .outside(ctx, &self.calendar, (party, lane), costs)
             };
-            let option = probe.time("contracts/side_outside", cheapest)?;
-            Some(Side::unbooked(option.cost, term))
+            let ask = probe.time("contracts/side_outside", cheapest)?;
+            Some(Side::unbooked(ask, term))
         };
         let side = own.filter(|side| side.term >= min_term).or_else(outside);
         let side = side.map(|side| self.in_destination_coins(side, party, lane));
@@ -288,7 +301,7 @@ impl Signer<'_> {
         } else {
             self.calendar
                 .signing_plan(ctx, None, lane, party, self.turn + 1, term)
-                .map(|(cost, term)| Side::unbooked(cost, term))
+                .map(|(cost, term)| Side::unbooked(FreightAsk::at_cost(cost), term))
         };
         let side = own
             .filter(|side| side.term >= self.db().config.contract_min_weeks)
@@ -296,15 +309,16 @@ impl Signer<'_> {
                 let fits = |option: &&CarrierOption| {
                     !option.own && prospective_room(ctx, &Live, option.row, lane.good) >= lane.units
                 };
-                let option = options.iter().find(fits)?;
-                Some(Side::unbooked(option.cost, term))
+                let asks = options.iter().filter(fits).map(|option| option.ask);
+                Some(Side::unbooked(asks.reduce(FreightAsk::beside)?, term))
             })?;
         Some(self.in_destination_coins(side, party, lane))
     }
 
     fn in_destination_coins(&self, mut side: Side, party: i32, lane: Lane) -> Side {
         let origin = account(party).node(&self.ctx.world);
-        side.cost = self.to_destination_coins(side.cost, origin, lane.destination);
+        let coins = |cost| self.to_destination_coins(cost, origin, lane.destination);
+        side.ask = side.ask.map(coins);
         side
     }
 
@@ -319,9 +333,9 @@ impl Signer<'_> {
 
 impl Side {
     /// Carriage with no merchant row tied to the contract.
-    fn unbooked(cost: i64, term: i32) -> Self {
+    fn unbooked(ask: FreightAsk, term: i32) -> Self {
         Self {
-            cost,
+            ask,
             term,
             booked: None,
         }
@@ -344,7 +358,7 @@ fn merchant_side(
     }
     let room = prospective_room(ctx, facts, row, lane.good);
     Some(Side {
-        cost: option.cost,
+        ask: option.ask,
         term: merchant_term(lane.units, room, term, travel.checked_add(1)?),
         booked: Some(row),
     })
@@ -377,3 +391,7 @@ pub fn carrying_order(supplier: Option<i64>, buyer: Option<i64>) -> Vec<Delivery
     sides.sort_by_key(|&(cost, _)| cost);
     sides.into_iter().map(|(_, term)| term).collect()
 }
+
+#[cfg(test)]
+#[path = "signing_tests.rs"]
+mod tests;

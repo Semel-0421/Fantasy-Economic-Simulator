@@ -10,10 +10,10 @@ use fes_sim::agents::cargo::{guild_hall_holder, PLAYER_CART};
 use fes_sim::agents::groups::KIND_GUILD;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::regional_guilds::{guild_region, halls_of, MERCHANT_TRADE};
+use fes_sim::agents::trip_insurance::{player_memberships, Membership};
 use fes_sim::agents::{CargoTable, GroupTable, GuildMembershipTable};
 use fes_sim::commands::licenses::member_of_trade;
 use fes_sim::commands::places::{JoinGuild, MoveGuildHallCargo};
-use fes_sim::commands::travel::member_here;
 use fes_sim::commands::{Command, CommandResult};
 use fes_sim::economy::MarketStore;
 use fes_sim::world::NodeTable;
@@ -209,25 +209,22 @@ fn the_player_joins_in_any_city_of_the_region() {
 }
 
 #[test]
-fn a_member_is_a_member_in_the_whole_region_and_not_beyond() {
+fn a_member_of_the_merchant_guild_pays_less_of_its_premium_for_a_year() {
     let mut r = Region::new(&[]);
-    let member = |r: &Region| {
-        places(&r.sim, WorldLevel::City, |_| true)
-            .into_iter()
-            .chain(places(&r.sim, WorldLevel::Village, |_| true))
-            .filter(|&n| member_here(r.sim.world(), nodes(&r.sim), n, r.sim.turn()))
-            .collect::<Vec<_>>()
+    let membership = |r: &Region| {
+        let ctx = r.sim.context();
+        player_memberships(&ctx.world, &ctx.services)
     };
     r.pay_fee(r.craft);
-    assert!(member(&r).is_empty(), "the merchant guild insures trips");
+    assert_eq!(membership(&r), [], "the merchant guild insures trips");
     r.pay_fee(r.merchants);
-    let inside = |n| guild_region(nodes(&r.sim), n) == r.region;
-    let mut due = r.cities.clone();
-    due.extend(places(&r.sim, WorldLevel::Village, inside));
-    assert!(due.len() > r.cities.len());
-    assert_eq!(member(&r), due);
+    let own = Membership {
+        guild: r.merchants,
+        pays_permille: 700,
+    };
+    assert_eq!(membership(&r), [own]);
     set_turn(&mut r.sim, 52);
-    assert!(member(&r).is_empty(), "the year is over");
+    assert_eq!(membership(&r), [], "the year is over");
 }
 
 #[test]

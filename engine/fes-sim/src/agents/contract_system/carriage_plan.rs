@@ -8,7 +8,7 @@ use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::intermediation::carriage::utilisation::Fleets;
 use crate::agents::intermediation::carriage::{
     licensed_for_load, prospective_cost, prospective_cost_with, AggregateRoute, CarriageLoad,
-    CarriageMode,
+    CarriageMode, FreightAsk,
 };
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::relocation::row_is_committed;
@@ -35,12 +35,12 @@ pub(crate) struct Lane {
 }
 
 /// A way to carry one load: the row, the carrier account named in the carriage contract, and
-/// its whole-coin cost to the carrying party (freight for an outside row, cost for its own).
+/// its whole-coin cost to the carrying party (what an outside row asks, the cost of its own).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CarrierOption {
     pub row: i32,
     pub carrier: Account,
-    pub cost: i64,
+    pub ask: FreightAsk,
     pub own: bool,
 }
 
@@ -455,7 +455,8 @@ impl CompanyCalendar {
             .iter()
             .find(|row| row.option.row == first)?
             .option
-            .cost;
+            .ask
+            .asked;
         Some((cost, fit))
     }
 
@@ -507,7 +508,7 @@ impl CompanyCalendar {
                 let interval = trip_weeks(ctx, lane.origin, lane.destination, aggregate)?
                     .checked_add(trip_weeks(ctx, lane.destination, lane.origin, aggregate)?)?
                     .checked_add(1)?;
-                let cost = prospective_cost_with(
+                let ask = prospective_cost_with(
                     ctx,
                     prospect(row, shipper, lane, true),
                     &mut |carrier| self.fleets.utilisation(ctx, carrier),
@@ -516,7 +517,7 @@ impl CompanyCalendar {
                     option: CarrierOption {
                         row,
                         carrier: shipper,
-                        cost,
+                        ask,
                         own: true,
                     },
                     units,
@@ -526,7 +527,7 @@ impl CompanyCalendar {
                 })
             })
             .collect();
-        rows.sort_unstable_by_key(|row| (row.option.cost, row.option.row));
+        rows.sort_unstable_by_key(|row| (row.option.ask.asked, row.option.row));
         rows
     }
 
@@ -839,7 +840,7 @@ pub fn fitted_term(term: i32, interval: i32) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{CarrierOption, CompanyCalendar, DatedCapacity, Lane};
+    use super::{CarrierOption, CompanyCalendar, DatedCapacity, FreightAsk, Lane};
     use crate::stats::Account;
 
     #[test]
@@ -907,7 +908,7 @@ mod tests {
                 option: CarrierOption {
                     row: 0,
                     carrier: Account::Group(0),
-                    cost: 1,
+                    ask: FreightAsk::at_cost(1),
                     own: true,
                 },
                 units: term,

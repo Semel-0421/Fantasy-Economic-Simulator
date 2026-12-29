@@ -435,7 +435,7 @@ fn the_new_owner_changes_its_use_at_level_one_and_pays_the_builders() {
 
 #[test]
 fn changing_its_use_withdraws_the_facilitys_requests() {
-    use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+    use fes_sim::agents::requests::{least::open_entry, NewRequest, Poster, RequestBoard};
     let mut sim = build_sample(&[]);
     let f = npc_facility(&sim);
     let target = other_use(&sim, f);
@@ -447,7 +447,7 @@ fn changing_its_use_withdraws_the_facilitys_requests() {
         t.node[f]
     };
     // A request of the facility, its escrow out of its cash.
-    let request = Request::new(NewRequest {
+    let request = NewRequest {
         poster: Poster::Facility(f as i32),
         node,
         good: 0,
@@ -456,12 +456,10 @@ fn changing_its_use_withdraws_the_facilitys_requests() {
         reward: 50,
         posted: 0,
         deadline: 8,
-    });
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] -= 500;
-    sim.context_mut()
-        .world
-        .get_mut::<RequestBoard>()
-        .push(request);
+    };
+    let paid = [(fes_sim::stats::Account::Facility(f as i32), 500)];
+    let ctx = sim.context_mut();
+    open_entry(&mut ctx.world, &ctx.services, request, &paid).unwrap();
     player(&mut sim).node = node;
     *coins_at(&mut sim, node) = PLENTY;
     let key = sim.context().services.database.facilities[target]

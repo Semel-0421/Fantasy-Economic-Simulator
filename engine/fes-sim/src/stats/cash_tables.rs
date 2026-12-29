@@ -88,6 +88,12 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (WriteOff, "상각", Adjustment),
 ];
 
+/// Whether coins of this kind are lent, saved, invested or paid back.
+pub(crate) fn is_financing(kind: TransferKind) -> bool {
+    let line = LINES.iter().find(|&&(of, ..)| of == kind);
+    line.is_some_and(|&(.., class)| class == Financing)
+}
+
 fn turnover(flows: &Flows) -> BTreeMap<(TransferKind, Sector), CashTurnover> {
     let mut cash = BTreeMap::<_, CashTurnover>::new();
     for (&(payer, payee, kind), &amount) in &flows.cash {

@@ -39,6 +39,23 @@ impl DetailedJob<'_> {
         Some(lot)
     }
 
+    /// Pays coins that left the account of `q` to who brought the goods, less the luxury tax; what
+    /// the seller got. `q` is the entry as it stood before they left.
+    pub(super) fn pay_seller(&mut self, q: &Request, seller: Account, mut coins: i64) -> i64 {
+        let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
+        let (tax, state) = (self.g.order_tax)(q, coins);
+        let rest = coins - tax;
+        for (payee, amount, kind) in [
+            (state, tax, TransferKind::Tax),
+            (seller, rest, TransferKind::Purchase),
+        ] {
+            let entry = self.entry(escrow, payee, amount, kind);
+            self.s.transfer_from_detached(entry, &mut coins);
+        }
+        assert_eq!(coins, 0, "all of it is paid");
+        rest
+    }
+
     /// Hands the poster what it lacks of the lot and has room for; the units it paid for.
     fn receive_part(
         &mut self,
@@ -55,11 +72,8 @@ impl DetailedJob<'_> {
         if units <= 0 {
             return 0;
         }
-        let value = self.s.board.deliver_open(r, units);
-        let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
-        let entry = self.entry(escrow, owner, value, TransferKind::Purchase);
-        let paid = self.s.transfer_from_detached(entry, &mut { value });
-        assert_eq!(paid, value, "the maker takes its pay");
+        let coins = self.s.board.deliver_open(r, units);
+        let value = self.pay_seller(q, owner, coins);
         self.receive_lot(q, owner, (good, lot.allocate(units as i32)), (value, true));
         units as i32
     }

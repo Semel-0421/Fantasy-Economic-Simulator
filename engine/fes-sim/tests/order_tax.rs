@@ -1,0 +1,174 @@
+//! The luxury tax on orders of households (regional guilds design 8.3, RB4) on each way goods are
+//! brought to them: by a merchant, by the flows of places that are not detailed, by the player.
+//! A maker's output is in `makers_answer`, a load that arrives in `order_tests` of the merchants.
+use crate::common::coin_gap;
+use crate::common::fiscal::turn_records;
+use crate::requests_aggregate as flows;
+use crate::requests_merchants as groups;
+use crate::requests_player as player;
+
+use fes_core::Fx;
+use fes_sim::agents::requests::least::open_entry;
+use fes_sim::agents::requests::settle::withdraw_facility;
+use fes_sim::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
+use fes_sim::stats::{transfer, Account, GoodsRecord, Record, TransferKind};
+use fes_sim::{PlayerCommand, Simulation};
+
+/// The households of a place in the stead of its workshop: they order the same at the same reward.
+struct Town {
+    sim: Simulation,
+    poster: Poster,
+    good: i32,
+    /// All that is laid in.
+    coins: i64,
+    gap: Vec<i64>,
+}
+
+impl Town {
+    fn instead_of(mut sim: Simulation, f: usize) -> Self {
+        let (turn, q) = (sim.turn(), sim.world().get::<RequestBoard>().requests()[0]);
+        let ctx = sim.context_mut();
+        withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);
+        let payer = Account::Households(q.node);
+        let payer = Account::Households(payer.node(&ctx.world));
+        let kind = TransferKind::Seeding;
+        transfer(&mut ctx.world, Account::Genesis, payer, q.escrow, kind);
+        let poster = Poster::Town(q.node);
+        let new = NewRequest {
+            poster,
+            node: q.node,
+            good: q.good,
+            min_grade: q.min_grade,
+            quantity: q.open,
+            reward: q.reward,
+            posted: q.posted,
+            deadline: q.deadline,
+        };
+        let paid = [(payer, q.escrow)];
+        open_entry(&mut ctx.world, &ctx.services, new, &paid).expect("a paid entry");
+        assert!(
+            !ctx.services.database.goods[q.good as usize]
+                .traits
+                .is_necessity
+        );
+        let gap = coin_gap(&sim);
+        Self {
+            sim,
+            poster,
+            good: q.good,
+            coins: q.escrow,
+            gap,
+        }
+    }
+
+    fn escrow(&self) -> Account {
+        Account::RequestEscrow(request_id(self.poster, self.good))
+    }
+
+    /// Weeks until the order has paid; the payments of that week.
+    fn payments(&mut self) -> Vec<Record> {
+        let own = self.escrow();
+        for _ in 0..12 {
+            self.sim.step().expect("step");
+            assert_eq!(coin_gap(&self.sim), self.gap, "coins stay");
+            let mut records = turn_records(&self.sim);
+            records.retain(|r| r.payer == own && r.kind != TransferKind::Withdraw);
+            if !records.is_empty() {
+                return records;
+            }
+        }
+        panic!("nobody brought anything");
+    }
+
+    fn due(&self, coins: i64) -> i64 {
+        let config = &self.sim.context().services.database.config;
+        Fx::mul_int_clamped(coins, config.luxury_tax.raw())
+    }
+
+    /// The state gets the tax on all that was paid, once; what the others got.
+    fn assert_taxed(&self, records: &[Record]) -> i64 {
+        let total: i64 = records.iter().map(|r| r.amount).sum();
+        let taxes = records.iter().filter(|r| r.kind == TransferKind::Tax);
+        let taxes: Vec<_> = taxes.map(|r| (r.payee, r.amount)).collect();
+        assert!(
+            matches!(taxes[..], [(Account::BankReserve(_), due)] if due == self.due(total)),
+            "{taxes:?} of {total}"
+        );
+        total - taxes[0].1
+    }
+
+    /// What the books of `seller` show for what the households ordered.
+    fn sold(&self, seller: Account) -> i64 {
+        let Poster::Town(node) = self.poster else {
+            unreachable!("a town posts");
+        };
+        let homes = Account::Households(Account::Households(node).node(self.sim.world()));
+        let goods = self.sim.world().journal.goods().iter();
+        let sold = (seller, homes, self.good, self.sim.turn() - 1);
+        let own = |sale: &&GoodsRecord| (sale.seller, sale.buyer, sale.good, sale.turn) == sold;
+        goods.filter(own).map(|sale| sale.value).sum()
+    }
+}
+
+#[test]
+fn a_merchant_gets_the_rest_of_the_reward() {
+    let s = groups::scene(&[], 4_000, true);
+    let (merchant, units) = (Account::Merchant(s.a as i32), groups::UNITS);
+    let mut town = Town::instead_of(s.sim, s.f);
+    let reward = town.coins / units;
+    let records = town.payments();
+    let rest = town.assert_taxed(&records);
+    assert_eq!((rest + town.due(town.coins)) % reward, 0, "whole units");
+    let got = |r: &&Record| (r.payee, r.kind) == (merchant, TransferKind::Purchase);
+    assert_eq!(records.iter().find(got).map(|r| r.amount), Some(rest));
+    assert_eq!(town.sold(merchant), rest);
+}
+
+#[test]
+fn a_flow_pays_it_out_of_its_margin() {
+    let s = flows::scene(&[], 20, 60, 1, 1);
+    let source = s.source;
+    let mut town = Town::instead_of(s.sim, s.f);
+    let records = town.payments();
+    town.assert_taxed(&records);
+    let seller = Account::Households(Account::Households(source).node(town.sim.world()));
+    let of = |kind| records.iter().filter(move |r| r.kind == kind);
+    let price: i64 = of(TransferKind::Purchase).map(|r| r.amount).sum();
+    assert_eq!(town.sold(seller), price, "the source gets its price");
+    assert!(of(TransferKind::Fee).all(|r| r.amount > 0));
+}
+
+#[test]
+fn a_flow_leaves_an_order_that_the_tax_makes_worthless() {
+    // The reward is four prices: with nine tenths off, it is less than one.
+    let rows = ["households.luxury_tax_permille,900"];
+    let s = flows::scene(&rows, 20, 60, 1, 1);
+    let mut town = Town::instead_of(s.sim, s.f);
+    town.sim.step().expect("step");
+    let own = town.escrow();
+    assert!(turn_records(&town.sim).iter().all(|r| r.payer != own));
+}
+
+#[test]
+fn the_player_gets_the_rest_of_the_reward() {
+    let s = player::scene(player::UNITS as i32, false);
+    let mut town = Town::instead_of(s.sim, s.f);
+    let take = PlayerCommand::TakeRequest {
+        request: request_id(town.poster, town.good),
+        quantity: player::UNITS,
+    };
+    town.sim.queue(take.into_command());
+    let records = town.payments();
+    let rest = town.assert_taxed(&records);
+    assert_eq!(rest, town.coins - town.due(town.coins));
+    let [seller] = records
+        .iter()
+        .filter(|r| r.kind == TransferKind::Purchase)
+        .map(|r| r.payee)
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one seller: {records:?}");
+    };
+    assert!(matches!(seller, Account::Player(_)));
+    assert_eq!(town.sold(seller), rest);
+}

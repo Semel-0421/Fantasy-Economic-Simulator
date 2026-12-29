@@ -111,7 +111,8 @@ impl Rig {
             crate::agents::intermediation::tax::quarterly_taxpayer(&ctx.world, account, turn)
                 .is_some()
         };
-        let groups = groups_of(ctx, statics, &traits, &in_company_tax, &|_| None);
+        let orders: (GuildOf, OrderTax) = (&|_| None, &|_, _| (0, Account::Genesis));
+        let groups = groups_of(ctx, statics, &traits, &in_company_tax, orders);
         let scratch = &mut self.system.scratch;
         scratch.rows = vec![0];
         let mut job = DetailedJob {

@@ -4,6 +4,7 @@
 use super::purse::note_spent;
 use super::{Flight, Payee, Poster, Refund, Request, RequestBoard, RequestExpired, RequestFilled};
 use crate::agents::{FacilityTable, InputStore};
+use crate::context::Services;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
 use crate::events::EventBus;
@@ -43,6 +44,23 @@ pub(crate) fn pay_detached(
         },
         &mut amount,
     );
+}
+
+/// Pays coins that left the account of `q` to who brought the goods, less the luxury tax; what the
+/// seller got. `q` is the entry as it stood before they left.
+pub(crate) fn pay_seller(
+    world: &mut WorldState,
+    services: &Services,
+    q: &Request,
+    seller: Account,
+    coins: i64,
+) -> i64 {
+    let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
+    let (tax, state) = q.luxury_tax(world, services, coins);
+    let rest = coins - tax;
+    pay_detached(world, escrow, state, tax, TransferKind::Tax);
+    pay_detached(world, escrow, seller, rest, TransferKind::Purchase);
+    rest
 }
 
 /// Pays coins of an entry back to those who paid them in, each by its part.
@@ -148,7 +166,7 @@ pub fn leave_board(world: &mut WorldState, events: &mut EventBus, turn: i32, f: 
 pub struct Delivery {
     /// Units that left the request.
     pub units: i64,
-    /// Coins paid out of the escrow; the caller credits them to the deliverer.
+    /// Coins paid out of the escrow; the caller hands them on (`pay_seller`).
     pub coins: i64,
     /// Units the poster could not take (a full input store); the caller keeps them.
     pub overflow: i64,
@@ -156,7 +174,7 @@ pub struct Delivery {
 
 /// Delivers `qty` units of request `r`: the goods go to the poster (a facility's input store; a
 /// town's goods go to its market's stock) and the escrow pays
-/// out. The caller credits `coins` to the deliverer's cash. Units a full store refuses are not
+/// out. The caller pays `coins` on by `pay_seller`. Units a full store refuses are not
 /// taken from the request: they stay open and `overflow` tells the caller to keep them.
 pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery {
     let Some(q) = world.get::<RequestBoard>().get(r).copied() else {

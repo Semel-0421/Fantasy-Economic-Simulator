@@ -1,7 +1,7 @@
 //! Makers answer the orders of their region (regional guilds design 8.3, RB6 and RB7). A member of
 //! the guild that received an entry fills it from the week's output before the shelf, at the reward,
 //! where it sells at the market of the wanting place. While units are open, the members plan more.
-use super::settle::{hand_over, pay_detached, poster_account, room};
+use super::settle::{hand_over, pay_detached, pay_seller, poster_account, room};
 use super::{request_id, Request, RequestBoard};
 use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::demand_forecast::facility_plans;
@@ -140,7 +140,8 @@ fn sell(
     let good = markets.cell_good[cell];
     assert!(markets.consume_owned(cell, &[lot]));
     let qty = i64::from(lot.units);
-    let value = world.get_mut::<RequestBoard>().deliver_open(r, qty);
+    let coins = world.get_mut::<RequestBoard>().deliver_open(r, qty);
+    let value = pay_seller(world, services, q, lot.owner, coins);
     let sale = GoodsRecord {
         seller: lot.owner,
         buyer: poster_account(q.poster, q.payer),
@@ -151,8 +152,6 @@ fn sell(
     };
     let basis = acquisition_basis(world, sale, lot.basis);
     hand_over(world, q, good, qty, basis);
-    let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
-    pay_detached(world, escrow, lot.owner, value, TransferKind::Purchase);
     settle_liens(world, lot.owner, PaidLot::whole(cell, &lot, value));
     let continent = services.get::<NodeTable>().continent[q.node as usize];
     note_inventory_sale_cost(world, sale, continent, lot.basis);

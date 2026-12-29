@@ -3,7 +3,8 @@
 //! of an entry notes the part of the households, and both are paid back by their parts.
 use super::{Refund, Request};
 use crate::agents::nobles::NobleState;
-use crate::context::SimContext;
+use crate::agents::purses_systems::luxury_tax;
+use crate::context::{Services, SimContext};
 use crate::economy::HouseholdCash;
 use crate::stats::Account;
 use crate::world::WorldState;
@@ -80,9 +81,29 @@ impl Request {
         }
     }
 
+    /// What each part of the account gives of `coins`: the households', then the other.
+    fn parts_of(&self, coins: i64) -> (i64, i64) {
+        split_back(coins, self.purse_part, self.escrow)
+    }
+
+    /// The luxury tax in `coins` that the account pays for goods, and who gets it: on the part of
+    /// the households, as in a shop, unless the good is a necessity. Asked before the coins leave.
+    pub(crate) fn luxury_tax(
+        &self,
+        world: &WorldState,
+        services: &Services,
+        coins: i64,
+    ) -> (i64, Account) {
+        let spent = self.parts_of(coins).0;
+        let good = &services.database.goods[self.good as usize];
+        let necessity = if good.traits.is_necessity { spent } else { 0 };
+        let node = world.household_account_node(self.node);
+        luxury_tax(services, node, spent, necessity)
+    }
+
     /// Takes `coins` out of the account from both parts; returns what each gave.
     pub(super) fn take_out(&mut self, coins: i64) -> (i64, i64) {
-        let parts = split_back(coins, self.purse_part, self.escrow);
+        let parts = self.parts_of(coins);
         self.purse_part -= parts.0;
         self.escrow -= coins;
         parts

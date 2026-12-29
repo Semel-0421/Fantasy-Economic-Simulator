@@ -9,7 +9,7 @@ use crate::agents::cargo::{CargoBasis, CargoLot};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::local_rule::toll::TollsTaken;
 use crate::agents::private_banks::PrivateBanks;
-use crate::agents::requests::RequestBoard;
+use crate::agents::requests::{Request, RequestBoard};
 use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::InputStore;
 use crate::economy::markets::InventoryBasis;
@@ -136,6 +136,12 @@ pub struct LevelLimits {
     pub upkeep: i64,
 }
 
+/// The guild a facility belongs to.
+pub(super) type GuildOf<'a> = &'a dyn Fn(i32) -> Option<i32>;
+
+/// The luxury tax in coins an order pays for goods, and who gets it (`Request::luxury_tax`).
+pub(super) type OrderTax<'a> = &'a dyn Fn(&Request, i64) -> (i64, Account);
+
 /// Read-only group columns and per-trait and per-vehicle tables (C# `SetTraits`, `SetGroups`).
 pub struct JobGroups<'a> {
     pub home: &'a [i32],
@@ -143,8 +149,8 @@ pub struct JobGroups<'a> {
     pub group_kinds: &'a [u8],
     pub facility_companies: &'a [i32],
     pub in_company_tax: &'a dyn Fn(Account, i32) -> bool,
-    /// The guild a facility belongs to.
-    pub guild_of: &'a dyn Fn(i32) -> Option<i32>,
+    pub guild_of: GuildOf<'a>,
+    pub order_tax: OrderTax<'a>,
     /// Each group's node, whose currency its cash is held in.
     pub group_nodes: &'a [i32],
     pub facility_nodes: &'a [i32],

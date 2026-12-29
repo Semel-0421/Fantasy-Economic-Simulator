@@ -335,8 +335,8 @@ pub(crate) fn lot_scene(have: i32) -> (player::Scene, i32) {
 
 pub(crate) fn deliver(s: &mut player::Scene) {
     let turn = s.sim.context().turn();
-    let world = &mut s.sim.context_mut().world;
-    fes_sim::agents::requests::player::deliver_player_lot(world, turn);
+    let ctx = s.sim.context_mut();
+    fes_sim::agents::requests::player::deliver_player_lot(&mut ctx.world, &ctx.services, turn);
 }
 
 pub(crate) fn why(s: &player::Scene) -> Option<&'static str> {

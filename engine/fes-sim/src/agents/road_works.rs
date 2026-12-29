@@ -5,11 +5,12 @@ pub(crate) mod samples;
 use super::development::{DevelopmentState, StateProject};
 use super::places::project_kind;
 use super::NobleState;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::world::tiles::FULL_PAVING;
-use crate::world::{NodeTable, TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind};
-use fes_data::database::GameDatabase;
+use crate::world::{
+    NodeTable, SettlementLand, TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind,
+};
 use fes_data::{RoadGrade, SimulationConfig};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -99,17 +100,27 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         && levels_fit(works, development)
         && projects_fit(works, development, ground.tiles.terrain.len())
         && houses_fit(works, ctx.world.get::<NobleState>(), ground.nodes)
-        && sites_fit(works, &ctx.services.database);
+        && sites_fit(works, &ctx.services, &ground);
     fits.then_some(())
         .ok_or_else(|| SimError::Invalid("Saved works do not fit the tiles.".into()))
 }
 
-/// Each site keeps count of the goods of its bill.
-fn sites_fit(works: &TileWorks, db: &GameDatabase) -> bool {
+/// Each site keeps count of the goods of its bill and pays the households of a settlement. A
+/// treasury pays them in its own coins, so a state builds on its own continent.
+fn sites_fit(works: &TileWorks, services: &Services, ground: &TileGround) -> bool {
+    let db = &services.database;
     let goods = |work: &Work| db.buildings.get(work.kind.key()).bill.len();
-    works
-        .sites()
-        .all(|(work, site)| site.got.len() == goods(work))
+    let land = services.get::<SettlementLand>();
+    let continent = |node: i32| ground.nodes.continent[node as usize];
+    let in_its_coins = |work: &Work| match work.holder {
+        WorkHolder::Nation(nation) => {
+            continent(ground.banks.nation_node(ground.nodes, nation)) == continent(work.from)
+        }
+        _ => true,
+    };
+    works.sites().all(|(work, site)| {
+        site.got.len() == goods(work) && land.tile_of(work.from).is_some() && in_its_coins(work)
+    })
 }
 
 fn levels_fit(works: &TileWorks, development: &DevelopmentState) -> bool {

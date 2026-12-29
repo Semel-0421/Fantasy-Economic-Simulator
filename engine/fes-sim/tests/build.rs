@@ -2,6 +2,7 @@
 use fes_core::testing::flat_free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::local_rule::LocalRule;
 use fes_sim::agents::{ContractTable, FacilityTable};
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, SimulationBuilder, TURN0_KEYS};
@@ -78,14 +79,19 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
     let opening = &sim.world().get::<ContractTable>().intermediation;
     assert!(opening.opening_utilisation.is_empty());
     let before = sim.world().sections();
+    let mut rule = sim.world().get::<LocalRule>().clone();
     let report = sim.step().expect("step");
     assert_eq!(report.turn, 0);
     assert!(report.events.is_empty());
     assert_eq!(sim.turn(), 1);
+    // The close of the week counts it for each treasury that needed nobody.
+    rule.stable_weeks.fill(1);
+    assert_eq!(sim.world().get::<LocalRule>(), &rule);
     let after = sim.world().sections();
     for (a, b) in before.iter().zip(&after) {
         // The opening, not a system, notes the prices the player sees.
-        if a.key != "core.clock" && a.key != "agents.known_quotes" {
+        let counted = ["core.clock", "agents.known_quotes", "agents.local_rule"];
+        if !counted.contains(&a.key.as_str()) {
             assert_eq!(a, b, "{} changed", a.key);
         }
     }

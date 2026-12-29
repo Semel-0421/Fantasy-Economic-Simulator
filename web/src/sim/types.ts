@@ -70,10 +70,12 @@ const tripQuote = obj({
   fee_continent: num,
   toll: num,
   toll_continent: num,
+  makers: num,
   cargo_units: num,
   passage: num,
   guards: num,
   insurance: num,
+  insurer: opt(num),
   cargo_value: num,
   encounter_chance: num,
 });

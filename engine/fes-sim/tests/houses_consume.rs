@@ -25,14 +25,14 @@ const SEMI: &str = "ale";
 const NECESSITY: &str = "bread";
 
 /// A house and its market, where it wants the goods laid down there and nothing else.
-struct House {
-    sim: Simulation,
+pub struct House {
+    pub sim: Simulation,
     node: i32,
-    market: usize,
+    pub market: usize,
 }
 
 impl House {
-    fn at(level: WorldLevel) -> Self {
+    pub fn at(level: WorldLevel) -> Self {
         let sim = build_sample(&[]);
         let nodes = sim.context().services.get::<NodeTable>();
         let nobles = sim.world().get::<NobleState>();
@@ -56,7 +56,7 @@ impl House {
         }
     }
 
-    fn cell(&self, good: &str, grade: QualityGrade) -> usize {
+    pub fn cell(&self, good: &str, grade: QualityGrade) -> usize {
         let good = self
             .sim
             .context()
@@ -75,7 +75,7 @@ impl House {
         }
     }
 
-    fn lay(&mut self, good: &str, grade: QualityGrade, (price, units): (i32, i32)) {
+    pub fn lay(&mut self, good: &str, grade: QualityGrade, (price, units): (i32, i32)) {
         let cell = self.cell(good, grade);
         let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
         let item = markets.cell_good[cell] as usize;
@@ -103,7 +103,7 @@ impl House {
         self.sim.world().get::<NobleState>().cash[self.node as usize]
     }
 
-    fn fill(&mut self, coins: i64) {
+    pub fn fill(&mut self, coins: i64) {
         let more = coins - self.purse();
         let nodes = self.sim.context().services.get::<NodeTable>();
         let continent = nodes.continent[self.node as usize];
@@ -118,7 +118,7 @@ impl House {
         self.spend(budget)
     }
 
-    fn spend(&mut self, budget: i64) -> i64 {
+    pub fn spend(&mut self, budget: i64) -> i64 {
         let had = self.purse();
         let ctx = self.sim.context_mut();
         let paid = buy_for_house(&mut ctx.world, &ctx.services, self.node, budget);

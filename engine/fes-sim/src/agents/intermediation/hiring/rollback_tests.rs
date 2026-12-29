@@ -634,7 +634,7 @@ fn hold_stock(ctx: &mut SimContext, company: i32, home: i32) -> (usize, i32) {
     };
     let request = post_funded(&mut ctx.world, new, Account::Facility(facility as i32));
     let board = ctx.world.get_mut::<RequestBoard>();
-    let sent = board.send_flight_with_basis(request, 1, home, 30, Some(basis));
+    let sent = board.send_flight_with_basis(request, 1, (home, 30), Some(basis), (false, None));
     assert_eq!(sent, Some(60));
     (facility, good)
 }

@@ -5,7 +5,7 @@ use crate::agents::credit_system::CreditSystem;
 use crate::agents::order_system::OrderSystem;
 use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::agents::{BillRoom, FacilityTable, GroupTable, OrderTable, PlayerState, PrivateBanks};
-use crate::economy::markets::player_consign_room;
+use crate::economy::markets::{player_consign_room, LotMark};
 use crate::economy::settlement::accrue_storage;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::error::SimError;
@@ -405,21 +405,59 @@ fn a_lien_on_a_lot_its_bill_cannot_hold_is_refused() {
     s.assert_refused("Invalid lots of an open purchase.", "another owner's lot");
 }
 
+/// Where the bytes of a book say of each lot whether it has a seal.
+fn seal_bytes(book: &ReceiptBook, write: &impl Fn(&ReceiptBook) -> Vec<u8>) -> Vec<usize> {
+    let bytes = write(book);
+    let place = |lot: usize| {
+        let mut sealed = book.clone();
+        let mut lots = sealed.receipts.values_mut().flat_map(|receipt| {
+            let sources = receipt
+                .fills
+                .iter_mut()
+                .filter_map(|fill| fill.source.as_mut());
+            let quoted = receipt
+                .escrow
+                .iter_mut()
+                .flat_map(|own| &mut own.quote.fills);
+            sources.chain(quoted)
+        });
+        lots.nth(lot)?.mark = Some(LotMark { name: 0, maker: 0 });
+        drop(lots);
+        write(&sealed)
+            .iter()
+            .zip(&bytes)
+            .position(|(new, old)| new != old)
+    };
+    (0..).map_while(place).collect()
+}
+
 #[test]
 fn a_book_is_read_in_its_known_versions_only() {
     let mut s = pledged((0, 0), 7, 70, true);
     s.hold(3); // the free units: no lien
     let book = s.sim.world().get::<ReceiptBook>().clone();
-    let mut w = DotNetWriter::new(Vec::new());
-    book.write(&mut w);
-    let bytes = w.into_inner();
+    let write = |book: &ReceiptBook| {
+        let mut w = DotNetWriter::new(Vec::new());
+        book.write(&mut w);
+        w.into_inner()
+    };
+    let bytes = write(&book);
     let read = |bytes: &[u8], version| {
         let mut book = ReceiptBook::default();
         book.read(&mut DotNetReader::new(bytes), version)
             .map(|()| book)
     };
+    assert_eq!(read(&bytes, 4).unwrap(), book);
+    assert!(read(&bytes, 5).is_err());
+    // Version 3 has no seals: no byte says that a lot has none.
+    let mut version_3 = bytes.clone();
+    let lots = seal_bytes(&book, &write);
+    assert!(lots.is_sorted() && !lots.is_empty());
+    for at in lots.into_iter().rev() {
+        version_3.remove(at);
+    }
+    let bytes = version_3;
     assert_eq!(read(&bytes, 3).unwrap(), book);
-    assert!(read(&bytes, 4).is_err());
     // Version 2 has no liens: their count stands before the status and the count of requests.
     let count = bytes.len() - 9;
     let old = [&bytes[..count], &bytes[count + 4..]].concat();

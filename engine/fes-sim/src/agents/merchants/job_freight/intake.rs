@@ -1,6 +1,7 @@
 use super::{u, DetailedJob};
 use crate::agents::cargo::{warehouse_holder, CargoLot};
 use crate::agents::contract_system::{SupplyArrival, SupplyPayment};
+use crate::agents::input_store::InputLot;
 use crate::agents::intermediation::{agency, CarriageIntake, SettlementStatus};
 use crate::economy::settlement::{exchange::ExchangeLedger, funded_units};
 use crate::stats::{Account, TransferKind};
@@ -289,12 +290,11 @@ impl DetailedJob<'_> {
     ) {
         match intake {
             CarriageIntake::FacilityInput(facility) => {
-                let spill = self.s.input_store.add_with_basis(
-                    u(facility),
-                    good,
-                    i64::from(lot.units),
-                    lot.basis,
-                );
+                let input = InputLot {
+                    mark: lot.mark,
+                    ..InputLot::new(i64::from(lot.units), lot.basis)
+                };
+                let spill = self.s.input_store.add_lot(u(facility), good, input);
                 assert_eq!(spill, 0);
             }
             CarriageIntake::FacilityWarehouse(facility) => {
@@ -323,14 +323,12 @@ impl DetailedJob<'_> {
                         lot,
                     )
                 } else {
-                    self.s.lots.deposit(
-                        cell,
-                        owner,
-                        lot.units,
-                        self.p.price[cell],
-                        lot.basis,
-                        lot.basis_currency,
-                    )
+                    let price = self.p.price[cell];
+                    let (basis, currency) = (lot.basis, lot.basis_currency);
+                    let lots = &mut self.s.lots;
+                    let accepted = lots.deposit(cell, owner, lot.units, price, basis, currency);
+                    lots.seal_last(cell, lot.mark);
+                    accepted
                 };
                 assert!(accepted, "carriage intake room was checked");
                 self.s.deposited_owned[cell] =

@@ -246,6 +246,7 @@ pub(crate) fn deposit_arrival(
             shelf.arrived = Some(turn);
         }
     }
+    lots.seal_last(cell, lot.mark);
     true
 }
 

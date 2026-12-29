@@ -330,6 +330,8 @@ impl DetailedJob<'_> {
                 self.charge_aggregate_tolls(load, &route);
             }
         }
+        self.collect_rows(row);
+        self.pay_makers(row, (origin, destination));
     }
 
     fn load_aggregate_shipment(

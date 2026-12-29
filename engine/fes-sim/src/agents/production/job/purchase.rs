@@ -29,6 +29,7 @@ impl ProductionJob<'_> {
                 continue;
             }
             for lot in lots {
+                self.names.note_used(lot.units, lot.regional);
                 basis.add(ProductionCost::from_inventory(lot.basis, group, None));
             }
             let quote = self.lines.inputs(k).find(|&(g, _, _)| g == good);
@@ -83,6 +84,7 @@ impl ProductionJob<'_> {
                 .iter()
                 .map(|fill| i64::from(fill.units))
                 .sum::<i64>();
+            self.names.note_used(own, true);
             for fill in own_lots {
                 basis.add(self.input_basis(f, fill, None, local, in_company_tax));
             }
@@ -112,6 +114,8 @@ impl ProductionJob<'_> {
             marks.mark(c);
             assert!(self.markets.consume_owned(c, &fills));
             for fill in fills {
+                let regional = self.names.proves_origin(fill.owner, f);
+                self.names.note_used(i64::from(fill.units), regional);
                 self.buy_input(f, c, fill, good, price, in_company_tax);
                 basis.add(self.input_basis(
                     f,

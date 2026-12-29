@@ -4,6 +4,8 @@
 //! capacity. Nodes, cells and routes run in order; the Burst job runs here as a plain loop.
 use crate::agents::credit::{Liens, PaidLot};
 use crate::agents::local_rule::toll::TollsTaken;
+use crate::agents::regional_guilds::names::carrying::MakersPart;
+use crate::agents::regional_guilds::names::law::NameLaw;
 use crate::economy::markets::is_sovereign;
 use crate::economy::markets::{InventoryBasis, LotBook, LotFill};
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
@@ -96,6 +98,7 @@ pub struct OwnedFlow<'a> {
     pub merchant_group: &'a [i32],
     pub facility_group: &'a [i32],
     pub sovereign: &'a mut SovereignPurses,
+    pub names: &'a NameLaw,
 }
 
 struct Settlement<'a> {
@@ -111,6 +114,7 @@ struct Settlement<'a> {
 /// What one carrier's trip pays for out of its cash.
 struct TripPay<'a> {
     from: i32,
+    to: i32,
     source: usize,
     good: i32,
     price: i64,
@@ -231,10 +235,10 @@ impl OwnedFlow<'_> {
         destination: usize,
         price: i32,
         key: CarryingLossKey,
-        units: i32,
-        surviving: i32,
+        (fill, surviving): (&LotFill, i32),
         basis: Option<InventoryBasis>,
     ) -> Option<FlowLoss> {
+        let units = fill.units;
         let landed = basis.map(|cost| cost.allocate(surviving, units));
         let owner = key.owner;
         if surviving > 0 {
@@ -244,6 +248,7 @@ impl OwnedFlow<'_> {
                         .consign_with_basis(destination, owner, surviving, price, cost),
                 None => self.lots.consign_at(destination, owner, surviving, price),
             });
+            self.lots.seal_last(destination, fill.mark);
         }
         let lost = units - surviving;
         if lost == 0 {
@@ -293,8 +298,7 @@ impl OwnedFlow<'_> {
                 landing.destination,
                 landing.destination_price,
                 key,
-                fill.units,
-                surviving,
+                (&fill, surviving),
                 basis,
             ));
         }
@@ -321,6 +325,28 @@ impl OwnedFlow<'_> {
             self.cutoff,
             |owner| self.sells_here(owner, coin),
         )
+    }
+
+    /// Pays a maker's part as far as the coins go.
+    fn pay_maker(
+        &mut self,
+        part: MakersPart,
+        (payer, coins): (Account, &mut i64),
+        turn: i32,
+        journal: &mut Journal,
+    ) {
+        let cash = match part.payee() {
+            Account::Facility(id) => &mut self.facility_cash[u(id)],
+            _ => &mut self.group_cash[u(part.guild)],
+        };
+        let record = Record {
+            payer,
+            payee: part.payee(),
+            amount: part.coins.min(*coins),
+            kind: TransferKind::MakersPart,
+            turn,
+        };
+        journal.transfer_buffered(record, coins, cash);
     }
 
     /// Pays the bills on a sold lot out of what its seller, a facility or a merchant, received.
@@ -587,6 +613,7 @@ impl FlowJob<'_> {
                 - Fx::mul_int_raw(i64::from(units), loss_raw).clamp(0, i64::from(units)) as i32;
             let trip = TripPay {
                 from,
+                to: self.routes.to[u(route)],
                 source,
                 good,
                 price,
@@ -667,6 +694,19 @@ impl FlowJob<'_> {
             ledger.turn,
             ledger.journal,
         );
+        for fill in fills {
+            let worth = i64::from(fill.units) * trip.price;
+            let way = (trip.from, trip.to);
+            let part = ledger
+                .owners
+                .names
+                .makers_part(fill.mark, buyer, worth, way);
+            if let Some(part) = part {
+                let turn = ledger.turn;
+                let owners = &mut ledger.owners;
+                owners.pay_maker(part, (buyer, &mut balance), turn, ledger.journal);
+            }
+        }
         ledger.owners.merchant_cash[carrier] = balance;
     }
 

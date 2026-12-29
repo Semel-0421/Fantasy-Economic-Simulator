@@ -158,6 +158,7 @@ fn release_to_shelf(ctx: &mut SimContext, node: i32, cell: usize, owner: Account
         .is_some_and(|currency| currency != node_currency(nodes, node));
     let market = ctx.world.get_mut::<MarketStore>();
     assert!(market.consign_owned_at(cell, owner, lot.units, lot.basis, lot.basis_currency));
+    market.seal_last(cell, lot.mark);
     if foreign {
         market.lots.reserve_for_foreign_settlement(cell, owner);
     }

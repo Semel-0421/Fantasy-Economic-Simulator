@@ -14,6 +14,7 @@ use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::markets::{
     is_sovereign, CellTitles, KeptOwnerCurrencies, LotFill, ShelfOffer, ShelfWalk,
 };
+use crate::economy::name_demand::Asked;
 use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
@@ -29,10 +30,8 @@ use std::cell::RefCell;
 pub(super) struct MarketExchange<'a> {
     pub world: &'a mut WorldState,
     nodes: &'a NodeTable,
-    available: ExchangeBudget,
+    room: ExchangeRoom,
     reservations: MarketReservations,
-    fee_rate: Fx,
-    turn: i32,
     /// Per cell: its home-currency offer, kept until the pass changes the shelf.
     offers: RefCell<Vec<Option<KeptOffer>>>,
     /// The currency of every titled account, read once for the pass.
@@ -68,6 +67,22 @@ impl SupplyDraft {
     fn room<'a>(&'a self, shared: &'a ExchangeBudget) -> &'a ExchangeBudget {
         self.0.as_ref().unwrap_or(shared)
     }
+}
+
+/// What households may still convert for their purchases of the week, and on what terms.
+pub(crate) struct ExchangeRoom {
+    available: ExchangeBudget,
+    fee_rate: Fx,
+    turn: i32,
+}
+
+/// What the households of a purse take from a seller with another currency.
+#[derive(Clone, Copy)]
+pub(crate) struct ForeignFill {
+    pub purse: i32,
+    pub seller: Account,
+    pub pair: CurrencyPair,
+    pub asked: Asked,
 }
 
 /// Pair reservations shared by market clearing and weekly household settlement.
@@ -136,13 +151,15 @@ impl<'a> MarketExchange<'a> {
         Self {
             world,
             nodes,
-            available: budget.clone(),
+            room: ExchangeRoom {
+                available: budget.clone(),
+                fee_rate: services.database.config.exchange_fee,
+                turn,
+            },
             reservations: MarketReservations {
                 budget,
                 pairs: pairs.into_keys().collect(),
             },
-            fee_rate: services.database.config.exchange_fee,
-            turn,
             offers: RefCell::new(offers),
             owners,
             titles,
@@ -353,7 +370,8 @@ impl<'a> MarketExchange<'a> {
                 continue;
             }
             let rate = exchange_rate(self.world, pair);
-            let units = units.min(supply.room(&self.available).source_limit(pair, rate) / price);
+            let units =
+                units.min(supply.room(&self.room.available).source_limit(pair, rate) / price);
             let gross = rate.mul_int(price * units);
             if gross > 0 {
                 self.draw(supply).use_capacity(pair, gross);
@@ -366,36 +384,55 @@ impl<'a> MarketExchange<'a> {
     fn draw<'d>(&self, supply: &'d mut SupplyDraft) -> &'d mut ExchangeBudget {
         supply.0.get_or_insert_with(|| {
             self.world.probe().count(Counter::PricingBudgetCopies, 1);
-            self.available.clone()
+            self.room.available.clone()
         })
     }
 
-    /// Commit gross capacity for a whole-unit fill in the clearing pass only.
-    /// Weekly settlement spends the actual net from the original reservations.
+    /// `ExchangeRoom::reserve_fill` in the clearing pass, which holds the households' cash.
     pub(super) fn reserve_fill(
         &mut self,
         cash: &HouseholdCash,
-        buyer: Account,
-        seller: Account,
+        (purse, seller): (i32, Account),
         pair: CurrencyPair,
         price: i64,
         units: i64,
     ) -> i64 {
-        let Account::Households(node) = buyer else {
-            unreachable!("household fill");
+        let funds = (cash.cash[purse as usize], cash.cash.as_slice());
+        let fill = ForeignFill {
+            purse,
+            seller,
+            pair,
+            asked: Asked::plain(price),
         };
-        let rate = exchange_rate(self.world, pair);
+        self.room.reserve_fill(self.world, funds, fill, units)
+    }
+}
+
+impl ExchangeRoom {
+    /// Commit gross capacity for a whole-unit fill, as far as the `funds` of its purse go; the
+    /// units. `others` is the cash of all purses while the caller holds it. Weekly settlement
+    /// spends the actual net from the original reservations.
+    pub(crate) fn reserve_fill(
+        &mut self,
+        world: &mut WorldState,
+        (funds, others): (i64, &[i64]),
+        fill: ForeignFill,
+        units: i64,
+    ) -> i64 {
+        let ForeignFill { pair, asked, .. } = fill;
+        let buyer = Account::Households(fill.purse);
+        let rate = exchange_rate(world, pair);
         let mut ledger = HouseholdLedger {
-            world: self.world,
+            world,
             buyer,
-            funds: cash.cash[node as usize],
-            household_cash: &cash.cash,
+            funds,
+            household_cash: others,
         };
         let payment = ExchangePayment {
             pair,
             payer: buyer,
-            payee: seller,
-            amount: price * units,
+            payee: fill.seller,
+            amount: asked.worth(units),
             destination_limit: i64::MAX,
             rate,
             fee_rate: self.fee_rate,
@@ -403,11 +440,11 @@ impl<'a> MarketExchange<'a> {
             kind: TransferKind::Purchase,
             turn: self.turn,
         };
-        let Some(fill) = self.available.quote_payment(&mut ledger, payment) else {
+        let Some(quote) = self.available.quote_payment(&mut ledger, payment) else {
             return 0;
         };
-        let units = fill.source / price;
-        let gross = rate.mul_int(price * units);
+        let units = asked.units_for(quote.source);
+        let gross = rate.mul_int(asked.worth(units));
         if gross == 0 {
             return 0;
         }
@@ -417,6 +454,18 @@ impl<'a> MarketExchange<'a> {
 }
 
 impl MarketReservations {
+    /// For purchases after the clearing pass: nothing is held for a pair beforehand.
+    pub(crate) fn open(ctx: &mut SimContext) -> (ExchangeRoom, Self) {
+        let budget = ExchangeBudget::take(&mut ctx.world);
+        let room = ExchangeRoom {
+            available: budget.clone(),
+            fee_rate: ctx.services.database.config.exchange_fee,
+            turn: ctx.turn(),
+        };
+        let pairs = Vec::new();
+        (room, Self { budget, pairs })
+    }
+
     pub(crate) fn settle(
         &mut self,
         ctx: &mut SimContext,

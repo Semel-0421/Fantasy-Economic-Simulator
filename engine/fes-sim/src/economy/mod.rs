@@ -23,6 +23,7 @@ pub mod metals_math;
 pub mod mining_rights;
 pub mod modifier_fold;
 pub mod modifiers;
+pub mod name_demand;
 pub mod national_credibility;
 pub mod pricing;
 pub mod recoinage;

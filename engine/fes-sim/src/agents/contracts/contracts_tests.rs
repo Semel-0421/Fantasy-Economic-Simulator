@@ -112,7 +112,7 @@ fn books(table: &mut ContractTable) {
 #[test]
 fn the_section_round_trips_both_books() {
     let mut table = ContractTable::default();
-    assert_eq!(table.version(), 17);
+    assert_eq!(table.version(), 18);
     assert_eq!(reread(&table), table);
     books(&mut table);
     let restored = reread(&table);

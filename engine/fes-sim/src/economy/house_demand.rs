@@ -1,5 +1,6 @@
 //! What a noble house buys for itself on its own market (dispositions design N1 to N4).
 use super::markets::{lot_owner_currency, MarketStore};
+use super::name_demand::{Asked, NameShelf};
 use super::settlement::settle_market_purchase;
 use super::treasure::{keep, location, Holder};
 use super::HouseholdState;
@@ -8,7 +9,7 @@ use crate::context::Services;
 use crate::stats::{Account, GoodsRecord};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
-use fes_core::{QualityGrade, WorldLevel};
+use fes_core::{GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTraits;
 use std::cmp::Reverse;
@@ -32,10 +33,12 @@ struct Buyer {
     market: usize,
     currency: i32,
     turn: i32,
+    names: NameShelf,
 }
 
 impl Buyer {
-    fn new(world: &WorldState, nodes: &NodeTable, house: i32) -> Self {
+    fn new(world: &WorldState, services: &Services, house: i32) -> Self {
+        let nodes = services.get::<NodeTable>();
         let (market, account) = location(world, Holder::Noble(house));
         Self {
             house,
@@ -43,6 +46,7 @@ impl Buyer {
             market,
             currency: nodes.continent[market],
             turn: world.get::<SimClock>().turn,
+            names: NameShelf::of(world, services, market),
         }
     }
 
@@ -78,17 +82,37 @@ impl Buyer {
         wants.into_iter().map(|(_, offer)| offer).collect()
     }
 
-    /// Buys the units of `cell` that `coins` pay for, as far as others offer them. Returns the
-    /// coins left.
+    /// Buys the units of `cell` that `coins` pay for, as far as others offer them, those under a
+    /// name first. Returns the coins left.
     fn take(&self, world: &mut WorldState, nodes: &NodeTable, cell: usize, coins: i64) -> i64 {
         let markets = world.get::<MarketStore>();
-        let (good, price) = (markets.cell_good[cell], i64::from(markets.price[cell]));
-        let units = (coins / price).min(i64::from(i32::MAX)) as i32;
+        let price = i64::from(markets.price[cell]);
+        let good = GoodId(markets.cell_good[cell]).base_index();
+        let mut left = coins;
+        for named in self.names.of_good(good) {
+            let asked = Asked::named(price, named.premium);
+            left = self.take_lots(world, nodes, (cell, Some(named.name)), (asked, left));
+        }
+        self.take_lots(world, nodes, (cell, None), (Asked::plain(price), left))
+    }
+
+    /// `take` of the lots of a cell under one name, or under none.
+    fn take_lots(
+        &self,
+        world: &mut WorldState,
+        nodes: &NodeTable,
+        (cell, name): (usize, Option<u16>),
+        (asked, coins): (Asked, i64),
+    ) -> i64 {
+        let markets = world.get::<MarketStore>();
+        let good = markets.cell_good[cell];
+        let units = asked.units_for(coins).min(i64::from(i32::MAX)) as i32;
         if units == 0 {
             return coins;
         }
-        let lots = markets.quote_open_where(cell, self.account, units, |owner| {
-            lot_owner_currency(world, nodes, owner) == Some(self.currency)
+        let lots = markets.quote_open_lots(cell, self.account, units, |lot| {
+            lot.mark.map(|mark| mark.name) == name
+                && lot_owner_currency(world, nodes, lot.owner) == Some(self.currency)
         });
         if lots.is_empty() {
             return coins;
@@ -102,7 +126,7 @@ impl Buyer {
                 buyer: self.account,
                 good,
                 qty,
-                value: qty * price,
+                value: asked.worth(qty),
                 turn: self.turn,
             };
             settle_market_purchase(world, cell, goods, lot);
@@ -122,7 +146,7 @@ pub fn buy_for_house(world: &mut WorldState, services: &Services, house: i32, bu
         return 0;
     }
     let nodes = services.get::<NodeTable>();
-    let buyer = Buyer::new(world, nodes, house);
+    let buyer = Buyer::new(world, services, house);
     let wants = buyer.wants(world, &services.database, buyer.place(nodes));
     let Some(part) = budget.checked_div(wants.len() as i64) else {
         return 0;

@@ -38,7 +38,7 @@ fn custody_survives_partial_loss_and_reload_and_is_removed_with_stock() {
         market.consign_agency(0, (seller, 4, None, None), custody),
         Some(1)
     );
-    assert_eq!(market.version(), 15);
+    assert_eq!(market.version(), 16);
     assert_eq!(market.owned_units(0), 2);
 
     let (_, losses) = market.spoil_with_owners(0, 3);
@@ -52,14 +52,14 @@ fn custody_survives_partial_loss_and_reload_and_is_removed_with_stock() {
     );
     assert!(!loaded.has_agency_stock(0));
     assert_eq!(loaded.owned_units(0), 1);
-    assert_eq!(loaded.version(), 15);
+    assert_eq!(loaded.version(), 16);
 
     let stale = market.quote_shelf(0, buyer, 2, |lot| lot.agency.is_some());
     market.release_agency(0, custody.contract);
     assert!(!market.consume_owned(0, &stale));
     assert!(!market.has_agency_stock(0));
     assert_eq!(market.owned_units(0), 3);
-    assert_eq!(market.version(), 15);
+    assert_eq!(market.version(), 16);
 }
 
 #[test]

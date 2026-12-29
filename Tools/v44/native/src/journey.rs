@@ -338,6 +338,7 @@ fn travel_by_plan(
         fee_currency: way.currency,
         toll: way.tolls.iter().map(|(_, coins)| coins).sum(),
         toll_currency: way.currency,
+        makers: way.makers.iter().map(|part| part.coins).sum(),
         affordable: way.affordable,
     };
     let tolls = &way.tolls;

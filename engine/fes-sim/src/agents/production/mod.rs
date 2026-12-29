@@ -27,6 +27,8 @@ use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
 use super::intermediation::tax_books::company_period;
 use super::local_rule::toll::unpaid_parts;
 use super::money_ledger::state_excess;
+use super::regional_guilds::books::GuildBooks;
+use super::regional_guilds::names::law::NameWeek;
 use super::requests::makers::plans_with_orders;
 use super::requests::settle;
 use super::{
@@ -35,7 +37,7 @@ use super::{
 };
 use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::clock::WEEKS_PER_YEAR;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::metal_purchases::{close_metal_week, open_metal_week, MetalWeek};
 use crate::economy::mining_rights::{fee_savings, weekly_allowances};
 use crate::economy::sovereign_sales::SovereignPurses;
@@ -313,11 +315,14 @@ struct TakenColumns {
     store: InputStore,
     crops: StandingCrops,
     production: crate::stats::production_accounts::ProductionPeriod,
+    names: NameWeek,
 }
 
 impl TakenColumns {
     /// `unpaid`: what of each treasury is not the state's to spend.
-    fn take(w: &mut WorldState, nodes: &NodeTable, unpaid: &[i64]) -> Self {
+    fn take(w: &mut WorldState, services: &Services, unpaid: &[i64]) -> Self {
+        let names = NameWeek::read(w, services);
+        let nodes = services.get::<NodeTable>();
         let markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));
         let produced = std::mem::take(&mut w.get_mut::<DemandForecast>().produced);
         let cash = std::mem::take(&mut w.get_mut::<FacilityTable>().cash);
@@ -370,6 +375,7 @@ impl TakenColumns {
             store,
             crops,
             production,
+            names,
         }
     }
 
@@ -397,6 +403,9 @@ impl TakenColumns {
         *w.get_mut::<StandingCrops>() = self.crops;
         w.journal = self.journal;
         self.liens.restore(w);
+        if let Some(books) = w.try_get_mut::<GuildBooks>() {
+            books.note_made(self.names.into_made());
+        }
     }
 }
 
@@ -445,15 +454,14 @@ pub(crate) fn seasonal_output(db: &GameDatabase, recipe: &RecipeDef) -> Option<i
 
 /// Runs the production job over the world, moving the written columns out and back.
 fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
-    let probe = ctx.world.probe();
-    let p = probe.time("production/job_params", || job_params(ctx));
+    let p = ctx.timed("production/job_params", |ctx| job_params(ctx));
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
     let mut metal = open_metal_week(&mut ctx.world, &ctx.services, &metal_allowance);
     let unpaid = unpaid_parts(&ctx.world, &ctx.services);
     let (season, take) = (seasons_now(ctx), ctx.world.probe().timer());
     let (w, nodes) = (&mut ctx.world, ctx.services.get::<NodeTable>());
-    let mut taken = TakenColumns::take(w, nodes, &unpaid);
+    let mut taken = TakenColumns::take(w, &ctx.services, &unpaid);
     let (mut week, facilities) = (Week::new(taken.cash.len()), w.get::<FacilityTable>());
     w.probe().stop("production/take_columns", take);
     let mark = w.probe().timer();
@@ -496,6 +504,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         aid_lined: &mut taken.aid_lined,
         store: &mut taken.store,
         cargo: &mut taken.cargo,
+        names: &mut taken.names,
         warehouse: warehouse_capacity(&ctx.services.database.config),
         group_node: &w.get::<GroupTable>().node,
         group_cash: &mut taken.group_cash,

@@ -294,12 +294,13 @@ impl Command for BuyGoods {
             tax: None,
         };
         let on_order = ctx.world.get::<RequestBoard>().on_order(node, self.good);
-        let lot = CargoLot::in_currency(filled, Some(basis), Some(sale.buyer_currency))
+        let bought = CargoLot::in_currency(filled, Some(basis), Some(sale.buyer_currency))
             .with_receipt(tag)
             .bought_on_order(on_order);
-        ctx.world
-            .get_mut::<CargoTable>()
-            .add_lot(PLAYER_CART, self.good, lot);
+        for lot in bought.by_seal(sale.fills.iter().map(|lot| (lot.units, lot.mark))) {
+            let cargo = ctx.world.get_mut::<CargoTable>();
+            cargo.add_lot(PLAYER_CART, self.good, lot);
+        }
         let turn = ctx.turn();
         ctx.events.publish(GoodsTraded {
             market: node,

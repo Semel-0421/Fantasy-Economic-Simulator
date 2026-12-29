@@ -116,6 +116,9 @@ fn allowed(path: &str, line: &str) -> bool {
                 | "self.s.cash[a] -= coins;"
                 | "ctx.world.get_mut::<AgentTable>().cash[left.merchant] += left.coins;"
         ),
+        // What a load owes the makers, added up in a local map; the coins move by the transfer of
+        // whoever pays it.
+        "agents/regional_guilds/names/carrying.rs" => line == "due.coins += part.coins;",
         // Disclosure cash is a derived balance, built from immutable world components.
         "stats/disclosure.rs" => matches!(
             line,

@@ -1,5 +1,7 @@
 use super::{u, Account, FlowJob, Fx, OwnedFlow, Record, Settlement, TransferKind};
+use crate::agents::regional_guilds::names::carrying::MakersPart;
 use crate::economy::markets::LotFill;
+use crate::economy::settlement::funded_units;
 
 struct ImportRoute {
     from: i32,
@@ -136,7 +138,7 @@ impl FlowJob<'_> {
         let freight = |q| Fx::mul_int_clamped(q, route.freight_raw).max(0);
         let convert = |local| Fx::mul_int_clamped(local, route.rate.raw());
         let exchange_fee = |principal| Fx::mul_int_clamped(principal, self.exchange_fee_raw);
-        let units = crate::economy::settlement::funded_units(max, |mid| {
+        let units = funded_units(max, |mid| {
             let local = mid * route.price + freight(mid);
             let principal = convert(local);
             self.international[u(route.here)] >= local
@@ -216,6 +218,8 @@ impl FlowJob<'_> {
             &mut self.international[u(route.here)],
             &mut owners.merchant_cash[trade.carrier],
         );
+        self.pay_import_makers(route, &trade, &fills, ledger);
+        let owners = &mut ledger.owners;
         ledger
             .journal
             .link_quoted_purchase(route.there, route.here, first);
@@ -249,6 +253,46 @@ impl FlowJob<'_> {
         );
         let extra = freight_cost + trade.exchange_fee + tariff;
         self.finish_import(route, &trade, (fills, extra), ledger);
+    }
+
+    /// The makers of sealed goods get their part the way the sellers got the price, as far as the
+    /// importer has coins left after the fee and the tolls, and the reserve too.
+    fn pay_import_makers(
+        &mut self,
+        route: &ImportRoute,
+        trade: &ImportSettlement,
+        fills: &[LotFill],
+        ledger: &mut Settlement,
+    ) {
+        let buyer = Account::Merchant(trade.importer as i32);
+        let reserves = [route.there, route.here].map(Account::InternationalReserve);
+        let later = trade.exchange_fee + trade.units * route.tariff;
+        let convert = |coins| Fx::mul_int_clamped(coins, route.rate.raw());
+        for fill in fills {
+            let worth = i64::from(fill.units) * route.price;
+            let way = (route.from, route.to);
+            let part = ledger
+                .owners
+                .names
+                .makers_part(fill.mark, buyer, worth, way);
+            let Some(part) = part else {
+                continue;
+            };
+            let kind = TransferKind::MakersPart;
+            let cash = &mut ledger.owners.merchant_cash[trade.importer];
+            let most = part.coins.min(self.international[u(route.here)]);
+            let coins = funded_units(most, |coins| convert(coins) <= *cash - later);
+            transfer_whole(
+                ledger.journal,
+                import_payment(ledger.turn, buyer, reserves[0], convert(coins), kind),
+                cash,
+                &mut self.international[u(route.there)],
+            );
+            let reserve = &mut self.international[u(route.here)];
+            let part = MakersPart { coins, ..part };
+            let owners = &mut ledger.owners;
+            owners.pay_maker(part, (reserves[1], reserve), ledger.turn, ledger.journal);
+        }
     }
 
     /// The importer pays the destination reserve for the goods and the freight of the quote.
@@ -319,9 +363,13 @@ impl FlowJob<'_> {
                 route.rate,
                 ledger.in_company_tax,
             );
-            ledger
-                .losses
-                .extend(owners.land_fill(route.dest, price, key, fill.units, surviving, basis));
+            ledger.losses.extend(owners.land_fill(
+                route.dest,
+                price,
+                key,
+                (&fill, surviving),
+                basis,
+            ));
             shipped = next;
         }
     }

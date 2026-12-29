@@ -16,6 +16,7 @@ mod lookup;
 pub mod lots;
 pub mod player;
 pub mod post;
+pub mod purse;
 pub mod settle;
 pub mod town;
 
@@ -37,7 +38,7 @@ pub use post::RequestSystem;
 pub enum Poster {
     /// A facility (by row), paying from its cash.
     Facility(i32),
-    /// A town (by node), paying from the purse of the noble house that holds the node.
+    /// A town (by node): its households pay, and for a necessity the noble house that holds it.
     Town(i32),
 }
 
@@ -59,9 +60,11 @@ pub struct Request {
     pub posted: i32,
     pub deadline: i32,
     pub escrow: i64,
-    /// The node of the noble house whose purse paid the escrow of a town's request (refunds go back
-    /// there, whoever holds the fief by then); -1 for a facility's request.
+    /// The node of the noble house that pays for a town's request (its part goes back there, whoever
+    /// holds the fief by then); -1 when no house does.
     pub payer: i32,
+    /// The coins of the escrow that came from the purse of the households.
+    pub purse_part: i64,
     /// The guild that received the entry (`least::open_entry`); -1 for none.
     pub guild: i32,
     /// Ended without being filled (deadline or withdrawal): the escrow is already refunded and the
@@ -96,6 +99,7 @@ impl Request {
             deadline: n.deadline,
             escrow: n.reward * n.quantity,
             payer: -1,
+            purse_part: 0,
             guild: -1,
             closed: false,
         }
@@ -126,6 +130,8 @@ pub struct Refund {
     pub node: i32,
     pub good: i32,
     pub coins: i64,
+    /// The coins of these that go to the households (see `Request::purse_part`).
+    pub purse_part: i64,
     pub units: i64,
 }
 
@@ -254,7 +260,7 @@ impl RequestBoard {
         q.reserved -= from_reserved;
         q.open -= units - from_reserved;
         let coins = (units * q.reward).min(q.escrow);
-        q.escrow -= coins;
+        q.take_out(coins);
         self.index.update(r, Some(before), Some(*q));
         coins
     }
@@ -320,21 +326,16 @@ impl RequestBoard {
 
     /// Ends the entry unfilled; the caller pays back what its escrow held.
     fn end_entry(&mut self, r: usize) -> Refund {
-        let q = &mut self.requests[r];
-        let before = *q;
-        q.open = 0;
-        q.reserved = 0;
-        q.escrow = 0;
-        q.closed = true;
-        self.index.update(r, Some(before), Some(*q));
-        Refund {
-            poster: before.poster,
-            payer: before.payer,
-            node: before.node,
-            good: before.good,
-            coins: before.escrow,
-            units: before.outstanding(),
-        }
+        self.update_request(r, |q| {
+            let units = q.outstanding();
+            let refund = Refund {
+                units,
+                ..q.give_back(q.escrow)
+            };
+            (q.open, q.reserved) = (0, 0);
+            q.closed = true;
+            refund
+        })
     }
 
     /// Withdraws every request of `poster`: the whole escrow comes back, reservations end.
@@ -374,10 +375,15 @@ impl RequestBoard {
         self.requests[r].deadline = deadline;
     }
 
-    pub(crate) fn update_request(&mut self, r: usize, update: impl FnOnce(&mut Request)) {
+    pub(crate) fn update_request<T>(
+        &mut self,
+        r: usize,
+        update: impl FnOnce(&mut Request) -> T,
+    ) -> T {
         let before = self.requests[r];
-        update(&mut self.requests[r]);
+        let done = update(&mut self.requests[r]);
         self.index.update(r, Some(before), Some(self.requests[r]));
+        done
     }
 
     /// The coins a facility has in escrow: its own money, held by the board.
@@ -464,6 +470,7 @@ impl Component for RequestBoard {
             let _ = w.write_u8(u8::from(q.closed));
             let _ = w.write_i32(q.payer);
             let _ = w.write_i32(q.guild);
+            let _ = w.write_i64(q.purse_part);
         }
         let _ = w.write_i32(self.opted_in.len() as i32);
         for &f in &self.opted_in {
@@ -509,8 +516,13 @@ impl Component for RequestBoard {
                 deadline: r.read_i32()?,
                 escrow: r.read_i64()?,
                 closed: r.read_u8()? != 0,
-                payer: if version >= 2 { r.read_i32()? } else { -1 },
+                payer: match poster {
+                    _ if version >= 2 => r.read_i32()?,
+                    Poster::Town(node) => node,
+                    Poster::Facility(_) => -1,
+                },
                 guild: if version >= 6 { r.read_i32()? } else { -1 },
+                purse_part: if version >= 6 { r.read_i64()? } else { 0 },
             });
         }
         let opted = r.read_i32()?;

@@ -1,6 +1,7 @@
 //! Settling the board with the world: the weekly sweep (deadline refunds, filled entries leaving),
 //! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
 //! facility's input store.
+use super::purse::note_spent;
 use super::{Flight, Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
 use crate::agents::{FacilityTable, InputStore};
 use crate::economy::markets::InventoryBasis;
@@ -10,10 +11,12 @@ use crate::stats::{transfer_from_buffer, Account, Record, TransferKind};
 use crate::world::WorldState;
 use crate::SimClock;
 
+/// Who buys: the facility, the noble house that pays for a town, or else the town's households.
 pub(crate) fn poster_account(poster: Poster, payer: i32) -> Account {
     match poster {
         Poster::Facility(f) => Account::Facility(f),
-        Poster::Town(node) => Account::Noble(if payer >= 0 { payer } else { node }),
+        Poster::Town(_) if payer >= 0 => Account::Noble(payer),
+        Poster::Town(node) => Account::Households(node),
     }
 }
 
@@ -42,22 +45,24 @@ pub(crate) fn pay_detached(
     );
 }
 
+/// Pays coins of an entry back to those who paid them in, each by its part.
+pub(super) fn refund(world: &mut WorldState, r: &Refund) {
+    let escrow = Account::RequestEscrow(super::request_id(r.poster, r.good));
+    let households = Account::Households(r.node);
+    let rest = (poster_account(r.poster, r.payer), r.coins - r.purse_part);
+    note_spent(world, households, -r.purse_part);
+    for (payee, coins) in [(households, r.purse_part), rest] {
+        pay_detached(world, escrow, payee, coins, TransferKind::Withdraw);
+    }
+}
+
 pub(super) fn pay_back(
     world: &mut WorldState,
     events: &mut EventBus,
     turn: i32,
     refunds: Vec<Refund>,
 ) {
-    for r in &refunds {
-        let escrow = Account::RequestEscrow(super::request_id(r.poster, r.good));
-        pay_detached(
-            world,
-            escrow,
-            poster_account(r.poster, r.payer),
-            r.coins,
-            TransferKind::Withdraw,
-        );
-    }
+    refunds.iter().for_each(|r| refund(world, r));
     announce_refunds(events, turn, refunds);
     pay_owed(world);
 }

@@ -17,11 +17,13 @@ use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::Simulation;
 
-/// Every town with a necessity under any demand counts as short after one week.
-const SHORT: [&str; 3] = [
+/// Every town with a necessity under any demand counts as short after one week, and its house
+/// pays alone (what households lay in: `household_orders`).
+const SHORT: [&str; 4] = [
     "request.town_short_permille,1000",
     "request.town_short_weeks,1",
     "facility.dividend_permille,0",
+    "order.purse_permille,0",
 ];
 
 fn nobles(sim: &Simulation) -> &NobleState {
@@ -396,13 +398,11 @@ fn money_is_conserved_with_open_town_requests() {
 
 #[test]
 fn a_town_reward_rises_to_the_cap_and_no_further() {
-    let mut sim = started(&[
-        SHORT[0],
-        SHORT[1],
-        SHORT[2],
+    let rises = [
         "request.weekly_rise_permille,1000",
         "request.deadline_weeks,100",
-    ]);
+    ];
+    let mut sim = started(&[&SHORT[..], &rises].concat());
     fund_houses(&mut sim, 100_000_000);
     let db = std::sync::Arc::clone(&sim.context().services.database);
     let (mut rose, mut capped) = (false, false);

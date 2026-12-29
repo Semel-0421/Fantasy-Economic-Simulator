@@ -378,13 +378,13 @@ fn goods_bought_before_the_order_still_fill() {
     assert!(board.player_lot().is_none(), "delivered");
 }
 
-/// The coins of the entries' payers, in their purses and on the board.
+/// The coins of the houses that pay for entries, in their purses and on the board.
 fn payers_coins(sim: &Simulation, houses: [i32; 2]) -> [i64; 2] {
     let purses = &sim.world().get::<NobleState>().cash;
     let board = sim.world().get::<RequestBoard>().requests();
     houses.map(|house| {
         let held = board.iter().filter(|q| q.payer == house);
-        purses[house as usize] + held.map(|q| q.escrow).sum::<i64>()
+        purses[house as usize] + held.map(|q| q.escrow - q.purse_part).sum::<i64>()
     })
 }
 

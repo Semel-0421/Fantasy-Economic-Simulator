@@ -9,4 +9,8 @@ whole_number_rules! {
     guild_merchant_start_permille: i64 = 300, 0..=1000, "guild.merchant_start_permille";
     /// Weeks until an entry of the board is read across the sea.
     board_sea_weeks: i64 = 4, 1..=52, "board.sea_weeks";
+    /// Orders a place may have open; the last one is kept for a necessity.
+    order_max_open: i64 = 4, 1..=100, "order.max_open";
+    /// What households lay into orders of the coins they hold beyond one week's wants.
+    order_purse_permille: i64 = 500, 0..=1000, "order.purse_permille";
 }

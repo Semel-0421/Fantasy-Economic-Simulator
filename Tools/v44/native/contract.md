@@ -4,6 +4,12 @@ Engine ref: `origin/claude/plan4a-impl` at `f814cf83`. Plan: `Docs/superpowers/p
 
 Codex owns this client contract and its mock replies. Anything marked **not verified** was not checked at the ref.
 
+### Free play and workshop methods
+
+`freeEras` reads the supported starting eras without changing the version. Only `start` and `startLarge` accept `{"startEra": 2}`. An empty object starts in Era 1. Other payloads must contain just the integer `startEra` in the offered range. The free view reports `startEra` from the loaded definitions. Loading a save uses its own definitions. Story views keep their original shape.
+
+An active owned facility exposes `method` in free play. At its location, `methods` lists the engine's `era`, `running`, annual `gain`, `royaltyPermille`, `cost` and `blocked`. Gain and cost are decimal silver strings. Cost is null for the current or a blocked method. The optional block gives a `kind`, plus `untilWeek` for a waiting period or `name`, `units` and `missing` for a machine shortage. `previewBusiness` and `business` take `{"kind":"ChangeMethod","facility":21,"method":1}`. Only the latter queues the change and advances one week.
+
 On M3, the shell also handles `trade_on_continent` and `unified_exchange_only`. Free play quotes the engine's default way for a destination. Chapters with tile roads quote a planned journey with the engine's default criterion order and use the same destination confirmation. M3 writes separate `*-p4-v2.slot` files. When a v2 slot is absent, an M2 slot is discoverable and loading it returns `old_save`.
 
 ## 1. Conventions (kept from protocol 3)
@@ -247,9 +253,10 @@ On `load` (free slot) or `storyResume` (story slot) of an older format: `{"ok": 
 - Free-mode territory views add journey.place with tile, region, road status, and automatic
   journey destination, route and elapsed weeks when active. An open tile has no arrival
   week. Journey.roadCargo lists discardable cart contents there.
-- previewPlannedJourney returns ways and a recommended criterion from destination,
-  guards, and insurance. plannedJourney takes those options and a way of cost, time, or
-  safety. The criterion priority is cost, time, safety. Legacy water uses travel.
+- previewPlannedJourney takes destination, guards, insurance and an optional order.
+  The order must list cost, time and safety once each. Older callers default to that
+  order. The reply includes the order, the three ways and the engine recommendation.
+  plannedJourney takes the same options and the selected way. Legacy water uses travel.
 - tilesInReach takes guards and returns paths, prices, and time used and left in permille.
   walkTiles takes tiles and guards, and leaveGoods takes good and quantity. Both advance
   the week after validation. There is no separate public remaining allowance or a

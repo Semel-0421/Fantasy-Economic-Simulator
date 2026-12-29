@@ -11,11 +11,11 @@ async function test(){
       const shell=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8')
       const body=shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7)
       await page.route('**/*',route=>route.fulfill({contentType:'text/html; charset=utf-8',body}))
-      await page.addInitScript(()=>localStorage.setItem('v44-plan4-options','{"language":"en"}'))
+      await page.addInitScript(()=>localStorage.setItem('v44-plan4-options','{"language":"en","routePriority":"cost,time,time"}'))
       await page.goto('http://v44.test/',{waitUntil:'domcontentloaded',timeout:90000})
       for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g)) await page.addStyleTag({path:path.join(__dirname,'..',file)})
       for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css']) await page.addStyleTag({path:path.join(__dirname,file)})
-      for(const file of ['money.js','english.js','listing.js','company.js','journey.js','counter.js','insights.js','story.js','preferences.js','atlas.js','moments.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+      for(const file of ['money.js','english.js','listing.js','company.js','journey.js','banking.js','counter.js','insights.js','story.js','portraits.js','preferences.js','atlas.js','moments.js']) await page.addScriptTag({path:path.join(__dirname,file)})
       await page.evaluate(()=>document.fonts.ready.then(()=>{}))
       await page.evaluate(async()=>{
         const main=document.querySelector('main')
@@ -85,12 +85,20 @@ async function test(){
               firm.reset(tab,row?.id);firm.render(state,'');await look(name+' '+tab)
               for(const kind of [...byId('operation')?.options??[]].map(o=>o.value)){
                 byId('operation').value=kind;byId('operation').onchange({target:byId('operation')});await look(name+' '+kind)
+                if(kind==='BuyMiningRight' && !/last year.*previous year's output.*0 silver.*local cash/i.test(stage.innerText))
+                  throw Error('Missing mining fee basis: '+stage.innerText)
                 if(byId('direction')){byId('direction').value='out';byId('direction').onchange({target:byId('direction')});await look(name+' out')}
               }
             }
           }
         }
         await tour('trader',holdings)
+        firm.reset('owned',2)
+        firm.render({...v,onTheRoad:true,holdings:{...holdings,facilities:[
+          site(2,{owned:true,node:1,crops:[{name:'grain@best',growing:'1024',released:'11',target:'32'}]})
+        ]}},'')
+        await look('farm on the road')
+        expectText('Crop','Growing','Harvest received / total','1,024','11 / 32')
         isMine=()=>true
         for(const rightThrough of [null,20,79]) await tour('mine '+rightThrough,{...holdings,company:1,companyCash:'5',headquarters:0,cart:[],uses:[],
           facilities:[site(1,{owned:true,rightThrough,stock:[]}),site(2,{claim:true,node:1})]})
@@ -178,8 +186,15 @@ async function test(){
               ]})))}
         for(const group of [1,6,7]){
           counter.reset(group);counter.render(m3);await look('M3 services '+group)
+          const menu=byId('group'),available=menu.offsetWidth
+          menu.style.cssText='position:absolute;width:max-content;max-width:none'
+          const required=menu.offsetWidth
+          menu.removeAttribute('style')
+          if(available+1<required)throw Error('Service field clipped at '+innerWidth+': '+available+' of '+required+'px')
         }
-        counter.reset(9);counter.render(m3);await look('M3 bank disclosures')
+        counter.reset(9);counter.render(m3)
+        for(const panel of stage.querySelectorAll('.bankDetails details'))panel.open=true
+        await look('M3 bank disclosures')
         expectText('Account for goods payments','3.75%','2.35%','150‰','5 gold 3 silver','60 gold 10 silver','4.5%','20 gold 30 silver')
         counter.click({dataset:{task:'BuyHoard'}});counter.render(m3);await look('M3 buy hoard')
         counter.click({dataset:{task:'SellHoard'}});counter.render(m3);await look('M3 sell hoard')
@@ -197,6 +212,13 @@ async function test(){
           for(const term of terms) if(!stage.innerText.includes(term))
             throw Error('Expected '+term+' in '+stage.innerText)
         }
+        const foreign={kind:'BuyShare',title:'시설 주식 매수',target:'시설 #346 · 주당 7776 · 보유 0주 · 매물 49주',
+          field:'수량(주)',value:'1',before:'100000000',priceContinent:1,paymentContinent:0,total:'8009',cashAfterOrder:'99991991'}
+        await say('share purchase','업무 확인',counter.receipt(foreign,false),'확정 후 다음 주로')
+        const purchase=stage.querySelector('dialog')
+        if(purchase.scrollHeight>purchase.clientHeight+1)throw Error('The share purchase hides its confirmation buttons')
+        if(getComputedStyle(purchase.querySelector('.payment+dd small')).display!=='block')
+          throw Error('The conversion note runs into the total')
         for(const kind of ['BuyHoard','SellHoard']){
           const result={kind,title:'주화 비축',target:'표준 주화',before:'500',value:'100',field:'비축 액면',
             price:'100',fee:'10',total:kind==='BuyHoard'?'110':'90',cashAfterOrder:kind==='BuyHoard'?'390':'590'}
@@ -204,9 +226,12 @@ async function test(){
         }
         const row={title:'공매도',target:right,field:'청약 수량',value:'3',before:'500',week:28,balance:'490',closedLot:9}
         for(const kind of ['TakeUpRight','SellShort']) for(const instant of [true,false]) await say(kind,'업무 확인',counter.receipt({...row,kind},instant),instant?'즉시 처리':'확정 후 다음 주로')
-        for(const projection of [['대륙 0 현금 9 → 12'],[]]) await say('bank order','은행 주문 확인',counter.receipt({...row,kind:'RedeemFundUnits',bank:0,projection},false),'확정 후 다음 주로')
+        for(const projection of [['대륙 0 현금 100000000 → 99998990'],[]]){
+          await say('bank order','은행 주문 확인',counter.receipt({...row,kind:'RedeemFundUnits',bank:0,projection},false),'확정 후 다음 주로')
+          if(projection.length&&!stage.textContent.includes('999,989\u00a0gold 90\u00a0silver'))throw Error('split currency unit')
+        }
         const done2={...row,bank:0,detail:'4좌 중 2좌 환매',position:'주간 정산 기준 펀드 좌수 4 → 2'}
-        await say('bank result','은행 처리 결과',counter.bankResult(done2),'닫기')
+        await say('bank result','은행 주문 처리 결과',counter.bankResult(done2),'닫기')
         stage.innerHTML='<p>'+counter.summary(done2)+'</p>';await look('ledger line')
         out.ledger=stage.innerText
 
@@ -239,8 +264,15 @@ async function test(){
         insights.click(byId('reportNext'));insights.render(coinage)
         await look('M3 coinage credit')
         expectText('80%')
-        insights.showMacro([{kind:'world',releases:[{year:2,quarter:1,lines:[{key:'gdp',unit:'coins',value:'5030'}]}]}])
+        insights.showMacro([{kind:'world',releases:[{year:2,quarter:1,lines:[{key:'gdp',unit:'coins',value:'194634720'}]}],
+          calendar:[{year:2,quarter:0,status:'Running',release_week:106},{year:1,quarter:0,status:'NoFigures'}]}])
         insights.render(library);await look('M3 macro publication')
+        expectText('1,946,347 gold 20 silver')
+        const period=byId('macroPeriod')
+        const width=period.offsetWidth
+        period.style.maxWidth='none'
+        if(period.offsetWidth>width+1)out.cut['Period or publication status']='M3 macro publication'
+        period.style.maxWidth=''
         insights.market(1);insights.render(library);await look('library prices of one town')
 
         stage.dataset.view='story'
@@ -253,7 +285,45 @@ async function test(){
         const chapter=(id,ended)=>({id,ended,intro:text,events:[{text,coins:0},{text,coins:100}],objectives:[{text,done:true,done_week:3},{text,done:ended,done_week:9}],
           contracts:[deal,{...deal,accepted:true},{...deal,accepted:true,delivered:true},{...deal,expired:true}],
           statement:{weeks:3,start_coins:'500',revenue:'9',costs:{purchases:'1',travel:'2',protection:'3',losses:'4',other:'5'},end_coins:'6',holdings:'7',net_profit:'-8'}})
-        for(const id of [1,2,3]) for(const ended of [false,true]){story.render({story:chapter(id,ended)},'');await look('chapter '+id+(ended?' end':''))}
+        for(const id of [1,2,3]) for(const ended of [false,true]){
+          story.render({story:chapter(id,ended)},'')
+          await look('chapter '+id+(ended?' end':''))
+          if(ended){
+            for(const column of stage.querySelectorAll('.storyPages>div')){
+              const summary=column.querySelector('summary')
+              if(!summary||summary.getBoundingClientRect().bottom>column.getBoundingClientRect().bottom+1)
+                throw Error('hidden final record in chapter '+id+' at '+innerWidth+': '+summary?.textContent)
+              summary.click()
+              if(!summary.parentElement.open)throw Error('inaccessible final record')
+            }
+            const explanation=[...stage.querySelectorAll('summary')].find(el=>el.textContent.includes('How net profit'))
+            if(!explanation)throw Error('missing net profit definition')
+            if(!explanation.parentElement.open)explanation.click()
+            if(!/local wallet.*all wallets and deposits.*starting continent.*face value/s.test(explanation.parentElement.innerText))
+              throw Error('missing balances or valuation in the final accounts')
+            await look('chapter '+id+' records')
+          }
+        }
+        if(stage.querySelector('[data-opening]'))throw Error('art displaced the final accounts')
+        for(const id of [1,2,3]){
+          story.render({story:{...chapter(id,false),events:[]}},'')
+          await look('opening '+id)
+          const progress=stage.querySelector('.storyPages progress')
+          if(progress?.value!==1||progress.max!==2)throw Error('incorrect goal count')
+          const image=stage.querySelector('[data-opening]')
+          if(!image||!getComputedStyle(image).backgroundImage.includes(['stall','finance','gate'][id-1]+'-pixel'))throw Error('chapter scene '+id)
+        }
+        const accounts=chapter(1,true)
+        accounts.contracts=[{...deal,delivered:true}]
+        accounts.objectives=['Make a profit on your first sale.',text,'Earn 1,000 gold of net profit.']
+          .map(text=>({text,done:true,done_week:9}))
+        story.render({story:accounts},'')
+        stage.querySelector('.storyPages>div:first-child details:last-child').open=true
+        await look('net profit and goals')
+        for(const pane of stage.querySelectorAll('.storyPages>div')){
+          if(pane.scrollHeight>pane.clientHeight+1 || pane.scrollWidth>pane.clientWidth+1)
+            throw Error('Goals, net profit calculation and statement must fit at '+innerWidth)
+        }
         const lost=chapter(1,true);lost.objectives[1].done=false
         story.render({story:lost},'');await look('chapter lost')
 
@@ -276,35 +346,125 @@ async function test(){
         // comparison and settlement details are built by the production atlas.
         const towns=[{id:0,name:'Aurelia',level:0,kind:'city',continent:0,x:20,y:50,parent:-1},
           {id:1,name:'Ashford',kind:'city',continent:0,x:35,y:48,parent:-1,specialties:['Cheese@low']}]
-        const routeView={...v,city:'Aurelia',atlas:{nodes:towns,routes:[{from:0,to:1,turns:2,terrain:0}]},
-          journey:{active:false,localContinent:0},ledger:[],board:{requests:[],lot:null},
+        const doors=Array.from({length:7},(_,id)=>({id,key:'Mill',node:0,ask:'50'}))
+        const routeView={...v,city:'Aurelia',balance:'50000',goods:[],holdings:{cart:[],facilities:doors},
+          atlas:{nodes:towns,localListings:[],routes:[{from:0,to:1,turns:2,terrain:0}]},
+          journey:{active:false,localContinent:0,wallets:['50000'],place:{tile:0}},ledger:[],board:{requests:[],lot:null},
           knownQuotes:[{node:1,currency:0,weeksAgo:1,seenWeek:26,prices:[{good:1,price:'5030'}]}]}
         window.names43.places=new Map()
+        window.names43.facilityName=x=>x
         window.gamePort={
           connect:async()=>true,
-          async rpc(op){
+          async rpc(op,payload){
             if(['readSlot','readLarge','readStory'].includes(op))return false
+            if(op==='freeEras')return [1,2,3,4]
             if(op==='start')return routeView
+            if(op==='storyStart')return {...routeView,story:chapter(1,true),ledger:[{action:'contract',orderWeek:27,balance:'99984976'}]}
             if(op==='geography')return {nodes:towns,baseFees:[5030],goods:[null,'Cheese@low']}
             if(op==='mapRoutes')return [{edges:[0],cost:'6020',nextCost:'5030'}]
+            const quote={weeks:2,arrivalWeek:29,guards:0,insurance:0,affordable:true}
+            if(op==='previewTravel')return {...quote,to:1,baseWeeks:2,fee:5030,passage:0,feeCurrency:0,toll:0,tollCurrency:0}
+            if(op==='previewPlannedJourney'){
+              window.planRequest=payload
+              // A tie can put the recommendation on a different card from the leading criterion.
+              const safety=payload.order?.[0]==='safety'
+              return {recommended:safety?'time':'cost',ways:['cost','time','safety'].map(way=>({
+                ...quote,way,baseFee:safety?300:200,carriage:0,currency:0,tolls:[],encounterChance:531,insurable:true}))}
+            }
             throw Error('Unexpected desk RPC: '+op)
           }
         }
         window.checkEnglishDesk=name=>look(name,main)
         window.englishScreenResult=out
       })
+      await page.addScriptTag({path:path.join(__dirname,'places.js')})
       await page.addScriptTag({path:path.join(__dirname,'desk.js')})
       await page.locator('#start:enabled').waitFor()
       await page.evaluate(()=>window.checkEnglishDesk('desk title'))
+      assert.equal(await page.locator('#startEra option').last().textContent(),'Era 4')
       await page.click('#start')
       await page.click('#site1')
       await page.locator('#plan0').waitFor()
-      assert.match(await page.locator('#routeBook').innerText(),/60 gold 20 silver/)
+      assert.equal(await page.innerText('#notice'),'Pick a stop to see fares.')
+      assert.deepEqual(await page.locator('#nextStop span').allInnerTexts(),['Next 50 gold 30 silver','left to pay 60 gold 20 silver'])
       await page.evaluate(()=>window.checkEnglishDesk('desk route comparison'))
       await page.click('#siteInfo')
       await page.locator('.siteDetails').waitFor()
       assert.match(await page.locator('.siteDetails').innerText(),/50 gold 30 silver/)
       await page.evaluate(()=>window.checkEnglishDesk('desk settlement details'))
+      await page.click('#cancel')
+      for(const [action,panel] of [['previewPlannedJourney','#ways'],['depart','dialog']]){
+        await page.click('#'+action)
+        await page.locator(panel).waitFor()
+        await page.evaluate(()=>window.checkEnglishDesk('travel quote'))
+        if(action==='previewPlannedJourney'){
+          assert.match(await page.innerText('#question'),/Aurelia.*Ashford/)
+          assert.match(await page.locator('.wayQuote').first().innerText(),/Total due.*Aurelia 2 gold/)
+          assert.equal(await page.locator('.wayQuote canvas:visible').count(),0,'no invented route without tiles')
+          assert.deepEqual(await page.evaluate(()=>window.planRequest.order),['cost','time','safety'])
+          assert.equal(await page.locator('#routePriority option').count(),6)
+          await page.selectOption('#routePriority','safety,time,cost')
+          await page.locator('#routePriority:focus').waitFor()
+          assert.deepEqual(await page.evaluate(()=>window.planRequest.order),['safety','time','cost'])
+          assert.deepEqual(await page.locator('.wayQuote').evaluateAll(rows=>rows.map(r=>r.dataset.way)),['safety','time','cost'])
+          assert.match(await page.innerText('[data-way="time"]'),/3 gold.*Recommended/)
+          assert.doesNotMatch(await page.innerText('[data-way="safety"]'),/Recommended/)
+          assert.match(await page.innerText('dialog'),/Small differences in cost or risk count as ties\./)
+          await page.evaluate(()=>window.checkEnglishDesk('revised quote'))
+        }
+        const size=await page.locator(panel).evaluate(el=>[el.scrollHeight,el.clientHeight])
+        assert(size[0]<=size[1]+1,action+' clipped at '+viewport.width+'px: '+size)
+        assert(await page.locator(panel+' button').evaluateAll(buttons=>buttons.every(el=>
+          el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1)),'Travel button text overflows')
+        await page.click('#cancel')
+      }
+      await page.keyboard.press('F10')
+      assert.equal(await page.inputValue('#routePriority'),'safety,time,cost')
+      await page.selectOption('#display','1280')
+      const dialog=page.locator('dialog.extras')
+      assert(await dialog.evaluate(el=>el.scrollHeight<=el.clientHeight+1),'Keep Close visible with settings feedback at '+viewport.width)
+      assert.equal(await page.locator('#routePriority option').first().innerText(),'Cost → Time → Safety')
+      await page.selectOption('#routePriority','time,safety,cost')
+      await page.click('#dismiss')
+      await page.click('#previewPlannedJourney')
+      await page.locator('#ways').waitFor()
+      assert.deepEqual(await page.evaluate(()=>window.planRequest.order),['time','safety','cost'])
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('v44-plan4-options')).routePriority),'time,safety,cost')
+      await page.click('#cancel')
+      await page.click('#city')
+      await page.evaluate(()=>window.checkEnglishDesk('desk town'))
+      await page.focus('#door5')
+      await page.keyboard.press('Tab')
+      assert(await page.locator('#door6').evaluate(el=>el===document.activeElement &&
+        el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1),'Tab must reveal the next facility')
+      await page.click('#market')
+      await page.locator('#view').waitFor()
+      await page.evaluate(()=>window.checkEnglishDesk('desk market'))
+      const header=await page.locator('main > header').evaluate(el=>[el.scrollWidth,el.clientWidth])
+      assert(header[0]<=header[1]+1,'The market header hides Save at '+viewport.width+'px: '+header)
+      await page.click('#home')
+      await page.click('#confirmedHome')
+      await page.click('#stories')
+      await page.click('[data-story="1"]')
+      await page.locator('.storyDesk').waitFor()
+      await page.keyboard.press('Escape')
+      assert(await page.locator('.storyDesk').isVisible(),'Esc must not reopen an ended world')
+      for(const id of ['ledger','insights']){
+        await page.click('#'+id)
+        assert.equal(await page.locator('#map, #city, #market, #depart').count(),0,'No return to an ended world')
+        if(id==='ledger'){
+          const detail=page.getByRole('cell',{name:'Scenario contract accepted'})
+          assert(await detail.isVisible())
+          assert(await detail.evaluate(cell=>{
+            const balance=cell.nextElementSibling
+            const r=document.createRange()
+            r.selectNodeContents(balance)
+            return ['start','left'].includes(getComputedStyle(cell).textAlign)&&r.getClientRects().length===1
+          }),'Keep activity text left aligned and the adjacent balance on one line')
+        }
+        await page.keyboard.press('Escape')
+        assert(await page.locator('.storyDesk #title').isVisible())
+      }
       const seen=await page.evaluate(()=>window.englishScreenResult)
       assert.deepEqual(errors,[])
       assert(seen.states>150,'only '+seen.states+' states drawn')

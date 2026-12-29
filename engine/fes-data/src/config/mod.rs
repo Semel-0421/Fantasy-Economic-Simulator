@@ -52,7 +52,7 @@ mod tiles;
 mod traders_and_nobles;
 mod trail;
 
-use crate::{CsvTable, DataError};
+use crate::{era_span::ERAS, CsvTable, DataError};
 use fes_core::det::det_hash;
 use reader::Reader;
 use std::collections::BTreeMap;
@@ -100,6 +100,12 @@ impl SimulationConfig {
 
     /// Applies the table's `key,value` rows over the code defaults; an unknown key is an error.
     pub fn load(table: Option<&CsvTable>) -> Result<SimulationConfig, DataError> {
+        Self::load_with_supplies(table).map(|(config, _)| config)
+    }
+
+    pub(crate) fn load_with_supplies(
+        table: Option<&CsvTable>,
+    ) -> Result<(Self, [i64; ERAS as usize]), DataError> {
         let mut pairs = Vec::new();
         if let Some(table) = table {
             for row in 0..table.row_count() {
@@ -112,6 +118,14 @@ impl SimulationConfig {
         let mut reader = Reader::new(pairs);
         let mut config = Self::code_defaults();
         config.apply(&mut reader)?;
+        let mut supplies = [config.initial_coin_supply; ERAS as usize];
+        for era in 2..=ERAS {
+            let key = format!("currency.coin_supply_era_{era}");
+            supplies[era as usize - 1] =
+                reader.whole(&key, config.initial_coin_supply, 0..=COIN_LIMIT)?;
+            // Only the selected value is part of a world's effective settings.
+            reader.forget_default(&key, true);
+        }
         const LAG_KEY: &str = "statistics.publish_lag_weeks";
         const DEFAULT_LAG: i32 = 2;
         config.statistics_publish_lag_weeks = u32::try_from(reader.int(LAG_KEY, DEFAULT_LAG)?)
@@ -154,7 +168,13 @@ impl SimulationConfig {
         statistics::omit_defaults(&mut config);
         news::omit_defaults(&mut config);
         aid::omit_defaults(&mut config);
-        Ok(config)
+        Ok((config, supplies))
+    }
+
+    pub(crate) fn set_start_supply(&mut self, coins: i64) {
+        self.initial_coin_supply = coins;
+        self.effective
+            .insert("currency.coin_supply".into(), coins.to_string());
     }
 
     fn apply(&mut self, r: &mut Reader) -> Result<(), DataError> {

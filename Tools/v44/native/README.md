@@ -6,11 +6,17 @@
 
 The com.fes.v44.plan4 app keeps free, large and story slots and its lock under plan4-v1 in app-local data. Continue legacy games in the old app. Do not copy old slots into this profile. Species and preferences are separate. FES_V44_TEST_DIR overrides the parent directory in debug builds only.
 
-[한국어](README.ko.md) · [Current UI routes for 52 commands](command-links.ko.tsv) · [Historical evidence for 39 commands](commands.csv)
+[한국어](README.ko.md) · [M2 UI routes for 52 commands](command-links.ko.tsv) · [Historical evidence for 39 commands](commands.csv)
 
-Isolated M2 480d61a4 and V44 b8052246 integration. The last column of commands.csv gives free-mode timing. Earlier columns are historical. Purchase cancellation and waiting on the road are separate commands.
+The design review covers all 57 variants of `PlayerCommand`. The five outside the M2 table are `PlannedJourney`, `WalkTiles`, `LeaveGoods`, `BuyHoard` and `SellHoard`. See `Docs/superpowers/research/2026-12-27-v44-design-inventory.md` in the full repository for the screen assignments.
+
+This M3 client builds on the isolated integration of M2 480d61a4 and V44 b8052246. The last column of commands.csv gives free-mode timing. Earlier columns are historical. Purchase cancellation and waiting on the road are separate commands.
 
 ## Windows
+
+For the opening, place the approved 45-second game file at `Tools/opening/out/opening.webm` or set `FES_OPENING_WEBM` to its local path. Use FFmpeg on PATH and fetch the LFS originals in `Tools/opening/public/title` and `Tools/opening/public/fonts/grenzegotisch`. The UI build copies the film and extracts its last frame. A source export includes the captions, font and title art. Supply the film separately.
+
+Without the file, the default development build warns and keeps the earlier title for source previews. An explicitly configured missing file fails the build. Run `node smoke.cjs <debug-executable> opening` to check the embedded opening in a temporary Windows profile. This check requires the film.
 
 Use MSVC Rust, rustfmt, Clippy, WebView2, Edge, Node 22+ and LFS originals. From Tools/v44/native run:
 
@@ -20,11 +26,11 @@ npm run verify
 .\target\debug\fes-v44-shell.exe
 ~~~
 
-Optional source copy: run node export.cjs D:/FES-work/unused-folder and build from Tools/v44/native inside it. Keep engine/, data/free/, data/fullscale/ and data/scenarios/ at the exported root. The EXE embeds the UI and free and scenario data. Debug smoke tests use their own slot and fresh WebView2 profiles. Never use a player profile for tests.
+To export the sources, choose a new folder outside the repository. For example, run `node export.cjs ../../../../v44-source` from `Tools/v44/native` and build in the exported `Tools/v44/native` directory. Keep engine/, data/free/, data/fullscale/ and data/scenarios/ at the exported root. The EXE embeds the UI and free and scenario data. Debug smoke tests use their own slot and fresh WebView2 profiles. Never use a player profile for tests.
 
 ## Scope
 
-The small free map has 28 settlements and 54 directed links. The bundled M2 hex generator fits terrain to engine node hierarchies in both free modes and all chapters. Free games use free-1 and chapters use scenario-N. Only engine links determine travel. Zoom out for the whole world, drag or use Tab. A labelled diagram remains available if generation fails. Selecting a destination displays base travel times without moving. Select the current site to see local exchange listings and enter the market.
+The small free map at seed 1 had 28 settlements and 150 directed links in the design audit. Both free modes and the chapters read the engine's hex tiles, road connections and route geometry. A link without tile geometry stays in the list without a guessed line on the map. Select a destination to see base times before departure. In free play, rank cost, time and safety in Settings (F10) or on the overland quote. Changing the order refreshes the estimate and recommendation and saves your choice for next time. You can depart by any available route. The inset follows the confirmed path. Zoom out for the whole world, drag or use Tab. Select the current site to see local exchange listings and enter the market.
 
 Free-mode purchases, sales, consignments, withdrawals and cargo transfers settle immediately without advancing the week. Open a ledger receipt for fills, fees, tax, net amount and status. Only a whole open purchase from the current week can be cancelled. Scenario trades still settle weekly.
 
@@ -38,25 +44,37 @@ Open the request board, choose a quantity, then check the bond and deadline. Acc
 
 Manual slots also retain travel and contract history. The node smoke.cjs check uses separate profiles and restarts for trading, travel and contracts, isolated from player saves.
 
+## Starting era and production methods in free play
+
+Choose a starting era from 1 to 4 before starting either free world. Era 1 is the default. Continue uses the saved era and scenarios stay in Era 1. The engine reads the opening supply for the selected era from the world's configuration. Later changes of method do not issue money.
+
+With Change method, the route list now has 53 entries and the command log has 40. The native invalid-selection test covers 47 commands. It excludes road waiting, purchase cancellation and nine bank-specific commands.
+
 ## Company, facilities and warehouses
+
+In free play, select an owned workshop at your current location and choose **Change method**. Compare the two annual profit estimates at current prices, the royalty and the one-time cost including machines. A blocked choice explains the wait or shortage. Preview shows the resulting local balance. Escape cancels and confirmation advances one week. Run `node commands-live.cjs methods` with the test bridge to check this using a staged workshop.
 
 Open the company desk while stationary. Choose a focus and contribution to found a company at the current node. Personal cash, company cash and facility balances are separate. Local asking prices are candidates subject to engine validation. Select an owned facility to change control or request posting. At the site, transfer operating funds, expand, change an eligible facility's use or move cargo. A lost warehouse with an active claim permits withdrawal only.
 
-Review and cancel with Escape or confirm to advance one week. The preview excludes unrelated weekly settlements. The journal records both requested and moved quantities from the cargo event. Manual saves retain the company, holdings, inventory and journal. The company smoke check uses a separate temporary profile. The warehouse test supplies capital only in the test world because the initial 500 coins cannot buy an opening offer.
+Press Escape to cancel a preview. In free play, a cargo transfer takes effect immediately. Other company orders advance one week. Previews exclude unrelated weekly settlements. The journal records requested and moved quantities. Manual saves retain the company, holdings, inventory and journal. The company smoke check uses a separate temporary profile. The warehouse test adds capital because the initial 500 gold cannot buy an opening offer.
 
 ## Services and finance
 
 Open 업무·금융 to browse consignments, guild services, banking, land and ships, licences, policy, auctions, disclosures, bonds, stocks and short positions. Select a category, command and local target. Targets are paged in groups of five. The accounts page separates currencies, deposits, loans, bills, securities, licences and consigned inventory. Options depend on the location, assets and current engine rules.
 
-The session resolves a selection against its own versioned list. The preview validates the command without advancing time. Confirmation advances one week and checks the command event before replacing the live snapshot. A displayed price is indicative. Current trading and settlement timing still follows the existing engine. The ledger shows submitted terms, available event details and cash after weekly processing. A submitted bid or lobbying payment does not guarantee the outcome.
+When more than five listings are eligible, enter the facility or fleet number and press Enter to select the listing. A buy preview shows the quote currency, local debit and projected cash if the order can be isolated. A facility sale reports the actual company and household fills. The ledger marks holdings at order entry. For fleet sales and short positions the weekly change may include effects of settlement.
 
-The M2 source audit covers 52 commands. The service catalog has 28 actions in free play and 27 in scenarios. This is a coverage count, not a claim that all economic prerequisites were reached in normal play. Run node smoke.cjs target/debug/fes-v44-shell.exe services to check the 28 free-play controls and restart after consignment. The Rust bank fixture sets location and funds only inside a test.
+The session resolves a selection against its own versioned list. The preview validates the command without advancing time. Free-play consignments and withdrawals from consignment take effect immediately. Other counter orders advance one week. The client checks the command event before replacing the live snapshot. A displayed price is indicative. Current trading and settlement timing still follows the existing engine. The ledger shows submitted terms, available event details and cash after weekly processing. A submitted bid or lobbying payment does not guarantee the outcome.
+
+The M2 source audit covers 52 commands. At a settlement the general service catalog lists 30 actions in free play and 27 in scenarios, including actions whose conditions are unmet. Run `node smoke.cjs target/debug/fes-v44-shell.exe services` to compare all the free-play service controls with the catalog and restart after consignment. The bank test supplies the required location and funds.
 
 ## Phase 5 scenarios
 
 Choose one of three chapters. Objectives show contracts, dialogue, time and accounts. World weeks and chapter weeks differ. Initializing the large world can take minutes in debug builds.
 
-Save one chapter manually in story-p4-v1.slot, separate from free play. Resume rebuilds the world and replays successful commands. A checksum mismatch on the resulting view blocks loading. Compatibility across versions is unverified.
+Open How net profit is calculated in the final accounts to check share and bond valuations, starting funds and the sign of other costs.
+
+Save one chapter manually in `story-p4-v2.slot`, separate from free play. Resume rebuilds the world and replays successful commands. If the replayed state differs from the saved one, the game explains why it cannot resume and leaves the file intact. Different versions can produce different outcomes even with the same save format. Cancel the overwrite prompt when saving a new chapter to keep the previous file.
 
 ## Phase 6 reports
 
@@ -70,7 +88,7 @@ Search large maps by place or code in pages of five. F1 opens contextual advice.
 
 Run npm test for the adapter, ledger, desktop and offline page. The desktop test covers Korean composition events, route selection and return focus. Run cargo test --locked campaigns:: -- --test-threads=1 for the full-scale scenarios. These tests queue the shipped weekly commands directly. They do not establish that the current desktop can issue multiple actions in the same week.
 
-New scenario saves carry an outer checksum checked before replay. Free saves use FES-P4/free/1 and scenarios use FES-P4/story/1. Loading an older save, including a headerless scenario, leaves it on disk and reports old_save. Free slots retain their separate format. A failed load leaves the active session intact.
+New scenario saves carry an outer checksum checked before replay. Free saves use `FES-P4/free/2` and scenarios use `FES-P4/story/2`. Loading an older save, including a headerless scenario, leaves it on disk and reports old_save. Free slots retain their separate format. A failed load leaves the active session intact.
 
 Build on Windows x64 with the .NET Framework compiler and WebView2 installed.
 
@@ -87,17 +105,27 @@ Use target/package/FES-V44-Plan4-Setup.exe to install under the current user's l
 
 F3 opens five illustrated guide pages. Unavailable services show prerequisites. Disclosure adjustments stay disabled under the default free-mode rules. Short orders report the outstanding position before and after processing. A second process using the same profile exits. Reopen the last manual save after an interrupted session.
 
-The native_status column in commands.csv records the evidence and staged prerequisites. The invalid-selection fixture now lists 41 trade, business and counter commands. Road waiting, cancellation and nine bank-specific commands are outside that fixture. Cloud execution is pending. Dismissing a preview submits no command. Individual cancel clicks were sampled. Delivery tests stage the request and cargo. The disclosure fixture alone enables the rule and provides eligible financing.
+The `native_status` column in `commands.csv` records earlier checks. The current `commands-live.cjs` checks cover preview cancellation, double clicks and refusals for invalid inputs. Closing a preview must leave the command unsubmitted. Delivery tests stage the request and cargo. The disclosure fixture enables the rule and supplies eligible financing.
 
 Set V44_REPORT_FIXTURE to target/mature.json and run cargo test --locked branch_and_asset, then node desk.test.cjs in this directory. The UI test exercises the public reports of a funded player company after the short-licence waiting period. The optional upgrade mode of smoke.cjs requires the C4 debug binary at target/baseline-24f0a4fe/fes-v44-shell.exe.
 
 ## Local encounters and portraits
 
-In a free game or any of the three fullscale chapters, enter the current settlement and select Local people. Settings → Character appearance switches between human, elf and furry portraits for introductions, advice and the guide. The preference is local to the device and does not affect a save or advance time.
+Enter the current settlement on the world map and choose Local people. On the title screen choose Random, Human, Elf or Furry for a new free game. Settings → People in this game also changes portraits during free play. The choice applies to locals, advice and the guide. All three chapters use the same fixed cast with a mix of species.
+
+Saving a game stores its portrait selection on this device separately for the regular and large slots. Leaving a new game unsaved leaves the earlier selection intact. An older preference applies only to slots without their own selection. Copying a save file to another device leaves the portrait selection behind. Portraits have no effect on the week, economy or world generation.
 
 Fullscale uses the world week for rotations. A blank stop means transit. Candidates offer interviews only. Regional records explain access conditions without granting an audience or opening a transaction. Ten village introductions use a first greeting in scenario replay. A return line requires leaving and revisiting the village. Earlier saves have no greeting until one is made.
 
-With the debug build, run `node smoke.cjs target/debug/fes-v44-shell.exe species world` from this directory. The tests use temporary profiles. The fullscale test enters chapter 2, checks the three appearances, then travels to a village.
+With the debug build, run `node smoke.cjs target/debug/fes-v44-shell.exe species world` from this directory. The tests use temporary profiles. The small test cycles through all three species. The fullscale test verifies fixed portraits in chapter 2 and travels to a village.
+
+## Reading published figures
+
+Press F2 and open the Statistics office. Select a scope, period and measure. Compare the observation period with the release week at the top. Published reports opens the source page for the selected measure. The ring compares four output components before intermediate inputs. Quarterly and annual changes use separate series. The chart leaves gaps where values are missing. Switching scope keeps the same year and quarter when available.
+
+For a nonconstant series strictly above or below zero, choose Include zero to change the vertical scale. No value in report means the selected measure has no value in that release. No report means there is no release for that period. The [screen audit](../../../Docs/superpowers/research/2026-12-27-v44-design-integration.md) gives examples and verification limits.
+
+Open the Harvest calendar under the local sign or in the News tab. Each cell is a week of the year. The vertical line marks this week. Compare the usual season with the forecast when one has been published. The local calendar closes during travel. Check the market for available stock and actual bids.
 
 ## Five-continent free play
 

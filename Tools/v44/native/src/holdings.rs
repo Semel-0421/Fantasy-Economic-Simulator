@@ -4,20 +4,45 @@ use fes_sim::{
     agents::{
         RequestBoard,
         asset_prices::asking_price,
+        eras::NoChange,
         facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER},
         groups::GroupTable,
+        research::may_found,
     },
     commands::{facility::player_company, support::refs},
     economy::MiningRights,
     views,
+    world::NodeBanks,
 };
 use serde_json::{Value, json};
 
+fn method_options(ctx: &SimContext, facility: i32) -> Vec<Value> {
+    views::method_view(ctx, facility).into_iter().map(|m| {
+        let blocked = m.blocked.map(|why| match why {
+            NoChange::Closed => json!({"kind":"closed"}),
+            NoChange::SameMethod => json!({"kind":"sameMethod"}),
+            NoChange::NotOpen(_) => json!({"kind":"notOpen"}),
+            NoChange::Resting { until } => json!({"kind":"resting","untilWeek":until+1}),
+            NoChange::PlaceFull => json!({"kind":"placeFull"}),
+            NoChange::Busy => json!({"kind":"busy"}),
+            NoChange::NoMachines { good, units, missing } => json!({
+                "kind":"noMachines", "name":ctx.services.database.goods[good.0 as usize].base_key,
+                "units":units.to_string(), "missing":missing.to_string()
+            }),
+        });
+        json!({
+            "era":m.era, "running":m.running, "gain":m.gain.to_string(),
+            "royaltyPermille":m.royalty_permille, "cost":m.cost.map(|cost| cost.to_string()), "blocked":blocked
+        })
+    }).collect()
+}
+
 // Scenario replay compares whole views, so older progress files must not gain a field.
-pub fn holdings(ctx: &SimContext, here: Option<i32>, show_rights: bool) -> Value {
+pub fn holdings(ctx: &SimContext, here: Option<i32>, show_details: bool) -> Value {
     let db = &ctx.services.database;
     let groups = ctx.world.get::<GroupTable>();
-    let company = usize::try_from(player_company(groups)).ok();
+    let group = player_company(groups);
+    let company = usize::try_from(group).ok();
     let sites = ctx.world.get::<FacilityTable>();
     let board = ctx.world.get::<RequestBoard>();
     let cargo = views::cargo(ctx);
@@ -54,8 +79,14 @@ pub fn holdings(ctx: &SimContext, here: Option<i32>, show_rights: bool) -> Value
             "mode":if owned { i32::from(sites.mode[f]) } else { -1 },
             "requests":owned && board.is_opted_in(f as i32), "stock":stock
         });
+        if show_details && owned && sites.level[f] > 0 {
+            site["method"] = json!(sites.method[f]);
+            if Some(sites.node[f]) == here {
+                site["methods"] = Value::Array(method_options(ctx, f as i32));
+            }
+        }
         // The expiry is exclusive and turns start at zero, so it is the last displayed week.
-        if show_rights
+        if show_details
             && owned
             && let Some(row) = rights.row(f)
         {
@@ -63,7 +94,20 @@ pub fn holdings(ctx: &SimContext, here: Option<i32>, show_rights: bool) -> Value
         }
         facilities.push(site);
     }
-    let uses: Vec<_> = db.facilities.iter().map(|def| &def.key).collect();
+    if show_details {
+        crate::crops::attach(ctx, &mut facilities);
+    }
+    let nation = here.map_or(-1, |node| {
+        ctx.services
+            .get::<NodeBanks>()
+            .nation_of(ctx.services.get(), node)
+    });
+    let uses: Vec<_> = db
+        .facilities
+        .iter()
+        .filter(|def| !show_details || may_found(&ctx.world, db, def, group, nation))
+        .map(|def| &def.key)
+        .collect();
     json!({
         "company":company, "headquarters":company.map(|g| groups.node[g]),
         "companyCash":company.map(|g| groups.cash[g].to_string()),

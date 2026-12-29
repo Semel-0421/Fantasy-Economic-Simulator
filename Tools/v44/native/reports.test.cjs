@@ -47,17 +47,27 @@ api.showMacro([{kind:'world',name:null,releases:[{year:3,quarter:0,release_week:
   {key:'loan_real',unit:'permille',value:'-91'},
   {key:'velocity',unit:'ratio_q16',value:'81920'},
   {key:'dln_money',unit:'ratio_q16',value:'-1024'},
-  {key:'unpriced_input_units',unit:'units',value:'6250'}
+  {key:'unpriced_input_units',unit:'units',value:'6250'},
+  {key:'retained_and_margin',unit:'coins',value:'-15073806'},
+  {key:'product_subsidy',unit:'coins',value:'84'},
+  {key:'road_toll',unit:'coins',value:'17'},
+  {key:'company_tax',unit:'coins',value:'3'}
 ]}]}])
 api.render(v)
 assert.match(stage.innerHTML,/3년 연간/)
 assert.match(stage.innerHTML,/159주차 공표/)
-assert.match(stage.innerHTML,/GDP\(생산 측\)<\/span><span>90,071,992,547,409 골드 93 실버/)
+assert.match(stage.innerHTML,/GDP\(생산 측\)<\/span><span><bdi>90,071,992,547,409 골드<\/bdi> <bdi>93 실버<\/bdi><\/span>/)
 assert.match(stage.innerHTML,/실질 대출 금리<\/span><span>-9.1%/)
 assert.match(stage.innerHTML,/유통 속도<\/span><span>1.25/)
 assert.match(stage.innerHTML,/M1 로그 변화<\/span><span>-0.015625/)
-assert.match(stage.innerHTML,/가격 없는 투입 수량<\/span><span>6250/)
+assert.match(stage.innerHTML,/참고 · 가격 없는 투입 수량\(개\)<\/span><span>6250/)
 assert.doesNotMatch(stage.innerHTML,/디플레이터|관측 임금 지급액/)
+api.click({closest:()=>({id:'reportNext'})});api.render(v)
+assert.match(stage.innerHTML,/유보 이익과 유통 마진 \(잔차\).*참고 · 생산 보조금.*참고 · 도로 통행료.*참고 · 법인세/s)
+sandbox.window.english=true
+api.render(v)
+assert.match(stage.innerHTML,/Retained earnings and trade margins \(balancing item\).*Memo · Production subsidy.*Memo · Road tolls.*Memo · Company tax/s)
+sandbox.window.english=false
 const calendar=[
   {year:1,quarter:1,release_week:15,status:'NoFigures'},
   {year:1,quarter:2,release_week:28,status:'Compiling'},
@@ -123,9 +133,17 @@ v.knownQuotes=[
 assert.match(show(4),/보리.*정착지 0.*실시간.*1 골드 19 실버/)
 assert.match(stage.innerHTML,/정착지 8.*3주 전.*1 골드 49 실버.*상품 #9/)
 assert.doesNotMatch(stage.innerHTML,/1 골드 25 실버|7 골드 77 실버/)
+// Leave an open publication through the map, then open a destination's prices.
+api.showMacro([],true)
 api.market(8)
 api.render(v)
 assert.match(stage.innerHTML,/1 골드 49 실버/)
+assert.doesNotMatch(stage.innerHTML,/1 골드 19 실버/)
+assert.equal(api.click({closest:()=>({id:'statistics'})}),false,'the desk must fetch a fresh release')
+api.showMacro([],true)
+api.click({closest:()=>({id:'closeMacroReports'})})
+api.render(v)
+assert.match(stage.innerHTML,/정착지 8 시세/)
 assert.doesNotMatch(stage.innerHTML,/1 골드 19 실버/)
 v.journey.active=true
 v.goods=[]

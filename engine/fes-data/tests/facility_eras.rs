@@ -169,6 +169,64 @@ fn the_parity_text_shows_the_recipe_in_use() {
 }
 
 #[test]
+fn an_opening_supply_only_changes_games_starting_in_its_era() {
+    let facilities = format!("{ERA_HEADER}mill,Secondary,mill1,,mill3,\n");
+    let world = |rows: &str| {
+        let mut src = source(&facilities, None);
+        src.add(
+            "config.csv",
+            &format!("key,value\ncurrency.coin_supply,500\n{rows}"),
+        );
+        src
+    };
+    let base = world("");
+    let later = world("currency.coin_supply_era_3,550\ncurrency.coin_supply_era_4,700\n");
+    for span in spans() {
+        let original = GameDatabase::load_eras(&base, span).unwrap();
+        let db = GameDatabase::load_eras(&later, span).unwrap();
+        let coins = [500, 500, 550, 700][span.start as usize - 1];
+        assert_eq!(db.config.initial_coin_supply, coins);
+        assert_eq!(
+            db.config.effective_values()["currency.coin_supply"],
+            coins.to_string()
+        );
+        assert_eq!(
+            db.content_hash() == original.content_hash(),
+            span.start <= 2
+        );
+    }
+    for value in ["-1", "1125899906842625", "1.5"] {
+        let bad = world(&format!("currency.coin_supply_era_4,{value}\n"));
+        assert!(GameDatabase::load(&bad).is_err(), "{value}");
+    }
+}
+
+#[test]
+fn finding_a_late_start_reads_the_definitions_once() {
+    use fes_data::DataSource;
+    use std::cell::Cell;
+
+    struct Source(FileDataSource, Cell<usize>);
+    impl DataSource for Source {
+        fn exists(&self, name: &str) -> bool {
+            self.0.exists(name)
+        }
+        fn read_text(&self, name: &str) -> Result<String, DataError> {
+            if name == "goods.csv" {
+                self.1.set(self.1.get() + 1);
+            }
+            self.0.read_text(name)
+        }
+    }
+    let src = Source(FileDataSource::new(free_data_dir()), Cell::new(0));
+    let span = EraSpan { start: 4, last: 4 };
+    let db = GameDatabase::load_eras(&src.0, span).unwrap();
+    let hash = data_hash(&db, &MapDef::load(&src.0).unwrap());
+    assert_eq!(EraSpan::of_hash(&src, hash), Some(span));
+    assert_eq!(src.1.get(), 1);
+}
+
+#[test]
 fn every_span_has_its_own_hash_and_is_found_by_it() {
     let shipped = FileDataSource::new(free_data_dir());
     let map = MapDef::load(&shipped).unwrap();

@@ -1,12 +1,10 @@
 //! Native business commands. Only the engine decides whether a transaction is allowed.
 #[cfg(test)]
-use fes_sim::CommandResult;
+use fes_sim::{CommandResult, agents::investment::repurpose_cost};
 use fes_sim::{
     PlayerCommand, SimContext, SimEventRecord, Simulation,
-    agents::{
-        FacilityTable,
-        investment::{expansion_cost, repurpose_cost},
-    },
+    agents::{FacilityTable, investment::expansion_cost},
+    clock::WEEKS_PER_YEAR,
     commands::support::local_coins,
 };
 use serde_json::{Value, json};
@@ -87,6 +85,13 @@ pub(crate) fn parse(p: &Value) -> Result<PlayerCommand, &'static str> {
             },
             2,
         ),
+        "ChangeMethod" => (
+            ChangeMethod {
+                facility: facility()?,
+                method: code("method")?,
+            },
+            3,
+        ),
         "RepurposeFacility" => (
             RepurposeFacility {
                 facility: facility()?,
@@ -134,14 +139,6 @@ fn debit(ctx: &SimContext, cmd: &PlayerCommand) -> Result<i64, &'static str> {
                 &db.config,
             )
         }
-        RepurposeFacility { def_key, .. } => {
-            let def = db
-                .facilities
-                .iter()
-                .find(|d| &d.key == def_key)
-                .ok_or(INVALID)?;
-            repurpose_cost(def, &db.config)
-        }
         SetFacilityControl { .. } | SetFacilityRequests { .. } | MoveCargo { .. } => 0,
         _ => return Err(INVALID),
     })
@@ -153,12 +150,26 @@ pub fn operate(
     commit: bool,
 ) -> Result<Value, crate::session::Refusal> {
     let requested = parse(p)?;
+    if game.is_scenario() && matches!(requested, PlayerCommand::ChangeMethod { .. }) {
+        return Err(INVALID.into());
+    }
     let cmd = requested.clone().into_command();
     if let Some(reason) = game.preview(cmd.as_ref()).reject() {
         return Err(reason.into());
     }
-    let cost = debit(game.context(), &requested)?;
     let before = local_coins(game.context());
+    // The engine chooses and buys machines as part of a change of use or method.
+    let cost = match requested {
+        PlayerCommand::ChangeMethod { .. } | PlayerCommand::RepurposeFacility { .. } => {
+            let preview = game.preview_queued(cmd.as_ref());
+            if let Some(error) = preview.error {
+                return Err(error.into());
+            }
+            let after = crate::trade::cash(&preview.purse)?;
+            before.checked_sub(after).ok_or(INVALID)?
+        }
+        _ => debit(game.context(), &requested)?,
+    };
     let balance = before.checked_sub(cost).ok_or(INVALID)?;
     // This is the requested quantity for cargo. The engine may move a partial load.
     let mut row = p.clone();
@@ -167,6 +178,12 @@ pub fn operate(
     row["cost"] = json!(cost.to_string());
     row["before"] = json!(before.to_string());
     row["balance"] = json!(balance.to_string());
+    if !commit && matches!(requested, PlayerCommand::ChangeMethod { .. }) {
+        let rules = &game.context().services.database.config.eras;
+        let rest_weeks = rules.change_rest_years * WEEKS_PER_YEAR;
+        // The current command spends a week even when the workshop has no rest period.
+        row["nextChangeWeek"] = json!(i64::from(game.turn()) + i64::from(rest_weeks.max(1)) + 1);
+    }
     if let PlayerCommand::BuyMiningRight { facility } = &requested {
         let rights = game.context().world.get::<fes_sim::economy::MiningRights>();
         row["renewal"] = json!(
@@ -241,10 +258,21 @@ mod tests {
     #[test]
     fn strict_business_fields() {
         assert!(matches!(
+            parse(&json!({"kind":"ChangeMethod","facility":0,"method":2})),
+            Ok(PlayerCommand::ChangeMethod {
+                facility: 0,
+                method: 2
+            })
+        ));
+        assert!(matches!(
             parse(&json!({"kind":"BuyMiningRight","facility":1})),
             Ok(PlayerCommand::BuyMiningRight { facility: 1 })
         ));
         for p in [
+            json!({"kind":"ChangeMethod","facility":0,"method":256}),
+            json!({"kind":"ChangeMethod","facility":0,"method":"2"}),
+            json!({"kind":"ChangeMethod","facility":0,"method":2,"cost":"0"}),
+            json!({"kind":"ChangeMethod","facility":-1,"method":2}),
             json!({"kind":"MoveFacilityCash","facility":1,"amount":123}),
             json!({"kind":"ExpandFacility","facility":4294967296_i64}),
             json!({"kind":"SetFacilityRequests","facility":0,"on":1}),

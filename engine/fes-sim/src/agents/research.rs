@@ -8,11 +8,13 @@ use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::world::{Component, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use fes_data::config::ResearchRules;
 use fes_data::database::GameDatabase;
 use fes_data::defs::{FacilityDef, Method};
 use fes_data::research::TechId;
 use std::sync::Arc;
 
+mod choice;
 mod houses;
 mod patent;
 mod rights;
@@ -43,6 +45,12 @@ impl Research {
             rights: Rights::at_start(db.techs().len()),
         }
     }
+}
+
+/// The pay for so many points.
+fn price_of(rules: &ResearchRules, points: i64) -> i64 {
+    let coins = i128::from(points) * i128::from(rules.pay_a_week);
+    i64::try_from(coins / i128::from(rules.points_a_week)).unwrap_or(i64::MAX)
 }
 
 /// The length of a saved list.
@@ -140,6 +148,7 @@ impl System for ResearchSystem {
         let config = &ctx.services.database.config;
         ResearchHouses::work(&mut ctx.world, config, turn);
         finish_full_bars(ctx, turn);
+        choice::owners_choose(ctx);
         let rules = &ctx.services.database.config.research;
         ResearchHouses::close_idle(&mut ctx.world, rules, turn);
         Ok(())

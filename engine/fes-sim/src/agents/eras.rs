@@ -26,8 +26,8 @@ pub use super::production::machines::Machines;
 pub(crate) use change::has_inputs_for;
 pub use change::{EraCtx, MethodChange, MethodChanged, NoChange, Shut};
 pub(crate) use doors::open_doors;
-pub(crate) use review::gain_of_node;
 pub use review::MethodReviewSystem;
+pub(crate) use review::{gain_of_node, Habit};
 pub(crate) use shares::usual_week;
 pub use shares::MethodShares;
 

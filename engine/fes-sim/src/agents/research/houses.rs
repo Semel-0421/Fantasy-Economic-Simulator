@@ -20,8 +20,11 @@ use std::collections::BTreeMap;
 /// A house costs to build and to keep what a workshop of this tier does.
 const TIER: usize = IndustryTier::Tertiary as usize;
 
+/// The years a project may be chosen for.
+pub(super) const TERMS: [u8; 4] = [1, 2, 4, 8];
+
 /// What a house works on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Aim {
     /// A node of the nation the house stands in.
@@ -219,6 +222,12 @@ pub struct ResearchHouses {
 }
 
 impl ResearchHouses {
+    /// The houses of `group` by their number.
+    pub(super) fn of(&self, group: i32) -> impl Iterator<Item = (u8, &House)> {
+        let rows = self.rows.range((group, 0)..=(group, u8::MAX));
+        rows.map(|(&(_, slot), house)| (slot, house))
+    }
+
     /// The number of the next house of `group`, if it may have another.
     fn free_slot(&self, group: i32, rules: &ResearchRules) -> Option<u8> {
         let mut slots = (0..=u8::MAX).take(rules.houses_an_owner as usize);

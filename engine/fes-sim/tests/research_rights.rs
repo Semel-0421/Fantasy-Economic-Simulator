@@ -47,14 +47,6 @@ fn terms(sim: &Simulation, group: i32, (nation, tech): (i32, u8), key: &str) -> 
 }
 
 impl Lab {
-    /// A world in which every nation can work on food, which takes 25,000 points; that node.
-    fn at_food() -> (Self, u8) {
-        let mut lab = Self::new();
-        (0..2).for_each(|nation| know_one(&mut lab.sim, nation, "tools", 2));
-        let food = lab.tech("food", 2);
-        (lab, food)
-    }
-
     /// Fills the bar of a node and lets the week come in which it is finished.
     fn finish_by(&mut self, tech: u8, parts: &[(Giver, i64)]) -> Option<&Right> {
         for &(giver, points) in parts {
@@ -63,10 +55,6 @@ impl Lab {
         self.week();
         assert!(self.research().tree.finished(0, tech));
         right(&self.sim, 0, tech)
-    }
-
-    fn set_turn(&mut self, turn: i32) {
-        self.sim.context_mut().clock_mut().turn = turn;
     }
 
     /// The records of one run of the yearly tax in week `turn` in which `group` pays.

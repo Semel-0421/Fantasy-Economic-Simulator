@@ -50,3 +50,47 @@ Not run: the tests of `state_projects` and `share_capital`, whose code changed h
 
 - Era change: `open_farm` and the state share `Opening`, so `(method, first)` goes in there; the check for an unlearned kind belongs in `FarmLand::admits`. `investment.rs` has its own code for the stake of a new family; I left it alone.
 - `BuyFacility` (the player buys a facility from its group) leaves share rows as they are, so the house keeps its part under the new owner. G6 names only closing and auction.
+
+## Fit of Tasks 9 and 10 to era C and the building race
+
+On `claude/upbeat-brown-1057qd`, on top of rust-port `61c078a2` and the repair of the aid choice. Task 9 and P-h are three commits as they came (`5de6b999`, `55b38a43`, `1d416834`); they compile and pass clippy without a change. **The fit of Task 10 stands inside its moved commit** (`0993463c`, taken as `75dd6896`): alone it does not compile here, because it names `Founder::Owner` and `starting_method`, which era C removed. Then the first report and `7f96bc9d` as they came.
+
+### Where two sides met, and what I took
+
+| Place | Taken |
+|---|---|
+| `local_rule.rs` | The farm check stands in `validate`, `on_loaded` is gone; `Roads` and `roads_between` are `pub(crate)` (as `2cce96e0`) |
+| `sites.rs` | The code of K1-K2; `give_up` also clears the farm of a house |
+| `state_projects.rs`, what the state opens with | Era C whole: `NewWorkshop::of_state`, the later method only from what lies above the reserve's target, else the first from the reserve, `method_turn` |
+| `on_land.rs`, dearness | The usual price (era C), not the base price. This place had no conflict mark |
+| `on_land.rs`, `Opening` | Carries `method: Method` in place of `starting_method`; `open` sets `method_turn` and buys the first costs. The state and a house both open through it, there is no second copy |
+| `on_land.rs`, `NewLand::dearest` | Whether a type can start is asked of the caller, as a closure: the state asks `of_state`, a house its own choice |
+| `state_projects_seed_tests.rs` | Only the call changed (`opening`, then `Opening::open`) |
+| `tests/main.rs` | Only `lord_farm`; `long_run_report` of that branch does not exist here |
+
+### How a house chooses the method (`FarmLand::start`)
+
+- The founder is `Founder::Group` of the family of the place. Of the methods it may use there, with room by M5 and the machines on sale, it takes by `best_start` the one that earns most among those whose whole price (field still to pay, cash, first costs, stake) lies within the coins above the keep.
+- **Unlike the state, a house tries the methods between the newest and the first**, as `best_start` does for every private founder.
+- **Where it can pay none in full, the plan counts the type's first method**, and the house saves for that. So a house that has not the coins for the machines does not save for them; it takes the later method if it has the coins when it plans or opens. The plans do not say what a house saves for; this reading keeps "the first method needs neither" and changes no price of Task 10. Say so if it should save for the later one.
+- `next` (price), `Payback` (gain), `still_takes` and `open_farm` all go through this one function, so they mean the same method and the same coins.
+
+**If the machines have become dearer since the plan:** the method is chosen again in the week of the opening. The house pays the higher price if all its coins above the keep cover it. If not, it takes the next best method it can pay, at the end the first, and opens in the same week; no machine is bought, and what it had set aside beyond the price stays set aside. It never waits for a price to fall.
+
+**Where the place has no family:** the owner is founded with the farm, so the choice is made for `Founder::Group(-1)`, whom the code treats as an owner without a group; its stake joins the price.
+
+**A right that is kept:** `may_use` does not read the group today (patents are package D), so a right that one group keeps from another cannot be set up. The test uses the other thing that shuts an owner out: the only methods of a type belong to a node that is not finished.
+
+### Tests
+
+New in `lord_farm.rs`: `a_house_founds_as_its_owner_may` (machines there and paid: method 2, `method_turn` the week, 26 gears gone, coins conserved; one gear too few, one coin too few, or the method not known: method 1, none bought), `a_house_takes_the_next_best_method`, `a_full_place_gets_a_farm_of_the_first_method`, `a_right_the_owner_has_not_shuts_the_house_out`, `a_family_founded_with_the_farm_takes_the_best_method_too`, `the_price_of_a_farm_holds_from_the_plan_to_the_opening`, `dearer_gears_are_paid_from_above_the_keep_or_left`, `an_extractor_counts_the_harvest_of_the_method_it_pays_for`. They were written after the code. Two more for rules that no test held yet: `a_crop_whose_price_is_usual_is_not_dear` (usual, not base price) and, in `era_founding.rs`, `a_state_keeps_its_target_from_the_machines` (a later method only from above the reserve's target).
+
+**No expected value of an older test changed**, only signatures. Two helpers are new: `fiscal::systems_in` (a world that begins with a span of eras) and `Manor::living`.
+
+**Do the tests notice a fault?** Eleven small faults were put into `farm.rs`, `on_land.rs` and `state_projects.rs`, one at a time (another did not compile). Ten make a test fail, two of them only since the two tests above. One is noticed by none: that the state opens a type without first costs whatever its reserve holds (`first.total() == 0`). That line is era C's, unchanged.
+
+### Checks
+
+- `lord_farm`, `lord_works`, `era_founding`, `state_projects`, `method_change`, `investment`, `share_capital`, `subsid`, `local_rule`: 232 tests run, 232 passed. After `7f96bc9d`, `lord_farm` and `lord_works` again: 48 run, 48 passed.
+- `cargo fmt --all --check` and `cargo clippy -p fes-sim --all-targets --all-features -- -D warnings`: clean. All files touched stay under 1,000 lines.
+- Not run: the whole suite, any sweep, any long run (order).

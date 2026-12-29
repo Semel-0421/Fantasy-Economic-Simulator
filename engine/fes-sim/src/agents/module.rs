@@ -22,6 +22,7 @@ use crate::module::{Module, SimBuilder};
 use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable};
+use fes_data::database::GameDatabase;
 use std::sync::Arc;
 
 /// Registers the agents tables. Requires the world and economy modules; registers the production system.
@@ -42,14 +43,7 @@ impl Module for AgentsModule {
     fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
         let db = Arc::clone(&b.services.database);
         let seed = b.world.get::<SimClock>().seed;
-        let nodes = b.services.get::<NodeTable>();
-        let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
-        b.world.add(Research {
-            tree: ResearchTree::at_start(&db, nations),
-        })?;
-        b.world.add(TradeState::at_start(&db))?;
-        let methods = StartMethods::new(&db, nodes);
-        b.services.add(methods)?;
+        add_eras(b, &db)?;
         let nodes = b.services.get::<NodeTable>();
         let mut player = if db.config.world_prehistory_weeks > 0 {
             PlayerState::new(nodes)
@@ -124,6 +118,18 @@ impl Module for AgentsModule {
         b.world.add(books)?;
         register_systems(b)
     }
+}
+
+/// What is known and in trade, and by which methods the world starts.
+fn add_eras(b: &mut SimBuilder, db: &GameDatabase) -> Result<(), SimError> {
+    let nodes = b.services.get::<NodeTable>();
+    let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
+    let methods = StartMethods::new(db, nodes);
+    b.world.add(Research {
+        tree: ResearchTree::at_start(db, nations),
+    })?;
+    b.world.add(TradeState::at_start(db))?;
+    b.services.add(methods)
 }
 
 fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {

@@ -7,10 +7,12 @@ use crate::common::{
     on_tiles::{build, load, load_changed, start},
     set_market_offer,
 };
+use crate::lord_toll::take_in_a_nobles_land;
 use fes_core::testing::free_data_dir;
 use fes_core::{Fx, QualityGrade, WorldLevel};
 use fes_save::{read_save, write_save};
 use fes_sim::agents::development::StateProject;
+use fes_sim::agents::local_rule::toll::TollParts;
 use fes_sim::agents::migration_system::MigrationSystem;
 use fes_sim::agents::places::project_kind;
 use fes_sim::agents::production::lines::input_sources;
@@ -18,7 +20,7 @@ use fes_sim::agents::road_works::RoadPlan;
 use fes_sim::agents::roads::RoadSystem;
 use fes_sim::agents::sites::{can_supply, hands, open_site, promised, SiteSystem, WorkGivenUp};
 use fes_sim::agents::state_projects::StateProjectSystem;
-use fes_sim::agents::{BankState, DevelopmentState, FacilityTable, PlayerState};
+use fes_sim::agents::{BankState, DevelopmentState, FacilityTable, NobleState, PlayerState};
 use fes_sim::commands::places::BuildRoad;
 use fes_sim::economy::{HouseholdState, MarketStore};
 use fes_sim::pipeline::System;
@@ -271,6 +273,31 @@ fn a_harbour_buys_its_part_and_pays_its_hands() {
     let wages = yard.records().into_iter().find(|r| r.kind == Construction);
     assert_eq!(wages.unwrap().payee, Account::Households(yard.place));
     assert_eq!((yard.bid(STONE), yard.bid(LUMBER)), (0, 0));
+}
+
+/// Three tenths of a toll in a noble's land are not the state's to build with. A treasury that holds
+/// nothing else pays a week of work out of the other seven, and no work that costs a coin more.
+#[test]
+fn the_lords_part_of_the_week_builds_nothing() {
+    for (short, steps) in [(0, 1), (1, 0)] {
+        let mut yard = Yard::harbour();
+        yard.stock();
+        let material = 17 * yard.base(STONE) + 6 * yard.base(LUMBER);
+        let own = material + 31_250 - short;
+        let toll = (own..).find(|toll| toll - toll * 3 / 10 == own).unwrap();
+        yard.fund(toll);
+        let nation = yard.nation();
+        let house = take_in_a_nobles_land(&mut yard.sim, nation, toll) as usize;
+        yard.week();
+        assert_eq!(yard.site().steps, steps, "{short} short");
+        let part = toll - own;
+        let left = part + if steps == 0 { 31_250 - short } else { 0 };
+        assert_eq!(yard.purse(), left, "{short} short");
+        let held = yard.world_mut::<NobleState>().cash[house];
+        TollParts.execute(yard.sim.context_mut()).unwrap();
+        assert_eq!(yard.world_mut::<NobleState>().cash[house], held + part);
+        assert_eq!(yard.purse(), left - part);
+    }
 }
 
 #[test]

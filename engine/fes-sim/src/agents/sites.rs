@@ -3,6 +3,7 @@
 use super::banks::{pay_from_deposit, BankState};
 use super::buildings::BuildingState;
 use super::development::DevelopmentState;
+use super::local_rule::toll::unpaid_parts;
 use super::player::PlayerState;
 use super::production::lines::input_sources;
 use crate::context::{Services, SimContext};
@@ -111,19 +112,6 @@ fn deposit(world: &WorldState, services: &Services, place: i32) -> Option<(i32, 
     held.map(|&coins| (nation, coins))
 }
 
-/// The coins its builder can pay this week: the treasury's (K-f), or the player's deposit and purse
-/// (K-g).
-pub fn purse_left(world: &WorldState, services: &Services, work: &Work) -> i64 {
-    match payer(services.get(), work) {
-        Account::BankReserve(nation) => world.get::<BankState>().spendable(nation as usize),
-        Account::Player(continent) => {
-            let saved = deposit(world, services, work.from).map_or(0, |(_, coins)| coins);
-            saved + world.get::<PlayerState>().coins[continent as usize]
-        }
-        _ => 0,
-    }
-}
-
 /// `agents.sites`.
 pub struct SiteSystem;
 
@@ -147,11 +135,16 @@ impl System for SiteSystem {
         let open = sites.filter(|(_, site)| !site.is_done());
         let mut order: Vec<(i32, i32)> = open.map(|(work, site)| (work.from, site.id)).collect();
         order.sort_unstable();
+        if order.is_empty() {
+            return Ok(());
+        }
+        // No toll comes in while the sites buy.
+        let unpaid = unpaid_parts(&ctx.world, &ctx.services);
         for (_, id) in order {
             let works = ctx.world.get::<TileWorks>();
             let is_it = |work: &Work| work.site.as_ref().is_some_and(|site| site.id == id);
             let at = works.find_begun(is_it).expect("an open site");
-            if SiteWeek::new(ctx, at).pass()
+            if SiteWeek::new(ctx, at, &unpaid).pass()
                 >= ctx.services.database.config.buildings.site_idle_weeks
             {
                 give_up(ctx, at);
@@ -200,10 +193,12 @@ struct SiteWeek<'a> {
     payer: Account,
     bill: Bill,
     turn: i32,
+    /// By nation, the lords' parts of the week.
+    unpaid: &'a [i64],
 }
 
 impl<'a> SiteWeek<'a> {
-    fn new(ctx: &'a mut SimContext, at: usize) -> Self {
+    fn new(ctx: &'a mut SimContext, at: usize, unpaid: &'a [i64]) -> Self {
         let turn = ctx.turn();
         let nodes = ctx.services.get::<NodeTable>();
         let work = ctx.world.get::<TileWorks>().get(at);
@@ -216,6 +211,24 @@ impl<'a> SiteWeek<'a> {
             nodes,
             at,
             turn,
+            unpaid,
+        }
+    }
+
+    /// The coins its builder can pay this week: the treasury's (K-f) without the lords' parts,
+    /// or the player's deposit and purse (K-g).
+    fn purse_left(&self) -> i64 {
+        let world = &*self.world;
+        match self.payer {
+            Account::BankReserve(nation) => {
+                let nation = nation as usize;
+                (world.get::<BankState>().spendable(nation) - self.unpaid[nation]).max(0)
+            }
+            Account::Player(continent) => {
+                let saved = deposit(world, self.services, self.place).map_or(0, |(_, coins)| coins);
+                saved + world.get::<PlayerState>().coins[continent as usize]
+            }
+            _ => 0,
         }
     }
 
@@ -264,7 +277,7 @@ impl<'a> SiteWeek<'a> {
         }
         let bought = lacking.max(0) - missing;
         self.site_mut().got[i] += bought;
-        let funded = purse_left(self.world, self.services, self.work()) / cost;
+        let funded = self.purse_left() / cost;
         let bid = &mut self.world.get_mut::<MarketStore>().input_bid[nearest];
         let more = i64::from(missing).min(funded);
         *bid = MarketStore::clamp_to_non_negative_int(i64::from(*bid) + more);
@@ -297,7 +310,7 @@ impl<'a> SiteWeek<'a> {
 
     /// Buys up to `wanted` units that others offer there and has them hauled in.
     fn take(&mut self, source: &Source, wanted: i32) -> i32 {
-        let coins = purse_left(self.world, self.services, self.work());
+        let coins = self.purse_left();
         let units = i64::from(wanted).min(coins / source.cost()) as i32;
         if units <= 0 {
             return 0;
@@ -351,7 +364,7 @@ impl<'a> SiteWeek<'a> {
 
     /// Whether the purse holds so many coins; the player's deposit goes first.
     fn fund(&mut self, coins: i64) -> bool {
-        if purse_left(self.world, self.services, self.work()) < coins {
+        if self.purse_left() < coins {
             return false;
         }
         let Account::Player(continent) = self.payer else {

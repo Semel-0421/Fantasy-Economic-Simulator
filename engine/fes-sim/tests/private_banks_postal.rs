@@ -118,27 +118,33 @@ fn money_order_holds_the_coins_in_full() {
     let before = player.spendable(&ctx.world).unwrap();
     send_order(ctx, player, from, to, 300).expect("sent");
     assert_eq!(player.spendable(&ctx.world), Some(before - 303));
-    let transit = |sim: &Simulation| Account::PostalTransit(bank).spendable(sim.world());
-    assert_eq!(transit(&sim), Some(300));
+    let transit = Account::PostalTransit(bank);
+    assert_eq!(transit.spendable(sim.world()), Some(300));
+    // Merchants send orders of their own in the weeks that follow.
+    let waiting = |sim: &Simulation| {
+        let orders = sim.world().get::<MoneyOrders>();
+        let all = orders.from.iter().zip(&orders.amount);
+        let own = all.filter(|&(&from, _)| from == player);
+        own.map(|(_, &amount)| amount).collect::<Vec<_>>()
+    };
     assert_full_reserve(&sim, "an order under way");
     assert_conserved(&sim, "an order under way");
     assert_saved_and_loaded(&sim);
 
     for _ in 0..3 {
         sim.step().expect("step");
-        assert_eq!(transit(&sim), Some(300), "the player is not there");
+        assert_eq!(waiting(&sim), [300], "the player is not there");
+        assert_full_reserve(&sim, "an order that waits");
         assert_conserved(&sim, "an order that waits");
     }
     sim.context_mut().world.get_mut::<PlayerState>().node = to;
     sim.step().expect("step");
-    assert_eq!(transit(&sim), Some(0));
-    assert!(sim.world().get::<MoneyOrders>().amount.is_empty());
+    assert!(waiting(&sim).is_empty());
     let records = sim.world().journal.records();
     let mut collected = records
         .iter()
-        .filter(|r| r.payer == Account::PostalTransit(bank));
-    let collected = collected.next().map(|r| (r.payee, r.amount));
-    assert_eq!(collected, Some((player, 300)));
+        .filter(|r| r.payer == transit && r.payee == player);
+    assert_eq!(collected.next().map(|r| r.amount), Some(300));
     assert_full_reserve(&sim, "the order is paid out");
     assert_conserved(&sim, "the order is paid out");
 }

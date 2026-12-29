@@ -4,7 +4,7 @@ use super::{BillRoom, CreditStats};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
 use crate::agents::groups::KIND_GUILD;
-use crate::agents::merchants::coins_at_bank::own_coins;
+use crate::agents::merchants::coins_at_bank::{own_coins, top_up};
 use crate::agents::merchants::exits::credit::{may_take_credit, note_credit_loss, Refusals};
 use crate::agents::merchants::exits::estate::Lien;
 use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
@@ -392,6 +392,7 @@ pub(crate) fn pay_bill(
     bill: SecuredBill,
     amount: i64,
 ) -> i64 {
+    top_up(world, payer, amount);
     let principal = principal_due(bill, amount);
     let paid = transfer(world, payer, bill.lender, principal, TransferKind::Repay);
     paid + transfer(

@@ -12,7 +12,7 @@ use fes_data::defs::AidKind;
 fn margin(v: &mut Village) -> i64 {
     let (node, recipe) = (v.node, v.db.starting_recipe(v.def.index));
     with_investor(&mut v.sim, &v.db, |i| {
-        i.site_at(node).unit_margin(recipe, Terms::PLAIN)
+        i.site_at(node).unit_margin(recipe, Fx::ONE, Terms::PLAIN)
     })
 }
 

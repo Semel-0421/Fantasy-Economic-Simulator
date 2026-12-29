@@ -389,19 +389,12 @@ impl<'a> Fold<'a> {
 
     fn party(&self, account: Account, lane: Lane, index: usize) -> Party {
         let node = self.node_at(account, lane, index);
-        let represented = match account {
-            Account::ContractEscrow(id) => {
-                self.world
-                    .get::<crate::agents::ContractTable>()
-                    .intermediation
-                    .escrows[&id]
-                    .principal
-            }
+        let represented = match account.principal(self.world) {
             Account::RelocationCash(id) => Account::Group(
                 self.relocation_group(id)
                     .expect("existing relocation account"),
             ),
-            _ => account,
+            principal => principal,
         };
         Party {
             account,
@@ -424,20 +417,12 @@ impl<'a> Fold<'a> {
     }
 
     fn group_row(&self, account: Account, lane: Lane, index: usize) -> Option<usize> {
-        let account = match account {
-            Account::ContractEscrow(id) => {
-                self.world
-                    .get::<crate::agents::ContractTable>()
-                    .intermediation
-                    .escrows
-                    .get(&id)?
-                    .principal
-            }
+        let account = match account.principal(self.world) {
             Account::RequestEscrow(id) if id >= 0 => match poster_for_request_id(id) {
                 Poster::Facility(id) => Account::Facility(id),
-                Poster::Town(_) => return None,
+                Poster::Town(_) | Poster::Site(_) => return None,
             },
-            _ => account,
+            principal => principal,
         };
         let group = match account {
             // A guarantee reserve is the bank's own capital, set aside.

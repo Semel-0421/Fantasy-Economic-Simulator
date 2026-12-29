@@ -356,16 +356,22 @@ impl DetailedJob<'_> {
         paid
     }
 
-    /// The maker's part of the sealed goods among the collected rows, as they leave: from the coins
+    /// The maker's part of the sealed goods among the collected rows that leave now: from the coins
     /// of their owner or the row, as far as these go.
-    pub(in crate::agents::merchants) fn pay_makers(&mut self, row: usize, way: (i32, i32)) {
+    pub(in crate::agents::merchants) fn pay_makers(
+        &mut self,
+        row: usize,
+        way: (i32, i32),
+        leaves: impl Fn(&CargoLot) -> bool,
+    ) {
         let here = self.p.continent[u(way.0)];
         let names = self.g.names;
         let mut load = Departure::new(names, way, &self.s.board, row as i32);
         for index in self.x.rows.iter().map(|&index| u(index)) {
             let good = self.s.cargo_good[index];
             let key = (self.s.cargo_holder[index], good);
-            for lot in self.s.cargo_basis.lots(key, self.s.cargo_quantity[index]) {
+            let lots = self.s.cargo_basis.lots(key, self.s.cargo_quantity[index]);
+            for lot in lots.filter(&leaves) {
                 let payer = lot.title().unwrap_or(Self::merchant(row));
                 load.add((good, &lot), payer, self.bought_for(&lot, good, way.0));
             }

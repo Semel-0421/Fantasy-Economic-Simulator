@@ -6,6 +6,7 @@ use super::AgentTable;
 use crate::agents::credit::{Liens, PaidLot};
 use crate::agents::intermediation::carriage::carriages_by_row;
 use crate::agents::requests::RequestBoard;
+use crate::agents::sites::orders::receive;
 use crate::agents::{BankState, CargoTable, DevelopmentState, GroupTable, InputStore};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{HouseholdCash, MarketStore};
@@ -208,6 +209,9 @@ impl JobState {
         }
         for (cell, old, put) in s.town_deliveries {
             world.loss_evidence.consign_bought(cell, old, put);
+        }
+        for (site, good, units) in s.site_deliveries {
+            assert_eq!(receive(world, site, good, units), units);
         }
         for (key, lot) in s.cargo_losses {
             // V37, V48: a stolen lot releases its company-tax cost in the week of loss.

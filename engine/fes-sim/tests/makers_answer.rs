@@ -300,8 +300,9 @@ fn lay_out_a_farm(works: &mut Works) {
     open_site(&mut ctx.world, &ctx.services.database, work);
 }
 
-#[test]
-fn an_order_is_filled_before_a_site_of_the_place_buys() {
+/// A workshop beside a farm whose bill holds what it makes, in a world without that good, and the
+/// line of the bill.
+fn beside_a_farm() -> (Works, usize) {
     let part_of_a_farm = |db: &GameDatabase, base: i32| {
         let bill = &db.buildings.get(WorkKind::Farmland.key()).bill;
         bill.iter().position(|&(good, _)| good == base)
@@ -316,16 +317,56 @@ fn an_order_is_filled_before_a_site_of_the_place_buys() {
         }
     }
     lay_out_a_farm(&mut works);
+    (works, part)
+}
+
+fn got(works: &Works, part: usize) -> Vec<i32> {
+    let sites = works.sim.world().get::<TileWorks>().sites();
+    sites.map(|(_, site)| site.got[part]).collect()
+}
+
+#[test]
+fn an_order_is_filled_before_a_site_of_the_place_buys() {
+    let (mut works, part) = beside_a_farm();
     let buyer = works.workshop(30, 600);
-    works.order_of(Poster::Facility(buyer), Account::Facility(buyer), 30, 20);
+    let poster = Poster::Facility(buyer);
+    works.order_of(poster, Account::Facility(buyer), 30, 20);
     let turn = works.sim.context().turn();
     stage_output(&mut works.sim, works.f, turn, &[(works.good, 31)]);
     works.sim.step().unwrap();
-    let paid = works.paid(Poster::Facility(buyer), TransferKind::Purchase);
-    assert_eq!((works.open(), paid), (0, 600));
-    let sites = works.sim.world().get::<TileWorks>().sites();
-    let got: Vec<i32> = sites.map(|(_, site)| site.got[part]).collect();
-    assert_eq!(got, [1], "the site has what the order leaves");
+    let left = works
+        .sim
+        .world()
+        .get::<RequestBoard>()
+        .find(poster, works.good);
+    assert_eq!(
+        (left, works.paid(poster, TransferKind::Purchase)),
+        (None, 600)
+    );
+    assert_eq!(got(&works, part), [1], "the site has what the order leaves");
+}
+
+/// A member fills the order of a site from its output, as any order of the place.
+#[test]
+fn a_member_fills_the_order_of_a_site() {
+    let (mut works, part) = beside_a_farm();
+    let make = |works: &mut Works, units: i64| {
+        let turn = works.sim.context().turn();
+        stage_output(&mut works.sim, works.f, turn, &[(works.good, units)]);
+        works.sim.step().unwrap();
+    };
+    make(&mut works, 1);
+    let poster = Poster::Site(0);
+    let board = works.sim.world().get::<RequestBoard>();
+    let order = board.requests()[board.find(poster, works.good).expect("an order")];
+    assert!(order.open >= 5 && order.guild >= 0);
+    let had = got(&works, part)[0];
+    make(&mut works, 5);
+    assert_eq!(
+        works.paid(poster, TransferKind::SiteGoods),
+        5 * order.reward
+    );
+    assert_eq!(got(&works, part), [had + 5]);
 }
 
 #[test]

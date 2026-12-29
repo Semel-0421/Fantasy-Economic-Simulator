@@ -64,7 +64,7 @@ impl RequestBoard {
             .iter()
             .filter_map(|flight| match flight.poster {
                 Poster::Facility(id) => Some((id, flight.basis)),
-                Poster::Town(_) => None,
+                Poster::Town(_) | Poster::Site(_) => None,
             })
     }
 
@@ -88,6 +88,19 @@ impl RequestBoard {
             .filter(|f| f.poster == poster && f.good == good)
             .map(|f| f.qty)
             .sum()
+    }
+
+    /// Units of `good` that takers of the live entry hold for `poster` or that are on the road to
+    /// it, also those of an entry that has ended.
+    pub(crate) fn coming_to(&self, poster: Poster, good: i32) -> i64 {
+        let live = self.find(poster, good);
+        let reserved = live.map_or(0, |r| self.requests[r].reserved);
+        let is_loose = |f: &&Flight| {
+            let of_live = live.is_some_and(|r| f.request == r as i32);
+            f.poster == poster && f.good == good && !of_live
+        };
+        let loose = self.flights.iter().filter(is_loose);
+        reserved + loose.map(|f| f.qty).sum::<i64>()
     }
 
     /// Sends `qty` open units of request `r` on their way from `source`: they are reserved and the
@@ -200,7 +213,7 @@ impl RequestBoard {
     pub(super) fn write_flights(&self, w: &mut DotNetWriter<Vec<u8>>) {
         let _ = w.write_i32(self.flights.len() as i32);
         for f in &self.flights {
-            let (kind, id) = super::poster_parts(f.poster);
+            let (kind, id) = f.poster.parts();
             let _ = w.write_i32(f.request);
             let _ = w.write_i32(kind);
             let _ = w.write_i32(id);
@@ -227,13 +240,7 @@ impl RequestBoard {
         self.flights.clear();
         for _ in 0..count {
             let request = r.read_i32()?;
-            let kind = r.read_i32()?;
-            let id = r.read_i32()?;
-            let poster = match kind {
-                0 => Poster::Facility(id),
-                1 => Poster::Town(id),
-                _ => return Err(IoError::InvalidLength),
-            };
+            let poster = super::read_poster(r, version)?;
             let mut flight = Flight {
                 request,
                 poster,

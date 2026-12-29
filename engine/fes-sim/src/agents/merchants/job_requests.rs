@@ -8,7 +8,6 @@ use super::job_search::{trip_score, TripSearch};
 use crate::agents::bank_npc::internal_sale_basis;
 use crate::agents::cargo::CargoLot;
 use crate::agents::input_store::InputLot;
-use crate::agents::requests::settle::poster_account;
 use crate::agents::requests::{Poster, Request, RequestBoard};
 use crate::economy::markets::InventoryBasis;
 use crate::stats::{Account, TransferKind};
@@ -183,6 +182,7 @@ impl DetailedJob<'_> {
                 (room > 0).then_some(room)
             }
             Poster::Town(_) => (self.find_cell(q.node, q.good) >= 0).then_some(i64::MAX),
+            Poster::Site(_) => Some(i64::MAX),
         }
     }
 
@@ -409,6 +409,7 @@ impl DetailedJob<'_> {
         let units = match q.poster {
             Poster::Facility(f) => deliverable.min(self.s.input_store.room_under(u(f), q.good)),
             Poster::Town(_) => self.town_room(q.node, q.good, deliverable),
+            Poster::Site(_) => deliverable,
         };
         let coins = self.s.board.deliver(lot.request, units);
         let delivered = self.remove_cargo(a, q.good, units);
@@ -435,7 +436,8 @@ impl DetailedJob<'_> {
         }
     }
 
-    /// Books a lot the poster took and `value` of the coins its seller got; a facility stores it.
+    /// Books a lot the poster took and `value` of the coins its seller got; a facility stores it,
+    /// and a site has it from the end of the job.
     pub(super) fn receive_lot(
         &mut self,
         q: &Request,
@@ -443,8 +445,12 @@ impl DetailedJob<'_> {
         (good, lot): (i32, CargoLot),
         (value, paid): (i64, bool),
     ) {
-        let buyer = poster_account(q.poster, q.payer);
+        let builder = |site| self.g.buildings.builder(site);
+        let buyer = q.poster.account(q.payer, builder);
         let units = i64::from(lot.units);
+        if let Poster::Site(site) = q.poster {
+            self.s.site_deliveries.push((site, good, units));
+        }
         if let Poster::Facility(f) = q.poster {
             let internal = self.group_of(buyer);
             let internal = internal.filter(|&group| Some(group) == self.group_of(seller));

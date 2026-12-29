@@ -1,5 +1,6 @@
 use fes_core::det::det_hash;
 use fes_core::testing::free_data_dir;
+use fes_core::QualityGrade;
 use fes_data::database::{data_hash, hash_text, GameDatabase};
 use fes_data::{DataError, DataSource, FileDataSource, InMemoryDataSource, MapDef};
 use std::cell::RefCell;
@@ -321,4 +322,31 @@ fn aid_kind_follows_the_first_output() {
     assert_eq!(kind("goldsmith_e2"), AidKind::Quantity);
     assert_eq!(kind("grain_farm_e1"), AidKind::Quantity);
     assert_eq!(kind("bakery_e1"), AidKind::None);
+}
+
+#[test]
+fn an_order_asks_for_the_lowest_grade_made() {
+    use fes_core::QualityGrade::{Best, High, Low, Mid};
+    let goods = "key,category,base_price,base_demand,stage,era,tags\n\
+        ale,drink,10,4,product,1,consumer\nfish,food,10,4,product,1,consumer\n\
+        rune,food,10,4,product,1,consumer\n";
+    let recipes = "recipe,role,good,grade,qty\nbrew,out,ale,Mid,2\nbrew,out,ale,Low,1\n\
+        catch,out,fish,High,1\ncatch,out,fish,Mid,3\n";
+    let db = load_with(goods, &[("recipes.csv", recipes)]).unwrap();
+    let ordered = |key: &str, carried: &[QualityGrade]| {
+        let good = |&grade| db.try_get_good(key, grade).unwrap();
+        db.grade_to_order(carried.iter().map(good))
+            .map(|good| good.grade())
+    };
+    let all = [Low, Mid, High, Best];
+    assert_eq!(ordered("ale", &all), Some(Low));
+    assert_eq!(ordered("fish", &all), Some(Mid));
+    assert_eq!(
+        ordered("fish", &[Low, High]),
+        Some(High),
+        "carried and made"
+    );
+    assert_eq!(ordered("fish", &[Low, Best]), Some(Low), "none of the made");
+    assert_eq!(ordered("rune", &all), Some(Low), "nobody makes it");
+    assert_eq!(ordered("ale", &[]), None);
 }

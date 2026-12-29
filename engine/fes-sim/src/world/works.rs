@@ -219,21 +219,21 @@ impl TileWorks {
         &mut self.works[at]
     }
 
-    /// The lowest id no site has.
-    pub fn free_site(&self) -> i32 {
+    /// The lowest id no site has and that is not `kept`.
+    pub fn free_site(&self, kept: impl Fn(i32) -> bool) -> i32 {
         let taken: BTreeSet<i32> = self.sites().map(|(_, site)| site.id).collect();
-        (0..).find(|id| !taken.contains(id)).expect("a free id")
+        let is_free = |&id: &i32| !taken.contains(&id) && !kept(id);
+        (0..).find(is_free).expect("a free id")
+    }
+
+    pub(crate) fn site_mut(&mut self, id: i32) -> Option<&mut Site> {
+        let mut sites = self.works.iter_mut().filter_map(|work| work.site.as_mut());
+        sites.find(|site| site.id == id)
     }
 
     pub fn sites(&self) -> impl Iterator<Item = (&Work, &Site)> {
         let works = self.works.iter();
         works.filter_map(|work| Some((work, work.site.as_ref()?)))
-    }
-
-    /// What the open sites of these works still need.
-    pub fn promised(&self, of: impl Fn(&Work) -> bool) -> i64 {
-        let sites = self.sites().filter(|(work, _)| of(work));
-        sites.map(|(_, site)| site.promised()).sum()
     }
 
     /// A begun work is given up.

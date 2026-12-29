@@ -1,7 +1,7 @@
 //! Which merchant guild insures a trip (dispositions design 7.7, U1; regional guilds MG3).
 use super::groups::{GroupTable, GuildMembershipTable};
 use super::intermediation::tax_books::purse_currency;
-use super::regional_guilds::{guild_region, GuildIndex};
+use super::regional_guilds::guild_region;
 use super::trade_books::TradeBooks;
 use crate::context::Services;
 use crate::economy::settlement::exchange::{principal_within, ExchangeBudget};
@@ -55,46 +55,60 @@ pub struct InsuredTrip {
 #[derive(Clone, Debug, Default)]
 pub struct GuildOffers(Vec<Option<i64>>);
 
+/// The part of the standard premium that a guild asks now, as in `GuildOffers`.
+fn asked_now(world: &WorldState, rules: &DispositionRules, guild: usize) -> Option<i64> {
+    let groups = world.get::<GroupTable>();
+    let books = world.try_get::<TradeBooks>();
+    let (step, reserve) = books.map_or((0, 0), |books| books.insurance_of(guild));
+    let able = groups.is_merchant_guild(guild) && groups.cash[guild] >= reserve;
+    let off = rules.premium_step_permille.saturating_mul(step);
+    able.then(|| WHOLE.saturating_sub(off).max(0))
+}
+
+/// The guild that asks least of those at the `ends` of the trip (-1 for none) and the traveller's
+/// own, which wins a tie; else the lower row does.
+fn cheapest(
+    asks: impl Fn(i32) -> Option<i64>,
+    ends: [i32; 2],
+    own: Option<Membership>,
+    can_be_paid: impl Fn(&Insurer) -> bool,
+) -> Option<Insurer> {
+    let own = own.map(|own| (own.guild, own.pays_permille, false));
+    let ends = ends.map(|guild| (guild, WHOLE, true));
+    let offers = own
+        .into_iter()
+        .chain(ends)
+        .filter(|&(guild, ..)| guild >= 0)
+        .filter_map(|(guild, pays, other)| {
+            let insurer = Insurer {
+                account: Account::Group(guild),
+                premium_permille: asks(guild)? * pays / WHOLE,
+            };
+            let rank = (insurer.premium_permille, other, guild);
+            can_be_paid(&insurer).then_some((rank, insurer))
+        });
+    let least = offers.min_by_key(|&(rank, _)| rank);
+    least.map(|(_, insurer)| insurer)
+}
+
 impl GuildOffers {
     pub fn now(world: &WorldState, rules: &DispositionRules) -> Self {
-        let groups = world.get::<GroupTable>();
-        let books = world.try_get::<TradeBooks>();
-        let offer = |guild: usize| {
-            let (step, reserve) = books.map_or((0, 0), |books| books.insurance_of(guild));
-            let able = groups.is_merchant_guild(guild) && groups.cash[guild] >= reserve;
-            let off = rules.premium_step_permille.saturating_mul(step);
-            able.then(|| WHOLE.saturating_sub(off).max(0))
-        };
-        Self((0..groups.count()).map(offer).collect())
+        let guilds = 0..world.get::<GroupTable>().count();
+        Self(guilds.map(|guild| asked_now(world, rules, guild)).collect())
     }
 
     fn asks(&self, guild: i32) -> Option<i64> {
         *self.0.get(guild as usize)?
     }
 
-    /// The guild that asks least of those at the `ends` of the trip (-1 for none) and the
-    /// traveller's own, which wins a tie; else the lower row does.
+    /// The insurer of a trip among these offers.
     pub(crate) fn cheapest(
         &self,
         ends: [i32; 2],
         own: Option<Membership>,
         can_be_paid: impl Fn(&Insurer) -> bool,
     ) -> Option<Insurer> {
-        let own = own.map(|own| (own.guild, own.pays_permille, false));
-        let ends = ends.map(|guild| (guild, WHOLE, true));
-        let offers = own
-            .into_iter()
-            .chain(ends)
-            .filter_map(|(guild, pays, other)| {
-                let insurer = Insurer {
-                    account: Account::Group(guild),
-                    premium_permille: self.asks(guild)? * pays / WHOLE,
-                };
-                let rank = (insurer.premium_permille, other, guild);
-                can_be_paid(&insurer).then_some((rank, insurer))
-            });
-        let least = offers.min_by_key(|&(rank, _)| rank);
-        least.map(|(_, insurer)| insurer)
+        cheapest(|guild| self.asks(guild), ends, own, can_be_paid)
     }
 
     #[cfg(feature = "testing")]
@@ -118,14 +132,14 @@ pub fn trip_insurer(
 ) -> Option<Insurer> {
     let nodes = services.get::<NodeTable>();
     let config = &services.database.config;
-    let guilds = GuildIndex::of(world.get());
+    let groups = world.get::<GroupTable>();
     let ends = [trip.from, trip.to].map(|place| {
-        let guild = guilds.merchants(guild_region(nodes, place));
+        let guild = groups.merchant_guild_of(guild_region(nodes, place));
         guild.unwrap_or(-1)
     });
     let home = node_currency(nodes, trip.from);
-    let offers = GuildOffers::now(world, &config.dispositions);
-    offers.cheapest(ends, trip.own, |insurer| {
+    let asks = |guild| asked_now(world, &config.dispositions, guild as usize);
+    cheapest(asks, ends, trip.own, |insurer| {
         let there = purse_currency(world, nodes, insurer.account).unwrap_or(home);
         let reserve = || {
             let live = Account::InternationalReserve(there).spendable(world);
@@ -164,10 +178,10 @@ pub fn player_membership(world: &WorldState, services: &Services) -> Option<Memb
     let config = &services.database.config;
     let turn = world.get::<SimClock>().turn;
     let paid = world.get::<GuildMembershipTable>();
-    let offers = GuildOffers::now(world, &config.dispositions);
+    let asks = |guild| asked_now(world, &config.dispositions, guild as usize);
     let own = paid.guild.iter().copied();
     let own = own.filter(|&guild| paid.is_member(guild, turn));
-    let least = own.filter_map(|guild| Some((offers.asks(guild)?, guild)));
+    let least = own.filter_map(|guild| Some((asks(guild)?, guild)));
     least.min().map(|(_, guild)| Membership {
         guild,
         pays_permille: WHOLE - config.guild_insurance_discount.mul_int(WHOLE),

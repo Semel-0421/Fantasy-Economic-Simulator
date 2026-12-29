@@ -151,7 +151,7 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         };
         let exchange = (from != to).then_some((from, to));
         let units = exchange.map_or(units, |pair| {
-            b.fx.reserve_fill(b.cash, buyer, lot.owner, pair, price, units)
+            b.fx.reserve_fill(b.cash, (payer, lot.owner), pair, price, units)
         });
         if units == 0 {
             continue;

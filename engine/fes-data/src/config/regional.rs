@@ -19,6 +19,13 @@ whole_number_rules! {
     name_charter_fee: i64 = 0, 0..=1_000_000_000, "name.charter_fee";
     /// What the maker gets of the shelf price of its sealed goods when they leave the region.
     name_maker_permille: i64 = 100, 0..=1000, "name.maker_permille";
+    /// What strangers to its region want of a name, on top of their ordinary wish for the good.
+    name_want_permille: i64 = 100, 0..=1000, "name.want_permille";
+    /// How many weeks of that wish on the shelf take the premium away.
+    name_cover_weeks: i64 = 4, 1..=52, "name.cover_weeks";
+    /// The highest premium on a name of an open guild and of a closed one.
+    name_premium_open_permille: i64 = 150, 0..=1000, "name.premium_open_permille";
+    name_premium_closed_permille: i64 = 300, 0..=1000, "name.premium_closed_permille";
     /// Weeks until an entry of the board is read across the sea.
     board_sea_weeks: i64 = 4, 1..=52, "board.sea_weeks";
     /// Orders a place may have open; the last one is kept for a necessity.

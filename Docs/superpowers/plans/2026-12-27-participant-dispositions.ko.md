@@ -534,6 +534,8 @@ pub fn fault_forecast(books: &TradeBooks, carrier: i32, cargo_value: i64) -> Car
 
 ### 과제 14: 모든 규칙을 함께, 그리고 문서
 
+**[Lead 12-30]** 과제 14는 지역 길드 계획의 과제 R17과 함께, 그 계획의 묶음 G 다음에 한 묶음으로 짓는다. 두 과제가 똑같이 적은 세 가지 확인은 두 계획의 규칙을 모두 켠 세계에서 한 번만 쓰고, 어느 쪽의 시험도 빼지 않는다.
+
 **파일:** 새로 만들기 `tests/dispositions_world.rs`. 고치기 `views/dispositions.rs`, `Docs/GDD/03_Decisions.md`, 설계서 8절에 적힌 문서들, 결정 기록.
 
 - 이제 보여 줄 값에 담기는 것: 장소의 가문과 왕은 두 유형, 통행세 단계, 감세 단계, 진행 중인 공사. 은행, 길드, 도매상은 유형과 단계. 나라는 왕실과 귀족에게 진 빚(`state_loans::owed`). 운송업자는 기록.

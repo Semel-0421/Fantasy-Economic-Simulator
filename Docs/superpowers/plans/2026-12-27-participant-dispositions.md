@@ -534,6 +534,8 @@ pub fn fault_forecast(books: &TradeBooks, carrier: i32, cargo_value: i64) -> Car
 
 ### Task 14: All rules together, texts
 
+**[Lead 12-30]** Task 14 is built together with task R17 of the regional guilds plan, as one package after its package G. The three checks both tasks name are written once, on the world with the rules of both plans on; no test of either is dropped.
+
 **Files:** create `tests/dispositions_world.rs`; modify `views/dispositions.rs`, `Docs/GDD/03_Decisions.md`, the texts named in section 8 of the spec, the decision log.
 
 - The view now holds, for the house of a place and the king: both types, toll step, relief step, work under way; for a bank, guild and wholesaler: type and step; for a nation: what it owes the crown and the nobles (`state_loans::owed`); for a carrier: its record.

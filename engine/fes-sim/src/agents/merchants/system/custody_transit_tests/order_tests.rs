@@ -10,6 +10,7 @@ use crate::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
 use crate::agents::FacilityTable;
 use crate::stats::transfer;
 use crate::testing::company_tax::{put_under_company, revenue_and_fees};
+use crate::testing::requests::make_semi;
 use fes_core::GoodId;
 
 const MAKER: Account = SentByFacility::OWNER;
@@ -46,6 +47,7 @@ fn order(ctx: &mut SimContext, (node, good): (i32, i32), guild: i32) {
         deadline: 50,
     };
     enter(world, new, guild, &[(payer, REWARD)]).expect("a paid order");
+    make_semi(&mut ctx.services, good);
 }
 
 /// The units still wanted, the coins facility 0 got for the others, and the luxury tax on them.

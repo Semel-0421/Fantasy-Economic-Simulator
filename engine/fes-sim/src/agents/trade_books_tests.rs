@@ -10,6 +10,7 @@ use crate::economy::{HouseholdCash, MarketStore};
 use crate::schedule::TierSchedule;
 use crate::seasons::sold_out::WeekDemand;
 use crate::stats::{Account, Record, TransferKind};
+use crate::testing::eras::set_base_price;
 use crate::world::{node_currency, NodeTable};
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
@@ -53,11 +54,8 @@ impl Market {
         for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
             markets.withdraw_owned(cell, lot.owner, lot.units);
         }
-        (
-            markets.price[cell],
-            markets.good_base_price[good as usize],
-            markets.good_base_demand[good as usize],
-        ) = (PRICE, PRICE, 0);
+        set_base_price(markets, good, PRICE);
+        (markets.price[cell], markets.good_base_demand[good as usize]) = (PRICE, 0);
         let homes = ctx.world.get_mut::<HouseholdCash>();
         homes.cash[payer] = 1_000_000;
         homes.pending_units[cell] = 100;

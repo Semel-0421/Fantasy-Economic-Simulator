@@ -8,6 +8,7 @@ use fes_sim::agents::{CargoTable, GroupTable, PlayerState};
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::economy::{HouseholdCash, HouseholdState, MarketStore, PricingSystem};
 use fes_sim::stats::{transfer, Account, PlayerSaleCost, TransferKind};
+use fes_sim::testing::eras::set_base_price;
 use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
 use fes_sim::{Command, CommandResult, Simulation, System, WorldState};
 
@@ -113,7 +114,7 @@ fn voluntary_bids_require_funded_resale_demand_and_a_margin() {
     markets.good_base_demand[good as usize] = 0; // Recent player purchases alone are not retail demand.
     assert_declined(&mut sim, &sale);
     let markets = sim.context_mut().world.get_mut::<MarketStore>();
-    markets.good_base_price[good as usize] = 10_000;
+    set_base_price(markets, good, 10_000);
     markets.good_base_demand[good as usize] = 100;
     markets.price[cell] = 100; // A market at this price or under gets no bid.
     assert_declined(&mut sim, &sale);
@@ -163,7 +164,7 @@ fn village_shortfall_funds_only_units_it_can_buy_at_the_reachable_city() {
     let for_sale = market.try_find_cell(city as usize, good).unwrap();
     market.good_base_demand.fill(0);
     market.good_base_demand[good as usize] = 100;
-    market.good_base_price[good as usize] = 10_000;
+    set_base_price(market, good, 10_000);
     market.price[at_home] = 5_000;
     market.price[for_sale] = 10_000;
     let cash = ctx.world.get::<HouseholdCash>().cash[village as usize];
@@ -282,7 +283,7 @@ fn accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins() {
     let buyer = Account::Group(ctx.world.get_mut::<GroupTable>().add_wholesaler(market));
     fund(&mut ctx.world, Account::Households(market), buyer, 10_000);
     let markets = ctx.world.get_mut::<MarketStore>();
-    markets.good_base_price[good as usize] = 1_464;
+    set_base_price(markets, good, 1_464);
     markets.good_base_demand[good as usize] = 100;
     markets.price[cell] = 1_464; // The local bid is 1,364 coins, worth 1,500.4 against the 1,500 of the contract.
     let currency = ctx.world.get_mut::<CurrencyState>();

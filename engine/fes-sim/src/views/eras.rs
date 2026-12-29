@@ -1,12 +1,10 @@
 //! The methods a workshop of the player's can work by (era change C2).
 use crate::agents::eras::{MethodChange, NoChange};
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
-use crate::agents::production::lines::GoodsUsed;
 use crate::agents::recipe_profit::{RecipeSite, Terms};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use fes_data::defs::Method;
-use std::borrow::Cow;
 
 /// One method of a workshop's type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,12 +48,8 @@ pub fn method_view(ctx: &SimContext, facility: i32) -> Vec<MethodView> {
 /// What workshop `f` would earn a week by `method`, its upkeep paid.
 fn weekly_gain(ctx: &SimContext, f: usize, method: Method) -> i64 {
     let (db, facilities) = (&ctx.services.database, ctx.world.get::<FacilityTable>());
-    let (node, recipe) = (facilities.node[f], &db.recipes[method.recipe]);
-    let here = (0..facilities.count()).filter(|&row| facilities.node[row] == node);
-    let rows: Vec<i32> = here.map(|row| row as i32).collect();
-    let used = GoodsUsed::after_change(db, facilities, &rows, (f, recipe));
-    let reads = (&ctx.world, &ctx.services);
-    let site = RecipeSite::new(reads, db, (node, ctx.turn()), Cow::Owned(used));
+    let recipe = &db.recipes[method.recipe];
+    let site = RecipeSite::after_change((&ctx.world, &ctx.services), (f, recipe));
     let def = &db.facilities[facilities.def_index[f] as usize];
     site.weekly_gain(def, recipe, facilities.level[f], Terms::PLAIN)
 }

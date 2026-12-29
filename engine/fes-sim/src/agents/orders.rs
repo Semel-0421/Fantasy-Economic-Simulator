@@ -203,10 +203,10 @@ pub struct MerchantTripStats {
 }
 
 /// What makers selling at each market plan to make (C# `DemandForecast`, `agents.demand_forecast`,
-/// version 3); every column is per market cell.
+/// version 4); every column is per market cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DemandForecast {
-    /// Raw Fx: the share of capacity the busiest factories selling there run at.
+    /// Raw Fx: the share of capacity the busiest makers selling there run at for the good sold.
     pub plan: Vec<i64>,
     /// Units factories made this quarter.
     pub produced: Vec<i64>,
@@ -221,30 +221,109 @@ pub struct DemandForecast {
 /// What the makers of one recipe at one market plan, raw Fx.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RecipePlan {
-    /// The share of capacity they run at.
-    pub plan: i64,
+    /// The share of capacity planned for what a founder asks for: the machine alone where they
+    /// make one, else all they make (era change N3).
+    pub asked: i64,
+    /// The share planned for the rest of what makers of a machine make; `asked` for others.
+    pub rest: i64,
     /// The share they would sell, which the least plan does not lift.
     pub used: i64,
 }
 
 impl RecipePlan {
-    /// A saved row: cell, recipe, plan, use.
+    /// A saved row of version 3: cell, recipe, plan, use.
     const ROW_BYTES: usize = 4 + 4 + 8 + 8;
+
+    /// Makers that run for all they make.
+    pub fn new(plan: i64, used: i64) -> Self {
+        Self {
+            asked: plan,
+            rest: plan,
+            used,
+        }
+    }
+
+    /// Makers of a machine and of a rest.
+    pub fn of_machine(machine: Self, rest: Self) -> Self {
+        Self {
+            asked: machine.asked,
+            rest: rest.asked,
+            used: machine.used.max(rest.used),
+        }
+    }
+
+    /// The share of capacity they run at: for the machine or for the rest, whichever the market
+    /// wants more.
+    pub fn plan(&self) -> i64 {
+        self.asked.max(self.rest)
+    }
 }
 
 impl DemandForecast {
     /// The plan of a cell without a maker: full capacity.
     pub(crate) const START_PLAN: i64 = Fx::ONE_RAW;
 
-    /// What a maker of `recipe` that sells at `cell` plans: as the others of its recipe there, or
-    /// as the busiest maker of the cell. One that makes machines does not wait for what else the
-    /// cell sells (era change N3).
+    /// What a maker of `recipe` that sells at `cell` plans: the greater of what is asked for and of
+    /// the rest it makes.
     pub fn plan_of(&self, db: &GameDatabase, cell: usize, recipe: usize) -> i64 {
-        match self.by_recipe.get(&(cell as i32, recipe as u32)) {
-            Some(own) => own.plan,
-            None if db.machine_output(recipe).is_some() => Self::START_PLAN,
+        let makers = RecipePlan {
+            asked: self.asked_plan(db, cell, recipe),
+            rest: self.rest_plan(db, cell, recipe),
+            ..RecipePlan::default()
+        };
+        makers.plan()
+    }
+
+    /// The plan a founder looks at: as the others there (`asked_there`), or as the busiest maker of
+    /// the cell. One that makes machines does not wait for what else the cell sells (era change
+    /// N3).
+    pub fn asked_plan(&self, db: &GameDatabase, cell: usize, recipe: usize) -> i64 {
+        let first = || match db.machine_made(recipe) {
+            Some(_) => Self::START_PLAN,
             None => self.plan[cell],
+        };
+        self.asked_there(db, cell, recipe).unwrap_or_else(first)
+    }
+
+    /// The plan for what a maker of `recipe` sells beside a machine: as the others of its recipe,
+    /// or that of `cell` unless the machine is sold there.
+    pub(crate) fn rest_plan(&self, db: &GameDatabase, cell: usize, recipe: usize) -> i64 {
+        let own = self.by_recipe.get(&(cell as i32, recipe as u32));
+        own.map_or_else(
+            || match db.machine_output(recipe) {
+                Some(0) => 0,
+                _ => self.plan[cell],
+            },
+            |own| own.rest,
+        )
+    }
+
+    /// What the makers of `recipe` at `cell` plan of what is asked for, else the busiest who make
+    /// the same machine by another; `None` where there are neither.
+    pub(crate) fn asked_there(&self, db: &GameDatabase, cell: usize, recipe: usize) -> Option<i64> {
+        let cell = cell as i32;
+        if let Some(own) = self.by_recipe.get(&(cell, recipe as u32)) {
+            return Some(own.asked);
         }
+        let machine = db.machine_made(recipe)?;
+        let rows = self.by_recipe.range((cell, 0)..=(cell, u32::MAX));
+        let alike =
+            rows.filter(|(&(_, other), _)| db.machine_made(other as usize) == Some(machine));
+        alike.map(|(_, makers)| makers.asked).max()
+    }
+
+    /// Whether the rows by recipe are of these markets and of `recipes`, and every plan is between
+    /// nothing and full capacity.
+    pub(crate) fn rows_are_sound(&self, recipes: usize) -> bool {
+        let is_row = |&(cell, recipe): &(i32, u32)| {
+            let is_cell = usize::try_from(cell).is_ok_and(|cell| cell < self.plan.len());
+            is_cell && (recipe as usize) < recipes
+        };
+        let is_share = |share: &i64| (0..=Fx::ONE_RAW).contains(share);
+        let planned = |own: &RecipePlan| [own.asked, own.rest, own.used].iter().all(is_share);
+        self.plan.iter().all(is_share)
+            && self.by_recipe.keys().all(is_row)
+            && self.by_recipe.values().all(planned)
     }
 
     pub fn new(cells: usize) -> Self {
@@ -265,7 +344,7 @@ impl Component for DemandForecast {
     }
 
     fn version(&self) -> i32 {
-        3
+        4
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -278,12 +357,16 @@ impl Component for DemandForecast {
         for (&(cell, recipe), own) in &self.by_recipe {
             w.write_i32(cell).unwrap();
             w.write_u32(recipe).unwrap();
-            w.write_i64(own.plan).unwrap();
+            w.write_i64(own.asked).unwrap();
             w.write_i64(own.used).unwrap();
+            w.write_i64(own.rest).unwrap();
         }
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        if !(1..=self.version()).contains(&version) {
+            return Err(IoError::InvalidLength);
+        }
         read_col(r, &mut self.plan)?;
         read_col(r, &mut self.produced)?;
         if version >= 2 {
@@ -303,8 +386,16 @@ impl Component for DemandForecast {
         }
         for _ in 0..count {
             let key = (r.read_i32()?, r.read_u32()?);
-            let (plan, used) = (r.read_i64()?, r.read_i64()?);
-            self.by_recipe.insert(key, RecipePlan { plan, used });
+            let mut own = RecipePlan::new(r.read_i64()?, r.read_i64()?);
+            // Before version 4 makers of machines ran for them alone.
+            if version >= 4 {
+                own.rest = r.read_i64()?;
+            }
+            let last = self.by_recipe.last_key_value();
+            if last.is_some_and(|(&last, _)| last >= key) {
+                return Err(IoError::InvalidLength);
+            }
+            self.by_recipe.insert(key, own);
         }
         Ok(())
     }

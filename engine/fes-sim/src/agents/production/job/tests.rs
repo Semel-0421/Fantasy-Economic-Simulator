@@ -98,10 +98,10 @@ fn run_recipe(
         (vec![0; good_count], vec![0], vec![0], vec![0]);
     let mut markets = MarketStore::new(1, good_count, good_count);
     markets.price = vec![10, 20];
-    markets.good_base_price = vec![4, 8];
+    markets.good_usual_price = vec![4, 8];
     if let Some(price) = second_output_price {
         markets.price.push(price);
-        markets.good_base_price.push(6);
+        markets.good_usual_price.push(6);
     }
 
     let mut observed = Vec::new();

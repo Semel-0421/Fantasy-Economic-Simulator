@@ -124,6 +124,7 @@ impl GameDatabase {
         db.era_scales = era_scales::load(tables.eras.as_ref(), &db)?;
         db.load_tag_vocabulary(tables.specialties.as_ref())?;
         db.load_recipes_and_facilities(tables.recipes.as_ref(), tables.facilities.as_ref())?;
+        db.check_machine_makers()?;
         db.techs = research::load(tables.research.as_ref(), &db)?;
         research::check(&db)?;
         db.load_events(tables.events.as_ref())?;
@@ -146,12 +147,7 @@ impl GameDatabase {
         self.facilities.iter().filter(|def| def.era <= self.era())
     }
 
-    /// The era of the method that a new workshop of a type is built for.
-    pub fn starting_method(&self, def: i32) -> u8 {
-        self.facilities[def as usize].method(self.era()).era
-    }
-
-    /// The recipe of `starting_method`.
+    /// The recipe a type runs by the newest method of the era in use.
     pub fn starting_recipe(&self, def: i32) -> &RecipeDef {
         &self.recipes[self.facilities[def as usize].method(self.era()).recipe]
     }
@@ -173,6 +169,12 @@ impl GameDatabase {
             machines().any(|(good, _)| good.base_index() == line.good.base_index())
         };
         self.recipes[recipe].outputs.iter().position(is_machine)
+    }
+
+    /// The machine a recipe makes, as a base good.
+    pub fn machine_made(&self, recipe: usize) -> Option<i32> {
+        let output = self.machine_output(recipe)?;
+        Some(self.recipes[recipe].outputs[output].good.base_index())
     }
 
     /// The research nodes of eras 2 to the last one held, in file order.
@@ -709,6 +711,19 @@ impl GameDatabase {
             rows.exclusive.insert(base_index);
         }
         Ok(())
+    }
+
+    /// What a maker of machines makes beside them is read from its first output.
+    fn check_machine_makers(&self) -> Result<(), DataError> {
+        let is_wrong =
+            |&r: &usize| self.recipes[r].outputs.len() > 1 && self.machine_output(r) == Some(0);
+        let Some(wrong) = (0..self.recipes.len()).find(is_wrong) else {
+            return Ok(());
+        };
+        Err(bad(format!(
+            "recipes.csv: recipe '{}' makes a machine before its other goods.",
+            self.recipes[wrong].key
+        )))
     }
 
     /// A Primary facility may put out an exclusive good only on exactly its tag; a works of a

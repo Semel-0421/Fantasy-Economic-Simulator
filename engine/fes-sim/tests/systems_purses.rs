@@ -77,7 +77,7 @@ fn check_retail_payment(seller: fes_sim::stats::Account, listed: i32, coins: i64
     let good = m.cell_good[cell] as usize;
     let category = m.good_category[good];
     m.good_base_demand[good] = 100_000;
-    m.good_base_price[good] = 10;
+    fes_sim::testing::eras::set_base_price(m, good as i32, 10);
     m.price[cell] = 10;
     // Anonymous legacy quantities cannot be offered by a live seller.
     m.stock[cell] = 100;

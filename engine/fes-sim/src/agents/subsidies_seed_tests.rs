@@ -1,5 +1,6 @@
 //! A subsidised producer that needs seed opens only where its seed is in reach, and buys it.
 use super::*;
+use crate::agents::asset_prices::land_price;
 use crate::agents::investment::right_tests::MineSite;
 use crate::agents::production::seed::tests::{
     clear_shelves, coins, goods, held_seed, stage, Stage,
@@ -7,7 +8,7 @@ use crate::agents::production::seed::tests::{
 use crate::agents::BankState;
 use crate::context::SimContext;
 
-fn opener<T>(ctx: &mut SimContext, act: impl FnOnce(&mut Opener) -> T) -> T {
+pub(super) fn opener<T>(ctx: &mut SimContext, act: impl FnOnce(&mut Opener) -> T) -> T {
     let s = &ctx.services;
     let mut count = Vec::new();
     let mut o = Opener {
@@ -40,9 +41,9 @@ fn a_subsidised_farm_stands_only_with_seed_and_buys_it() {
     let db = std::sync::Arc::clone(&ctx.services.database);
     let def = Opener::producer_of((&ctx.world, &db), nation, good)
         .expect("a producer of the seed's good");
-    let (site, seed) = opener(ctx, |o| o.site(nation, def, 0));
-    assert!(site >= 0, "the village with seed on sale is a site");
-    assert!(seed.seed > 0, "the site's seed is priced");
+    let site = opener(ctx, |o| o.site(nation, def, 0));
+    let site = site.expect("the village with seed on sale is a site");
+    assert!(site.first.seed > 0, "the site's seed is priced");
     let (coins_before, goods_before) = (coins(ctx), goods(ctx, good));
     let f = ctx.world.get::<FacilityTable>().count();
     let policy = SubsidyPolicy {
@@ -56,8 +57,8 @@ fn a_subsidised_farm_stands_only_with_seed_and_buys_it() {
     assert_eq!(coins(ctx), coins_before);
     assert_eq!(goods(ctx, good), goods_before);
     clear_shelves(ctx, good);
-    let (site, _) = opener(ctx, |o| o.site(nation, def, 0));
-    assert_eq!(site, -1, "no seed in reach: no site");
+    let site = opener(ctx, |o| o.site(nation, def, 0));
+    assert_eq!(site, None, "no seed in reach: no site");
 }
 
 /// The money test counts the seed: a site stands when the state's excess is exactly the cost,
@@ -79,17 +80,17 @@ fn a_subsidised_site_needs_the_money_for_its_seed_to_the_coin() {
     let def = Opener::producer_of((&ctx.world, &db), nation, good)
         .expect("a producer of the seed's good");
     let excess = state_excess(&ctx.world, nodes, banks, &db.config, nation);
-    let (site, seed) = opener(ctx, |o| o.site(nation, def, 0));
-    let coins = seed.total();
-    assert!(site >= 0 && coins > 0);
+    let site = opener(ctx, |o| o.site(nation, def, 0)).expect("a site");
+    let coins = site.first.total();
+    assert!(coins > 0);
     let nodes = ctx.services.get::<NodeTable>();
-    let plot = land_price(&ctx.world, nodes, &db.config, site as usize);
+    let plot = land_price(&ctx.world, nodes, &db.config, site.node as usize);
     let cost = excess - plot - coins;
-    assert_eq!(opener(ctx, |o| o.site(nation, def, cost)), (site, seed));
-    let (short, _) = opener(ctx, |o| o.site(nation, def, cost + 1));
-    assert_ne!(short, site, "one coin short of the seed: not this site");
-    let (unseeded, _) = opener(ctx, |o| o.site(nation, def, cost + coins));
-    assert_ne!(unseeded, site, "the cost and the plot alone are not enough");
+    assert_eq!(opener(ctx, |o| o.site(nation, def, cost)), Some(site));
+    let mut at = |cost| opener(ctx, |o| o.site(nation, def, cost)).map(|site| site.node);
+    let here = Some(site.node);
+    assert_ne!(at(cost + 1), here, "one coin short of the seed");
+    assert_ne!(at(cost + coins), here, "the cost and the plot alone");
 }
 
 /// A subsidised mine of a coin metal opens with its first right, and the nation that sells the
@@ -109,13 +110,17 @@ fn a_subsidised_mine_opens_with_its_right() {
         ctx.services.get::<NodeBanks>(),
     );
     let excess = state_excess(&ctx.world, nodes, banks, &site.db.config, nation);
-    let (found, _) = opener(ctx, |o| o.site(nation, &def, 0));
-    assert_eq!(found, site.node);
+    let at = |ctx: &mut SimContext, cost| {
+        let found = opener(ctx, |o| o.site(nation, &def, cost));
+        found.map(|site| site.node)
+    };
+    let found = Some(site.node);
+    assert_eq!(at(ctx, 0), found);
     let nodes = ctx.services.get::<NodeTable>();
-    let plot = land_price(&ctx.world, nodes, &site.db.config, found as usize);
+    let plot = land_price(&ctx.world, nodes, &site.db.config, site.node as usize);
     let most = excess - plot;
-    assert_eq!(opener(ctx, |o| o.site(nation, &def, most)).0, found);
-    assert_ne!(opener(ctx, |o| o.site(nation, &def, most + 1)).0, found);
+    assert_eq!(at(ctx, most), found);
+    assert_ne!(at(ctx, most + 1), found);
     let policy = SubsidyPolicy {
         nation,
         good,

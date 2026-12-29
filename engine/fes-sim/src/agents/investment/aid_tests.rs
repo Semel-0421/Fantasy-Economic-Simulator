@@ -67,7 +67,7 @@ fn margin(sim: &mut Simulation, def: &FacilityDef) -> i64 {
     let at = node(sim);
     with_investor(sim, &db, |i| {
         i.site_at(at)
-            .unit_margin(db.starting_recipe(def.index), Terms::PLAIN)
+            .unit_margin(db.starting_recipe(def.index), Fx::ONE, Terms::PLAIN)
     })
 }
 
@@ -142,13 +142,13 @@ fn a_grade_gap_past_the_input_cap_buys_nothing() {
 
 /// Every market `def` at `at` would buy and sell at is empty at the base price and the full plan, but for
 /// `weeks` of each input.
-pub(super) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
+pub(crate) fn open_markets(sim: &mut Simulation, at: i32, def: &FacilityDef, weeks: i32) {
     let recipe = sim.context().services.database.starting_recipe(def.index);
     open_markets_of(sim, at, &recipe.clone(), weeks);
 }
 
 /// `open_markets` for what `recipe` takes and yields.
-pub(super) fn open_markets_of(sim: &mut Simulation, at: i32, recipe: &RecipeDef, weeks: i32) {
+pub(crate) fn open_markets_of(sim: &mut Simulation, at: i32, recipe: &RecipeDef, weeks: i32) {
     let ctx = sim.context_mut();
     let nodes = ctx.services.get::<NodeTable>();
     let markets = ctx.world.get::<MarketStore>();

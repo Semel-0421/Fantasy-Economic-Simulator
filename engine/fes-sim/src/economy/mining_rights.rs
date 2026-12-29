@@ -100,21 +100,34 @@ pub struct RightOffer {
     share: i64,
 }
 
-/// Who pays for the right a new mine opens with.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Who founds a workshop, and so what it may use and who pays for the right a new mine opens with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Founder {
-    /// The owner of the mine, from the mine's coins.
-    #[default]
-    Owner,
+    /// The group that owns it, -1 for an owner without one. A mine's right is paid from its coins.
+    Group(i32),
     /// The nation that sells the right founds the mine: it would pay itself, so no coin moves.
     Nation,
+}
+
+impl Default for Founder {
+    fn default() -> Self {
+        Self::Group(-1)
+    }
 }
 
 impl Founder {
     pub fn pays(self, fee: i64) -> i64 {
         match self {
-            Self::Owner => fee,
+            Self::Group(_) => fee,
             Self::Nation => 0,
+        }
+    }
+
+    /// The owner that `research::may_use` asks for.
+    pub fn group(self) -> i32 {
+        match self {
+            Self::Group(group) => group,
+            Self::Nation => -1,
         }
     }
 }
@@ -278,6 +291,26 @@ fn nation_at(services: &Services, node: i32) -> Option<usize> {
 /// specialty multiplier of its site, times 52; units of any grade.
 pub fn yearly_capacity(world: &WorldState, services: &Services, facility: usize) -> i64 {
     site_capacity(services, SeedSite::standing(world, facility))
+}
+
+/// The share of its capacity by the method of `era` that workshop `f` may use a week under its
+/// right as it stands: all of it for what mines no coin metal, nothing for a mine without a right
+/// (era change M2).
+pub(crate) fn right_covers(world: &WorldState, services: &Services, f: usize, era: u8) -> Fx {
+    if metal_of(world, &services.database, f).is_none() {
+        return Fx::ONE;
+    }
+    let (rights, turn) = (world.get::<MiningRights>(), world.get::<SimClock>().turn);
+    let Some(row) = rights.row(f).filter(|&row| rights.is_valid(row, turn)) else {
+        return Fx::ZERO;
+    };
+    let site = SeedSite {
+        method: era,
+        ..SeedSite::standing(world, f)
+    };
+    let yearly = site_capacity(services, site) * i64::from(rights.share_weeks[row]);
+    let allowed = rights.share[row] * i64::from(WEEKS_PER_YEAR);
+    Fx::min(Fx::ONE, Fx::from_ratio(allowed, yearly))
 }
 
 fn site_capacity(services: &Services, site: SeedSite) -> i64 {

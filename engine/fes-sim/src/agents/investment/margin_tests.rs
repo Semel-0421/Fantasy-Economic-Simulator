@@ -12,7 +12,7 @@ use fes_data::defs::AidKind;
 fn margin(v: &mut Village) -> i64 {
     let (node, recipe) = (v.node, v.db.starting_recipe(v.def.index));
     with_investor(&mut v.sim, &v.db, |i| {
-        i.site_at(node).unit_margin(recipe, Terms::PLAIN)
+        i.site_at(node).unit_margin(recipe, Fx::ONE, Terms::PLAIN)
     })
 }
 
@@ -115,7 +115,7 @@ fn a_change_of_use_is_judged_without_the_present_inputs() {
     let offered = |v: &mut Village| {
         with_investor(&mut v.sim, &v.db, |i| {
             let mut uses = i.uses_of(f as usize, false);
-            uses.any(|(def, _)| def.index == maker)
+            uses.any(|new| new.def.index == maker && i.ways(&new).next().is_some())
         })
     };
     v.plan(own, low);
@@ -129,8 +129,7 @@ fn a_change_of_use_is_judged_without_the_present_inputs() {
         v.markets().price[cell] = base * 1000;
         let best = with_investor(&mut v.sim, &v.db, |i| {
             let mut best = Project::default();
-            let (seeds, purse) = (SeedCosts::default(), (0, i64::MAX / 4));
-            i.weigh_uses_of(f as usize, purse, false, &seeds, &mut best);
+            i.weigh_uses_of(f as usize, (0, i64::MAX / 4), false, &mut best);
             best
         });
         v.markets().price[cell] = base;
@@ -150,7 +149,8 @@ fn a_change_of_use_moves_the_market_asked() {
     let maker = v.db.starting_recipe(v.def.index);
     with_investor(&mut v.sim, &v.db, |i| {
         assert!(i.site_at(node).wanted(maker, Fx::ONE), "sold at the town");
-        i.repurpose(group, &Village::project(f, user));
+        let def = &i.db.facilities[user as usize];
+        i.repurpose(group, &Village::project(f, def));
         assert!(
             !i.site_at(node).wanted(maker, Fx::ONE),
             "sold at the village"

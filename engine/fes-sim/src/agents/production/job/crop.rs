@@ -139,7 +139,7 @@ impl ProductionJob<'_> {
         let output = self.capacity_output(f);
         let (outputs, _) = self.plan_outputs(f, output, Some(0), QualityGrade::Best, [0; 2]);
         let units = outputs.iter().map(|out| i64::from(out.units)).sum();
-        let price = |out: &Output| i64::from(self.markets.good_base_price[out.good as usize]);
+        let price = |out: &Output| i64::from(self.markets.good_usual_price[out.good as usize]);
         let worth = outputs
             .iter()
             .map(|out| i64::from(out.units) * price(out))

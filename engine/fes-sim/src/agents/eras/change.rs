@@ -1,6 +1,7 @@
 //! A workshop takes up another method of its type (era change M3 to M5, M7, M8).
 use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::OWNER_BANK;
+use crate::agents::finance::IncomeTaxState;
 use crate::agents::input_store::{consign_unused_store, InputStore};
 use crate::agents::investment::{output_scale, repurpose_cost};
 use crate::agents::production::bankruptcy::has_open_commitments;
@@ -18,7 +19,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, WorldState};
 use fes_core::GoodId;
 use fes_data::config::EraRules;
-use fes_data::defs::Method;
+use fes_data::defs::{Method, RecipeDef};
 
 /// What a change of method moves.
 pub struct EraCtx<'a> {
@@ -162,6 +163,11 @@ impl MethodChange {
         }
         assert_eq!(paid, self.total(), "the payer holds what was quoted");
         world.facility_basis.add(f, turn, paid);
+        if payer == row {
+            // Its own coins became a part of the building: no loss of its year.
+            let books = world.get_mut::<IncomeTaxState>();
+            books.move_facility_capital(f, -paid);
+        }
         let facilities = world.get_mut::<FacilityTable>();
         facilities.set_method(f, self.to.era, turn);
         consign_unused_store(world, &services.database, services.get(), f);
@@ -187,20 +193,33 @@ fn open_method(world: &WorldState, services: &Services, f: usize, to: u8) -> Res
         .ok_or(Shut::NotFinished)
 }
 
-/// Whether an input that workshop `f` cannot run without has failed: its own store and the shelves
-/// it buys from hold too little of it, in any grade. Its method then earns nothing, and a way back
-/// to an older one waits for nothing.
+/// Whether an input that workshop `f` cannot run without has failed. Its method then earns nothing,
+/// and a way back to an older one waits for nothing.
 pub(crate) fn has_failed_input(world: &WorldState, services: &Services, f: usize) -> bool {
-    let (db, facilities) = (&services.database, world.get::<FacilityTable>());
-    let recipe = facilities.recipe_of(db, f);
-    let scale = output_scale(facilities.level[f], &db.config);
-    let store = world.get::<InputStore>();
+    let facilities = world.get::<FacilityTable>();
+    let recipe = facilities.recipe_of(&services.database, f);
+    !has_inputs_for(world, services, (f, facilities.level[f]), recipe)
+}
+
+/// Whether workshop `f` at `level` could run `recipe` for some weeks: its own store and the shelves
+/// it buys from hold enough, in any grade, of all but the aid (decision 12).
+pub(crate) fn has_inputs_for(
+    world: &WorldState,
+    services: &Services,
+    (f, level): (usize, i32),
+    recipe: &RecipeDef,
+) -> bool {
+    let scale = output_scale(level, &services.database.config);
+    let (store, node) = (
+        world.get::<InputStore>(),
+        world.get::<FacilityTable>().node[f],
+    );
     let promised = SeedTaken::new();
-    let mut basket = Basket::new(world, services, (f, facilities.node[f]), &promised);
-    recipe.inputs.iter().any(|line| {
+    let mut basket = Basket::new(world, services, (f, node), &promised);
+    recipe.inputs.iter().all(|line| {
         let held = store.held_in_any_grade(f, line.good.0);
         let need = enough_of(recipe, line, scale) - held;
-        basket.add(line.good, need.max(0)) > 0
+        basket.add(line.good, need.max(0)) == 0
     })
 }
 

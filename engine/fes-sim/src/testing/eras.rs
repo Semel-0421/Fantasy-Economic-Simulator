@@ -1,5 +1,7 @@
 //! What the tests of the era change do to a world by hand.
+use crate::agents::eras::TradeState;
 use crate::agents::research::Research;
+use crate::agents::{FacilityTable, PurseState};
 use crate::economy::MarketStore;
 use crate::stats::prices::PricePeriod;
 use crate::world::{NodeTable, WorldState};
@@ -15,14 +17,59 @@ pub fn four_eras() -> Simulation {
     builder.expect("builder").build().expect("build")
 }
 
+/// `four_eras` with era 2 known everywhere, and a toolsmith of it, which needs no machines.
+pub fn toolsmith() -> (Simulation, usize) {
+    let mut sim = four_eras();
+    let db = sim.context().services.database.clone();
+    let world = &mut sim.context_mut().world;
+    let nations = world.get::<PurseState>().nation_nodes.len() as i32;
+    let techs = db.techs().iter().enumerate();
+    for (tech, _) in techs.filter(|(_, tech)| tech.era == 2) {
+        (0..nations).for_each(|nation| finish(world, nation, tech as TechId));
+    }
+    let f = open_row(&sim, "toolsmith");
+    (sim, f)
+}
+
+/// The first open workshop of a type.
+pub fn open_row(sim: &Simulation, key: &str) -> usize {
+    let (db, table) = (
+        &sim.context().services.database,
+        sim.world().get::<FacilityTable>(),
+    );
+    let is_open =
+        |&f: &usize| db.facilities[table.def_index[f] as usize].key == key && table.level[f] > 0;
+    let found = (0..table.count()).find(is_open);
+    found.expect("an open workshop")
+}
+
 /// Asks `times` the usual price for a good in every market.
 pub fn make_dear(world: &mut WorldState, good: GoodId, times: i32) {
+    set_price(world, good, i64::from(times) * 1000);
+}
+
+/// Asks so many thousandths of the usual price for a good in every market.
+pub fn set_price(world: &mut WorldState, good: GoodId, permille: i64) {
     let markets = world.get_mut::<MarketStore>();
-    let price = markets.good_base_price[good.0 as usize] * times;
+    let usual = i64::from(markets.good_usual_price[good.0 as usize]);
     let cells = markets.cell_good.iter().zip(&mut markets.price);
     for (_, asked) in cells.filter(|(&held, _)| held == good.0) {
-        *asked = price;
+        *asked = (usual * permille / 1000) as i32;
     }
+}
+
+/// Gives a good another base price, which is also what it usually costs.
+pub fn set_base_price(markets: &mut MarketStore, good: i32, price: i32) {
+    markets.good_base_price[good as usize] = price;
+    markets.good_usual_price[good as usize] = price;
+}
+
+/// Gives the base good of `good` a cost figure, in permille of its base price.
+pub fn set_figure(world: &mut WorldState, good: GoodId, figure: i32) {
+    let trade = world.get_mut::<TradeState>();
+    trade.figure[good.base_index() as usize] = figure;
+    let trade = trade.clone();
+    world.get_mut::<MarketStore>().apply_eras(&trade);
 }
 
 /// Finishes a node of the research tree in `nation`.

@@ -364,8 +364,8 @@ impl DetailedJob<'_> {
         let stop = self.stop_value(memo, a, to, to_cell);
         let (mut direct, mut plain_cap) = (stop.sale, i64::MAX);
         if self.r.rumors && !search.memory.knows(to) && self.p.core_strength[u(to)] == 0 {
-            let base = i64::from(self.p.good_base_price[u(offer.good)]);
-            plain_cap = Fx::round_shift(base.wrapping_mul(search.index_raw));
+            let usual = i64::from(self.p.good_usual_price[u(offer.good)]);
+            plain_cap = Fx::round_shift(usual.wrapping_mul(search.index_raw));
             direct = direct.min(plain_cap);
         }
         let there = self.earn(a, to, direct.max(stop.bid));

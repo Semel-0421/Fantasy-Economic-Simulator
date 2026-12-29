@@ -33,19 +33,34 @@ impl FirstCosts {
     ) -> Option<Self> {
         let fee = founder.pays(first_fee(world, services, site)?);
         let seed = seed_cost(world, services, db, site, &mut SeedTaken::new())?;
-        let def = &db.facilities[site.def as usize];
-        let machines = match Machines::needed(db, def, method, None, site.level) {
-            Some(machines) => {
-                let buyer = (site.facility, site.node);
-                Some((machines, machines.quote(world, services, buyer).ok()?))
-            }
-            None => None,
-        };
         Some(Self {
             seed,
             fee,
-            machines,
             founder,
+            ..Self::machines(world, (db, services), site, method)?
+        })
+    }
+
+    /// The machines of `method` alone; `None` when the reach does not hold them.
+    pub fn machines(
+        world: &WorldState,
+        (db, services): (&GameDatabase, &Services),
+        site: SeedSite,
+        method: Method,
+    ) -> Option<Self> {
+        let def = &db.facilities[site.def as usize];
+        let buyer = (site.facility, site.node);
+        let price = |machines: Machines| {
+            let coins = machines.quote(world, services, buyer).ok()?;
+            Some((machines, coins))
+        };
+        let machines = match Machines::needed(db, def, method, None, site.level) {
+            Some(machines) => Some(price(machines)?),
+            None => None,
+        };
+        Some(Self {
+            machines,
+            ..Self::default()
         })
     }
 
@@ -70,10 +85,15 @@ impl FirstCosts {
         );
         let bought = buy_seed(world, services, db, f);
         debug_assert_eq!(bought, Some(self.seed), "the seed costs its quote");
+        self.build_in(world, services, f);
+        right.and_then(Result::ok)
+    }
+
+    /// Facility `f` buys the machines alone, for the coins it was given for them.
+    pub fn build_in(self, world: &mut WorldState, services: &Services, f: usize) {
         if let Some((machines, coins)) = self.machines {
             let bought = machines.buy(world, services, f);
-            debug_assert_eq!(bought, coins, "and so do the machines");
+            debug_assert_eq!(bought, coins, "the machines cost their quote");
         }
-        right.and_then(Result::ok)
     }
 }

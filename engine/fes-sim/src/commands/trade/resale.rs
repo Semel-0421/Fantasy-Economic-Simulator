@@ -409,7 +409,7 @@ mod tests {
         let markets = ctx.world.get_mut::<MarketStore>();
         let cell = markets.try_find_cell(node as usize, good).unwrap();
         markets.good_base_demand[good as usize] = 100;
-        markets.good_base_price[good as usize] = 1_000;
+        crate::testing::eras::set_base_price(markets, good, 1_000);
         markets.price[cell] = 1_000;
         for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
             markets.withdraw_owned(cell, lot.owner, lot.units);

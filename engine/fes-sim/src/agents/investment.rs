@@ -3,27 +3,26 @@
 //! group that may act at each node takes the projects paying back fastest, an expansion, a change of
 //! use or a new facility, raising corporate bonds for what its own money lacks. Then the families
 //! that hold facilities there, seated in the town or elsewhere, extend or change their own.
-use super::asset_prices::land_price;
 use super::bond_desk::{offered, raise, CompanyRooms};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
+use super::eras::founding::{best_start, method_turn, NewWorkshop, Start};
 use super::facilities::closing::is_closing;
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE};
 use super::input_store::consign_unused_store;
-use super::land::LandState;
 use super::money_ledger::family_at_node;
 use super::places::{allowed, is_land};
+use super::plots::{plot_for, take_plot, Plot};
 use super::production::first_costs::FirstCosts;
 use super::production::lines::GoodsUsed;
-use super::production::seed::{needs_seed, seed_cost, SeedSite, SeedTaken};
+use super::production::seed::SeedSite;
 use super::purses::PurseState;
 use super::recipe_profit::{RecipeSite, Terms};
 use super::requests::settle::withdraw_facility;
-use super::research::may_found;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
-use crate::economy::mining_rights::{first_fee, Founder};
+use crate::economy::mining_rights::Founder;
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -31,7 +30,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::{Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
-use fes_data::defs::{FacilityDef, RecipeDef};
+use fes_data::defs::{FacilityDef, Method, RecipeDef};
 use fes_data::SimulationConfig;
 use std::borrow::Cow;
 
@@ -115,51 +114,24 @@ struct Project {
     gain: i64,
     /// DEC-125: the facility changes its use to `def` rather than growing.
     repurpose: bool,
-    /// What its first seed costs, within `cost` (user rule 2026-12-22).
-    seed: i64,
-    /// What a mine's first right costs, within `cost` (user rule 2026-12-26).
-    fee: i64,
+    /// The method that a new facility or a new use starts on.
+    method: Option<Method>,
+    /// What that buys before its first week, within `cost`.
+    first: FirstCosts,
+    /// Where a new facility is built, its price within `cost`.
+    plot: Option<Plot>,
 }
 
 impl Project {
-    fn first_costs(&self) -> FirstCosts {
-        FirstCosts {
-            seed: self.seed,
-            fee: self.fee,
-            ..FirstCosts::default()
-        }
-    }
-
     /// `cost` without what the facility buys itself.
     fn works(&self) -> i64 {
-        self.cost - self.first_costs().total()
+        self.cost - self.first.total()
     }
 
     /// By gain per coin; no project yet is beaten by any.
     fn is_beaten_by(&self, gain: i64, cost: i64) -> bool {
         let per_coin = |gain: i64, other: i64| i128::from(gain) * i128::from(other);
         self.cost == 0 || per_coin(gain, self.cost) > per_coin(self.gain, cost)
-    }
-}
-
-/// Per project, its first seed's cost, or `None` when the reach does not hold it: new types by
-/// index, changes of use by facility and type. A type without seed costs 0; one with seed that
-/// was not quoted (the group could not pay its other costs) is out.
-#[derive(Default)]
-struct SeedCosts {
-    new: std::collections::BTreeMap<i32, Option<i64>>,
-    uses: std::collections::BTreeMap<(usize, i32), Option<i64>>,
-}
-
-impl SeedCosts {
-    fn new_type(&self, db: &GameDatabase, def: i32) -> Option<i64> {
-        let unquoted = (!needs_seed(db, def)).then_some(0);
-        self.new.get(&def).copied().unwrap_or(unquoted)
-    }
-
-    fn use_of(&self, db: &GameDatabase, f: usize, def: i32) -> Option<i64> {
-        let unquoted = (!needs_seed(db, def)).then_some(0);
-        self.uses.get(&(f, def)).copied().unwrap_or(unquoted)
     }
 }
 
@@ -323,15 +295,6 @@ impl Investor<'_> {
         self.site(node, Cow::Borrowed(&self.sys.used))
     }
 
-    /// A workshop of type `def` founded at `node`, and facility `f` changed into one.
-    fn new_site(&self, node: i32, def: i32) -> SeedSite {
-        SeedSite::new_at(self.world, node, def, self.db.starting_method(def))
-    }
-
-    fn changed_site(&self, f: usize, def: i32) -> SeedSite {
-        SeedSite::of(self.world, f, def, self.db.starting_method(def))
-    }
-
     /// The node of facility `f` once it runs `recipe`.
     fn site_after(&self, f: usize, recipe: &RecipeDef) -> RecipeSite<'_> {
         let facilities = self.world.get::<FacilityTable>();
@@ -402,17 +365,13 @@ impl Investor<'_> {
             def: -1,
             ..Project::default()
         };
-        let seeds = match scope {
-            Scope::Town => self.seed_costs(node, group, cash),
-            Scope::Own => self.use_seed_costs(node, group, cash),
-        };
         let count = self.weigh_expansions(node, group, cash, &mut best);
-        self.weigh_new_uses(node, group, cash, &seeds, &mut best);
+        self.weigh_new_uses(node, group, cash, &mut best);
         if scope == Scope::Town {
             let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
             // Planned land projects hold their places (DEC-135); at the cap only primaries (DEC-139) may still be founded.
             let full = count + planned >= self.db.config.investment_max_per_node;
-            self.weigh_new_facilities(node, group, cash, full, &seeds, &mut best);
+            self.weigh_new_facilities(node, group, cash, full, &mut best);
         }
         best
     }
@@ -434,7 +393,7 @@ impl Investor<'_> {
             cash += room.min(offer);
         }
         let best = self.best_project(node, group, cash, scope);
-        if best.def < 0 || !self.seed_still_quoted(node, &best) {
+        if best.def < 0 {
             return false;
         }
         if best.cost > own {
@@ -499,26 +458,22 @@ impl Investor<'_> {
                 continue;
             }
             let at = facilities.level[f];
+            let grown = output_scale(at + 1, config);
             let recipe = facilities.recipe_of(self.db, f);
             let cost = expansion_cost(def, at, config);
-            if cost > cash
-                || !expansion_possible(def, at, config)
-                || !site.wanted(recipe, output_scale(at + 1, config))
-            {
+            if cost > cash || !expansion_possible(def, at, config) || !site.wanted(recipe, grown) {
                 continue;
             }
-            let step = output_scale(at + 1, config) - output_scale(at, config);
-            let gain = step.mul_int(site.unit_margin(recipe, Terms::PLAIN))
+            let step = grown - output_scale(at, config);
+            let gain = step.mul_int(site.unit_margin(recipe, grown, Terms::PLAIN))
                 - config.facility_upkeep[def.tier as usize];
-            if self.better(gain, cost, best, cash) {
+            if self.pays(gain, cost, cash) && best.is_beaten_by(gain, cost) {
                 *best = Project {
                     facility: f as i32,
                     def: def.index,
                     cost,
                     gain,
-                    repurpose: false,
-                    seed: 0,
-                    fee: 0,
+                    ..Project::default()
                 };
             }
         }
@@ -527,14 +482,7 @@ impl Investor<'_> {
 
     /// DEC-125: a facility the group took over after a bankruptcy may become a type that earns
     /// more, for what it gains over what it earns now.
-    fn weigh_new_uses(
-        &self,
-        node: i32,
-        group: i32,
-        cash: i64,
-        seeds: &SeedCosts,
-        best: &mut Project,
-    ) {
+    fn weigh_new_uses(&self, node: i32, group: i32, cash: i64, best: &mut Project) {
         let facilities = self.world.get::<FacilityTable>();
         // A use change into a counted type adds to the node's total, so it waits for room (DEC-139).
         let counted = self.sys.facilities_at[node as usize]
@@ -567,46 +515,16 @@ impl Investor<'_> {
                 .weekly_gain(current, runs, facilities.level[f], Terms::PLAIN)
                 .max(0);
             let adds = full && !counts_toward_node_cap(current.tier);
-            self.weigh_uses_of(f, (now, cash), adds, seeds, best);
+            self.weigh_uses_of(f, (now, cash), adds, best);
         }
     }
 
     /// The other types facility `f`, now earning `now`, could become.
     /// With `adds` set, a type that counts toward the node cap is out.
-    fn weigh_uses_of(
-        &self,
-        f: usize,
-        (now, cash): (i64, i64),
-        adds: bool,
-        seeds: &SeedCosts,
-        best: &mut Project,
-    ) {
-        for (def, site) in self.uses_of(f, adds) {
-            // A type whose seed is not in reach drops out here, so the next best may win.
-            let Some(seed) = seeds.use_of(self.db, f, def.index) else {
-                continue;
-            };
-            let Some(fee) = first_fee(self.world, self.services, self.changed_site(f, def.index))
-            else {
-                continue; // no right for sale
-            };
-            if fee > 0 && self.world.get::<FacilityTable>().cash[f] < 0 {
-                continue; // the fee's coins would not buy it
-            }
-            let cost = repurpose_cost(def, &self.db.config) + seed + fee;
-            let gain =
-                site.weekly_gain(def, self.db.starting_recipe(def.index), 1, Terms::PLAIN) - now;
-            if self.better(gain, cost, best, cash) {
-                *best = Project {
-                    facility: f as i32,
-                    def: def.index,
-                    cost,
-                    gain,
-                    repurpose: true,
-                    seed,
-                    fee,
-                };
-            }
+    fn weigh_uses_of(&self, f: usize, (now, cash): (i64, i64), adds: bool, best: &mut Project) {
+        for new in self.uses_of(f, adds) {
+            let works = repurpose_cost(new.def, &self.db.config);
+            self.weigh_start(&new, (works, now, cash), None, best);
         }
     }
 
@@ -616,203 +534,129 @@ impl Investor<'_> {
         group: i32,
         cash: i64,
         full: bool,
-        seeds: &SeedCosts,
         best: &mut Project,
     ) {
         let config = &self.db.config;
-        if self.world.get::<LandState>().free(node as usize) == 0 {
+        let buyer = Account::Group(group);
+        let Some(plot) = plot_for(self.world, (self.nodes, config), node, buyer) else {
             return; // DEC-128: no plot to build on
-        }
-        let plot = land_price(self.world, self.nodes, config, node as usize);
-        let site = self.site_at(node);
-        for def in self.new_types(node, group, full) {
-            let tier = def.tier as usize;
-            // A type whose seed is not in reach drops out here, so the next best may win.
-            let Some(seed) = seeds.new_type(self.db, def.index) else {
-                continue;
-            };
-            let Some(fee) = first_fee(self.world, self.services, self.new_site(node, def.index))
-            else {
-                continue; // no right for sale
-            };
-            let building = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
-            let cost = building + seed + fee;
-            if cost > cash {
-                continue;
-            }
-            let gain = site.weekly_gain(def, self.db.starting_recipe(def.index), 1, Terms::PLAIN);
-            if self.better(gain, cost, best, cash) {
-                *best = Project {
-                    facility: -1,
-                    def: def.index,
-                    cost,
-                    gain,
-                    repurpose: false,
-                    seed,
-                    fee,
-                };
-            }
+        };
+        for new in self.new_types(node, group, full) {
+            let tier = new.def.tier as usize;
+            let works =
+                config.facility_value[tier] + config.facility_start_cash[tier] + plot.cost();
+            self.weigh_start(&new, (works, 0, cash), Some(plot), best);
         }
     }
 
-    /// The types the group could found at the node, before their cost.
+    /// Takes the best way to start `new` as the project if it beats the one so far.
+    fn weigh_start(
+        &self,
+        new: &NewWorkshop,
+        (works, now, cash): (i64, i64, i64),
+        plot: Option<Plot>,
+        best: &mut Project,
+    ) {
+        let Some(start) = self.best_way(new, (works, now, cash)) else {
+            return;
+        };
+        let cost = works + start.first.total();
+        if best.is_beaten_by(start.gain, cost) {
+            *best = Project {
+                facility: new.row.map_or(-1, |f| f as i32),
+                def: new.def.index,
+                cost,
+                gain: start.gain,
+                repurpose: new.row.is_some(),
+                method: Some(start.method),
+                first: start.first,
+                plot,
+            };
+        }
+    }
+
+    /// The best start of `new` that pays within `cash`, for `works` beside its first costs and for
+    /// what it earns more than `now`.
+    fn best_way(&self, new: &NewWorkshop, (works, now, cash): (i64, i64, i64)) -> Option<Start> {
+        if works > cash {
+            return None; // the cheap check first
+        }
+        let start = |(method, site): (Method, RecipeSite)| {
+            // A method whose seed, right or machines are not in reach drops out here, so the next
+            // best may win.
+            let first = new.first_costs(method)?;
+            let recipe = &self.db.recipes[method.recipe];
+            let gain = site.weekly_gain(new.def, recipe, 1, Terms::PLAIN) - now;
+            let start = Start {
+                method,
+                first,
+                gain,
+            };
+            self.pays(gain, works + first.total(), cash)
+                .then_some(start)
+        };
+        best_start(self.ways(new).filter_map(start))
+    }
+
+    /// The methods open to `new` that make what its place asks for, each with that place as it is
+    /// once `new` stands.
+    fn ways<'s>(
+        &'s self,
+        new: &NewWorkshop<'s>,
+    ) -> impl Iterator<Item = (Method, RecipeSite<'s>)> + 's {
+        let (node, row) = (new.node, new.row);
+        new.methods().into_iter().filter_map(move |method| {
+            let recipe = &self.db.recipes[method.recipe];
+            let site = row.map_or_else(|| self.site_at(node), |f| self.site_after(f, recipe));
+            site.wanted(recipe, Fx::ONE).then_some((method, site))
+        })
+    }
+
+    /// The types the group could found at the node, before what they make and cost.
     fn new_types(
         &self,
         node: i32,
         group: i32,
         full: bool,
-    ) -> impl Iterator<Item = &FacilityDef> + '_ {
+    ) -> impl Iterator<Item = NewWorkshop<'_>> + '_ {
         // Any node may work goods; only villages have the land for primary producers.
         let village = self.nodes.level_of(node) == WorldLevel::Village;
-        let site = self.site_at(node);
-        self.db.facilities.iter().filter(move |def| {
-            let fits = def.tier != IndustryTier::Primary || village;
+        let fits = move |def: &&FacilityDef| {
             !def.state_owned
                 && !(full && counts_toward_node_cap(def.tier))
-                && fits
+                && (def.tier != IndustryTier::Primary || village)
                 && allowed(def, self.nodes, node)
-                && self.is_known(def, group, node)
-                && site.wanted(self.db.starting_recipe(def.index), Fx::ONE)
-        })
+        };
+        let types = self.db.facilities.iter().filter(fits);
+        types.map(move |def| NewWorkshop::founded(self.reads(), def, node, Founder::Group(group)))
     }
 
-    /// Whether the group may use some method of the type at the node.
-    fn is_known(&self, def: &FacilityDef, group: i32, node: i32) -> bool {
-        let nation = self.services.get::<NodeBanks>().nation_of(self.nodes, node);
-        may_found(self.world, self.db, def, group, nation)
-    }
-
-    /// The other types facility `f` could become, before their cost, each with the node as it is
-    /// after the change.
-    fn uses_of(
-        &self,
-        f: usize,
-        adds: bool,
-    ) -> impl Iterator<Item = (&FacilityDef, RecipeSite<'_>)> + '_ {
+    /// The other types facility `f` could become, before what they make and cost.
+    fn uses_of(&self, f: usize, adds: bool) -> impl Iterator<Item = NewWorkshop<'_>> + '_ {
         let facilities = self.world.get::<FacilityTable>();
         let (current, node) = (facilities.def_index[f], facilities.node[f]);
-        let group = facilities.group[f];
-        self.db.facilities.iter().filter_map(move |def| {
-            let fits = def.index != current
+        let fits = move |def: &&FacilityDef| {
+            def.index != current
                 && !(adds && counts_toward_node_cap(def.tier))
                 && may_stand(def, self.nodes, node)
-                && self.is_known(def, group, node);
-            let recipe = self.db.starting_recipe(def.index);
-            let site = fits.then(|| self.site_after(f, recipe))?;
-            site.wanted(recipe, Fx::ONE).then_some((def, site))
-        })
-    }
-
-    /// The seed every project of the group at the node with seed would buy first, priced in
-    /// reach; only for the projects whose other costs `cash` covers.
-    fn seed_costs(&self, node: i32, group: i32, cash: i64) -> SeedCosts {
-        let mut seeds = self.use_seed_costs(node, group, cash);
-        if cash > 0 {
-            self.new_seed_costs(node, group, cash, &mut seeds);
-        }
-        seeds
-    }
-
-    /// The seed quote of every new seed type at the node whose other costs `cash` covers.
-    fn new_seed_costs(&self, node: i32, group: i32, cash: i64, seeds: &mut SeedCosts) {
-        let (db, config) = (self.db, &self.db.config);
-        if self.world.get::<LandState>().free(node as usize) <= 0 {
-            return;
-        }
-        let plot = land_price(self.world, self.nodes, config, node as usize);
-        for def in self.new_types(node, group, false) {
-            let tier = def.tier as usize;
-            let cost = config.facility_value[tier] + config.facility_start_cash[tier] + plot;
-            if cost <= cash && needs_seed(db, def.index) {
-                let site = self.new_site(node, def.index);
-                seeds.new.insert(def.index, self.seed_quote(site));
-            }
-        }
-    }
-
-    /// The seed quote of every change of use of the group's facilities at the node to a seed
-    /// type, where `cash` covers the conversion.
-    fn use_seed_costs(&self, node: i32, group: i32, cash: i64) -> SeedCosts {
-        let mut seeds = SeedCosts::default();
-        if cash <= 0 {
-            return seeds;
-        }
-        let (db, config) = (self.db, &self.db.config);
-        let facilities = self.world.get::<FacilityTable>();
-        let own = self.sys.facilities_at[node as usize]
-            .iter()
-            .map(|&f| f as usize)
-            .filter(|&f| {
-                facilities.repurposable[f] != 0
-                    && !has_crop(self.world, f)
-                    && !is_closing(self.world, f)
-                    && facilities.level[f] != 0
-                    && facilities.group[f] == group
-                    && facilities.owner[f] == OWNER_NPC
-            });
-        for f in own {
-            let seeded = self
-                .uses_of(f, false)
-                .map(|(def, _)| def)
-                .filter(|def| repurpose_cost(def, config) <= cash && needs_seed(db, def.index));
-            for def in seeded {
-                let quote = self.seed_quote(self.changed_site(f, def.index));
-                // Seed coins on a negative cash (a loaded save) would not buy it: out.
-                let quote = quote.filter(|&q| q == 0 || facilities.cash[f] >= 0);
-                seeds.uses.insert((f, def.index), quote);
-            }
-        }
-        seeds
-    }
-
-    /// One site's seed quote on the shelves as they stand.
-    fn seed_quote(&self, site: SeedSite) -> Option<i64> {
-        seed_cost(
-            self.world,
-            self.services,
-            self.db,
-            site,
-            &mut SeedTaken::new(),
-        )
-    }
-
-    /// Whether the chosen project's seed still costs what it was weighed at and will be paid,
-    /// before anything moves: a converted facility holds its seed's coins only on top of a cash
-    /// of at least nothing (a loaded save may hold less).
-    fn seed_still_quoted(&self, node: i32, project: &Project) -> bool {
-        if project.facility >= 0 && !project.repurpose {
-            return true; // an expansion buys no seed
-        }
-        let site = if project.facility >= 0 {
-            let f = project.facility as usize;
-            if project.seed > 0 && self.world.get::<FacilityTable>().cash[f] < 0 {
-                return false;
-            }
-            self.changed_site(f, project.def)
-        } else {
-            self.new_site(node, project.def)
         };
-        let quote = seed_cost(
-            self.world,
-            self.services,
-            self.db,
-            site,
-            &mut SeedTaken::new(),
-        );
-        quote == Some(project.seed)
+        let types = self.db.facilities.iter().filter(fits);
+        types.map(move |def| NewWorkshop::changed(self.reads(), def, f))
+    }
+
+    fn reads(&self) -> (&WorldState, &GameDatabase, &Services) {
+        (self.world, self.db, self.services)
     }
 
     fn repurpose(&mut self, group: i32, project: &Project) {
         let f = project.facility as usize;
+        let def = &self.db.facilities[project.def as usize];
+        let method = project.method.unwrap_or(def.methods[0]);
         self.world.facility_basis.reset(f);
-        self.world.get_mut::<FacilityTable>().change_use(
-            f,
-            project.def,
-            self.db.starting_method(project.def),
-        );
-        consign_unused_store(self.world, self.db, self.nodes, f);
-        withdraw_facility(self.world, self.events, self.turn, f);
-        let first = project.first_costs();
+        let facilities = self.world.get_mut::<FacilityTable>();
+        facilities.change_use(f, project.def, method.era);
+        facilities.method_turn[f] = method_turn(def, method, self.turn);
+        let first = project.first;
         if first.total() > 0 {
             transfer(
                 self.world,
@@ -823,8 +667,10 @@ impl Investor<'_> {
             );
         }
         self.read_uses(self.world.get::<FacilityTable>().node[f]);
-        // `seed_still_quoted` and the raised money stand behind this purchase.
+        // `best_project` quoted it this turn and nothing has traded since.
         let right = first.buy(self.world, (self.db, self.services), f, self.turn + 1);
+        consign_unused_store(self.world, self.db, self.nodes, f);
+        withdraw_facility(self.world, self.events, self.turn, f);
         self.events.publish(FacilityRepurposed {
             facility: project.facility,
             def_index: project.def,
@@ -848,6 +694,7 @@ impl Investor<'_> {
     }
 
     fn found(&mut self, node: i32, group: i32, project: &Project) {
+        let plot = project.plot.expect("a new facility has its plot");
         let id = found_facility(
             (self.world, self.events),
             (self.db, self.services),
@@ -855,11 +702,14 @@ impl Investor<'_> {
                 node,
                 group,
                 def_index: project.def,
-                cost: project.works(),
+                method: project.method.expect("a new facility has its method"),
+                equipped: false,
+                plot,
+                cost: project.works() - plot.cost(),
                 opens: self.turn + 1,
             },
         );
-        // `seed_still_quoted` and the raised money stand behind this founding.
+        // `best_project` and the raised money stand behind this founding.
         debug_assert!(id.is_some(), "a weighed founding stands");
         if let Some(id) = id {
             self.sys.facilities_at[node as usize].push(id as i32);
@@ -892,20 +742,13 @@ impl Investor<'_> {
         best
     }
 
-    /// Within the group's cash and the payback limit, and a greater gain per coin than the best so far.
-    fn better(&self, gain: i64, cost: i64, best: &Project, cash: i64) -> bool {
-        if gain <= 0 || cost > cash {
-            return false;
-        }
+    /// Within the group's cash and the payback limit.
+    fn pays(&self, gain: i64, cost: i64, cash: i64) -> bool {
         let years = i64::from(self.db.config.investment_payback_years);
-        if gain
+        let earned = gain
             .wrapping_mul(i64::from(WEEKS_PER_YEAR))
-            .wrapping_mul(years)
-            < cost
-        {
-            return false;
-        }
-        best.is_beaten_by(gain, cost)
+            .wrapping_mul(years);
+        gain > 0 && cost <= cash && earned >= cost
     }
 }
 
@@ -925,33 +768,66 @@ fn richer_of(groups: &GroupTable, best: i32, g: i32) -> i32 {
     }
 }
 
-/// A paid new-facility project: `cost` is the building, the plot and the start cash; the first
-/// seed and a mine's first right come on top of it. `opens` is the first turn it works in.
+/// A paid new-facility project: `cost` is the building and the start cash; the plot, what `method`
+/// buys first and the family's stake come on top of it. `opens` is the first turn it works in.
 pub(crate) struct Founding {
     pub node: i32,
     pub group: i32,
     pub def_index: i32,
+    pub method: Method,
+    /// Before the game: its machines were built in long ago.
+    pub equipped: bool,
+    pub plot: Plot,
     pub cost: i64,
     pub opens: i32,
 }
 
-/// What founding `project` takes from its group now: its cost, its first costs and the node
-/// family's stake; `None` when it cannot buy its seed or its right.
+/// What founding `project` takes from its group now: its cost, the plot, its first costs and the
+/// node family's stake; `None` when it cannot buy its seed, its right or its machines.
 pub(crate) fn founding_cost(
     world: &WorldState,
     (db, services): (&GameDatabase, &Services),
     project: &Founding,
 ) -> Option<(i64, FirstCosts)> {
-    let def = project.def_index;
-    let site = SeedSite::new_at(world, project.node, def, db.starting_method(def));
-    let method = db.facilities[def as usize].methods[0];
-    let first = FirstCosts::quote(world, (db, services), site, method, Founder::Owner)?;
+    let def = &db.facilities[project.def_index as usize];
+    let site = SeedSite::new_at(world, project.node, def.index, project.method.era);
+    // The first method of a type is the one without machines.
+    let method = if project.equipped {
+        def.methods[0]
+    } else {
+        project.method
+    };
+    let founder = Founder::Group(project.group);
+    let first = FirstCosts::quote(world, (db, services), site, method, founder)?;
     let stake = if family_at_node(world, project.node) < 0 {
         db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
     } else {
         0
     };
-    Some((project.cost + first.total() + stake, first))
+    let total = project.cost + project.plot.cost() + first.total() + stake;
+    Some((total, first))
+}
+
+impl Founding {
+    /// The row it opens as, before its coins.
+    fn row(&self, db: &GameDatabase, turn: i32) -> NewFacility {
+        let def = &db.facilities[self.def_index as usize];
+        NewFacility {
+            node: self.node,
+            def_index: self.def_index,
+            owner: OWNER_NPC,
+            mode: MODE_AUTOMATED,
+            level: 1,
+            efficiency: Fx::ONE,
+            cash: 0,
+            method: self.method.era,
+            method_turn: if self.equipped {
+                -1
+            } else {
+                method_turn(def, self.method, turn)
+            },
+        }
+    }
 }
 
 /// Shared by normal investment and a prehistory boom, including land, family staking and wages.
@@ -962,65 +838,29 @@ pub(crate) fn found_facility(
     project: Founding,
 ) -> Option<usize> {
     let (total, first) = founding_cost(world, (db, services), &project)?;
-    let Founding {
-        node,
-        group,
-        def_index,
-        cost,
-        opens,
-    } = project;
+    let (node, group, plot) = (project.node, project.group, project.plot);
     if world.get::<GroupTable>().cash[group as usize] < total {
         return None;
     }
     let config = &db.config;
     let payer = Account::Group(group);
     if family_at_node(world, node) < 0 {
-        let family = world
-            .get_mut::<GroupTable>()
-            .add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
-        let stake = transfer(
-            world,
-            payer,
-            Account::Group(family),
-            config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize],
-            TransferKind::Seeding,
-        );
-        world
-            .group_statements
-            .record_founding(family as usize, stake, TransferKind::Seeding);
+        stake_family(world, config, node, payer);
     }
-    let tier = db.facilities[def_index as usize].tier as usize;
+    let tier = db.facilities[project.def_index as usize].tier as usize;
     let start = config.facility_start_cash[tier];
-    let land = world.get_mut::<LandState>();
-    if land.free(node as usize) > 0 {
-        land.used[node as usize] += 1;
-    }
-    let paid = transfer(
-        world,
-        payer,
-        Account::Households(node),
-        cost - start,
-        TransferKind::Construction,
-    );
+    let kind = TransferKind::Construction;
+    let for_plot = take_plot(world, plot, node, payer, kind);
+    let building = project.cost - start;
+    let paid = transfer(world, payer, Account::Households(node), building, kind);
+    let turn = world.get::<crate::SimClock>().turn;
     let facilities = world.get_mut::<FacilityTable>();
-    let id = facilities.add(NewFacility {
-        node,
-        def_index,
-        owner: OWNER_NPC,
-        mode: MODE_AUTOMATED,
-        level: 1,
-        efficiency: Fx::ONE,
-        cash: 0,
-        method: db.starting_method(def_index),
-        method_turn: -1,
-    });
+    let id = facilities.add(project.row(db, turn));
     facilities.group[id] = group;
-    // This payment combines the building and land. A partial payment has no allocation.
-    if paid == cost - start {
-        let turn = world.get::<crate::SimClock>().turn;
-        world
-            .facility_basis
-            .found(id, turn, config.facility_value[tier]);
+    // A partial payment has no allocation.
+    if (for_plot, paid) == (plot.cost(), building) {
+        let value = config.facility_value[tier];
+        world.facility_basis.found(id, turn, value);
     }
     transfer(
         world,
@@ -1029,7 +869,7 @@ pub(crate) fn found_facility(
         start + first.total(),
         TransferKind::Seeding,
     );
-    let right = first.buy(world, (db, services), id, opens);
+    let right = first.buy(world, (db, services), id, project.opens);
     events.publish(FacilityFounded {
         facility: id as i32,
         group,
@@ -1038,6 +878,22 @@ pub(crate) fn found_facility(
         events.publish(right);
     }
     Some(id)
+}
+
+/// `payer` stakes a first family at the node.
+fn stake_family(world: &mut WorldState, config: &SimulationConfig, node: i32, payer: Account) {
+    let groups = world.get_mut::<GroupTable>();
+    let family = groups.add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
+    let stake = transfer(
+        world,
+        payer,
+        Account::Group(family),
+        config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize],
+        TransferKind::Seeding,
+    );
+    world
+        .group_statements
+        .record_founding(family as usize, stake, TransferKind::Seeding);
 }
 
 #[cfg(test)]

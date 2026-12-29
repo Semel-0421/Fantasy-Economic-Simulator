@@ -14,6 +14,7 @@ use super::private_banks::types::set_type_policies;
 use super::research::{Research, ResearchTree};
 use super::seeding::{seed_column, seed_money};
 use super::ship::PlayerShip;
+use super::start::methods::StartMethods;
 use super::trade_books::TradeBooks;
 use super::{add_finance_and_state_tables, add_securities_tables, add_society_tables};
 use crate::clock::SimClock;
@@ -22,6 +23,7 @@ use crate::module::{Module, SimBuilder};
 use crate::stats::merchant_exits::MerchantExitStats;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable};
+use fes_data::database::GameDatabase;
 use std::sync::Arc;
 
 /// Registers the agents tables. Requires the world and economy modules; registers the production system.
@@ -42,12 +44,8 @@ impl Module for AgentsModule {
     fn register(&self, b: &mut SimBuilder) -> Result<(), SimError> {
         let db = Arc::clone(&b.services.database);
         let seed = b.world.get::<SimClock>().seed;
+        add_eras(b, &db)?;
         let nodes = b.services.get::<NodeTable>();
-        let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
-        b.world.add(Research {
-            tree: ResearchTree::at_start(&db, nations),
-        })?;
-        b.world.add(TradeState::at_start(&db))?;
         let mut player = if db.config.world_prehistory_weeks > 0 {
             PlayerState::new(nodes)
         } else {
@@ -125,6 +123,18 @@ impl Module for AgentsModule {
     }
 }
 
+/// What is known and in trade, and by which methods the world starts.
+fn add_eras(b: &mut SimBuilder, db: &GameDatabase) -> Result<(), SimError> {
+    let nodes = b.services.get::<NodeTable>();
+    let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
+    let methods = StartMethods::new(db, nodes);
+    b.world.add(Research {
+        tree: ResearchTree::at_start(db, nations),
+    })?;
+    b.world.add(TradeState::at_start(db))?;
+    b.services.add(methods)
+}
+
 fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::TravelSystem))?;
     b.add_system(Box::new(super::MerchantSystem::default()))?;
@@ -151,6 +161,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::facilities::remote_sale::FacilityRemoteSale))?;
     b.add_system(Box::new(super::shorts::ShortSystem))?;
     b.add_system(Box::new(super::eras::EraSystem))?;
+    b.add_system(Box::new(super::eras::MethodReviewSystem))?;
     b.add_system(Box::new(super::income_tax::IncomeTaxSystem))?;
     b.add_system(Box::new(super::nobles::NobleSystem))?;
     b.add_system(Box::new(super::migration_system::MigrationSystem::default()))?;

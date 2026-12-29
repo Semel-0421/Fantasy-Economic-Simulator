@@ -537,7 +537,7 @@ pub fn at_start(db: &GameDatabase) -> Vec<i32>;                // figures when e
 
 | 평소 가격을 받는 곳 | 기준 가격을 지키는 곳 |
 |---|---|
-| `pricing/reprice` 402(당김). `production/job` 816과 `job/crop` 142(임금), `requests/post` 124(같은 임금의 예상). `recipe_profit`(투자 조건과 임금). `asset_prices` 203. `places::add_prices` 50, `subsidies` 247, `state_projects` 421(비싼지 아닌지). `contract_system` 393. `requests/town` 40 `anchor_price`. `merchants/system` 797(소문, 운임). `custody/freight` 115, `relocation/assets` 95(시장 없는 값). 칸의 시작 가격 | `pricing/consumption` 320, `pricing/fresh` 210, `demand_forecast` 54, 592, 625, `bid_pass` 722, `merchants/needs` 116(어떤 가격에서 얼마나 원하는지). `licenses` 60, `policy_system` 501(S2). 통계 |
+| `pricing/reprice` 402(당김). `production/job` 816과 `job/crop` 142(임금), `requests/post` 124(같은 임금의 예상). `recipe_profit`(투자 조건과 임금). `asset_prices` 203. `places::add_prices` 50, `subsidies` 247, `state_projects` 421(비싼지 아닌지). `contract_system` 393. `requests/town` 40 `anchor_price`. `merchants/system` 797(소문, 운임). `custody/freight` 115, `relocation/assets` 95(시장 없는 값). 칸의 시작 가격. **[Lead 12-29]** `demand_forecast` 592 `wholesale_retail`(지난주 아무도 찾지 않은 곳에서 상인이 예상하는 판매 가격) | `pricing/consumption` 320, `pricing/fresh` 210, `demand_forecast` 54(**[Lead 12-29]** 가격은 평소 가격, 곡선의 기준은 기준 가격), 625, `bid_pass` 722, `merchants/needs` 116(어떤 가격에서 얼마나 원하는지). `licenses` 60, `policy_system` 501(S2). 통계 |
 
 기다리는 계획들은 설계서 12절을 따릅니다. 가격으로 내거나 쌓는 것(BM2의 한도, BK2의 구휼함)은 평소 가격, 고정된 가치의 잣대(SP1, BK5, BM1)는 기준 가격입니다.
 

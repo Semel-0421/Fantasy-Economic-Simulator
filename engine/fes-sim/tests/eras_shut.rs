@@ -354,16 +354,30 @@ fn a_damaged_section_of_doors_or_nodes_is_refused() {
         let result = sim.context_mut().world.load_section(damaged);
         assert!(result.is_err(), "{}: {:?}", damaged.key, damaged.bytes);
     };
-    // A column is its length and its items: one byte a door, four a turn.
-    let with_last = |section: &RawSection, item: &[u8]| {
+    // A column is its length and its items: one byte a door, four a figure or a turn. The doors
+    // end with the cells and the units of the wishes, of which there are none yet.
+    let with_end = |section: &RawSection, end: &[u8]| {
         let mut damaged = section.clone();
-        let kept = damaged.bytes.len() - item.len();
+        let kept = damaged.bytes.len() - end.len();
         damaged.bytes.truncate(kept);
-        damaged.bytes.extend(item);
+        damaged.bytes.extend(end);
         damaged
     };
-    refused(&mut sim, &with_last(&doors, &[2]));
-    refused(&mut sim, &with_last(&nodes, &(-2i32).to_le_bytes()));
+    let with_wish = |units: i64| {
+        let mut wished = doors.clone();
+        wished.bytes.truncate(doors.bytes.len() - 8);
+        wished
+            .bytes
+            .extend([1i32, 0, 1].map(i32::to_le_bytes).concat());
+        wished.bytes.extend(units.to_le_bytes());
+        wished
+    };
+    let mut half_open = doors.clone();
+    half_open.bytes[4] = 2;
+    refused(&mut sim, &half_open);
+    refused(&mut sim, &with_end(&doors, &[0; 12]));
+    refused(&mut sim, &with_wish(0));
+    refused(&mut sim, &with_end(&nodes, &(-2i32).to_le_bytes()));
     for section in [&doors, &nodes] {
         for change in [-1, 1] {
             let mut damaged = section.clone();
@@ -375,7 +389,7 @@ fn a_damaged_section_of_doors_or_nodes_is_refused() {
         short.bytes.pop();
         refused(&mut sim, &short);
     }
-    for section in [&doors, &nodes] {
+    for section in [&with_wish(1), &doors, &nodes] {
         sim.context_mut().world.load_section(section).unwrap();
     }
 }
@@ -609,6 +623,30 @@ fn a_workshop_plans_for_nobody_while_its_good_is_shut() {
     }
     assert!(in_trade(&sim, canned));
     assert!(plan(&sim) > least, "now it plans for the households");
+}
+
+#[test]
+fn a_known_good_nobody_makes_stays_at_its_usual_price() {
+    let mut sim = build_in((1, 4), 42);
+    know_all(&mut sim, 4);
+    let special = db(&sim).config.specialty_price_multiplier;
+    for week in 1..=26 {
+        sim.step().unwrap();
+        let markets = markets(&sim);
+        let unmade = |&c: &usize| markets.good_in_trade[markets.cell_good[c] as usize] == 0;
+        let unmade: Vec<usize> = later_cells(&sim).into_iter().filter(unmade).collect();
+        assert!(
+            !unmade.is_empty(),
+            "week {week}: something is made by nobody"
+        );
+        for c in unmade {
+            let good = markets.cell_good[c] as usize;
+            let anchor = [Fx::ONE, special][usize::from(markets.cell_specialty[c] != 0)];
+            let usual = anchor.mul_int(i64::from(markets.good_base_price[good]));
+            assert_eq!(i64::from(markets.price[c]), usual, "week {week}, {good}");
+            assert_eq!(markets.weekly_demand[c], 0, "week {week}, {good}");
+        }
+    }
 }
 
 /// What the households of each village and city ask of the fresh good, by the node's key.

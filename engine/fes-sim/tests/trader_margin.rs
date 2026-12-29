@@ -11,6 +11,7 @@ use fes_sim::agents::{AgentTable, CargoTable, ContractTable, GroupTable, Merchan
 use fes_sim::commands::trade::SellGoods;
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::testing::eras::set_base_price;
 use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::{Command, Simulation, System};
 
@@ -50,7 +51,7 @@ fn the_player_sells_at_the_dealer_bid_without_the_legacy_spread() {
     world.get_mut::<CargoTable>().change(PLAYER_CART, bread, 10);
     let markets = world.get_mut::<MarketStore>();
     markets.price[cell] = 10_000;
-    markets.good_base_price[bread as usize] = 10_000;
+    set_base_price(markets, bread, 10_000);
     markets.good_base_demand[bread as usize] = 5_000;
     let buyer = Account::Group(world.get_mut::<GroupTable>().add_wholesaler(node));
     assert_eq!(

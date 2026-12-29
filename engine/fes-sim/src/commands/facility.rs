@@ -4,6 +4,8 @@ use super::support::{
     fail, fail_code, is_at, local_coins, local_continent, nodes, player, refs, site_check,
 };
 use crate::agents::asset_prices::asking_price;
+use crate::agents::eras::founding::{best_start, method_turn, NewWorkshop, Start};
+use crate::agents::eras::has_inputs_for;
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::IncomeTaxState;
 use crate::agents::groups::{GroupTable, KIND_COMPANY};
@@ -15,13 +17,14 @@ use crate::agents::investment::{
 };
 use crate::agents::loans::NpcLoanTable;
 use crate::agents::private_banks::lender::take_repayment;
+use crate::agents::recipe_profit::{RecipeSite, Terms};
 use crate::agents::requests::settle::{leave_board, withdraw_facility};
-use crate::agents::research::may_found;
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::stats::{set_facility_group, set_facility_title, transfer, Account, TransferKind};
-use crate::world::{NodeBanks, NodeTable};
+use crate::world::NodeTable;
 use fes_core::GuidanceAxis;
+use fes_data::defs::FacilityDef;
 
 /// C# `ControlMode.Manual`.
 const MODE_MANUAL: u8 = 0;
@@ -406,6 +409,50 @@ impl RepurposeFacility {
             .iter()
             .position(|d| d.key == self.def_key)
     }
+
+    /// The best way for the workshop to become of type `def` with what the player's `purse` holds
+    /// beside the works: with its machines. Its seed and its right it buys itself. A way whose
+    /// inputs are not at hand is taken only when none has them.
+    fn start(
+        &self,
+        ctx: &SimContext,
+        def: &FacilityDef,
+        purse: i64,
+    ) -> Result<Start, &'static str> {
+        let (world, db, services) = (&ctx.world, &*ctx.services.database, &ctx.services);
+        let f = self.facility as usize;
+        let new = NewWorkshop::changed((world, db, services), def, f);
+        let gain = |recipe| {
+            let site = RecipeSite::after_change((world, services), (f, recipe));
+            site.weekly_gain(def, recipe, 1, Terms::PLAIN)
+        };
+        let methods = new.methods();
+        if methods.is_empty() {
+            return Err("That use is not known here.");
+        }
+        let starts = methods.into_iter().filter_map(|method| {
+            let first = new.machines(method)?;
+            let gain = gain(&db.recipes[method.recipe]);
+            Some(Start {
+                method,
+                first,
+                gain,
+            })
+        });
+        let starts: Vec<Start> = starts.collect();
+        if starts.is_empty() {
+            return Err("The machines for that use are not to be had here.");
+        }
+        let in_reach = starts.iter().filter(|start| start.first.total() <= purse);
+        let can_run = |start: &Start| {
+            let recipe = &db.recipes[start.method.recipe];
+            has_inputs_for(world, services, (f, 1), recipe)
+        };
+        let (ready, idle): (Vec<_>, Vec<_>) = in_reach.copied().partition(can_run);
+        best_start(ready)
+            .or_else(|| best_start(idle))
+            .ok_or("Not enough cash.")
+    }
 }
 
 impl Command for RepurposeFacility {
@@ -428,17 +475,10 @@ impl Command for RepurposeFacility {
         let Some(def) = possible else {
             return fail("That use is not possible here.");
         };
-        let nation = ctx
-            .services
-            .get::<NodeBanks>()
-            .nation_of(nodes(ctx), facilities.node[f]);
-        if !may_found(&ctx.world, db, def, facilities.group[f], nation) {
-            return fail("That use is not known here.");
-        }
-        if coins_at(ctx, facilities.node[f]) >= repurpose_cost(def, &db.config) {
-            CommandResult::Ok
-        } else {
-            fail("Not enough cash.")
+        let purse = coins_at(ctx, facilities.node[f]) - repurpose_cost(def, &db.config);
+        match self.start(ctx, def, purse) {
+            Ok(_) => CommandResult::Ok,
+            Err(reason) => fail(reason),
         }
     }
 
@@ -449,6 +489,9 @@ impl Command for RepurposeFacility {
         let f = self.facility as usize;
         let node = ctx.world.get::<FacilityTable>().node[f];
         let cost = repurpose_cost(def, &db.config);
+        let Ok(start) = self.start(ctx, def, coins_at(ctx, node) - cost) else {
+            return;
+        };
         let payer = player_at(ctx, node);
         transfer(
             &mut ctx.world,
@@ -459,13 +502,22 @@ impl Command for RepurposeFacility {
         );
         // Change of use resets the level; the remaining old building is not appraised.
         ctx.world.facility_basis.reset(f);
-        ctx.world.get_mut::<FacilityTable>().change_use(
-            f,
-            def.index,
-            db.starting_method(def.index),
-        );
-        consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
         let turn = ctx.turn();
+        let facilities = ctx.world.get_mut::<FacilityTable>();
+        facilities.change_use(f, def.index, start.method.era);
+        facilities.method_turn[f] = method_turn(def, start.method, turn);
+        let (workshop, coins) = (Account::Facility(self.facility), start.first.total());
+        if coins > 0 {
+            transfer(
+                &mut ctx.world,
+                payer,
+                workshop,
+                coins,
+                TransferKind::Seeding,
+            );
+        }
+        start.first.build_in(&mut ctx.world, &ctx.services, f);
+        consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
         withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);
         ctx.events.publish(FacilityRepurposed {
             facility: self.facility,

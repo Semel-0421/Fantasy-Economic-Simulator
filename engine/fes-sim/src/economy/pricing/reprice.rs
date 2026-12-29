@@ -403,10 +403,10 @@ impl Reprice {
             supply: MarketStore::clamp_to_non_negative_int(supply),
             demand: cleared,
         };
-        let base_price = m.good_base_price[m.cell_good[c] as usize];
+        let usual_price = m.good_usual_price[m.cell_good[c] as usize];
         step(
             &self.params,
-            base_price,
+            usual_price,
             value_mul,
             self.level_elapsed[level],
             &mut cell,

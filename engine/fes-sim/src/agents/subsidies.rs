@@ -1,16 +1,15 @@
 //! `agents.subsidies` (C# `SubsidySystem`, DEC-074, DEC-128, DEC-135): with money above its reserve
 //! target a nation subsidises the dearest good it can make, and each year of a policy one more
 //! producer opens where necessities are shortest, staked from the reserve.
-use super::asset_prices::land_price;
 use super::development::{AidPolicy, DevelopmentState, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
+use super::eras::founding::{method_turn, NewWorkshop};
 use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{city_of, GroupTable, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE};
-use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, allowed_off_terrain, is_land};
+use super::plots::{plot_for, take_plot, Plot};
 use super::production::first_costs::FirstCosts;
 use super::production::refresh_subsidy_rates;
-use super::production::seed::SeedSite;
 use super::purses::PurseState;
 use super::research::may_found;
 use crate::context::{Services, SimContext};
@@ -23,7 +22,7 @@ use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::database::GameDatabase;
-use fes_data::defs::FacilityDef;
+use fes_data::defs::{FacilityDef, Method};
 
 /// C# `FinanceOrder.Subsidies`.
 pub const ORDER: i32 = sim_order::LATE + 19;
@@ -245,7 +244,7 @@ impl Opener<'_> {
                 continue;
             };
             let price = i128::from(markets.price[cell]);
-            let anchor = i128::from(markets.good_base_price[good as usize]);
+            let anchor = i128::from(markets.good_usual_price[good as usize]);
             if anchor <= 0
                 || price * 1000 <= anchor * limit
                 || self.has_aid_policy(AID_MANDATE, nation, base)
@@ -359,11 +358,12 @@ impl Opener<'_> {
         let most_group_cash = start[KIND_COMPANY as usize]
             + start[KIND_GUILD as usize]
             + start[KIND_PRIVATE_ENTERPRISE as usize];
-        let (site, first) = self.site(policy.nation, def, facility_cash + most_group_cash);
-        if site < 0 {
-            return None;
-        }
-        let plot = land_price(self.world, self.nodes, config, site as usize);
+        let Site {
+            node: site,
+            plot,
+            method,
+            first,
+        } = self.site(policy.nation, def, facility_cash + most_group_cash)?;
         let nation_node = self.banks.nation_node(self.nodes, policy.nation);
         let existing = self.existing_producer(policy.nation, def.index);
         let category = self.world.get::<MarketStore>().good_category[policy.good as usize];
@@ -395,17 +395,8 @@ impl Opener<'_> {
                 TransferKind::Subsidy,
             );
         }
-        let land = self.world.get_mut::<LandState>();
-        if land.free(site as usize) > 0 {
-            land.used[site as usize] += 1;
-        }
-        transfer(
-            self.world,
-            payer,
-            Account::Households(site),
-            plot,
-            TransferKind::Purchase,
-        );
+        take_plot(self.world, plot, site, payer, TransferKind::Purchase);
+        let turn = self.world.get::<SimClock>().turn;
         let facilities = self.world.get_mut::<FacilityTable>();
         let id = facilities.add(NewFacility {
             node: site,
@@ -415,8 +406,8 @@ impl Opener<'_> {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
-            method: self.db.starting_method(def.index),
-            method_turn: -1,
+            method: method.era,
+            method_turn: method_turn(def, method, turn),
         });
         facilities.group[id] = group;
         transfer(
@@ -428,8 +419,7 @@ impl Opener<'_> {
         );
         self.count[site as usize] += 1;
         // `site` quoted them this turn and nothing has traded since.
-        let opens = self.world.get::<SimClock>().turn + 1;
-        first.buy(self.world, (db, self.services), id, opens)
+        first.buy(self.world, (db, self.services), id, turn + 1)
     }
 
     fn count_facilities(&mut self) {
@@ -443,10 +433,9 @@ impl Opener<'_> {
         }
     }
 
-    /// A free plot to build on (DEC-128) and the money for it all above the reserve's target.
-    fn can_build(&self, site: i32, nation: i32, cost: i64) -> bool {
-        self.world.get::<LandState>().free(site as usize) > 0
-            && state_excess(self.world, self.nodes, self.banks, &self.db.config, nation) >= cost
+    /// The money for it all above the reserve's target.
+    fn can_pay(&self, nation: i32, cost: i64) -> bool {
+        state_excess(self.world, self.nodes, self.banks, &self.db.config, nation) >= cost
     }
 
     fn existing_producer(&self, nation: i32, def_index: i32) -> i32 {
@@ -462,13 +451,11 @@ impl Opener<'_> {
             .map_or(-1, |f| facilities.group[f])
     }
 
-    /// DEC-135: the node shortest of necessities where the good can be made, with a free plot,
-    /// room under the cap, its seed and right for sale and the money for it all; -1 for none. Also
-    /// its first costs there.
-    fn site(&self, nation: i32, def: &FacilityDef, cost: i64) -> (i32, FirstCosts) {
-        let db = self.db;
-        let config = &db.config;
-        let mut site = (-1, FirstCosts::default());
+    /// DEC-135: the node shortest of necessities where the good can be made, with a free plot
+    /// (DEC-128), room under the cap, what the method buys first for sale and the money for it all.
+    fn site(&self, nation: i32, def: &FacilityDef, cost: i64) -> Option<Site> {
+        let config = &self.db.config;
+        let mut site = None;
         let mut lowest = i64::MAX;
         let towns = &self.world.get::<PurseState>().nation_nodes[nation as usize];
         for &node in towns {
@@ -486,34 +473,40 @@ impl Opener<'_> {
             if supplied >= lowest {
                 continue;
             }
-            let plot = land_price(self.world, self.nodes, config, n);
-            // The cheap checks first: only a site that could pay the rest is quoted.
-            if !self.can_build(node, nation, cost + plot) {
+            let buyer = Account::BankReserve(nation);
+            let Some(plot) = plot_for(self.world, (self.nodes, config), node, buyer) else {
                 continue;
-            }
-            let new = SeedSite::new_at(
-                self.world,
-                node,
-                def.index,
-                self.db.starting_method(def.index),
-            );
-            let Some(first) = FirstCosts::quote(
-                self.world,
-                (db, self.services),
-                new,
-                def.methods[0],
-                Founder::Nation,
-            ) else {
-                continue; // its seed or its right cannot be bought
             };
-            if !self.can_build(node, nation, cost + plot + first.total()) {
+            // The cheap checks first: only a site that could pay the rest is quoted.
+            let cost = cost + plot.cost();
+            if !self.can_pay(nation, cost) {
                 continue;
             }
+            let reads = (&*self.world, self.db, self.services);
+            let new = NewWorkshop::founded(reads, def, node, Founder::Nation);
+            let pays = |_, first: FirstCosts| self.can_pay(nation, cost + first.total());
+            let Some((method, first)) = new.of_state(pays) else {
+                continue; // what it buys first is not for sale or not paid for
+            };
             lowest = supplied;
-            site = (node, first);
+            site = Some(Site {
+                node,
+                plot,
+                method,
+                first,
+            });
         }
         site
     }
+}
+
+/// Where a subsidised producer opens, by what method and what that buys first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Site {
+    node: i32,
+    plot: Plot,
+    method: Method,
+    first: FirstCosts,
 }
 
 #[cfg(test)]

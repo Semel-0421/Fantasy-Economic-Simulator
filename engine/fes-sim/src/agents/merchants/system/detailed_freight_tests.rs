@@ -241,7 +241,8 @@ mod raids {
                 .is_some()
         };
         let orders: (GuildOf, OrderTax) = (&|_| None, &|_, _| (0, Account::Genesis));
-        let groups = groups_of(ctx, statics, &traits, &in_company_tax, orders);
+        let names = NameLaw::read(&ctx.world, &ctx.services);
+        let groups = groups_of(ctx, (statics, &traits), &in_company_tax, orders, &names);
         let x = &mut rig.system.scratch;
         // Index the destination's first cell (its lowest good), as the job's turn start would.
         let words = x.cell_bits.len() / places.cell_start.len();

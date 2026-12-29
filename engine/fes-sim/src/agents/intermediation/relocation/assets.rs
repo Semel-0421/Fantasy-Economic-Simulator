@@ -192,14 +192,7 @@ pub(super) fn lock(
                         .world
                         .get_mut::<MarketStore>()
                         .withdraw_named_lot(cell, fill));
-                    (
-                        Some(cell as i32),
-                        vec![CargoLot::in_currency(
-                            fill.units,
-                            fill.basis,
-                            fill.basis_currency,
-                        )],
-                    )
+                    (Some(cell as i32), vec![CargoLot::of(fill)])
                 }
                 Source::Cargo(holder) => {
                     let lots = ctx.world.get_mut::<CargoTable>().take_available_title(
@@ -495,6 +488,7 @@ pub(super) fn release(
                         lot.basis,
                         lot.basis_currency
                     ));
+                    markets.seal_last(cell, lot.mark);
                 }
                 shelved = true;
             }

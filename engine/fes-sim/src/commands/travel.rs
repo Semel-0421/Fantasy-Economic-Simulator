@@ -13,6 +13,7 @@ use crate::agents::money_ledger::{pay_from_group, state_account};
 use crate::agents::player::PlayerState;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::purses::PurseState;
+use crate::agents::regional_guilds::names::carrying::{MakersPart, SealedCart};
 use crate::agents::ship::PlayerShip;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::trip_insurance::player_cover;
@@ -53,6 +54,8 @@ pub struct TripQuote {
     /// refunded (DEC-151).
     pub toll: i64,
     pub toll_continent: i32,
+    /// What the makers of named goods get as these leave their region, in the departure coin.
+    pub makers: i64,
     pub cargo_units: i32,
     pub passage: i64,
     pub guards: i64,
@@ -68,7 +71,7 @@ pub struct TripQuote {
 impl TripQuote {
     /// C# `DepartureCost`.
     pub fn departure_cost(&self) -> i64 {
-        self.fee + self.passage + self.guards + self.insurance
+        self.fee + self.passage + self.guards + self.insurance + self.makers
     }
 
     /// C# `AffordableWith`.
@@ -243,6 +246,7 @@ pub fn quote(
         fee_continent: from_continent,
         toll,
         toll_continent: to_continent,
+        makers: 0,
         cargo_units: units.min(i64::from(i32::MAX)) as i32,
         passage,
         guards,
@@ -285,7 +289,26 @@ pub fn try_quote(
         insurance,
         own_ship: ctx.world.get::<PlayerShip>().available_at(node),
     };
-    Some(quote(&ctx.world, &ctx.services, route, &cart, options))
+    let quote = quote(&ctx.world, &ctx.services, route, &cart, options);
+    let makers = makers(ctx, (node, destination), quote.fee_continent);
+    Some(TripQuote {
+        makers: makers.iter().map(|part| part.coins).sum(),
+        ..quote
+    })
+}
+
+/// What the player owes the makers of the named goods in the cart on the way between two places.
+fn makers(ctx: &SimContext, way: (i32, i32), currency: i32) -> Vec<MakersPart> {
+    let cart = SealedCart::of(&ctx.world, &ctx.services);
+    cart.map_or_else(Vec::new, |cart| cart.leaves(way, currency))
+}
+
+/// Pays the makers of named goods in coins of `currency`.
+pub(crate) fn pay_makers(ctx: &mut SimContext, parts: &[MakersPart], currency: i32) {
+    for part in parts {
+        let parties = (Account::Player(currency), part.payee());
+        pay_across(ctx, parties, part.coins, TransferKind::MakersPart);
+    }
 }
 
 /// Why the trip may not have the insurance asked for.
@@ -432,6 +455,8 @@ impl Command for Travel {
         );
         let insured = self.insurance.then_some((q.insurer, q.insurance));
         let insurer = insured.and_then(|cover| pay_premium(ctx, cover));
+        let parts = makers(ctx, (node, self.destination), q.fee_continent);
+        pay_makers(ctx, &parts, q.fee_continent);
         let n = ctx.services.get::<NodeTable>();
         let cart = ctx.world.get::<CargoTable>().collect(PLAYER_CART);
         for (place, toll) in tolls(&ctx.world, &ctx.services, q.route as usize, &cart) {

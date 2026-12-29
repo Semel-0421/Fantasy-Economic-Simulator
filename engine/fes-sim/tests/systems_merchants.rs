@@ -534,6 +534,7 @@ fn run_aggregate_flow(foreign: bool, reserve: i64, exchange_fee_raw: i64) -> Flo
             merchant_group: &[],
             facility_group: &[],
             sovereign: &mut Default::default(),
+            names: &Default::default(),
         },
     );
     result

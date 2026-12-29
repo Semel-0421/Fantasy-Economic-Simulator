@@ -1,7 +1,7 @@
 //! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
 use super::columns::{read_list, write_col};
 use super::receipts::{write_tag, ReceiptId, ReceiptTag};
-use crate::economy::markets::InventoryBasis;
+use crate::economy::markets::{unseal, InventoryBasis, LotMark};
 use crate::probe::{Counter, Probe};
 use crate::stats::Account;
 use crate::world::{Component, EditUndo, PartialUndo, RollbackRegion};
@@ -244,9 +244,12 @@ impl Component for CargoTable {
         "agents.cargo"
     }
 
-    /// 5 adds the receipt tag; only a save made in an open input window has one.
+    /// 5 adds the receipt tag; only a save made in an open input window has one. 6 adds the seals
+    /// of names, where a hold has goods with one.
     fn version(&self) -> i32 {
-        if self.tagged_lots().next().is_some() {
+        if self.seals().next().is_some() {
+            6
+        } else if self.tagged_lots().next().is_some() {
             5
         } else {
             4
@@ -309,7 +312,7 @@ impl CargoTable {
         read_list(r, &mut self.holder)?;
         read_list(r, &mut self.good)?;
         read_list(r, &mut self.quantity)?;
-        if !(1..=5).contains(&version)
+        if !(1..=6).contains(&version)
             || self.good.len() != self.count()
             || self.quantity.len() != self.count()
         {
@@ -751,6 +754,19 @@ impl CargoTable {
         for lot in self.basis.0.values_mut().flatten() {
             lot.receipt = None;
         }
+    }
+
+    /// Every seal in a hold, with the good it is on.
+    pub(crate) fn seals(&self) -> impl Iterator<Item = (i32, LotMark)> + '_ {
+        self.basis.0.iter().flat_map(|(&(_, good), lots)| {
+            let marks = lots.iter().filter_map(|lot| lot.mark);
+            marks.map(move |mark| (good, mark))
+        })
+    }
+
+    pub(crate) fn unseal(&mut self, lost: impl Fn(u16) -> bool) {
+        let lots = self.basis.0.values_mut().flatten();
+        lots.for_each(|lot| unseal(&mut lot.mark, &lost));
     }
 
     pub fn basis_lots(&self) -> impl Iterator<Item = (i32, i32, CargoLot)> + '_ {

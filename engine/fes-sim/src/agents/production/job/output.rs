@@ -5,7 +5,9 @@ use super::{
 };
 use crate::agents::cargo::{warehouse_holder, CargoLot};
 use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::input_store::InputLot;
 use crate::agents::production::lines::{input_grades, AID_QUALITY, AID_QUANTITY, INPUT_LINE};
+use crate::agents::regional_guilds::names::law::Seals;
 use crate::economy::metal_purchases::Preempted;
 use crate::economy::metals_math::{cut_to_metal, preempt_units};
 use crate::stats::{Account, GoodsRecord, Record, TransferKind};
@@ -541,10 +543,14 @@ impl ProductionJob<'_> {
             taken,
         } = out;
         let qty = i64::from(units);
+        let handed = out.sent();
+        let mut seals = self.names.examine(f, good, stored + handed);
         if kept > 0 {
-            let left = self
-                .store
-                .add_under(f, seed_line, good, i64::from(kept), kept_basis);
+            let seed = InputLot {
+                regional: true,
+                ..InputLot::new(i64::from(kept), kept_basis)
+            };
+            let left = self.store.add_lot_under(f, (seed_line, good), seed);
             assert_eq!(left, 0, "planned seed fits its slot");
         }
         if cell >= 0 {
@@ -573,16 +579,15 @@ impl ProductionJob<'_> {
         }
         if stored > 0 {
             let currency = self.continent[self.facility_node[f] as usize];
-            self.cargo.add_lot(
-                warehouse_holder(f as i32),
-                good,
-                CargoLot::in_currency(stored, stored_basis, Some(currency)),
-            );
+            let lot = CargoLot::in_currency(stored, stored_basis, Some(currency));
+            for part in seals.put_on(lot) {
+                self.cargo.add_lot(warehouse_holder(f as i32), good, part);
+            }
         }
-        let handed = out.sent();
         if handed > 0 {
             marks.mark(cell as usize);
-            self.consign_to_market(f, good, cell as usize, handed, market_basis, observe);
+            let lot = CargoLot::new(handed, market_basis);
+            self.consign_to_market(f, good, cell as usize, (lot, seals), observe);
             self.pay_haul(f, i64::from(handed) * i64::from(haul), observe);
         }
     }
@@ -593,10 +598,10 @@ impl ProductionJob<'_> {
         f: usize,
         good: i32,
         cell: usize,
-        clamped: i32,
-        basis: Option<InventoryBasis>,
+        (lot, mut seals): (CargoLot, Seals),
         observe: &mut Observe,
     ) {
+        let clamped = lot.units;
         let traders = self.node_float[self.facility_node[f] as usize] as usize;
         let list = i64::from(clamped) * i64::from(self.markets.price[cell]);
         if self.facility_owner[f] != OWNER_PLAYER {
@@ -608,13 +613,9 @@ impl ProductionJob<'_> {
             ));
         }
         let seller = Account::Facility(f as i32);
-        let consigned = match basis {
-            Some(basis) => self
-                .markets
-                .consign_owned_with_basis(cell, seller, clamped, basis),
-            None => self.markets.consign_owned(cell, seller, clamped),
-        };
-        assert!(consigned);
+        for part in seals.put_on(lot) {
+            assert!(self.markets.consign_cargo(cell, seller, part));
+        }
         self.facility_handed[f] += i64::from(clamped);
         observe(Observation::goods(
             ProductionClass::ConsignedOutput,

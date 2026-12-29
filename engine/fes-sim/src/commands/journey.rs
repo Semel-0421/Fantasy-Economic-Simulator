@@ -5,6 +5,7 @@ use super::travel::{pay_premium, TripRisk};
 use super::walk::pay_bill;
 use super::walk::rules::{Bill, Toll, WalkRules};
 use crate::agents::player::{Journey, PlayerState, Walk};
+use crate::agents::regional_guilds::names::carrying::MakersPart;
 use crate::agents::trip_insurance::player_cover;
 use crate::commands::{Command, CommandResult, RejectCode as Code, RejectReason};
 use crate::context::SimContext;
@@ -50,6 +51,8 @@ pub struct PlannedWay {
     /// (node, coins in its coin): the regions entered by road in the order of the way, then the
     /// surcharge of the destination.
     pub tolls: Vec<(i32, i64)>,
+    /// To the makers of named goods that leave their region, in the coin of `currency`.
+    pub makers: Vec<MakersPart>,
     /// The danger of the tiles, raw `Fx`, and the chance of an encounter with this cart.
     pub danger: i64,
     pub encounter_chance: i64,
@@ -69,6 +72,7 @@ impl PlannedWay {
             guards: self.guards,
             insurance: self.insurance,
             tolls: self.tolls.iter().map(toll).collect(),
+            makers: self.makers.clone(),
         }
     }
 }
@@ -245,6 +249,7 @@ impl<'a> Planner<'a> {
             danger = danger + stride.danger;
             bill.base_fee += stride.base_fee;
             by_road = stride.by_road;
+            rules.charge_makers(&mut bill, (pair[0].region, stride.place.region));
             insurable &= by_road;
             if let Some(gate) = stride.gate {
                 rules.charge(&mut bill, gate.region, rules.toll(gate.region));
@@ -292,6 +297,7 @@ impl<'a> Planner<'a> {
             licences,
             affordable: rules.affordable(&[&bill]),
             tolls: bill.tolls.iter().map(|t| (t.node, t.coins)).collect(),
+            makers: bill.makers,
         }
     }
 

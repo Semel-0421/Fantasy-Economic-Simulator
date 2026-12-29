@@ -169,6 +169,7 @@ impl DealerSale {
             markets.consign_owned_at(cell, bid.buyer, lot.units, basis, None),
             "the dealer bids for no more than its shelf holds"
         );
+        markets.seal_last(cell, lot.mark);
         let count = markets.market_count();
         if let Some(source) = lot.freight_source().filter(|&source| {
             source == crate::stats::freight::UNKNOWN_SOURCE || (source as usize) < count

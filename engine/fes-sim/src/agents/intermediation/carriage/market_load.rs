@@ -58,7 +58,7 @@ pub(super) fn stage_market_lots(
             cargo,
             holder,
             good,
-            CargoLot::in_currency(fill.units, fill.basis, fill.basis_currency),
+            CargoLot::of(fill),
             fill.owner,
             Some(contract),
             loading_node,

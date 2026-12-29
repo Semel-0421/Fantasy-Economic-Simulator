@@ -10,7 +10,7 @@ struct Cursor {
     cell: usize,
     cutoff: u64,
     units: i32,
-    ordinary: bool,
+    rank: u8,
     index: usize,
     last: Option<u64>,
 }
@@ -21,18 +21,18 @@ impl Cursor {
             cell,
             cutoff,
             units,
-            ordinary: false,
+            rank: 0,
             index: 0,
             last: None,
         }
     }
 
-    /// Turns to the ordinary lots from the start; `None` when that turn was already taken.
-    fn start_ordinary(&mut self) -> Option<()> {
-        if self.ordinary {
+    /// Turns to the lots of the next rank from the start; `None` after the last one of the cell.
+    fn next_rank(&mut self, book: &LotBook) -> Option<()> {
+        if self.rank == 3 || self.rank == 1 && !book.has_seals(self.cell) {
             return None;
         }
-        self.ordinary = true;
+        self.rank += 1;
         self.index = 0;
         self.last = None;
         Some(())
@@ -66,12 +66,12 @@ impl Cursor {
         loop {
             let index = self.resume(lots);
             let Some(lot) = lots.get(index).filter(|lot| lot.sequence < self.cutoff) else {
-                self.start_ordinary()?;
+                self.next_rank(book)?;
                 continue;
             };
             self.index = index + 1;
             self.last = Some(lot.sequence);
-            if super::sovereign::first_rank(lot.owner) == self.ordinary {
+            if lot.rank() != self.rank {
                 continue;
             }
             let lot = lot.fill(custody);

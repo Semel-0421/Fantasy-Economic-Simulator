@@ -132,6 +132,7 @@ mod private_banks_term;
 mod private_banks_views;
 mod private_banks_wallet;
 mod probe;
+mod protected_names;
 mod purchase_cancel;
 mod receipt_tags;
 mod regional_guilds;

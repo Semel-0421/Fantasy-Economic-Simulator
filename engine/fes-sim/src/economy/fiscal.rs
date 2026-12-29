@@ -387,6 +387,7 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::DelayPenalty
         | K::CompanyTaxRefund
         | K::AgencyCommission
+        | K::MakersPart
         | K::AgencyPenalty
         | K::StorageReimbursement
         | K::ProfitShare

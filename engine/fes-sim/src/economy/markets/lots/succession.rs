@@ -497,6 +497,7 @@ impl LotBook {
             let currency = part.basis.and(part.basis_currency.or(implicit));
             let moved = self.deposit(cell, to, units, part.intake_price, part.basis, currency);
             assert!(moved, "the units fit back in their cell");
+            self.seal_last(cell, part.mark);
             return;
         }
         let lots = self.cells.get_mut(&cell).expect("the cell of the lot");

@@ -128,6 +128,7 @@ The Finance phase's Late band, by offset from `SimOrder.Late` (the constants are
 | 19 | `agents.subsidies` |
 | 20 | `agents.households` |
 | 30 | `agents.policy` |
+| 31 | `agents.local_rule` |
 | 40 | `agents.merchant_generation` |
 
 Order bands: `SimOrder.Early = -100`, `Default = 0`, `Late = 100`. Flows accumulate at Early/Default and

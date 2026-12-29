@@ -11,6 +11,7 @@ use fes_sim::agents::contract_system::{ContractRoute, NewContract};
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::{city_of, KIND_COMPANY, KIND_GUILD};
+use fes_sim::agents::local_rule::LocalRule;
 use fes_sim::agents::merchant_membership::MerchantMembershipSystem;
 use fes_sim::agents::merchant_vehicles::{CART, PACK};
 use fes_sim::agents::order_system::MerchantVehicleBought;
@@ -653,9 +654,13 @@ fn review_runs_yearly_and_sets_toll_rates_in_the_nation() {
     let policy = sim.context().world.get::<PolicyState>();
     assert_eq!(review.toll_step, policy.toll_step[nation]);
     let config = &sim.context().services.database.config;
+    let region = nodes.ancestor_at(city, WorldLevel::Region) as usize;
+    let lords = sim.context().world.get::<LocalRule>().toll_step[region];
+    let own =
+        Fx::from_permille(config.dispositions.toll_step_permille) * Fx::from_int(lords.into());
     assert_eq!(
         sim.context().services.get::<NodeTolls>().tariff[city as usize],
-        policy_scale(config, review.toll_step).mul_int(base)
+        (policy_scale(config, review.toll_step) * (Fx::ONE + own)).mul_int(base)
     );
     assert!(policy.last_influence[nation] > 0);
     let toll = review.toll_step;

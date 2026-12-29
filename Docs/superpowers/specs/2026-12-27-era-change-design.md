@@ -205,6 +205,8 @@ A trade in which no private owner has a workshop will hardly draw one, and power
 | Customary (3 in 10) | as above, and a quarter of its trade in its nation already does it, or the right to it has ended there |
 | Thrifty (2 in 10) | the gain repays the cost within 2 years, without the aid it never buys, and from its own coins, never with a bond |
 
+  Under all three, the new method must itself be in profit: a present method in loss counts as 0, so a smaller loss is no gain **[Lead 12-29, from the review of package C]**.
+
 - **M7 [Draft]** The owning group pays, from what it holds above its reserve, with company bonds if its habit allows. A workshop without a group pays from its own cash and counts as calculating. A change that cannot be paid whole does not begin. Three years pass before the next change of the same workshop, except back to an older method when an input has failed.
 - **M8 [Call]** The new method runs from the next week. Level and quality stay. What the new recipe does not use is put up for sale. A crop in the field stays: every crop and its seed are the same in all eras. A workshop that is seized, closing or under auction does not change.
 - **M9 [Draft]** The state's ore mines follow the same rule from the coins of their own enterprise, as calculating owners. The state orders nobody.

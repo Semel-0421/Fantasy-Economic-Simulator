@@ -390,14 +390,16 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::AgencyPenalty
         | K::StorageReimbursement
         | K::ProfitShare
-        | K::PartnerDistribution => ReceiptClass::Unexpected,
+        | K::PartnerDistribution
+        | K::TollPart => ReceiptClass::Unexpected,
     }
 }
 
-/// A coin leaving the wallet that is tax going back or being held.
+/// A coin leaving the wallet that is tax going back or being held, or the part of a toll that is
+/// not the state's.
 pub fn is_tax_outflow(kind: TransferKind, payee: Account) -> bool {
     match kind {
-        TransferKind::CompanyTaxRefund => true,
+        TransferKind::CompanyTaxRefund | TransferKind::TollPart => true,
         TransferKind::Transfer => matches!(payee, Account::CompanyTaxHold(_)),
         _ => false,
     }

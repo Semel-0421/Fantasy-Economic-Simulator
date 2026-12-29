@@ -11,6 +11,7 @@ use crate::agents::credit::Liens;
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{carriage::aggregate_commitments, tax_books};
+use crate::agents::local_rule::toll::TollsTaken;
 use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::{
     BankState, ContractTable, DevelopmentState, FacilityTable, GroupTable, LodState, PolicyState,
@@ -175,13 +176,12 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
     let nodes = ctx.services.get::<NodeTable>();
     let routes = ctx.services.get::<RouteTable>();
     let tolls = ctx.services.get::<NodeTolls>();
-    let policy = ctx.world.get::<PolicyState>();
     pool.route_budget.resize(routes.count(), 0);
     let losses = FlowJob {
         category_count: inputs.statics.category_count as i32,
         flow_share_raw: config.merchant_flow_share.raw(),
         licensed_share_raw: Fx::from_permille(i64::from(config.licensed_merchant_permille)).raw(),
-        base_good_count: policy.base_good_count as i32,
+        base_good_count: ctx.world.get::<PolicyState>().base_good_count as i32,
         cross_flow_raw: config.merchant_cross_flow.raw(),
         continent_count: nodes.continent_count(),
         coin_rate: inputs.coin_rate,
@@ -214,10 +214,11 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
         good_category: &markets.good_category,
         good_weight: &markets.good_weight,
         license_row: &inputs.statics.license_row,
-        licensed: &policy.licensed,
+        licensed: &ctx.world.get::<PolicyState>().licensed,
         price: &markets.price,
         node_float: &ctx.world.get::<PurseState>().node_float,
         imports: &mut balances.imports,
+        tolls_taken: &mut balances.tolls_taken,
     }
     .execute_with_losses(
         &mut balances.journal,
@@ -285,6 +286,7 @@ fn row_may_buy(ctx: &SimContext, row: usize) -> bool {
 
 struct FlowAccounts {
     imports: Vec<i64>,
+    tolls_taken: TollsTaken,
     journal: crate::stats::Journal,
     national: Vec<i64>,
     international: Vec<i64>,
@@ -303,6 +305,7 @@ impl FlowAccounts {
         let sovereign = SovereignPurses::take(w, nodes);
         Self {
             imports: take(&mut w.get_mut::<DevelopmentState>().imports),
+            tolls_taken: TollsTaken::default(),
             journal: Default::default(),
             national: take(&mut w.get_mut::<BankState>().reserve),
             international: take(&mut w.get_mut::<BankState>().international_reserve),
@@ -321,6 +324,7 @@ impl FlowAccounts {
         w.get_mut::<crate::agents::player::PlayerState>().coins = self.player_cash;
         // V48: the flow job's freight wage, tolls and import fees are in its lots' cost basis.
         tax_books::append_capitalized(w, self.journal);
+        self.tolls_taken.settle(w);
         w.get_mut::<BankState>().reserve = self.national;
         w.get_mut::<BankState>().international_reserve = self.international;
         w.get_mut::<HouseholdCash>().cash = self.household_cash;

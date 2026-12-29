@@ -11,6 +11,7 @@ use fes_core::{DetRandom, Fx, QualityGrade, SimDetail, WorldLevel};
 use fes_data::SimulationConfig;
 use fes_sim::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use fes_sim::agents::groups::{KIND_CARRIER, KIND_GUILD, KIND_TRADING_COMPANY};
+use fes_sim::agents::local_rule::toll::TollsTaken;
 use fes_sim::agents::merchants::flow_job::{FlowJob, OwnedFlow};
 use fes_sim::agents::merchants::traits::{
     trait_of, AGGRESSIVE, CAUTIOUS, EXPEDITION, LOCAL, PEDDLER,
@@ -512,6 +513,7 @@ fn run_aggregate_flow(foreign: bool, reserve: i64, exchange_fee_raw: i64) -> Flo
         price: &[10, 30],
         node_float: &[0, 1],
         imports: &mut [0; 2],
+        tolls_taken: &mut TollsTaken::default(),
     }
     .execute_recording(
         &mut result.journal,

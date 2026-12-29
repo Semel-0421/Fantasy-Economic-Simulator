@@ -22,6 +22,7 @@ use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::custody;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
+use crate::agents::local_rule::toll::refresh_tolls;
 use crate::agents::private_banks::resolution::resting;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::{
@@ -36,9 +37,7 @@ use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
 use crate::stats::Account;
-use crate::world::{
-    NodeBanks, NodeTable, NodeTolls, RoadDistances, RoadState, RouteHazards, RouteTable,
-};
+use crate::world::{NodeTable, NodeTolls, RoadDistances, RoadState, RouteHazards, RouteTable};
 use fes_core::det::det_hash;
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -75,18 +74,6 @@ struct Caches {
     node_insurer: Vec<i32>,
     dealer: Vec<i32>,
     insurers_for_groups: Option<usize>,
-}
-
-/// C# `PolicySystem.ApplyTolls`, from the saved toll steps: `NodeTolls` is unsaved and a pure
-/// function of `agents.policy` (plan4-audit, unsaved-input register).
-pub fn refresh_tolls(ctx: &mut SimContext) {
-    let step = ctx.services.database.config.policy_step;
-    let mut tolls = std::mem::take(ctx.services.get_mut::<NodeTolls>());
-    let steps = &ctx.world.get::<PolicyState>().toll_step;
-    let nodes = ctx.services.get::<NodeTable>();
-    let banks = ctx.services.get::<NodeBanks>();
-    tolls.apply_steps(nodes, banks, steps, step);
-    *ctx.services.get_mut::<NodeTolls>() = tolls;
 }
 
 impl System for MerchantSystem {

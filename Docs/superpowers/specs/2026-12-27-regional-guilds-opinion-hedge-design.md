@@ -107,7 +107,7 @@ Read for D13 and D14, mostly in search extracts, not whole works. Summaries in m
 | Open (개방형) | none, open to all at once | High (상등품) and Best (최상품) | many orders filled, more named goods, small premium |
 | Closed (폐쇄형) | 3 weeks | Best only | few named goods, high premium |
 
-  Reaction: a closed guild gives up its first right for the next year when more than half of the orders of last year ran out unfilled. **A necessity is open to everybody at once, whatever the type.** So no guild can hold back bread.
+  Reaction: a closed guild gives up its first right for the next year when more than half of the orders of last year ran out unfilled. **A necessity is open to everybody at once, whatever the type.** So no guild can hold back bread. **[Lead 12-29]** The order of a workshop that itself makes a necessity is open to everybody at once too, for every input it consumes.
 
 ### 8.2 The merchant guild
 
@@ -189,7 +189,7 @@ Example. Necessities at 750, the lord's toll two steps up, one in ten without wo
 ### 8.6 Opinion of a village
 
 - **VF1 [User D15, form Draft]** The same three causes are worked out for a village, with "work" as how much better the best town pays, a number migration already has. The result cuts no tax. It sets **how fast people become free**: once the law stands, the yearly 10% is multiplied by 0.5 at a figure of 0, by about 1 at 333, and by 2 at 1000.
-- **VF2 [Draft]** Before the law, the same factor applies to those who run away (1% a year, 3% from a lord who broke the contract). In town they are free.
+- **VF2 [Draft]** Before the law, the same factor applies to those who run away (1% a year, 3% from a lord who broke the contract), and after the law to those who still run away **[Lead 12-29]**. In town they are free.
 - What it costs the lord: hands, and later tax. What it brings him, the redemption of 5% for 49 years, is unchanged.
 - **VF3 [Draft]** A village whose people are all free follows 8.5 like a city. Otherwise freedom would end its voice.
 

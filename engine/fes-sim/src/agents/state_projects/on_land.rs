@@ -26,8 +26,9 @@ impl<'a> NewLand<'a> {
             let on_land = works.iter().filter(|work| work.kind.is_on_land());
             on_land.filter(of_house).count() as i32
         });
-        development.land_level[place as usize] + begun < config.state_land_max
-            && facilities + begun + development.land_projects_at(place) < config.state_max_per_node
+        let coming = begun + development.land_projects_at(place);
+        development.land_level[place as usize] + coming < config.state_land_max
+            && facilities + coming < config.state_max_per_node
     }
 
     /// Of these types the one whose output is dearest at the place, and the tiles it takes there. A

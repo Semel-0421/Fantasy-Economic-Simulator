@@ -2,6 +2,96 @@
 
 Commit `c542d9f9`, parent `8cf42a85`. `origin/rust-port` held nothing new to merge. Model: Opus.
 
+## After the third review (commits `19fa0465` and `5baec83d`)
+
+Two commits on top of `2e77f341`. The second one can be reverted alone. No approved rule or value was changed and nothing was merged.
+
+**Result.** A test now walks 139,968 states of a smith and finds none in which the week's review chooses both the change and the way back.
+
+| Code under the test | States with both ways chosen | Levels |
+|---|---|---|
+| `6140e6a3` | 6,526 | 1, 2 and 5 |
+| `19fa0465` alone | 2,634 | 2 and 5 |
+| both commits | 0 | |
+
+Both states of the review are among the 6,526, and the one at level 2 is among the 2,634, so the test is in the second commit. For the first two rows
+I put the test and the split of `look_at` (below) on the old code in a separate checkout, which is gone again. In all of these states the forecast has
+a row for the running method only. The review's figures come from such a state too; with rows for both methods the old code had no such state either.
+
+**For the lead: how I read four places**
+
+1. **Room without the aid.** You named the level and the use of aids as inputs, so a smith that makes seven tenths has room for seven tenths: 104 gears
+   at level 1 in place of 156.
+2. **`wanted` asks the room as written**, as the order says for an expansion. Whether a new workshop uses its aid is not decided at that point.
+3. **A maker of machines alone has no rest.** `gear_foundry` had its machine as its rest as well, so the new rule for a tie would have made its gears
+   need room. `RecipeSite::rest_of` says there is none.
+4. **The mining right limits what is sold, not only the gain.** The review credited the other method with units above the right of the mine. The limit
+   is now set where the use is reckoned. This is one step past the two faults of the review; it falls under "for every workshop".
+
+**One path: what was removed**
+
+- `19fa0465`: `Today::sells` and `units_of` (units as written), `gain_at`, the sales inside `Terms` with `RunSales` beside `Use`, and the second way
+  through `gain_by`. `RecipeSite::run` decides on the aid and returns the part made, the use and the margin. `Look::working` builds both methods with it.
+- `5baec83d`: the room at level one in `lines_that_sell`, and the first output read as the rest in `used_by`. Every room is now asked by
+  `has_room_for`, for a run at its level times its part.
+- The aid is weighed a run, not a week, as `unit_margin` did, so the choice is the same in both looks.
+
+**Left, because they measure something else**
+
+| Place | Why |
+|---|---|
+| `Lines::aid_gain` in the week's production, requests and remote sale | It decides on this week's aid with the real grades, prices and cash |
+| `production/job/output.rs` | It is what was really made |
+| `plan_for` and the capacity in the forecast | They compare what the market took with full runs; the plan is a share of runs |
+| `right_covers`, `yearly_capacity` | They count as written, as production does when it plans a mine's allowance |
+| `MethodShares`, `has_output_room` | The worth of a trade, and the space of a store |
+
+**The small ones.** A saved method turn below -1 and a forecast version outside 1 to 4 are refused (`19fa0465`). A recipe with several outputs whose
+machine stands first is refused at load (`5baec83d`).
+
+**What each test did before its change**
+
+| Test | Before |
+|---|---|
+| `a_thrifty_smith_does_not_pay_twice` | failed: 16,184 and 6,518 |
+| `what_is_made_without_the_aid_is_what_is_sold` (cooperage, thrifty and with no aid in reach, both ways) | failed |
+| `a_mine_counts_what_its_right_covers` | failed with the limit taken out |
+| `a_method_taken_up_after_the_save_is_refused`, `plans_of_recipes_come_back_from_a_save` (new cases) | failed |
+| `a_larger_smith_finds_the_same_room_after_the_change` | failed: 147,262 and 6,303 |
+| `a_larger_workshop_has_room_for_more`, `an_expansion_has_the_room_of_its_next_level` | failed |
+| `a_machine_before_what_else_a_recipe_makes_is_refused` | failed |
+| `a_smith_wanted_the_same_for_both_runs_for_the_tools` | written after the repair; fails with the old tie |
+| `a_smith_without_its_aid_finds_room_for_fewer_gears` | written after the repair; fails without the part |
+| `a_foundry_sells_the_machines_of_today` | passed; fails with the tie repaired and reading 3 left out |
+| `way_back::a_change_is_not_undone_at_the_same_state`, `way_back::nor_where_no_aid_is_in_reach` | failed on `6140e6a3` and on `19fa0465` |
+
+Eleven rules were then turned back one at a time, and each made at least one test fail. For the room without the aid none did at first, which is why
+that test was added.
+
+**The grid** (`eras/review/tests/way_back.rs`, about 3 seconds for each of its two tests)
+
+- Three habits; levels 1, 2 and 5; aids in reach and not; tools, gears, iron, lumber and charcoal at 0.9, 1.0 and 1.1 of usual, all by all; plans of
+  1000 and 500 permille for the tools and 1000 and 100 for the gears; 0, 130, 200 and 100,000 gears; the other method with makers there and without.
+- It calls `Review::choices_of`, which `look_at` now goes through. Whether the owner can pay is not part of it. Missing machines count as a choice.
+- It does not cover the methods of eras 3 and 4 or other types, and prices further from usual are not in it.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| `19fa0465`: `eras`, `recipe_profit`, `investment`, `method_review`, `method_change`, `methods` | 148 run, 148 passed |
+| `5baec83d`: the same with `machines`, `forecast`, `era_founding`, `eras_shut`, and `eras`, `facility_eras`, `database` of fes-data | 260 run, 260 passed |
+| fmt, clippy (all targets, all features), on each commit | clean |
+| Full suite, a run over years | not run |
+
+- The player's view of the methods shows other gains for a smith above level 1, as it reads `weekly_gain`. No field changed, so the client needs nothing.
+- `RecipeSite::run` reckons the outputs once with the aid and once without, where it was once before. The investor calls it for every start it weighs.
+  The cost was not measured.
+
+**Files.** fes-data: `database.rs`, `tests/eras.rs`. fes-sim: `agents/recipe_profit.rs`, `agents/eras/review.rs`, `agents/investment.rs`,
+`agents/orders.rs`, `agents/facilities.rs`, `testing/eras.rs`; tests in `eras/review/tests.rs`, `eras/review/tests/way_back.rs`, `recipe_profit/tests.rs`,
+`investment/{aid,margin,method,right}_tests.rs`, `tests/method_review.rs`, `tests/methods.rs`.
+
 ## Proposal for N3 (commit `9ebce725`)
 
 One commit on top of `2cfd304c`; it can be reverted alone. Spec and plan are untouched. After a revert, saves written with it (version 4 of the
@@ -9,7 +99,8 @@ forecast) can no longer be read. Whether N3 changes is still the user's to say.
 
 **For the lead first**
 
-1. **No loop is left at ordinary prices, but I got there by the fourth reading, not the first.** The order was to say so and stop when loops are
+1. **No loop is left at ordinary prices, but I got there by the fourth reading, not the first.** (The third review found loops at
+   ordinary prices that this look did not hold: thrifty owners, level 2, and a forecast with the running method alone.) The order was to say so and stop when loops are
    left at ordinary prices. My first reading left some, and I did not stop: I changed what a gain counts three more times and looked again each
    time. The table below has all four, so the number of the last one is not the number of a single try.
 2. **What is built also changes the tools, not only the gears.** A smith that runs for its gears used to count its hand tools whole while they had
@@ -28,7 +119,7 @@ forecast) can no longer be read. Whether N3 changes is still the user's to say.
 - The review: `Use` is the greater of the two uses, by the same rule for today's method and the other one. Without a row the machine follows rule 2 of
   the second repair and the rest reads the plan of the cell.
 - `RunSales` says what a gain counts: the good it runs for whole; the other one at its own share of the runs and only while its shelf has room. With
-  equal uses both count whole.
+  equal uses both count whole (changed after the third review: the machine needs room then).
 
 **What a gain counts: do decision 10 and N3 cover the gears?** Together yes, neither alone.
 

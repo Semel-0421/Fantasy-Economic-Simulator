@@ -1,5 +1,6 @@
 use super::*;
 use crate::agents::intermediation::agency::offer::agency_candidate_quotes;
+use crate::agents::intermediation::carriage::{quote_carriage_with_inputs, recorded_fault};
 use crate::SimulationBuilder;
 use fes_core::testing::flat_free_data_dir;
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
@@ -219,8 +220,9 @@ fn compare_outside_rows(
     load: CarriageLoad,
 ) -> Result<(), String> {
     let ctx = reference.ctx;
-    let fault = CarriageFaultForecast::default();
     for &(row, _) in &reference.rows.service {
+        let carrier = payroll_employer(&ctx.world, row).unwrap();
+        let fault = recorded_fault(&ctx.world, carrier, load);
         let baseline = quote_carriage_with_inputs(ctx, load, row, fault, reference.inputs);
         let quoted = quote_carriage_with_inputs(ctx, load, row, fault, cached.inputs);
         same!(quoted, baseline);

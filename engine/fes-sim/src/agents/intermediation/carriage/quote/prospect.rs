@@ -21,10 +21,10 @@ const PROSPECT_CASH_CAP: i64 = 1 << 40;
 
 /// R-44: the `quote_carriage` arithmetic on a hypothetical load, without the stock, cash and
 /// presence checks, in the shipper's currency and whole coins. An outside row quotes its
-/// minimum profitable freight; an own row costs route fees, travel-week upkeep and wages, guard
-/// and expected loss at cost. A merchant row carrying for itself (R-46) is booked for the round
-/// trip, so its travel weeks count twice.
-pub(crate) fn prospective_cost(ctx: &SimContext, prospect: Prospect) -> Option<i64> {
+/// minimum profitable freight and what it asks; an own row costs route fees, travel-week upkeep
+/// and wages, guard and expected loss at cost. A merchant row carrying for itself (R-46) is booked
+/// for the round trip, so its travel weeks count twice.
+pub(crate) fn prospective_cost(ctx: &SimContext, prospect: Prospect) -> Option<FreightAsk> {
     let live = &mut |carrier| group_utilisation(ctx, carrier);
     prospective_cost_with(ctx, prospect, live)
 }
@@ -35,7 +35,7 @@ pub(crate) fn prospective_cost_with(
     ctx: &SimContext,
     prospect: Prospect,
     utilisation: &mut dyn FnMut(i32) -> (i64, i64),
-) -> Option<i64> {
+) -> Option<FreightAsk> {
     ctx.world
         .probe()
         .count(crate::probe::Counter::ProspectiveCost, 1);
@@ -71,10 +71,11 @@ pub(crate) fn prospective_cost_with(
         None
     };
     let Some(carrier) = payroll_employer(&ctx.world, prospect.row) else {
-        return prospect
+        let routes = (&route, return_route.as_ref());
+        let cost = prospect
             .own
-            .then(|| self_carriage_cost(ctx, mode, load, (&route, return_route.as_ref()), currency))
-            .flatten();
+            .then(|| self_carriage_cost(ctx, mode, load, routes, currency));
+        return cost.flatten().map(FreightAsk::at_cost);
     };
     let order = DetailedOrder {
         shipper: prospect.shipper,
@@ -91,13 +92,18 @@ pub(crate) fn prospective_cost_with(
     };
     let deadline = ctx.turn() + route.weeks + order.risk.deadline_margin;
     let ratio = Some(utilisation(carrier));
+    let fault = if prospect.own {
+        CarriageFaultForecast::default()
+    } else {
+        recorded_fault(&ctx.world, carrier, load)
+    };
     let forecast = operating_forecast(
         ctx,
         &order,
         mode,
         load,
         (deadline, currency),
-        CarriageFaultForecast::default(),
+        fault,
         (&route, return_route.as_ref(), None, ratio),
     )?;
     if prospect.own {
@@ -105,9 +111,9 @@ pub(crate) fn prospective_cost_with(
         let expected_loss =
             i128::from(value) * (i128::from(Fx::ONE_RAW) - freight_revenue(1, forecast.risk).raw());
         let raw = forecast.costs.raw() + expected_loss + route_tolls(ctx, load, &route, currency);
-        Some(ceil_coins(raw))
+        Some(FreightAsk::at_cost(ceil_coins(raw)))
     } else {
-        forecast.minimum_freight(PROSPECT_CASH_CAP)
+        FreightAsk::of(ctx, carrier, &forecast, PROSPECT_CASH_CAP)
     }
 }
 

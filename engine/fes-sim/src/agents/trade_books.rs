@@ -1,23 +1,29 @@
-//! `agents.trade_books`: what the traders counted in a quarter, and how a dealer answers it
-//! (dispositions design 7.5).
+//! `agents.trade_books`: what the traders counted, how a dealer answers its quarter, how a
+//! merchant guild answers its year and what a carrier's record is (dispositions design 7.5, 7.7,
+//! 7.10).
 use super::columns::native_table;
 use super::dispositions::Dispositions;
 use super::groups::{group_start_cash, KIND_WHOLESALER};
+use super::local_rule::roads_between;
 use super::nobles::collect_tax;
+use super::regional_guilds::{guild_region, GuildIndex};
 use super::{ContractTable, GroupTable};
 use crate::clock::WEEKS_PER_QUARTER;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::MarketStore;
 use crate::seasons::sold_out::WeekDemand;
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::world::{NodeBanks, NodeTable, RouteTable, WorldState};
 use crate::SimClock;
 use fes_data::config::DispositionRules;
 use fes_data::SimulationConfig;
 use std::collections::BTreeSet;
 
+/// The guild that asks less while its premiums cover its claims; the other keeps to the standard.
+const UNDERCUTTER: u8 = 0;
+
 native_table! {
-    /// Per group; what stands here counts for a wholesaler only.
+    /// Per group: what counts for a wholesaler, then for a merchant guild, then for a carrier.
     TradeBooks, "agents.trade_books", 1,
     {
         /// How often the dealer has halved its margin.
@@ -29,7 +35,27 @@ native_table! {
         bought_coins: i64,
         /// A buyer of its market went unserved in some week of this quarter.
         unserved: bool,
+        /// How far the guild is under the standard premium.
+        premium_step: i8,
+        /// Premiums it took and claims it paid in this year, and the claims of the year before.
+        premiums: i64,
+        claims: i64,
+        claims_last: i64,
+        /// Carriages for others that it ended, and those of them that were late or lost goods by its
+        /// own fault. Both are halved every year.
+        loads: i32,
+        faults: i32,
     }
+}
+
+/// U2, U3: the step a guild takes at the year's end. `covered`: its premiums were at least its
+/// claims; `undercut_by`: the lowest step of an undercutter beside it that is under the standard premium.
+pub fn premium_move(style: u8, step: i8, covered: bool, undercut_by: Option<i8>, most: i8) -> i8 {
+    let next = match style {
+        UNDERCUTTER => step.saturating_add(if covered { 1 } else { -1 }),
+        _ => undercut_by.unwrap_or(0),
+    };
+    next.clamp(0, most)
 }
 
 /// The least margin the dealer asks for now, in permille; 0 for a group without a dealer's type.
@@ -85,8 +111,8 @@ impl DealerTerms {
     }
 }
 
-/// The dealers' week: what each bought, and whether its market went short. At a quarter's end each
-/// answers the quarter and gives its market what it does not need.
+/// The traders' week. At a quarter's end each dealer answers the quarter and gives its market what
+/// it does not need; at the year's end each merchant guild answers the year.
 pub(crate) fn close_week(ctx: &mut SimContext) {
     if ctx.world.try_get::<TradeBooks>().is_none() {
         return;
@@ -98,6 +124,9 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
         books.answer_quarter(most);
         pay_markets(ctx, &books);
         books.start_quarter();
+    }
+    if ctx.clock().is_year_end() {
+        books.close_year(&ctx.world, &ctx.services);
     }
     *ctx.world.get_mut::<TradeBooks>() = books;
 }
@@ -119,14 +148,54 @@ impl TradeBooks {
         self.bought_before.resize(groups, 0);
         self.bought_coins.resize(groups, 0);
         self.unserved.resize(groups, false);
+        self.premium_step.resize(groups, 0);
+        self.premiums.resize(groups, 0);
+        self.claims.resize(groups, 0);
+        self.claims_last.resize(groups, 0);
+        self.loads.resize(groups, 0);
+        self.faults.resize(groups, 0);
+    }
+
+    /// T2: the loads of a carrier and its faults among them.
+    pub(crate) fn carriage_record(&self, carrier: i32) -> (i32, i32) {
+        let carrier = carrier as usize;
+        let row = self.loads.get(carrier).zip(self.faults.get(carrier));
+        row.map_or((0, 0), |(&loads, &faults)| (loads, faults))
+    }
+
+    /// The step of a guild, and the coins it needs to insure.
+    pub(crate) fn insurance_of(&self, guild: usize) -> (i64, i64) {
+        let step = self.premium_step.get(guild).copied();
+        let reserve = self.claims_last.get(guild).copied();
+        (step.map_or(0, i64::from), reserve.unwrap_or(0))
+    }
+
+    /// Whether a loaded table can be one of `groups` groups.
+    pub(crate) fn is_sound(&self, groups: usize) -> bool {
+        let coins = [&self.premiums, &self.claims, &self.claims_last];
+        let mut records = self.loads.iter().zip(&self.faults);
+        self.count() <= groups
+            && records.all(|(loads, faults)| (0..=*loads).contains(faults))
+            && self.premium_step.iter().all(|&step| step >= 0)
+            && coins.into_iter().flatten().all(|&coins| coins >= 0)
     }
 
     fn count_week(&mut self, world: &mut WorldState) {
         let turn = world.get::<SimClock>().turn;
-        let week = world.journal.week_start(turn).goods;
+        let week = world.journal.week_start(turn);
         let groups = world.get::<GroupTable>();
         self.fit(groups.count());
-        for (_, sale) in week.rows(world.journal.goods()) {
+        for (_, record) in week.records.rows(world.journal.records()) {
+            let (guild, column) = match (record.kind, record.payer, record.payee) {
+                (TransferKind::Premium, _, Account::Group(guild)) => (guild, &mut self.premiums),
+                (TransferKind::Claim, Account::Group(guild), _) => (guild, &mut self.claims),
+                _ => continue,
+            };
+            if record.turn == turn && groups.is_merchant_guild(guild as usize) {
+                column[guild as usize] += record.amount;
+            }
+        }
+        for (_, sale) in week.goods.rows(world.journal.goods()) {
             let Account::Group(buyer) = sale.buyer else {
                 continue;
             };
@@ -142,6 +211,28 @@ impl TradeBooks {
             let first = markets.market_cell_start[market] as usize;
             let mut cells = first..first + markets.market_cell_count[market] as usize;
             self.unserved[dealer] |= cells.any(|cell| demand.wanted(cell));
+        }
+        self.count_carriages(world, turn);
+    }
+
+    /// The carriages that ended in this week; one's own goods are no customer's.
+    fn count_carriages(&mut self, world: &WorldState, turn: i32) {
+        let Some(contracts) = world.try_get::<ContractTable>() else {
+            return;
+        };
+        for (id, terms) in &contracts.intermediation.carriage {
+            let Account::Group(carrier) = terms.carrier else {
+                continue;
+            };
+            if terms.closed_turn != Some(turn) || terms.shipper == terms.carrier {
+                continue;
+            }
+            let returned = contracts.custody.returns.get(id);
+            let held = returned.map_or(0, |goods| goods.original_held);
+            let failed = terms.failed(contracts.carriage_progress.get(id), held);
+            let row = carrier as usize;
+            self.loads[row] = self.loads[row].saturating_add(1);
+            self.faults[row] = self.faults[row].saturating_add(i32::from(failed));
         }
     }
 
@@ -161,6 +252,53 @@ impl TradeBooks {
         self.bought.fill(0);
         self.bought_coins.fill(0);
         self.unserved.fill(false);
+    }
+
+    /// Every guild moves by the year that ends: no move sees another. A carrier's record fades.
+    fn close_year(&mut self, world: &WorldState, services: &Services) {
+        let most = services.database.config.dispositions.premium_max_steps;
+        let most = i8::try_from(most).unwrap_or(i8::MAX);
+        let places = services.try_get::<NodeTable>();
+        let places = places.zip(services.try_get::<RouteTable>());
+        if let Some((nodes, routes)) = places {
+            self.premium_step = self.moved_steps(world, (nodes, routes), most);
+        }
+        std::mem::swap(&mut self.claims_last, &mut self.claims);
+        self.premiums.fill(0);
+        self.claims.fill(0);
+        for count in self.loads.iter_mut().chain(&mut self.faults) {
+            *count /= 2;
+        }
+    }
+
+    fn moved_steps(
+        &self,
+        world: &WorldState,
+        (nodes, routes): (&NodeTable, &RouteTable),
+        most: i8,
+    ) -> Vec<i8> {
+        let groups = world.get::<GroupTable>();
+        let types = world.get::<Dispositions>();
+        let guilds = GuildIndex::of(groups);
+        let roads = roads_between(routes, |node| guild_region(nodes, node));
+        let undercut_by = |region: i32| {
+            let ends = roads.get(&region).into_iter().flatten();
+            let others = ends.filter(|&&far| far != region);
+            let rivals = others.filter_map(|&far| guilds.merchants(far));
+            let rivals = rivals.filter(|&guild| types.style(guild) == Some(UNDERCUTTER));
+            let steps = rivals.map(|guild| self.premium_step[guild as usize]);
+            steps.filter(|&step| step > 0).min()
+        };
+        let next = |guild: usize| {
+            let style = types.style(guild as i32);
+            let style = style.filter(|_| groups.is_merchant_guild(guild));
+            style.map_or(0, |style| {
+                let covered = self.premiums[guild] >= self.claims[guild];
+                let rival = undercut_by(groups.node[guild]);
+                premium_move(style, self.premium_step[guild], covered, rival, most)
+            })
+        };
+        (0..groups.count()).map(next).collect()
     }
 
     /// W3: the coins the dealer works with.

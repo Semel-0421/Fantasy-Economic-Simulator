@@ -334,6 +334,7 @@ fn travel_by_plan(
         passage: way.carriage,
         guards: way.guards,
         insurance: way.insurance,
+        insurer: way.insurer,
         fee_currency: way.currency,
         toll: way.tolls.iter().map(|(_, coins)| coins).sum(),
         toll_currency: way.currency,

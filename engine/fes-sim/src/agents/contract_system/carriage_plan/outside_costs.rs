@@ -3,7 +3,8 @@
 //! position, vehicle and employer, its carrier group's utilisation and tax regime, the shipper's
 //! currency, exchange rates, routes, hazards and the turn. Signing writes supply contracts,
 //! bookings and cash, none of which the quote reads, so a quote priced earlier in the run is the
-//! quote now. Testing builds price every quote the old way as well and compare.
+//! quote now. So it is with the carriers' characters and their records, which change at the end of
+//! a week. Testing builds price every quote the old way as well and compare.
 //!
 //! The shipper enters an outside quote only through its currency: `prospective_cost` converts the
 //! lane value into it and prices the freight in it, and the carrier's forecast never reads the
@@ -26,7 +27,7 @@ use super::{
     Live, RowFacts, Standing, MODE_AUTOMATED,
 };
 use crate::agents::intermediation::carriage::utilisation::Fleets;
-use crate::agents::intermediation::carriage::{prospective_cost_with, Prospect};
+use crate::agents::intermediation::carriage::{prospective_cost_with, FreightAsk, Prospect};
 use crate::probe::{Counter, Probe};
 use crate::world::{node_currency, NodeTable};
 use crate::SimContext;
@@ -42,7 +43,7 @@ struct Key {
 /// The quotes and utilisations read so far in this year's signing.
 #[derive(Default)]
 pub(in crate::agents::contract_system) struct OutsideCosts {
-    known: HashMap<Key, Option<i64>>,
+    known: HashMap<Key, Option<FreightAsk>>,
     utilisation: HashMap<i32, (i64, i64)>,
     fleets: Fleets,
 }
@@ -50,7 +51,7 @@ pub(in crate::agents::contract_system) struct OutsideCosts {
 /// What one planner read that the run does not know yet, and how often it reused a value.
 #[derive(Default)]
 pub(in crate::agents::contract_system) struct FreshCosts {
-    found: HashMap<Key, Option<i64>>,
+    found: HashMap<Key, Option<FreightAsk>>,
     reused: u64,
     utilisation: HashMap<i32, (i64, i64)>,
     utilisation_reused: u64,
@@ -76,7 +77,7 @@ impl OutsideCosts {
         row: i32,
         party: i32,
         lane: Lane,
-    ) -> Option<i64> {
+    ) -> Option<FreightAsk> {
         let shipper = account(party);
         let nodes = ctx.services.get::<NodeTable>();
         let currency = node_currency(nodes, shipper.node(&ctx.world));
@@ -158,7 +159,7 @@ impl DispatchCosts {
         &mut self,
         ctx: &SimContext,
         prospect: Prospect,
-    ) -> Option<i64> {
+    ) -> Option<FreightAsk> {
         let cost = prospective_cost_with(ctx, prospect, &mut |carrier| {
             self.costs.utilisation(ctx, &self.fleets, carrier, None)
         });
@@ -207,7 +208,13 @@ pub(super) fn rows_at_source(ctx: &SimContext, source: i32, by_turn: i32) -> Vec
     available_rows(ctx, by_turn, rows)
 }
 
-fn cost_of(ctx: &SimContext, row: i32, shipper: Account, lane: Lane, own: bool) -> Option<i64> {
+fn cost_of(
+    ctx: &SimContext,
+    row: i32,
+    shipper: Account,
+    lane: Lane,
+    own: bool,
+) -> Option<FreightAsk> {
     prospective_cost(ctx, prospect(row, shipper, lane, own))
 }
 
@@ -256,7 +263,7 @@ pub(super) fn self_option(
     Some(CarrierOption {
         row,
         carrier: shipper,
-        cost: cost_of(ctx, row, shipper, lane, true)?,
+        ask: cost_of(ctx, row, shipper, lane, true)?,
         own: true,
     })
 }
@@ -312,17 +319,17 @@ pub(super) fn price_options(
         {
             continue;
         }
-        let cost = match &mut costs {
+        let ask = match &mut costs {
             Some(cache) => cache.cost(ctx, prospect(row, shipper, lane, mine)),
             None => cost_of(ctx, row, shipper, lane, mine),
         };
-        let Some(cost) = cost else {
+        let Some(ask) = ask else {
             continue;
         };
         let option = CarrierOption {
             row,
             carrier: Account::Group(group),
-            cost,
+            ask,
             own: mine,
         };
         if mine {
@@ -331,8 +338,8 @@ pub(super) fn price_options(
             outside.push(option);
         }
     }
-    own.sort_by_key(|option| (option.cost, option.row));
-    outside.sort_by_key(|option| (option.cost, option.row));
+    own.sort_by_key(|option| (option.ask.asked, option.row));
+    outside.sort_by_key(|option| (option.ask.asked, option.row));
     own.extend(outside);
     own
 }

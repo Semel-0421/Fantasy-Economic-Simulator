@@ -34,6 +34,10 @@ impl SimClock {
         self.turn % WEEKS_PER_QUARTER == WEEKS_PER_QUARTER - 1
     }
 
+    pub fn is_year_end(&self) -> bool {
+        (self.turn + 1) % WEEKS_PER_YEAR == 0
+    }
+
     pub fn advance(&mut self) {
         self.turn += 1;
     }

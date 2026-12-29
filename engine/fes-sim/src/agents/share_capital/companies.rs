@@ -787,6 +787,11 @@ impl Desk<'_> {
         }
     }
 
+    /// The farm of a house has no price on the market (dispositions design G6).
+    fn is_closed(&self, issuer: ShareIssuer) -> bool {
+        matches!(issuer, ShareIssuer::Facility(f) if is_lords_farm(self.world, f as usize))
+    }
+
     pub(crate) fn regroup(&mut self, issuer: ShareIssuer) {
         if self.holders_value(issuer) <= 0 {
             return;
@@ -811,9 +816,14 @@ impl Desk<'_> {
         if reference <= 0 || ratio <= 1 {
             return;
         }
-        if price >= reference.saturating_mul(ratio) {
+        let is_risen = price >= reference.saturating_mul(ratio);
+        let is_fallen = price.saturating_mul(ratio) <= reference;
+        if !(is_risen || is_fallen) || self.is_closed(issuer) {
+            return;
+        }
+        if is_risen {
             self.bonus_issue(issuer, ratio);
-        } else if price.saturating_mul(ratio) <= reference {
+        } else {
             self.consolidate(issuer, ratio);
         }
     }
@@ -891,6 +901,7 @@ impl Desk<'_> {
     /// The group pays `coins` into its facility as a paid issue to itself at the price, after a
     /// consolidation if one is due (K9, third case). That one takes its remainders from the group
     /// and stays; false when the group then lacks the coins, and nothing is paid in.
+    /// The family of a house's farm gets no share for them.
     pub fn refill_as_paid_issue(&mut self, f: usize, group: i32, coins: i64) -> bool {
         if coins <= 0 {
             return true;
@@ -909,7 +920,9 @@ impl Desk<'_> {
             coins,
             TransferKind::Transfer,
         );
-        self.change_count(issuer, ShareChange::PaidIssue, paid / price, (paid, 0));
+        if !self.is_closed(issuer) {
+            self.change_count(issuer, ShareChange::PaidIssue, paid / price, (paid, 0));
+        }
         true
     }
 }

@@ -228,7 +228,8 @@ impl<'a> RecipeSite<'a> {
             let margin = part.mul_int(output);
             Run { margin, ..run }
         };
-        let aid = cost(&recipe.aids).filter(|_| terms.aids == AidUse::Best);
+        let may_aid = terms.aids == AidUse::Best && !recipe.aids.is_empty();
+        let aid = cost(&recipe.aids).filter(|_| may_aid);
         let run = aid.and_then(with_aid).unwrap_or_else(without);
         let margin = cost(&recipe.inputs).map_or(0, |inputs| run.margin - inputs);
         Run { margin, ..run }

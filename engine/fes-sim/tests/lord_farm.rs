@@ -6,11 +6,12 @@ use crate::common::metals::set_turn;
 use crate::common::{assert_saved_and_loaded, coin_gap};
 use crate::lord_works::{paid, Manor, EXTRACTOR, IMPROVER, KEEP, WAY};
 use fes_data::EraSpan;
-use fes_sim::agents::asset_prices::households_holder;
+use fes_sim::agents::asset_prices::{asking_price, households_holder, Refs};
 use fes_sim::agents::bank_system::BankSystem;
 use fes_sim::agents::credit::BondOffers;
+use fes_sim::agents::development::StateProject;
 use fes_sim::agents::dispositions::Dispositions;
-use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC};
+use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::investing::house_holder;
 use fes_sim::agents::investment::FacilityFounded;
@@ -18,19 +19,24 @@ use fes_sim::agents::local_rule::farm::{is_lords_farm, open_farm};
 use fes_sim::agents::local_rule::works::{LocalWork, Payback};
 use fes_sim::agents::local_rule::{LocalRule, LocalRuleSystem};
 use fes_sim::agents::money_ledger::family_at_node;
+use fes_sim::agents::places::project_kind;
 use fes_sim::agents::private_banks::fund::FundTable;
 use fes_sim::agents::production::bankruptcy::go_bankrupt;
 use fes_sim::agents::production::upkeep::pay_holders;
 use fes_sim::agents::roads::RoadBuilt;
-use fes_sim::agents::share_capital::{lent_share_limit, listing_room, with_desk, ShareIssuer};
-use fes_sim::agents::{
-    AuctionTable, DevelopmentState, FacilityTable, GroupTable, IncomeTaxState, ShareTable,
+use fes_sim::agents::share_capital::{
+    lent_share_limit, listing_room, outstanding, with_desk, ShareCapital, ShareIssuer,
 };
+use fes_sim::agents::{
+    AuctionTable, DevelopmentState, FacilityTable, GroupTable, IncomeTaxState, NpcLoanTable,
+    PlayerState, ShareTable,
+};
+use fes_sim::commands::facility::BuyFacility;
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeBanks, NodeTable, TileWorks, Work, WorkHolder, WorkKind};
-use fes_sim::Simulation;
+use fes_sim::{Command, CommandResult, Simulation};
 use std::sync::Arc;
 
 /// What a farm opens with, and a family that is new.
@@ -125,6 +131,20 @@ impl Fields {
         rows.map(|r| (shares.holder[r], shares.count[r])).collect()
     }
 
+    /// The people of the nation hold what the house holds of `f`.
+    fn hand_to_people(&mut self, f: usize) {
+        let shares = self.manor.world_mut::<ShareTable>();
+        let row = shares.facility.iter().position(|&of| of == f as i32);
+        shares.holder[row.expect("a row")] = households_holder(0);
+    }
+
+    /// How many shares of `f` there are.
+    fn shares(&self, f: usize) -> i64 {
+        let ctx = self.manor.sim.context();
+        let config = &ctx.services.database.config;
+        outstanding(&ctx.world, config, ShareIssuer::Facility(f as i32))
+    }
+
     fn rule(&mut self) {
         run_alone(&mut LocalRuleSystem, self.manor.sim.context_mut()).unwrap();
     }
@@ -146,6 +166,16 @@ impl Fields {
     fn set_family_cash(&mut self, coins: i64) {
         let family = self.family() as usize;
         self.manor.world_mut::<GroupTable>().cash[family] = coins;
+    }
+
+    fn asked(&self, f: usize) -> i64 {
+        let ctx = self.manor.sim.context();
+        let r = Refs {
+            db: &ctx.services.database,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
+        asking_price(&ctx.world, r, f)
     }
 
     /// The bank sells the farm today to the player, who bids this much.
@@ -226,9 +256,7 @@ fn the_farm_lists_no_shares_and_buys_none_back() {
         let mut fields = Fields::new();
         let f = fields.opened();
         if !of_house {
-            let shares = fields.manor.world_mut::<ShareTable>();
-            let row = shares.facility.iter().position(|&of| of == f as i32);
-            shares.holder[row.unwrap()] = households_holder(0);
+            fields.hand_to_people(f);
         }
         fields.manor.world_mut::<FundTable>().coins.fill(1_000_000);
         let (world, services) = {
@@ -250,6 +278,63 @@ fn the_farm_lists_no_shares_and_buys_none_back() {
     };
     assert_eq!(sold(true), (false, 0, false));
     assert_eq!(sold(false), (true, 9, true));
+}
+
+/// Its family is liable with all it has: it pays in what the farm needs and gets nothing for it.
+#[test]
+fn a_refilled_farm_issues_no_shares() {
+    let refilled = |of_house: bool| {
+        let mut fields = Fields::new();
+        let f = fields.opened();
+        if !of_house {
+            fields.hand_to_people(f);
+        }
+        let had = fields.shares(f);
+        fields.set_cash(f, START - 2_000_000);
+        fields.set_family_cash(3_000_000);
+        let (row, gap) = (fields.holders(f), coin_gap(&fields.manor.sim));
+        go_bankrupt(fields.manor.sim.context_mut(), f);
+        assert_eq!(fields.holders(f), row);
+        assert_eq!(coin_gap(&fields.manor.sim), gap);
+        let facilities = fields.world::<FacilityTable>();
+        assert_eq!(
+            (facilities.cash[f], facilities.owner[f]),
+            (START, OWNER_NPC)
+        );
+        let family = fields.world::<GroupTable>().cash[fields.family() as usize];
+        assert_eq!(family, 1_000_000);
+        fields.shares(f) - had
+    };
+    assert_eq!(refilled(true), 0);
+    assert!(refilled(false) > 0);
+}
+
+/// A bonus issue and a consolidation are for a price on the market, and the farm has none.
+#[test]
+fn the_shares_of_a_farm_are_not_regrouped() {
+    let regrouped = |of_house: bool, reference: fn(i64) -> i64| {
+        let mut fields = Fields::new();
+        let f = fields.opened();
+        if !of_house {
+            fields.hand_to_people(f);
+        }
+        let week = |fields: &mut Fields| {
+            with_desk(fields.manor.sim.context_mut(), |desk| desk.regroup_due());
+        };
+        week(&mut fields);
+        let price = &mut fields.manor.world_mut::<ShareCapital>().facility_reference[f];
+        assert!(*price > 10);
+        *price = reference(*price);
+        week(&mut fields);
+        (fields.shares(f), fields.holders(f)[0].1)
+    };
+    for (of_house, risen, fallen) in [
+        (true, (100, PART), (100, PART)),
+        (false, (1_000, 10 * PART), (10, PART / 10)),
+    ] {
+        assert_eq!(regrouped(of_house, |was| was / 10), risen, "{of_house}");
+        assert_eq!(regrouped(of_house, |was| was * 10), fallen, "{of_house}");
+    }
 }
 
 #[test]
@@ -284,6 +369,49 @@ fn an_auctioned_farm_takes_the_row_with_it() {
     fields.sell(f, 1_000);
     assert_eq!(fields.holders(f), []);
     assert_eq!(fields.manor.cash() - had, 400);
+}
+
+/// The partnership ends as at an auction; other holders of shares stay.
+#[test]
+fn a_bought_farm_takes_the_row_with_it() {
+    for (of_house, loan) in [(true, 0), (true, 10_000), (false, 10_000)] {
+        let mut fields = Fields::new();
+        let f = fields.opened();
+        if !of_house {
+            fields.hand_to_people(f);
+        }
+        if loan > 0 {
+            let loans = fields.manor.world_mut::<NpcLoanTable>();
+            loans.add(f as i32, 0, loan, 10);
+        }
+        let (row, price) = (fields.holders(f), fields.asked(f));
+        let place = fields.manor.place;
+        let player = fields.manor.world_mut::<PlayerState>();
+        (player.node, player.coins[0]) = (place, price);
+        fields.set_family_cash(0);
+        let (had, gap) = (fields.manor.cash(), coin_gap(&fields.manor.sim));
+        let buy = BuyFacility {
+            facility: f as i32,
+            price,
+            axis: 0,
+        };
+        assert_eq!(buy.validate(fields.manor.sim.context()), CommandResult::Ok);
+        buy.apply(fields.manor.sim.context_mut());
+        let left = price - loan;
+        let (part, rows) = if of_house {
+            (left / 100 * i64::from(PART), vec![])
+        } else {
+            (0, row)
+        };
+        let case = format!("of a house: {of_house}, a loan of {loan}");
+        assert_eq!(fields.holders(f), rows, "{case}");
+        assert_eq!(fields.manor.cash() - had, part, "{case}");
+        let family = fields.world::<GroupTable>().cash[fields.family() as usize];
+        assert_eq!(family, left - part, "{case}");
+        assert_eq!(fields.world::<PlayerState>().coins[0], 0, "{case}");
+        assert_eq!(fields.world::<FacilityTable>().owner[f], OWNER_PLAYER);
+        assert_eq!(coin_gap(&fields.manor.sim), gap, "{case}");
+    }
 }
 
 #[test]
@@ -464,6 +592,32 @@ fn a_farm_needs_room_at_the_place() {
     assert_eq!(fields.kind(), Some(WorkKind::Paving));
     fields.manor.world_mut::<DevelopmentState>().land_level[place] = most - 1;
     assert_eq!(fields.kind(), Some(WorkKind::Farmland));
+}
+
+/// A mine that the state builds takes one of the places too.
+#[test]
+fn a_mine_under_way_leaves_no_room_for_the_last_field() {
+    let mut fields = Fields::new();
+    let place = fields.manor.place;
+    let config = &fields.manor.sim.context().services.database.config;
+    let most = config.state_land_max;
+    let development = fields.manor.world_mut::<DevelopmentState>();
+    development.projects.push(StateProject {
+        kind: project_kind::MINE,
+        nation: 0,
+        node: place,
+        to: -1,
+        tiles: vec![],
+        paves: false,
+        def_index: -1,
+        done_turn: -1,
+    });
+    let mut at_level = |level: i32| {
+        fields.manor.world_mut::<DevelopmentState>().land_level[place as usize] = level;
+        fields.kind()
+    };
+    assert_eq!(at_level(most - 2), Some(WorkKind::Farmland));
+    assert_eq!(at_level(most - 1), Some(WorkKind::Paving));
 }
 
 #[test]
@@ -789,4 +943,45 @@ fn an_extractor_counts_the_harvest_of_the_method_it_pays_for() {
     };
     let [old, new] = [0, GEARS].map(least).map(|price| price.expect("a price"));
     assert!(new < old, "{new} and {old}");
+}
+
+/// Gears so dear that the newer method, which earns more, does not pay for them in time.
+const DEAR: i32 = 100;
+
+impl Fields {
+    fn ruled_by(ruling: u8) -> Self {
+        let mut fields = Self::in_eras(2, &[("mill_gear", GEARS)]);
+        fields.manor.world_mut::<Dispositions>().ruling.fill(ruling);
+        fields
+    }
+}
+
+/// P-h: as an investor, it weighs each method by the years it takes.
+#[test]
+fn an_extractor_takes_the_best_method_that_pays_in_time() {
+    let taken = |ruling: u8, times: i32| {
+        let mut fields = Fields::ruled_by(ruling);
+        fields.set_price("mill_gear", times);
+        fields.manor.spare(PLENTY);
+        let next = fields.kind();
+        (next, fields.open_with(PLENTY).0)
+    };
+    let farm = Some(WorkKind::Farmland);
+    assert_eq!(taken(EXTRACTOR, 1), (farm, (2, NOW)));
+    assert_eq!(taken(EXTRACTOR, DEAR), (farm, (1, -1)));
+    assert_eq!(taken(IMPROVER, DEAR), (farm, (2, NOW)), "it earns more");
+}
+
+/// Its crop has become worth nothing since the field was begun.
+#[test]
+fn a_built_field_opens_though_no_method_pays_in_time() {
+    let taken = |ruling: u8| {
+        let mut fields = Fields::ruled_by(ruling);
+        fields.manor.world_mut::<MarketStore>().price.fill(1);
+        fields.manor.spare(PLENTY);
+        (fields.kind(), fields.open_with(PLENTY).0)
+    };
+    let [extractor, improver] = [EXTRACTOR, IMPROVER].map(taken);
+    assert_eq!(extractor.0, None);
+    assert_eq!(extractor.1, improver.1);
 }

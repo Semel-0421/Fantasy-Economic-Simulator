@@ -1,8 +1,9 @@
 //! Farms that a house founds with a family of its place (dispositions design G6): the house pays and
 //! holds a part of the shares, the family owns and runs.
-use super::works::LocalWork;
+use super::works::{LocalWork, Payback};
 use super::{above_keep, LocalRule};
 use crate::agents::development::DevelopmentState;
+use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::eras::founding::{best_start, is_late, Start};
 use crate::agents::investing::{holder_house, house_holder, permille};
 use crate::agents::investment::FacilityFounded;
@@ -111,9 +112,9 @@ impl<'a> FarmLand<'a> {
     }
 
     /// How a farm of the type would start here now, while its field still takes `field` coins: of
-    /// the methods open to its owner that the house can pay in full above its keep the best, else
-    /// the first of the type, for which the house saves. `None` where nothing it starts with is
-    /// sold.
+    /// the methods open to its owner that the house can pay in full above its keep the best, for an
+    /// extractor of those that pay for themselves in time if one does; else the first of the type,
+    /// for which the house saves. `None` where nothing it starts with is sold.
     fn start(&self, def: &'a FacilityDef, field: i64) -> Option<Start> {
         let (world, db) = (self.land.world, self.db);
         let owner = Founder::Group(self.family());
@@ -130,12 +131,32 @@ impl<'a> FarmLand<'a> {
         };
         let starts: Vec<Start> = new.methods().into_iter().filter_map(start).collect();
         let spare = above_keep(world, &db.config, self.house);
-        let is_paid = |start: &Start| {
-            let opening = self.opening_with(def.index, start.method, start.first);
-            field + opening.coins(world, db) <= spare
-        };
-        let first = || starts.iter().find(|start| !is_late(def, start.method));
-        best_start(starts.iter().copied().filter(is_paid)).or_else(|| first().copied())
+        let is_paid = |start: &Start| field + self.coins(def, start) <= spare;
+        let paid = || starts.iter().copied().filter(is_paid);
+        let ruling = world.get::<Dispositions>().ruler(self.house);
+        let in_time = (ruling == Ruling::Extractor).then(|| {
+            let is_in_time = |start: &Start| self.payback(def, start).is_in_time(&db.config);
+            best_start(paid().filter(is_in_time))
+        });
+        let first = || starts.iter().copied().find(|s| !is_late(def, s.method));
+        in_time
+            .flatten()
+            .or_else(|| best_start(paid()))
+            .or_else(first)
+    }
+
+    /// What it takes to open the farm by this start.
+    fn coins(&self, def: &FacilityDef, start: &Start) -> i64 {
+        let opening = self.opening_with(def.index, start.method, start.first);
+        opening.coins(self.land.world, self.db)
+    }
+
+    /// P-h, with the whole field in the price and the profit that an investor of the place would
+    /// expect.
+    fn payback(&self, def: &FacilityDef, start: &Start) -> Payback {
+        let price = self.field_price() + self.coins(def, start);
+        let profit = start.gain * i64::from(WEEKS_PER_YEAR);
+        Payback::of_farm(price, profit, &self.db.config)
     }
 
     fn site(&self) -> &RecipeSite<'a> {
@@ -182,11 +203,11 @@ impl<'a> FarmLand<'a> {
         opening.coins(world, self.db)
     }
 
-    /// The profit of a year that an investor of the place would expect of the farm that `next`
-    /// means by this type.
-    pub fn profit(&self, def: i32) -> Option<i64> {
-        let start = self.start(&self.db.facilities[def as usize], self.field_price())?;
-        Some(start.gain * i64::from(WEEKS_PER_YEAR))
+    /// P-h of the farm that `next` means by this type.
+    pub fn payback_of(&self, def: i32) -> Option<Payback> {
+        let def = &self.db.facilities[def as usize];
+        let start = self.start(def, self.field_price())?;
+        Some(self.payback(def, &start))
     }
 }
 

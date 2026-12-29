@@ -291,6 +291,7 @@ impl DetailedJob<'_> {
             (TransferKind::ShipperToll, FeePayer::Payer),
             &[link],
         );
+        self.s.tolls_taken.add(destination, paid);
         if paid < due {
             self.unpaid(
                 shipper,
@@ -332,6 +333,7 @@ impl DetailedJob<'_> {
             (TransferKind::ShipperToll, FeePayer::Payer),
             &[],
         );
+        self.s.tolls_taken.add(destination, paid);
         if paid < due {
             self.unpaid(
                 owner,

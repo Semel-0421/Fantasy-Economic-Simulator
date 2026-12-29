@@ -366,7 +366,7 @@ fn the_year_closes_with_its_tax_in_it() {
             let own = matches!(r.payer, Account::Noble(_) | Account::Households(_));
             match r.kind {
                 TransferKind::Tax => tax += i64::from(turn == 52) * r.amount,
-                TransferKind::Dividend | TransferKind::Interest => {}
+                TransferKind::Dividend | TransferKind::Interest | TransferKind::TollPart => {}
                 TransferKind::Transfer if own => {}
                 _ => continue,
             }

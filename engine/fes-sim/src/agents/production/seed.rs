@@ -286,7 +286,8 @@ pub(super) fn with_job<R>(
         SeedSite::standing(world, f),
     );
     let (c, p) = (&db.config, seed_params(world, db));
-    let mut taken = TakenColumns::take(world, nodes);
+    // A purchase takes nothing out of a treasury, and in Finance the lords have their parts.
+    let mut taken = TakenColumns::take(world, nodes, &[]);
     let w = &*world;
     let facilities = w.get::<FacilityTable>();
     let mut scratch = vec![vec![0i64; f + 1]; 4];

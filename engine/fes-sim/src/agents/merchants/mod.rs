@@ -28,7 +28,7 @@ pub mod traits;
 #[cfg(test)]
 pub(crate) use bankrupt::go_bankrupt_all;
 pub use bankrupt::MerchantBankrupt;
-pub use system::{refresh_tolls, MerchantSystem};
+pub use system::MerchantSystem;
 pub use traits::MerchantTraitTable;
 
 use super::columns::{native_table, Elem};

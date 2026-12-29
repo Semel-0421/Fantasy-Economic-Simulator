@@ -33,16 +33,20 @@ fn build(sim: &mut Simulation, kind: u8, nation: i32) -> Option<(StateProject, W
         }
         (project.nation, project.done_turn) = (nation, -1);
         let price = p.cost_of(&project);
-        let paid_to = project.node as usize;
-        let held = |p: &Planner| p.world.get::<HouseholdCash>().cash[paid_to];
-        let (cash, turn) = (held(p), p.turn);
+        let (held, turn) = (p.world.get::<BankState>().reserve.clone(), p.turn);
         p.world.get_mut::<DevelopmentState>().projects = vec![project.clone()];
         p.start_next(nation + 1);
-        assert_eq!(held(p), cash + price);
+        assert_eq!(p.world.get::<BankState>().reserve, held, "paid by the week");
         let begun = p.world.get::<TileWorks>().find_begun(|w| project.is_of(w));
         let work = p.world.get::<TileWorks>().get(begun.unwrap()).clone();
         assert_eq!(work.finished_by, turn + weeks);
-        p.turn += weeks;
+        let site = work.site.as_ref().unwrap();
+        assert_eq!((site.price, site.weeks, site.steps), (price, weeks, 0));
+        supply_sites(p.world);
+        p.turn += weeks - 1;
+        p.finish();
+        assert_eq!(p.development().projects.len(), 1, "a week early");
+        p.turn += 1;
         p.finish();
         assert!(p.development().projects.is_empty());
         p.turn = turn;
@@ -246,6 +250,11 @@ fn a_project_under_way_is_saved_and_loaded_and_two_runs_are_equal() {
     let development = wrong.context_mut().world.get_mut::<DevelopmentState>();
     development.land_level[0] += 1;
     assert!(load(&wrong.save()).is_err(), "a level of no work");
+    let mut wrong = run();
+    let works = wrong.context_mut().world.get_mut::<TileWorks>();
+    let at = works.find_begun(|_| true).unwrap();
+    works.get_mut(at).site.as_mut().unwrap().got.push(0);
+    assert!(load(&wrong.save()).is_err(), "a good of no bill");
 }
 
 #[test]
@@ -285,6 +294,9 @@ fn a_project_is_finished_after_its_way_left_the_table() {
     let work = begun.1;
     planner(&mut sim, |p| {
         p.turn = work.finished_by;
+        p.finish();
+        assert_eq!(p.development().projects.len(), 1, "its site is open");
+        supply_sites(p.world);
         p.finish();
         assert!(p.development().projects.is_empty());
     });

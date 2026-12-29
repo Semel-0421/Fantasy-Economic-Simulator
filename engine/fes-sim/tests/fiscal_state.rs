@@ -214,7 +214,7 @@ fn every_kind_has_a_decided_class() {
     );
     assert_eq!(
         kinds_classed(ReceiptClass::Sale, group),
-        [Purchase, MetalPurchase]
+        [Purchase, MetalPurchase, SiteGoods]
     );
     assert_eq!(
         receipt_class(Transfer, Account::CompanyTaxHold(0)),
@@ -222,10 +222,11 @@ fn every_kind_has_a_decided_class() {
     );
     assert_eq!(receipt_class(Transfer, group), ReceiptClass::Return);
     assert_eq!(receipt_class(EstateRecovery, group), ReceiptClass::Return);
-    for kind in [ProfitShare, PartnerDistribution] {
+    for kind in [ProfitShare, PartnerDistribution, TollPart] {
         assert_eq!(receipt_class(kind, group), ReceiptClass::Unexpected);
     }
     assert!(is_tax_outflow(CompanyTaxRefund, group));
+    assert!(is_tax_outflow(TollPart, Account::Noble(0)));
     assert!(is_tax_outflow(Transfer, Account::CompanyTaxHold(0)));
     assert!(!is_tax_outflow(Transfer, group));
 }

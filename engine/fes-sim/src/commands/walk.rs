@@ -5,6 +5,7 @@ pub(crate) mod week;
 use super::support::{fail_code, local_continent, player};
 use super::travel::pay_premium;
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
+use crate::agents::local_rule::toll::count_toll;
 use crate::agents::money_ledger::state_account;
 use crate::agents::player::PlayerState;
 use crate::commands::{Command, CommandResult, RejectCode as Code, RejectReason};
@@ -201,13 +202,9 @@ pub(crate) fn pay_bill(ctx: &mut SimContext, bill: &Bill) {
         let currency = nodes.continent[node as usize];
         let payer = Account::Player(currency);
         let customs = state_account(nodes, banks, node);
-        transfer(
-            &mut ctx.world,
-            payer,
-            customs,
-            coins,
-            TransferKind::RoadToll,
-        );
+        let kind = TransferKind::RoadToll;
+        let paid = transfer(&mut ctx.world, payer, customs, coins, kind);
+        count_toll(&mut ctx.world, node, paid);
         ctx.events.publish(TollPaid {
             node,
             coins,

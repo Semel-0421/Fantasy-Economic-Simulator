@@ -325,6 +325,7 @@ fn fullscale_matches_free_catalogue() {
         "facilities.csv",
         "specialties.csv",
         "market_profiles.csv",
+        "buildings.csv",
     ] {
         let free = std::fs::read(free_data_dir().join(name)).expect("free file");
         let full = std::fs::read(fes_core::testing::fullscale_data_dir().join(name))

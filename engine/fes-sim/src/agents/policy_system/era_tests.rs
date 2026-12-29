@@ -54,8 +54,7 @@ fn merchants_vote_on_the_price_of_licences_they_know() {
     let db = std::sync::Arc::clone(&ctx.services.database);
     let jewellery = base_of(&db, "solith_jewellery");
     let mut price_votes = || {
-        let mut tolls = NodeTolls::default();
-        let review = Review::new(ctx, &mut tolls);
+        let review = Review::new(ctx);
         let mut votes = Votes::new(review.world.get::<PolicyState>());
         let holding = Holding {
             produces: [jewellery].into(),

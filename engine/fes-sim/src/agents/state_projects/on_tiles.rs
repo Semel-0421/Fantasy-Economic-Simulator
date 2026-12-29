@@ -1,7 +1,8 @@
 //! The five state projects on tiles (tile territory, spec 7.7). In a set whose tiles hold no roads
 //! a project has no tile and none of this does anything.
 use super::*;
-use crate::world::{SettlementLand, TileRoads, WorkHolder, WorkKind};
+use crate::agents::sites::{can_supply, open_site};
+use crate::world::{SettlementLand, TileRoads, WorkHolder};
 use fes_data::{RoadGrade, TileTerrain};
 use std::collections::BTreeMap;
 
@@ -132,7 +133,28 @@ impl Planner<'_> {
         let ends = (p.node, if p.to < 0 { p.node } else { p.to });
         let holder = WorkHolder::Nation(p.nation);
         let work = ground.work(kind, p.tiles.clone(), holder, ends, finished_by);
-        self.world.get_mut::<TileWorks>().begin(work);
+        open_site(self.world, self.db, work);
+    }
+
+    /// The week a begun project was built; `None` before that.
+    pub(super) fn built_since(&self, p: &StateProject) -> Option<i32> {
+        let mut since = p.done_turn;
+        if self.ground.is_some() {
+            let works = self.world.get::<TileWorks>();
+            let work = works
+                .find_begun(|work| p.is_of(work))
+                .map(|at| works.get(at));
+            if work.is_some_and(|work| !work.is_ready(self.turn)) {
+                return None;
+            }
+            since = work.map_or(since, |work| work.finished_by);
+        }
+        (p.done_turn >= 0 && self.turn >= since).then_some(since)
+    }
+
+    /// K-j. Without tiles nothing is built of material.
+    pub(super) fn can_supply(&self, place: i32, kind: WorkKind) -> bool {
+        self.ground.is_none() || can_supply(self.world, self.services, place, kind)
     }
 
     pub(super) fn finish_work(&mut self, p: &StateProject) {

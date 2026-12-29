@@ -38,7 +38,7 @@ impl DataSource for Recording {
     }
 }
 
-const DEFINITION_FILES: [&str; 8] = [
+const DEFINITION_FILES: [&str; 9] = [
     "goods.csv",
     "recipes.csv",
     "facilities.csv",
@@ -46,6 +46,7 @@ const DEFINITION_FILES: [&str; 8] = [
     "market_profiles.csv",
     "specialties.csv",
     "eras.csv",
+    "buildings.csv",
     "research.csv",
 ];
 

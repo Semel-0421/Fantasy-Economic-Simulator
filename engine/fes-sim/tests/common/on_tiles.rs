@@ -6,6 +6,22 @@ use std::path::PathBuf;
 
 /// A set on tiles with a flat start, which builds fast.
 pub fn load(dir: PathBuf) -> (GameDatabase, MapDef) {
+    read(dir, InMemoryDataSource::new())
+}
+
+/// `load` with one of its files changed.
+pub fn load_changed(
+    dir: PathBuf,
+    file: &str,
+    change: impl Fn(String) -> String,
+) -> (GameDatabase, MapDef) {
+    let text = FileDataSource::new(dir.clone()).read_text(file).unwrap();
+    let mut top = InMemoryDataSource::new();
+    top.add(file, &change(text));
+    read(dir, top)
+}
+
+fn read(dir: PathBuf, mut top: InMemoryDataSource) -> (GameDatabase, MapDef) {
     let files = FileDataSource::new(dir);
     let config = files.read_text("config.csv").unwrap();
     let flat: Vec<&str> = config
@@ -16,7 +32,6 @@ pub fn load(dir: PathBuf) -> (GameDatabase, MapDef) {
             _ => line,
         })
         .collect();
-    let mut top = InMemoryDataSource::new();
     top.add("config.csv", &flat.join("\n"));
     let source = OverlaySource::new(top, files);
     let db = GameDatabase::load(&source).expect("database");
@@ -24,7 +39,10 @@ pub fn load(dir: PathBuf) -> (GameDatabase, MapDef) {
 }
 
 pub fn build(dir: PathBuf) -> Simulation {
-    let (db, map) = load(dir);
+    start(load(dir))
+}
+
+pub fn start((db, map): (GameDatabase, MapDef)) -> Simulation {
     SimulationBuilder::new(db, map, 42)
         .with_default_modules()
         .and_then(SimulationBuilder::build)

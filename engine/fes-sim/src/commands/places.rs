@@ -9,12 +9,15 @@ use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
 use crate::agents::land::LandState;
 use crate::agents::plots::{plot_for, Plot};
 use crate::agents::road_works::RoadPlan;
+use crate::agents::sites::{can_supply, open_site};
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::MAX_CONDITION;
-use crate::world::{NodeTable, RoadState, RouteTable, TileGround, TileWorks, Way, WorkHolder};
+use crate::world::{
+    NodeTable, RoadState, RouteTable, TileGround, TileWorks, Way, Work, WorkHolder,
+};
 
 /// The player joined or renewed a guild (C# `GuildJoined`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -308,8 +311,26 @@ impl BuildRoad {
     fn begin_on_tiles(ctx: &mut SimContext, plan: RoadPlan, ends: (i32, i32), done: i32) {
         if let Some(ground) = TileGround::of(&ctx.services) {
             let work = ground.work(plan.kind, plan.tiles, WorkHolder::Player, ends, done);
-            ctx.world.get_mut::<TileWorks>().begin(work);
+            open_site(&mut ctx.world, &ctx.services.database, work);
         }
+    }
+
+    /// K-j: whether the material of what is built on tiles can come to its start.
+    fn has_material(ctx: &SimContext, route: usize) -> bool {
+        let from = ctx.services.get::<RouteTable>().from[route];
+        Self::plan(ctx, route)
+            .is_none_or(|plan| can_supply(&ctx.world, &ctx.services, from, plan.kind))
+    }
+
+    /// What the player's works under way still need of the coins of this continent (K-g).
+    fn promised(ctx: &SimContext) -> i64 {
+        let continent = &nodes(ctx).continent;
+        let here = local_continent(ctx) as i32;
+        let own = |work: &Work| {
+            work.holder == WorkHolder::Player && continent[work.from as usize] == here
+        };
+        let works = ctx.world.try_get::<TileWorks>();
+        works.map_or(0, |works| works.promised(own))
     }
 
     fn cost(ctx: &SimContext, route: usize) -> i64 {
@@ -346,7 +367,10 @@ impl Command for BuildRoad {
         if is_paved {
             return fail("The road is already paved.");
         }
-        if local_coins(ctx) >= Self::cost(ctx, r) {
+        if !Self::has_material(ctx, r) {
+            return fail_code(Code::Other, &[], "No market in reach sells the material.");
+        }
+        if local_coins(ctx) >= Self::cost(ctx, r) + Self::promised(ctx) {
             CommandResult::Ok
         } else {
             fail("Not enough cash.")
@@ -360,7 +384,11 @@ impl Command for BuildRoad {
             return;
         };
         let back = routes.between(self.destination, node, Way::Land);
-        let (plan, cost) = (Self::plan(ctx, route), Self::cost(ctx, route));
+        let done = ctx.turn() + ctx.services.database.config.road_build_weeks;
+        if let Some(plan) = Self::plan(ctx, route) {
+            return Self::begin_on_tiles(ctx, plan, (node, self.destination), done);
+        }
+        let cost = Self::cost(ctx, route);
         let payer = Account::Player(local_continent(ctx) as i32);
         transfer(
             &mut ctx.world,
@@ -369,10 +397,6 @@ impl Command for BuildRoad {
             cost,
             TransferKind::Purchase,
         );
-        let done = ctx.turn() + ctx.services.database.config.road_build_weeks;
-        if let Some(plan) = plan {
-            return Self::begin_on_tiles(ctx, plan, (node, self.destination), done);
-        }
         let roads = ctx.world.get_mut::<RoadState>();
         roads.build_done_turn[route] = done;
         if let Some(back) = back.filter(|&back| roads.build_done_turn[back] < 0) {

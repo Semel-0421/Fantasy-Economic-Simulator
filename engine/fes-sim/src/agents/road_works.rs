@@ -4,10 +4,10 @@
 pub(crate) mod samples;
 use super::development::{DevelopmentState, StateProject};
 use super::places::project_kind;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::world::tiles::FULL_PAVING;
-use crate::world::{TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind};
+use crate::world::{SettlementLand, TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind};
 use fes_data::{RoadGrade, SimulationConfig};
 
 /// What a builder does on the tiles of a way, and its price.
@@ -36,30 +36,33 @@ impl RoadPlan {
         roads: &TileRoads,
         config: &SimulationConfig,
     ) -> Option<Self> {
-        let price = config.road_build_cost_per_tile;
         let open = |tile: usize| roads.grade(tile) == RoadGrade::None;
         let worn = |tile: usize| roads.road(tile).paving < quarters;
-        Self::on(way, WorkKind::Road, price, open)
-            .or_else(|| Self::on(way, WorkKind::Paving, price, worn))
+        Self::on(way, WorkKind::Road, config, open)
+            .or_else(|| Self::on(way, WorkKind::Paving, config, worn))
     }
 
     /// `None` when the whole way is a highway.
     pub fn highway(way: &[u32], roads: &TileRoads, config: &SimulationConfig) -> Option<Self> {
-        let price = config.state_highway_cost_per_tile;
         let lower = |tile: usize| roads.grade(tile) != RoadGrade::Highway;
-        Self::on(way, WorkKind::Highway, price, lower)
+        Self::on(way, WorkKind::Highway, config, lower)
     }
 
     pub fn paves(&self) -> bool {
         self.kind == WorkKind::Paving
     }
 
-    fn on(way: &[u32], kind: WorkKind, price: i32, due: impl Fn(usize) -> bool) -> Option<Self> {
+    fn on(
+        way: &[u32],
+        kind: WorkKind,
+        config: &SimulationConfig,
+        due: impl Fn(usize) -> bool,
+    ) -> Option<Self> {
         let due = |&tile: &u32| due(tile as usize);
         let tiles: Vec<u32> = way.iter().copied().filter(due).collect();
         (!tiles.is_empty()).then(|| Self {
             kind,
-            price: i64::from(price) * tiles.len() as i64,
+            price: kind.price(config, tiles.len()),
             tiles,
         })
     }
@@ -91,9 +94,28 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let development = ctx.world.get::<DevelopmentState>();
     let fits = works.fits(ground, ctx.world.get::<TileRoads>())
         && levels_fit(works, development)
-        && projects_fit(works, development, ground.tiles.terrain.len());
+        && projects_fit(works, development, ground.tiles.terrain.len())
+        && sites_fit(works, &ctx.services, &ground);
     fits.then_some(())
         .ok_or_else(|| SimError::Invalid("Saved works do not fit the tiles.".into()))
+}
+
+/// Each site keeps count of the goods of its bill and pays the households of a settlement. A
+/// treasury pays them in its own coins, so a state builds on its own continent.
+fn sites_fit(works: &TileWorks, services: &Services, ground: &TileGround) -> bool {
+    let db = &services.database;
+    let goods = |work: &Work| db.buildings.get(work.kind.key()).bill.len();
+    let land = services.get::<SettlementLand>();
+    let continent = |node: i32| ground.nodes.continent[node as usize];
+    let in_its_coins = |work: &Work| match work.holder {
+        WorkHolder::Nation(nation) => {
+            continent(ground.banks.nation_node(ground.nodes, nation)) == continent(work.from)
+        }
+        _ => true,
+    };
+    works.sites().all(|(work, site)| {
+        site.got.len() == goods(work) && land.tile_of(work.from).is_some() && in_its_coins(work)
+    })
 }
 
 fn levels_fit(works: &TileWorks, development: &DevelopmentState) -> bool {

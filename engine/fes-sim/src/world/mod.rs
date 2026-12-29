@@ -55,7 +55,9 @@ pub use tiles::{holders_by_range, TileHolders, TileRoad, TileRoads, FULL_PAVING}
 pub use trails::{compute_trails, Trail};
 pub(crate) use undo_list::UndoList;
 pub use way_search::Criterion;
-pub use works::{TileGround, TileWorks, Work, WorkDuty, WorkHolder, WorkKind, WorkLoss};
+pub use works::{
+    bill_of, Bill, Site, TileGround, TileWorks, Work, WorkDuty, WorkHolder, WorkKind, WorkLoss,
+};
 
 /// The coin denomination for a location, including higher-level nodes.
 pub fn node_currency(nodes: &NodeTable, node: i32) -> i32 {
@@ -812,6 +814,7 @@ impl Module for WorldModule {
         let (routes, start_roads) = if let Some((tiles, columns)) = on_tiles {
             config
                 .check_open_ground()
+                .and_then(|()| db.buildings.check())
                 .map_err(|e| SimError::Invalid(e.to_string()))?;
             let holders = TileHolders::new(columns, &nodes)?;
             let land = SettlementLand::new(tiles, &nodes, config);

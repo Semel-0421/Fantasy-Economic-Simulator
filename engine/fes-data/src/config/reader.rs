@@ -23,11 +23,19 @@ pub(super) fn bad(message: &str) -> DataError {
     DataError::Format(message.to_string())
 }
 
-/// Declares rules that are whole numbers, one line each: field, type, default and limits. The key is
-/// the prefix and the name of the field.
+/// Declares rules that are whole numbers, one line each: field, type, default, limits and key. With
+/// a prefix for all of them the key is the prefix and the name of the field.
 macro_rules! whole_number_rules {
     ($rules:ident, $prefix:literal;
      $($(#[$about:meta])* $field:ident: $type:ty = $default:literal, $limits:expr;)*) => {
+        whole_number_rules! {
+            $rules;
+            $($(#[$about])* $field: $type = $default, $limits,
+                concat!($prefix, ".", stringify!($field));)*
+        }
+    };
+    ($rules:ident;
+     $($(#[$about:meta])* $field:ident: $type:ty = $default:literal, $limits:expr, $key:expr;)*) => {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct $rules {
             $($(#[$about])* pub $field: $type,)*
@@ -42,11 +50,7 @@ macro_rules! whole_number_rules {
         impl $rules {
             pub(super) fn read(r: &mut super::reader::Reader) -> Result<Self, crate::DataError> {
                 Ok(Self {
-                    $($field: r.whole(
-                        concat!($prefix, ".", stringify!($field)),
-                        $default,
-                        $limits,
-                    )?,)*
+                    $($field: r.whole($key, $default, $limits)?,)*
                 })
             }
         }

@@ -44,7 +44,7 @@ native_table! {
 }
 
 /// U2, U3: the step a guild takes at the year's end. `covered`: its premiums were at least its
-/// claims; `undercut_by`: the lowest step of a neighbour under the standard premium.
+/// claims; `undercut_by`: the lowest step of an undercutter beside it that is under the standard premium.
 pub fn premium_move(style: u8, step: i8, covered: bool, undercut_by: Option<i8>, most: i8) -> i8 {
     let next = match style {
         UNDERCUTTER => step.saturating_add(if covered { 1 } else { -1 }),
@@ -243,8 +243,9 @@ impl TradeBooks {
         let undercut_by = |region: i32| {
             let ends = roads.get(&region).into_iter().flatten();
             let others = ends.filter(|&&far| far != region);
-            let steps = others.filter_map(|&far| guilds.merchants(far));
-            let steps = steps.map(|guild| self.premium_step[guild as usize]);
+            let rivals = others.filter_map(|&far| guilds.merchants(far));
+            let rivals = rivals.filter(|&guild| types.style(guild) == Some(UNDERCUTTER));
+            let steps = rivals.map(|guild| self.premium_step[guild as usize]);
             steps.filter(|&step| step > 0).min()
         };
         let next = |guild: usize| {

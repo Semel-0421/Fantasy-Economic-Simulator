@@ -4,7 +4,7 @@ use crate::common::land::{node, LandMap, EAST, MIDDLE, VILLAGE, WEST};
 use crate::common::metals::set_turn;
 use crate::common::{build_sample, coin_gap};
 use crate::walk::Traveller;
-use fes_core::{Fx, WorldLevel};
+use fes_core::{Fx, RouteTerrain, WorldLevel};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::dispositions::Dispositions;
 use fes_sim::agents::groups::KIND_CLOSED_COMPANY;
@@ -454,6 +454,25 @@ fn every_guild_moves_by_the_year_that_ended() {
             assert_eq!(land.steps(), due);
         }
     }
+}
+
+/// Two cartels keep to the standard premium, whatever one of them asked before.
+#[test]
+fn a_cartel_follows_no_other_cartel() {
+    const COVERED: [(i64, i64); 3] = [(RICH, RICH); 3];
+    let mut land = Land::with(&[]);
+    land.set_steps([2, 0, 0]);
+    close_year(&mut land, [CARTEL; 3], COVERED);
+    assert_eq!(land.steps(), [0; 3]);
+
+    // Without the way over the sea the East has only the Middle beside it.
+    let routes = land.walk.sim.context_mut().services.get_mut::<RouteTable>();
+    let sea = RouteTerrain::Sea as u8;
+    let ways = routes.terrain.iter_mut().filter(|way| **way == sea);
+    ways.for_each(|way| *way = RouteTerrain::Trail as u8);
+    land.set_steps([1, 1, 0]);
+    close_year(&mut land, [UNDERCUTTER, CARTEL, CARTEL], COVERED);
+    assert_eq!(land.steps(), [2, 1, 0]);
 }
 
 #[test]

@@ -42,7 +42,12 @@ pub(crate) fn pay_detached(
     );
 }
 
-fn pay_back(world: &mut WorldState, events: &mut EventBus, turn: i32, refunds: Vec<Refund>) {
+pub(super) fn pay_back(
+    world: &mut WorldState,
+    events: &mut EventBus,
+    turn: i32,
+    refunds: Vec<Refund>,
+) {
     for r in &refunds {
         let escrow = Account::RequestEscrow(super::request_id(r.poster, r.good));
         pay_detached(

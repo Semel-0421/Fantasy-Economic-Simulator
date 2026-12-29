@@ -4,9 +4,11 @@ use crate::common;
 
 use common::{build_written_roads, continent_count, continent_money, written_roads_config};
 use fes_sim::agents::facilities::MODE_AUTOMATED;
-use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+use fes_sim::agents::requests::least::open_entry;
+use fes_sim::agents::requests::{NewRequest, Poster, RequestBoard};
 use fes_sim::agents::{AgentTable, CargoTable, FacilityTable, InputStore, LodState};
 use fes_sim::economy::MarketStore;
+use fes_sim::stats::Account;
 use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
 use fes_sim::Simulation;
 
@@ -14,17 +16,17 @@ const NO_DIVIDENDS: &str = "facility.dividend_permille,0";
 const UNITS: i64 = 20;
 const MERCHANT_HOLDER_BASE: i32 = 2 << 28;
 
-struct Scene {
-    sim: Simulation,
+pub(crate) struct Scene {
+    pub(crate) sim: Simulation,
     /// The poster facility, its node and the good.
-    f: usize,
-    node: i32,
-    good: i32,
+    pub(crate) f: usize,
+    pub(crate) node: i32,
+    pub(crate) good: i32,
     /// The merchant group, and the node it starts at (the source market).
-    a: usize,
-    source: i32,
-    price: i64,
-    money0: Vec<i64>,
+    pub(crate) a: usize,
+    pub(crate) source: i32,
+    pub(crate) price: i64,
+    pub(crate) money0: Vec<i64>,
 }
 
 fn find_one_input_facility(sim: &Simulation) -> (usize, i32) {
@@ -52,20 +54,18 @@ fn find_one_input_facility(sim: &Simulation) -> (usize, i32) {
 fn post(sim: &mut Simulation, f: usize, good: i32, reward: i64, deadline: i32) -> usize {
     let node = sim.world().get::<FacilityTable>().node[f];
     let turn = sim.context().turn();
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] -= reward * UNITS;
-    sim.context_mut()
-        .world
-        .get_mut::<RequestBoard>()
-        .push(Request::new(NewRequest {
-            poster: Poster::Facility(f as i32),
-            node,
-            good,
-            min_grade: fes_core::GoodId(good).grade(),
-            quantity: UNITS,
-            reward,
-            posted: turn,
-            deadline,
-        }))
+    let new = NewRequest {
+        poster: Poster::Facility(f as i32),
+        node,
+        good,
+        min_grade: fes_core::GoodId(good).grade(),
+        quantity: UNITS,
+        reward,
+        posted: turn,
+        deadline,
+    };
+    let paid = [(Account::Facility(f as i32), reward * UNITS)];
+    open_entry(&mut sim.context_mut().world, new, &paid).expect("a paid entry")
 }
 
 fn reachable_source(sim: &Simulation, node: i32, good: i32) -> i32 {
@@ -87,7 +87,7 @@ fn reachable_source(sim: &Simulation, node: i32, good: i32) -> i32 {
 
 /// A world with a request at facility `f` and one group with no cargo at a market that stocks the
 /// good: the poster's own (`far` false) or another within road reach. No other market has stock.
-fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
+pub(crate) fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
     let mut config = vec![NO_DIVIDENDS];
     config.extend_from_slice(extra);
     let mut sim = common::build(&written_roads_config(&config), 42);
@@ -181,9 +181,14 @@ fn step(s: &mut Scene) {
 
 #[test]
 fn merchant_takes_a_better_request_over_free_trade() {
-    let mut s = scene(&[], 4000, false);
-    assert_eq!(s.source, s.node);
-    step(&mut s);
+    let mut s = scene(&[], 4000, true);
+    assert_ne!(s.source, s.node, "goods of the wanting place fill nothing");
+    for _ in 0..12 {
+        step(&mut s);
+        if held(&s) > 0 {
+            break;
+        }
+    }
     assert!(
         held(&s) > 0,
         "the group bought at the source and delivered here"

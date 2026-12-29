@@ -135,7 +135,11 @@ impl DetailedJob<'_> {
         let near = self.p.roads.within(search.node, self.r.request_reach);
         for (s, t1) in std::iter::once((search.node, 0)).chain(near.iter().copied()) {
             let cell = self.find_cell(s, q.good);
-            if cell < 0 || self.abroad(a, s) || self.available_to(a, cell) <= 0 {
+            if cell < 0
+                || self.abroad(a, s)
+                || self.available_to(a, cell) <= 0
+                || self.s.board.on_order(s, q.good)
+            {
                 continue;
             }
             let Some(t2) = self.p.roads.turns(s, q.node) else {

@@ -11,6 +11,7 @@ use crate::agents::receipts::{
     park, record_receipt, Escrow, ReceiptFill, ReceiptId, ReceiptRecorder, ReceiptStatus, Side,
     TradeReceipt,
 };
+use crate::agents::requests::RequestBoard;
 use crate::commands::{Command, CommandResult, RejectCode, RejectReason};
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
@@ -292,11 +293,13 @@ impl Command for BuyGoods {
             group: None,
             tax: None,
         };
-        ctx.world.get_mut::<CargoTable>().add_lot(
-            PLAYER_CART,
-            self.good,
-            CargoLot::in_currency(filled, Some(basis), Some(sale.buyer_currency)).with_receipt(tag),
-        );
+        let on_order = ctx.world.get::<RequestBoard>().on_order(node, self.good);
+        let lot = CargoLot::in_currency(filled, Some(basis), Some(sale.buyer_currency))
+            .with_receipt(tag)
+            .bought_on_order(on_order);
+        ctx.world
+            .get_mut::<CargoTable>()
+            .add_lot(PLAYER_CART, self.good, lot);
         let turn = ctx.turn();
         ctx.events.publish(GoodsTraded {
             market: node,

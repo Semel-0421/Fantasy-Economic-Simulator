@@ -6,6 +6,7 @@ use crate::common;
 
 use common::{assert_saved_and_loaded, build_sample};
 use fes_sim::agents::nobles::{fief_purse, NobleState};
+use fes_sim::agents::requests::least::least_reward;
 use fes_sim::agents::requests::settle::{deliver_to_poster, sweep};
 use fes_sim::agents::requests::town::{anchor_price, reward_cap as town_reward_cap};
 use fes_sim::agents::requests::{Poster, Request, RequestBoard};
@@ -13,7 +14,7 @@ use fes_sim::economy::pricing::fresh::FreshGroups;
 use fes_sim::economy::treasure::Treasure;
 use fes_sim::economy::{CurrencyState, MarketStore};
 use fes_sim::stats::{Account, Record, TransferKind};
-use fes_sim::world::NodeTable;
+use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::Simulation;
 
 /// Every town with a necessity under any demand counts as short after one week.
@@ -426,7 +427,8 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
 
             assert_eq!(q.escrow, q.reward * q.outstanding());
             let first = *start.entry((q.node, q.good)).or_insert(q.reward);
-            // The cap follows the price, which can fall after the reward rose.
+            // The cap follows the price, which can fall after the reward rose; the least reward
+            // over the prices around goes before it.
             let most = highest_cap.entry((q.node, q.good)).or_insert(cap);
             let before = town_reward_cap(
                 &db,
@@ -435,7 +437,9 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
                 nodes,
                 (q.node as usize, cell),
             );
-            *most = (*most).max(before).max(cap);
+            let routes = sim.context().services.get::<RouteTable>();
+            let least = least_reward(&db, &before_markets, routes, q.node, q.good);
+            *most = (*most).max(before).max(cap).max(least.unwrap_or(0));
             assert!(
                 q.reward <= *most,
                 "reward {} within the cap {most} it had",

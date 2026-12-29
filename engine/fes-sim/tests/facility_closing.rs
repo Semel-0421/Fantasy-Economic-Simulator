@@ -9,7 +9,7 @@ use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::private_banks::fund::{fund_holder, FundTable};
 use fes_sim::agents::private_banks::PrivateBanks;
-use fes_sim::agents::requests::{NewRequest, Poster, Request};
+use fes_sim::agents::requests::{NewRequest, Poster};
 use fes_sim::agents::share_capital::{outstanding, ShareIssuer};
 use fes_sim::agents::{
     BondTable, CargoTable, FacilityTable, GroupTable, IncomeTaxState, InputStore, NpcLoanTable,
@@ -773,18 +773,20 @@ fn goods_on_the_way_hold_the_closing_back() {
     let starts = &ctx.world.get::<MarketStore>().market_cell_start;
     let node = starts.partition_point(|&start| start as usize <= cell) as i32 - 1;
     let poster = Poster::Facility(scene.f as i32);
-    let board = ctx.world.get_mut::<RequestBoard>();
-    let request = board.push(Request::new(NewRequest {
+    let new = NewRequest {
         poster,
         node,
         good,
         min_grade: fes_core::QualityGrade::Low,
         quantity: 9,
-        reward: 0,
+        reward: 1,
         posted: turn,
         deadline: turn + 10,
-    }));
-    assert_eq!(board.send_flight(request, 9, node, turn + 2), Some(0));
+    };
+    let payer = Account::Facility(scene.f as i32);
+    let request = fes_sim::testing::requests::post_funded(&mut ctx.world, new, payer);
+    let board = ctx.world.get_mut::<RequestBoard>();
+    assert_eq!(board.send_flight(request, 9, node, turn + 2), Some(9));
     let goods = scene.goods();
 
     scene.close();

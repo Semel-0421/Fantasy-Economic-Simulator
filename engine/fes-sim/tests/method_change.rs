@@ -13,7 +13,7 @@ use fes_sim::agents::eras::{EraCtx, Machines, MethodChange, MethodChanged, NoCha
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use fes_sim::agents::investment::repurpose_cost;
 use fes_sim::agents::production::lines::input_sources;
-use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+use fes_sim::agents::requests::{NewRequest, Poster, RequestBoard};
 use fes_sim::agents::{FacilityTable, InputStore, PlayerState};
 use fes_sim::commands::method::ChangeMethod;
 use fes_sim::commands::RejectCode;
@@ -187,7 +187,7 @@ impl Place {
 
     /// A request of a workshop for `units`, its escrow out of its cash; its index.
     fn post(&mut self, f: usize, key: &str, units: i64) -> usize {
-        let request = Request::new(NewRequest {
+        let request = NewRequest {
             poster: Poster::Facility(f as i32),
             node: self.table().node[f],
             good: mid(&self.sim, key).0,
@@ -196,10 +196,10 @@ impl Place {
             reward: 50,
             posted: 0,
             deadline: 8,
-        });
-        self.table_mut().cash[f] -= 50 * units;
-        let board = self.sim.context_mut().world.get_mut::<RequestBoard>();
-        board.push(request)
+        };
+        let paid = [(Account::Facility(f as i32), 50 * units)];
+        let world = &mut self.sim.context_mut().world;
+        fes_sim::agents::requests::least::open_entry(world, request, &paid).expect("a paid entry")
     }
 
     /// Whether the events of the week tell of this change.

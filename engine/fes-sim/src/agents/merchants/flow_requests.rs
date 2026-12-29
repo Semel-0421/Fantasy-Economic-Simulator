@@ -195,7 +195,10 @@ impl Fill<'_> {
         let nodes = self.ctx.services.get::<NodeTable>();
         let markets = self.ctx.world.get::<MarketStore>();
         let n = s as usize;
-        if nodes.continent[n] != nodes.continent[q.node as usize] || self.pool.capacity[n] <= 0 {
+        if nodes.continent[n] != nodes.continent[q.node as usize]
+            || self.pool.capacity[n] <= 0
+            || self.board.on_order(s, q.good)
+        {
             return None;
         }
         let cell = markets.try_find_cell(n, q.good)?;

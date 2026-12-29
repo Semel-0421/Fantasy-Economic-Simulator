@@ -38,8 +38,8 @@ pub fn worlds(config: &[&str]) -> [Simulation; 2] {
 
 /// A year alone would seldom reach some of the rules, so the world begins in their midst: every
 /// craft guild has names and more goods under them than its region needs, each type rules somewhere
-/// in the first nation with its steps taken, the houses build, and the king is an extractor with an
-/// empty treasury.
+/// in the first nation with its steps taken, the houses can pay for a work, and the king is an
+/// extractor with an empty treasury.
 pub fn begin(sim: &mut Simulation) {
     sell_named_goods(sim);
     rule_the_first_nation(sim);

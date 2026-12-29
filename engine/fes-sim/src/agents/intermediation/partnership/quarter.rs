@@ -82,7 +82,7 @@ fn settle_row(desk: &mut Desk, row: i32, assets: RowAssets) {
     let unpaid = due - desk.collect(company, row, due, Purpose::ProfitShare);
     account_mut(desk, row).capital += unpaid;
 
-    let coins = desk.coins(row);
+    let coins = desk.own_coins(row);
     let assets = RowAssets { coins, ..assets };
     let account = &desk.book().accounts[&row];
     let figures = RowFigures {
@@ -90,7 +90,9 @@ fn settle_row(desk: &mut Desk, row: i32, assets: RowAssets) {
         assets: &assets,
     };
     let kept = working_cash(desk.world, desk.config(), row).max(figures.own_left());
-    let spare = (coins - kept).clamp(0, account.capital);
+    let spare = (coins - kept)
+        .clamp(0, account.capital)
+        .min(desk.coins(row));
     desk.collect(company, row, spare, Purpose::CapitalReturn);
 }
 
@@ -143,7 +145,7 @@ impl Distributable {
         let currency = desk.company_currency(company);
         let book = desk.book();
         let lack = |row: i32| {
-            let lack = working_cash(desk.world, desk.config(), row) - desk.coins(row);
+            let lack = working_cash(desk.world, desk.config(), row) - desk.own_coins(row);
             let stake = book.stakes.get(&row);
             Lack {
                 row,

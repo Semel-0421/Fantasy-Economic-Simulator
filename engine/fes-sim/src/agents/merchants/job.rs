@@ -70,7 +70,9 @@ pub struct JobRules {
     pub hedge_floor_raw: i64,
     pub hedge_fee_raw: i64,
     pub hedge_fall_raw: i64,
-    pub hedge_chance_raw: i64,
+    /// `merchants.hedge_swing_factor` and `merchants.hedge_chance_max_permille`.
+    pub hedge_swing_factor: i64,
+    pub hedge_chance_max_permille: i64,
     pub guard_cost_share_raw: i64,
     pub guard_reduction_raw: i64,
     pub insurance_premium_raw: i64,
@@ -99,6 +101,8 @@ pub struct JobPlaces<'a> {
     pub licensed: &'a [u8],
     pub dealer: &'a [i32],
     pub node_float: &'a [i32],
+    /// `Discontent::swing`, by nation and base good.
+    pub swing: &'a [i64],
     pub banks: &'a PrivateBanks,
     pub continent_index: &'a [i64],
     pub node_port: &'a [u8],
@@ -225,6 +229,7 @@ pub struct JobState {
     pub(crate) exchange: Option<crate::economy::settlement::exchange::ExchangeBudget>,
     /// Unpaid tolls and employer operating costs, moved to the debt ledger on restore.
     pub(crate) job_debts: Vec<crate::agents::intermediation::Debt>,
+    pub(crate) teller: super::coins_at_bank::Teller,
     pub journal: crate::stats::Journal,
     pub tolls_taken: TollsTaken,
     pub household_deliveries: Vec<(i32, i32, i64)>,

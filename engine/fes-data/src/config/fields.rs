@@ -297,7 +297,6 @@ config_fields! {
     hedge_floor: Fx,
     hedge_fee: Fx,
     hedge_fall: Fx,
-    hedge_fall_chance: Fx,
     hedge_bank_share: Fx,
     order_expiry_weeks: i32,
     forecast_enabled: bool,

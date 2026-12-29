@@ -12,6 +12,7 @@ use super::intermediation::hiring::{pay_from_unit, Conversion};
 use super::intermediation::tax::{defer_tax_fx_fee, quarterly_taxpayer, TaxAmount};
 use super::intermediation::{Debt, DebtKind};
 use super::investment::has_crop;
+use super::merchants::coins_at_bank::{all_own_coins, draw, own_coins};
 use super::merchants::AgentTable;
 use super::money_ledger::{merchant_settles_at, state_account};
 use super::nobles::{collect_allotted_tax, collect_tax};
@@ -52,15 +53,16 @@ pub struct FacilityClosed {
 }
 
 impl IncomeTaxState {
-    /// C# `EnsureRows`: companies founded since the last call start their books with their cash.
-    pub fn ensure_rows(&mut self, facilities: &FacilityTable, agents: &AgentTable) {
+    /// C# `EnsureRows`: companies founded since the last call start their books with their cash,
+    /// merchants with all their own coins.
+    pub fn ensure_rows(&mut self, facilities: &FacilityTable, merchant_coins: &[i64]) {
         for f in self.facility_start.len()..facilities.count() {
             self.facility_start.push(facilities.cash[f]);
             self.facility_dividends.push(0);
         }
-        for a in self.merchant_start.len()..agents.count() {
-            self.merchant_start.push(agents.cash[a]);
-        }
+        let known = self.merchant_start.len().min(merchant_coins.len());
+        self.merchant_start
+            .extend_from_slice(&merchant_coins[known..]);
     }
 
     /// C# `FacilityProfit`: the change in its money (cash and request escrow, which is its own)
@@ -77,16 +79,16 @@ impl IncomeTaxState {
     fn open_books(
         &mut self,
         facilities: &FacilityTable,
-        agents: &AgentTable,
+        merchant_coins: &[i64],
         board: &RequestBoard,
     ) {
-        self.open_books_except(facilities, agents, board, &[], &[]);
+        self.open_books_except(facilities, merchant_coins, board, &[], &[]);
     }
 
     fn open_books_except(
         &mut self,
         facilities: &FacilityTable,
-        agents: &AgentTable,
+        merchant_coins: &[i64],
         board: &RequestBoard,
         reopened_facilities: &[usize],
         reopened_merchants: &[usize],
@@ -96,9 +98,9 @@ impl IncomeTaxState {
                 self.open_facility_book(facilities, board, f as i32);
             }
         }
-        for a in 0..agents.count() {
+        for (a, &coins) in merchant_coins.iter().enumerate() {
             if reopened_merchants.binary_search(&a).is_err() {
-                self.merchant_start[a] = agents.cash[a];
+                self.merchant_start[a] = coins;
             }
         }
         self.opened = true;
@@ -110,16 +112,17 @@ impl IncomeTaxState {
     }
 }
 
-/// Runs `f` on the books beside the facilities and merchants.
+/// Runs `f` on the books beside the facilities and the own coins of every merchant.
 fn with_books<R>(
     world: &mut WorldState,
-    f: impl FnOnce(&mut IncomeTaxState, &FacilityTable, &AgentTable, &RequestBoard) -> R,
+    f: impl FnOnce(&mut IncomeTaxState, &FacilityTable, &[i64], &RequestBoard) -> R,
 ) -> R {
+    let coins = all_own_coins(world);
     let mut books = std::mem::replace(world.get_mut::<IncomeTaxState>(), IncomeTaxState::new(0));
     let result = f(
         &mut books,
         world.get::<FacilityTable>(),
-        world.get::<AgentTable>(),
+        &coins,
         world.get::<RequestBoard>(),
     );
     *world.get_mut::<IncomeTaxState>() = books;
@@ -143,11 +146,11 @@ impl System for IncomeTaxSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let opened = with_books(&mut ctx.world, |books, facilities, agents, board| {
-            books.ensure_rows(facilities, agents);
+        let opened = with_books(&mut ctx.world, |books, facilities, coins, board| {
+            books.ensure_rows(facilities, coins);
             let opened = books.opened;
             if !opened {
-                books.open_books(facilities, agents, board);
+                books.open_books(facilities, coins, board);
             }
             opened
         });
@@ -191,28 +194,37 @@ impl System for IncomeTaxSystem {
 /// The after-payment opening reference makes another close with no activity add zero tax.
 pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
     let nodes = ctx.services.get::<NodeTable>();
-    let snapshot = with_books(&mut ctx.world, |books, facilities, agents, board| {
-        books.ensure_rows(facilities, agents);
+    let agents = ctx.world.get::<AgentTable>();
+    let settles_at = match actor {
+        Account::Merchant(row) if agents.owner.get(row as usize) == Some(&OWNER_NPC) => {
+            let row = row as usize;
+            Some(merchant_settles_at(
+                nodes,
+                agents.node[row],
+                agents.home[row],
+            ))
+        }
+        _ => None,
+    };
+    let snapshot = with_books(&mut ctx.world, |books, facilities, coins, board| {
+        books.ensure_rows(facilities, coins);
         if !books.opened {
-            books.open_books(facilities, agents, board);
+            books.open_books(facilities, coins, board);
         }
         match actor {
-            Account::Merchant(row) if agents.owner.get(row as usize) == Some(&OWNER_NPC) => {
+            Account::Merchant(row) => {
                 let row = row as usize;
-                let node = merchant_settles_at(nodes, agents.node[row], agents.home[row]);
-                let cash = agents.cash[row];
-                Some((node, cash - books.merchant_start[row], cash))
+                settles_at.map(|node| (node, coins[row] - books.merchant_start[row]))
             }
             Account::Facility(id) if facilities.owner.get(id as usize) == Some(&OWNER_NPC) => {
                 let row = id as usize;
-                let cash = facilities.cash[row];
-                let profit = books.facility_profit(row, cash + board.escrow_of(id));
-                Some((facilities.node[row], profit, cash))
+                let money = facilities.cash[row] + board.escrow_of(id);
+                Some((facilities.node[row], books.facility_profit(row, money)))
             }
             _ => None,
         }
     });
-    let Some((node, profit, cash)) = snapshot else {
+    let Some((node, profit)) = snapshot else {
         return 0;
     };
     let mut taxer = Taxer {
@@ -223,17 +235,12 @@ pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
         services: &ctx.services,
         nodes,
     };
-    let paid = taxer.pay(actor, node, profit, cash, true);
-    with_books(
-        taxer.world,
-        |books, facilities, agents, board| match actor {
-            Account::Merchant(row) => {
-                books.merchant_start[row as usize] = agents.cash[row as usize]
-            }
-            Account::Facility(row) => books.open_facility_book(facilities, board, row),
-            _ => unreachable!("annual facility or merchant window"),
-        },
-    );
+    let paid = taxer.pay(actor, node, profit, true);
+    with_books(taxer.world, |books, facilities, coins, board| match actor {
+        Account::Merchant(row) => books.merchant_start[row as usize] = coins[row as usize],
+        Account::Facility(row) => books.open_facility_book(facilities, board, row),
+        _ => unreachable!("annual facility or merchant window"),
+    });
     if matches!(actor, Account::Merchant(_)) {
         ctx.services.get_mut::<MerchantTripStats>().spent_tax += paid;
     }
@@ -242,19 +249,19 @@ pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
 
 /// P1 opens facility annual books after the group's final company-tax settlement.
 pub(crate) fn reopen_facility_annual_windows(world: &mut WorldState, rows: &[i32]) {
-    with_books(world, |books, facilities, agents, board| {
-        books.ensure_rows(facilities, agents);
+    with_books(world, |books, facilities, coins, board| {
+        books.ensure_rows(facilities, coins);
         for &row in rows {
             books.open_facility_book(facilities, board, row);
         }
     });
 }
 
-/// Start the row's annual window on its actual post-settlement cash.
+/// Start the row's annual window on its actual post-settlement coins.
 pub(crate) fn reopen_merchant_annual_window(world: &mut WorldState, row: i32) {
-    with_books(world, |books, facilities, agents, _| {
-        books.ensure_rows(facilities, agents);
-        books.restart_merchant(row as usize, agents.cash[row as usize]);
+    with_books(world, |books, facilities, coins, _| {
+        books.ensure_rows(facilities, coins);
+        books.restart_merchant(row as usize, coins[row as usize]);
     });
 }
 
@@ -287,12 +294,12 @@ pub(crate) fn assess_severance_tax(ctx: &mut SimContext, row: i32, award: TaxAmo
             .debts
             .push(debt);
     }
-    with_books(&mut ctx.world, |books, facilities, agents, board| {
-        books.ensure_rows(facilities, agents);
+    with_books(&mut ctx.world, |books, facilities, coins, board| {
+        books.ensure_rows(facilities, coins);
         if !books.opened {
-            books.open_books(facilities, agents, board);
+            books.open_books(facilities, coins, board);
         }
-        books.merchant_start[index] = agents.cash[index];
+        books.merchant_start[index] = coins[index];
     });
 }
 
@@ -377,16 +384,16 @@ impl Taxer<'_> {
             if facilities.owner[f] == OWNER_BANK {
                 continue;
             }
-            let (node, cash) = (facilities.node[f], facilities.cash[f]);
+            let node = facilities.node[f];
             let npc = facilities.owner[f] == OWNER_NPC;
-            let money = cash + self.world.get::<RequestBoard>().escrow_of(f as i32);
+            let money = facilities.cash[f] + self.world.get::<RequestBoard>().escrow_of(f as i32);
             let profit = self.world.get::<IncomeTaxState>().facility_profit(f, money);
             let actor = Account::Facility(f as i32);
             let previous_company = quarterly_taxpayer(self.world, actor, self.turn - 1).is_some();
             let current_company = quarterly_taxpayer(self.world, actor, self.turn).is_some();
             match (previous_company, current_company) {
                 (false, false) => {
-                    companies += self.pay(actor, node, profit, cash, npc);
+                    companies += self.pay(actor, node, profit, npc);
                     self.close_after_losses(offers, f, profit);
                 }
                 (true, false) => reopened_facilities.push(f),
@@ -417,16 +424,17 @@ impl Taxer<'_> {
             }
             let agents = self.world.get::<AgentTable>();
             let node = merchant_settles_at(self.nodes, agents.node[a], agents.home[a]);
-            let cash = agents.cash[a];
-            let profit = cash - self.world.get::<IncomeTaxState>().merchant_start[a];
-            let paid = self.pay(actor, node, profit, cash, agents.owner[a] == OWNER_NPC);
+            let npc = agents.owner[a] == OWNER_NPC;
+            let start = self.world.get::<IncomeTaxState>().merchant_start[a];
+            let profit = own_coins(self.world, a) - start;
+            let paid = self.pay(actor, node, profit, npc);
             spent += paid;
             companies += paid;
         }
-        with_books(self.world, |books, facilities, agents, board| {
+        with_books(self.world, |books, facilities, coins, board| {
             books.open_books_except(
                 facilities,
-                agents,
+                coins,
                 board,
                 &reopened_facilities,
                 &reopened_merchants,
@@ -435,10 +443,14 @@ impl Taxer<'_> {
         (households, companies, spent)
     }
 
-    /// C# `Pay`.
-    fn pay(&mut self, payer: Account, node: i32, profit: i64, cash: i64, npc: bool) -> i64 {
+    /// C# `Pay`: as far as the payer's coins go; a merchant's bank pays for it from its claim.
+    fn pay(&mut self, payer: Account, node: i32, profit: i64, npc: bool) -> i64 {
         let config = &self.db.config;
-        let paid = config.tax_company.mul_int(profit.max(0)).min(cash.max(0));
+        let due = config.tax_company.mul_int(profit.max(0));
+        if let Account::Merchant(row) = payer {
+            draw(self.world, row, due);
+        }
+        let paid = due.min(payer.spendable(self.world).unwrap_or(0).max(0));
         if paid <= 0 {
             return 0;
         }

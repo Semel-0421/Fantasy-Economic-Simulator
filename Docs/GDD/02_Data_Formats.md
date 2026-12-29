@@ -290,7 +290,8 @@ changing a default in code does.
 | merchants.cautious/normal/aggressive.loss_aversion | 0 uses merchants.risk_aversion; sample data 3, 2, 1 (DEC-099) | how many times a loss weighs against the same gain ([Draft]) |
 | merchants.must_act | 1 (DEC-106, DEC-107) | a group that did nothing sets off, if it can pay for a trip |
 | merchants.count_trip_costs | 0, sample data 1 (DEC-099) | a trip's upkeep and expected losses count when choosing a load ([Draft]) |
-| merchants.hedge_fee_permille, hedge_floor_permille, hedge_fall_permille, hedge_chance_permille, hedge_bank_share_permille | 0 off, 850, 150, 300, 100; sample data 8, 900, 150, 60, 100 (DEC-099) | price cover ([Draft]) |
+| merchants.hedge_fee_permille, hedge_floor_permille, hedge_fall_permille, hedge_bank_share_permille | 0 off, 850, 150, 100; sample data 8, 900, 150, 100 (DEC-099) | price cover ([Draft]) |
+| merchants.hedge_swing_factor, hedge_chance_max_permille | 2, 500 (DEC-099) | the chance of a fall in price: the good's mean weekly change in the nation x weeks of the trip x the factor, at most the second ([Draft]) |
 | merchants.judge_coin_units | 0, sample data 20 (DEC-096) | a market whose traders cannot pay for this many units is no market when judging a load; 0 off |
 | merchants.port_crossers | 0, sample data 1 (DEC-096) | a large enough group based at a port sails whatever its personality |
 | bank.international_balance | 0, sample data 1 (DEC-096) | nations keep their international bank between its starting share of the coin supply and twice that |

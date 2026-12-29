@@ -7,6 +7,7 @@ use super::purse::{book_move, Purpose};
 use super::WorkingAccount;
 use crate::agents::intermediation::hiring::payroll_rows;
 use crate::agents::intermediation::relocation::row_is_committed;
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::merchants::steps::{RowSteps, WorldSteps};
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::settlement::exchange::{cost_with_fee, reach};
@@ -59,7 +60,7 @@ pub(crate) fn plan_top_ups(ctx: &SimContext) -> BTreeMap<i32, i64> {
     for (company, row) in order {
         let account = &accounts[&row];
         let working = working_cash(world, &services.database.config, row);
-        let missing = working - world.get::<AgentTable>().cash[row as usize];
+        let missing = working - own_coins(world, row as usize);
         let room = working.saturating_mul(ceiling) - account.capital;
         let most = missing.min(room);
         if most <= 0

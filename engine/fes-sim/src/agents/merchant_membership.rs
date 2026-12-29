@@ -9,6 +9,7 @@ use super::intermediation::hiring::payroll_employer;
 use super::merchants::{capital_start, AgentTable};
 use super::orders::MerchantTripStats;
 use super::regional_guilds::guild_region;
+use crate::agents::merchants::coins_at_bank::{draw, own_coins};
 use crate::agents::merchants::exits::dormancy::is_dormant;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -146,14 +147,15 @@ fn deal(
     let start = capital_start(config, seed, a as i32);
     let member = Account::Merchant(a as i32);
     let group = Account::Group(association as i32);
-    let cash = world.get::<AgentTable>().cash[a];
+    let coins = own_coins(world, a);
     let mut fee = 0;
-    if year && cash > start {
-        let due = config.merchant_member_fee.mul_int(cash - start);
+    if year && coins > start {
+        let due = config.merchant_member_fee.mul_int(coins - start);
+        draw(world, a as i32, due);
         fee = transfer(world, member, group, due, TransferKind::Fee);
     }
     let floor = config.merchant_support_floor.mul_int(start);
-    let need = floor - world.get::<AgentTable>().cash[a];
+    let need = floor - own_coins(world, a);
     if need <= 0 {
         return fee;
     }

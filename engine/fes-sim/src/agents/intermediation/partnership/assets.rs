@@ -11,6 +11,7 @@ use crate::agents::intermediation::hiring::valuation::{
 use crate::agents::intermediation::tax::{pending_assessment, quarterly_taxpayer, TaxAmount};
 use crate::agents::intermediation::tax_books::lot_basis;
 use crate::agents::intermediation::{Debt, SettlementStatus};
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::order_system::reserved_balances;
 use crate::agents::requests::{Payee, RequestBoard};
@@ -293,7 +294,7 @@ impl<'a> AssetReader<'a> {
             sum.coins()
         });
         RowAssets {
-            coins: agents.cash[row as usize],
+            coins: own_coins(self.world, row as usize),
             lots,
             lots_at_cost,
             set_aside: self.set_aside(owner, currency),

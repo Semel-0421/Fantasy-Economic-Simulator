@@ -284,6 +284,9 @@ fn a_wrong_figure_is_refused() {
         land.world().get_mut::<Discontent>().pull[west] = wrong;
         assert!(load(&land).is_err(), "pull {wrong}");
     }
+    land.world().get_mut::<Discontent>().pull[west] = 0;
+    land.world().get_mut::<Discontent>().swing[0] = -1;
+    assert!(load(&land).is_err());
 }
 
 #[test]

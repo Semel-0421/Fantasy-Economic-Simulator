@@ -129,7 +129,8 @@ fn add_books(b: &mut SimBuilder) -> Result<(), SimError> {
     b.world.add(books)?;
     let guilds = GuildBooks::at_start(&b.world);
     b.world.add(guilds)?;
-    let discontent = Discontent::new(b.world.get());
+    let swing = super::price_swing::at_start(&b.world);
+    let discontent = Discontent::new(b.world.get(), swing);
     b.world.add(discontent)?;
     Ok(())
 }

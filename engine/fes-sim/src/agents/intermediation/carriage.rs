@@ -9,12 +9,15 @@ use fes_core::Fx;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+mod ask;
 pub mod dispatch;
 mod facility_direct;
 pub(crate) mod market_load;
 mod quote;
 pub mod settlement;
 pub mod utilisation;
+pub use ask::{fault_forecast, marked_up};
+pub(crate) use ask::{recorded_fault, FreightAsk};
 #[cfg(test)]
 pub(crate) use facility_direct::direct_facility_room;
 pub(crate) use facility_direct::{

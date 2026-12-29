@@ -19,6 +19,8 @@ pub struct TripQuoteView {
     pub passage: i64,
     pub guards: i64,
     pub insurance: i64,
+    /// The merchant guild that insures; `None` for the people of the place left, or no insurance.
+    pub insurer: Option<i32>,
     pub fee_currency: i32,
     /// The travel pass: the destination's toll, paid at departure and never refunded (DEC-151).
     pub toll: i64,
@@ -30,7 +32,7 @@ fn refuse(code: RejectCode, text: &str) -> RejectReason {
     RejectReason::new(code, &[], text)
 }
 
-/// Quotes the trip to `to` along the direct route; own ship and guild membership are read from
+/// Quotes the trip to `to` along the direct route; own ship and guild memberships are read from
 /// the world, as `Travel` does.
 pub fn trip_quote(
     sim: &Simulation,
@@ -68,6 +70,7 @@ pub fn trip_quote(
         passage: q.passage,
         guards: q.guards,
         insurance: q.insurance,
+        insurer: q.insurer,
         fee_currency: q.fee_continent,
         toll: q.toll,
         toll_currency: q.toll_continent,

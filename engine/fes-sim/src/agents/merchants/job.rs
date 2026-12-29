@@ -10,6 +10,7 @@ use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::local_rule::toll::TollsTaken;
 use crate::agents::private_banks::PrivateBanks;
 use crate::agents::requests::RequestBoard;
+use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::InputStore;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
@@ -102,7 +103,9 @@ pub struct JobPlaces<'a> {
     pub continent_index: &'a [i64],
     pub node_port: &'a [u8],
     pub route_toward: &'a [i32],
+    /// The merchant guild of a node's region, and what each guild asks this week.
     pub node_insurer: &'a [i32],
+    pub guild_offers: &'a GuildOffers,
     pub coin_rate: &'a [i64],
     pub out_start: &'a [i32],
     pub out_count: &'a [i32],

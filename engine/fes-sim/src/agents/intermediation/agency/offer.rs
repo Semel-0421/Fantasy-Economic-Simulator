@@ -10,7 +10,7 @@ use crate::agents::intermediation::carriage::dispatch::{
 };
 use crate::agents::intermediation::carriage::CarriageQuoteInputs;
 use crate::agents::intermediation::carriage::{
-    agency_leg_economics, approved_terms, company_rate, facility_market_holder, licensed_for_load,
+    agency_leg, approved_terms, company_rate, facility_market_holder, licensed_for_load,
     AgencyLegEconomics, CarriageLoad, CarriageMode,
 };
 use crate::agents::intermediation::expected_profit::{
@@ -485,16 +485,12 @@ impl<'a> Negotiation<'a> {
         if eta >= self.end || currency != self.agent_currency || deadline > load.latest_deadline {
             return None;
         }
-        let economics = agency_leg_economics(
-            ctx,
-            &mut order,
-            mode,
-            *load,
-            (deadline, currency),
-            own_vehicle,
-            self.inputs,
-        )?;
-        // The leg's economics set only the freight, and that to what the shipper can pay.
+        let terms = (deadline, currency);
+        let leg = agency_leg(ctx, &order, mode, *load, terms, own_vehicle, self.inputs)?;
+        let (freight, economics, counter) =
+            leg.agree(|leg| self.counter(market, &order, eta, leg))?;
+        order.freight = freight;
+        // The leg settles only the freight, and that at what the shipper can pay.
         debug_assert!(screen_agency_leg(
             ctx,
             &order,
@@ -509,7 +505,7 @@ impl<'a> Negotiation<'a> {
             owner_gain,
             agent_gain,
             facility_return,
-        } = self.counter(market, &order, eta, &economics)?;
+        } = counter;
         Some(AgencyQuote {
             load: self.load,
             agent_row: self.agent_row,

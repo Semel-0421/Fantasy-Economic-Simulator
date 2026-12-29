@@ -1,7 +1,7 @@
 //! Values one worker fills while it compares lots; never shared or saved.
-use super::quotes::{hiring::LoadTrips, HireLoad};
+use super::quotes::{hiring::LoadTrips, outside::OutsideOffers, HireLoad};
 use crate::agents::intermediation::carriage::{
-    CarriageLoad, CarriageQuote, CarriageQuoteInputs, FacilityRoomMemo, FacilityTrip,
+    CarriageLoad, CarriageQuoteInputs, FacilityRoomMemo, FacilityTrip,
 };
 use crate::agents::intermediation::expected_profit::ExpectedProfit;
 use crate::type_map::IntMap;
@@ -64,9 +64,11 @@ type TripKey = (i32, i32, i32);
 #[derive(Default)]
 pub(super) struct ShelfQuotes {
     shelf: Cell<Option<(i32, usize)>>,
-    /// The cheapest outside carriage by (destination, units), and its return.
-    outside: Memo<(i32, i32), Option<CarriageQuote>>,
+    /// The outside carriages by (destination, units), the return of the cheapest and that of the
+    /// firm that comes down the furthest at its least.
+    outside: Memo<(i32, i32), Option<OutsideOffers>>,
     outside_returns: Memo<(i32, i32), Option<ExpectedProfit>>,
+    least_returns: Memo<(i32, i32), Option<ExpectedProfit>>,
     trips: Memo<TripKey, Option<(CarriageLoad, FacilityTrip)>>,
     /// The return of a trip before the quarter's payroll, and the priced trip.
     trip_markets: Memo<TripKey, ExpectedProfit>,
@@ -86,6 +88,7 @@ impl ShelfQuotes {
     fn clear(&self) {
         self.outside.clear();
         self.outside_returns.clear();
+        self.least_returns.clear();
         self.trips.clear();
         self.trip_markets.clear();
         self.direct.clear();
@@ -95,8 +98,8 @@ impl ShelfQuotes {
     pub(super) fn outside(
         &self,
         key: (i32, i32),
-        fresh: impl Fn() -> Option<CarriageQuote>,
-    ) -> Option<CarriageQuote> {
+        fresh: impl Fn() -> Option<OutsideOffers>,
+    ) -> Option<OutsideOffers> {
         self.outside.get(key, fresh)
     }
 
@@ -106,6 +109,14 @@ impl ShelfQuotes {
         fresh: impl Fn() -> Option<ExpectedProfit>,
     ) -> Option<ExpectedProfit> {
         self.outside_returns.get(key, fresh)
+    }
+
+    pub(super) fn least_return(
+        &self,
+        key: (i32, i32),
+        fresh: impl Fn() -> Option<ExpectedProfit>,
+    ) -> Option<ExpectedProfit> {
+        self.least_returns.get(key, fresh)
     }
 
     pub(super) fn trip(

@@ -87,6 +87,7 @@ pub mod trade_books;
 pub mod trade_place;
 pub mod travel;
 pub mod travel_costs;
+pub mod trip_insurance;
 pub mod ventures;
 
 use crate::economy::{CurrencyState, MarketStore};

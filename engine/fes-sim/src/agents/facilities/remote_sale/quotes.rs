@@ -9,8 +9,7 @@ use crate::agents::intermediation::agency::offer::{
 use crate::agents::intermediation::agency::FacilityRetailQuotes;
 use crate::agents::intermediation::carriage::{
     direct_facility_room_with_inputs, facility_carriage_room, facility_direct_forecast_with_inputs,
-    facility_vehicle_room, quote_carriage_with_inputs, CarriageFaultForecast, CarriageLoad,
-    CarriageQuote, CarriageQuoteInputs, FacilityTrip,
+    facility_vehicle_room, CarriageLoad, CarriageQuote, CarriageQuoteInputs, FacilityTrip,
 };
 use crate::agents::intermediation::expected_profit::{
     expected_profit, ExpectedProfit, ProfitForecast, RetailDelivery,
@@ -132,6 +131,7 @@ impl Site {
 }
 
 pub(super) mod hiring;
+pub(super) mod outside;
 mod sale;
 #[cfg(test)]
 #[path = "quotes_tests.rs"]
@@ -531,31 +531,6 @@ impl<'a> Comparison<'a> {
             .or_insert_with(proceeds)
     }
 
-    fn outside(&self, load: CarriageLoad) -> Option<CarriageQuote> {
-        let quote = || {
-            self.rows
-                .service
-                .iter()
-                .filter_map(|&(row, _)| {
-                    quote_carriage_with_inputs(
-                        self.ctx,
-                        load,
-                        row,
-                        CarriageFaultForecast::default(),
-                        self.inputs,
-                    )
-                })
-                .min_by_key(|quote| {
-                    (
-                        quote.order().freight,
-                        quote.order().carrier,
-                        quote.order().row,
-                    )
-                })
-        };
-        self.quotes().outside((load.destination, load.units), quote)
-    }
-
     fn non_direct(&self, best: &mut Option<Choice>) {
         let ctx = self.ctx;
         let lot = self.lot;
@@ -639,57 +614,6 @@ impl<'a> Comparison<'a> {
             destinations: self.destination_list(),
             weeks: self.horizon - 1,
         }
-    }
-
-    /// Every distinct load size the outside carriers have room for, in ascending order.
-    fn outside_sales(&self, best: &mut Option<Choice>) {
-        let mut previous = None;
-        for &(destination, room) in &*self.service_rooms() {
-            let units = room.min(self.lot.fill.units);
-            if previous.replace((destination, units)) == Some((destination, units)) {
-                continue;
-            }
-            let Some(receipt) = self.outside_return(destination, units) else {
-                continue;
-            };
-            let quote = || {
-                let load = self.load(destination, units);
-                Method::Outside(
-                    load.and_then(|load| self.outside(load))
-                        .expect("a priced quote"),
-                )
-            };
-            self.consider(best, quote, units, receipt);
-        }
-        #[cfg(feature = "testing")]
-        self.assert_outside_gains_nothing_elsewhere();
-    }
-
-    /// No outside load toward a destination that is no outlet gains the lot anything.
-    #[cfg(feature = "testing")]
-    fn assert_outside_gains_nothing_elsewhere(&self) {
-        let units = self.lot.fill.units;
-        for load in self.left_out().filter_map(|to| self.load(to, units)) {
-            for &(row, _) in &self.rows.service {
-                let room = facility_carriage_room(self.ctx, load, row, self.inputs);
-                let units = room.min(load.units);
-                let receipt = (units > 0).then(|| self.outside_return(load.destination, units));
-                let gain = receipt.flatten().map(|it| it.net_of(self.local(units)));
-                assert!(
-                    gain <= Some(ExpectedProfit::ZERO),
-                    "{units} to {}",
-                    load.destination
-                );
-            }
-        }
-    }
-
-    fn outside_return(&self, destination: i32, units: i32) -> Option<ExpectedProfit> {
-        self.quotes().outside_return((destination, units), || {
-            let quote = self.outside(self.load(destination, units)?)?;
-            let delivery = quote.facility_delivery(self.ctx, self.inputs)?;
-            Some(self.retail(units, delivery))
-        })
     }
 
     /// The rooms of the origin's outside carriers toward the lot's outlets.

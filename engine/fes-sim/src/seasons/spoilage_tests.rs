@@ -382,7 +382,7 @@ fn a_town_delivery_is_not_the_villages_harvest() {
         if by_flight {
             let board = ctx.world.get_mut::<RequestBoard>();
             assert!(board.send_flight(r, 100, node, 0).is_some());
-            settle::land_flights(&mut ctx.world, 0);
+            settle::land_flights(ctx, 0);
         } else {
             let done = settle::deliver_to_poster(&mut ctx.world, r, 100);
             assert_eq!((done.units, done.overflow), (100, 0));

@@ -320,16 +320,18 @@ fn a_site_takes_the_lowest_free_id_and_is_done_with_its_last_week() {
     let built = Built::new(2);
     let land = built.land();
     let mut works = TileWorks::new(built.sample.tiles().terrain.len());
-    assert_eq!(works.free_site(), 0);
+    assert_eq!(works.free_site(|_| false), 0);
     for (tile, id) in [(0, 0), (1, 1), (2, 3)] {
         let mut work = built.work(WorkKind::Farmland, &land[tile..=tile]);
         work.site = Some(site(id));
         works.begin(work);
     }
-    assert_eq!(works.free_site(), 2);
+    assert_eq!(works.free_site(|_| false), 2);
+    assert_eq!(works.free_site(|id| id == 2), 4);
     works.give_up(0);
-    assert_eq!(works.free_site(), 0);
-    assert_eq!(works.promised(|_| true), 2 * (800 * 13 / 16));
+    assert_eq!(works.free_site(|_| false), 0);
+    let promised: Vec<i64> = works.sites().map(|(_, site)| site.promised()).collect();
+    assert_eq!(promised, [800 * 13 / 16; 2]);
 
     let work = works.get_mut(0);
     (3..15).for_each(|week| work.step(week));

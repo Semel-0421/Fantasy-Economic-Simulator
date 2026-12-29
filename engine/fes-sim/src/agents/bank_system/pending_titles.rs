@@ -62,7 +62,7 @@ impl PendingTitles {
             TitleSource::Flight,
             flights.map(|flight| match flight.poster {
                 Poster::Facility(f) => Some(f),
-                Poster::Town(_) => None,
+                Poster::Town(_) | Poster::Site(_) => None,
             }),
         );
         titles

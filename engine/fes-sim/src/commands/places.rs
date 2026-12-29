@@ -10,7 +10,7 @@ use crate::agents::land::LandState;
 use crate::agents::plots::{plot_for, Plot};
 use crate::agents::regional_guilds::{guild_region, halls_of};
 use crate::agents::road_works::RoadPlan;
-use crate::agents::sites::{can_supply, open_site};
+use crate::agents::sites::{can_supply, open_site, orders::promised};
 use crate::commands::{Command, CommandResult, RejectCode as Code};
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, MarketStore};
@@ -335,8 +335,7 @@ impl BuildRoad {
         let own = |work: &Work| {
             work.holder == WorkHolder::Player && continent[work.from as usize] == here
         };
-        let works = ctx.world.try_get::<TileWorks>();
-        works.map_or(0, |works| works.promised(own))
+        promised(&ctx.world, own)
     }
 
     fn cost(ctx: &SimContext, route: usize) -> i64 {

@@ -342,3 +342,26 @@ fn world_sweep_and_load_preserve_the_lookups() {
         check_find(loaded.world().get::<RequestBoard>());
     }
 }
+
+#[test]
+fn a_request_id_names_its_poster() {
+    for id in [0, 1, 2, 7, 99_999] {
+        for poster in [Poster::Facility(id), Poster::Town(id), Poster::Site(id)] {
+            let request = request_id(poster, 4_095);
+            assert_eq!(poster_for_request_id(request), poster);
+            let mut w = DotNetWriter::new(Vec::new());
+            let (kind, id) = poster.parts();
+            let _ = (w.write_i32(kind), w.write_i32(id));
+            let bytes = w.into_inner();
+            let read = |version| read_poster(&mut DotNetReader::new(&bytes), version);
+            assert_eq!(read(8).ok(), Some(poster));
+            let is_of_old = !matches!(poster, Poster::Site(_));
+            assert_eq!(
+                read(7).ok(),
+                is_of_old.then_some(poster),
+                "an old save has no site"
+            );
+        }
+    }
+    assert_eq!(Poster::from_parts(3, 0), None);
+}

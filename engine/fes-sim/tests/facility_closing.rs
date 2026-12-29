@@ -796,8 +796,8 @@ fn goods_on_the_way_hold_the_closing_back() {
     assert!(scene.level() > 0, "it waits");
     assert_eq!(scene.goods(), goods);
 
-    let world = &mut scene.sim.context_mut().world;
-    fes_sim::agents::requests::settle::land_flights(world, turn + 2);
+    fes_sim::agents::requests::settle::land_flights(scene.sim.context_mut(), turn + 2);
+    let world = scene.sim.world();
     assert_eq!(world.get::<RequestBoard>().in_flight_to(poster, good), 0);
     scene.lose_money();
     scene.close();

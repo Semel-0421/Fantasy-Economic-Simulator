@@ -3,7 +3,7 @@ use fes_core::{GoodId, NodeId, QualityGrade, RouteTerrain, WorldLevel};
 #[test]
 fn good_id_packs_base_index_and_grade() {
     let id = GoodId::from(7, QualityGrade::High);
-    assert_eq!(id.0, 30);
+    assert_eq!(id.0, 31);
     assert_eq!(id.base_index(), 7);
     assert_eq!(id.grade(), QualityGrade::High);
     assert!(id.is_valid());

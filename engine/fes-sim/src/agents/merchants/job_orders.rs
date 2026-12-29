@@ -49,7 +49,7 @@ impl DetailedJob<'_> {
     ) -> i32 {
         let wanted = q.open.min(i64::from(lot.units));
         let units = match q.poster {
-            Poster::Facility(f) => wanted.min(self.store_room(u(f), q.good, good)),
+            Poster::Facility(f) => wanted.min(self.s.input_store.room_under(u(f), q.good)),
             Poster::Town(_) => self.consign_to_town(q.node, good, wanted),
         };
         if units <= 0 {
@@ -62,16 +62,5 @@ impl DetailedJob<'_> {
         assert_eq!(paid, value, "the maker takes its pay");
         self.receive_lot(q, owner, (good, lot.allocate(units as i32)), (value, true));
         units as i32
-    }
-
-    /// Room for `good` under the cap of the slot of `wanted`.
-    pub(super) fn store_room(&self, f: usize, wanted: i32, good: i32) -> i64 {
-        let store = &self.s.input_store;
-        let held = if good == wanted {
-            store.held(f, good)
-        } else {
-            store.held_in_any_grade(f, good)
-        };
-        (store.cap(f, wanted) - held).max(0)
     }
 }

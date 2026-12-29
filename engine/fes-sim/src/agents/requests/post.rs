@@ -7,7 +7,7 @@
 //! asked for.
 use super::least::{self, best_price_around, open_entry, Offer};
 use super::purse::OrderPurses;
-use super::{makers, player, settle, town};
+use super::{player, settle, town};
 use super::{NewRequest, Poster, RequestBoard, RequestPosted};
 use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
@@ -75,7 +75,6 @@ impl System for RequestSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let db = Arc::clone(&ctx.services.database);
         let turn = ctx.turn();
-        ctx.timed("requests/fill_from_output", makers::fill_from_output);
         ctx.timed("requests/land_flights", |ctx| {
             settle::land_flights(&mut ctx.world, turn);
             if ctx.player_started() {
@@ -498,7 +497,7 @@ fn post_for_line(
     let board = ctx.world.get::<RequestBoard>();
     let existing = board.find(poster, good);
     let asked = existing.map_or(0, |r| board.requests()[r].outstanding());
-    let held = ctx.world.get::<InputStore>().held(f, good);
+    let held = ctx.world.get::<InputStore>().held_in_any_grade(f, good);
     let weeks = store_weeks(db, good, db.config.request_store_weeks);
     let want = i64::from(weeks) * need - held - asked;
     let reward = existing.map_or_else(

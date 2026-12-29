@@ -14,6 +14,7 @@ pub const PORTED_SYSTEMS: &[&str] = &[
     "agents.debt_service",
     "seasons.store_spoilage",
     "agents.production",
+    "agents.makers",
     "agents.sites",
     "agents.requests",
     "economy.sovereign_sales",

@@ -9,29 +9,51 @@ use crate::agents::facilities::FacilityTable;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::Lines;
 use crate::agents::regional_guilds::GuildIndex;
+use crate::agents::sites;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::{LotFill, MarketStore};
 use crate::economy::settlement::{acquisition_basis, note_inventory_sale_cost};
+use crate::error::SimError;
+use crate::pipeline::{SimPhase, System};
 use crate::stats::{record_goods, Account, GoodsRecord, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::{Fx, GoodId, QualityGrade};
 use std::collections::BTreeMap;
 
-/// The first step of the board's week: each open entry in board order, at each its guild's makers
-/// from the lowest facility, the wanted grade before a better one.
-pub(crate) fn fill_from_output(ctx: &mut SimContext) {
-    let guilds = GuildIndex::of(ctx.world.get());
-    for r in 0..ctx.world.get::<RequestBoard>().len() {
-        let q = ctx.world.get::<RequestBoard>().requests()[r];
-        if !q.takes_output() {
-            continue;
-        }
-        for (cell, lot) in output_for(&ctx.world, &ctx.services, &guilds, &q) {
-            fill(&mut ctx.world, &ctx.services, r, (cell, lot));
-        }
+/// `agents.makers`.
+pub struct MakerSystem;
+
+impl System for MakerSystem {
+    fn id(&self) -> &'static str {
+        "agents.makers"
     }
-    ctx.world.get_mut::<MarketStore>().close_output();
+
+    fn phase(&self) -> SimPhase {
+        SimPhase::Production
+    }
+
+    /// Before the sites, which would buy the week's output at the price of the shelf.
+    fn order(&self) -> i32 {
+        sites::ORDER - 1
+    }
+
+    /// Each open entry in board order, at each its guild's makers from the lowest facility, the
+    /// wanted grade before a better one.
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let guilds = GuildIndex::of(ctx.world.get());
+        for r in 0..ctx.world.get::<RequestBoard>().len() {
+            let q = ctx.world.get::<RequestBoard>().requests()[r];
+            if !q.takes_output() {
+                continue;
+            }
+            for (cell, lot) in output_for(&ctx.world, &ctx.services, &guilds, &q) {
+                fill(&mut ctx.world, &ctx.services, r, (cell, lot));
+            }
+        }
+        ctx.world.get_mut::<MarketStore>().close_output();
+        Ok(())
+    }
 }
 
 impl Request {

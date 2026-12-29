@@ -98,10 +98,8 @@ impl Fill<'_> {
         let world = &self.ctx.world;
         match q.poster {
             Poster::Facility(f) if (f as usize) < world.get::<FacilityTable>().count() => {
-                let store = world.get::<InputStore>();
-                let held =
-                    store.held(f as usize, q.good) + self.board.in_flight_to(q.poster, q.good);
-                store.cap(f as usize, q.good) - held
+                let room = world.get::<InputStore>().room_under(f as usize, q.good);
+                room - self.board.in_flight_to(q.poster, q.good)
             }
             Poster::Town(_)
                 if world

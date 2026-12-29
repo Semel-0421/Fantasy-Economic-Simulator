@@ -254,6 +254,16 @@ fn short_facility_posts_with_escrow() {
 }
 
 #[test]
+fn a_store_full_of_another_grade_posts_nothing() {
+    let mut sim = posting_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    common::overfill_with_another_grade(&mut sim, f, good);
+    sim.step().unwrap();
+    assert!(request_of(&sim, f, good).is_none());
+}
+
+#[test]
 fn a_facility_the_market_can_serve_posts_nothing() {
     let mut sim = build_sample(&[NO_DIVIDENDS]);
     let (f, _, good, cell) = one_input_facility(&sim);

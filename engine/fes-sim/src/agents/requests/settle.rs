@@ -184,15 +184,7 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
 /// The units of `good`, in any grade the entry takes, that its poster has room for.
 pub(super) fn room(world: &WorldState, q: &Request, good: i32) -> i64 {
     match q.poster {
-        Poster::Facility(f) => {
-            let (store, f) = (world.get::<InputStore>(), f as usize);
-            let held = if good == q.good {
-                store.held(f, good)
-            } else {
-                store.held_in_any_grade(f, good)
-            };
-            (store.cap(f, q.good) - held).max(0)
-        }
+        Poster::Facility(f) => world.get::<InputStore>().room_under(f as usize, q.good),
         Poster::Town(node) => {
             let markets = world.get::<MarketStore>();
             let cell = markets.try_find_cell(node as usize, good);
@@ -214,12 +206,8 @@ pub(super) fn hand_over(
     }
     match q.poster {
         Poster::Facility(f) => {
-            let (store, f) = (world.get_mut::<InputStore>(), f as usize);
-            let spill = if good == q.good {
-                store.add_with_basis(f, good, units, basis)
-            } else {
-                store.add_under(f, q.good, good, units, basis)
-            };
+            let store = world.get_mut::<InputStore>();
+            let spill = store.add_under(f as usize, q.good, good, units, basis);
             assert_eq!(spill, 0);
         }
         Poster::Town(node) => {
@@ -274,8 +262,9 @@ pub fn land_flights(world: &mut WorldState, turn: i32) {
         if let Poster::Facility(f) = flight.poster {
             if (f as usize) < world.get::<FacilityTable>().count() {
                 let node = world.get::<FacilityTable>().node[f as usize];
-                let left = world.get_mut::<InputStore>().add_with_basis(
+                let left = world.get_mut::<InputStore>().add_under(
                     f as usize,
+                    flight.good,
                     flight.good,
                     flight.qty,
                     flight.basis,

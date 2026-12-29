@@ -18,6 +18,7 @@ use super::private_bank::{
     SellBankShare, SendMoneyOrder, SetBankPolicy, SetMainBank,
 };
 use super::requests::{SetFacilityRequests, TakeRequest};
+use super::research::{FoundResearchHouse, RaiseResearchHouse, StartResearch, StopResearch};
 use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
     TakeUpRight,
@@ -30,6 +31,7 @@ use super::walk::{LeaveGoods, WalkTiles};
 use super::Command;
 use crate::agents::private_banks::BankPolicy;
 use crate::agents::receipts::ReceiptId;
+use crate::agents::research::Aim;
 use crate::stats::fraud::FraudMethod;
 use crate::world::{Criterion, Way};
 
@@ -277,6 +279,19 @@ pub enum PlayerCommand {
         issuer: i32,
         count: i64,
     },
+    FoundResearchHouse,
+    /// `slot`: 0 is the company's first research house, 1 its second.
+    RaiseResearchHouse {
+        slot: u8,
+    },
+    StartResearch {
+        slot: u8,
+        aim: Aim,
+        years: u8,
+    },
+    StopResearch {
+        slot: u8,
+    },
 }
 
 impl PlayerCommand {
@@ -513,6 +528,17 @@ impl PlayerCommand {
                 issuer,
                 count,
             }),
+            other => other.into_research_command(),
+        }
+    }
+
+    fn into_research_command(self) -> Box<dyn Command> {
+        use PlayerCommand as P;
+        match self {
+            P::FoundResearchHouse => Box::new(FoundResearchHouse),
+            P::RaiseResearchHouse { slot } => Box::new(RaiseResearchHouse { slot }),
+            P::StartResearch { slot, aim, years } => Box::new(StartResearch { slot, aim, years }),
+            P::StopResearch { slot } => Box::new(StopResearch { slot }),
             _ => unreachable!("handled by into_command"),
         }
     }
@@ -661,6 +687,14 @@ from_command! {
             },
 }
 
+from_command! {
+    research,
+    FoundResearchHouse {},
+    RaiseResearchHouse { slot },
+    StartResearch { slot, aim, years },
+    StopResearch { slot },
+}
+
 impl PlayerCommand {
     /// The plain-data form of a command object; `None` for a command type it does not list.
     pub fn from_command(cmd: &dyn Command) -> Option<Self> {
@@ -668,5 +702,6 @@ impl PlayerCommand {
         first_half(any)
             .or_else(|| second_half(any))
             .or_else(|| private_banks(any))
+            .or_else(|| research(any))
     }
 }

@@ -3,6 +3,7 @@ use crate::agents::contract_system::{SupplyContractBroken, SupplyContractSigned}
 use crate::agents::merchants::MerchantBankrupt;
 use crate::agents::migration_system::EmancipationEnacted;
 use crate::agents::production::FacilityBankrupt;
+use crate::agents::research::{EraEntered, NodeFinished};
 use crate::agents::subsidies::SubsidyEnacted;
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::economy::coinage::NO_ISSUER;
@@ -16,8 +17,9 @@ use crate::SimContext;
 use fes_core::WorldLevel;
 use std::any::Any;
 
-/// N1: (continent, or `None` for the nation's own; the nation; the kind) of an event about money.
-fn money_news(event: &dyn Any) -> Option<(Option<i32>, i32, ArticleKind)> {
+/// N1: (continent, or `None` for the nation's own; the nation; the kind) of an event about the money
+/// or the research of a nation.
+fn nation_news(event: &dyn Any) -> Option<(Option<i32>, i32, ArticleKind)> {
     if let Some(e) = event.downcast_ref::<StandardCoinChanged>() {
         return Some((
             Some(e.continent),
@@ -33,6 +35,10 @@ fn money_news(event: &dyn Any) -> Option<(Option<i32>, i32, ArticleKind)> {
         (e.nation, ArticleKind::RecoinageCompleted)
     } else if let Some(e) = event.downcast_ref::<EmergencyStarted>() {
         (e.nation, ArticleKind::EmergencyStarted)
+    } else if let Some(e) = event.downcast_ref::<NodeFinished>() {
+        (e.nation, ArticleKind::NodeFinished)
+    } else if let Some(e) = event.downcast_ref::<EraEntered>() {
+        (e.nation, ArticleKind::EraEntered)
     } else {
         let e = event.downcast_ref::<EmergencyEnded>()?;
         (e.nation, ArticleKind::EmergencyEnded)
@@ -74,7 +80,7 @@ pub(crate) fn finish_week(ctx: &mut SimContext) {
     let mut signals = Vec::new();
     for e in ctx.events.turn_log() {
         let e = e.as_ref().as_any();
-        if let Some((continent, nation, kind)) = money_news(e) {
+        if let Some((continent, nation, kind)) = nation_news(e) {
             let home = || nodes.continent[(first_nation + nation) as usize];
             signals.push(NewsSignal {
                 continent: continent.unwrap_or_else(home),

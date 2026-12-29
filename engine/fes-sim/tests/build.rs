@@ -2,6 +2,7 @@
 use fes_core::testing::flat_free_data_dir;
 use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
+use fes_sim::agents::discontent::Discontent;
 use fes_sim::agents::local_rule::LocalRule;
 use fes_sim::agents::{ContractTable, FacilityTable};
 use fes_sim::world::NodeTable;
@@ -80,6 +81,7 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
     assert!(opening.opening_utilisation.is_empty());
     let before = sim.world().sections();
     let mut rule = sim.world().get::<LocalRule>().clone();
+    let mut discontent = sim.world().get::<Discontent>().clone();
     let report = sim.step().expect("step");
     assert_eq!(report.turn, 0);
     assert!(report.events.is_empty());
@@ -87,10 +89,20 @@ fn step_without_state_changing_systems_only_advances_the_clock() {
     // The close of the week counts it for each treasury that needed nobody.
     rule.stable_weeks.fill(1);
     assert_eq!(sim.world().get::<LocalRule>(), &rule);
+    // No price moved, so each swing goes a thirteenth of its way to nothing.
+    for swing in &mut discontent.swing {
+        *swing -= *swing / 13;
+    }
+    assert_eq!(sim.world().get::<Discontent>(), &discontent);
     let after = sim.world().sections();
     for (a, b) in before.iter().zip(&after) {
         // The opening, not a system, notes the prices the player sees.
-        let counted = ["core.clock", "agents.known_quotes", "agents.local_rule"];
+        let counted = [
+            "core.clock",
+            "agents.known_quotes",
+            "agents.local_rule",
+            "agents.discontent",
+        ];
         if !counted.contains(&a.key.as_str()) {
             assert_eq!(a, b, "{} changed", a.key);
         }

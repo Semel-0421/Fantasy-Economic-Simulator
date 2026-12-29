@@ -12,6 +12,7 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 |---|---|---|
 | Default | `cargo nextest run --workspace --all-features` | about 1,160 tests, about 20 min |
 | Long gate | `cargo nextest run --workspace --all-features --profile long --run-ignored all` | the ignored tests plus the long-profile tests that are not ignored, hours; only when the user asks; rewrites `web/tests/fixtures` |
+| CI | `cargo nextest run --workspace --all-features --profile ci --partition hash:N/3` | the default tests plus the three that profile leaves out; three jobs beside a lint job (`.github/workflows/engine.yml`), 12 and 16 min in the first two runs |
 | Build check | `cargo check --tests --workspace --all-features` | no tests run |
 
 ## Settings
@@ -19,7 +20,7 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 - Test builds use `opt-level = 1` (dependencies `3`) with `debug = "line-tables-only"`. Debug assertions and overflow checks stay on (`engine/Cargo.toml`).
 - `engine/.cargo/config.toml` sets `FES_WORKERS=1`, so concurrent test processes do not each start eight threads. Tests that compare worker counts set their own counts. An `FES_WORKERS` already set in the shell wins. The setting also applies to `cargo run` in `engine/`: set `FES_WORKERS=0` to use the machine's cores (up to eight), as CI does.
 - Three older ignored tests are manual studies and are in neither profile: `fullscale_price_windows_and_loss_classes`, `full_scale_turns_0_to_53` and `economy_health`. Their files say how to run them.
-- nextest stops a test after 5 minutes in the default profile and after 1 hour in `long` (`engine/.config/nextest.toml`).
+- nextest stops a test after 5 minutes in the default profile, after 20 minutes in `ci` (one test 30) and after 1 hour in `long` (`engine/.config/nextest.toml`).
 
 ## Adding a test
 

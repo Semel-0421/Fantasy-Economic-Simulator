@@ -380,13 +380,17 @@ impl Scene {
         Account::Merchant(i32::from(self.a == 0))
     }
 
+    /// What the merchant has on the shelf there, the grain it pledged for a bill included:
+    /// facilities buy that too.
     fn merchant_units_there(&self) -> i64 {
         let markets = self.sim.world().get::<MarketStore>();
         let merchant = Account::Merchant(self.a as i32);
-        self.grain
-            .iter()
-            .filter_map(|&good| markets.try_find_cell(self.there as usize, good))
-            .map(|cell| i64::from(markets.owned_by(cell, merchant)))
+        let there = |good| markets.try_find_cell(self.there as usize, good);
+        let cells = self.grain.map(there);
+        markets
+            .titled_lots()
+            .filter(|(cell, lot)| lot.owner == merchant && cells.contains(&Some(*cell)))
+            .map(|(_, lot)| i64::from(lot.units))
             .sum()
     }
 

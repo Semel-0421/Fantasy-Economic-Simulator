@@ -7,6 +7,7 @@ use super::traits::MerchantTraitTable;
 use super::NodeMemory;
 use crate::agents::cargo::{CargoBasis, CargoLot};
 use crate::agents::facilities::MODE_AUTOMATED;
+use crate::agents::local_rule::toll::TollsTaken;
 use crate::agents::private_banks::PrivateBanks;
 use crate::agents::requests::RequestBoard;
 use crate::agents::InputStore;
@@ -214,6 +215,7 @@ pub struct JobState {
     /// Unpaid tolls and employer operating costs, moved to the debt ledger on restore.
     pub(crate) job_debts: Vec<crate::agents::intermediation::Debt>,
     pub journal: crate::stats::Journal,
+    pub tolls_taken: TollsTaken,
     pub household_deliveries: Vec<(i32, i32, i64)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
     /// Cell, the household's units there before, and the units a town request brought.

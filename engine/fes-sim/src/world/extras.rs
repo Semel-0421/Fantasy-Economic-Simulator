@@ -119,28 +119,25 @@ impl NodeTolls {
         })
     }
 
-    /// C# `PolicySystem.ApplyTolls`: every node inside a nation at the map's rates times
-    /// `1 + policy_step * toll_step[nation]`; nodes outside nations keep the map's rates. One pass
-    /// over the nodes gives what C# gets from `ScaleNation` per nation.
-    pub fn apply_steps(&mut self, nodes: &NodeTable, banks: &NodeBanks, steps: &[i32], step: Fx) {
+    /// The map's rates, times what the steps of the nation and of the region's lord come to at the
+    /// size of theirs; nodes outside nations keep the map's rates.
+    pub fn apply(
+        &mut self,
+        nodes: &NodeTable,
+        banks: &NodeBanks,
+        nation: (&[i32], Fx),
+        lord: (&[i8], Fx),
+    ) {
+        let scale = |steps: i64, step: Fx| Fx::ONE + step * Fx::from_int(steps);
         for n in 0..nodes.count() {
-            let nation_node = nodes.ancestor_at(n as i32, WorldLevel::Nation);
-            if nation_node < 0 {
+            let state = banks.nation_of(nodes, n as i32);
+            if state < 0 {
                 continue;
             }
-            let nation = banks.nation_index(nodes, nation_node) as usize;
-            let scale = Fx::ONE + step * Fx::from_int(i64::from(steps[nation]));
-            self.tariff[n] = scale.mul_int(self.base_tariff[n]);
-            self.specialty_surcharge[n] = scale.mul_int(self.base_surcharge[n]);
-        }
-    }
-
-    /// Sets the rates of every node inside `nation_node` to the map's times `scale`.
-    pub fn scale_nation(&mut self, nodes: &NodeTable, nation_node: i32, scale: Fx) {
-        for n in 0..nodes.count() {
-            if nodes.ancestor_at(n as i32, WorldLevel::Nation) != nation_node {
-                continue;
-            }
+            let region = usize::try_from(nodes.ancestor_at(n as i32, WorldLevel::Region)).ok();
+            let own = region.and_then(|region| lord.0.get(region));
+            let own = scale(own.copied().unwrap_or(0).into(), lord.1);
+            let scale = scale(nation.0[state as usize].into(), nation.1) * own;
             self.tariff[n] = scale.mul_int(self.base_tariff[n]);
             self.specialty_surcharge[n] = scale.mul_int(self.base_surcharge[n]);
         }

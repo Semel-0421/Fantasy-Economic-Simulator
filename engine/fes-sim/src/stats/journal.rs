@@ -120,6 +120,8 @@ pub enum TransferKind {
     BondSale,
     /// What a king or a noble lends the state outside the bonds, and its principal coming back.
     CrownLoan,
+    /// The part of a territory's tolls that the state passes on to the noble who sets them.
+    TollPart,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

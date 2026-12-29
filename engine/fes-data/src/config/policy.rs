@@ -1,10 +1,20 @@
 //! C# `ApplyPolicy`.
 
 use super::reader::{bad, Reader};
-use super::SimulationConfig;
+use super::{DispositionRules, SimulationConfig};
 use crate::DataError;
 
 pub(super) const COMPANY_TAX_STEP_KEY: &str = "policy.company_tax_step_permille";
+
+/// A toll is never lowered to nothing.
+pub(super) fn check_lords(rules: &DispositionRules) -> Result<(), DataError> {
+    if rules.toll_step_permille * rules.toll_max_steps < 1000 {
+        return Ok(());
+    }
+    Err(bad(
+        "config.csv: lord.toll_step_permille x lord.toll_max_steps must stay below 1000.",
+    ))
+}
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     c.policy_step = r.permille("policy.step_permille", c.policy_step)?;

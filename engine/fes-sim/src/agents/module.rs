@@ -171,6 +171,8 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::credit_system::CreditSystem::default()))?;
     b.add_system(Box::new(super::debt_service::DebtServiceSystem))?;
     b.add_system(Box::new(super::policy_system::PolicySystem))?;
+    b.add_system(Box::new(super::local_rule::toll::TollParts))?;
+    b.add_system(Box::new(super::local_rule::LocalRuleSystem))?;
     b.add_system(Box::new(
         super::merchant_generation::MerchantGenerationSystem::default(),
     ))?;

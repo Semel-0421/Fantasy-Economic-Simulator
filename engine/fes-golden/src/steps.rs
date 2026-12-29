@@ -53,6 +53,8 @@ pub const PORTED_SYSTEMS: &[&str] = &[
     "agents.strategic_subsidy",
     "agents.credit",
     "agents.policy",
+    "agents.local_rule",
+    "agents.toll_parts",
     "agents.merchant_generation",
     "agents.guidance",
     "agents.groups",

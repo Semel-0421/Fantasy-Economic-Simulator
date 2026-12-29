@@ -1,6 +1,7 @@
 //! A place's carrying capacity is shared over its ways by what each would carry (capacity share
 //! design): the flow job runs on one place with a few ways out of it.
 use fes_core::Fx;
+use fes_sim::agents::local_rule::toll::TollsTaken;
 use fes_sim::agents::merchants::flow_job::{FlowJob, OwnedFlow};
 use fes_sim::economy::markets::LotBook;
 use fes_sim::stats::{Account, Journal};
@@ -177,6 +178,7 @@ impl Purses {
             price: &price,
             node_float: &row(nodes),
             imports: &mut vec![0; nodes],
+            tolls_taken: &mut TollsTaken::default(),
         };
         let home = row(nodes);
         let mut carriers: Vec<_> = (0..nodes).map(|n| vec![(n, PLENTY)]).collect();

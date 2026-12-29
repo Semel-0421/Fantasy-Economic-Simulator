@@ -1,6 +1,7 @@
 //! Who holds each fief (C# `Nobles.cs`, `agents.nobles`, version 1). The map decides the holders,
 //! so only money and contracts are saved.
 use super::columns::read_len;
+use super::local_rule::relief::share_at;
 use super::money_ledger::{state_account, transfer_to_nation_wages};
 use super::purses::PurseState;
 use crate::economy::house_demand::buy_for_house;
@@ -209,15 +210,16 @@ pub fn collect_tax(
     let shares = world
         .get::<NobleState>()
         .tax_shares(nodes, config, node, amount);
-    for (house, share) in shares {
+    // The house of the place itself may forgo a part of its share; nobody else gets less.
+    let seat = 1 + usize::from(nodes.level_of(node) == WorldLevel::Village);
+    for (i, (house, share)) in shares.into_iter().enumerate() {
         if house >= 0 {
-            paid += transfer(
-                world,
-                payer,
-                Account::Noble(house),
-                share,
-                TransferKind::Tax,
-            );
+            let due = if i == seat {
+                share_at(world, &config.dispositions, node, share)
+            } else {
+                share
+            };
+            paid += transfer(world, payer, Account::Noble(house), due, TransferKind::Tax);
             rest -= share;
         }
     }

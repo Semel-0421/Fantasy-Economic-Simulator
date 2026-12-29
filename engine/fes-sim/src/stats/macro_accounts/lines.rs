@@ -114,6 +114,7 @@ pub fn boundary_line(record: &Record) -> Option<BoundaryLine> {
         | T::StorageReimbursement
         | T::MiningRight
         | T::CompanyTaxDistribution
+        | T::TollPart
         | T::ShareIssue
         | T::BondIssue
         | T::BondRedeem

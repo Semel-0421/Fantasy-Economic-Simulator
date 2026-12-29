@@ -493,7 +493,8 @@ fn add_credit_balances(
 }
 
 fn sales(income: &NodeFlows) -> i64 {
-    [TransferKind::Purchase, TransferKind::MetalPurchase]
+    use TransferKind::{MetalPurchase, Purchase, SiteGoods};
+    [Purchase, MetalPurchase, SiteGoods]
         .iter()
         .filter_map(|kind| income.cash_received.get(kind))
         .sum::<i64>()
@@ -553,7 +554,9 @@ fn add_native_cash(flow: &mut [i128; 4], postings: &NodeFlows) {
     for (sign, entries) in [(1, &postings.cash_received), (-1, &postings.cash_paid)] {
         for (&kind, &amount) in entries {
             let target = match kind {
-                ShareIssue | BondIssue | Loan | Construction if sign < 0 => &mut *investing,
+                ShareIssue | BondIssue | Loan | Construction | SiteGoods if sign < 0 => {
+                    &mut *investing
+                }
                 BondRedeem if sign > 0 => &mut *investing,
                 BondSale => &mut *investing,
                 ShareIssue | BondIssue | BondRedeem | Loan | Repay | Seeding => &mut *financing,

@@ -1,4 +1,5 @@
 //! All static definitions, immutable after load, matching C# `GameDatabase`.
+use crate::buildings::Buildings;
 use crate::defs::{
     AidKind, EraScaleDef, FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits,
     MarketProfileRule, Method, ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule,
@@ -62,6 +63,7 @@ pub struct GameDatabase {
     pub history_events: Vec<crate::history_events::HistoryEffectDef>,
     pub market_profiles: Vec<MarketProfileRule>,
     pub harvests: Vec<HarvestDef>,
+    pub buildings: Buildings,
     pub food_groups: Vec<FoodGroupDef>,
     specialties: BTreeMap<String, SpecialtyRule>,
     era_scales: Vec<EraScaleDef>,
@@ -105,6 +107,7 @@ impl GameDatabase {
             history_events: crate::history_events::load(tables.history_events.as_ref())?,
             market_profiles: Vec::new(),
             harvests: Vec::new(),
+            buildings: Buildings::default(),
             food_groups: Vec::new(),
             specialties: BTreeMap::new(),
             era_scales: Vec::new(),
@@ -129,6 +132,7 @@ impl GameDatabase {
         db.load_specialties(tables.specialties.as_ref())?;
         db.check_exclusive_goods()?;
         db.harvests = harvest::load(tables.harvests.as_ref(), &db)?;
+        db.buildings = Buildings::load(tables.buildings.as_ref(), &db)?;
         db.food_groups = food_groups::load(tables.food_groups.as_ref(), &db)?;
         Ok(db)
     }

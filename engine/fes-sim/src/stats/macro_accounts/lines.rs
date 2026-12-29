@@ -95,6 +95,7 @@ pub fn boundary_line(record: &Record) -> Option<BoundaryLine> {
         }),
         T::Purchase
         | T::MetalPurchase
+        | T::SiteGoods
         | T::Rent
         | T::Interest
         | T::Fee

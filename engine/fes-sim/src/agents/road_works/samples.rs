@@ -2,7 +2,7 @@
 use crate::agents::tile_works::TileWorksSystem;
 use crate::pipeline::System;
 use crate::world::land_samples::random_map;
-use crate::world::{LandEntry, LandSource, RouteTable, TileRoads, Way};
+use crate::world::{LandEntry, LandSource, RouteTable, TileRoads, TileWorks, Way, WorldState};
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::flat_free_data_dir;
 use fes_data::database::GameDatabase;
@@ -30,6 +30,16 @@ pub(crate) fn open_the_roads(sim: &mut Simulation) {
     for (tile, place) in places.iter().enumerate() {
         if roads.grade(tile) == RoadGrade::Road && place.is_none() {
             roads.set_grade(tile, RoadGrade::None);
+        }
+    }
+}
+
+/// Every site has had all its material and hands: only the weeks are left to pass.
+pub(crate) fn supply_sites(world: &mut WorldState) {
+    let works = world.get_mut::<TileWorks>();
+    for at in 0..works.count() {
+        if let Some(site) = &mut works.get_mut(at).site {
+            site.steps = site.weeks;
         }
     }
 }

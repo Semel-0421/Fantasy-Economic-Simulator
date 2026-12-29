@@ -1,4 +1,5 @@
 //! The definition files, read in the order in which their texts join the content hash.
+use crate::buildings::BUILDINGS_FILE;
 use crate::config::CONFIG_FILE;
 use crate::database::{
     hash_text, EVENTS_FILE, FACILITIES_FILE, GOODS_FILE, MARKET_PROFILES_FILE, RECIPES_FILE,
@@ -23,6 +24,7 @@ pub(crate) struct Tables {
     pub eras: Option<CsvTable>,
     pub history_events: Option<CsvTable>,
     pub harvests: Option<CsvTable>,
+    pub buildings: Option<CsvTable>,
     pub food_groups: Option<CsvTable>,
     pub research: Option<CsvTable>,
     /// Of the config's effective values and the text of every file.
@@ -51,6 +53,7 @@ impl Tables {
                 reader.text_free(HISTORY_EVENTS_FILE)?
             },
             harvests: reader.optional(HARVEST_FILE)?,
+            buildings: reader.optional(BUILDINGS_FILE)?,
             food_groups: reader.optional(FOOD_GROUPS_FILE)?,
             research: reader.optional(RESEARCH_FILE)?,
             hash: reader.hash,

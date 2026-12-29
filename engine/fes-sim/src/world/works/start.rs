@@ -127,6 +127,7 @@ impl Walk<'_> {
             finished_by: BEFORE_START,
             finished: true,
             condition: MAX_CONDITION,
+            site: None,
             tiles,
         }
     }

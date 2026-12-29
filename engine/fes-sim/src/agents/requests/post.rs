@@ -7,7 +7,7 @@
 //! asked for.
 use super::least::{self, best_price_around, open_entry, Offer};
 use super::purse::OrderPurses;
-use super::{player, settle, town};
+use super::{makers, player, settle, town};
 use super::{NewRequest, Poster, RequestBoard, RequestPosted};
 use crate::agents::facilities::closing::is_closing;
 use crate::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
@@ -75,6 +75,7 @@ impl System for RequestSystem {
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let db = Arc::clone(&ctx.services.database);
         let turn = ctx.turn();
+        ctx.timed("requests/fill_from_output", makers::fill_from_output);
         ctx.timed("requests/land_flights", |ctx| {
             settle::land_flights(&mut ctx.world, turn);
             if ctx.player_started() {

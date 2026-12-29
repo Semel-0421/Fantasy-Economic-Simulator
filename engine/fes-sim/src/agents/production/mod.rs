@@ -20,7 +20,6 @@ use self::lines::{build_lines, Lines};
 use self::upkeep::{pass_on_dividends, pay_holders, snapshot_dividends, Upkeep};
 use super::cargo::CargoCapacity;
 use super::credit::Liens;
-use super::demand_forecast::facility_plans;
 use super::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::dispositions::draw_new;
 use super::facilities::OWNER_PLAYER;
@@ -28,6 +27,7 @@ use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
 use super::intermediation::tax_books::company_period;
 use super::local_rule::toll::unpaid_parts;
 use super::money_ledger::state_excess;
+use super::requests::makers::plans_with_orders;
 use super::requests::settle;
 use super::{
     AgentTable, BankState, CargoTable, ContractTable, DemandForecast, DevelopmentState,
@@ -459,7 +459,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let mut job = ProductionJob {
         p,
         lines: &lines,
-        facility_plan: &facility_plans(w, &ctx.services.database, &lines),
+        facility_plan: &plans_with_orders(w, &ctx.services, &lines),
         facility_node: &facilities.node,
         facility_owner: &facilities.owner,
         facility_group: &facilities.group,
@@ -638,6 +638,7 @@ impl System for ProductionSystem {
         ensure_rows(&mut ctx.world);
         let seed = ctx.seed();
         open_aid_week(&mut ctx.world, &db, seed);
+        ctx.world.get_mut::<MarketStore>().open_output();
         ctx.world.probe().stop("production/prepare", mark);
 
         ctx.timed("production/open_subsidies", open_subsidies);

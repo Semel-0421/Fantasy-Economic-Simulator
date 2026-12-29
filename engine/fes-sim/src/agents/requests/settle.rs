@@ -2,7 +2,7 @@
 //! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
 //! facility's input store.
 use super::purse::note_spent;
-use super::{Flight, Payee, Poster, Refund, RequestBoard, RequestExpired, RequestFilled};
+use super::{Flight, Payee, Poster, Refund, Request, RequestBoard, RequestExpired, RequestFilled};
 use crate::agents::{FacilityTable, InputStore};
 use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
@@ -166,49 +166,71 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
     if want == 0 || q.closed {
         return Delivery::default();
     }
-    let (units, overflow) = match q.poster {
+    let units = want.min(room(world, &q, q.good));
+    let coins = world.get_mut::<RequestBoard>().deliver(r, units);
+    let basis = (coins > 0).then_some(InventoryBasis {
+        book: coins,
+        group: None,
+        tax: None,
+    });
+    hand_over(world, &q, q.good, units, basis);
+    Delivery {
+        units,
+        coins,
+        overflow: want - units,
+    }
+}
+
+/// The units of `good`, in any grade the entry takes, that its poster has room for.
+pub(super) fn room(world: &WorldState, q: &Request, good: i32) -> i64 {
+    match q.poster {
         Poster::Facility(f) => {
-            let store = world.get::<InputStore>();
-            let f = f as usize;
-            let units = want.min((store.cap(f, q.good) - store.held(f, q.good)).max(0));
-            (units, want - units)
+            let (store, f) = (world.get::<InputStore>(), f as usize);
+            let held = if good == q.good {
+                store.held(f, good)
+            } else {
+                store.held_in_any_grade(f, good)
+            };
+            (store.cap(f, q.good) - held).max(0)
+        }
+        Poster::Town(node) => {
+            let markets = world.get::<MarketStore>();
+            let cell = markets.try_find_cell(node as usize, good);
+            cell.map_or(0, |cell| i64::from(markets.consign_room(cell)))
+        }
+    }
+}
+
+/// Puts units its poster has `room` for where it keeps them. What a facility paid is its cost.
+pub(super) fn hand_over(
+    world: &mut WorldState,
+    q: &Request,
+    good: i32,
+    units: i64,
+    basis: Option<InventoryBasis>,
+) {
+    if units <= 0 {
+        return;
+    }
+    match q.poster {
+        Poster::Facility(f) => {
+            let (store, f) = (world.get_mut::<InputStore>(), f as usize);
+            let spill = if good == q.good {
+                store.add_with_basis(f, good, units, basis)
+            } else {
+                store.add_under(f, q.good, good, units, basis)
+            };
+            assert_eq!(spill, 0);
         }
         Poster::Town(node) => {
             let owner = Account::Households(world.household_account_node(node));
             let markets = world.get_mut::<MarketStore>();
-            match markets.try_find_cell(node as usize, q.good) {
-                Some(cell) => {
-                    let units = want.min(i64::from(markets.consign_room(cell))) as i32;
-                    if units > 0 {
-                        let old = markets.titled_to(cell, owner);
-                        assert!(markets.consign_owned(cell, owner, units));
-                        let evidence = &mut world.loss_evidence;
-                        evidence.consign_bought(cell, old, i64::from(units));
-                    }
-                    (i64::from(units), want - i64::from(units))
-                }
-                None => (0, want),
-            }
+            let cell = markets.try_find_cell(node as usize, good);
+            let cell = cell.expect("the place has room for the good");
+            let old = markets.titled_to(cell, owner);
+            assert!(markets.consign_owned(cell, owner, units as i32));
+            world.loss_evidence.consign_bought(cell, old, units);
         }
-    };
-    let coins = world.get_mut::<RequestBoard>().deliver(r, units);
-    if let Poster::Facility(f) = q.poster {
-        if units > 0 {
-            let basis = (coins > 0).then_some(InventoryBasis {
-                book: coins,
-                group: None,
-                tax: None,
-            });
-            let spill = world
-                .get_mut::<InputStore>()
-                .add_with_basis(f as usize, q.good, units, basis);
-            assert_eq!(spill, 0);
-        }
-    }
-    Delivery {
-        units,
-        coins,
-        overflow,
     }
 }
 

@@ -66,6 +66,8 @@ pub struct MarketStore {
     pub demand: Vec<i32>,
     /// Physical stock in named lots is independent of the legacy stock and supply columns.
     pub(crate) lots: LotBook,
+    /// The first lot of this week's output, until the orders have had it; not saved.
+    output_start: Option<u64>,
     commission_carry: BTreeMap<(i32, Account), u32>,
     storage: StorageBook,
     /// Price signals for titled goods since this cell's last clearing.
@@ -767,6 +769,7 @@ impl MarketStore {
             supply: vec![0; cell_count],
             demand: vec![0; cell_count],
             lots: LotBook::default(),
+            output_start: None,
             commission_carry: BTreeMap::new(),
             storage: StorageBook::default(),
             deposited_owned: vec![0; cell_count],

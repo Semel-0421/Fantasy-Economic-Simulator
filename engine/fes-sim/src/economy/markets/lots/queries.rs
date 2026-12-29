@@ -2,7 +2,7 @@
 //! instead of once per lot; the answers equal the per-lot walks kept as testing references.
 //! A buyer sees every unit no order reserves: a pledge is a lien, not a lock. An owner may take
 //! back or pledge only what is neither reserved nor pledged.
-use super::{is_sovereign, CellCustody, LotBook, LotFill};
+use super::{is_sovereign, CellCustody, LotBook, LotFill, MarketStore};
 use crate::stats::Account;
 
 /// A cell's reservation and pledge fills as (sequence, units), read once.
@@ -35,6 +35,34 @@ impl Holds {
     /// The units of a lot its owner may take. A reservation and a pledge may overlap.
     pub(super) fn free(&self, sequence: u64, units: i32) -> i32 {
         (self.on_offer(sequence, units) - Self::of(&self.pledged, sequence)).max(0)
+    }
+}
+
+impl MarketStore {
+    /// Lots that arrive from now on are this week's output.
+    pub(crate) fn open_output(&mut self) {
+        self.output_start = Some(self.lots.next_sequence);
+    }
+
+    /// What is left of the week's output is stock like any other.
+    pub(crate) fn close_output(&mut self) {
+        self.output_start = None;
+    }
+
+    /// What is left on offer of the lots that the facilities `maker` accepts put on this shelf this
+    /// week.
+    pub(crate) fn output_of_week(&self, cell: usize, maker: impl Fn(i32) -> bool) -> Vec<LotFill> {
+        let made = |lot: &LotFill| {
+            let Account::Facility(facility) = lot.owner else {
+                return false;
+            };
+            self.output_start.is_some_and(|start| lot.sequence >= start)
+                && lot.agency.is_none()
+                && self.lots.local_sale(cell, lot.owner)
+                && maker(facility)
+        };
+        self.lots
+            .select(cell, i32::MAX, self.lots.next_sequence, made)
     }
 }
 

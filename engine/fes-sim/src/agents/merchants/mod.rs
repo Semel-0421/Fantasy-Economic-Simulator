@@ -14,6 +14,7 @@ mod job_carry;
 mod job_coins;
 mod job_facility;
 mod job_freight;
+mod job_orders;
 mod job_requests;
 mod job_sales;
 mod job_search;

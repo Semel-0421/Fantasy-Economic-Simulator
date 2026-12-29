@@ -118,6 +118,8 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
 
 #[path = "custody_transit_tests/employment_tests.rs"]
 mod employment_tests;
+#[path = "custody_transit_tests/order_tests.rs"]
+mod order_tests;
 
 #[path = "custody_transit_tests/insolvency_tests.rs"]
 mod insolvency;

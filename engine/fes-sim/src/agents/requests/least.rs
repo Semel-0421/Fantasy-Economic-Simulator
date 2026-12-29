@@ -4,7 +4,7 @@
 //!
 //! Nothing here knows what a poster is: the caller names the payers and what each can add.
 use super::purse::note_spent;
-use super::{request_id, settle, NewRequest, Request, RequestBoard};
+use super::{request_id, settle, tally, NewRequest, Request, RequestBoard};
 use crate::agents::regional_guilds::GuildIndex;
 use crate::context::{Services, SimContext};
 use crate::economy::MarketStore;
@@ -131,7 +131,10 @@ pub(crate) fn enter(
         note_spent(world, payer, amount);
     }
     assert_eq!(escrow, coins, "a payer is named once");
-    Some(world.get_mut::<RequestBoard>().push(request))
+    let board = world.get_mut::<RequestBoard>();
+    board.tally.entry(guild, tally::MADE);
+    board.tally.units(guild, tally::ORDERED, new.quantity);
+    Some(board.push(request))
 }
 
 /// Adds units at the reward the live entry has.
@@ -139,9 +142,12 @@ pub(super) fn add_units(world: &mut WorldState, r: usize, units: i64, payers: &[
     let coins = units * world.get::<RequestBoard>().requests()[r].reward;
     let paid = pay_escrow(world, r, payers, coins);
     assert_eq!(paid, coins, "the payers hold what they add");
-    world
-        .get_mut::<RequestBoard>()
-        .update_request(r, |q| q.open += units);
+    let board = world.get_mut::<RequestBoard>();
+    let guild = board.update_request(r, |q| {
+        q.open += units;
+        q.guild
+    });
+    board.tally.units(guild, tally::ORDERED, units);
 }
 
 /// What each payer gives of `coins`: the first as far as it can, then the next.
@@ -207,7 +213,9 @@ pub(super) fn reprice(ctx: &mut SimContext, r: usize, offer: &Offer) -> i64 {
     let world = &mut ctx.world;
     let paid = pay_escrow(world, r, offer.payers, next.pay_in);
     assert_eq!(paid, next.pay_in, "the payers hold what they offer");
-    let back = world.get_mut::<RequestBoard>().update_request(r, |q| {
+    let board = world.get_mut::<RequestBoard>();
+    board.tally.units(q.guild, tally::LEFT, q.open - next.open);
+    let back = board.update_request(r, |q| {
         q.open = next.open;
         q.reward = next.reward;
         q.give_back(next.back)

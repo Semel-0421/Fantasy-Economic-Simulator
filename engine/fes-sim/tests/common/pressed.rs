@@ -1,11 +1,12 @@
 //! A nation in fiscal trouble at a year's end (Plan 4c Task 3): no metal, a wallet under its target
 //! and a chosen debt ratio, left by a system that runs after every other of the year's last week.
 use super::coinage::assert_metal_identity;
-use super::credibility::start_emergency_in;
-use super::fiscal::{fund_from_homes, own_account_in};
+use super::credibility::{add_supply, start_emergency_in};
+use super::fiscal::own_account_in;
 use super::metals::assert_physical_balance;
 use fes_sim::agents::credit_system::{state_debt, state_service_due, BOND_PLAYER_HOLDER};
-use fes_sim::agents::{BankState, BondTable};
+use fes_sim::agents::player::PlayerState;
+use fes_sim::agents::{BankState, BondTable, PurseState};
 use fes_sim::economy::coinage::{Coinage, CoinageRules, ARGEN, SOLITH};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal::Fiscal;
@@ -21,6 +22,7 @@ use fes_sim::testing::buy_open_lots;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{
     Module, SimBuilder, SimContext, SimError, SimPhase, Simulation, SimulationBuilder, System,
+    WorldState,
 };
 
 const YEAR: i32 = 52;
@@ -154,9 +156,11 @@ pub fn sell_all_metal(ctx: &mut SimContext, n: usize) {
     drain(ctx, n);
 }
 
-/// The test's own account buys every lot of the nation and its crown, then takes the coins back.
+/// The test's own account buys every lot of the nation and its crown and takes the coins back. They
+/// are lent for the sale, so neither the price of the metal nor the people's cash decides it.
 fn sell_out(ctx: &mut SimContext, n: usize) {
     let own = own_account_in(&ctx.world, n);
+    let mut lent = 0;
     let market = {
         let nodes = ctx.services.get::<NodeTable>();
         let capital = ctx.services.get::<NodeBanks>().nation_node(nodes, n as i32);
@@ -175,7 +179,9 @@ fn sell_out(ctx: &mut SimContext, n: usize) {
             if units == 0 {
                 continue;
             }
-            fund_from_homes(&mut ctx.world, n, i64::from(units) * i64::from(price));
+            let due = i64::from(units) * i64::from(price);
+            lend(&mut ctx.world, n, due);
+            lent += due;
             let bought = buy_open_lots(&mut ctx.world, cell, own, Some(seller), units);
             assert_eq!(bought, i64::from(units));
             let (metal, mils) = metal_content(&ctx.world, item).expect("treasure");
@@ -184,11 +190,26 @@ fn sell_out(ctx: &mut SimContext, n: usize) {
     }
     settle_sovereign_sales(ctx);
     drain(ctx, n);
+    let home = Account::Households(capital_home(&ctx.world, n));
+    let back = transfer(&mut ctx.world, home, own, lent, TransferKind::Transfer);
+    assert_eq!(back, lent);
+    lend(&mut ctx.world, n, -lent);
+}
+
+/// Coins from outside the world for the test's own account; with a minus it gives them back.
+fn lend(world: &mut WorldState, n: usize, coins: i64) {
+    let continent = world.get::<PurseState>().continent_of(n) as usize;
+    world.get_mut::<PlayerState>().coins[continent] += coins;
+    add_supply(world, continent, coins);
+}
+
+fn capital_home(world: &WorldState, n: usize) -> i32 {
+    world.get::<PurseState>().nation_nodes[n][0]
 }
 
 /// The wallet's and the purse's coins go back to the capital's households.
 fn drain(ctx: &mut SimContext, n: usize) {
-    let home = ctx.world.get::<fes_sim::agents::PurseState>().nation_nodes[n][0];
+    let home = capital_home(&ctx.world, n);
     let wallet = ctx.world.get::<BankState>().reserve[n].max(0);
     let purse = ctx.world.get::<Fiscal>().crown[n];
     for (from, coins) in [

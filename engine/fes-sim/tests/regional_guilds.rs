@@ -477,7 +477,7 @@ fn trips_from_every_place_of_a_region_are_insured_by_its_merchant_guild() {
             let trip = InsuredTrip {
                 from: place,
                 to: place,
-                own: None,
+                own: &[],
                 premium: 100,
             };
             let insurer = trip_insurer(&ctx.world, &ctx.services, &trip).unwrap();

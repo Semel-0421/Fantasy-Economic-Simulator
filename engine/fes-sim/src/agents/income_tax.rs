@@ -19,7 +19,7 @@ use super::orders::MerchantTripStats;
 use super::requests::RequestBoard;
 use super::share_capital::Desk;
 use super::ContractTable;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::HouseholdCash;
 use crate::error::SimError;
 use crate::events::EventBus;
@@ -165,8 +165,8 @@ impl System for IncomeTaxSystem {
             world: &mut ctx.world,
             events: &mut ctx.events,
             db: Arc::clone(&ctx.services.database),
+            services: &ctx.services,
             nodes: ctx.services.get::<NodeTable>(),
-            banks: ctx.services.get::<NodeBanks>(),
             turn,
         };
         let (households, companies, spent) = t.collect(&mut offers);
@@ -220,8 +220,8 @@ pub fn close_annual_tax_window(ctx: &mut SimContext, actor: Account) -> i64 {
         world: &mut ctx.world,
         events: &mut ctx.events,
         db: Arc::clone(&ctx.services.database),
+        services: &ctx.services,
         nodes,
-        banks: ctx.services.get::<NodeBanks>(),
     };
     let paid = taxer.pay(actor, node, profit, cash, true);
     with_books(
@@ -336,8 +336,8 @@ struct Taxer<'a> {
     world: &'a mut WorldState,
     events: &'a mut EventBus,
     db: Arc<GameDatabase>,
+    services: &'a Services,
     nodes: &'a NodeTable,
-    banks: &'a NodeBanks,
     turn: i32,
 }
 
@@ -355,15 +355,8 @@ impl Taxer<'_> {
             if paid <= 0 {
                 continue;
             }
-            let paid = collect_tax(
-                self.world,
-                self.nodes,
-                self.banks,
-                config,
-                node as i32,
-                Account::Households(node as i32),
-                paid,
-            );
+            let payer = Account::Households(node as i32);
+            let paid = collect_tax(self.world, self.services, node as i32, payer, paid);
             let continent = self.nodes.continent[node] as usize;
             self.world.get_mut::<IncomeTaxState>().last_households[continent] += paid;
             households += paid;
@@ -450,12 +443,10 @@ impl Taxer<'_> {
             return 0;
         }
         let paid = match config.tax_state_allotment_permille.filter(|_| npc) {
-            Some(permille) => collect_allotted_tax(
-                self.world, self.nodes, self.banks, node, payer, paid, permille,
-            ),
-            None => collect_tax(
-                self.world, self.nodes, self.banks, config, node, payer, paid,
-            ),
+            Some(permille) => {
+                collect_allotted_tax(self.world, self.services, node, payer, paid, permille)
+            }
+            None => collect_tax(self.world, self.services, node, payer, paid),
         };
         let continent = self.nodes.continent[node as usize] as usize;
         self.world.get_mut::<IncomeTaxState>().last_companies[continent] += paid;
@@ -500,7 +491,7 @@ impl Taxer<'_> {
             r: Refs {
                 db: &self.db,
                 nodes: self.nodes,
-                banks: self.banks,
+                banks: self.services.get::<NodeBanks>(),
             },
             offers,
             turn: self.turn,

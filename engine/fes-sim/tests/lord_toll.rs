@@ -42,19 +42,19 @@ const KEEP: i64 = 39_000;
 
 /// Three territories, each with roads to the others: a king's, one of a noble of his, and abroad
 /// another king's. Every fact but the type is even, and no house has what it wants to keep.
-struct Land {
-    sim: Simulation,
-    regions: [usize; 3],
-    houses: [i32; 3],
+pub(crate) struct Land {
+    pub(crate) sim: Simulation,
+    pub(crate) regions: [usize; 3],
+    pub(crate) houses: [i32; 3],
 }
 
 impl Land {
-    fn new(kinds: [u8; 3]) -> Self {
+    pub(crate) fn new(kinds: [u8; 3]) -> Self {
         Self::with(&[], kinds)
     }
 
     /// Runs the lords' parts and the systems of `kept`.
-    fn with(kept: &[&str], kinds: [u8; 3]) -> Self {
+    pub(crate) fn with(kept: &[&str], kinds: [u8; 3]) -> Self {
         let kept = [&["agents.toll_parts"], kept].concat();
         Self::of(systems_of(&LandMap::new(&[]), &kept), kinds)
     }
@@ -80,7 +80,7 @@ impl Land {
         land
     }
 
-    fn world(&mut self) -> &mut WorldState {
+    pub(crate) fn world(&mut self) -> &mut WorldState {
         &mut self.sim.context_mut().world
     }
 
@@ -88,43 +88,43 @@ impl Land {
         self.sim.world().get::<LocalRule>()
     }
 
-    fn rule_mut(&mut self) -> &mut LocalRule {
+    pub(crate) fn rule_mut(&mut self) -> &mut LocalRule {
         self.world().get_mut::<LocalRule>()
     }
 
     /// Leaves both treasuries that far above their targets.
-    fn treasuries(&mut self, excess: i64) {
+    pub(crate) fn treasuries(&mut self, excess: i64) {
         for nation in 0..2 {
             set_short(&mut self.sim, nation, -excess);
         }
     }
 
     /// Leaves the noble that many coins.
-    fn purse(&mut self, coins: i64) {
+    pub(crate) fn purse(&mut self, coins: i64) {
         let house = self.houses[1];
         self.world().get_mut::<NobleState>().cash[house as usize] = coins;
         let config = &self.sim.context().services.database.config;
         assert_eq!(keep(self.sim.world(), config, house), KEEP);
     }
 
-    fn incomes(&mut self, year: i64, last: i64) {
+    pub(crate) fn incomes(&mut self, year: i64, last: i64) {
         for region in self.regions {
             self.rule_mut().toll_year[region] = year;
             self.rule_mut().toll_last[region] = last;
         }
     }
 
-    fn set_steps(&mut self, steps: [i8; 3]) {
+    pub(crate) fn set_steps(&mut self, steps: [i8; 3]) {
         for (region, step) in self.regions.into_iter().zip(steps) {
             self.rule_mut().toll_step[region] = step;
         }
     }
 
-    fn steps(&self) -> [i8; 3] {
+    pub(crate) fn steps(&self) -> [i8; 3] {
         self.regions.map(|region| self.rule().toll_step[region])
     }
 
-    fn review(&mut self) -> [i8; 3] {
+    pub(crate) fn review(&mut self) -> [i8; 3] {
         set_turn(&mut self.sim, 52);
         run_alone(&mut LocalRuleSystem, self.sim.context_mut()).unwrap();
         self.steps()
@@ -164,6 +164,7 @@ fn parts(records: &[Record]) -> Vec<(Account, Account, i64)> {
 fn each_ruler_moves_by_his_facts() {
     let facts = TollFacts {
         covers_keep: false,
+        restless: false,
         income: (5, 5),
         last_dir: 1,
         own: 1,
@@ -618,7 +619,7 @@ fn a_save_with_tolls_there_cannot_be_is_refused() {
         assert!(load(&land.sim, spoil).is_err(), "row {row}");
     }
     let rule = land.rule();
-    assert!(rule.reads_version(1) && !rule.reads_version(0) && !rule.reads_version(2));
+    assert!(rule.reads_version(2) && !rule.reads_version(1) && !rule.reads_version(3));
 }
 
 /// The save is refused as such, before any system builds its rates from the steps.

@@ -1,6 +1,7 @@
 //! The settlement the player stands in (V44 Plan A Task 9): its bank branch, facilities, guilds
 //! and land, and for each offered action the code its command's `validate` gives now.
 use crate::agents::asset_prices::asking_price;
+use crate::agents::discontent::{causes, collected_at, Causes, Discontent};
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::groups::{GroupTable, KIND_GUILD};
 use crate::agents::land::LandState;
@@ -48,6 +49,18 @@ pub struct PlaceEntry {
     pub actions: Vec<(PlaceAction, Option<RejectCode>)>,
 }
 
+/// How discontent the people of the settlement are (regional guilds design V3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct DiscontentView {
+    /// 0 to 1,000, as the last quarter left it.
+    pub figure: i32,
+    /// What moves it in this quarter.
+    pub causes: Causes,
+    /// The part of its taxes that is collected, in thousandths.
+    pub collected_permille: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SettlementView {
@@ -55,6 +68,7 @@ pub struct SettlementView {
     pub market: bool,
     /// The nation whose bank has a branch here.
     pub bank_branch: Option<i32>,
+    pub discontent: DiscontentView,
     pub places: Vec<PlaceEntry>,
 }
 
@@ -136,6 +150,14 @@ fn land(ctx: &SimContext, node: i32) -> PlaceEntry {
     }
 }
 
+fn discontent(ctx: &SimContext, node: i32) -> DiscontentView {
+    DiscontentView {
+        figure: ctx.world.get::<Discontent>().figure[node as usize],
+        causes: causes(&ctx.world, &ctx.services, node),
+        collected_permille: collected_at(&ctx.world, &ctx.services, node, 1000),
+    }
+}
+
 /// The player's current node; `RemoteNode` while travelling.
 pub fn settlement(sim: &Simulation) -> Result<SettlementView, RejectReason> {
     let ctx = sim.context();
@@ -157,6 +179,7 @@ pub fn settlement(sim: &Simulation) -> Result<SettlementView, RejectReason> {
         node_key: nodes.key_of(node).to_string(),
         market: ctx.world.get::<MarketStore>().market_cell_count[node as usize] > 0,
         bank_branch: branch(ctx).ok().map(|n| n as i32),
+        discontent: discontent(ctx, node),
         places,
     })
 }

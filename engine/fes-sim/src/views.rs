@@ -44,7 +44,9 @@ pub use publications::{
 };
 pub use receipt::{receipt, ReceiptView};
 pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
-pub use settlement::{settlement, PlaceAction, PlaceEntry, PlaceKind, SettlementView};
+pub use settlement::{
+    settlement, DiscontentView, PlaceAction, PlaceEntry, PlaceKind, SettlementView,
+};
 pub use statistics::{
     macro_calendar, macro_period, macro_release, MacroLineView, MacroPeriodView, MacroStatus,
     MacroView,

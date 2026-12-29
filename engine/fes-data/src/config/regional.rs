@@ -17,4 +17,20 @@ whole_number_rules! {
     order_max_open: i64 = 4, 1..=100, "order.max_open";
     /// What households lay into orders of the coins they hold beyond one week's wants.
     order_purse_permille: i64 = 500, 0..=1000, "order.purse_permille";
+    /// How much of the figure of discontent is want, burden and lack of work.
+    discontent_want_permille: i64 = 500, 0..=1000, "discontent.want_permille";
+    discontent_burden_permille: i64 = 200, 0..=1000, "discontent.burden_permille";
+    discontent_work_permille: i64 = 300, 0..=1000, "discontent.work_permille";
+    /// The burden of a step of the lord's toll and of the nation's above the customary one.
+    discontent_lord_step: i64 = 250, 0..=1000, "discontent.lord_step";
+    discontent_nation_step: i64 = 100, 0..=1000, "discontent.nation_step";
+    /// What a step of relief takes off the figure.
+    discontent_relief_step: i64 = 100, 0..=1000, "discontent.relief_step";
+    /// The part of the taxes that stays uncollected at a figure of 1,000.
+    discontent_cut_permille: i64 = 500, 0..=1000, "discontent.cut_permille";
+    /// The figure above which an improver answers.
+    discontent_answer_permille: i64 = 300, 0..=1000, "discontent.answer_permille";
+    /// How fast bound people become free where the figure is 0 and where it is 1,000.
+    migration_pace_least_permille: i64 = 500, 0..=10_000, "migration.pace_least_permille";
+    migration_pace_most_permille: i64 = 2000, 0..=10_000, "migration.pace_most_permille";
 }

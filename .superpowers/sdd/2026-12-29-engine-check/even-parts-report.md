@@ -8,7 +8,7 @@ To move: `b5021ba1`, `8d219483`, `d1415394`, in this order. They sit on `rust-po
 
 - **The order was already right.** `workshop_row_is_the_toolsmith_in_its_town` starts within the first second in all three runs, also in 52544658189: it was reported as slow (over 60 s) 60 s after the first test began. The 177 s are at the other end: the part ran on for that long after it. `priority` exists in nextest 0.9.154, works with `--partition` and is in use since `4a28c18a`, so way 1 had nothing left to give.
 - **Part 2 was long because that test takes two of the four places for 8 to 13 minutes.** Without it the three parts hold nearly the same work.
-- **The runners differ by up to 2.4 times**, measured on the same tests in 33 jobs. That is more than any difference between the parts.
+- **The runners differ by up to about 2.3 times**, measured on the same tests in 33 jobs. That is more than any difference between the parts.
 - **20 to 50 s of every job went into downloading images** (2,527 LFS files of the client, the web page and the documents).
 
 ## Changed
@@ -57,7 +57,7 @@ Whole part (building / tests), in minutes:
 - `lint` is unchanged, about 3 minutes.
 - A run uses 47 to 50 minutes of runners in all; the four runs before used 37 to 48.
 
-**The two final runs met no very slow runner.** Part 2 of run 52554158391 did (2.3 times the fastest) and took 16:09, still with the LFS download. For the slowest runner seen so far (2.4 times) I estimate:
+**The two final runs met no very slow runner.** Part 2 of run 52554158391 did (about 2.2 times the fastest) and took 16:09, still with the LFS download. For the slowest runner seen so far I estimate:
 
 - Parts 1 and 2: 15 to 16 minutes.
 - Part 3: 16½ to 17½ minutes.

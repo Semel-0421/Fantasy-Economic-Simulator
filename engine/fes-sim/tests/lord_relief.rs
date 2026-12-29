@@ -14,7 +14,7 @@ use fes_sim::agents::{ContractTable, FacilityTable, IncomeTaxState, NobleState};
 use fes_sim::economy::{HouseholdCash, HouseholdState};
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::testing::run_alone;
-use fes_sim::world::{NodeBanks, NodeTable, RouteTable};
+use fes_sim::world::RouteTable;
 use fes_sim::{Simulation, WorldState};
 
 const IMPROVER: u8 = 0;
@@ -95,10 +95,8 @@ impl Fief {
         self.world().get_mut::<HouseholdCash>().cash[place as usize] += 10_000;
         let first = self.sim.world().journal.records().len();
         let ctx = self.sim.context_mut();
-        let s = &ctx.services;
-        let (nodes, banks) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
-        let (config, payer) = (&s.database.config, Account::Households(place));
-        let paid = collect_tax(&mut ctx.world, nodes, banks, config, place, payer, 1_000);
+        let payer = Account::Households(place);
+        let paid = collect_tax(&mut ctx.world, &ctx.services, place, payer, 1_000);
         let records = &self.sim.world().journal.records()[first..];
         assert_eq!(records.iter().map(|r| r.amount).sum::<i64>(), paid);
         let rows = records.iter().filter(|r| r.payer == payer);

@@ -5,7 +5,7 @@ use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::{IntermediationState, OpeningUtilisation, SettlementStatus};
 use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable};
 use crate::clock::WEEKS_PER_QUARTER;
-use crate::world::{NodeBanks, NodeTable};
+use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimContext;
 use fes_core::WorldLevel;
 use std::borrow::Cow;
@@ -261,8 +261,15 @@ pub(in crate::agents::intermediation) fn group_headquarters(
     ctx: &SimContext,
     group: i32,
 ) -> Option<i32> {
-    let groups = ctx.world.get::<GroupTable>();
-    let contracts = &ctx.world.get::<ContractTable>().intermediation;
+    headquarters_in(&ctx.world, group)
+}
+
+pub(in crate::agents::intermediation) fn headquarters_in(
+    world: &WorldState,
+    group: i32,
+) -> Option<i32> {
+    let groups = world.get::<GroupTable>();
+    let contracts = &world.get::<ContractTable>().intermediation;
     contracts.groups.get(&group).map_or_else(
         || groups.node.get(group as usize).copied(),
         |metadata| Some(metadata.headquarters),

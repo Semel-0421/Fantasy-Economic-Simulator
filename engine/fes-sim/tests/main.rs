@@ -182,6 +182,7 @@ mod systems_production;
 mod systems_purses;
 mod systems_securities;
 mod tax_books_sites;
+mod tax_collection;
 mod terrain;
 mod tile_state;
 mod tile_tolls;

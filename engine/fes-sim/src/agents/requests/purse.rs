@@ -98,7 +98,7 @@ impl Request {
         let good = &services.database.goods[self.good as usize];
         let necessity = if good.traits.is_necessity { spent } else { 0 };
         let node = world.household_account_node(self.node);
-        luxury_tax(services, node, spent, necessity)
+        luxury_tax(world, services, node, spent, necessity)
     }
 
     /// Takes `coins` out of the account from both parts; returns what each gave.

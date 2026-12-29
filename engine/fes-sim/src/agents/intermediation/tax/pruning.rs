@@ -1,5 +1,6 @@
 //! Removes the evidence of settled quarters that nothing can read any more.
 use super::{CompanyTaxLedger, TaxPeriodKey};
+use crate::clock::WEEKS_PER_QUARTER;
 use std::collections::BTreeSet;
 
 impl CompanyTaxLedger {
@@ -8,6 +9,8 @@ impl CompanyTaxLedger {
     pub(super) fn prune_settled(&mut self, week: i32) {
         self.quarter_payments
             .retain(|_, payments| payments.assessment.is_none());
+        self.parts
+            .retain(|key, _| key.quarter >= week / WEEKS_PER_QUARTER);
         let mut ended: BTreeSet<TaxPeriodKey> = self
             .periods
             .iter()

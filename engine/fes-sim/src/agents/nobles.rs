@@ -1,9 +1,11 @@
 //! Who holds each fief (C# `Nobles.cs`, `agents.nobles`, version 1). The map decides the holders,
 //! so only money and contracts are saved.
 use super::columns::read_len;
+use super::discontent::collected_at;
 use super::local_rule::relief::share_at;
 use super::money_ledger::{state_account, transfer_to_nation_wages};
 use super::purses::PurseState;
+use crate::context::Services;
 use crate::economy::house_demand::buy_for_house;
 use crate::economy::metals_math::permille_of;
 use crate::economy::HouseholdState;
@@ -204,16 +206,17 @@ impl Component for NobleState {
 
 /// Income tax raised at a node (C# `Nobles.CollectTax`): the royal house takes its share first,
 /// then the city's holder and the village's noble; the state's reserve gets the rest. Outside a
-/// nation it all goes to the state.
+/// nation it all goes to the state. They share what a discontent place lets collect of `due`.
 pub fn collect_tax(
     world: &mut WorldState,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    config: &SimulationConfig,
+    services: &Services,
     node: i32,
     payer: Account,
-    amount: i64,
+    due: i64,
 ) -> i64 {
+    let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let config = &services.database.config;
+    let amount = collected_at(world, services, node, due);
     let mut rest = amount;
     let mut paid = 0;
     let shares = world
@@ -243,13 +246,14 @@ pub fn collect_tax(
 
 pub(crate) fn collect_allotted_tax(
     world: &mut WorldState,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
+    services: &Services,
     node: i32,
     payer: Account,
-    amount: i64,
+    due: i64,
     state_permille: i32,
 ) -> i64 {
+    let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let amount = collected_at(world, services, node, due);
     let shares = world
         .get::<NobleState>()
         .allotted_tax_shares(nodes, node, amount, state_permille);

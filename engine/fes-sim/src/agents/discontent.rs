@@ -2,6 +2,7 @@
 //! design 8.5). It reads what they lack, what presses on them and who has work; never a treasury
 //! nor what was collected.
 use super::columns::{read_col, write_col};
+use super::intermediation::state::{Reader, Wire, Writer};
 use super::local_rule::LocalRule;
 use super::migration::MigrationState;
 use super::migration_system::count_jobs;
@@ -68,21 +69,63 @@ pub fn moved(figure: i32, target: i32) -> i32 {
     figure + if way / 4 == 0 { way.signum() } else { way / 4 }
 }
 
-/// What is collected of `due` at that figure.
-pub fn collected(due: i64, figure: i32, cut_permille: i64) -> i64 {
-    let left = MOST * 1000 - i64::from(figure) * cut_permille;
-    (i128::from(due) * i128::from(left) / i128::from(MOST * 1000)) as i64
+/// The part of a tax that is collected, in millionths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TaxPart(i32);
+
+impl TaxPart {
+    const WHOLE: Self = Self((MOST * 1000) as i32);
+
+    fn of_figure(figure: i32, cut_permille: i64) -> Self {
+        Self((MOST * 1000 - i64::from(figure) * cut_permille) as i32)
+    }
+
+    /// The part at a place: all of it in a village that is not wholly free.
+    pub(crate) fn at(
+        world: &WorldState,
+        nodes: &NodeTable,
+        rules: &RegionalRules,
+        node: i32,
+    ) -> Self {
+        let Some(books) = world.try_get::<Discontent>() else {
+            return Self::WHOLE;
+        };
+        let place = node as usize;
+        let is_village = nodes.level_of(node) == WorldLevel::Village;
+        if is_village && world.get::<MigrationState>().free_share[place] < Fx::ONE_RAW {
+            return Self::WHOLE;
+        }
+        Self::of_figure(books.figure[place], rules.discontent_cut_permille)
+    }
+
+    pub(crate) fn of(self, due: i64) -> i64 {
+        (i128::from(due) * i128::from(self.0) / i128::from(Self::WHOLE.0)) as i64
+    }
+
+    pub(crate) fn is_sound(self) -> bool {
+        (0..=Self::WHOLE.0).contains(&self.0)
+    }
 }
 
-/// What is collected of `due` at a place: all of it in a village that is not wholly free.
-pub fn collected_at(world: &WorldState, services: &Services, node: i32, due: i64) -> i64 {
-    let place = node as usize;
-    let is_village = services.get::<NodeTable>().level_of(node) == WorldLevel::Village;
-    if is_village && world.get::<MigrationState>().free_share[place] < Fx::ONE_RAW {
-        return due;
+impl Wire for TaxPart {
+    fn write(&self, writer: &mut Writer) {
+        self.0.write(writer);
     }
-    let cut = services.database.config.regional.discontent_cut_permille;
-    collected(due, world.get::<Discontent>().figure[place], cut)
+
+    fn read(reader: &mut Reader) -> Result<Self, IoError> {
+        i32::read(reader).map(Self)
+    }
+}
+
+/// What is collected of `due` at that figure.
+pub fn collected(due: i64, figure: i32, cut_permille: i64) -> i64 {
+    TaxPart::of_figure(figure, cut_permille).of(due)
+}
+
+/// What is collected of `due` at a place (`TaxPart::at`).
+pub fn collected_at(world: &WorldState, services: &Services, node: i32, due: i64) -> i64 {
+    let rules = &services.database.config.regional;
+    TaxPart::at(world, services.get(), rules, node).of(due)
 }
 
 /// Twice what is missing of a whole, in thousandths.

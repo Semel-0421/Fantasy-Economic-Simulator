@@ -27,12 +27,13 @@ jobs:
         id: classify
         run: node .github/scripts/asset-push.mjs
 
-  engine:
+  # PRs, release tags and manual runs skip classification and keep the full gate.
+  lint:
     needs: scope
-    # PRs, release tags and manual runs skip classification and keep the full gate.
     if: ${{ !cancelled() && !failure() && needs.scope.outputs.assets_only != 'true' }}
     runs-on: ubuntu-24.04
-    # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
+    permissions:
+      contents: read
     env:
       FES_WORKERS: "0"
     defaults:
@@ -48,4 +49,36 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test --all-features --no-fail-fast
+      # Nextest does not run doc tests.
+      - run: cargo test --doc --all-features
+
+  test:
+    needs: scope
+    if: ${{ !cancelled() && !failure() && needs.scope.outputs.assets_only != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
+    env:
+      FES_WORKERS: "0"
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - name: Install nextest 0.9.154
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nextest.tar.gz" https://get.nexte.st/0.9.154/linux
+          echo "4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31  $RUNNER_TEMP/nextest.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C ~/.cargo/bin cargo-nextest
+      # Profile `ci` runs every test that is not ignored. A test's part follows from its name alone.
+      - run: cargo nextest run --workspace --all-features --profile ci --partition hash:${{ matrix.part }}/3

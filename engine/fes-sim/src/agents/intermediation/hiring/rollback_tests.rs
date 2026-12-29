@@ -4,11 +4,12 @@ use super::*;
 use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::intermediation::partnership::entry::found_partner;
 use crate::agents::intermediation::tax::{TaxJurisdictionPeriod, TaxPeriodKey};
-use crate::agents::requests::{NewRequest, Poster, Request};
+use crate::agents::requests::{NewRequest, Poster};
 use crate::agents::{CargoTable, FacilityTable, InputStore};
 use crate::economy::HouseholdCash;
 use crate::probe::Counter;
 use crate::stats::Accrual;
+use crate::testing::requests::post_funded;
 use crate::testing::{probed, Counters};
 use crate::world::{NodeBanks, RollbackRegion};
 use crate::Simulation;
@@ -621,8 +622,7 @@ fn hold_stock(ctx: &mut SimContext, company: i32, home: i32) -> (usize, i32) {
     let inputs = ctx.world.get_mut::<InputStore>();
     inputs.set_cap(facility, good, 9);
     assert_eq!(inputs.add_with_basis(facility, good, 4, Some(basis)), 0);
-    let board = ctx.world.get_mut::<RequestBoard>();
-    let request = board.push(Request::new(NewRequest {
+    let new = NewRequest {
         poster: Poster::Facility(facility as i32),
         node: home,
         good,
@@ -631,7 +631,9 @@ fn hold_stock(ctx: &mut SimContext, company: i32, home: i32) -> (usize, i32) {
         reward: 60,
         posted: 26,
         deadline: 40,
-    }));
+    };
+    let request = post_funded(&mut ctx.world, new, Account::Facility(facility as i32));
+    let board = ctx.world.get_mut::<RequestBoard>();
     let sent = board.send_flight_with_basis(request, 1, home, 30, Some(basis));
     assert_eq!(sent, Some(60));
     (facility, good)

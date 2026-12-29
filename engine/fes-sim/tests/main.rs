@@ -130,6 +130,7 @@ mod requests_aggregate;
 mod requests_merchants;
 mod requests_player;
 mod requests_post;
+mod requests_reward;
 mod requests_town;
 mod road_distance;
 mod royal_vote;

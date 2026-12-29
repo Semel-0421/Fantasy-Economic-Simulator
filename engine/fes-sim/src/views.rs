@@ -663,6 +663,8 @@ pub struct LotView {
     pub reward: i64,
     pub deadline_week: i32,
     pub bond: i64,
+    /// Units of the good in the cart that fill no request: bought where it was on order.
+    pub barred: i64,
 }
 
 /// A facility of the player and whether it posts requests.
@@ -693,6 +695,12 @@ fn own_request(ctx: &SimContext, poster: crate::agents::requests::Poster) -> boo
         }
         crate::agents::requests::Poster::Town(_) => false,
     }
+}
+
+/// Units of the good in the player's cart that fill no request.
+pub fn barred_units(ctx: &SimContext, good: i32) -> i64 {
+    let cargo = ctx.world.get::<CargoTable>();
+    i64::from(cargo.on_order_quantity(PLAYER_CART, good))
 }
 
 /// Requests within reach of the town the player stands in (board order), the player's lot and the player's
@@ -733,6 +741,7 @@ pub fn requests(ctx: &SimContext) -> BoardView {
             reward: q.reward,
             deadline_week: q.deadline,
             bond: l.bond,
+            barred: barred_units(ctx, q.good),
         }
     });
     let facilities = ctx.world.get::<FacilityTable>();

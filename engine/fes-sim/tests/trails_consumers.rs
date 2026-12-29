@@ -7,7 +7,7 @@ use fes_sim::agents::facilities::MODE_AUTOMATED;
 use fes_sim::agents::groups::KIND_COMPANY;
 use fes_sim::agents::merchants::traits::{trait_of, AGGRESSIVE, EXPEDITION};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+use fes_sim::agents::requests::{NewRequest, Poster, RequestBoard};
 use fes_sim::agents::{AgentTable, CargoTable, GroupTable, MerchantSystem};
 use fes_sim::commands::requests::turns_to;
 use fes_sim::economy::{HouseholdCash, MarketStore};
@@ -110,8 +110,7 @@ fn the_request_board_sees_a_neighbour_over_a_trail() {
         let (west, east) = (node(&sim, WEST), node(&sim, EAST));
         let good = sim.world().get::<MarketStore>().cell_good[0];
         let turn = sim.context().turn();
-        let board = sim.context_mut().world.get_mut::<RequestBoard>();
-        let r = board.push(Request::new(NewRequest {
+        let new = NewRequest {
             poster: Poster::Town(east),
             node: east,
             good,
@@ -120,7 +119,10 @@ fn the_request_board_sees_a_neighbour_over_a_trail() {
             reward: 10,
             posted: turn,
             deadline: turn + 8,
-        }));
+        };
+        let house = Account::Noble(east);
+        let world = &mut sim.context_mut().world;
+        let r = fes_sim::testing::requests::post_funded(world, new, house);
         let roads = sim.context().services.get::<RoadDistances>();
         let board = sim.world().get::<RequestBoard>();
         let found = board.visible_from(west, roads, reach).any(|q| q == r);

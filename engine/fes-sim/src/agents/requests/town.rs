@@ -8,20 +8,21 @@
 //! request for four times the week's shortfall, one request per town and good (a new shortfall
 //! raises its quantity).
 //!
-//! The reward starts at the market price plus the start premium and rises each week it stays
-//! unfilled, up to the good's anchor price times `request.town_cap_permille` / 1000. The reward
+//! The reward starts at the least reward (`least`) and rises each week it stays unfilled, up to the
+//! good's anchor price times `request.town_cap_permille` / 1000. The reward
 //! times the quantity leaves the purse of the paying house (`fief_purse`), whose node the request
 //! keeps, so a refund goes back to the house that paid. A house with no money posts nothing, and
 //! nothing is borrowed: the quantity is what the purse covers. Delivered goods go into the market's
 //! stock (`settle::deliver_to_poster`).
+use super::least::{self, least_reward, open_entry, Offer};
 use super::post::{fillable_units, start_reward};
-use super::{NewRequest, Poster, Request, RequestBoard, RequestPosted};
+use super::{NewRequest, Poster, RequestBoard, RequestPosted};
 use crate::agents::merchants::needs::household_wish;
 use crate::agents::nobles::{fief_purse, NobleState};
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
-use crate::stats::{transfer, Account, TransferKind};
+use crate::stats::Account;
 use crate::world::NodeTable;
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
@@ -215,7 +216,6 @@ fn post_for_cell(
 ) {
     let markets = ctx.world.get::<MarketStore>();
     let good = markets.cell_good[cell];
-    let price = i64::from(markets.price[cell]);
     let poster = Poster::Town(node as i32);
     let board = ctx.world.get::<RequestBoard>();
     let existing = board.find(poster, good);
@@ -232,7 +232,12 @@ fn post_for_cell(
             let payer = Some(q.payer).filter(|&p| p >= 0 && nobles.cash[p as usize] > 0);
             (payer, q.reward)
         }
-        None => (fief_purse(nobles, node as i32), start_reward(db, price)),
+        None => {
+            let routes = ctx.services.get();
+            let least = least_reward(db, markets, routes, node as i32, good);
+            let least = least.expect("the place trades the good");
+            (fief_purse(nobles, node as i32), least)
+        }
     };
     let Some(payer) = payer else {
         return;
@@ -241,23 +246,12 @@ fn post_for_cell(
     if quantity <= 0 {
         return;
     }
-    let escrow = Account::RequestEscrow(super::request_id(poster, good));
-    let board = ctx.world.get_mut::<RequestBoard>();
+    let house = Account::Noble(payer);
     if let Some(r) = existing {
-        board.update_request(r, |entry| {
-            entry.open += quantity;
-        });
-        transfer(
-            &mut ctx.world,
-            Account::Noble(payer),
-            escrow,
-            reward * quantity,
-            TransferKind::Deposit,
-        );
-        return;
+        return least::add_units(&mut ctx.world, r, quantity, house);
     }
     let deadline = turn + db.config.request_deadline_weeks;
-    let mut request = Request::new(NewRequest {
+    let new = NewRequest {
         poster,
         node: node as i32,
         good,
@@ -266,17 +260,10 @@ fn post_for_cell(
         reward,
         posted: turn,
         deadline,
-    })
-    .paid_by(payer);
-    request.escrow = 0;
-    board.push(request);
-    transfer(
-        &mut ctx.world,
-        Account::Noble(payer),
-        escrow,
-        reward * quantity,
-        TransferKind::Deposit,
-    );
+    };
+    if open_entry(&mut ctx.world, new, &[(house, reward * quantity)]).is_none() {
+        return;
+    }
     ctx.events.publish(RequestPosted {
         poster,
         node: node as i32,
@@ -288,40 +275,24 @@ fn post_for_cell(
     });
 }
 
-/// Raises the reward of the town's request `r` one week's step, up to the cap, escrowing the rise
-/// from the paying house's purse (by what the purse covers).
+/// The week of the place's entry `r`, which nobody has taken from, at the purse of the house that
+/// paid for it.
 pub fn raise_reward(ctx: &mut SimContext, db: &GameDatabase, r: usize) {
-    let rise = i64::from(db.config.request_weekly_rise_permille);
     let q = ctx.world.get::<RequestBoard>().requests()[r];
-    let Poster::Town(node) = q.poster else {
-        return;
-    };
-    if rise == 0 || q.closed || q.open == 0 || q.reserved > 0 || q.payer < 0 {
-        return;
-    }
     let markets = ctx.world.get::<MarketStore>();
-    let Some(cell) = markets.try_find_cell(node as usize, q.good) else {
+    let Some(cell) = markets.try_find_cell(q.node as usize, q.good) else {
         return;
     };
-    let nodes = ctx.services.get::<NodeTable>();
+    let least = least_reward(db, markets, ctx.services.get(), q.node, q.good);
     let currency = ctx.world.get::<CurrencyState>();
-    let cap = reward_cap(db, markets, currency, nodes, (node as usize, cell));
-    let mut next = super::post::risen(q.reward, rise).min(cap);
-    let purse = ctx.world.get::<NobleState>().cash[q.payer as usize].max(0);
-    next = next.min(q.reward + purse / q.outstanding());
-    if next <= q.reward {
-        return;
-    }
-    let extra = (next - q.reward) * q.outstanding();
-    let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
-    transfer(
-        &mut ctx.world,
-        Account::Noble(q.payer),
-        escrow,
-        extra,
-        TransferKind::Deposit,
-    );
-    ctx.world
-        .get_mut::<RequestBoard>()
-        .update_request(r, |entry| entry.reward = next);
+    let at = (q.node as usize, cell);
+    let purses = &ctx.world.get::<NobleState>().cash;
+    let house = usize::try_from(q.payer).ok();
+    let payer = house.map(|n| (Account::Noble(n as i32), purses[n].max(0)));
+    let offer = Offer {
+        least: least.expect("the place trades the good"),
+        ceiling: reward_cap(db, markets, currency, ctx.services.get(), at),
+        payers: payer.as_slice(),
+    };
+    least::reprice(ctx, r, &offer);
 }

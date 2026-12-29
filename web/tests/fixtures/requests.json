@@ -30,7 +30,8 @@
     "node": 29,
     "reward": 30,
     "deadline_week": 7,
-    "bond": 15
+    "bond": 15,
+    "barred": 0
   },
   "facilities": []
 }

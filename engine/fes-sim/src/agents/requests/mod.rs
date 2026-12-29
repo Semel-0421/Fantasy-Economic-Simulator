@@ -11,6 +11,7 @@
 //! during a turn is valid until the next turn's sweep. A request that ends unfilled keeps its
 //! entry with `open = reserved = 0` until that sweep.
 pub mod flights;
+pub mod least;
 mod lookup;
 pub mod lots;
 pub mod player;
@@ -40,7 +41,8 @@ pub enum Poster {
 }
 
 /// One request: `open` units are free to reserve, `reserved` units are held by a taker.
-/// Invariant: `escrow == reward * (open + reserved)`.
+/// Invariant: `escrow == reward * (open + reserved)`, less the units on the road (`flights`), which
+/// are paid when they set off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
     pub poster: Poster,
@@ -64,7 +66,7 @@ pub struct Request {
     pub closed: bool,
 }
 
-/// What a new request is made of (the board sets the escrow from reward and quantity).
+/// What a new request is made of (`least::open_entry` takes its escrow from the payers).
 #[derive(Clone, Copy, Debug)]
 pub struct NewRequest {
     pub poster: Poster,
@@ -78,8 +80,7 @@ pub struct NewRequest {
 }
 
 impl Request {
-    /// A new open request; the caller moves `reward * quantity` into escrow.
-    pub fn new(n: NewRequest) -> Self {
+    pub(super) fn new(n: NewRequest) -> Self {
         Self {
             poster: n.poster,
             node: n.node,
@@ -96,12 +97,6 @@ impl Request {
         }
     }
 
-    /// The same request, its escrow paid by the house at `node`.
-    pub fn paid_by(mut self, node: i32) -> Self {
-        self.payer = node;
-        self
-    }
-
     /// Units not yet delivered.
     pub fn outstanding(&self) -> i64 {
         self.open + self.reserved
@@ -110,6 +105,11 @@ impl Request {
     /// Nothing left to reserve or deliver.
     pub fn is_done(&self) -> bool {
         self.open == 0 && self.reserved == 0
+    }
+
+    /// Still to be filled.
+    pub fn is_live(&self) -> bool {
+        !self.closed && !self.is_done()
     }
 }
 
@@ -187,8 +187,8 @@ impl RequestBoard {
         self.requests.is_empty()
     }
 
-    /// Adds a request; returns its index.
-    pub fn push(&mut self, request: Request) -> usize {
+    /// Adds a paid request (`least::open_entry`, or a save being read); returns its index.
+    pub(super) fn push(&mut self, request: Request) -> usize {
         let r = self.requests.len();
         self.requests.push(request);
         self.index.update(r, None, Some(request));
@@ -204,7 +204,7 @@ impl RequestBoard {
     pub fn find_id(&self, id: i32) -> Option<usize> {
         self.requests
             .iter()
-            .position(|q| !q.closed && !q.is_done() && request_id(q.poster, q.good) == id)
+            .position(|q| q.is_live() && request_id(q.poster, q.good) == id)
     }
 
     /// Reserves up to `qty` open units for a taker; returns what was reserved.
@@ -309,53 +309,38 @@ impl RequestBoard {
                     "request {r} skipped lot drop but holds a lot"
                 );
             }
-            let q = &mut self.requests[r];
-            let before = *q;
-            let units = q.outstanding();
-            let coins = q.escrow;
-            q.escrow = 0;
-            q.open = 0;
-            q.reserved = 0;
-            q.closed = true;
-            out.push(Refund {
-                poster: q.poster,
-                payer: q.payer,
-                node: q.node,
-                good: q.good,
-                coins,
-                units,
-            });
-            self.index.update(r, Some(before), Some(*q));
+            out.push(self.end_entry(r));
         }
         out
+    }
+
+    /// Ends the entry unfilled; the caller pays back what its escrow held.
+    fn end_entry(&mut self, r: usize) -> Refund {
+        let q = &mut self.requests[r];
+        let before = *q;
+        q.open = 0;
+        q.reserved = 0;
+        q.escrow = 0;
+        q.closed = true;
+        self.index.update(r, Some(before), Some(*q));
+        Refund {
+            poster: before.poster,
+            payer: before.payer,
+            node: before.node,
+            good: before.good,
+            coins: before.escrow,
+            units: before.outstanding(),
+        }
     }
 
     /// Withdraws every request of `poster`: the whole escrow comes back, reservations end.
     pub(crate) fn withdraw(&mut self, poster: Poster) -> Vec<Refund> {
         let mut out = Vec::new();
         for r in self.index.rows_of(poster).to_vec() {
-            let q = self.requests[r];
-            if q.closed || q.is_done() {
-                continue;
+            if self.requests[r].is_live() {
+                self.drop_lots_of(r, false);
+                out.push(self.end_entry(r));
             }
-            self.drop_lots_of(r, false);
-            let q = &mut self.requests[r];
-            let before = *q;
-            let units = q.outstanding();
-            let coins = q.escrow;
-            q.open = 0;
-            q.reserved = 0;
-            q.escrow = 0;
-            q.closed = true;
-            out.push(Refund {
-                poster: q.poster,
-                payer: q.payer,
-                node: q.node,
-                good: q.good,
-                coins,
-                units,
-            });
-            self.index.update(r, Some(before), Some(*q));
         }
         out
     }
@@ -550,7 +535,7 @@ impl Component for RequestBoard {
         if version >= 4 {
             self.read_flights(r, version)?;
         }
-        Ok(())
+        self.check_loaded()
     }
 
     fn begin_undo(&mut self, region: RollbackRegion) -> Option<Box<dyn PartialUndo>> {

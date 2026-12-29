@@ -103,7 +103,7 @@ fn allowed(path: &str, line: &str) -> bool {
         // The settlement caller takes possession of these slots before paying them out.
         "agents/requests/mod.rs" => matches!(line, "q.escrow -= coins;" | "q.escrow = 0;"),
         "agents/requests/flights.rs" => line == "q.escrow -= coins;",
-        "agents/requests/post.rs" | "agents/requests/town.rs" => line == "request.escrow = 0;",
+        "agents/requests/least.rs" => line == "q.escrow -= next.back;",
         // The player's own coins, parked in a purchase's escrow and returned from it.
         "agents/receipts/window.rs" => matches!(
             line,

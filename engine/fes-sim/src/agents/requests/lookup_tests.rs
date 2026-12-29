@@ -83,6 +83,7 @@ fn synthetic(nodes: usize) -> RequestBoard {
                 q.escrow = 0;
             }
             2 => {
+                (q.open, q.escrow) = (0, 0);
                 q.closed = true;
             }
             _ => {}

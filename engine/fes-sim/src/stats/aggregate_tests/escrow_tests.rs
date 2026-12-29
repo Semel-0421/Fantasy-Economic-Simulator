@@ -1,6 +1,6 @@
-use super::{set_facility_group, transfer, Account, FacilityTable, GroupTable, NodeTable};
+use super::{set_facility_group, Account, FacilityTable, GroupTable, NodeTable};
 use crate::agents::intermediation::partnership::rig::{without_house_coins, without_members};
-use crate::agents::requests::{request_id, settle, NewRequest, Poster, Request};
+use crate::agents::requests::{least::open_entry, request_id, settle, NewRequest, Poster};
 use crate::agents::{AgentTable, NobleState, RequestBoard};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::aggregate::{current_quarter, Scope};
@@ -42,7 +42,7 @@ fn fund_request(
     (poster, payer): (Poster, Account),
     (quantity, reward): (i64, i64),
 ) -> (usize, Account) {
-    let request = Request::new(NewRequest {
+    let request = NewRequest {
         poster,
         node,
         good,
@@ -51,18 +51,9 @@ fn fund_request(
         reward,
         posted: closing_turn,
         deadline: closing_turn + 2,
-    });
-    let escrow = Account::RequestEscrow(request_id(poster, good));
-    let board = world.get_mut::<RequestBoard>();
-    let row = board.push(Request {
-        escrow: 0,
-        ..request
-    });
-    assert_eq!(
-        transfer(world, payer, escrow, request.escrow, Deposit),
-        request.escrow
-    );
-    (row, escrow)
+    };
+    let row = open_entry(world, request, &[(payer, reward * quantity)]).unwrap();
+    (row, Account::RequestEscrow(request_id(poster, good)))
 }
 
 #[test]

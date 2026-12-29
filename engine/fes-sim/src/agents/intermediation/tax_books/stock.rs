@@ -367,8 +367,9 @@ mod tests {
     use super::*;
     use crate::agents::facilities::{NewFacility, OWNER_NPC};
     use crate::agents::intermediation::tax_books::tests::{rig, TRADER};
-    use crate::agents::requests::{NewRequest, Poster, Request};
+    use crate::agents::requests::{NewRequest, Poster};
     use crate::agents::GroupTable;
+    use crate::testing::requests::post_funded;
     use fes_core::{Fx, QualityGrade};
 
     #[test]
@@ -389,8 +390,8 @@ mod tests {
         });
         facilities.group[facility] = TRADER;
         world.add(facilities).unwrap();
-        let mut board = RequestBoard::default();
-        let request = board.push(Request::new(NewRequest {
+        world.add(RequestBoard::default()).unwrap();
+        let new = NewRequest {
             poster: Poster::Facility(facility as i32),
             node,
             good: 0,
@@ -399,7 +400,9 @@ mod tests {
             reward: 60,
             posted: 0,
             deadline: 8,
-        }));
+        };
+        let request = post_funded(&mut world, new, Account::Facility(facility as i32));
+        let board = world.get_mut::<RequestBoard>();
         let basis = InventoryBasis {
             book: 60,
             group: None,
@@ -409,7 +412,6 @@ mod tests {
             board.send_flight_with_basis(request, 1, node, 2, Some(basis)),
             Some(60)
         );
-        world.add(board).unwrap();
         enter_company_tax(&mut world, TRADER);
         let board = world.get_mut::<RequestBoard>();
         assert_eq!(board.flights()[0].basis, Some(basis.with_tax(TRADER, 0)));

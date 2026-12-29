@@ -17,6 +17,7 @@ fn lot(ctx: &SimContext, l: views::LotView) -> Value {
     let mut value = terms(ctx, l.id, l.node, l.good, l.reward, l.deadline_week);
     value["qty"] = json!(l.quantity.to_string());
     value["bond"] = json!(l.bond.to_string());
+    value["barred"] = json!(l.barred.to_string());
     value
 }
 
@@ -90,6 +91,7 @@ pub fn take(
             reward: r.reward,
             deadline_week: r.deadline,
             bond,
+            barred: views::barred_units(sim.context(), r.good),
         },
     );
     result["committed"] = json!(commit);

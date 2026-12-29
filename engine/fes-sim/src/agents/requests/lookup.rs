@@ -1,6 +1,7 @@
 //! Derived indices use board indices throughout; compaction and loading rebuild them.
 use super::{poster_parts, Poster, Request, RequestBoard};
 use crate::world::RoadDistances;
+use fes_core::GoodId;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
@@ -11,6 +12,8 @@ pub(super) struct RequestIndex {
     open: BTreeMap<i32, Vec<usize>>,
     live: BTreeMap<PosterGood, Vec<usize>>,
     posters: BTreeMap<(i32, i32), Vec<usize>>,
+    /// The live rows of each place and base good, whatever their grade.
+    ordered: BTreeMap<(i32, i32), Vec<usize>>,
 }
 
 impl RequestIndex {
@@ -50,18 +53,34 @@ impl RequestIndex {
             &mut self.live,
             r,
             before
-                .filter(|q| !q.closed && !q.is_done())
+                .filter(Request::is_live)
                 .map(|q| key(q.poster, q.good)),
             after
-                .filter(|q| !q.closed && !q.is_done())
+                .filter(Request::is_live)
                 .map(|q| key(q.poster, q.good)),
         );
+        change(
+            &mut self.ordered,
+            r,
+            before
+                .filter(Request::is_live)
+                .map(|q| base(q.node, q.good)),
+            after.filter(Request::is_live).map(|q| base(q.node, q.good)),
+        );
+    }
+
+    pub(super) fn is_ordered(&self, node: i32, good: i32) -> bool {
+        self.ordered.contains_key(&base(node, good))
     }
 }
 
 fn key(poster: Poster, good: i32) -> PosterGood {
     let (kind, id) = poster_parts(poster);
     (kind, id, good)
+}
+
+fn base(node: i32, good: i32) -> (i32, i32) {
+    (node, GoodId(good).base_index())
 }
 
 fn change<K: Ord + Copy>(

@@ -67,9 +67,10 @@ impl Bid {
                 left -= units;
                 (units, lot.mark)
             });
+            let parts = parts.filter(|&(units, _)| units > 0);
             let lots = CargoLot::new(listed, Some(price)).by_seal(parts);
             let markets = ctx.world.get_mut::<MarketStore>();
-            for lot in lots.into_iter().filter(|lot| lot.units > 0) {
+            for lot in lots {
                 assert!(markets.consign_cargo(cell, self.buyer, lot));
             }
         }
@@ -477,6 +478,40 @@ mod tests {
         sale.settle(sim.context_mut(), cell);
         assert_eq!(sim.save(), before);
         assert_eq!(posting_counts(&sim), postings);
+    }
+
+    #[test]
+    fn a_shelf_with_little_room_takes_one_seal_and_none_of_the_other() {
+        use crate::economy::markets::LotMark;
+        use crate::scenario::ScenarioRules;
+        use crate::testing::names;
+
+        let (mut sim, sale, cell, dealer) = dealer_market(500);
+        let ctx = sim.context_mut();
+        ctx.services.add(ScenarioRules::scenario()).unwrap();
+        let (market, local) = (player(ctx).node, local_continent(ctx) as i32);
+        let buyer = Account::Group(dealer);
+        let markets = ctx.world.get_mut::<MarketStore>();
+        let filler = markets.consign_room(cell) - 3;
+        assert!(markets.consign_owned(cell, Account::Households(market), filler));
+        let mark = |name| Some(LotMark { name, maker: 0 });
+        let sold = [(3, mark(1)), (2, mark(2))];
+        let bid = Bid {
+            buyer,
+            continent: local,
+            units: 5,
+            price: 10,
+            premium: Some((buyer, 0)),
+        };
+        let lots = sold.map(|(units, mark)| CargoLot::new(units, None).sealed(mark));
+        bid.deliver(ctx, (market, cell), local, (sale.good, &lots));
+
+        let shelf = names::shelf(&ctx.world, cell).into_iter();
+        let own: Vec<_> = shelf.filter(|&(owner, _)| owner == buyer).collect();
+        assert_eq!(own, [(buyer, sold[0])]);
+        let rules = ctx.services.get::<ScenarioRules>();
+        let stored = rules.stored_delivery.as_ref().map(|rest| rest.units);
+        assert_eq!(stored, Some(2), "the rest waits outside the shelf");
     }
 
     #[test]

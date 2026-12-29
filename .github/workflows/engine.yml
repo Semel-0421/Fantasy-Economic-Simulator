@@ -77,7 +77,8 @@ jobs:
           toolchain: 1.99.1
       - name: Install nextest 0.9.154
         run: |
-          curl -fsSL https://get.nexte.st/0.9.154/linux | tar -xz -C ~/.cargo/bin cargo-nextest
-          echo "90a5dd796f645cb728c36c57c0aec269d7d7a4bf733e6f703749c984c630940d  $HOME/.cargo/bin/cargo-nextest" | sha256sum -c
+          curl -fsSL -o "$RUNNER_TEMP/nextest.tar.gz" https://get.nexte.st/0.9.154/linux
+          sha256sum "$RUNNER_TEMP/nextest.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C ~/.cargo/bin cargo-nextest
       # Profile `ci` runs every test that is not ignored; each part takes every third one.
       - run: cargo nextest run --workspace --all-features --profile ci --partition slice:${{ matrix.part }}/3

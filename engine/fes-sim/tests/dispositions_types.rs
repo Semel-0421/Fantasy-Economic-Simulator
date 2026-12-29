@@ -84,7 +84,6 @@ fn every_kind_with_a_choice_is_drawn_within_its_types() {
     for (group, &kind) in groups.kind.iter().enumerate() {
         let style = types.style(group as i32);
         match kind {
-            KIND_GUILD if groups.category[group] >= 0 => assert_eq!(style, None, "a craft guild"),
             KIND_WHOLESALER | KIND_GUILD => assert!(style.unwrap() < 2, "{kind}"),
             KIND_TRADE_BANK => assert!(style.unwrap() < 3),
             KIND_COMPANY | KIND_POSTAL_BANK => assert_eq!(style, None, "{kind}"),
@@ -125,10 +124,9 @@ fn the_view_hides_styles_of_firms() {
         .iter()
         .position(|&k| k == KIND_TRADE_BANK)
         .unwrap() as i32;
-    for group in [bank, guild(&sim, false)] {
+    for group in [bank, guild(&sim, false), guild(&sim, true)] {
         assert!(line(group).unwrap().style.is_some(), "{group}");
     }
-    assert_eq!(line(guild(&sim, true)), None, "a craft guild has no style");
     let company = groups.kind.iter().position(|&k| k == KIND_COMPANY).unwrap();
     assert_eq!(line(company as i32), None, "a company has no style to hide");
 }
@@ -174,7 +172,7 @@ fn a_style_its_kind_does_not_have_is_refused_at_load() {
     for (group, last) in [
         (row(KIND_WHOLESALER), 1),
         (guilds[0], 1),
-        (guilds[1], NO_TYPE),
+        (guilds[1], 1),
         (row(KIND_TRADE_BANK), 2),
         (row(KIND_COMPANY), NO_TYPE),
     ] {

@@ -93,6 +93,7 @@ pub(crate) fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
     let mut config = vec![NO_DIVIDENDS];
     config.extend_from_slice(extra);
     let mut sim = common::build(&written_roads_config(&config), 42);
+    common::open_guilds(&mut sim);
     let (f, good) = find_one_input_facility(&sim);
     let node = sim.world().get::<FacilityTable>().node[f];
     let source = if far {

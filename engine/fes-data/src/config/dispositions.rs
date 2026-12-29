@@ -62,6 +62,8 @@ disposition_rules! {
             "bank.matcher_permille" = 300];
         /// Undercutter, cartel.
         guild: ["guild.undercut_permille" = 400, "guild.cartel_permille" = 600];
+        /// Craft guilds: open, closed.
+        craft: ["guild.open_permille" = 500, "guild.closed_permille" = 500];
     }
     by_type {
         /// By ruling type: what a house sets aside for works, of what is above its keep.

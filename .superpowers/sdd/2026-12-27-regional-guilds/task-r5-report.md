@@ -57,12 +57,3 @@ Those that run the sample world some weeks and count all entries of the board, o
 ## For the next task
 
 `deliver` takes reserved units first. R6 has to reserve what a maker fills before it delivers, or it would use up the lot of a carrier.
-
-## Repair: a refund goes back to those who paid
-
-`HouseholdCash::settle` met a negative `spent` for the first time with the refunds of orders, and its fifths of the necessities turned negative: each quintile got an equal part. The fifths are now 0 in such a week, and the whole refund goes through `take_from_holders` in proportion to what each holds.
-
-- Written as `spent.min(desired_necessity).max(0)`, not as `clamp(0, desired_necessity)`. The result is the same, but `clamp` panics when the upper bound is below 0, and the load does not check `desired_necessity`.
-- `settle` sees only the sum of a week. When refunds are more than the spending, the necessities bought that week are not taken by fifths; the net refund goes by holdings. When the spending is more, the fifths are at most the net sum.
-- Test: `a_refund_goes_back_to_those_who_paid` (unequal quintiles, an order beyond the necessities, the whole refund a week later; each quintile within one coin, the sum exact). On the old code the poorest quintile held 1,408 in place of 300.
-- Checks: `household_cash::tests` with the repair of K1 and K2, 38 run, 38 passed; fmt and clippy clean. Pricing suites were not run.

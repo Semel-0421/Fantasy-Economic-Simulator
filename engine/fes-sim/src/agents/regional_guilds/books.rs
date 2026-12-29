@@ -122,6 +122,12 @@ fn is_spending(kind: TransferKind) -> bool {
 }
 
 impl GuildBooks {
+    pub(crate) fn at_start(world: &WorldState) -> Self {
+        let mut books = Self::default();
+        books.fit(world);
+        books
+    }
+
     fn fit(&mut self, world: &WorldState) {
         let groups = world.get::<GroupTable>().count();
         self.entries.resize(groups, [0; 3]);

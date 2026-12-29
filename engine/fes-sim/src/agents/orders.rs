@@ -236,26 +236,43 @@ impl DemandForecast {
     /// The plan of a cell without a maker: full capacity.
     pub(crate) const START_PLAN: i64 = Fx::ONE_RAW;
 
-    /// What a maker of `recipe` that sells at `cell` plans: as the others of its recipe there, or
+    /// What a maker of `recipe` that sells at `cell` plans: as the others there (`plan_there`), or
     /// as the busiest maker of the cell. One that makes machines does not wait for what else the
     /// cell sells (era change N3).
     pub fn plan_of(&self, db: &GameDatabase, cell: usize, recipe: usize) -> i64 {
-        match self.by_recipe.get(&(cell as i32, recipe as u32)) {
-            Some(own) => own.plan,
-            None if db.machine_output(recipe).is_some() => Self::START_PLAN,
+        let first = || match db.machine_made(recipe) {
+            Some(_) => Self::START_PLAN,
             None => self.plan[cell],
-        }
+        };
+        self.plan_there(db, cell, recipe).unwrap_or_else(first)
     }
 
-    /// Whether the rows by recipe are of these markets and of `recipes`, and no plan is below
-    /// nothing.
+    /// The plan of the makers of `recipe` at `cell`, else of the busiest who make the same machine
+    /// by another; `None` where there are neither.
+    pub(crate) fn plan_there(&self, db: &GameDatabase, cell: usize, recipe: usize) -> Option<i64> {
+        let cell = cell as i32;
+        if let Some(own) = self.by_recipe.get(&(cell, recipe as u32)) {
+            return Some(own.plan);
+        }
+        let machine = db.machine_made(recipe)?;
+        let rows = self.by_recipe.range((cell, 0)..=(cell, u32::MAX));
+        let alike =
+            rows.filter(|(&(_, other), _)| db.machine_made(other as usize) == Some(machine));
+        alike.map(|(_, makers)| makers.plan).max()
+    }
+
+    /// Whether the rows by recipe are of these markets and of `recipes`, and every plan is between
+    /// nothing and full capacity.
     pub(crate) fn rows_are_sound(&self, recipes: usize) -> bool {
         let is_row = |&(cell, recipe): &(i32, u32)| {
             let is_cell = usize::try_from(cell).is_ok_and(|cell| cell < self.plan.len());
             is_cell && (recipe as usize) < recipes
         };
-        let planned = |own: &RecipePlan| own.plan >= 0 && own.used >= 0;
-        self.by_recipe.keys().all(is_row) && self.by_recipe.values().all(planned)
+        let is_share = |share: &i64| (0..=Fx::ONE_RAW).contains(share);
+        let planned = |own: &RecipePlan| is_share(&own.plan) && is_share(&own.used);
+        self.plan.iter().all(is_share)
+            && self.by_recipe.keys().all(is_row)
+            && self.by_recipe.values().all(planned)
     }
 
     pub fn new(cells: usize) -> Self {
@@ -315,6 +332,10 @@ impl Component for DemandForecast {
         for _ in 0..count {
             let key = (r.read_i32()?, r.read_u32()?);
             let (plan, used) = (r.read_i64()?, r.read_i64()?);
+            let last = self.by_recipe.last_key_value();
+            if last.is_some_and(|(&last, _)| last >= key) {
+                return Err(IoError::InvalidLength);
+            }
             self.by_recipe.insert(key, RecipePlan { plan, used });
         }
         Ok(())

@@ -87,8 +87,9 @@ impl FacilityTable {
         &db.facilities[self.def_index[f] as usize]
     }
 
-    /// Whether the type of every row has the method the row runs.
-    pub(crate) fn methods_are_sound(&self, db: &GameDatabase) -> bool {
+    /// Whether the type of every row has the method the row runs, and none was taken up after
+    /// `turn`.
+    pub(crate) fn methods_are_sound(&self, db: &GameDatabase, turn: i32) -> bool {
         let has = |(&def, &era): (&i32, &u8)| {
             let def = usize::try_from(def)
                 .ok()
@@ -96,6 +97,7 @@ impl FacilityTable {
             def.is_some_and(|def| def.methods.iter().any(|method| method.era == era))
         };
         self.def_index.iter().zip(&self.method).all(has)
+            && self.method_turn.iter().all(|&taken_up| taken_up <= turn)
     }
 
     /// Facility `f` works by the method of `era` from `turn` on.

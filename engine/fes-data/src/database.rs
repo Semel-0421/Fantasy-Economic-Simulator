@@ -166,6 +166,12 @@ impl GameDatabase {
         self.recipes[recipe].outputs.iter().position(is_machine)
     }
 
+    /// The machine a recipe makes, as a base good.
+    pub fn machine_made(&self, recipe: usize) -> Option<i32> {
+        let output = self.machine_output(recipe)?;
+        Some(self.recipes[recipe].outputs[output].good.base_index())
+    }
+
     /// The research nodes of eras 2 to the last one held, in file order.
     pub fn techs(&self) -> &[Tech] {
         &self.techs

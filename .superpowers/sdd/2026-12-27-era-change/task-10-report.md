@@ -2,6 +2,42 @@
 
 Commit `c542d9f9`, parent `8cf42a85`. `origin/rust-port` held nothing new to merge. Model: Opus.
 
+## After the review of package C (commit `8f488471`)
+
+1. **A loss is not a price to pay for** (finding 1): the present method counts at no less than 0. The upkeep stays whole on both sides; the
+   comment at `gain_at` now says why (hands saved in a full market are no gain, M2), not that an idle workshop pays it.
+2. **One measure for both methods** (finding 2): the present method is used whole from `investment_min_plan` on, else at its plan; another one
+   whole from there on by its own plan, else for the units of today. `Look::today` holds the recipe, its place and its use.
+   This is the lead's new last sentence of decision 10; **the plan's text still has the old one**, I did not touch it. Decision 1 below ("the
+   present one at its plan") is overtaken by it.
+3. **A workshop that pays for itself** (finding 3): the start of its books moves with the coins. With a group as payer nothing moves.
+4. **Shares of a week** (finding 4): counted before the first change of the week, if nobody asked before.
+5. **The plan of a cell** (finding 5): `Makers::sells` is the plan for the first output alone where the makers run for machines; it goes to
+   `plan`, the machine's own plan stays in `by_recipe`.
+
+**One reading to confirm.** "Old quantity" in the rule of finding 2 is what a run of the present method *sells*, not all it makes. The two
+differ only for a maker of machines: a smith of era 2 makes 12 hand tools beside its gears, and `unit_margin` counts them only while their
+market has room. Read as "makes", the older method would count at full use for 8 hand tools that lie unsold today, though finding 5 has just
+made their plan low. It follows the test the order names ("those the workshop sells today"). `what_lies_unsold_today_is_not_sold_by_an_older_method`
+holds it; to undo it, count the outputs in `Today::sells`.
+
+No repair conflicts with a rule of the design that I can see.
+
+| Check | Result |
+|---|---|
+| `eras`, `investment`, `machines`, `production::seed`, `method_review`, `method_change`, `methods`, `era_founding`, `eras_shut`, `usual_prices` | 203 run, 203 passed |
+| `forecast` and `old_save`, as neighbours of findings 5 and 8 | 31 run, 31 passed |
+| Findings 1 to 5 and 8 taken out again in one build, `eras::review`, `eras::change`, `method_review` and the new test of `methods` | 38 run, 12 failed: every new test, nothing else |
+| fmt, clippy (all targets, all features) | clean |
+
+The new tests: `a_smaller_loss_is_no_gain` (1); `a_new_method_sells_the_units_of_today_below_the_least_plan`,
+`both_methods_count_whole_from_the_least_plan_on`, `a_worse_method_is_no_gain_at_any_plan`, `what_lies_unsold_today_...` (2);
+`a_workshop_that_pays_keeps_its_profit`, `a_workshop_that_pays_for_itself_had_no_bad_year` (3, the second with the tax, in week 30 and in the
+week of the tax); `a_change_does_not_move_the_shares_of_its_week` (4); `methods::the_plan_of_a_cell_is_that_of_its_good` (5).
+`a_full_market_gives_no_gain_from_more_of_the_same` follows the new rule. The set-up `toolsmith` moved to `testing/eras.rs`, two files use it.
+
+The numbers under "For the balancing list" were read by the old rule and were not read again.
+
 ## What was built
 
 - `agents/eras/review.rs`: `MethodReviewSystem` (`agents.method_review`, Finance, `LATE + 14`). It returns at once when the last era is 1.

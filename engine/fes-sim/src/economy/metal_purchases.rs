@@ -158,15 +158,6 @@ pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Ne
     }
 }
 
-impl PreemptBudget {
-    /// Leaves these coins of each nation's wallet alone as well.
-    fn hold_back(&mut self, coins: &[i64]) {
-        for (floor, coins) in self.floor.iter_mut().zip(coins) {
-            *floor += coins;
-        }
-    }
-}
-
 /// Zeros for a nation that is suspended.
 pub fn preempt_budget(world: &WorldState, services: &Services) -> PreemptBudget {
     let mut budget = PreemptBudget::default();
@@ -188,7 +179,8 @@ fn digs_for(world: &WorldState, db: &GameDatabase, facility: usize) -> Option<(u
 }
 
 /// G5a: what each nation wants of coin metal this week, as units of each of its mines, by facility;
-/// nothing for a nation that is suspended. `allowances` are the weekly caps of the mines.
+/// nothing for a nation that is suspended. `allowances` are the weekly caps of the mines. The lords'
+/// parts of the week's tolls, still in the wallets, buy nothing.
 pub fn crown_shares(
     world: &WorldState,
     services: &Services,
@@ -206,12 +198,13 @@ pub fn crown_shares(
             mines.entry(nation).or_default().push((f, mine));
         }
     }
+    let unpaid = unpaid_parts(world, services);
     let mut shares = BTreeMap::new();
     for (nation, mines) in mines {
         if purchases_suspended(world, nation) {
             continue;
         }
-        let wallet = world.get::<BankState>().reserve[nation];
+        let wallet = world.get::<BankState>().reserve[nation] - unpaid[nation];
         let spendable = (wallet - budget.floor[nation]).max(0);
         let (rows, terms): (Vec<_>, Vec<_>) = mines.into_iter().unzip();
         let units = crown_shares_of(budget.gap_value[nation], spendable, &terms);
@@ -221,7 +214,7 @@ pub fn crown_shares(
 }
 
 /// Before production: a new year's figures, the budgets (P2, P3b) and what the mines dig for their
-/// crowns (G5a). The lords' parts of the week's tolls are still in the wallets.
+/// crowns (G5a).
 pub(crate) fn open_metal_week(
     world: &mut WorldState,
     services: &Services,
@@ -237,8 +230,7 @@ pub(crate) fn open_metal_week(
     let pieces = goods
         .filter(|&item| is_piece(world, item))
         .filter_map(|item| Some((item, metal_content(world, item)?)));
-    let mut budget = preempt_budget(world, services);
-    budget.hold_back(&unpaid_parts(world, services));
+    let budget = preempt_budget(world, services);
     MetalWeek {
         pieces: pieces.collect(),
         goods: metal_goods(&services.database),

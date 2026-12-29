@@ -25,6 +25,7 @@ use crate::agents::local_rule::toll::refresh_tolls;
 use crate::agents::private_banks::resolution::resting;
 use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::agents::travel_costs::TravelCosts;
+use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::{
     DevelopmentState, GroupTable, LodState, MerchantTripStats, PolicyState, PrivateBanks,
     PurseState,
@@ -72,6 +73,7 @@ struct Caches {
     coin_rate: Vec<i64>,
     continent_index: Vec<i64>,
     node_insurer: Vec<i32>,
+    guild_offers: GuildOffers,
     dealer: Vec<i32>,
     insurers_for_groups: Option<usize>,
 }
@@ -235,6 +237,10 @@ impl MerchantSystem {
             field(
                 "MerchantSystem.caches.node_insurer",
                 self.caches.node_insurer.iter().map(|&x| x as i64).collect(),
+            ),
+            field(
+                "MerchantSystem.caches.guild_offers",
+                self.caches.guild_offers.live_values(),
             ),
             field(
                 "MerchantSystem.caches.dealer",
@@ -723,8 +729,11 @@ impl MerchantSystem {
 }
 
 impl Caches {
-    /// C# caches the insuring guild per node, keyed on the group count (groups are only added).
+    /// What the guilds ask changes each week; which guild a node has, only with the group count
+    /// (groups are only added).
     fn refresh_insurers(&mut self, ctx: &SimContext) {
+        let rules = &ctx.services.database.config.dispositions;
+        self.guild_offers = GuildOffers::now(&ctx.world, rules);
         let groups = ctx.world.get::<GroupTable>();
         if self.insurers_for_groups == Some(groups.count()) {
             return;
@@ -769,6 +778,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         node_port: &statics.node_port,
         route_toward: &statics.route_toward,
         node_insurer: &caches.node_insurer,
+        guild_offers: &caches.guild_offers,
         coin_rate: &caches.coin_rate,
         out_start: &routes.out_start,
         out_count: &routes.out_count,

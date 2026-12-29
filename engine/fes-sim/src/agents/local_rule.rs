@@ -282,10 +282,10 @@ fn covers_keep(world: &WorldState, config: &SimulationConfig, house: i32) -> boo
 }
 
 /// By a place or land in which a road starts: where such roads lead.
-type Roads = BTreeMap<i32, BTreeSet<i32>>;
+pub(crate) type Roads = BTreeMap<i32, BTreeSet<i32>>;
 
 /// `land_of` a node: what is its neighbour.
-fn roads_between(routes: &RouteTable, land_of: impl Fn(i32) -> i32) -> Roads {
+pub(crate) fn roads_between(routes: &RouteTable, land_of: impl Fn(i32) -> i32) -> Roads {
     let mut roads = Roads::new();
     for (&from, &to) in routes.from.iter().zip(&routes.to) {
         roads.entry(land_of(from)).or_default().insert(land_of(to));

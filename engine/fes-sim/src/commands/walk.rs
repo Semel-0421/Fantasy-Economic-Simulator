@@ -3,7 +3,6 @@ pub(crate) mod rules;
 pub(crate) mod week;
 
 use super::support::{fail_code, local_continent, player};
-use super::travel::pay_premium;
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::local_rule::toll::count_toll;
 use crate::agents::money_ledger::state_account;
@@ -185,7 +184,7 @@ impl QueuedWalk {
     }
 }
 
-/// Pays the people of the settlement last left, the insurer there, and each toll to its nation.
+/// Pays the people of the settlement last left, and each toll to its nation; not the insurance.
 pub(crate) fn pay_bill(ctx: &mut SimContext, bill: &Bill) {
     let (node, turn) = (player(ctx).node, ctx.turn());
     let nodes = ctx.services.get::<NodeTable>();
@@ -197,7 +196,6 @@ pub(crate) fn pay_bill(ctx: &mut SimContext, bill: &Bill) {
         bill.carriage + bill.base_fee + bill.guards,
         TransferKind::Fee,
     );
-    pay_premium(&mut ctx.world, nodes, node, bill.insurance);
     for &Toll { node, coins } in &bill.tolls {
         let currency = nodes.continent[node as usize];
         let payer = Account::Player(currency);

@@ -54,6 +54,7 @@ mod forecast_output_market;
 mod fresh_first;
 mod full_run;
 mod fullscale_tags;
+mod guild_insurance;
 mod history_events;
 mod household_reach;
 mod houses_consume;

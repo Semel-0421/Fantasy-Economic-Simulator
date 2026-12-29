@@ -81,6 +81,8 @@ mod raids {
         CarriageAssignment, CarriageTerms, Loss, LossCause, RiskTerms, SettlementStatus,
     };
     use crate::agents::merchants::job::JobPlaces;
+    use crate::agents::regional_guilds::{guild_region, GuildIndex};
+    use crate::agents::trade_books::TradeBooks;
     use crate::agents::{CargoTable, ContractTable};
     use crate::stats::losses::CarryingLossCause;
     use crate::stats::{Record, TransferKind};
@@ -255,7 +257,7 @@ mod raids {
             x,
         };
         job.s.cash[a] = 10_000_000;
-        let insurer = job.insurer(trip.node);
+        let insurer = job.insurer(a, (trip.node, trip.route), 1_000).0;
         match insurer {
             Account::Group(id) => job.s.group_cash[id as usize] = 10_000_000,
             Account::Households(id) => job.s.household_cash[id as usize] = 10_000_000,
@@ -298,7 +300,7 @@ mod raids {
                 job.depart(a, node, route);
                 let vehicle = usize::from(job.g.vehicle[a]);
                 (
-                    job.insurer(node),
+                    job.insurer(a, (node, route), 1_000).0,
                     job.g.vehicle_premium[vehicle],
                     job.r.clone(),
                 )
@@ -417,7 +419,11 @@ mod raids {
             let factor = job.g.vehicle_premium[usize::from(job.g.vehicle[a])];
             let premium =
                 Fx::mul_int_raw(Fx::mul_int_raw(60_000, job.r.insurance_premium_raw), factor);
-            (job.insurer(node), job.household(node), premium)
+            (
+                job.insurer(a, (node, trip.route), premium).0,
+                job.household(node),
+                premium,
+            )
         });
         let records = rig.sim.world().journal.records();
         for (kind, payee, amount) in [
@@ -476,7 +482,7 @@ mod raids {
             let before = job.x.trip_stats[13];
             job.depart(a, node, route);
             (
-                job.insurer(node),
+                job.insurer(a, (node, route), 1_000).0,
                 job.x.trip_stats[13] - before,
                 job.r.clone(),
             )
@@ -524,7 +530,7 @@ mod raids {
         let (insurer, currency, turn) = with_raid_job(&mut rig, &trip, raid_rules, |job, a| {
             job.add_cargo(a, good, own_lot(60, group, node));
             job.s.group_cash[trip.group as usize] = 100_000;
-            let insurer = job.insurer(node);
+            let insurer = job.insurer(a, (node, route), 1_000).0;
             // The premium alone does not cover the claim.
             match insurer {
                 Account::Group(guild) => job.s.group_cash[guild as usize] = 0,
@@ -585,7 +591,7 @@ mod raids {
         let insurer = with_raid_job(&mut rig, &trip, fee_rules, |job, a| {
             job.add_cargo(a, good, own_lot(60, group, node));
             job.s.group_cash[trip.group as usize] = 100_000;
-            let insurer = job.insurer(node);
+            let insurer = job.insurer(a, (node, route), 1_000).0;
             // Too deep in debt for the premium to pay any of the claim.
             let coins = if late { -RICH } else { RICH };
             match insurer {
@@ -629,6 +635,117 @@ mod raids {
     #[test]
     fn a_claim_abroad_costs_and_brings_the_same_a_week_later() {
         assert_eq!(claim_abroad(true), claim_abroad(false));
+    }
+
+    /// The row is a member of a guild abroad that asks 700 permille; the exchange has `reserve` of
+    /// its coins, each worth two at home. Returns that guild's row.
+    fn member_of_a_guild_abroad(rig: &mut Rig, trip: &Trip, reserve: i64) -> usize {
+        let ctx = rig.sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let home = nodes.continent[trip.node as usize];
+        let groups = ctx.world.get_mut::<GroupTable>();
+        let coin = |guild: usize| nodes.continent[groups.node[guild] as usize];
+        let guild = (0..groups.count())
+            .find(|&group| groups.is_merchant_guild(group) && coin(group) != home)
+            .expect("a second currency area");
+        let foreign = coin(guild) as usize;
+        groups.cash[guild] = 10_000_000;
+        let rates = &mut ctx.world.get_mut::<CurrencyState>().exchange_rate;
+        rates[home as usize] = Fx::from_permille(500);
+        rates[foreign] = Fx::ONE;
+        rig.system.caches.prepare_coins(ctx);
+        let reserves = &mut ctx.world.get_mut::<BankState>().international_reserve;
+        reserves[home as usize] = 100_000_000;
+        reserves[foreign] = reserve;
+        ctx.world.get_mut::<TradeBooks>().premium_step[guild] = 3;
+        ctx.world.get_mut::<AgentTable>().association[rig.group] = guild as i32;
+        rig.system.caches.refresh_insurers(ctx);
+        guild
+    }
+
+    #[test]
+    fn a_guild_abroad_takes_the_premium_and_pays_the_claim_through_the_turn_budget() {
+        let mut rig = Rig::new();
+        let trip = prepare(&mut rig);
+        let abroad = member_of_a_guild_abroad(&mut rig, &trip, 100_000_000);
+        let guild = Account::Group(abroad as i32);
+        let row = Account::Merchant(rig.group as i32);
+        let (route, good, node) = (trip.route, trip.good, trip.node);
+        let premium = with_raid_job(&mut rig, &trip, raid_rules, |job, a| {
+            job.add_cargo(a, good, own_lot(60, row, node));
+            let factor = job.g.vehicle_premium[usize::from(job.g.vehicle[a])];
+            let premium =
+                Fx::mul_int_raw(Fx::mul_int_raw(60_000, job.r.insurance_premium_raw), factor);
+            let own = (guild, premium * 700 / 1_000);
+            assert_eq!(job.insurer(a, (node, route), premium), own);
+            job.depart(a, node, route);
+            own.1
+        });
+        let journal = &rig.sim.world().journal;
+        let spent = |payer, kind| -> i64 {
+            let own = journal.records().iter();
+            let own =
+                own.filter(|r| r.payer == payer && [kind, TransferKind::FxFee].contains(&r.kind));
+            own.map(|r| r.amount).sum()
+        };
+        let cost = spent(row, TransferKind::Premium);
+        assert!(
+            (premium - 1..=premium).contains(&cost),
+            "{cost} of {premium}"
+        );
+        assert!(paid(journal.records(), TransferKind::Premium, guild) > 0);
+        // 80% of a loss of 18 units at 1,000, in the guild's coin.
+        let unpaid = journal
+            .accruals()
+            .iter()
+            .filter(|entry| entry.payer == guild);
+        let unpaid: i64 = unpaid.map(|entry| entry.amount).sum();
+        assert_eq!(spent(guild, TransferKind::Claim) + unpaid, 7_200);
+        assert!(paid(journal.records(), TransferKind::Claim, row) > 13_000);
+    }
+
+    #[test]
+    fn the_guild_of_either_end_insures_the_trip() {
+        let mut rig = Rig::new();
+        let trip = prepare(&mut rig);
+        let ctx = rig.sim.context_mut();
+        let nodes = ctx.services.get::<NodeTable>();
+        let routes = ctx.services.get::<RouteTable>();
+        let guilds = GuildIndex::of(ctx.world.get());
+        let guild_at = |node: i32| guilds.merchants(guild_region(nodes, node)).unwrap();
+        let route = (0..routes.from.len()).find(|&route| {
+            let ends = [routes.from[route], routes.to[route]];
+            let [from, to] = ends.map(|node| nodes.continent[node as usize]);
+            from == to && guild_at(ends[0]) != guild_at(ends[1])
+        });
+        let route = route.expect("a road between two regions of a nation");
+        let node = routes.from[route];
+        let ends = [node, routes.to[route]].map(guild_at);
+        ctx.world.get_mut::<AgentTable>().association[rig.group] = -1;
+        for cheap in ends {
+            let ctx = rig.sim.context_mut();
+            for guild in ends {
+                ctx.world.get_mut::<GroupTable>().cash[guild as usize] = 10_000_000;
+                let step = 1 + 2 * i8::from(guild == cheap);
+                ctx.world.get_mut::<TradeBooks>().premium_step[guild as usize] = step;
+            }
+            rig.system.caches.refresh_insurers(ctx);
+            let insurer = with_raid_job(&mut rig, &trip, raid_rules, |job, a| {
+                job.insurer(a, (node, route as i32), 1_000)
+            });
+            assert_eq!(insurer, (Account::Group(cheap), 700));
+        }
+    }
+
+    #[test]
+    fn a_guild_abroad_that_no_coin_reaches_does_not_insure() {
+        let mut rig = Rig::new();
+        let trip = prepare(&mut rig);
+        let abroad = member_of_a_guild_abroad(&mut rig, &trip, 0);
+        let insurer = with_raid_job(&mut rig, &trip, raid_rules, |job, a| {
+            job.insurer(a, (trip.node, trip.route), 1_800)
+        });
+        assert!(matches!(insurer, (Account::Group(near), 1_800) if near != abroad as i32));
     }
 
     #[test]

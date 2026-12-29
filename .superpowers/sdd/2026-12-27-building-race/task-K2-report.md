@@ -77,3 +77,31 @@ Do other systems I added stand between Commands and `agents.toll_parts` and spen
 Not mine, looked at in passing: `agents.production` holds the parts back since the third repair of Tasks 7 and 8. `agents.debt_service` runs before the commands, when last week's parts are paid.
 
 **Checks:** `site_week`, `lord_toll`, `lord_works` and `sites::tests`: 69 run, 69 passed. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.
+
+## Repair: one purse, one continent
+
+**Bids.** `SiteWeek::supply` only notes what is missing (payer, place, cell, cost, units). `leave_bids` goes through the notes once every site has bought and built, in the order the sites were served, with a running sum of what each payer's bids already take. So all bids of a builder come to no more than what its purse holds after everything its sites bought and paid that week. A site given up that week leaves no bid. `purse_left` is now a free function that buying and bidding share; the player's branch is never below 0.
+
+A player with deposits in two nations: the sum runs over the one `Account::Player` of the continent, so a deposit that pays for one place also counts against the other. That bids too little, never too much.
+
+**Saves.** `sites_fit` also asks that the `from` of every site is a settlement (`SettlementLand::tile_of`) and that the site of a nation lies on the nation's continent. Checked against every place that opens a site:
+
+| Opens a site | Its `from` |
+|---|---|
+| `state_projects/on_tiles::begin_work`, farm or mine | a node of `PurseState::nation_nodes` with free land in `FreeLand::by_place`, which holds settlements only |
+| the same, harbour | a port of the nation |
+| the same, road or highway | the end of a route whose two ends float the nation's coins |
+| `local_rule/works` | the seat of the house (`houses_fit`) |
+| `commands/places`, the player's road | the end of a route |
+
+`nation_nodes` and `node_float` come from the parents on the map, and a node has the continent of its parent. Foreign rule and provinces that change hands move `NobleState::city_holder`, never these. In the free and the full data every port and every end of a written route is a city or a village, and each city and village has its tile (counted in the files).
+
+**Small.** The comment and the test name speak of the number, not of age: `the_lower_number_at_a_place_buys_first` was `the_older_site_of_a_place_buys_first`. The rule is the same.
+
+**Tests**, all in `site_week`: `one_purse_backs_the_bids_for_all_goods` (also a purse above 0 that pays a part), `two_sites_do_not_bid_with_the_same_coins` (the bids, and who gets the goods), `the_wages_of_the_week_are_not_bid_with_again`, `a_site_given_up_leaves_no_bid`, `a_player_in_debt_takes_no_bid_of_others_away`, `a_state_builds_only_where_its_coins_are_spent`. All six failed on the old code. The wages test failed there on its own set-up, which I corrected; with the bids put back into each site's own turn it fails on the bids, and so does the one of the two sites. With the settlement taken out of `sites_fit` the save test fails on that line.
+
+**Older tests touched:** the one renamed. Its set-up now uses the shared helper; its figures are the same.
+
+**Checks:** `site_week`, `site_bill`, `sites::tests` and `household_cash::tests` (the last for the commit after this one): 38 run, 38 passed. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.
+
+**May turn red elsewhere:** tests that count on `input_bid` of a cell where a builder has two sites or lacks two goods, and saves written by hand with a site at a node that is no settlement. I know of none.

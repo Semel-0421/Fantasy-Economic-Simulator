@@ -9,7 +9,7 @@ use fes_sim::agents::buildings::BuildingState;
 use fes_sim::agents::discontent::{causes, collected, moved, target, Causes, Discontent};
 use fes_sim::agents::local_rule::LocalRule;
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::{BankState, FacilityTable, IncomeTaxState, MigrationState};
+use fes_sim::agents::{BankState, FacilityTable, IncomeTaxState};
 use fes_sim::agents::{NobleState, PolicyState};
 use fes_sim::economy::HouseholdState;
 use fes_sim::views::{settlement, DiscontentView};
@@ -25,13 +25,17 @@ const NONE: Causes = Causes {
 };
 
 /// Six places of a thousand people, all with work, under customary tolls. No system runs.
-struct Land {
-    sim: Simulation,
+pub(crate) struct Land {
+    pub(crate) sim: Simulation,
 }
 
 impl Land {
-    fn new() -> Self {
-        let rows = ["migration.jobs_per_facility_level,300"];
+    pub(crate) fn new() -> Self {
+        Self::with(&[])
+    }
+
+    pub(crate) fn with(rows: &[&str]) -> Self {
+        let rows = [&["migration.jobs_per_facility_level,300"], rows].concat();
         let mut land = Self {
             sim: systems_of(&LandMap::new(&rows), &[]),
         };
@@ -44,11 +48,11 @@ impl Land {
         land
     }
 
-    fn at(&self, place: &str) -> i32 {
+    pub(crate) fn at(&self, place: &str) -> i32 {
         node(&self.sim, place)
     }
 
-    fn world(&mut self) -> &mut WorldState {
+    pub(crate) fn world(&mut self) -> &mut WorldState {
         &mut self.sim.context_mut().world
     }
 
@@ -60,7 +64,7 @@ impl Land {
     }
 
     /// As many as find work on the building sites, where each earns one coin.
-    fn hired(&mut self, place: &str, hands: i64) {
+    pub(crate) fn hired(&mut self, place: &str, hands: i64) {
         let place = self.at(place) as usize;
         self.world().get_mut::<BuildingState>().wages_week[place] = hands;
     }
@@ -79,22 +83,22 @@ impl Land {
         self.world().get_mut::<PolicyState>().toll_step[nation as usize] = step;
     }
 
-    fn set_figure(&mut self, place: &str, figure: i32) {
+    pub(crate) fn set_figure(&mut self, place: &str, figure: i32) {
         let place = self.at(place) as usize;
         self.world().get_mut::<Discontent>().figure[place] = figure;
     }
 
-    fn figure(&self, place: &str) -> i32 {
+    pub(crate) fn figure(&self, place: &str) -> i32 {
         self.sim.world().get::<Discontent>().figure[self.at(place) as usize]
     }
 
-    fn causes(&self, place: &str) -> Causes {
+    pub(crate) fn causes(&self, place: &str) -> Causes {
         let ctx = self.sim.context();
         causes(&ctx.world, &ctx.services, self.at(place))
     }
 
     /// Plays the week `turn`, by default the last one of a quarter.
-    fn close(&mut self, turn: i32) {
+    pub(crate) fn close(&mut self, turn: i32) {
         set_turn(&mut self.sim, turn);
         self.sim.step().unwrap();
     }
@@ -275,6 +279,11 @@ fn a_wrong_figure_is_refused() {
     let west = land.at(WEST) as usize;
     land.world().get_mut::<Discontent>().met_seen[west] = -1;
     assert!(load(&land).is_err());
+    land.world().get_mut::<Discontent>().met_seen[west] = 0;
+    for wrong in [-1, 1_001] {
+        land.world().get_mut::<Discontent>().pull[west] = wrong;
+        assert!(load(&land).is_err(), "pull {wrong}");
+    }
 }
 
 #[test]
@@ -303,8 +312,7 @@ fn the_settlement_shows_the_figure_and_its_causes() {
     land.set_figure(VILLAGE, 1_000);
     let bound = seen_from(&mut land, village);
     assert_eq!((bound.figure, bound.collected_permille), (1_000, 1_000));
-    let free = &mut land.world().get_mut::<MigrationState>().free_share;
-    free[village as usize] = Fx::ONE_RAW;
+    land.world().get_mut::<Discontent>().free[village as usize] = true;
     assert_eq!(seen_from(&mut land, village).collected_permille, 500);
 }
 

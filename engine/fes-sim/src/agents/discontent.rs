@@ -3,6 +3,7 @@
 //! nor what was collected.
 use super::columns::{read_col, write_col};
 use super::intermediation::state::{Reader, Wire, Writer};
+use super::investing::permille;
 use super::local_rule::LocalRule;
 use super::migration::MigrationState;
 use super::migration_system::count_jobs;
@@ -26,7 +27,7 @@ pub struct Causes {
     pub want: i64,
     /// The steps of the tolls above the customary ones.
     pub burden: i64,
-    /// How many have no work.
+    /// How many have no work; for a village with bound people, how much better the best town pays.
     pub work: i64,
 }
 
@@ -37,20 +38,29 @@ pub struct Discontent {
     /// By place: the year's necessities met and wanted when the quarter began.
     pub met_seen: Vec<i64>,
     pub wanted_seen: Vec<i64>,
+    /// By place: whether all people were free when the last quarter closed. Only there does the
+    /// figure cut a tax.
+    pub free: Vec<bool>,
+    /// By place, 0 to 1,000: how much better than the village the best town paid when the year
+    /// began, as a part of its pay.
+    pub pull: Vec<i32>,
 }
 
 impl Discontent {
-    pub fn new(places: usize) -> Self {
+    pub fn new(state: &MigrationState) -> Self {
+        let places = state.free_share.len();
         Self {
             figure: vec![0; places],
             met_seen: vec![0; places],
             wanted_seen: vec![0; places],
+            free: state.all_free().collect(),
+            pull: vec![0; places],
         }
     }
 
     fn is_sound(&self) -> bool {
         let mut seen = self.met_seen.iter().chain(&self.wanted_seen);
-        let mut figures = self.figure.iter();
+        let mut figures = self.figure.iter().chain(&self.pull);
         seen.all(|&sum| sum >= 0) && figures.all(|&figure| (0..=MOST as i32).contains(&figure))
     }
 }
@@ -70,6 +80,20 @@ pub fn moved(figure: i32, target: i32) -> i32 {
     figure + if way / 4 == 0 { way.signum() } else { way / 4 }
 }
 
+/// How fast bound people become free at that figure, in thousandths of the customary pace.
+pub fn pace(figure: i32, rules: &RegionalRules) -> i64 {
+    let least = rules.migration_pace_least_permille;
+    let range = rules.migration_pace_most_permille - least;
+    least + range * i64::from(figure) / MOST
+}
+
+/// `share`, by which bound people become free in a year, at the pace of the village.
+pub(crate) fn at_pace(world: &WorldState, rules: &RegionalRules, village: i32, share: Fx) -> Fx {
+    let books = world.try_get::<Discontent>();
+    let pace = books.map_or(MOST, |books| pace(books.figure[village as usize], rules));
+    Fx::from_raw(permille(share.raw(), pace))
+}
+
 /// The part of a tax that is collected, in millionths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TaxPart(i32);
@@ -81,22 +105,15 @@ impl TaxPart {
         Self((MOST * 1000 - i64::from(figure) * cut_permille) as i32)
     }
 
-    /// The part at a place: all of it in a village that is not wholly free.
-    pub(crate) fn at(
-        world: &WorldState,
-        nodes: &NodeTable,
-        rules: &RegionalRules,
-        node: i32,
-    ) -> Self {
-        let Some(books) = world.try_get::<Discontent>() else {
-            return Self::WHOLE;
-        };
+    /// The part at a place: all of it in a village whose people were not all free when the quarter
+    /// began.
+    pub(crate) fn at(world: &WorldState, rules: &RegionalRules, node: i32) -> Self {
         let place = node as usize;
-        let is_village = nodes.level_of(node) == WorldLevel::Village;
-        if is_village && world.get::<MigrationState>().free_share[place] < Fx::ONE_RAW {
-            return Self::WHOLE;
-        }
-        Self::of_figure(books.figure[place], rules.discontent_cut_permille)
+        let books = world.try_get::<Discontent>();
+        let books = books.filter(|books| books.free[place]);
+        books.map_or(Self::WHOLE, |books| {
+            Self::of_figure(books.figure[place], rules.discontent_cut_permille)
+        })
     }
 
     pub(crate) fn of(self, due: i64) -> i64 {
@@ -126,7 +143,7 @@ pub fn collected(due: i64, figure: i32, cut_permille: i64) -> i64 {
 /// What is collected of `due` at a place (`TaxPart::at`).
 pub fn collected_at(world: &WorldState, services: &Services, node: i32, due: i64) -> i64 {
     let rules = &services.database.config.regional;
-    TaxPart::at(world, services.get(), rules, node).of(due)
+    TaxPart::at(world, rules, node).of(due)
 }
 
 /// Twice what is missing of a whole, in thousandths.
@@ -169,7 +186,11 @@ impl<'a> Survey<'a> {
         Causes {
             want: twice_missing(met, wanted),
             burden: self.burden(node),
-            work: twice_missing(self.jobs[place], population),
+            work: if self.world.get::<MigrationState>().is_free(node) {
+                twice_missing(self.jobs[place], population)
+            } else {
+                i64::from(books.pull[place])
+            },
         }
     }
 
@@ -252,11 +273,11 @@ pub(crate) fn close_quarter(ctx: &mut SimContext) {
             people.necessity_wanted.clone(),
         )
     };
-    *ctx.world.get_mut::<Discontent>() = Discontent {
-        figure,
-        met_seen,
-        wanted_seen,
-    };
+    let free = ctx.world.get::<MigrationState>().all_free().collect();
+    let books = ctx.world.get_mut::<Discontent>();
+    books.figure = figure;
+    (books.met_seen, books.wanted_seen) = (met_seen, wanted_seen);
+    books.free = free;
 }
 
 impl Component for Discontent {
@@ -276,12 +297,16 @@ impl Component for Discontent {
         write_col(w, &self.figure);
         write_col(w, &self.met_seen);
         write_col(w, &self.wanted_seen);
+        write_col(w, &self.free);
+        write_col(w, &self.pull);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.figure)?;
         read_col(r, &mut self.met_seen)?;
         read_col(r, &mut self.wanted_seen)?;
+        read_col(r, &mut self.free)?;
+        read_col(r, &mut self.pull)?;
         let sound = self.is_sound();
         sound.then_some(()).ok_or(IoError::InvalidLength)
     }

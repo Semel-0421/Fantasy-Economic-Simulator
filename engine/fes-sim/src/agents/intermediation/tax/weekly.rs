@@ -90,7 +90,7 @@ pub(crate) fn settle_weekly_company_tax(
         collect_arrears(world, nodes, conversion)
     });
     world.timed("company_tax/prepay", |world| {
-        fix_parts(world, nodes, rules, week, &weekly);
+        fix_parts(world, rules, week, &weekly);
         prepay(world, nodes, conversion, week, weekly)
     });
     let table = world.get_mut::<ContractTable>();
@@ -405,13 +405,7 @@ impl CompanyTaxLedger {
 
 /// A quarter pays by the city where the headquarters stand in its first week with books: neither
 /// their move nor a new figure sets its advances apart from its settlement.
-fn fix_parts(
-    world: &mut WorldState,
-    nodes: &NodeTable,
-    rules: &RegionalRules,
-    week: i32,
-    totals: &Totals,
-) {
+fn fix_parts(world: &mut WorldState, rules: &RegionalRules, week: i32, totals: &Totals) {
     let quarter = week / WEEKS_PER_QUARTER;
     for &period in totals.keys() {
         let key = TaxQuarterKey { quarter, period };
@@ -421,7 +415,7 @@ fn fix_parts(
         };
         let seat = headquarters_in(world, group).filter(|_| !known.contains_key(&key));
         if let Some(seat) = seat {
-            let part = TaxPart::at(world, nodes, rules, seat);
+            let part = TaxPart::at(world, rules, seat);
             let ledger = &mut world.get_mut::<ContractTable>().company_tax;
             ledger.parts.insert(key, part);
         }

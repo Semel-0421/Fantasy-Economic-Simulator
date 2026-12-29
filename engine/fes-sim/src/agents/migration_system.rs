@@ -1,6 +1,7 @@
 //! `agents.migration` (C# `MigrationSystem`, `Agents/Migration.cs`, DEC-079): once a year free
 //! people move from villages to towns on the expected wage gap (Harris-Todaro), bound people run
 //! away at a small rate, and nations whose towns stay short of workers enact emancipation.
+use super::discontent::{at_pace, Discontent};
 use super::facilities::FacilityTable;
 use super::labor::LaborState;
 use super::migration::MigrationState;
@@ -81,6 +82,7 @@ impl System for MigrationSystem {
             turn,
             year,
         };
+        m.forget_pulls();
         for n in 0..m.banks.nation_count(nodes) {
             m.emancipate(n as usize);
             m.migrate(n as usize);
@@ -165,9 +167,10 @@ impl Migrator<'_> {
                 continue;
             }
             let n = node as usize;
+            let yearly = self.config.migration_freed_per_year;
+            let freed = at_pace(self.world, &self.config.regional, node, yearly).raw();
             let state = self.world.get_mut::<MigrationState>();
-            state.free_share[n] =
-                Fx::ONE_RAW.min(state.free_share[n] + self.config.migration_freed_per_year.raw());
+            state.free_share[n] = Fx::ONE_RAW.min(state.free_share[n] + freed);
             if self.year >= freed_from + self.config.migration_redemption_years {
                 continue;
             }
@@ -261,6 +264,7 @@ impl Migrator<'_> {
         if best <= 0 || weights <= 0 {
             return;
         }
+        self.note_pull(v, best, here);
         let config = self.config;
         let free = self.free(village, people);
         let bound = people - free;
@@ -273,7 +277,8 @@ impl Migrator<'_> {
             config.migration_flee_share
                 * Fx::from_int(i64::from(config.migration_broken_contract_factor))
         };
-        let moving = free_moving + flee.mul_int(bound);
+        let flee = at_pace(self.world, &config.regional, village, flee);
+        let moving = free_moving + flee.mul_int(bound).min(bound);
         if moving <= 0 {
             return;
         }
@@ -287,6 +292,20 @@ impl Migrator<'_> {
         } else {
             Fx::ONE_RAW
         };
+    }
+
+    fn forget_pulls(&mut self) {
+        if let Some(books) = self.world.try_get_mut::<Discontent>() {
+            books.pull.fill(0);
+        }
+    }
+
+    /// The best town pays `gain` more than the village, where each earns `here`.
+    fn note_pull(&mut self, village: usize, gain: i64, here: i64) {
+        let pull = i128::from(gain) * 1000 / (i128::from(gain) + i128::from(here));
+        if let Some(books) = self.world.try_get_mut::<Discontent>() {
+            books.pull[village] = pull as i32;
+        }
     }
 
     fn send_to_towns(

@@ -441,6 +441,9 @@ discontent.relief_step,100
 discontent.cut_permille,500
 # [Draft] Above this figure an improver relieves a place, and holds the toll when it is the mean of his cities.
 discontent.answer_permille,300
+# [Draft] By how much the figure of a village speeds up or slows down its way out of bondage, at 0 and at 1,000.
+migration.pace_least_permille,500
+migration.pace_most_permille,2000
 # [Draft] The request board: weeks until an entry is read across the sea.
 board.sea_weeks,4
 # [Draft] Orders of households: how many a place may have open (the last one is kept for a necessity), and the part of the coins beyond one week's wants that goes into them a week.

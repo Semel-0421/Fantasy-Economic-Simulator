@@ -42,3 +42,25 @@ Tests that state an exact tax after the first quarter, or that pin the version o
 ## For R11
 
 A house now gets less tax from a discontent place; what it got is in the journal as `Tax` and `CompanyTax` to its purse.
+
+# Repair of R10: what a flow weighs a unit by
+
+**The fault.** `flow_requests.rs::source_at` took the tax of one unit, rounded for itself; `take_goods` pays the tax of the lot. The example of the lead (rate 100 permille, figure 410, reward 1,034, price 952, a hundred units) ended the program with `min > max` in `freight_margin`: one unit 81, the lot 8,221. It is 8,221 and not 8,220, since the due is rounded to the nearest coin and not down.
+
+**The rule now.** `Request::tax_of_unit` asks the same `luxury_tax` for eight times the open units and rounds the part of a unit up. The three roundings of a tax take less than three coins off a lot, and one of them adds at most half a coin, so no lot of the open units bears more a unit than that. No second formula; the payment is unchanged. In the example a unit is weighed at 83, so the source at 952 is left and one at 950 is taken.
+
+A flow now counts up to two coins a unit more than before for a luxury of households. Necessities and orders of workshops pay no tax and are weighed as before.
+
+**Tests.** `order_tax::a_flow_weighs_a_unit_by_the_tax_of_a_lot`: the example, red with the panic before; at 950 the lot pays 95,000 to the source, 8,221 tax, 179 to wage and carrier, and the coins stay. `tax_tests::no_lot_bears_more_than_a_unit_is_weighed_by`: six figures, 119 rewards, every lot from 1 to 150 units. `order_tax`, `tax_tests`, `requests_aggregate`: 23 run, 23 passed; fmt and clippy clean.
+
+**Other places looked at.** None weighs a unit and pays a lot in a way that can fall below nothing:
+
+| Place | Why not |
+|---|---|
+| `settle::pay_seller` (makers, player), `DetailedJob::pay_seller` (merchants, loads that arrive) | the seller gets the coins less the tax of the same lot; nothing else is owed out of them |
+| `job_requests.rs::weigh_source` | weighs a lot by the reward before tax, as decided; the merchant buys with its own cash |
+| `purses_systems.rs::settle_spending`, `apportion_tax` | the tax is bounded by what was paid and taken out of the seller's price |
+| `economy/markets.rs`, `agency/offer.rs`, `opening/opportunities.rs` | forecasts at the full rate; no payment follows their sum |
+| `flow_job.rs` (the ordinary flow) | pays no luxury tax |
+
+**A limit.** The bound holds for the account as it stands when the source is weighed. Were a house to pay into an order for a luxury, every lot taken in the same week would round the two parts anew, and after about ten small carriers a lot could bear a coin more. A house adds only for necessities, which pay no tax, so this cannot happen today.

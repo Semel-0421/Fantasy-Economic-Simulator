@@ -5,7 +5,7 @@ use crate::agents::columns::{read_len, Elem};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::database::GameDatabase;
 use fes_data::research::TechId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The turn of a node that is not finished.
 const OPEN: i32 = -1;
@@ -162,6 +162,30 @@ impl ResearchTree {
             && node.before.iter().all(|&tech| self.finished(nation, tech))
     }
 
+    /// The points the node still takes.
+    pub(super) fn missing(&self, db: &GameDatabase, nation: i32, tech: TechId) -> i64 {
+        db.techs()[usize::from(tech)].points - self.bar(nation, tech).points
+    }
+
+    /// How many unfinished nodes of the nation wait for this one, directly or through others.
+    pub(super) fn waiting(&self, db: &GameDatabase, nation: i32, tech: TechId) -> usize {
+        let mut behind = BTreeSet::from([tech]);
+        loop {
+            let known = behind.len();
+            let techs = (0..).zip(db.techs());
+            let waits = |before: &[TechId]| before.iter().any(|tech| behind.contains(tech));
+            let next = techs.filter(|(_, node)| waits(&node.before));
+            let next: Vec<TechId> = next.map(|(tech, _)| tech).collect();
+            behind.extend(next);
+            if behind.len() == known {
+                break;
+            }
+        }
+        behind.remove(&tech);
+        let open = behind.iter().filter(|&&tech| !self.finished(nation, tech));
+        open.count()
+    }
+
     /// The first full bar whose turn has come, by nation. One filled by gifts may wait for it.
     pub(super) fn next_full(&self, db: &GameDatabase) -> Option<(i32, TechId)> {
         (0..self.bars.len()).find_map(|i| {
@@ -196,6 +220,12 @@ impl ResearchTree {
         let (counts, of) = self.worth(tech);
         // At most `missing`: a point counts one or more.
         ((i128::from(missing) * of + counts - 1) / counts) as i64
+    }
+
+    /// The most points to work for that bring no more than `room`.
+    pub(super) fn within(&self, tech: TechId, room: i64) -> i64 {
+        let (counts, of) = self.worth(tech);
+        (i128::from(room.max(0)) * of / counts) as i64
     }
 
     /// Whether `giver` would have more than any other giver if it gave all that is missing.

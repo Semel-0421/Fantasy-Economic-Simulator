@@ -160,7 +160,7 @@ impl<'a> Owner<'a> {
     /// `None` where the nation cannot work on the node, or another giver stays ahead.
     fn node(&self, shares: &MethodShares, tech: TechId) -> Option<Prospect> {
         let (db, tree) = (&self.services.database, &self.world.get::<Research>().tree);
-        let missing = db.techs()[usize::from(tech)].points - tree.bar(self.nation, tech).points;
+        let missing = tree.missing(db, self.nation, tech);
         let giver = Giver::Group(self.group);
         let is_open = tree.open(db, self.nation, tech);
         if !is_open || !tree.can_lead(self.nation, tech, giver, missing) {

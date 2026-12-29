@@ -48,16 +48,21 @@ fn the_longer_term_gives_more_and_only_at_its_end() {
         lab.fund(owner, PLENTY);
         lab.start(house, tools, years);
         let term = i32::from(years) * 52;
+        // The state gives for the node too.
+        let given = |lab: &mut Lab| {
+            let bar = lab.research().tree.bar(0, tools);
+            bar.givers[&Giver::Group(owner)]
+        };
         lab.weeks(stopped_after.unwrap_or(term - 1));
         assert!(lab.runs(house).is_some());
         if stopped_after.is_some() {
             lab.start(house, tools, 1);
         } else {
-            assert_eq!(lab.points(0, tools), i64::from(term - 1) * 100);
+            assert_eq!(given(&mut lab), i64::from(term - 1) * 100);
             lab.week();
             assert_eq!(lab.runs(house), None);
         }
-        lab.points(0, tools)
+        given(&mut lab)
     };
     assert_eq!(points(1, None), 5_200);
     assert_eq!(points(8, None), 54_080);
@@ -379,7 +384,7 @@ fn at_era_one_alone_there_is_no_research() {
     let sections = lab.sim.world().sections();
     let section = sections.iter().find(|s| s.key == "agents.research");
     // No node, no bar, no house, no right and no royalty.
-    assert_eq!(section.expect("the section").bytes, [0; 32]);
+    assert_eq!(section.expect("the section").bytes, [0; 36]);
 }
 
 #[test]

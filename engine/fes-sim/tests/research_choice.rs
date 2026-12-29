@@ -26,15 +26,6 @@ impl Lab {
         lab
     }
 
-    /// The nation finishes all but the nodes of `trades` in `era`.
-    fn leave_open(&mut self, nation: i32, trades: &[&str], era: u8) {
-        let open: Vec<u8> = trades.iter().map(|trade| self.tech(trade, era)).collect();
-        let techs = 0..db(&self.sim).techs().len() as u8;
-        for tech in techs.filter(|tech| !open.contains(tech)) {
-            self.finish(nation, tech);
-        }
-    }
-
     /// An owner in the first nation with so many coins above its reserve, and no workshop.
     fn owner(&mut self, habit: u8, spare: i64) -> i32 {
         self.owner_in(0, habit, spare)

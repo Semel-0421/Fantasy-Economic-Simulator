@@ -19,6 +19,7 @@ mod houses;
 mod patent;
 mod rights;
 mod royalties;
+mod state;
 mod tree;
 pub(crate) use houses::{extra_permille, NewHouse, NoHouse};
 pub use houses::{Aim, House, Project, ResearchHouses};
@@ -27,6 +28,7 @@ pub use patent::{PatentKept, RightSold};
 pub use rights::{Right, Rights};
 pub(crate) use royalties::{terms_of, Dues};
 pub use royalties::{Purse, RoyaltyBooks, RoyaltyYear};
+pub use state::StateResearch;
 pub use tree::{Bar, Giver, ResearchTree};
 
 /// Version 1.
@@ -35,12 +37,15 @@ pub struct Research {
     pub tree: ResearchTree,
     pub houses: ResearchHouses,
     pub rights: Rights,
+    pub state: StateResearch,
 }
 
 impl Research {
     pub fn at_start(db: &GameDatabase, nations: usize) -> Self {
+        let tree = ResearchTree::at_start(db, nations);
         Self {
-            tree: ResearchTree::at_start(db, nations),
+            state: StateResearch::at_start(tree.nations()),
+            tree,
             houses: ResearchHouses::default(),
             rights: Rights::at_start(db.techs().len()),
         }
@@ -72,12 +77,14 @@ impl Component for Research {
         self.tree.write(w);
         self.houses.write(w);
         self.rights.write(w);
+        self.state.write(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         self.tree.read(r)?;
         self.houses.read(r)?;
-        self.rights.read(r)
+        self.rights.read(r)?;
+        self.state.read(r)
     }
 }
 
@@ -98,7 +105,8 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     };
     let is_sound = research.tree.last_group() < groups
         && research.houses.rows.iter().all(is_sound)
-        && research.rights.is_sound(&research.tree, groups);
+        && research.rights.is_sound(&research.tree, groups)
+        && research.state.is_sound(db.techs().len());
     let error = || SimError::Invalid("invalid saved research".into());
     is_sound.then_some(()).ok_or_else(error)
 }
@@ -145,12 +153,15 @@ impl System for ResearchSystem {
             research.give_gifts(&ctx.services.database);
             patent::weigh_again(ctx);
         }
-        let config = &ctx.services.database.config;
-        ResearchHouses::work(&mut ctx.world, config, turn);
+        let db = Arc::clone(&ctx.services.database);
+        if ctx.clock().is_new_year() {
+            StateResearch::choose(&mut ctx.world, &db);
+        }
+        ResearchHouses::work(&mut ctx.world, &db.config, turn);
+        StateResearch::work(&mut ctx.world, &ctx.services);
         finish_full_bars(ctx, turn);
         choice::owners_choose(ctx);
-        let rules = &ctx.services.database.config.research;
-        ResearchHouses::close_idle(&mut ctx.world, rules, turn);
+        ResearchHouses::close_idle(&mut ctx.world, &db.config.research, turn);
         Ok(())
     }
 }

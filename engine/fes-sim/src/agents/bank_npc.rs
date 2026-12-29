@@ -14,7 +14,7 @@ use super::private_banks::lender::{
     LenderId,
 };
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
-use crate::agents::merchants::coins_at_bank::own_coins;
+use crate::agents::merchants::coins_at_bank::{own_coins, top_up};
 use crate::agents::merchants::exits::credit::{note_credit_loss, Refusals};
 use crate::agents::merchants::exits::dealer_sale::DealerSale;
 use crate::economy::{markets::InventoryBasis, MarketStore};
@@ -224,6 +224,7 @@ impl Bank<'_> {
         let loans = self.world.get_mut::<NpcLoanTable>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
         let (due, owed) = (loans.due[l], loans.owed(l));
+        top_up(self.world, borrower_account(borrower), due);
         let payment = take_repayment(self.world, owed, borrower_account(borrower), due);
         let paid = payment.balance;
         repaid.add(self.world, nation, paid);

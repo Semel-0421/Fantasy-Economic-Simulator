@@ -10,6 +10,7 @@ use common::{assert_conserved, assert_saved_and_loaded, build_sample, coin_gap};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
 use fes_sim::agents::bank_npc::merchant_borrower;
+use fes_sim::agents::cargo::merchant_holder;
 use fes_sim::agents::credit::SecuredBill;
 use fes_sim::agents::facilities::OWNER_PLAYER;
 use fes_sim::agents::groups::KIND_TRADING_COMPANY;
@@ -22,16 +23,16 @@ use fes_sim::agents::merchants::traits::{AGGRESSIVE, CAUTIOUS};
 use fes_sim::agents::private_banks::deposits::{deposit, withdraw, CustodyTable};
 use fes_sim::agents::private_banks::postal::send_order;
 use fes_sim::agents::{
-    AgentTable, BillRoom, DevelopmentState, GroupTable, IncomeTaxState, LaborState, MoneyOrders,
-    NpcLoanTable, PrivateBanks, PurseState,
+    AgentTable, BillRoom, CargoTable, DevelopmentState, GroupTable, IncomeTaxState, LaborState,
+    MoneyOrders, NpcLoanTable, PrivateBanks, PurseState,
 };
 use fes_sim::clock::WEEKS_PER_YEAR;
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::national_credibility::{
     count_entrusted, update_national_credibility, GroupDeposits,
 };
-use fes_sim::economy::MarketStore;
-use fes_sim::stats::{Account, Record, TransferKind};
+use fes_sim::economy::{HouseholdState, MarketStore};
+use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable, RouteHazards, RouteTable, WorldState};
 use fes_sim::{SimClock, Simulation, System};
 
@@ -72,22 +73,64 @@ const WANDERER: [&str; 6] = [
 /// A merchant about to leave for the town: it can pay no other road.
 struct Trip {
     road: Road,
+    to: i32,
 }
 
 impl Trip {
     fn new(from: i32, coins: i64, personality: i32, rows: &[&str]) -> Self {
         let road = Road::from_place(Some(from), personality, 0, rows);
         assert_eq!(road.town, TOWN);
-        let mut trip = Self { road };
-        let services = &mut trip.road.sim.context_mut().services;
+        let mut trip = Self { road, to: TOWN };
+        trip.open_roads(from, &[TOWN, ABROAD]);
+        trip.put(|world, a| world.get_mut::<AgentTable>().cash[a] = coins);
+        trip
+    }
+
+    /// Only these roads can be paid.
+    fn open_roads(&mut self, from: i32, to: &[i32]) {
+        let services = &mut self.road.sim.context_mut().services;
         let routes = services.get_mut::<RouteTable>();
         for route in 0..routes.count() {
-            let own = routes.from[route] == from && [TOWN, ABROAD].contains(&routes.to[route]);
+            let own = routes.from[route] == from && to.contains(&routes.to[route]);
             routes.base_fee[route] = if own { 0 } else { i32::MAX };
             routes.cost_per_unit[route] = 0;
         }
-        trip.put(|world, a| world.get_mut::<AgentTable>().cash[a] = coins);
+    }
+
+    /// It stands in the town, no market has anything to sell, and the only road leads to the village.
+    fn to_village(coins: i64, personality: i32, rows: &[&str]) -> Self {
+        let mut trip = Self::new(VILLAGE, coins, personality, rows).without_goods(100);
+        trip.to = VILLAGE;
+        trip.open_roads(TOWN, &[VILLAGE]);
+        let a = trip.road.merchant;
+        let agents = trip.agents();
+        (agents.home[a], agents.node[a]) = (TOWN, TOWN);
         trip
+    }
+
+    /// Goods of its own are aboard, and nobody but the village pays for them.
+    fn with_a_load(mut self) -> Self {
+        let good = self.road.good;
+        self.put(|world, a| {
+            let load = merchant_holder(a as i32);
+            world
+                .get_mut::<CargoTable>()
+                .change(load, good, UNITS as i32);
+            let markets = world.get_mut::<MarketStore>();
+            let [town, village] =
+                [TOWN, VILLAGE].map(|node| markets.try_find_cell(node as usize, good).unwrap());
+            (markets.price[town], markets.price[village]) = (1, PRICE);
+            let people = Account::Households(Account::Households(VILLAGE).node(world));
+            let coins = 100_000_000;
+            transfer(
+                world,
+                Account::Genesis,
+                people,
+                coins,
+                TransferKind::Seeding,
+            );
+        });
+        self
     }
 
     fn laden(coins: i64) -> Self {
@@ -96,15 +139,19 @@ impl Trip {
 
     /// No market has anything to sell.
     fn empty(coins: i64, personality: i32, danger: i64) -> Self {
-        let mut trip = Self::new(AWAY, coins, personality, &WANDERER);
-        let good = trip.road.good;
-        let markets = trip.road.world().get_mut::<MarketStore>();
-        let cell = markets.try_find_cell(AWAY as usize, good).unwrap();
+        Self::new(AWAY, coins, personality, &WANDERER).without_goods(danger)
+    }
+
+    fn without_goods(mut self, danger: i64) -> Self {
+        let (good, a) = (self.road.good, self.road.merchant);
+        let node = self.agents().node[a];
+        let markets = self.road.world().get_mut::<MarketStore>();
+        let cell = markets.try_find_cell(node as usize, good).unwrap();
         for lot in markets.quote_owned(cell, Account::Genesis, i32::MAX) {
             markets.withdraw_owned(cell, lot.owner, lot.units);
         }
-        trip.endanger(danger);
-        trip
+        self.endanger(danger);
+        self
     }
 
     fn put(&mut self, change: impl FnOnce(&mut WorldState, usize)) {
@@ -169,11 +216,14 @@ impl Trip {
     }
 
     fn go(&mut self) {
+        let from = self.world().get::<AgentTable>().node[self.road.merchant];
         self.road.go();
         let agents = self.world().get::<AgentTable>();
         let a = self.road.merchant;
-        assert_eq!(agents.destination[a], TOWN, "on the road");
-        assert_eq!(agents.arrival_turn[a] - self.road.sim.turn(), WEEKS);
+        assert_eq!(agents.destination[a], self.to, "on the road");
+        if from == AWAY {
+            assert_eq!(agents.arrival_turn[a] - self.road.sim.turn(), WEEKS);
+        }
         assert_full_reserve(&self.road.sim, "on the road");
     }
 
@@ -222,6 +272,13 @@ impl Trip {
     fn leave(&mut self, coins: i64) {
         let (account, bank) = (self.account(), self.bank());
         assert_eq!(deposit(self.road.world(), account, bank, coins), coins);
+    }
+
+    /// The week it reaches the end of its road.
+    fn arrive(&mut self) {
+        let a = self.road.merchant;
+        let turn = self.agents().arrival_turn[a];
+        self.set_turn(turn);
     }
 
     /// Cash and claim, once it has taken back what it can.
@@ -273,7 +330,8 @@ fn an_empty_one_sends_an_order_when_it_fears_the_road() {
             road: 100,
             laden: false,
             branch_here: true,
-            branch_there: true,
+            inside: true,
+            post: true,
             risk: Fx::from_permille(risk),
             caution,
             fee_permille: 10,
@@ -295,6 +353,92 @@ fn an_empty_one_sends_an_order_when_it_fears_the_road() {
     let mut bold = Trip::empty(1_010, AGGRESSIVE, 10);
     bold.go();
     assert_eq!((bold.cash(), bold.orders()), (1_010, vec![]));
+}
+
+/// A branch where it goes to is not asked for: the coins wait until it stands at one again.
+#[test]
+fn it_leaves_its_coins_before_a_laden_trip_to_a_village() {
+    let mut trip = Trip::to_village(5_000, AGGRESSIVE, &HIGHWAYMEN).with_a_load();
+    trip.go();
+    let left = 5_000 - trip.paid(TransferKind::RoadToll);
+    assert_eq!((trip.cash(), trip.claim()), (0, left));
+    assert_eq!(trip.orders(), []);
+    trip.arrive();
+    assert_eq!(trip.after_taking_back(), (0, left), "no branch there");
+}
+
+#[test]
+fn what_it_left_comes_back_over_a_branch() {
+    let load = LOAD + 2 * TOLL;
+    let mut trip = Trip::new(VILLAGE, load + 5_700, AGGRESSIVE, &HIGHWAYMEN);
+    trip.leave(700);
+    trip.go();
+    let cash = trip.cash();
+    assert!(cash >= 5_000, "no branch where it stands");
+    assert_eq!((trip.claim(), trip.orders()), (700, vec![]));
+    trip.arrive();
+    assert_eq!(trip.after_taking_back(), (cash + 700, 0));
+}
+
+/// Without goods it needs its coins there: by post where the player could be paid, else in hand.
+#[test]
+fn an_order_goes_to_any_place_with_a_post_office() {
+    let mut trip = Trip::to_village(1_010, CAUTIOUS, &WANDERER);
+    trip.go();
+    assert_eq!((trip.cash(), trip.claim()), (0, 0));
+    assert_eq!(trip.orders(), [(VILLAGE, 1_000)]);
+    trip.arrive();
+    assert_eq!(trip.after_taking_back(), (1_000, 0));
+
+    let mut trip = Trip::to_village(1_010, CAUTIOUS, &WANDERER);
+    let people = trip.road.world().get_mut::<HouseholdState>();
+    people.population[VILLAGE as usize] = 0;
+    trip.go();
+    assert_eq!((trip.cash(), trip.claim()), (1_010, 0), "in hand");
+    assert_eq!(trip.orders(), []);
+}
+
+#[test]
+fn each_way_asks_for_its_own_places() {
+    let leave = |laden: bool, [branch_here, inside, post]: [bool; 3]| {
+        leave_before_trip(&TripCoins {
+            cash: 1_010,
+            road: 0,
+            laden,
+            branch_here,
+            inside,
+            post,
+            risk: Fx::ONE,
+            caution: 3,
+            fee_permille: 10,
+            loss_permille: 300,
+        })
+    };
+    assert_eq!(leave(true, [true, true, false]), Leave::Vault(1_010));
+    assert_eq!(leave(true, [false, true, true]), Leave::Hand);
+    assert_eq!(leave(true, [true, false, false]), Leave::Hand);
+    assert_eq!(leave(false, [true, true, true]), Leave::Order(1_000));
+    assert_eq!(leave(false, [true, true, false]), Leave::Hand);
+    assert_eq!(leave(false, [false, true, true]), Leave::Hand);
+}
+
+/// Robbed of all it had aboard, it goes on: the bank pays the road, and at a branch it has its
+/// coins again.
+#[test]
+fn with_empty_hands_it_goes_to_its_coins() {
+    let mut trip = Trip::new(VILLAGE, 1_000, CAUTIOUS, &WANDERER).without_goods(0);
+    trip.open_roads(VILLAGE, &[TOWN]);
+    let services = &mut trip.road.sim.context_mut().services;
+    let routes = services.get_mut::<RouteTable>();
+    let fees = routes.base_fee.iter_mut();
+    fees.filter(|fee| **fee == 0).for_each(|fee| *fee = 100_000);
+    trip.leave(1_000);
+    trip.go();
+    let fee = trip.paid(TransferKind::RouteFee) + trip.paid(TransferKind::Fee);
+    let left = trip.claim();
+    assert!(fee > 0 && left == 1_000 - fee, "the bank paid {fee}");
+    trip.arrive();
+    assert_eq!(trip.after_taking_back(), (left, 0));
 }
 
 #[test]
@@ -356,7 +500,7 @@ fn a_group_bought_or_hired_in_between_gets_its_coins() {
 }
 
 #[test]
-fn abroad_without_a_branch_or_with_an_overdue_loan_it_carries_its_coins() {
+fn abroad_away_from_a_branch_or_with_an_overdue_loan_it_carries_its_coins() {
     let carries = |mut trip: Trip, why: &str| {
         trip.road.go();
         let agents = trip.world().get::<AgentTable>();
@@ -514,20 +658,36 @@ fn a_save_with_a_false_claim_of_a_merchant_is_refused() {
     assert!(refused(stranger), "a bank keeps the coins of its nation");
 }
 
-/// Its last coins are at the bank: they pay the creditors, and nothing is left there.
-#[test]
-fn a_bankrupt_merchants_claim_joins_the_estate() {
+/// A group in a village with an old debt of `debt`, 3,000 at the bank and 500 on the way by post.
+fn indebted(debt: i64) -> Trip {
     let mut trip = Trip::laden(0);
-    trip.put(|world, a| world.get_mut::<AgentTable>().cash[a] = 3_000);
+    trip.put(|world, a| world.get_mut::<AgentTable>().cash[a] = 3_505);
+    let account = trip.account();
+    let sent = send_order(trip.road.sim.context_mut(), account, AWAY, TOWN, 500);
+    sent.expect("an order");
     trip.leave(3_000);
     trip.stand_at(VILLAGE);
     let a = trip.road.merchant;
-    common::owe_upkeep(&mut trip.road.sim, a, 60, 2_000);
+    common::owe_upkeep(&mut trip.road.sim, a, 60, debt);
     trip.road.go();
-    let settled = trip.paid(TransferKind::Wage);
-    assert_eq!(settled, 2_000, "the creditor is paid");
-    assert_eq!(trip.claim(), 0);
-    assert_full_reserve(&trip.road.sim, "after the estate");
+    assert_full_reserve(&trip.road.sim, "after the week");
+    trip
+}
+
+#[test]
+fn coins_at_the_bank_keep_a_group_from_bankruptcy() {
+    let trip = indebted(2_000);
+    assert_eq!(trip.paid(TransferKind::Wage), 2_000);
+    assert_eq!(trip.claim(), 1_000, "the rest still waits");
+    assert_eq!(trip.orders(), [(TOWN, 500)]);
+}
+
+/// All it has at the bank and on the way pays the creditors, and nothing is left there.
+#[test]
+fn a_bankrupt_merchants_coins_join_the_estate() {
+    let trip = indebted(4_000);
+    assert_eq!(trip.paid(TransferKind::Wage), 3_500);
+    assert_eq!((trip.claim(), trip.orders()), (0, vec![]));
 }
 
 #[test]
@@ -546,9 +706,26 @@ fn a_failed_bank_pays_merchants_like_the_player() {
     kit::set_capital(&mut sim, trade, capital / 20);
     kit::desk(&mut sim, |d| d.recapitalise(trade));
     assert_full_reserve(&sim, "after the failure");
-    for holder in [purse, merchant] {
-        let paid = kit::with(&mut sim, |w, _| withdraw(w, holder, trade, i64::MAX));
-        assert_eq!(paid, 1_000, "{holder:?}");
+    assert_eq!(
+        kit::with(&mut sim, |w, _| withdraw(w, purse, trade, i64::MAX)),
+        1_000
+    );
+    let Account::Merchant(row) = merchant else {
+        panic!("a merchant")
+    };
+    // The group was away: its coins wait until it comes by a branch.
+    let services = &sim.context().services;
+    let (nodes, seats) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let home = sim.world().get::<AgentTable>().home[row as usize];
+    let nation = seats.nation_of(nodes, home);
+    let mut places = 0..nodes.count() as i32;
+    let branch = places.find(|&node| seats.branch_nation(nodes, node) == nation);
+    for (node, coins) in [(VILLAGE, 0), (branch.unwrap(), 1_000)] {
+        let ctx = sim.context_mut();
+        let agents = ctx.world.get_mut::<AgentTable>();
+        (agents.node[row as usize], agents.destination[row as usize]) = (node, -1);
+        take_back(ctx);
+        assert_eq!(sim.world().get::<AgentTable>().cash[row as usize], coins);
     }
     assert_conserved(&sim, "after the failure");
 }

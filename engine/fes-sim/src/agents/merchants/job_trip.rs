@@ -54,6 +54,7 @@ impl DetailedJob<'_> {
         self.s.memory[a].learn(node);
         let memory = self.s.memory[a];
         self.collect_rows(a);
+        let coins = self.coins_for_a_fee(a);
         let (mut best, mut best_cost, mut best_new) = (-1, i64::MAX, false);
         let first = u(self.p.out_start[u(node)]);
         for k in first..first + u(self.p.out_count[u(node)]) {
@@ -64,7 +65,7 @@ impl DetailedJob<'_> {
             }
             let charges = self.trip_charges(a, r);
             let cost = charges.fee + charges.tolls;
-            if cost > self.s.cash[a] {
+            if cost > coins {
                 continue;
             }
             let is_new = !memory.knows(to);

@@ -10,7 +10,9 @@ use crate::agents::intermediation::hiring::Conversion;
 use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::partnership::{assets::own_debts, CapitalDebt};
 use crate::agents::intermediation::tax::pay_company_tax;
+use crate::agents::intermediation::tax_books::purse_currency;
 use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::merchants::coins_at_bank::top_up;
 use crate::agents::{AgentTable, ContractTable};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::stats::{Account, Accrual, TransferKind};
@@ -130,6 +132,13 @@ fn collect_debts(
         match claim {
             Claim::Debt(at) => {
                 let link = at.checked_sub(ordinary).map(|at| links[at]);
+                let due = CreditorPayment::new(
+                    world,
+                    nodes,
+                    debts[at].creditor,
+                    (debts[at].outstanding, debts[at].currency),
+                );
+                fetch_coins(world, nodes, conversion, (debts[at].debtor, due));
                 let first = world.journal.records().len();
                 let paid = pay_own_debt(world, nodes, conversion, &debts[at], link.is_some());
                 if let Some(link) = link {
@@ -141,6 +150,7 @@ fn collect_debts(
             }
             Claim::Capital(at) => {
                 let payment = capital_due(world, nodes, &capital[at]);
+                fetch_coins(world, nodes, conversion, (capital[at].debtor, payment));
                 let paid = pay_capital(world, nodes, conversion, (&capital[at], payment, i64::MAX));
                 capital[at].outstanding -= paid;
                 discharged += paid;
@@ -155,6 +165,19 @@ fn collect_debts(
     table.partnership.capital_debts = capital;
     restore_linked_tolls(table, tolls, links);
     discharged
+}
+
+/// A debtor away from a branch has its bank pay what its hands lack.
+fn fetch_coins(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    conversion: &Conversion,
+    (debtor, due): (Account, CreditorPayment),
+) {
+    if let Some(from) = purse_currency(world, nodes, debtor) {
+        let cost = due.cost_now(world, conversion, from);
+        top_up(world, debtor, cost);
+    }
 }
 
 fn pay_own_debt(

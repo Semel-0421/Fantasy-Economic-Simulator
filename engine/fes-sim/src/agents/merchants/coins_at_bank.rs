@@ -60,8 +60,10 @@ pub struct TripCoins {
     pub laden: bool,
     /// The group stands at a branch of its nation.
     pub branch_here: bool,
-    /// The same bank has a branch at the destination.
-    pub branch_there: bool,
+    /// The destination lies in the same nation, with a branch or without one.
+    pub inside: bool,
+    /// An order sent here is paid out there, as the player's would be.
+    pub post: bool,
     /// The chance of an encounter on the way.
     pub risk: Fx,
     /// How much more than its worth a loss weighs for the group: 3, 2 or 1.
@@ -82,9 +84,9 @@ impl TripCoins {
 
 pub fn leave_before_trip(trip: &TripCoins) -> Leave {
     let spare = trip.cash - trip.road;
-    let way = match (trip.branch_here && trip.branch_there, trip.laden) {
-        (true, true) => Leave::Vault(spare),
-        (true, false) if trip.is_feared() => Leave::Order(spare),
+    let way = match (trip.branch_here, trip.laden) {
+        (true, true) if trip.inside => Leave::Vault(spare),
+        (true, false) if trip.post && trip.is_feared() => Leave::Order(spare),
         _ => Leave::Hand,
     };
     way.within(spare, trip.fee_permille)
@@ -144,6 +146,18 @@ pub(crate) fn draw(world: &mut WorldState, merchant: i32, mut due: i64) {
     let claims: Vec<_> = claims(world, merchant).collect();
     for (bank, _) in claims {
         due -= withdraw(world, Account::Merchant(merchant), bank, due);
+    }
+}
+
+/// The bank hands out what the hands of `payer` lack for a due of so many coins, if it is a group:
+/// one far from a branch owes nothing that its own coins could pay.
+pub(crate) fn top_up(world: &mut WorldState, payer: Account, due: i64) {
+    let Account::Merchant(row) = payer else {
+        return;
+    };
+    let lacking = due - world.get::<AgentTable>().cash[row as usize].max(0);
+    if lacking > 0 {
+        draw(world, row, lacking);
     }
 }
 
@@ -217,6 +231,10 @@ struct Left {
 pub(crate) struct Teller {
     /// Per node: the nation whose trade bank has a branch there, or -1.
     branch: Vec<i32>,
+    /// Per node: the nation whose post office is there, or -1.
+    office: Vec<i32>,
+    /// What waits for each group in the vaults.
+    kept: BTreeMap<usize, i64>,
     dues: BTreeMap<usize, Dues>,
     fee_permille: i64,
     left: Vec<Left>,
@@ -232,17 +250,22 @@ impl Teller {
             ctx.services.get::<NodeTable>(),
             ctx.services.get::<NodeBanks>(),
         );
-        let branch = |node| {
-            let nation = seats.branch_nation(nodes, node);
-            // Where nobody lives there is no post office either.
-            if postal::office_nation(world, node) == nation {
-                nation
-            } else {
-                -1
+        let places = 0..nodes.count() as i32;
+        let mut kept = BTreeMap::new();
+        for (holder, _, coins) in world.get::<CustodyTable>().claims() {
+            if let Account::Merchant(row) = holder {
+                *kept.entry(row as usize).or_default() += coins;
             }
-        };
+        }
         Self {
-            branch: (0..nodes.count() as i32).map(branch).collect(),
+            branch: places
+                .clone()
+                .map(|node| seats.branch_nation(nodes, node))
+                .collect(),
+            office: places
+                .map(|node| postal::office_nation(world, node))
+                .collect(),
+            kept,
             dues: dues(world, ctx.turn()),
             fee_permille: i64::from(ctx.services.database.config.post_order_fee_permille),
             left: Vec::new(),
@@ -312,19 +335,32 @@ impl DetailedJob<'_> {
         let Some(road) = self.coins_for_the_road(a, route) else {
             return Leave::Hand;
         };
-        let home = self.p.node_float[u(self.g.home[a])];
-        let is_branch = |node: i32| self.s.teller.branch.get(u(node)) == Some(&home);
+        let (home, to) = (
+            self.p.node_float[u(self.g.home[a])],
+            self.p.route_to[u(route)],
+        );
+        let teller = &self.s.teller;
+        let has_office = |node: i32| teller.office.get(u(node)) == Some(&home);
         leave_before_trip(&TripCoins {
             cash: self.s.cash[a],
             road,
             laden,
-            branch_here: is_branch(node),
-            branch_there: is_branch(self.p.route_to[u(route)]),
+            branch_here: teller.branch.get(u(node)) == Some(&home),
+            inside: self.p.node_float[u(to)] == home,
+            post: has_office(node) && has_office(to),
             risk: Fx::from_raw(chance),
             caution: i64::from(self.g.traits.loss_aversion[usize::from(self.g.trait_id[a])]),
-            fee_permille: self.s.teller.fee_permille,
+            fee_permille: teller.fee_permille,
             loss_permille: Fx::round_shift(self.r.cash_loss_raw * 1_000),
         })
+    }
+
+    /// The coins that can pay a road: what the hands lack, the bank pays in the same week as a debt
+    /// of the group. Without this one with empty hands would never come to its coins.
+    pub(super) fn coins_for_a_fee(&self, a: usize) -> i64 {
+        let own = !self.s.intermediation_rows.contains_key(&a);
+        let kept = self.s.teller.kept.get(&a).filter(|_| own);
+        self.s.cash[a] + kept.copied().unwrap_or(0)
     }
 
     /// What this takes from the coins robbers may find.

@@ -189,6 +189,15 @@ impl Lab {
         fes_sim::testing::eras::finish(&mut self.sim.context_mut().world, nation, tech);
     }
 
+    /// The nation finishes all but the nodes of `trades` in `era`.
+    pub fn leave_open(&mut self, nation: i32, trades: &[&str], era: u8) {
+        let open: Vec<u8> = trades.iter().map(|trade| self.tech(trade, era)).collect();
+        let techs = 0..db(&self.sim).techs().len() as u8;
+        for tech in techs.filter(|tech| !open.contains(tech)) {
+            self.finish(nation, tech);
+        }
+    }
+
     /// Gives what a node takes, in nobody's name.
     pub fn fill(&mut self, nation: i32, tech: u8) {
         let points = db(&self.sim).techs()[usize::from(tech)].points;

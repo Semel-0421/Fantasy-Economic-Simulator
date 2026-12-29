@@ -228,6 +228,20 @@ impl ResearchHouses {
         rows.map(|(&(_, slot), house)| (slot, house))
     }
 
+    /// The nodes owners work on in `nation`, each with its owner.
+    pub(super) fn at_work<'a>(
+        &'a self,
+        world: &'a WorldState,
+        nation: i32,
+    ) -> impl Iterator<Item = (TechId, i32)> + 'a {
+        let here = self.rows.iter();
+        let here = here.filter(move |(_, house)| nation_at(world, house.node) == nation);
+        here.filter_map(|(&(owner, _), house)| match house.project.as_ref()?.aim {
+            Aim::Node(tech) => Some((tech, owner)),
+            Aim::Quality(_) => None,
+        })
+    }
+
     /// The number of the next house of `group`, if it may have another.
     fn free_slot(&self, group: i32, rules: &ResearchRules) -> Option<u8> {
         let mut slots = (0..=u8::MAX).take(rules.houses_an_owner as usize);

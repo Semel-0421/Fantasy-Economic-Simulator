@@ -530,32 +530,34 @@ fn crown_buys(sim: &mut Simulation, mine: usize) {
     move_coins(sim, Account::BankReserve(nation as i32), mine, 10_000_000);
 }
 
-/// What the growing mine digs in a week of its last year: up to its cap.
-fn growing_output(week: i32) -> i64 {
-    i64::from(week + 40).min(CAPACITY / i64::from(YEAR))
-}
+/// What the mine digs in the last week of the year, and what the crown pays it for a unit.
+const LAST_WEEK: i64 = CAPACITY / YEAR as i64;
+const CROWN_PRICE: i64 = 8_000;
 
-/// A year up to its end in which the mine digs one unit more each week. It starts each
-/// week one coin short of an early renewal at the fee of `last` units, and the crown buys what it digs
-/// in the last one. Returns what that week's dividend took.
-fn growing_year(last: i64) -> (Simulation, usize, i64) {
+/// The last week of a year in which the mine digs all it can and with which its right ends. The
+/// crown buys what it digs. The mine begins the week one coin short of an early renewal at the fee
+/// of the year before, in which it dug `last` units, given its buffer. Returns what the week's
+/// dividend took.
+fn last_week(last: impl Fn(i64) -> i64) -> (Simulation, usize, i64) {
     let mut sim = world();
     let mine = mines(&sim, SOLITH)[0];
     let ore = item(&sim, "solith", QualityGrade::Mid);
+    // The first step opens the books that count the dividends.
+    set_turn(&mut sim, YEAR - 2);
+    step(&mut sim);
+    let buffer = buffer_of(&sim, mine);
+    let last = last(buffer);
+    assert!((1..=CAPACITY).contains(&last), "{last}");
     end_right(&mut sim, mine, YEAR);
     set_dug_last_year(&mut sim, mine, last);
-    let mut before = 0;
-    for week in 0..YEAR {
-        stage_output(&mut sim, mine, week, &[(ore, growing_output(week))]);
-        let short = last * FEE_OF_A_UNIT + buffer_of(&sim, mine) - 1;
-        set_facility_cash(&mut sim, mine, short);
-        if week == YEAR - 1 {
-            crown_buys(&mut sim, mine);
-            before = dividends(&sim, mine);
-        }
-        assert_eq!(fee_paid(&step(&mut sim)), None, "week {week}");
-    }
-    let paid = dividends(&sim, mine) - before;
+    let of_mine = row(&sim, mine);
+    rights(&mut sim).dug[of_mine] = CAPACITY - LAST_WEEK;
+    stage_output(&mut sim, mine, YEAR - 1, &[(ore, LAST_WEEK)]);
+    crown_buys(&mut sim, mine);
+    set_facility_cash(&mut sim, mine, last * FEE_OF_A_UNIT + buffer - 1);
+    assert_eq!(fee_paid(&step(&mut sim)), None);
+    assert_eq!(dug_last_year(&sim, mine), CAPACITY);
+    let paid = dividends(&sim, mine);
     (sim, mine, paid)
 }
 
@@ -563,21 +565,24 @@ fn growing_year(last: i64) -> (Simulation, usize, i64) {
 /// included: the mine saved for it, not for the poorer year before.
 #[test]
 fn a_mine_whose_output_grows_holds_the_fee_on_the_day_it_is_asked() {
-    let units: i64 = (0..YEAR).map(growing_output).sum();
-    let fee = units * FEE_OF_A_UNIT;
-    let (sim, mine, paid) = growing_year(units);
-    assert!(paid > 10 * FEE_OF_A_UNIT, "it earns more than it saves");
-    let earned = facility_cash(&sim, mine) + paid - fee;
-    // The coins of the year suffice, and would not after half of that dividend.
-    let last = (fee - earned + paid / 2) / FEE_OF_A_UNIT;
-    assert!((1..units).contains(&last), "{last}");
-
-    let (mut sim, mine, paid) = growing_year(last);
+    // With what the crown pays the mine has the fee and two weeks' costs, of which it pays one.
+    let enough = |buffer| {
+        let cash = SOLITH_FEE - LAST_WEEK * CROWN_PRICE + 2 * buffer / 26;
+        (cash - buffer) / FEE_OF_A_UNIT + 1
+    };
+    let (mut sim, mine, paid) = last_week(enough);
+    let left = facility_cash(&sim, mine) - SOLITH_FEE;
+    assert!(left >= 0, "{left}");
     assert_eq!(paid, 0, "a dividend from the fee");
-    assert!(facility_cash(&sim, mine) >= fee);
-    assert_eq!(fee_paid(&step(&mut sim)), Some(fee));
+    assert_eq!(fee_paid(&step(&mut sim)), Some(SOLITH_FEE));
     assert_eq!(read(&sim).expires_turn[row(&sim, mine)], YEAR + TERM);
     assert_conserved(&sim, "a year of growing output");
+
+    let (_, _, paid) = last_week(|_| CAPACITY);
+    assert!(
+        paid > left,
+        "the same week's dividend of a mine that has saved"
+    );
 }
 
 #[test]

@@ -135,3 +135,51 @@ Commit `64c09b65`, one commit of its own on top of the fit above.
 - Before the last tidying of `goods_rows` (same behaviour, less nesting), a wider set: 739 unit tests of pricing, intermediation, tax and stats, and 129 integration tests of coins, taxes, purses and households, all passed.
 - `cargo fmt --all --check` and clippy (`-D warnings`, all targets, all features): clean. `stats/journal.rs` was over 1,000 lines before (1,141, now 1,163).
 - Not run: the whole suite, any sweep (order). The client needs nothing for this change.
+
+## Repairs after review 1
+
+Two commits: `a839996d` (the five points and their tests) and `cbd3cd07` (the red mine test, a test only). They stand on top of the first workflow commits of the split check and touch none of their files, so they can be moved alone.
+
+| Point | Repair | Test (`tests/lord_farm.rs`) |
+|---|---|---|
+| 1. The farm of a house keeps its shares closed | `Desk::is_closed`: such a farm is not regrouped, and a refill by the family brings the coins and no new share | `a_refilled_farm_issues_no_shares`, `the_shares_of_a_farm_are_not_regrouped` |
+| 2. The player buys such a farm | `BuyFacility::apply` calls `write_off_facility`, as the auction does: the house gets its part of what the family received, and the row goes | `a_bought_farm_takes_the_row_with_it` |
+| 3. An extractor | Of the methods the house can pay, the best one that pays back in time. If none does, as before | `an_extractor_takes_the_best_method_that_pays_in_time`, `a_built_field_opens_though_no_method_pays_in_time` |
+| 4. The room of a place | `NewLand::has_room` counts the state's projects on the land in both caps | `a_mine_under_way_leaves_no_room_for_the_last_field` |
+| 5. A recipe without an aid | `RecipeSite::run` weighs it once | none: speed only, the results are the same |
+
+Five of the six tests were red before the code. `a_built_field_opens_though_no_method_pays_in_time` was green: it states what already held, so that point 3 does not break it.
+
+Decisions:
+
+- **Point 2:** the family first repays the farm's bank loan from the price, as before. The house's part is counted on what is left, by the count of shares, and the family pays it: the same way as at an auction.
+- **Point 3:** the choice of the method and the later check of the works list now use one calculation (`FarmLand::payback`): the whole price of the field plus what it takes to open. It takes the place of `profit`.
+- **Point 4 also reaches the state's own planner.** `neediest_land` asks the same `has_room`, so the state too no longer starts a field at a place whose last room is taken by a project under way. I left that: the cap is one rule for both.
+
+### The red mine test
+
+`metals_rights::a_mine_whose_output_grows_holds_the_fee_on_the_day_it_is_asked`. **No fault of a rule or of the code: the sample world only moves in another way.** The last week in both runs of the old test:
+
+| | Ore in store after the week | Buffer before the week | Cash before → after | Dividend | Income |
+|---|---|---|---|---|---|
+| Base `61c078a2`, run 1 | 2,846 | 1,359,098 | 3,395,097 → 3,740,997 | 38,253 | 384,153 |
+| Base, run 2 | 2,326 | 1,359,098 | 1,670,297 → 2,055,154 | 0 | 384,857 |
+| `a5486878`, run 1 | 2,846 | **1,492,868** | 3,528,867 → 3,874,756 | 38,253 | 384,142 |
+| `a5486878`, run 2 | 2,326 | 1,359,098 | 1,536,697 → 1,921,554 | 0 | 384,857 |
+
+- The mine digs, sells and earns the same on both heads (ore at 943 in the shop, the crown takes the week's metal), and no coin goes to a wrong place. Only the buffer of run 1 differs, by 133,770. The old test measured the income in run 1 and set the cash of run 2 from it, so a difference larger than half the dividend (19,126) turned it red.
+- The buffer is 26 weeks of costs at the market's price of tools. In week 46 of run 1 the price of `hand_tools@mid` at the mine's market goes 37,197 → 42,272 instead of down to 36,693, because the clay pit next to it bids for one tool in that run and not in the other.
+- By bisection, the first red commit is `64c09b65`, the company tax that deducts the luxury tax a shop withholds. From week 0 the trading companies keep a little more coin (one of them 8,506 instead of 6,770), so their trade goes another way. `b7fface2` and `89c4892d` before it give the numbers of the base.
+
+The test now states its last week: what the mine dug this year, what it digs in the week, the crown as buyer at 8,000 a unit, the buffer read in that same week, and the cash. No year is run and nothing is carried from one run into the other.
+
+- It holds the same rule: the fee of the year just ended, its last week included, is there on the day it is asked, and no dividend is taken from it. A second case shows that a mine that has saved enough pays a dividend in the same week (38,253, as before), larger than what the first mine has left over the fee. So the first case is one in which the dividend would have broken the fee.
+- **With the saving switched off it fails:** without this year's output in the fee the mine is 22,429 short, without any saving 119,714 short.
+
+### Checks
+
+- After the five repairs: 339 tests run by name (shares, farms and works of a house, commands, closing, state projects, recipes, eras, caps, bankruptcy, mines), 338 passed, the one failure was the mine test above.
+- After the rewrite of the mine test: `metals_rights`, `lord_farm`, `lord_works`, `share_capital`, `state_projects`, `recipe_profit`, `player_commands`: 194 run, 194 passed. The mine test then took its buffer from the week itself, and `metals_rights` ran again: 44 run, 44 passed.
+- `cargo fmt --check` and clippy (`-D warnings`, all targets, all features): clean on the final code.
+- Not run: the whole suite, any sweep (order). The client needs nothing for these repairs.
+- Not touched, as ordered: the way back at unusual prices of a tool, seed sold out at the new year, stricter tests of a hand-made save.

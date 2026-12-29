@@ -746,7 +746,7 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
         min_grade: fes_core::GoodId(good).grade(),
         quantity: 20,
         reward: 30,
-        posted: turn,
+        posted: turn - 1,
         deadline: turn + 6,
     };
     let world = &mut sim.context_mut().world;

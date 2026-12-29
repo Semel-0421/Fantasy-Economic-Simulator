@@ -97,10 +97,10 @@ impl DetailedJob<'_> {
             return None;
         }
         let mut best: Option<RequestPick> = None;
-        let visible = self
-            .s
-            .board
-            .visible_from(node, self.p.roads, self.r.request_reach);
+        let visible =
+            self.s
+                .board
+                .visible_from(node, self.p.roads, self.r.request_reach, self.r.turn);
         for r in visible {
             let Some(pick) = self.weigh_request(a, r, search) else {
                 continue;

@@ -65,7 +65,7 @@ fn facility_escrow_cash_moves_out_of_group_only_when_paid_to_an_outsider() {
     };
     let escrow = Account::RequestEscrow(request_id(poster, request.good));
     let paid = [(Account::Facility(0), 30)];
-    let row = open_entry(&mut ctx.world, request, &paid).unwrap();
+    let row = open_entry(&mut ctx.world, &ctx.services, request, &paid).unwrap();
     assert_eq!(balance_sheets(ctx)[0].cash, opening);
     let amount = ctx.world.get_mut::<RequestBoard>().deliver(row, 1);
     let household = Account::Households(ctx.world.household_account_node(node));

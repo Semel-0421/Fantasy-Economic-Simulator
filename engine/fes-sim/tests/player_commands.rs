@@ -435,7 +435,7 @@ fn the_new_owner_changes_its_use_at_level_one_and_pays_the_builders() {
 
 #[test]
 fn changing_its_use_withdraws_the_facilitys_requests() {
-    use fes_sim::agents::requests::{NewRequest, Poster, RequestBoard};
+    use fes_sim::agents::requests::{least::open_entry, NewRequest, Poster, RequestBoard};
     let mut sim = build_sample(&[]);
     let f = npc_facility(&sim);
     let target = other_use(&sim, f);
@@ -458,8 +458,8 @@ fn changing_its_use_withdraws_the_facilitys_requests() {
         deadline: 8,
     };
     let paid = [(fes_sim::stats::Account::Facility(f as i32), 500)];
-    let world = &mut sim.context_mut().world;
-    fes_sim::agents::requests::least::open_entry(world, request, &paid).unwrap();
+    let ctx = sim.context_mut();
+    open_entry(&mut ctx.world, &ctx.services, request, &paid).unwrap();
     player(&mut sim).node = node;
     *coins_at(&mut sim, node) = PLENTY;
     let key = sim.context().services.database.facilities[target]

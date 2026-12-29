@@ -321,7 +321,7 @@ fn aggregate_carrier_can_fill_funded_procurement() {
         min_grade: QualityGrade::Low,
         quantity: 2,
         reward: 100,
-        posted: turn,
+        posted: turn - 1,
         deadline: turn + 60,
     };
     post_funded(&mut ctx.world, request, Account::Noble(to as i32));
@@ -355,7 +355,7 @@ fn a_request_toll_is_a_road_toll() {
         min_grade: fes_core::QualityGrade::Low,
         quantity: 2,
         reward: 100,
-        posted: turn,
+        posted: turn - 1,
         deadline: turn + 60,
     };
     post_funded(&mut ctx.world, request, Account::Noble(to as i32));
@@ -559,7 +559,7 @@ fn request_tolls(terrain: RouteTerrain) -> i64 {
         min_grade: fes_core::QualityGrade::Low,
         quantity: 2,
         reward: 100,
-        posted: turn,
+        posted: turn - 1,
         deadline: turn + 9,
     };
     post_funded(&mut ctx.world, request, Account::Noble(to as i32));

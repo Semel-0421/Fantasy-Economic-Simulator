@@ -724,14 +724,14 @@ fn visible_from_follows_road_reach() {
     assert!(far < nodes);
     let [here, there] = [from, far].map(|node| town_entry(&mut sim, node, 5, 3));
     let board = sim.context_mut().world.get_mut::<RequestBoard>();
-    let seen = |max: i32| -> Vec<usize> { board.visible_from(from, reach, max).collect() };
+    let seen = |max: i32| -> Vec<usize> { board.visible_from(from, reach, max, 1).collect() };
     assert_eq!(seen(0), vec![here]);
     assert_eq!(seen(turns - 1), vec![here]);
     assert_eq!(seen(turns), vec![here, there]);
     // A request with nothing open is not offered.
     board.reserve(there, 5);
     assert_eq!(
-        board.visible_from(from, reach, 8).collect::<Vec<_>>(),
+        board.visible_from(from, reach, 8, 1).collect::<Vec<_>>(),
         vec![here]
     );
 }

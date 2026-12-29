@@ -428,6 +428,8 @@ guild.premium_step_permille,100
 guild.premium_max_steps,3
 # [Draft] Guilds of a region: the merchant guild's part of the coins they start with.
 guild.merchant_start_permille,300
+# [Draft] The request board: weeks until an entry is read across the sea.
+board.sea_weeks,4
 # [Draft] Dispositions, firms: the part of the nation's influence from which a calculating owner pays for lobbying; what a carrier or trading company of a bold, normal or cautious founder adds to its least price.
 policy.free_ride_permille,50
 partner.markup_bold_permille,0

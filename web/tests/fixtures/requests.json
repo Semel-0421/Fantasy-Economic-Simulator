@@ -9,7 +9,9 @@
       "reward": 30,
       "deadline": 7,
       "turns_away": 0,
-      "poster_kind": 1
+      "poster_kind": 1,
+      "guild": -1,
+      "take": "Now"
     },
     {
       "id": 241669,
@@ -20,7 +22,9 @@
       "reward": 30,
       "deadline": 7,
       "turns_away": 0,
-      "poster_kind": 1
+      "poster_kind": 1,
+      "guild": -1,
+      "take": "Now"
     }
   ],
   "lot": {

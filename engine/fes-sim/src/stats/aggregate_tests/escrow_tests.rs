@@ -37,7 +37,7 @@ fn assert_escrow_quarter(
 }
 
 fn fund_request(
-    world: &mut crate::world::WorldState,
+    (world, services): (&mut crate::world::WorldState, &crate::context::Services),
     (node, good, closing_turn): (i32, i32, i32),
     (poster, payer): (Poster, Account),
     (quantity, reward): (i64, i64),
@@ -52,7 +52,7 @@ fn fund_request(
         posted: closing_turn,
         deadline: closing_turn + 2,
     };
-    let row = open_entry(world, request, &[(payer, reward * quantity)]).unwrap();
+    let row = open_entry(world, services, request, &[(payer, reward * quantity)]).unwrap();
     (row, Account::RequestEscrow(request_id(poster, good)))
 }
 
@@ -86,7 +86,7 @@ fn facility_request_escrow_folds_at_transaction_ownership() {
 
     let fund = |world: &mut crate::world::WorldState, poster, payer, quantity, reward| {
         fund_request(
-            world,
+            (world, &ctx.services),
             (node, good, closing_turn),
             (poster, payer),
             (quantity, reward),

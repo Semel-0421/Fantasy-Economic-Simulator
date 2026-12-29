@@ -86,6 +86,19 @@ impl GuildIndex {
         self.0.get(&(region, MERCHANT_TRADE)).copied()
     }
 
+    /// The guild that receives an order for a good at a place: the craft guild of its trade in the
+    /// region, or the merchants where the region has none (RB1).
+    pub fn receiver(
+        &self,
+        (nodes, db): (&NodeTable, &GameDatabase),
+        node: i32,
+        good: i32,
+    ) -> Option<i32> {
+        let region = guild_region(nodes, node);
+        let craft = self.craft(region, db.goods[good as usize].category_index);
+        craft.or_else(|| self.merchants(region))
+    }
+
     /// The craft guild a facility belongs to (CG2). State enterprises stand outside; the player's
     /// facility belongs while the player pays that guild's yearly fee.
     pub fn member_of(

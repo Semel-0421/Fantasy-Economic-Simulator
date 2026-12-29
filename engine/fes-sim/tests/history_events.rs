@@ -223,9 +223,9 @@ fn new_road_is_cheaper_and_faster() {
         let world = &mut other.context_mut().world;
         let request = post_funded(world, new, Account::Noble(to));
         let board = world.get::<RequestBoard>();
-        assert_eq!(board.visible_from(from, &old_reach, cap).count(), 0);
+        assert_eq!(board.visible_from(from, &old_reach, cap, 1).count(), 0);
         assert_eq!(
-            board.visible_from(from, reach, cap).collect::<Vec<_>>(),
+            board.visible_from(from, reach, cap, 1).collect::<Vec<_>>(),
             vec![request]
         );
     }

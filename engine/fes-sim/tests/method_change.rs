@@ -13,7 +13,7 @@ use fes_sim::agents::eras::{EraCtx, Machines, MethodChange, MethodChanged, NoCha
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
 use fes_sim::agents::investment::repurpose_cost;
 use fes_sim::agents::production::lines::input_sources;
-use fes_sim::agents::requests::{NewRequest, Poster, RequestBoard};
+use fes_sim::agents::requests::{least::open_entry, NewRequest, Poster, RequestBoard};
 use fes_sim::agents::{FacilityTable, InputStore, PlayerState};
 use fes_sim::commands::method::ChangeMethod;
 use fes_sim::commands::RejectCode;
@@ -198,8 +198,8 @@ impl Place {
             deadline: 8,
         };
         let paid = [(Account::Facility(f as i32), 50 * units)];
-        let world = &mut self.sim.context_mut().world;
-        fes_sim::agents::requests::least::open_entry(world, request, &paid).expect("a paid entry")
+        let ctx = self.sim.context_mut();
+        open_entry(&mut ctx.world, &ctx.services, request, &paid).expect("a paid entry")
     }
 
     /// Whether the events of the week tell of this change.

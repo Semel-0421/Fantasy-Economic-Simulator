@@ -336,3 +336,52 @@ fn a_membership_of_no_guild_is_refused_at_load() {
         paid.remove_row_swap_back(1);
     }
 }
+
+/// What `change` makes of a sound save is refused.
+fn is_refused(change: impl Fn(&Region, &mut GroupTable)) {
+    let mut r = Region::new(&[]);
+    r.pay_fee(r.merchants);
+    r.pay_fee(r.craft);
+    assert!(loads(&r.sim));
+    let mut groups = r.sim.world().get::<GroupTable>().clone();
+    change(&r, &mut groups);
+    *r.sim.context_mut().world.get_mut::<GroupTable>() = groups;
+    assert!(!loads(&r.sim));
+}
+
+#[test]
+fn a_group_at_no_place_is_refused_at_load() {
+    let end = nodes(&Region::new(&[]).sim).count() as i32;
+    for place in [-1, end] {
+        is_refused(|_, groups| groups.node[0] = place);
+    }
+}
+
+#[test]
+fn a_guild_in_a_city_is_refused_at_load() {
+    is_refused(|r, groups| groups.node[r.craft as usize] = r.cities[0]);
+}
+
+#[test]
+fn a_second_guild_of_a_region_and_trade_is_refused_at_load() {
+    is_refused(|r, groups| {
+        let trade = groups.category[r.craft as usize];
+        groups.add(KIND_GUILD, r.region, trade, 0, false);
+    });
+    is_refused(|r, groups| {
+        groups.add(KIND_GUILD, r.region, -1, 0, false);
+    });
+}
+
+#[test]
+fn a_second_membership_of_a_guild_is_refused_at_load() {
+    let mut r = Region::new(&[]);
+    r.pay_fee(r.merchants);
+    assert!(loads(&r.sim));
+    let world = &mut r.sim.context_mut().world;
+    let paid = world.get_mut::<GuildMembershipTable>();
+    let (guild, until) = (paid.guild[0], paid.expires_turn[0]);
+    paid.guild.push(guild);
+    paid.expires_turn.push(until);
+    assert!(!loads(&r.sim));
+}

@@ -43,16 +43,16 @@ fn is_necessity(sim: &Simulation, good: i32) -> bool {
 }
 
 /// The player stands in a city that orders a good from `guild`.
-struct Order {
-    sim: Simulation,
-    place: i32,
-    good: i32,
-    guild: i32,
+pub struct Order {
+    pub sim: Simulation,
+    pub place: i32,
+    pub good: i32,
+    pub guild: i32,
 }
 
 impl Order {
     /// A necessity or not, received by a craft guild of `style` or by the merchants.
-    fn new(necessity: bool, crafts: bool, style: u8) -> Self {
+    pub fn new(necessity: bool, crafts: bool, style: u8) -> Self {
         let mut order = Self::planned(necessity, crafts, style);
         order.post();
         order
@@ -113,7 +113,7 @@ impl Order {
     }
 
     /// What the player reads, and whether merchants of the place find it, `week` weeks later.
-    fn after(&mut self, week: i32) -> (Take, bool) {
+    pub fn after(&mut self, week: i32) -> (Take, bool) {
         let turn = POSTED + week;
         set_turn(&mut self.sim, turn);
         let ctx = self.sim.context();

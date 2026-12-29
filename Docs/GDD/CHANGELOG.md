@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-30
+- DEC-158: dispositions of the participants. Households, houses, kings, wholesalers, trade banks, merchant guilds and carriers each follow a type drawn once. Houses buy goods, invest, set tolls and relief and build; the king fills the treasury by his type. Changes DEC-057, DEC-058, DEC-143.
+- DEC-159: craft and merchant guilds of a region, one request board on which every entry pays more than the prices around, protected names, discontent that cuts taxes, and merchants who use their bank. Changes DEC-016, DEC-055, DEC-057, DEC-079, DEC-099, DEC-138, DEC-143. All values of both are placeholders.
+
 ## 2026-12-28
 - DEC-152 amended by the user (decided 2026-12-23, left out of the design documents until now): one pan-continental stock market that lists every share, beside stock markets that each cover only their own continent. Target design; the engine is not changed. Its premium and NPC access are open.
 

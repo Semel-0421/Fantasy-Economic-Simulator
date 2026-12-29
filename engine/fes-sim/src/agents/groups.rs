@@ -12,7 +12,7 @@ use fes_core::{DetRandom, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
 use fes_data::SimulationConfig;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// C# `GroupKind`.
 pub const KIND_COMPANY: u8 = 0;
@@ -379,22 +379,26 @@ impl crate::pipeline::System for GroupSystem {
         crate::pipeline::sim_order::DEFAULT
     }
 
-    /// A membership names a guild, and a guild hall stands in a city.
+    /// The groups stand at their places, a guild has one membership at most, and a guild hall stands
+    /// in a city.
     fn on_loaded(
         &mut self,
         ctx: &mut crate::context::SimContext,
     ) -> Result<(), crate::error::SimError> {
         let (world, nodes) = (&ctx.world, ctx.services.get::<NodeTable>());
-        let kinds = &world.get::<GroupTable>().kind;
-        let mut paid = world.get::<GuildMembershipTable>().guild.iter();
+        let groups = world.get::<GroupTable>();
+        let is_guild = |guild: i32| groups.kind.get(guild as usize) == Some(&KIND_GUILD);
+        let mut paid = BTreeSet::new();
+        let mut members = world.get::<GuildMembershipTable>().guild.iter();
         let holders = world.get::<CargoTable>().collect_holders().into_iter();
         let is_city = |node: i32| nodes.level.get(node as usize) == Some(&(WorldLevel::City as u8));
-        if paid.all(|&guild| kinds.get(guild as usize) == Some(&KIND_GUILD))
+        if groups.is_placed(nodes)
+            && members.all(|&guild| is_guild(guild) && paid.insert(guild))
             && holders.filter_map(guild_hall_city).all(is_city)
         {
             Ok(())
         } else {
-            let error = "invalid saved guild membership or hall".into();
+            let error = "invalid saved group, guild membership or hall".into();
             Err(crate::error::SimError::Invalid(error))
         }
     }

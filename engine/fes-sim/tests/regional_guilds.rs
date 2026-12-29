@@ -453,6 +453,19 @@ fn a_place_outside_every_region_uses_its_nation() {
     assert_eq!(guilds, [MERCHANT_TRADE, trade]);
 }
 
+/// As a trade made outside the cities brought no start sum before, one at no region brings no guild.
+#[test]
+fn a_place_on_no_nation_has_no_guild() {
+    let sim = build_sample(&[]);
+    let table = nodes(&sim);
+    let nowhere = (0..table.count() as i32).find(|&node| guild_region(table, node) < 0);
+    let nowhere = nowhere.expect("a place on no nation");
+    let db = round_coins(&sim);
+    let def = maker(&db, -1);
+    let with = founded(table, &db, &[(nowhere, def)]);
+    assert_eq!(with, founded(table, &db, &[]));
+}
+
 #[test]
 fn trips_from_every_place_of_a_region_are_insured_by_its_merchant_guild() {
     let sim = build_sample(&[]);

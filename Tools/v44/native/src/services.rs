@@ -4,7 +4,7 @@ use fes_sim::{
     agents::{
         cargo::{CargoTable, guild_hall_holder},
         groups::{GroupTable, GuildMembershipTable, KIND_GUILD},
-        regional_guilds::guild_region,
+        regional_guilds::{guild_region, halls_of},
     },
     commands::{
         Command, CommandResult,
@@ -64,7 +64,7 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
         if valid(&JoinGuild { guild }) {
             join.push(json!({"label":format!("길드 {guild} · {status}"),"args":{"guild":guild}}));
         }
-        if !active {
+        if !active || !halls_of(nodes(ctx), guild, groups).contains(&p.node) {
             continue;
         }
         for good in 0..db.goods.len() as i32 {

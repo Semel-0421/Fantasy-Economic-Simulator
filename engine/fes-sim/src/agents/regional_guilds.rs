@@ -5,7 +5,7 @@ pub mod types;
 
 use super::banks::sync_group_claims;
 use super::dispositions::draw_new;
-use super::facilities::{FacilityTable, OWNER_PLAYER};
+use super::facilities::{FacilityTable, OWNER_BANK, OWNER_PLAYER};
 use super::groups::{city_of, GroupTable, GuildMembershipTable, KIND_GUILD, KIND_STATE_ENTERPRISE};
 use crate::context::Services;
 use crate::world::{NodeTable, WorldState};
@@ -41,6 +41,26 @@ impl GroupTable {
 
     pub fn is_merchant_guild(&self, group: usize) -> bool {
         self.kind[group] == KIND_GUILD && self.category[group] == MERCHANT_TRADE
+    }
+
+    /// The merchant guild of a region: `GuildIndex::merchants` for a single question.
+    pub fn merchant_guild_of(&self, region: i32) -> Option<i32> {
+        let found =
+            (0..self.count()).find(|&g| self.node[g] == region && self.is_merchant_guild(g));
+        found.map(|g| g as i32)
+    }
+
+    /// Whether each group stands at a place, and each guild at a region or a nation, one for a trade.
+    pub(super) fn is_placed(&self, nodes: &NodeTable) -> bool {
+        let places = 0..nodes.count() as i32;
+        let mut guilds = BTreeSet::new();
+        (0..self.count()).all(|g| {
+            let node = self.node[g];
+            let is_guild = self.kind[g] == KIND_GUILD;
+            places.contains(&node)
+                && (!is_guild
+                    || guild_region(nodes, node) == node && guilds.insert((node, self.category[g])))
+        })
     }
 
     /// Whether a guild recommends for a trade: its own, or for the merchants each trade with a craft
@@ -104,8 +124,9 @@ impl GuildIndex {
         craft.or_else(|| self.merchants(region))
     }
 
-    /// The craft guild a facility belongs to (CG2). State enterprises stand outside; the player's
-    /// facility belongs while the player pays that guild's yearly fee.
+    /// The craft guild a facility belongs to (CG2). State enterprises and facilities in the hands of
+    /// a bank stand outside; the player's facility belongs while the player pays that guild's yearly
+    /// fee.
     pub fn member_of(
         &self,
         world: &WorldState,
@@ -115,7 +136,8 @@ impl GuildIndex {
         let facilities = world.get::<FacilityTable>();
         let owner = facilities.group[facility];
         let kind = world.get::<GroupTable>().kind.get(owner as usize);
-        if kind == Some(&KIND_STATE_ENTERPRISE) {
+        let holder = facilities.owner[facility];
+        if kind == Some(&KIND_STATE_ENTERPRISE) || holder == OWNER_BANK {
             return None;
         }
         let region = guild_region(nodes, facilities.node[facility]);
@@ -124,7 +146,7 @@ impl GuildIndex {
             let turn = world.get::<SimClock>().turn;
             world.get::<GuildMembershipTable>().is_member(guild, turn)
         };
-        (facilities.owner[facility] != OWNER_PLAYER || pays()).then_some(guild)
+        (holder != OWNER_PLAYER || pays()).then_some(guild)
     }
 }
 
@@ -171,7 +193,8 @@ pub(super) fn opening_guilds(
         let region = guild_region(nodes, facilities.node[f]);
         (region, trade_of(db, facilities.def_index[f]))
     });
-    let mut guilds: BTreeMap<_, _> = merchants.chain(crafts).map(|guild| (guild, 0)).collect();
+    let known = merchants.chain(crafts).filter(|&(region, _)| region >= 0);
+    let mut guilds: BTreeMap<_, _> = known.map(|guild| (guild, 0)).collect();
     let made: BTreeSet<(i32, i32)> = rows
         .flat_map(|f| {
             let city = city_of(nodes, facilities.node[f]);
@@ -191,7 +214,9 @@ pub(super) fn opening_guilds(
             *craft += for_crafts;
             rest -= for_crafts;
         }
-        *guilds.entry((region, MERCHANT_TRADE)).or_insert(0) += rest;
+        if let Some(merchants) = guilds.get_mut(&(region, MERCHANT_TRADE)) {
+            *merchants += rest;
+        }
     }
     guilds
 }

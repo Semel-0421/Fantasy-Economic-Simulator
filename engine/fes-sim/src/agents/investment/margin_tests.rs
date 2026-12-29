@@ -65,17 +65,20 @@ fn the_margin_is_the_towns_price_less_the_road() {
 /// The share a quality aid lifts a grade is sold, and hauled, to where that grade sells.
 #[test]
 fn the_higher_grade_is_priced_at_the_town() {
-    let mut v = Village::new();
+    let mut v = Village::of(|recipe| recipe.aids.len() == 1);
     let method = v.def.method(v.db.era());
     let recipe = &mut v.db.recipes[method.recipe];
-    (recipe.aid_kind, recipe.inputs, recipe.aids) = (AidKind::Quality, vec![], vec![]);
+    (recipe.aid_kind, recipe.inputs) = (AidKind::Quality, vec![]);
     let made = i64::from(recipe.outputs[0].quantity);
+    let (tool, tools, tool_price) = (recipe.aids[0].good, recipe.aids[0].quantity, 100);
     let (own, base) = (v.own, v.base);
     let (town, charge) = sold(&v, v.good);
     let (better, up_charge) = sold(&v, GoodId(v.good.0 + 1));
     v.markets().price[own] = base * 7;
     v.markets().price[town] = base * 3;
     v.markets().price[better] = base * 9;
+    let tools_at = nearest(&v, tool.0);
+    v.markets().price[tools_at] = tool_price;
     let (net, up_net) = (
         i64::from(base * 3) - charge,
         i64::from(base * 9) - up_charge,
@@ -83,7 +86,9 @@ fn the_higher_grade_is_priced_at_the_town() {
     let config = &v.db.config;
     let wage = config.facility_output_wage.mul_int(made * i64::from(base));
     let moved = config.facility_aided_grade_up.mul_int(made);
-    let expected = made * net - wage + moved * (up_net - net);
+    let raised = moved * (up_net - net) - i64::from(tools * tool_price);
+    assert!(raised > 0, "the aid pays: {raised}");
+    let expected = made * net - wage + raised;
     assert_eq!(margin(&mut v), expected);
 }
 

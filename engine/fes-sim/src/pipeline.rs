@@ -293,6 +293,10 @@ fn close_public_books(ctx: &mut SimContext) {
     ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
     ctx.timed("finish:local_rule", crate::agents::local_rule::close_week);
     ctx.timed("finish:guild_books", guild_books::close_week);
+    ctx.timed(
+        "finish:discontent",
+        crate::agents::discontent::close_quarter,
+    );
 }
 
 /// Close period statistics after the final dispatch while the clock still names this turn.

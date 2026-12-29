@@ -67,16 +67,7 @@ impl System for MigrationSystem {
             return Ok(());
         }
         let nodes = ctx.services.get::<NodeTable>();
-        self.jobs.clear();
-        self.jobs.resize(nodes.count(), 0);
-        let facilities = ctx.world.get::<FacilityTable>();
-        for f in 0..facilities.count() {
-            let jobs = facilities.level[f].wrapping_mul(config.migration_jobs_per_facility_level);
-            self.jobs[facilities.node[f] as usize] += i64::from(jobs);
-        }
-        for (node, jobs) in (0..).zip(&mut self.jobs) {
-            *jobs += hands(&ctx.world, node);
-        }
+        self.jobs = count_jobs(&ctx.world, config, nodes.count());
         let (turn, year) = (ctx.turn(), ctx.clock().year());
         let home_rates = published_home_rates(ctx);
         let mut m = Migrator {
@@ -107,6 +98,17 @@ impl System for MigrationSystem {
             self.jobs.clone(),
         )]
     }
+}
+
+/// By place, how many find work: in its facilities and on this week's building sites.
+pub(crate) fn count_jobs(world: &WorldState, config: &SimulationConfig, places: usize) -> Vec<i64> {
+    let mut jobs: Vec<i64> = (0..places as i32).map(|node| hands(world, node)).collect();
+    let facilities = world.get::<FacilityTable>();
+    for (&node, &level) in facilities.node.iter().zip(&facilities.level) {
+        let hired = level.wrapping_mul(config.migration_jobs_per_facility_level);
+        jobs[node as usize] += i64::from(hired);
+    }
+    jobs
 }
 
 // Each village uses only its own region's last released quarter for every destination.

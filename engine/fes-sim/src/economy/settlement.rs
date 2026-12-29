@@ -625,6 +625,17 @@ pub(crate) fn settle_metal_purchase(
     settle_market_fill(world, cell, payment, goods, lot);
 }
 
+/// A lot of material for a work under way, booked as `SiteGoods` (building race, K-e).
+pub(crate) fn settle_site_purchase(
+    world: &mut WorldState,
+    cell: usize,
+    goods: GoodsRecord,
+    lot: LotFill,
+) {
+    let payment = (goods.buyer, TransferKind::SiteGoods);
+    settle_market_fill(world, cell, payment, goods, lot);
+}
+
 fn settle_market_fill(
     world: &mut WorldState,
     cell: usize,

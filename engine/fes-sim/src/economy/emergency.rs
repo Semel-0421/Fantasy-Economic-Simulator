@@ -11,7 +11,7 @@ use super::treasure::{offer, on_offer, take_back, Holder};
 use crate::agents::credit::CreditStats;
 use crate::agents::credit_system::sell_for_state;
 use crate::agents::money_ledger::{
-    raw_state_excess, takes_town_wages, transfer_to_nation_town_wages,
+    raw_state_excess, state_target, takes_town_wages, transfer_to_nation_town_wages,
 };
 use crate::agents::{BankState, BondOffers};
 use crate::clock::WEEKS_PER_YEAR;
@@ -132,9 +132,11 @@ fn signed_excess(ctx: &SimContext, nation: usize) -> i64 {
     )
 }
 
-fn bill_of(ctx: &SimContext, nation: usize) -> i64 {
-    let target = ctx.world.get::<BankState>().reserve[nation] - signed_excess(ctx, nation);
-    weekly_bill(target, ctx.services.database.config.emergency.cost_permille)
+pub(crate) fn bill_of(ctx: &SimContext, nation: usize) -> i64 {
+    let s = &ctx.services;
+    let config = &s.database.config;
+    let target = state_target(&ctx.world, s.get(), s.get(), config, nation as i32);
+    weekly_bill(target, config.emergency.cost_permille)
 }
 
 /// X1: each nation without an emergency may meet one at a new year. Its bills start next week, and

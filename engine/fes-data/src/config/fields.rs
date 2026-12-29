@@ -1,8 +1,8 @@
 //! The field list of `SimulationConfig`, in C# declaration order.
 
 use super::{
-    DispositionRules, EraRules, MerchantExits, ResearchRules, StatutoryShares, TierCadence,
-    WorldLevel,
+    BuildingRules, DispositionRules, EraRules, MerchantExits, ResearchRules, StatutoryShares,
+    TierCadence, WorldLevel,
 };
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -233,6 +233,7 @@ config_fields! {
     state_harbor_max: i32,
     state_highway_bonus: Fx,
     state_facility_levy: Fx,
+    buildings: BuildingRules,
     policy_step: Fx,
     policy_company_tax_step_permille: i32,
     policy_max_steps: i32,

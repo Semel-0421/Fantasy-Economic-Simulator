@@ -1,6 +1,7 @@
 //! Data loading: CSV tables and data sources.
 #![deny(clippy::float_arithmetic)]
 
+pub mod buildings;
 pub mod config;
 pub mod csv;
 pub mod database;

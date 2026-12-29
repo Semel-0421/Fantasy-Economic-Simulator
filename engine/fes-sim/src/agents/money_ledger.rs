@@ -9,9 +9,10 @@ pub use households::{
 use super::banks::BankState;
 use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::purses::PurseState;
+use super::sites::promised;
 use crate::economy::{Coinage, CurrencyState, HouseholdCash, HouseholdState};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::world::{NodeBanks, NodeTable, WorkHolder, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
@@ -33,7 +34,8 @@ pub fn state_excess(
     }
 }
 
-/// A nation's own coins above its target, whatever it owes.
+/// A nation's own coins above its target and what its works under way still need (K-f), whatever
+/// it owes.
 pub fn raw_state_excess(
     world: &WorldState,
     nodes: &NodeTable,
@@ -43,6 +45,7 @@ pub fn raw_state_excess(
 ) -> i64 {
     world.get::<BankState>().reserve[nation as usize]
         - state_target(world, nodes, banks, config, nation)
+        - promised(world, WorkHolder::Nation(nation))
 }
 
 /// The coins a nation's wallet is meant to hold.

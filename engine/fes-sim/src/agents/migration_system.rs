@@ -6,6 +6,7 @@ use super::labor::LaborState;
 use super::migration::MigrationState;
 use super::nobles::NobleState;
 use super::purses::PurseState;
+use super::sites::hands;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::{HouseholdCash, HouseholdState};
@@ -72,6 +73,9 @@ impl System for MigrationSystem {
         for f in 0..facilities.count() {
             let jobs = facilities.level[f].wrapping_mul(config.migration_jobs_per_facility_level);
             self.jobs[facilities.node[f] as usize] += i64::from(jobs);
+        }
+        for (node, jobs) in (0..).zip(&mut self.jobs) {
+            *jobs += hands(&ctx.world, node);
         }
         let (turn, year) = (ctx.turn(), ctx.clock().year());
         let home_rates = published_home_rates(ctx);

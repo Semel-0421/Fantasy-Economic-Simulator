@@ -2,8 +2,8 @@
 use crate::common::build_sample;
 use crate::common::fiscal::{
     cap_of, crown_of, drain_wallet, fill_purse, fiscal, fiscal_mut, fund_of, grants,
-    indebted_world, player_room, push_player_state_bond, raw_excess_of, service_due, service_paid,
-    turn_records,
+    indebted_world, lending_free, player_room, push_player_state_bond, raw_excess_of, service_due,
+    service_paid, turn_records,
 };
 use fes_core::QualityGrade;
 use fes_sim::economy::coinage::Coinage;
@@ -102,7 +102,7 @@ fn the_figures_do_not_move_inside_a_year() {
 
 #[test]
 fn the_sources_of_service_sum_to_what_was_paid() {
-    let mut sim = indebted_world();
+    let mut sim = lending_free(indebted_world());
     let nations = fiscal(&sim).nation_count();
     for year in 0..2 {
         let mut paid = vec![(0, 0); nations];
@@ -191,7 +191,7 @@ fn offer_plate_to_the_court(sim: &mut Simulation) {
 
 #[test]
 fn the_first_years_figures_count_from_week_zero() {
-    let mut sim = build_sample(&[]);
+    let mut sim = lending_free(build_sample(&[]));
     assert_eq!(sim.turn(), 0);
     let nations = fiscal(&sim).nation_count();
     for n in 0..nations {

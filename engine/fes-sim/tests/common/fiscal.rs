@@ -4,6 +4,8 @@
 use fes_sim::agents::bond_desk::{allotment, offers_of};
 use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
 use fes_sim::agents::credit_system::{self, state_room, state_service_due};
+use fes_sim::agents::dispositions::{Dispositions, Ruling};
+use fes_sim::agents::local_rule::LocalRule;
 use fes_sim::agents::private_banks::fund::FundTable;
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{BankState, BondOffers, BondTable, GroupTable, PurseState};
@@ -148,7 +150,8 @@ pub fn state_rows(sim: &Simulation, nation: usize) -> Vec<(i64, i64, i64)> {
         .collect()
 }
 
-/// What `records` paid on state bonds of `nation`: from its fund and from its wallet.
+/// What `records` paid on state bonds of `nation`: from its fund and from its wallet. The interest
+/// on a ruler's loan leaves the wallet in the same kind; `lending_free` keeps it out of whole weeks.
 pub fn service_paid(records: &[Record], nation: usize) -> (i64, i64) {
     let from = |payer: Account| -> i64 {
         records
@@ -295,6 +298,16 @@ pub fn indebted_world() -> Simulation {
         give_expected(&mut sim, n, 100_000_000);
         push_player_state_bond(&mut sim, n, 1_040_000);
     }
+    sim
+}
+
+/// No ruler takes interest for what he lends the state (G10), so all that its wallet pays is on
+/// bonds. The loans of the weeks before the start are forgotten: an extractor's bear interest.
+pub fn lending_free(mut sim: Simulation) -> Simulation {
+    let world = &mut sim.context_mut().world;
+    let types = world.get_mut::<Dispositions>();
+    types.ruling.fill(Ruling::Matcher as u8);
+    world.get_mut::<LocalRule>().loans.clear();
     sim
 }
 

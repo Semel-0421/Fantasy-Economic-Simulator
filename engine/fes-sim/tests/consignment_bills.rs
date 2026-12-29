@@ -277,7 +277,7 @@ fn live_collateral_sale_collects_configured_charges_before_servicing_the_bill() 
     let markets = ctx.world.get_mut::<MarketStore>();
     let good = markets.cell_good[s.cell];
     markets.price[s.cell] = 1_300;
-    markets.good_base_price[good as usize] = 1_300;
+    fes_sim::testing::eras::set_base_price(markets, good, 1_300);
     markets.good_base_demand[good as usize] = 5_000;
     ctx.world.get_mut::<GroupTable>().cash[s.operator as usize] = 12_000;
     ctx.world.journal.clear();

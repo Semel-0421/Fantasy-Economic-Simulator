@@ -808,7 +808,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         cell_start: &markets.market_cell_start,
         cell_count: &markets.market_cell_count,
         cell_good: &markets.cell_good,
-        good_base_price: &markets.good_base_price,
+        good_usual_price: &markets.good_usual_price,
         good_weight: &markets.good_weight,
         good_size: &markets.good_size,
         good_category: &markets.good_category,

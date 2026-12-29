@@ -54,6 +54,12 @@ mod tests {
     use crate::session::Session;
     use serde_json::json;
 
+    #[test]
+    fn scenarios_hold_era_one() {
+        let sim = super::start(1).unwrap();
+        assert_eq!(sim.context().services.database.last_era(), 1);
+    }
+
     fn open_chapter(id: u8) {
         let definition = super::definition(id).unwrap();
         let dir = tempfile::tempdir().unwrap();

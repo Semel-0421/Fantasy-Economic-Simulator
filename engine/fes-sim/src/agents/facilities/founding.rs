@@ -12,11 +12,9 @@ pub fn found(world: &mut WorldState, services: &Services, new: NewFacility) -> u
     f
 }
 
-/// Workshop `f` becomes a new one of another type.
-pub fn change_use(world: &mut WorldState, services: &Services, f: usize, def_index: i32) {
-    let method = services.database.starting_method(def_index);
-    let facilities = world.get_mut::<FacilityTable>();
-    facilities.turn_to(f, def_index, method);
+/// Workshop `f` becomes a new one of another type, for this method.
+pub fn change_use(world: &mut WorldState, services: &Services, f: usize, def: i32, method: u8) {
+    world.get_mut::<FacilityTable>().turn_to(f, def, method);
     found_craft_guild(world, services, f);
 }
 

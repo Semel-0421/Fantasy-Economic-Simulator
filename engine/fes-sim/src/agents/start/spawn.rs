@@ -1,27 +1,25 @@
 //! Materialize the demand solver's placements on eligible nodes, preferring free tier slots.
 use super::demand::{regions, solve, Region};
-use crate::agents::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
+use crate::agents::facilities::{FacilityTable, NewFacility};
 use crate::agents::places::allowed;
 use crate::world::{NodeTable, WorldState};
-use fes_core::{Fx, IndustryTier, WorldLevel};
+use fes_core::{IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
 
 /// Primaries use village land; workshops and services use the city's core.
+pub(super) fn is_site(def: &FacilityDef, nodes: &NodeTable, node: i32) -> bool {
+    let level = if def.tier == IndustryTier::Primary {
+        WorldLevel::Village
+    } else {
+        WorldLevel::City
+    };
+    nodes.level_of(node) == level && allowed(def, nodes, node)
+}
+
 pub(super) fn sites(def: &FacilityDef, nodes: &NodeTable, region: &Region) -> Vec<i32> {
-    region
-        .nodes
-        .iter()
-        .copied()
-        .filter(|&n| {
-            let level = if def.tier == IndustryTier::Primary {
-                WorldLevel::Village
-            } else {
-                WorldLevel::City
-            };
-            nodes.level_of(n) == level && allowed(def, nodes, n)
-        })
-        .collect()
+    let here = region.nodes.iter().copied();
+    here.filter(|&n| is_site(def, nodes, n)).collect()
 }
 
 pub(crate) fn sized(nodes: &NodeTable, db: &GameDatabase, world: &WorldState) -> FacilityTable {
@@ -44,15 +42,8 @@ pub(crate) fn sized(nodes: &NodeTable, db: &GameDatabase, world: &WorldState) ->
                 .expect("the solver places only on eligible terrain");
             used[node as usize][tier] += 1;
             rows.push(NewFacility {
-                node,
-                def_index: p.facility_def,
-                owner: OWNER_NPC,
-                mode: MODE_AUTOMATED,
                 level: p.level,
-                efficiency: Fx::ONE,
-                cash: db.config.facility_start_cash[tier],
-                method: db.starting_method(p.facility_def),
-                method_turn: -1,
+                ..NewFacility::at_start(db, def, node, p.method)
             });
         }
     }

@@ -123,7 +123,7 @@ pub struct JobPlaces<'a> {
     pub cell_start: &'a [i32],
     pub cell_count: &'a [i32],
     pub cell_good: &'a [i32],
-    pub good_base_price: &'a [i32],
+    pub good_usual_price: &'a [i32],
     pub good_weight: &'a [i32],
     pub good_size: &'a [i32],
     pub good_category: &'a [i32],

@@ -3,215 +3,25 @@
 use crate::common;
 use common::bank_kit::cash;
 use common::credibility::add_supply;
-use common::eras::{db, fund, know_all, mid, price_by_grade, still_in, worth, ERAS};
+use common::eras::{db, know_all, mid, price_by_grade, worth};
+use common::place::Place;
 use common::seasons::Farmland;
-use common::{assert_conserved, assert_saved_and_loaded, coin_gap, free_config, set_market_offer};
-use fes_core::{GoodId, QualityGrade};
-use fes_data::defs::RecipeDef;
+use common::{assert_conserved, assert_saved_and_loaded, free_config, set_market_offer};
+use fes_core::QualityGrade;
 use fes_data::EraSpan;
-use fes_sim::agents::eras::{EraCtx, Machines, MethodChange, MethodChanged, NoChange, Shut};
-use fes_sim::agents::facilities::{OWNER_BANK, OWNER_PLAYER};
-use fes_sim::agents::investment::repurpose_cost;
-use fes_sim::agents::production::lines::input_sources;
-use fes_sim::agents::requests::{least::open_entry, NewRequest, Poster, RequestBoard};
-use fes_sim::agents::{FacilityTable, InputStore, PlayerState};
+use fes_sim::agents::eras::{Machines, NoChange, Shut};
+use fes_sim::agents::facilities::OWNER_BANK;
+use fes_sim::agents::requests::RequestBoard;
+use fes_sim::agents::InputStore;
 use fes_sim::commands::method::ChangeMethod;
 use fes_sim::commands::RejectCode;
 use fes_sim::economy::MarketStore;
-use fes_sim::seasons::crops::{CropLine, StandingCrops};
 use fes_sim::stats::{transfer, Account, TransferKind};
-use fes_sim::world::{NodeTable, RoadDistances};
+use fes_sim::world::NodeTable;
 use fes_sim::{views, Command, CommandResult, Simulation, SimulationBuilder};
 
 /// Three years, in weeks.
 const REST: i32 = 156;
-
-/// Workshops of one place, every coin of their world on the books.
-struct Place {
-    sim: Simulation,
-    rows: Vec<usize>,
-}
-
-impl Place {
-    /// Still workshops of these kinds, beside empty shelves.
-    fn new(kinds: &[&str]) -> Self {
-        Self::in_eras(ERAS, kinds)
-    }
-
-    fn in_eras(span: (u8, u8), kinds: &[&str]) -> Self {
-        let (mut sim, rows) = still_in(span, kinds);
-        for (continent, gap) in coin_gap(&sim).into_iter().enumerate() {
-            add_supply(&mut sim.context_mut().world, continent, gap);
-        }
-        Self { sim, rows }
-    }
-
-    fn table(&self) -> &FacilityTable {
-        self.sim.world().get()
-    }
-
-    fn table_mut(&mut self) -> &mut FacilityTable {
-        self.sim.context_mut().world.get_mut()
-    }
-
-    fn markets(&self) -> &MarketStore {
-        self.sim.world().get()
-    }
-
-    fn set_turn(&mut self, turn: i32) {
-        self.sim.context_mut().clock_mut().turn = turn;
-    }
-
-    fn method(&self, f: usize) -> (u8, i32) {
-        (self.table().method[f], self.table().method_turn[f])
-    }
-
-    /// Where the place buys a good, nearest first: `(good, cell, haul)`.
-    fn sources(&self, key: &str) -> Vec<(i32, usize, i32)> {
-        let services = &self.sim.context().services;
-        let (nodes, roads) = (services.get(), services.get::<RoadDistances>());
-        let (node, good) = (self.table().node[self.rows[0]], mid(&self.sim, key));
-        input_sources(nodes, self.markets(), roads, node, good)
-    }
-
-    /// Sets what a dealer offers of a good in mid grade at the nearest market; its cell.
-    fn shelve(&mut self, key: &str, units: i32) -> usize {
-        let good = mid(&self.sim, key).0;
-        let sources = self.sources(key);
-        let (_, cell, _) = *sources.iter().find(|s| s.0 == good).expect("a market");
-        set_market_offer(&mut self.sim, cell, units);
-        cell
-    }
-
-    /// Moves the first workshop to a village of its city. The village sells the lower grades; the
-    /// others are a road away, in the city.
-    fn move_to_village(&mut self) {
-        let f = self.rows[0];
-        let nodes = self.sim.context().services.get::<NodeTable>();
-        let city = self.table().node[f];
-        let village = nodes.parent.iter().position(|&parent| parent == city);
-        self.table_mut().node[f] = village.expect("a village") as i32;
-    }
-
-    /// The cell of a good in low grade at the nearest market.
-    fn coarse(&self, key: &str) -> usize {
-        let low = GoodId::from(mid(&self.sim, key).base_index(), QualityGrade::Low).0;
-        let sources = self.sources(key);
-        let (_, cell, haul) = *sources.iter().find(|s| s.0 == low).expect("a market");
-        assert_eq!(haul, 0, "the nearest market");
-        cell
-    }
-
-    /// The cell of a good in mid grade a road away, and what the road takes a unit.
-    fn further(&self, key: &str) -> (usize, i32) {
-        let good = mid(&self.sim, key).0;
-        let away = |s: &&(i32, usize, i32)| s.0 == good && s.2 > 0;
-        let sources = self.sources(key);
-        let (_, cell, haul) = *sources.iter().find(away).expect("a market further off");
-        (cell, haul)
-    }
-
-    fn price(&self, cell: usize) -> i64 {
-        i64::from(self.markets().price[cell])
-    }
-
-    fn quote(&self, f: usize, to: u8) -> Result<MethodChange, NoChange> {
-        let ctx = self.sim.context();
-        MethodChange::quote(&ctx.world, &ctx.services, f, to)
-    }
-
-    fn carry_out(&mut self, change: MethodChange, payer: Account) -> i64 {
-        change.carry_out(&mut EraCtx::of(self.sim.context_mut()), payer)
-    }
-
-    /// Changes a workshop for coins its owner gets for it.
-    fn change(&mut self, f: usize, to: u8) -> i64 {
-        let change = self.quote(f, to).expect("a change");
-        let owner = self.owner_with(f, change.total());
-        self.carry_out(change, owner)
-    }
-
-    /// The owner of a workshop, given `coins`.
-    fn owner_with(&mut self, f: usize, coins: i64) -> Account {
-        let group = self.table().group[f];
-        fund(
-            &mut self.sim,
-            usize::try_from(group).expect("a group"),
-            coins,
-        );
-        Account::Group(group)
-    }
-
-    /// The households the place's builders belong to.
-    fn builders(&self) -> Account {
-        let here = Account::Households(self.table().node[self.rows[0]]);
-        Account::Households(here.node(self.sim.world()))
-    }
-
-    /// Puts the player in charge of a workshop, there and with `coins`.
-    fn hand_over(&mut self, f: usize, coins: i64) -> Account {
-        self.table_mut().owner[f] = OWNER_PLAYER;
-        let node = self.table().node[f];
-        let nodes = self.sim.context().services.get::<NodeTable>();
-        let continent = nodes.continent[node as usize] as usize;
-        let world = &mut self.sim.context_mut().world;
-        let player = world.get_mut::<PlayerState>();
-        let had = std::mem::replace(&mut player.coins[continent], coins);
-        player.node = node;
-        add_supply(world, continent, coins - had);
-        Account::Player(continent as i32)
-    }
-
-    fn view(&self, f: usize) -> Vec<views::MethodView> {
-        views::method_view(self.sim.context(), f as i32)
-    }
-
-    fn works(&self, f: usize) -> i64 {
-        let db = db(&self.sim);
-        repurpose_cost(
-            &db.facilities[self.table().def_index[f] as usize],
-            &db.config,
-        )
-    }
-
-    /// The recipe of a workshop's type in an era.
-    fn recipe(&self, f: usize, era: u8) -> RecipeDef {
-        let db = db(&self.sim);
-        let method = db.facilities[self.table().def_index[f] as usize].method(era);
-        db.recipes[method.recipe].clone()
-    }
-
-    fn crop(&self, f: usize) -> Vec<CropLine> {
-        self.sim.world().get::<StandingCrops>().lines(f).to_vec()
-    }
-
-    /// A request of a workshop for `units`, its escrow out of its cash; its index.
-    fn post(&mut self, f: usize, key: &str, units: i64) -> usize {
-        let request = NewRequest {
-            poster: Poster::Facility(f as i32),
-            node: self.table().node[f],
-            good: mid(&self.sim, key).0,
-            min_grade: QualityGrade::Low,
-            quantity: units,
-            reward: 50,
-            posted: 0,
-            deadline: 8,
-        };
-        let paid = [(Account::Facility(f as i32), 50 * units)];
-        let ctx = self.sim.context_mut();
-        open_entry(&mut ctx.world, &ctx.services, request, &paid).expect("a paid entry")
-    }
-
-    /// Whether the events of the week tell of this change.
-    fn told_of(&mut self, f: usize, method: u8) -> bool {
-        let ctx = self.sim.context_mut();
-        ctx.dispatch_events().expect("events");
-        let facility = f as i32;
-        let changed = MethodChanged { facility, method };
-        let mut log = ctx.events.turn_log().iter();
-        log.any(|e| (**e).as_any().downcast_ref() == Some(&changed))
-    }
-}
 
 #[test]
 fn a_change_costs_half_a_building_a_level_and_its_machines() {
@@ -577,9 +387,9 @@ fn a_farm_saved_in_the_week_of_its_change_goes_on_the_same() {
         rows: land.farms.iter().copied().filter(in_field).collect(),
         sim: land.sim,
     };
-    let free = |&f: &usize| matches!(place.quote(f, 2), Err(NoChange::NoMachines { .. }));
+    let free = |&f: &usize| matches!(place.quote(f, 2), Ok(_) | Err(NoChange::NoMachines { .. }));
     let f = place.rows.iter().copied().find(free);
-    let f = f.expect("a farm with a crop in the field that waits for gears");
+    let f = f.expect("a farm with a crop in the field that lacks no more than gears");
     place.rows = vec![f];
     place.shelve("mill_gear", 40);
     let standing = place.crop(f);

@@ -1,13 +1,17 @@
 //! Farms that a house founds with a family of its place (dispositions design G6, plan P-h).
+use crate::common::eras::{know_all, mid, shelve};
+use crate::common::fiscal::systems_in;
 use crate::common::land::{LandMap, MIDDLE, VILLAGE};
 use crate::common::metals::set_turn;
 use crate::common::{assert_saved_and_loaded, coin_gap};
 use crate::lord_works::{paid, Manor, EXTRACTOR, IMPROVER, KEEP, WAY};
-use fes_sim::agents::asset_prices::households_holder;
+use fes_data::EraSpan;
+use fes_sim::agents::asset_prices::{asking_price, households_holder, Refs};
 use fes_sim::agents::bank_system::BankSystem;
 use fes_sim::agents::credit::BondOffers;
+use fes_sim::agents::development::StateProject;
 use fes_sim::agents::dispositions::Dispositions;
-use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC};
+use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::investing::house_holder;
 use fes_sim::agents::investment::FacilityFounded;
@@ -15,19 +19,24 @@ use fes_sim::agents::local_rule::farm::{is_lords_farm, open_farm};
 use fes_sim::agents::local_rule::works::{LocalWork, Payback};
 use fes_sim::agents::local_rule::{LocalRule, LocalRuleSystem};
 use fes_sim::agents::money_ledger::family_at_node;
+use fes_sim::agents::places::project_kind;
 use fes_sim::agents::private_banks::fund::FundTable;
 use fes_sim::agents::production::bankruptcy::go_bankrupt;
 use fes_sim::agents::production::upkeep::pay_holders;
 use fes_sim::agents::roads::RoadBuilt;
-use fes_sim::agents::share_capital::{lent_share_limit, listing_room, with_desk, ShareIssuer};
-use fes_sim::agents::{
-    AuctionTable, DevelopmentState, FacilityTable, GroupTable, IncomeTaxState, ShareTable,
+use fes_sim::agents::share_capital::{
+    lent_share_limit, listing_room, outstanding, with_desk, ShareCapital, ShareIssuer,
 };
+use fes_sim::agents::{
+    AuctionTable, DevelopmentState, FacilityTable, GroupTable, IncomeTaxState, NpcLoanTable,
+    PlayerState, ShareTable,
+};
+use fes_sim::commands::facility::BuyFacility;
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeBanks, NodeTable, TileWorks, Work, WorkHolder, WorkKind};
-use fes_sim::Simulation;
+use fes_sim::{Command, CommandResult, Simulation};
 use std::sync::Arc;
 
 /// What a farm opens with, and a family that is new.
@@ -51,12 +60,19 @@ impl Fields {
     }
 
     fn with(rows: &[&str]) -> Self {
+        Self::at(&Self::map(rows), VILLAGE)
+    }
+
+    fn map(rows: &[&str]) -> LandMap {
         let works = ["state.project_weeks,4", "state.farmland_cost,40000"];
-        Self::at(&LandMap::new(&[&works, rows].concat()), VILLAGE)
+        LandMap::new(&[&works, rows].concat())
     }
 
     fn at(map: &LandMap, place: &str) -> Self {
-        let mut manor = Manor::of(map, place, IMPROVER);
+        Self::of(Manor::of(map, place, IMPROVER))
+    }
+
+    fn of(mut manor: Manor) -> Self {
         for good in ["grain", "lumber", "hand_tools"] {
             manor.stock_of(good);
         }
@@ -115,6 +131,20 @@ impl Fields {
         rows.map(|r| (shares.holder[r], shares.count[r])).collect()
     }
 
+    /// The people of the nation hold what the house holds of `f`.
+    fn hand_to_people(&mut self, f: usize) {
+        let shares = self.manor.world_mut::<ShareTable>();
+        let row = shares.facility.iter().position(|&of| of == f as i32);
+        shares.holder[row.expect("a row")] = households_holder(0);
+    }
+
+    /// How many shares of `f` there are.
+    fn shares(&self, f: usize) -> i64 {
+        let ctx = self.manor.sim.context();
+        let config = &ctx.services.database.config;
+        outstanding(&ctx.world, config, ShareIssuer::Facility(f as i32))
+    }
+
     fn rule(&mut self) {
         run_alone(&mut LocalRuleSystem, self.manor.sim.context_mut()).unwrap();
     }
@@ -136,6 +166,16 @@ impl Fields {
     fn set_family_cash(&mut self, coins: i64) {
         let family = self.family() as usize;
         self.manor.world_mut::<GroupTable>().cash[family] = coins;
+    }
+
+    fn asked(&self, f: usize) -> i64 {
+        let ctx = self.manor.sim.context();
+        let r = Refs {
+            db: &ctx.services.database,
+            nodes: ctx.services.get::<NodeTable>(),
+            banks: ctx.services.get::<NodeBanks>(),
+        };
+        asking_price(&ctx.world, r, f)
     }
 
     /// The bank sells the farm today to the player, who bids this much.
@@ -216,9 +256,7 @@ fn the_farm_lists_no_shares_and_buys_none_back() {
         let mut fields = Fields::new();
         let f = fields.opened();
         if !of_house {
-            let shares = fields.manor.world_mut::<ShareTable>();
-            let row = shares.facility.iter().position(|&of| of == f as i32);
-            shares.holder[row.unwrap()] = households_holder(0);
+            fields.hand_to_people(f);
         }
         fields.manor.world_mut::<FundTable>().coins.fill(1_000_000);
         let (world, services) = {
@@ -240,6 +278,63 @@ fn the_farm_lists_no_shares_and_buys_none_back() {
     };
     assert_eq!(sold(true), (false, 0, false));
     assert_eq!(sold(false), (true, 9, true));
+}
+
+/// Its family is liable with all it has: it pays in what the farm needs and gets nothing for it.
+#[test]
+fn a_refilled_farm_issues_no_shares() {
+    let refilled = |of_house: bool| {
+        let mut fields = Fields::new();
+        let f = fields.opened();
+        if !of_house {
+            fields.hand_to_people(f);
+        }
+        let had = fields.shares(f);
+        fields.set_cash(f, START - 2_000_000);
+        fields.set_family_cash(3_000_000);
+        let (row, gap) = (fields.holders(f), coin_gap(&fields.manor.sim));
+        go_bankrupt(fields.manor.sim.context_mut(), f);
+        assert_eq!(fields.holders(f), row);
+        assert_eq!(coin_gap(&fields.manor.sim), gap);
+        let facilities = fields.world::<FacilityTable>();
+        assert_eq!(
+            (facilities.cash[f], facilities.owner[f]),
+            (START, OWNER_NPC)
+        );
+        let family = fields.world::<GroupTable>().cash[fields.family() as usize];
+        assert_eq!(family, 1_000_000);
+        fields.shares(f) - had
+    };
+    assert_eq!(refilled(true), 0);
+    assert!(refilled(false) > 0);
+}
+
+/// A bonus issue and a consolidation are for a price on the market, and the farm has none.
+#[test]
+fn the_shares_of_a_farm_are_not_regrouped() {
+    let regrouped = |of_house: bool, reference: fn(i64) -> i64| {
+        let mut fields = Fields::new();
+        let f = fields.opened();
+        if !of_house {
+            fields.hand_to_people(f);
+        }
+        let week = |fields: &mut Fields| {
+            with_desk(fields.manor.sim.context_mut(), |desk| desk.regroup_due());
+        };
+        week(&mut fields);
+        let price = &mut fields.manor.world_mut::<ShareCapital>().facility_reference[f];
+        assert!(*price > 10);
+        *price = reference(*price);
+        week(&mut fields);
+        (fields.shares(f), fields.holders(f)[0].1)
+    };
+    for (of_house, risen, fallen) in [
+        (true, (100, PART), (100, PART)),
+        (false, (1_000, 10 * PART), (10, PART / 10)),
+    ] {
+        assert_eq!(regrouped(of_house, |was| was / 10), risen, "{of_house}");
+        assert_eq!(regrouped(of_house, |was| was * 10), fallen, "{of_house}");
+    }
 }
 
 #[test]
@@ -274,6 +369,49 @@ fn an_auctioned_farm_takes_the_row_with_it() {
     fields.sell(f, 1_000);
     assert_eq!(fields.holders(f), []);
     assert_eq!(fields.manor.cash() - had, 400);
+}
+
+/// The partnership ends as at an auction; other holders of shares stay.
+#[test]
+fn a_bought_farm_takes_the_row_with_it() {
+    for (of_house, loan) in [(true, 0), (true, 10_000), (false, 10_000)] {
+        let mut fields = Fields::new();
+        let f = fields.opened();
+        if !of_house {
+            fields.hand_to_people(f);
+        }
+        if loan > 0 {
+            let loans = fields.manor.world_mut::<NpcLoanTable>();
+            loans.add(f as i32, 0, loan, 10);
+        }
+        let (row, price) = (fields.holders(f), fields.asked(f));
+        let place = fields.manor.place;
+        let player = fields.manor.world_mut::<PlayerState>();
+        (player.node, player.coins[0]) = (place, price);
+        fields.set_family_cash(0);
+        let (had, gap) = (fields.manor.cash(), coin_gap(&fields.manor.sim));
+        let buy = BuyFacility {
+            facility: f as i32,
+            price,
+            axis: 0,
+        };
+        assert_eq!(buy.validate(fields.manor.sim.context()), CommandResult::Ok);
+        buy.apply(fields.manor.sim.context_mut());
+        let left = price - loan;
+        let (part, rows) = if of_house {
+            (left / 100 * i64::from(PART), vec![])
+        } else {
+            (0, row)
+        };
+        let case = format!("of a house: {of_house}, a loan of {loan}");
+        assert_eq!(fields.holders(f), rows, "{case}");
+        assert_eq!(fields.manor.cash() - had, part, "{case}");
+        let family = fields.world::<GroupTable>().cash[fields.family() as usize];
+        assert_eq!(family, left - part, "{case}");
+        assert_eq!(fields.world::<PlayerState>().coins[0], 0, "{case}");
+        assert_eq!(fields.world::<FacilityTable>().owner[f], OWNER_PLAYER);
+        assert_eq!(coin_gap(&fields.manor.sim), gap, "{case}");
+    }
 }
 
 #[test]
@@ -426,6 +564,17 @@ fn a_farm_whose_seed_is_not_sold_drops_out() {
     assert!(!is_same, "{next:?}");
 }
 
+/// Dear is what costs more than usual, as for the state.
+#[test]
+fn a_crop_whose_price_is_usual_is_not_dear() {
+    let mut fields = Fields::new();
+    let grain = mid(&fields.manor.sim, "grain").0 as usize;
+    fields.manor.world_mut::<MarketStore>().good_usual_price[grain] *= 1_000;
+    let next = fields.manor.choice().map(|(work, _)| work);
+    let is_same = matches!(next, Some(LocalWork::Farm { def, .. }) if def == fields.def);
+    assert!(!is_same, "{next:?}");
+}
+
 /// The caps of the state: so many fields and so many facilities at a place.
 #[test]
 fn a_farm_needs_room_at_the_place() {
@@ -443,6 +592,32 @@ fn a_farm_needs_room_at_the_place() {
     assert_eq!(fields.kind(), Some(WorkKind::Paving));
     fields.manor.world_mut::<DevelopmentState>().land_level[place] = most - 1;
     assert_eq!(fields.kind(), Some(WorkKind::Farmland));
+}
+
+/// A mine that the state builds takes one of the places too.
+#[test]
+fn a_mine_under_way_leaves_no_room_for_the_last_field() {
+    let mut fields = Fields::new();
+    let place = fields.manor.place;
+    let config = &fields.manor.sim.context().services.database.config;
+    let most = config.state_land_max;
+    let development = fields.manor.world_mut::<DevelopmentState>();
+    development.projects.push(StateProject {
+        kind: project_kind::MINE,
+        nation: 0,
+        node: place,
+        to: -1,
+        tiles: vec![],
+        paves: false,
+        def_index: -1,
+        done_turn: -1,
+    });
+    let mut at_level = |level: i32| {
+        fields.manor.world_mut::<DevelopmentState>().land_level[place as usize] = level;
+        fields.kind()
+    };
+    assert_eq!(at_level(most - 2), Some(WorkKind::Farmland));
+    assert_eq!(at_level(most - 1), Some(WorkKind::Paving));
 }
 
 #[test]
@@ -545,4 +720,268 @@ impl Fields {
             crate::common::set_market_offer(&mut self.manor.sim, cell, 0);
         }
     }
+}
+
+/// What a farm builds in for a method of era 2 or 3.
+const GEARS: i32 = 26;
+const NOW: i32 = 104;
+const PLENTY: i64 = 100_000_000;
+
+/// How a farm runs: its method, and the week it counts as a change of the place.
+type Way = (u8, i32);
+
+/// The three farms, by the machines that lie in the village.
+impl Fields {
+    /// Every nation knows era 1, 2 or all three, and these machines are on the shelf of the village.
+    fn in_eras(known: u8, machines: &[(&str, i32)]) -> Self {
+        let span = EraSpan { start: 1, last: 3 };
+        let mut sim = systems_in(span, &Self::map(&[]), &[]);
+        if known > 1 {
+            know_all(&mut sim, known);
+        }
+        let mut fields = Self::of(Manor::living(sim, VILLAGE, IMPROVER));
+        set_turn(&mut fields.manor.sim, NOW);
+        for &(key, units) in machines.iter().filter(|(_, units)| *units > 0) {
+            let good = mid(&fields.manor.sim, key);
+            let place = fields.manor.place as usize;
+            shelve(&mut fields.manor.sim, place, good, units);
+        }
+        fields
+    }
+
+    fn on_sale(&self, key: &str) -> i32 {
+        let good = mid(&self.manor.sim, key);
+        let markets = self.world::<MarketStore>();
+        let cell = markets.try_find_cell(self.manor.place as usize, good.0);
+        markets.owned_units(cell.expect("a cell"))
+    }
+
+    /// What the work costs a house with so many coins above its keep.
+    fn price_with(&mut self, spare: i64) -> i64 {
+        self.manor.spare(spare);
+        self.price()
+    }
+
+    fn way(&self, f: usize) -> Way {
+        let table = self.world::<FacilityTable>();
+        (table.method[f], table.method_turn[f])
+    }
+
+    /// Opens the farm of a built field with so many coins above the keep, and what the house pays.
+    fn open_with(&mut self, spare: i64) -> (Way, i64) {
+        self.build();
+        self.manor.spare(spare);
+        let gap = coin_gap(&self.manor.sim);
+        let f = self.open().expect("a farm");
+        assert_eq!(coin_gap(&self.manor.sim), gap);
+        (self.way(f), KEEP + spare - self.manor.cash())
+    }
+
+    /// Every market asks so many times the usual price of a good.
+    fn set_price(&mut self, key: &str, times: i32) {
+        let good = mid(&self.manor.sim, key).0;
+        let markets = self.manor.world_mut::<MarketStore>();
+        let price = markets.good_usual_price[good as usize] * times;
+        let cells = markets.price.iter_mut().zip(&markets.cell_good);
+        for (asked, _) in cells.filter(|(_, &of)| of == good) {
+            *asked = price;
+        }
+    }
+}
+
+/// Era plan, Task 9: the machines join the price the house pays.
+#[test]
+fn a_house_founds_as_its_owner_may() {
+    let price = |gears: i32| Fields::in_eras(2, &[("mill_gear", gears)]).price_with(PLENTY);
+    let [old, new] = [0, GEARS].map(price);
+    assert!(new > old, "the gears have a price");
+    let coins = new - COST;
+    for (known, gears, spare, way) in [
+        (2, GEARS, coins, (2, NOW)),
+        (2, GEARS - 1, PLENTY, (1, -1)),
+        (2, GEARS, coins - 1, (1, -1)),
+        (1, GEARS, PLENTY, (1, -1)),
+    ] {
+        let mut fields = Fields::in_eras(known, &[("mill_gear", gears)]);
+        let case = format!("era {known}, {gears} gears, {spare} coins");
+        let is_new = way.0 == 2;
+        let paid = if is_new { new } else { old } - COST;
+        assert_eq!(fields.open_with(spare), (way, paid), "{case}");
+        let left = if is_new { 0 } else { gears };
+        assert_eq!(fields.on_sale("mill_gear"), left, "{case}");
+    }
+}
+
+/// The house takes the best it can pay, where a state goes from the newest to the first.
+#[test]
+fn a_house_takes_the_next_best_method() {
+    let both = [("mill_gear", GEARS), ("rune_gears", GEARS)];
+    let price = |machines: &[(&str, i32)]| Fields::in_eras(3, machines).price_with(PLENTY) - COST;
+    let newest = price(&both);
+    assert!(newest > price(&both[..1]));
+    let way = |machines, spare| Fields::in_eras(3, machines).open_with(spare).0;
+    assert_eq!(way(&both, newest), (3, NOW));
+    assert_eq!(way(&both, newest - 1), (2, NOW));
+    assert_eq!(way(&both[..1], PLENTY), (2, NOW));
+}
+
+/// M5: the place has made its two changes of the year.
+#[test]
+fn a_full_place_gets_a_farm_of_the_first_method() {
+    let mut fields = Fields::in_eras(2, &[("mill_gear", GEARS)]);
+    let place = fields.manor.place;
+    let table = fields.manor.world_mut::<FacilityTable>();
+    for f in 0..2 {
+        (table.node[f], table.level[f], table.method_turn[f]) = (place, 1, NOW - 1);
+    }
+    assert_eq!(fields.open_with(PLENTY).0, (1, -1));
+    assert_eq!(fields.on_sale("mill_gear"), GEARS);
+}
+
+/// Of a type that begins with era 2 nobody may use anything before its node is finished.
+#[test]
+fn a_right_the_owner_has_not_shuts_the_house_out() {
+    let founds = |known: u8| {
+        let mut fields = Fields::in_eras(known, &[("mill_gear", GEARS)]);
+        let database = &mut fields.manor.sim.context_mut().services.database;
+        let farm = &mut Arc::make_mut(database).facilities[fields.def as usize];
+        farm.methods.remove(0);
+        fields.build();
+        fields.manor.spare(PLENTY);
+        let next = fields.manor.choice().map(|(work, _)| work);
+        let is_next = matches!(next, Some(LocalWork::Farm { def, .. }) if def == fields.def);
+        (is_next, fields.open().map(|f| fields.way(f)))
+    };
+    assert_eq!(founds(1), (false, None));
+    assert_eq!(
+        founds(2).1,
+        Some((2, -1)),
+        "its first method needs no gears"
+    );
+}
+
+/// It may use what an owner without a group may, and its stake joins the price.
+#[test]
+fn a_family_founded_with_the_farm_takes_the_best_method_too() {
+    let mut fields = Fields::in_eras(2, &[("mill_gear", GEARS)]);
+    let price = fields.price_with(PLENTY);
+    let (place, elsewhere) = (fields.manor.place, fields.manor.place + 1);
+    let groups = fields.manor.world_mut::<GroupTable>();
+    let here = groups.node.iter_mut().filter(|node| **node == place);
+    here.for_each(|node| *node = elsewhere);
+    assert_eq!(fields.price(), price + STAKE);
+    assert_eq!(fields.open_with(PLENTY), ((2, NOW), price + STAKE - COST));
+}
+
+/// The review, the site and the opening mean one method: a house saves for the first while the
+/// gears are beyond its means.
+#[test]
+fn the_price_of_a_farm_holds_from_the_plan_to_the_opening() {
+    for is_rich in [true, false] {
+        let mut fields = Fields::in_eras(2, &[("mill_gear", GEARS)]);
+        let new = fields.price_with(PLENTY);
+        let old = fields.price_with(new - 1);
+        assert!(old < new);
+        let (price, spare) = if is_rich { (new, new) } else { (old, new - 1) };
+        fields.manor.set_aside(price);
+        assert_eq!(fields.manor.review(spare), price);
+        assert!(fields.manor.work().is_some());
+        assert_eq!(fields.manor.review(spare), price, "what it still takes");
+        // The haul of the material comes on top.
+        fields.manor.spare(spare + 5_000 * i64::from(is_rich));
+        let count = fields.world::<FacilityTable>().count();
+        for _ in 0..4 {
+            fields.manor.week();
+            fields.rule();
+        }
+        let way = if is_rich {
+            (2, fields.manor.sim.turn())
+        } else {
+            (1, -1)
+        };
+        assert_eq!(fields.way(count), way);
+    }
+}
+
+/// The gears have become dearer since the field was begun.
+#[test]
+fn dearer_gears_are_paid_from_above_the_keep_or_left() {
+    let opened = |more: i64| {
+        let mut fields = Fields::in_eras(2, &[("mill_gear", GEARS)]);
+        let coins = fields.price_with(PLENTY) - COST;
+        fields.set_price("mill_gear", 3);
+        let dearer = fields.price_with(PLENTY) - COST - coins;
+        assert!(dearer > 0);
+        fields.manor.set_aside(coins);
+        let (way, paid) = fields.open_with(coins + dearer + more);
+        assert_eq!(fields.manor.aside(), (coins - paid).max(0), "the rest");
+        (way, fields.on_sale("mill_gear"))
+    };
+    assert_eq!(opened(0), ((2, NOW), 0));
+    assert_eq!(opened(-1), ((1, -1), GEARS));
+}
+
+/// P-h counts the harvest of the method whose gears are in the price: with cheap gears a farm pays
+/// for itself at a lower price of grain.
+#[test]
+fn an_extractor_counts_the_harvest_of_the_method_it_pays_for() {
+    let least = |gears: i32| {
+        let mut fields = Fields::in_eras(2, &[("mill_gear", gears)]);
+        let types = fields.manor.world_mut::<Dispositions>();
+        types.ruling.fill(EXTRACTOR);
+        fields.manor.world_mut::<MarketStore>().price.fill(1);
+        fields.manor.spare(PLENTY);
+        let grain = mid(&fields.manor.sim, "grain").0;
+        (2..1_000).find(|&price| {
+            let markets = fields.manor.world_mut::<MarketStore>();
+            let cells = markets.price.iter_mut().zip(&markets.cell_good);
+            let of_grain = cells.filter(|(_, &good)| good == grain);
+            of_grain.for_each(|(asked, _)| *asked = price);
+            let next = fields.manor.choice().map(|(work, _)| work);
+            matches!(next, Some(LocalWork::Farm { def, .. }) if def == fields.def)
+        })
+    };
+    let [old, new] = [0, GEARS].map(least).map(|price| price.expect("a price"));
+    assert!(new < old, "{new} and {old}");
+}
+
+/// Gears so dear that the newer method, which earns more, does not pay for them in time.
+const DEAR: i32 = 100;
+
+impl Fields {
+    fn ruled_by(ruling: u8) -> Self {
+        let mut fields = Self::in_eras(2, &[("mill_gear", GEARS)]);
+        fields.manor.world_mut::<Dispositions>().ruling.fill(ruling);
+        fields
+    }
+}
+
+/// P-h: as an investor, it weighs each method by the years it takes.
+#[test]
+fn an_extractor_takes_the_best_method_that_pays_in_time() {
+    let taken = |ruling: u8, times: i32| {
+        let mut fields = Fields::ruled_by(ruling);
+        fields.set_price("mill_gear", times);
+        fields.manor.spare(PLENTY);
+        let next = fields.kind();
+        (next, fields.open_with(PLENTY).0)
+    };
+    let farm = Some(WorkKind::Farmland);
+    assert_eq!(taken(EXTRACTOR, 1), (farm, (2, NOW)));
+    assert_eq!(taken(EXTRACTOR, DEAR), (farm, (1, -1)));
+    assert_eq!(taken(IMPROVER, DEAR), (farm, (2, NOW)), "it earns more");
+}
+
+/// Its crop has become worth nothing since the field was begun.
+#[test]
+fn a_built_field_opens_though_no_method_pays_in_time() {
+    let taken = |ruling: u8| {
+        let mut fields = Fields::ruled_by(ruling);
+        fields.manor.world_mut::<MarketStore>().price.fill(1);
+        fields.manor.spare(PLENTY);
+        (fields.kind(), fields.open_with(PLENTY).0)
+    };
+    let [extractor, improver] = [EXTRACTOR, IMPROVER].map(taken);
+    assert_eq!(extractor.0, None);
+    assert_eq!(extractor.1, improver.1);
 }

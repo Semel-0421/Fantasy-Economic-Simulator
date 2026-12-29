@@ -8,7 +8,9 @@ use crate::agents::groups::{
 };
 use crate::agents::investment::right_tests::MineSite;
 use crate::agents::investment::{found_facility, has_crop, may_stand, Founding};
+use crate::agents::land::LandState;
 use crate::agents::player::PlayerState;
+use crate::agents::plots::plot_for;
 use crate::agents::regional_guilds::books::{close_week, dues, GuildBooks};
 use crate::agents::regional_guilds::{guild_region, member_of, trade_of, MERCHANT_TRADE};
 use crate::agents::research::may_found;
@@ -97,10 +99,18 @@ impl NewTrade {
         let ctx = self.sim.context_mut();
         let db = Arc::clone(&ctx.services.database);
         let tier = db.facilities[self.def as usize].tier as usize;
+        let (node, def) = (self.cities[city], &db.facilities[self.def as usize]);
+        let land = ctx.world.get_mut::<LandState>();
+        land.plots[node as usize] = land.used[node as usize] + 1;
+        let place = (ctx.services.get::<NodeTable>(), &db.config);
+        let plot = plot_for(&ctx.world, place, node, Account::Group(group));
         let founding = Founding {
-            node: self.cities[city],
+            node,
             group,
             def_index: self.def,
+            method: def.method(db.era()),
+            equipped: false,
+            plot: plot.expect("a plot"),
             cost: db.config.facility_value[tier] + db.config.facility_start_cash[tier],
             opens: ctx.turn() + 1,
         };
@@ -111,17 +121,19 @@ impl NewTrade {
     /// As a house opens a farm (`owner` none) and a state its works, on new land of the first city.
     fn open(&mut self, owner: Option<i32>) -> usize {
         let payer = Account::Group(self.investor());
+        let ctx = self.sim.context_mut();
+        let db = &ctx.services.database;
         let opening = Opening {
             node: self.cities[0],
             def: self.def,
+            method: db.facilities[self.def as usize].method(db.era()),
             owner,
             payer,
             kind: TransferKind::Seeding,
             first: Default::default(),
         };
-        let ctx = self.sim.context_mut();
-        let opens = ctx.turn() + 1;
-        opening.open((&mut ctx.world, &mut ctx.events), &ctx.services, opens)
+        let turn = ctx.turn();
+        opening.open((&mut ctx.world, &mut ctx.events), &ctx.services, turn)
     }
 
     fn reload(&mut self) {
@@ -245,7 +257,8 @@ fn without_a_region_or_a_trade_there_is_no_guild() {
     let before = ctx.world.get::<GroupTable>().count();
     for (node, def) in [(nowhere.expect("a place on no nation"), def), (city, idle)] {
         ctx.world.get_mut::<FacilityTable>().node[0] = node;
-        change_use(&mut ctx.world, &ctx.services, 0, def);
+        let method = ctx.services.database.facilities[def as usize].methods[0].era;
+        change_use(&mut ctx.world, &ctx.services, 0, def, method);
         assert_eq!(
             ctx.world.get::<GroupTable>().count(),
             before,

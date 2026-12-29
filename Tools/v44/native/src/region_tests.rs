@@ -49,7 +49,7 @@ impl fes_sim::commands::Command for Visit {
     }
 }
 
-fn visit(game: &mut Game, node: i32, setup: fn(&mut SimContext)) -> Result<(), String> {
+pub(crate) fn visit(game: &mut Game, node: i32, setup: fn(&mut SimContext)) -> Result<(), String> {
     game.0.queue(Box::new(Visit { node, setup }));
     game.0.step().map_err(|error| error.to_string())?;
     Ok(())

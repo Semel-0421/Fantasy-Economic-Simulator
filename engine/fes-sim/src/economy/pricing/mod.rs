@@ -455,3 +455,6 @@ pub fn market_view(sim: &Simulation, node: NodeId) -> MarketView {
             .collect(),
     }
 }
+
+#[cfg(test)]
+mod era_tests;

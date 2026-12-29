@@ -153,7 +153,7 @@ impl DetailedJob<'_> {
             .price
             .get(u(cell))
             .copied()
-            .unwrap_or(self.p.good_base_price[u(assignment.good)]);
+            .unwrap_or(self.p.good_usual_price[u(assignment.good)]);
         let currency = self.p.continent[u(assignment.destination)];
         let claim_currency = self.carriage_damages_currency(id);
         let value = DeadlineValue {

@@ -191,7 +191,7 @@ Count direct-hire household wages as external compensation of employees by curre
 
 **V36** The yearly policy review changes the rate. Keep one step per nation; state enterprises push it up and trading companies and carriers push it down, weighted by their existing influence. A change is announced and takes effect on the first turn of the next quarter. The step size is measured and then approved.
 
-**V37** Deductible: tolls, fees, escort, insurance premium, upkeep, wages, interest, storage, exchange fees. Stolen cargo is deducted at cost and stolen cash at face. Insurance payouts are income. The lobby fee is not deductible.
+**V37** Deductible: tolls, fees, escort, insurance premium, upkeep, wages, interest, storage, exchange fees, the luxury tax withheld at the shop (`[User 12-29]` "공제하기"). Stolen cargo is deducted at cost and stolen cash at face. Insurance payouts are income. The lobby fee is not deductible.
 
 **V49** Deduct damages, delay and agency shortfall penalties for the payer and recognize revenue for the receiver. Carrier-funded replacements are its expense. For carrier fault the cargo owner carries tax cost to goods received in replacement without deducting a loss. With cash damages it deducts lost tax cost and recognizes compensation income. Annual tax follows cash changes. Freight follows V37, with capitalized freight deducted only through sale cost. After a raid the shipper deducts stolen cost under V37 and buys a replacement lot with its own cost.
 

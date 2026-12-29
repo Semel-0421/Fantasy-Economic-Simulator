@@ -808,8 +808,8 @@ impl ProductionJob<'_> {
         self.facility_output_wage[f] = outputs
             .iter()
             .map(|out| {
-                let base_price = self.markets.good_base_price[out.good as usize];
-                let value = i64::from(out.units) * i64::from(base_price);
+                let price = self.markets.good_usual_price[out.good as usize];
+                let value = i64::from(out.units) * i64::from(price);
                 Fx::mul_int_clamped(value, self.p.output_wage_raw)
             })
             .sum();

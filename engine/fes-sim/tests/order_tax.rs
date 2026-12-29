@@ -1,8 +1,8 @@
 //! The luxury tax on orders of households (regional guilds design 8.3, RB4) on each way goods are
 //! brought to them: by a merchant, by the flows of places that are not detailed, by the player.
 //! A maker's output is in `makers_answer`, a load that arrives in `order_tests` of the merchants.
-use crate::common::coin_gap;
 use crate::common::fiscal::turn_records;
+use crate::common::{clear_market_cell, coin_gap};
 use crate::requests_aggregate as flows;
 use crate::requests_merchants as groups;
 use crate::requests_player as player;
@@ -15,6 +15,7 @@ use fes_sim::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
 use fes_sim::agents::MerchantSystem;
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{transfer, Account, GoodsRecord, Record, TransferKind};
+use fes_sim::testing::company_tax::{company, put_under_company, revenue_and_fees};
 use fes_sim::world::NodeTolls;
 use fes_sim::{PlayerCommand, Simulation, System};
 
@@ -146,6 +147,51 @@ fn a_flow_pays_it_out_of_its_margin() {
     let price: i64 = of(TransferKind::Purchase).map(|r| r.amount).sum();
     assert_eq!(town.sold(seller), price, "the source gets its price");
     assert!(of(TransferKind::Fee).all(|r| r.amount > 0));
+}
+
+/// The order books what is left after the luxury tax, so company tax deducts nothing more for it:
+/// the fees are those the merchant paid itself.
+#[test]
+fn company_tax_of_a_merchant_counts_the_luxury_tax_once() {
+    let mut s = groups::scene(&[], 4_000, true);
+    let merchant = Account::Merchant(s.a as i32);
+    put_under_company(s.sim.context_mut(), merchant);
+    let mut town = Town::instead_of(s.sim, s.f);
+    let records = town.payments();
+    let rest = town.assert_taxed(&records);
+    let fees = turn_records(&town.sim).into_iter().filter(|r| {
+        let kinds = [TransferKind::RouteFee, TransferKind::Fee];
+        r.payer == merchant && kinds.contains(&r.kind)
+    });
+    let fees: i64 = fees.map(|r| r.amount).sum();
+    let week = town.sim.turn() - 1;
+    let booked = revenue_and_fees(town.sim.world(), merchant, week);
+    assert_eq!(booked, (rest, fees));
+}
+
+/// The flow bears the tax: the books of a company that sold to it show its price and no fee.
+#[test]
+fn company_tax_of_a_flows_source_knows_no_luxury_tax() {
+    let mut s = flows::scene(&[], 20, 60, 1, 1);
+    let ctx = s.sim.context_mut();
+    let seller = Account::Group(company(ctx, s.source));
+    let ordered = ctx.world.get::<RequestBoard>().requests()[0].open as i32;
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let cell = markets.try_find_cell(s.source as usize, s.good).unwrap();
+    clear_market_cell(markets, cell);
+    assert!(markets.consign_owned(cell, seller, ordered));
+    let mut town = Town::instead_of(s.sim, s.f);
+    let records = town.payments();
+    town.assert_taxed(&records);
+    let goods = records.iter().filter(|r| r.kind == TransferKind::Purchase);
+    let price: i64 = goods.map(|r| r.amount).sum();
+    assert!(price > 0);
+    assert_eq!(town.sold(seller), price);
+    let (world, week) = (town.sim.world(), town.sim.turn() - 1);
+    let sales = world.journal.goods().iter();
+    let sales = sales.filter(|sale| (sale.seller, sale.turn) == (seller, week));
+    let sold: i64 = sales.map(|sale| sale.value).sum();
+    assert_eq!(revenue_and_fees(world, seller, week), (sold, 0));
 }
 
 #[test]

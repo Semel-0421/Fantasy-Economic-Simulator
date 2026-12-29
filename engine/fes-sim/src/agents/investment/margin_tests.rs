@@ -12,7 +12,7 @@ use fes_data::defs::AidKind;
 fn margin(v: &mut Village) -> i64 {
     let (node, recipe) = (v.node, v.db.starting_recipe(v.def.index));
     with_investor(&mut v.sim, &v.db, |i| {
-        i.site_at(node).unit_margin(recipe, Terms::PLAIN)
+        i.site_at(node).unit_margin(recipe, Fx::ONE, Terms::PLAIN)
     })
 }
 
@@ -65,17 +65,20 @@ fn the_margin_is_the_towns_price_less_the_road() {
 /// The share a quality aid lifts a grade is sold, and hauled, to where that grade sells.
 #[test]
 fn the_higher_grade_is_priced_at_the_town() {
-    let mut v = Village::new();
+    let mut v = Village::of(|recipe| recipe.aids.len() == 1);
     let method = v.def.method(v.db.era());
     let recipe = &mut v.db.recipes[method.recipe];
-    (recipe.aid_kind, recipe.inputs, recipe.aids) = (AidKind::Quality, vec![], vec![]);
+    (recipe.aid_kind, recipe.inputs) = (AidKind::Quality, vec![]);
     let made = i64::from(recipe.outputs[0].quantity);
+    let (tool, tools, tool_price) = (recipe.aids[0].good, recipe.aids[0].quantity, 100);
     let (own, base) = (v.own, v.base);
     let (town, charge) = sold(&v, v.good);
     let (better, up_charge) = sold(&v, GoodId(v.good.0 + 1));
     v.markets().price[own] = base * 7;
     v.markets().price[town] = base * 3;
     v.markets().price[better] = base * 9;
+    let tools_at = nearest(&v, tool.0);
+    v.markets().price[tools_at] = tool_price;
     let (net, up_net) = (
         i64::from(base * 3) - charge,
         i64::from(base * 9) - up_charge,
@@ -83,7 +86,9 @@ fn the_higher_grade_is_priced_at_the_town() {
     let config = &v.db.config;
     let wage = config.facility_output_wage.mul_int(made * i64::from(base));
     let moved = config.facility_aided_grade_up.mul_int(made);
-    let expected = made * net - wage + moved * (up_net - net);
+    let raised = moved * (up_net - net) - i64::from(tools * tool_price);
+    assert!(raised > 0, "the aid pays: {raised}");
+    let expected = made * net - wage + raised;
     assert_eq!(margin(&mut v), expected);
 }
 
@@ -115,7 +120,7 @@ fn a_change_of_use_is_judged_without_the_present_inputs() {
     let offered = |v: &mut Village| {
         with_investor(&mut v.sim, &v.db, |i| {
             let mut uses = i.uses_of(f as usize, false);
-            uses.any(|(def, _)| def.index == maker)
+            uses.any(|new| new.def.index == maker && i.ways(&new).next().is_some())
         })
     };
     v.plan(own, low);
@@ -129,8 +134,7 @@ fn a_change_of_use_is_judged_without_the_present_inputs() {
         v.markets().price[cell] = base * 1000;
         let best = with_investor(&mut v.sim, &v.db, |i| {
             let mut best = Project::default();
-            let (seeds, purse) = (SeedCosts::default(), (0, i64::MAX / 4));
-            i.weigh_uses_of(f as usize, purse, false, &seeds, &mut best);
+            i.weigh_uses_of(f as usize, (0, i64::MAX / 4), false, &mut best);
             best
         });
         v.markets().price[cell] = base;
@@ -150,7 +154,8 @@ fn a_change_of_use_moves_the_market_asked() {
     let maker = v.db.starting_recipe(v.def.index);
     with_investor(&mut v.sim, &v.db, |i| {
         assert!(i.site_at(node).wanted(maker, Fx::ONE), "sold at the town");
-        i.repurpose(group, &Village::project(f, user));
+        let def = &i.db.facilities[user as usize];
+        i.repurpose(group, &Village::project(f, def));
         assert!(
             !i.site_at(node).wanted(maker, Fx::ONE),
             "sold at the village"

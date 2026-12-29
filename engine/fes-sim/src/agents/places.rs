@@ -47,7 +47,7 @@ pub fn add_prices(
     for &node in nodes {
         if let Some(cell) = markets.try_find_cell(node as usize, good) {
             *price += i64::from(markets.price[cell]);
-            *anchor += i64::from(markets.good_base_price[good as usize]);
+            *anchor += i64::from(markets.good_usual_price[good as usize]);
         }
     }
 }

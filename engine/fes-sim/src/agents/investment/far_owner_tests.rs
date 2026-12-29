@@ -2,10 +2,12 @@
 //! there or elsewhere (the user's words of 2026-12-27).
 use super::aid_tests::open_markets;
 use super::cap_tests::with_investor;
+use super::plan_tests::Village;
 use super::*;
 use crate::agents::bank_system::auction_rule_tests::two_nations;
 use crate::agents::credit::BondTable;
 use crate::agents::production::lines::{find_nearest_market, OutputMarkets};
+use crate::agents::LandState;
 use crate::economy::MarketStore;
 use crate::{Simulation, SimulationBuilder};
 use fes_core::testing::free_data_dir;
@@ -148,12 +150,7 @@ impl Far {
 
     /// Another facility of the same type at the node, of `group`.
     fn another_of(&mut self, group: i32) -> usize {
-        let node = self.node;
-        let project = Project {
-            facility: -1,
-            def: self.def.index,
-            ..Project::default()
-        };
+        let (node, project) = (self.node, Village::project(-1, &self.def));
         with_investor(&mut self.sim, &self.db, |i| i.found(node, group, &project));
         self.facilities().count() - 1
     }

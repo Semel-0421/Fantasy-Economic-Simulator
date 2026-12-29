@@ -319,6 +319,7 @@ fn a_sold_workshop_keeps_its_method() {
 fn methods_come_back_from_a_save() {
     let mut sim = build_in(ERAS, 42);
     know_all(&mut sim, 2);
+    sim.context_mut().clock_mut().turn = 9;
     let bakeries = open_rows(&sim, "bakery");
     let table = sim.context_mut().world.get_mut::<FacilityTable>();
     table.set_method(bakeries[0], 2, 7);
@@ -421,6 +422,12 @@ impl Town {
         permille(self.forecast().plan_of(&db(&self.sim), cell, recipe))
     }
 
+    /// `plan_of` as a founder reads it.
+    fn asked_plan(&self, kind: &str, era: u8, first: &str) -> i64 {
+        let (recipe, cell) = (self.recipe(kind, era), self.cell(first));
+        permille(self.forecast().asked_plan(&db(&self.sim), cell, recipe))
+    }
+
     /// A week's production at `level` with all that the workshops need. Gives what each took of
     /// its first input.
     fn work(&mut self, level: i32) -> Vec<i64> {
@@ -506,12 +513,12 @@ fn the_use_of_a_glutted_maker_is_seen_below_the_least_plan() {
     // A twentieth of 13 weeks at 240.
     town.plan(&[("meat", 156)]);
     let key = (town.cell("meat") as i32, town.recipe("butchery", 1) as u32);
-    let RecipePlan { plan, used } = town.forecast().by_recipe[&key];
-    assert_eq!((permille(plan), permille(used)), (100, 50));
+    let own = town.forecast().by_recipe[&key];
+    assert_eq!((permille(own.plan()), permille(own.used)), (100, 50));
 }
 
 #[test]
-fn a_toolsmith_runs_for_the_gears() {
+fn a_toolsmith_runs_for_what_is_wanted_more() {
     let mut town = Town::new(&["toolsmith", "toolsmith"]);
     town.plan(&[("hand_tools", 0)]);
     assert_eq!(town.plan_of("toolsmith", 1, "hand_tools"), 100);
@@ -523,16 +530,104 @@ fn a_toolsmith_runs_for_the_gears() {
     assert_eq!(town.plan_of("toolsmith", 1, "hand_tools"), 100);
     assert_eq!(town.plan_of("toolsmith", 2, "hand_tools"), 1000);
     assert_eq!(town.work(5), [6, 60], "iron");
+    assert_eq!(town.asked_plan("toolsmith", 2, "hand_tools"), 1000);
     town.plan(&[("hand_tools", IN_FULL), ("mill_gear", 0)]);
+    assert_eq!(town.plan_of("toolsmith", 2, "hand_tools"), 1000);
+    assert_eq!(town.work(5), [60, 60], "iron");
+    // Who would found one looks at the gears alone.
+    assert_eq!(town.asked_plan("toolsmith", 2, "hand_tools"), 100);
+    assert_eq!(town.asked_plan("toolsmith", 1, "hand_tools"), 1000);
+    town.plan(&[("hand_tools", 0), ("mill_gear", 0)]);
     assert_eq!(town.plan_of("toolsmith", 2, "hand_tools"), 100);
+}
+
+/// A smith asks for iron by the plan it runs at, whichever of its goods sets it.
+#[test]
+fn a_toolsmith_asks_for_iron_by_what_is_wanted_more() {
+    let mut town = Town::new(&["iron_smelter", "toolsmith"]);
+    town.change(1);
+    let db = Arc::make_mut(&mut town.sim.context_mut().services.database);
+    db.config.forecast_household_weight = Fx::from_permille(500);
+    let smelter = (
+        town.cell("iron") as i32,
+        town.recipe("iron_smelter", 1) as u32,
+    );
+    let mut iron = |tools: i64, gears: i64| {
+        town.plan(&[("hand_tools", tools), ("mill_gear", gears)]);
+        town.forecast().by_recipe[&smelter].used
+    };
+    let [little, by_tools, by_gears] =
+        [(0, 0), (IN_FULL, 0), (0, IN_FULL)].map(|(t, g)| iron(t, g));
+    assert!(little < by_tools, "{little} {by_tools}");
+    assert_eq!(by_tools, by_gears);
+}
+
+/// Who is new to a cell plans as those who make the same machine there, by whatever recipe.
+#[test]
+fn a_new_maker_plans_as_the_others_of_its_machine() {
+    let db = db(&build_in((1, 4), 42));
+    let recipe = |kind: &str, era: u8| {
+        let def = db.facilities.iter().find(|def| def.key == kind);
+        def.expect("a type").method(era).recipe
+    };
+    let smith = |era: u8| recipe("toolsmith", era);
+    let plans = |of_cell: i64, rows: &[(i32, usize, i64)]| {
+        let mut forecast = DemandForecast::new(2);
+        forecast.plan[1] = Fx::from_permille(of_cell).raw();
+        let row = |&(cell, recipe, permille): &(i32, usize, i64)| {
+            let plan = Fx::from_permille(permille).raw();
+            ((cell, recipe as u32), RecipePlan::new(plan, plan))
+        };
+        forecast.by_recipe = rows.iter().map(row).collect();
+        [
+            permille(forecast.plan_of(&db, 1, smith(4))),
+            permille(forecast.asked_plan(&db, 1, smith(4))),
+        ]
+    };
+    let planned = |rows: &[(i32, usize, i64)]| {
+        let [plan, asked] = plans(100, rows);
+        assert_eq!(plan, asked, "the cell plans less");
+        plan
+    };
+    let foundry = recipe("gear_foundry", 3);
+    let others = [(1, smith(1), 200), (1, foundry, 300), (0, smith(2), 400)];
+    assert_eq!(planned(&[]), 1000);
+    assert_eq!(planned(&others), 1000, "no machine, another, another cell");
+    let siblings = [(1, smith(2), 600), (1, smith(3), 500)];
+    assert_eq!(planned(&siblings[1..]), 500);
+    assert_eq!(planned(&siblings), 600, "the busiest");
+    let own = [(1, smith(2), 600), (1, smith(4), 500)];
+    assert_eq!(planned(&own), 500, "its own before all");
+    let of_cell = |plan: i64| plans(plan, &siblings);
+    assert_eq!([500, 700].map(of_cell), [[600, 600], [700, 600]], "tools");
+}
+
+/// The plan of a cell speaks of the good sold there, not of the gears its only maker may run for.
+#[test]
+fn the_plan_of_a_cell_is_that_of_its_good() {
+    let mut town = Town::new(&["toolsmith"]);
+    town.change(0);
+    town.plan(&[("hand_tools", 0), ("mill_gear", IN_FULL)]);
+    let plans = [1, 2].map(|era| town.plan_of("toolsmith", era, "hand_tools"));
+    assert_eq!(plans, [100, 1000]);
+    town.plan(&[("hand_tools", IN_FULL), ("mill_gear", 0)]);
+    let plans = [1, 2].map(|era| town.plan_of("toolsmith", era, "hand_tools"));
+    assert_eq!(plans, [1000, 1000]);
 }
 
 #[test]
 fn plans_of_recipes_come_back_from_a_save() {
-    let mut town = Town::of_meat(&["hunting_lodge", "butchery"]);
-    town.plan(&[("meat", IN_FULL)]);
+    const ROW: usize = 32;
+    let mut town = Town::new(&["toolsmith", "toolsmith"]);
+    town.change(1);
+    town.plan(&[("hand_tools", IN_FULL), ("mill_gear", 0)]);
     let kept = town.forecast();
-    assert_eq!(kept.by_recipe.len(), 2);
+    let shown = |forecast: &DemandForecast| -> Vec<[i64; 2]> {
+        let rows = forecast.by_recipe.values();
+        rows.map(|own| [own.asked, own.rest].map(permille))
+            .collect()
+    };
+    assert_eq!(shown(kept), [[1000, 1000], [100, 1000]]);
     let mut bytes = DotNetWriter::new(Vec::new());
     kept.write(&mut bytes);
     let mut read = DemandForecast::new(kept.plan.len());
@@ -540,11 +635,26 @@ fn plans_of_recipes_come_back_from_a_save() {
     read.read(&mut DotNetReader::new(&bytes), kept.version())
         .unwrap();
     assert_eq!(&read, kept);
-    // A save from before has the plans of the cells alone.
-    let before = &bytes[..bytes.len() - 4 - 2 * 24];
+    // Version 3 knows one plan of a row, version 2 the plans of the cells alone.
+    let (cells, rows) = bytes.split_at(bytes.len() - 2 * ROW);
+    let third: Vec<u8> = rows
+        .chunks(ROW)
+        .flat_map(|row| &row[..24])
+        .copied()
+        .collect();
+    let third = [cells, &third].concat();
+    read.read(&mut DotNetReader::new(&third), 3).unwrap();
+    assert_eq!(shown(&read), [[1000, 1000], [100, 100]]);
+    let before = &cells[..cells.len() - 4];
     read.read(&mut DotNetReader::new(before), 2).unwrap();
     assert!(read.by_recipe.is_empty());
     assert_eq!(read.plan, kept.plan);
+    for unknown in [0, 5] {
+        assert!(read.read(&mut DotNetReader::new(&bytes), unknown).is_err());
+    }
     let short = &bytes[..bytes.len() - 1];
-    assert!(read.read(&mut DotNetReader::new(short), 3).is_err());
+    assert!(read.read(&mut DotNetReader::new(short), 4).is_err());
+    let last = &rows[ROW..];
+    let twice = [cells, last, last].concat();
+    assert!(read.read(&mut DotNetReader::new(&twice), 4).is_err());
 }

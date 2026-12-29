@@ -92,7 +92,7 @@ pub(super) fn quote(
     }
     for ((holder, good, owner), units) in cargo {
         let price = markets.try_find_cell(origin as usize, good).map_or_else(
-            || markets.good_base_price[good as usize],
+            || markets.good_usual_price[good as usize],
             |cell| markets.price[cell],
         );
         quotes.push(StockQuote {

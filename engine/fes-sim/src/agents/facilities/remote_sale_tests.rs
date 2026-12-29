@@ -149,7 +149,7 @@ fn fund_opening_sale(rig: &mut SaleRig, row: i32, destination: usize) {
     let markets = ctx.world.get_mut::<MarketStore>();
     markets.lots = Default::default();
     markets.weekly_demand.fill(0);
-    markets.good_base_price[rig.good as usize] = REMOTE_PRICE;
+    crate::testing::eras::set_base_price(markets, rig.good, REMOTE_PRICE);
     markets.price.fill(100);
     markets.price[destination] = REMOTE_PRICE;
 

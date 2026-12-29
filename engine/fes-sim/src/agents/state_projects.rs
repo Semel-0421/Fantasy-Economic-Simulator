@@ -5,13 +5,13 @@ pub(crate) mod on_land;
 pub(crate) mod on_tiles;
 use super::banks::BankState;
 use super::development::{DevelopmentState, StateProject};
+use super::eras::founding::{is_late, method_turn, NewWorkshop};
 use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, is_land, project_kind as kind, state_enterprise_of};
 use super::production::first_costs::FirstCosts;
-use super::production::seed::SeedSite;
 use super::purses::PurseState;
 use super::research::may_found;
 use crate::agents::dispositions::{Dispositions, Ruling};
@@ -362,8 +362,12 @@ impl Planner<'_> {
             is_kind && allowed(def, self.nodes, project.node)
         };
         let types = self.known_types(nation).filter(fits);
+        let starts = |def: &FacilityDef| {
+            let new = self.new_facility(def, project.node);
+            new.of_state(|_, _| true).is_some()
+        };
         let land = self.new_land();
-        let best = land.dearest(project.node, types, free.as_ref(), Founder::Nation);
+        let best = land.dearest(project.node, types, free.as_ref(), starts);
         match best {
             Some((def, tiles)) => (project.def_index, project.tiles) = (def, tiles),
             None => project.node = -1,
@@ -375,6 +379,10 @@ impl Planner<'_> {
             world: self.world,
             services: self.services,
         }
+    }
+
+    fn new_facility<'s>(&'s self, def: &'s FacilityDef, node: i32) -> NewWorkshop<'s> {
+        self.new_land().facility(def, node, Founder::Nation)
     }
 
     /// The types the nation's state may found.
@@ -558,19 +566,20 @@ impl Planner<'_> {
                 i += 1;
                 continue;
             }
-            let first = match p.kind {
-                kind::FARMLAND | kind::MINE => self.opening_costs(&p),
-                _ => Some(FirstCosts::default()),
-            };
+            let opening = opens_facility.then(|| self.opening(&p));
             // One whose seed or right cannot be bought or paid for waits and tries again next week.
-            let Some(first) = first else {
+            if matches!(opening, Some(None)) {
                 i += 1;
                 continue;
-            };
+            }
             self.world.get_mut::<DevelopmentState>().projects.remove(i);
             self.finish_work(&p);
+            // It was quoted this turn and nothing has traded since.
+            if let Some(opening) = opening.flatten() {
+                opening.open((self.world, self.events), self.services, self.turn);
+            }
             match p.kind {
-                kind::FARMLAND | kind::MINE => self.open_facility(&p, first),
+                kind::FARMLAND | kind::MINE => {}
                 kind::HARBOR => {
                     self.world.get_mut::<DevelopmentState>().harbor_level[p.node as usize] += 1;
                 }
@@ -586,38 +595,34 @@ impl Planner<'_> {
         }
     }
 
-    /// What the project's facility buys as it opens; `None` while its seed or its right cannot be
-    /// bought or the reserve cannot pay them with the start cash and the family's stake (user
-    /// rules 2026-12-22 and 2026-12-26; waiting decided by the lead, rework 1).
-    fn opening_costs(&self, p: &StateProject) -> Option<FirstCosts> {
-        let land = self.new_land();
-        let first = land.first_costs(p.node, p.def_index, Founder::Nation)?;
-        if first.total() == 0 {
-            return Some(first);
-        }
-        let reserve = self.world.get::<BankState>().reserve[p.nation as usize];
-        let coins = self.opening(p, first).coins(self.world, self.db);
-        (reserve >= coins).then_some(first)
-    }
-
-    fn opening(&self, p: &StateProject, first: FirstCosts) -> Opening {
+    /// How the project's facility opens; `None` while its seed or its right cannot be bought or the
+    /// reserve cannot pay them with the start cash and the family's stake (user rules 2026-12-22 and
+    /// 2026-12-26; waiting decided by the lead, rework 1). A method later than the type's first is
+    /// paid from what lies above the reserve's target.
+    fn opening(&self, p: &StateProject) -> Option<Opening> {
         let groups = self.world.get::<GroupTable>();
         let state = state_enterprise_of(groups, self.banks.nation_node(self.nodes, p.nation));
-        Opening {
+        let def = &self.db.facilities[p.def_index as usize];
+        let opening = |(method, first)| Opening {
             node: p.node,
             def: p.def_index,
+            method,
             owner: Some(state),
             payer: Account::BankReserve(p.nation),
             kind: TransferKind::Subsidy,
             first,
-        }
-    }
-
-    /// The state enterprise opens it, with its starting cash and its `first` costs from the reserve.
-    fn open_facility(&mut self, p: &StateProject, first: FirstCosts) {
-        // `opening_costs` quoted them this turn and nothing has traded since.
-        let (opening, opens) = (self.opening(p, first), self.turn + 1);
-        opening.open((self.world, self.events), self.services, opens);
+        };
+        let start = self.new_facility(def, p.node).of_state(|method, first| {
+            let coins = opening((method, first)).coins(self.world, self.db);
+            if is_late(def, method) {
+                let config = &self.db.config;
+                state_excess(self.world, self.nodes, self.banks, config, p.nation) >= coins
+            } else {
+                let reserve = self.world.get::<BankState>().reserve[p.nation as usize];
+                first.total() == 0 || reserve >= coins
+            }
+        });
+        start.map(opening)
     }
 
     fn pave(&mut self, p: &StateProject, grade: i32) {

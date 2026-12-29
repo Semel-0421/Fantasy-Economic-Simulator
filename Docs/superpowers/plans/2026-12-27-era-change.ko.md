@@ -138,7 +138,7 @@
 | 20 | 저장이 어느 시대 묶음인지 | 화면 쪽이 아무것도 불러오지 않고 묶음 열 가지를 저장의 해시와 맞춰 봅니다: `EraSpan::of_hash` |
 | 21 | 소식 | 바이트로 저장되므로 `ArticleKind`의 끝에 네 종류를 더합니다: `NodeFinished`, `PatentKept`, `RightSold`, `EraEntered`. 그러면 `of_money`에 위 한계가 필요합니다(`Debasement..=EmergencyEnded`) |
 | 22 | `transmutation_works`(4시대, 시약에서 솔리스) | 지금 데이터대로 둡니다. 주화 금속을 만들어도 되는지는 4시대 밸런싱에서 묻습니다 |
-| 23 | 기계를 만드는 곳(N3) | `GameDatabase::machine_output(recipe)`가 담아 둔 시대의 기계 재화인 산출물을 알려 줍니다. (1, 1)에서는 모든 레시피가 `None`. 계획, 투자 조건, 결정 10은 그 산출물만 봅니다. `unit_margin`은 나머지 산출물을, 그 칸이 지금의 `STOCK_WEEKS_ENOUGH` 조건을 통과할 때만 셉니다 |
+| 23 | 기계를 만드는 곳(N3) | `GameDatabase::machine_output(recipe)`가 담아 둔 시대의 기계 재화인 산출물을 알려 줍니다. (1, 1)에서는 모든 레시피가 `None`. 새로 세울 때(`asked_plan`, `wanted`)는 그 산출물만 봅니다. 가동은 기계의 계획과 나머지의 계획 가운데 큰 쪽을 따르고(`RecipePlan`, `Use::greater`), 재료도 그만큼 주문합니다 **[사용자 12-29]** "추천안대로 바꿈". 세울 때의 `unit_margin`은 기계를 전부 세고, 나머지는 그 칸이 지금의 `STOCK_WEEKS_ENOUGH` 조건을 통과할 때만 셉니다. 결정 10에서는 가동을 맞춘 재화를 전부 세고, 다른 재화는 자기 몫만큼만, 같은 조건을 통과할 때만 셉니다. 예측이 그 기계를 만드는 곳을 하나도 모르는 시장에서는, 시장에 기계가 모자라고 자리도 있을 때만 그 방식의 몫을 오늘 파는 수량보다 많이 셉니다 **[하위 세션 12-29]** |
 | 24 | 주화 금속 광산의 이득(M2) | 한 주의 수량은 지금 광산의 `rights.share / 52`까지. 채굴권이 없으면 이득도 없습니다 |
 | 25 | 어느 국가에도 속하지 않는 곳 | 모든 국가가 끝낸 것을 쓸 수 있고 아무것도 내지 않습니다 |
 | 26 | **차례가 오기 전에 다 찬 항목** | R13은 아직 열리지 않은 항목에도 점수를 줍니다. 그런 항목은 열리는 주에 끝납니다. 그 전에는 아무도 연구할 수 없습니다 |
@@ -374,7 +374,7 @@ impl GameDatabase { pub fn machine_output(&self, recipe: usize) -> Option<usize>
 ```
 
 - `plan[cell]`은 투자자와 그 칸에 처음 오는 레시피를 위해 남깁니다. 마지막에 쓰인 값이 아니라 만드는 곳들 가운데 가장 큰 계획입니다. 투자자는 `plan_of(cell, recipe)`를 묻습니다.
-- 기계 산출물이 있으면 `plan_makers`는 그 산출물만의 목표와 능력을 셉니다. 칸에 처음 오는 기계 제작자는 수공구의 계획이 아니라 `START_PLAN`에서 시작합니다.
+- 기계 산출물이 있으면 `plan_makers`는 그 산출물과 나머지의 목표와 능력을 따로 셉니다(12-29부터, 결정 23). 칸에 처음 오는 기계 제작자는 수공구의 계획이 아니라 `START_PLAN`에서 시작합니다.
 - 생산은 시설별 계획을 읽습니다(작업의 `cell_plan` 대신 `facility_plan: &[i64]`).
 - **1시대가 바뀝니다.** 사냥막과 도축장이 한 칸에 고기를 팔기 때문입니다. 따로 커밋하고, 표본 세계의 앞뒤 계획을 보고서에 보여 줍니다.
 
@@ -537,7 +537,7 @@ pub fn at_start(db: &GameDatabase) -> Vec<i32>;                // figures when e
 
 | 평소 가격을 받는 곳 | 기준 가격을 지키는 곳 |
 |---|---|
-| `pricing/reprice` 402(당김). `production/job` 816과 `job/crop` 142(임금), `requests/post` 124(같은 임금의 예상). `recipe_profit`(투자 조건과 임금). `asset_prices` 203. `places::add_prices` 50, `subsidies` 247, `state_projects` 421(비싼지 아닌지). `contract_system` 393. `requests/town` 40 `anchor_price`. `merchants/system` 797(소문, 운임). `custody/freight` 115, `relocation/assets` 95(시장 없는 값). 칸의 시작 가격 | `pricing/consumption` 320, `pricing/fresh` 210, `demand_forecast` 54, 592, 625, `bid_pass` 722, `merchants/needs` 116(어떤 가격에서 얼마나 원하는지). `licenses` 60, `policy_system` 501(S2). 통계 |
+| `pricing/reprice` 402(당김). `production/job` 816과 `job/crop` 142(임금), `requests/post` 124(같은 임금의 예상). `recipe_profit`(투자 조건과 임금). `asset_prices` 203. `places::add_prices` 50, `subsidies` 247, `state_projects` 421(비싼지 아닌지). `contract_system` 393. `requests/town` 40 `anchor_price`. `merchants/system` 797(소문, 운임). `custody/freight` 115, `relocation/assets` 95(시장 없는 값). 칸의 시작 가격. **[Lead 12-29]** `demand_forecast` 592 `wholesale_retail`(지난주 아무도 찾지 않은 곳에서 상인이 예상하는 판매 가격) | `pricing/consumption` 320, `pricing/fresh` 210, `demand_forecast` 54(**[Lead 12-29]** 가격은 평소 가격, 곡선의 기준은 기준 가격), 625, `bid_pass` 722, `merchants/needs` 116(어떤 가격에서 얼마나 원하는지). `licenses` 60, `policy_system` 501(S2). 통계 |
 
 기다리는 계획들은 설계서 12절을 따릅니다. 가격으로 내거나 쌓는 것(BM2의 한도, BK2의 구휼함)은 평소 가격, 고정된 가치의 잣대(SP1, BK5, BM1)는 기준 가격입니다.
 

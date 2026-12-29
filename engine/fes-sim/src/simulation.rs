@@ -9,7 +9,7 @@ use crate::pipeline::TurnPipeline;
 use crate::scenario::{ObjectiveView, ScenarioContract, ScenarioRun, StatementView};
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
-use fes_data::MapDef;
+use fes_data::{DataSource, EraSpan, MapDef};
 use fes_save::{
     read_save_borrowed, write_save, SaveHeader, FORMAT_VERSION, STATISTICS_SECTION_KEY,
 };
@@ -252,6 +252,16 @@ impl Simulation {
         Self::load_with(db, map, bytes, |b| b)
     }
 
+    /// `load` with the eras the save was made with. One that no eras of `source` fit is refused like
+    /// any save of other definitions.
+    pub fn open(source: &dyn DataSource, bytes: &[u8]) -> Result<Simulation, SimError> {
+        let (header, _) = read_save_borrowed(bytes)?;
+        let span = EraSpan::of_hash(source, header.data_hash).unwrap_or(EraSpan::FIRST);
+        let unread = |error: fes_data::DataError| SimError::Invalid(error.to_string());
+        let db = GameDatabase::load_eras(source, span).map_err(unread)?;
+        Self::load(db, MapDef::load(source).map_err(unread)?, bytes)
+    }
+
     /// Like `load`, with `configure` applied to the builder (after the default modules) so a caller
     /// can replace or remove systems.
     pub fn load_with(
@@ -288,6 +298,7 @@ impl Simulation {
         if let Some(reason) = reason {
             return Err(SimError::Invalid(format!("Save turn {} contains {reason} without identifiable counterparties. Keep the original for an explicit migration, or start a new game.", header.turn)));
         }
+        crate::agents::eras::validate(&sim.ctx)?;
         crate::agents::private_banks::validate(&sim.ctx)?;
         crate::agents::private_banks::lender::rate_older_loans(&mut sim.ctx.world);
         crate::agents::intermediation::agency::owe_older_commissions(&mut sim.ctx.world);

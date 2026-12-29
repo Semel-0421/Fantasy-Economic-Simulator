@@ -159,6 +159,10 @@ fn pay_household_sales(
                 currency,
             )
         };
+        if withheld > 0 {
+            let journal = &mut ctx.world.journal;
+            journal.note_withheld_tax(journal.goods().len() - 1, withheld);
+        }
         if let Some(custody) = sale.agency {
             shelf_sales.push(ShelfSale {
                 custody,

@@ -1,8 +1,10 @@
 //! Farms that a house founds with a family of its place (dispositions design G6): the house pays and
 //! holds a part of the shares, the family owns and runs.
-use super::works::LocalWork;
+use super::works::{LocalWork, Payback};
 use super::{above_keep, LocalRule};
 use crate::agents::development::DevelopmentState;
+use crate::agents::dispositions::{Dispositions, Ruling};
+use crate::agents::eras::founding::{best_start, is_late, Start};
 use crate::agents::investing::{holder_house, house_holder, permille};
 use crate::agents::investment::FacilityFounded;
 use crate::agents::money_ledger::family_at_node;
@@ -12,7 +14,7 @@ use crate::agents::production::lines::GoodsUsed;
 use crate::agents::recipe_profit::{RecipeSite, Terms};
 use crate::agents::research::may_found;
 use crate::agents::share_capital::{outstanding, ShareIssuer};
-use crate::agents::sites::can_supply;
+use crate::agents::sites::{can_supply, promised};
 use crate::agents::state_projects::is_farm;
 use crate::agents::state_projects::on_land::{NewLand, Opening};
 use crate::agents::state_projects::on_tiles::FreeLand;
@@ -26,14 +28,16 @@ use crate::world::{
 };
 use crate::SimClock;
 use fes_data::database::GameDatabase;
-use fes_data::defs::FacilityDef;
+use fes_data::defs::{FacilityDef, Method};
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 /// The place of a house as land for a farm.
-#[derive(Clone, Copy)]
 pub(super) struct FarmLand<'a> {
     land: NewLand<'a>,
+    /// Its markets, by which a farm there earns.
+    site: OnceCell<RecipeSite<'a>>,
     db: &'a GameDatabase,
     nodes: &'a NodeTable,
     house: i32,
@@ -48,6 +52,7 @@ impl<'a> FarmLand<'a> {
         let nation = services.get::<NodeBanks>().nation_of(nodes, place);
         (nation >= 0).then_some(Self {
             land: NewLand { world, services },
+            site: OnceCell::new(),
             db: &services.database,
             nodes,
             house,
@@ -56,18 +61,22 @@ impl<'a> FarmLand<'a> {
         })
     }
 
+    /// Who will own the farm; -1 where the place has no family yet. One that is founded with the
+    /// farm may use what a founder without a group may.
+    fn family(&self) -> i32 {
+        family_at_node(self.land.world, self.place)
+    }
+
     /// The one place where a kind of farm is admitted: the owner, a family of the place, may found
     /// it and the ground suits it.
     fn admits(&self, def: &FacilityDef) -> bool {
-        let (world, place) = (self.land.world, self.place);
-        let family = family_at_node(world, place);
         is_farm(def)
-            && may_found(world, self.db, def, family, self.nation)
-            && allowed(def, self.nodes, place)
+            && may_found(self.land.world, self.db, def, self.family(), self.nation)
+            && allowed(def, self.nodes, self.place)
     }
 
-    /// The farm that the state would found here, by its rules, and what it costs until it is open.
-    /// A field the state has planned here goes first (G7).
+    /// The farm of the type that the state would found here, by its rules, and what it costs until
+    /// it is open. A field the state has planned here goes first (G7).
     pub fn next(&self) -> Option<(LocalWork, i64)> {
         let (world, services) = (self.land.world, self.land.services);
         let projects = &world.get::<DevelopmentState>().projects;
@@ -82,12 +91,11 @@ impl<'a> FarmLand<'a> {
         }
         let free = FreeLand::of((world, services), self.nation, |place| place == self.place)?;
         let types = self.db.facilities.iter().filter(|def| self.admits(def));
-        let best = self
-            .land
-            .dearest(self.place, types, Some(&free), Founder::Owner);
-        let (def, tiles) = best?;
-        let building = WorkKind::Farmland.price(&self.db.config, tiles.len());
-        let price = building + self.opening(def)?.coins(world, self.db);
+        let field = self.field_price();
+        let starts = |def| self.start(def, field).is_some();
+        let (def, tiles) = self.land.dearest(self.place, types, Some(&free), starts)?;
+        let opening = self.opening(def, field)?;
+        let price = field + opening.coins(world, self.db);
         let tile = tiles[0];
         Some((LocalWork::Farm { tile, def }, price))
     }
@@ -99,23 +107,80 @@ impl<'a> FarmLand<'a> {
         live.count() as i32
     }
 
-    /// What it takes to open a farm of this type here now; `None` where it is not admitted or its
-    /// seed cannot be bought.
-    fn opening(&self, def: i32) -> Option<Opening> {
-        let def = self.db.facilities.get(usize::try_from(def).ok()?)?;
-        if !self.admits(def) {
-            return None;
-        }
-        let first = self
-            .land
-            .first_costs(self.place, def.index, Founder::Owner)?;
-        Some(self.opening_with(def.index, first))
+    fn field_price(&self) -> i64 {
+        WorkKind::Farmland.price(&self.db.config, 1)
     }
 
-    fn opening_with(&self, def: i32, first: FirstCosts) -> Opening {
+    /// How a farm of the type would start here now, while its field still takes `field` coins: of
+    /// the methods open to its owner that the house can pay in full above its keep the best, for an
+    /// extractor of those that pay for themselves in time if one does; else the first of the type,
+    /// for which the house saves. `None` where nothing it starts with is sold.
+    fn start(&self, def: &'a FacilityDef, field: i64) -> Option<Start> {
+        let (world, db) = (self.land.world, self.db);
+        let owner = Founder::Group(self.family());
+        let new = self.land.facility(def, self.place, owner);
+        let start = |method: Method| {
+            let first = new.first_costs(method)?;
+            let recipe = &db.recipes[method.recipe];
+            let gain = self.site().weekly_gain(def, recipe, 1, Terms::PLAIN);
+            Some(Start {
+                method,
+                first,
+                gain,
+            })
+        };
+        let starts: Vec<Start> = new.methods().into_iter().filter_map(start).collect();
+        let spare = above_keep(world, &db.config, self.house);
+        let is_paid = |start: &Start| field + self.coins(def, start) <= spare;
+        let paid = || starts.iter().copied().filter(is_paid);
+        let ruling = world.get::<Dispositions>().ruler(self.house);
+        let in_time = (ruling == Ruling::Extractor).then(|| {
+            let is_in_time = |start: &Start| self.payback(def, start).is_in_time(&db.config);
+            best_start(paid().filter(is_in_time))
+        });
+        let first = || starts.iter().copied().find(|s| !is_late(def, s.method));
+        in_time
+            .flatten()
+            .or_else(|| best_start(paid()))
+            .or_else(first)
+    }
+
+    /// What it takes to open the farm by this start.
+    fn coins(&self, def: &FacilityDef, start: &Start) -> i64 {
+        let opening = self.opening_with(def.index, start.method, start.first);
+        opening.coins(self.land.world, self.db)
+    }
+
+    /// P-h, with the whole field in the price and the profit that an investor of the place would
+    /// expect.
+    fn payback(&self, def: &FacilityDef, start: &Start) -> Payback {
+        let price = self.field_price() + self.coins(def, start);
+        let profit = start.gain * i64::from(WEEKS_PER_YEAR);
+        Payback::of_farm(price, profit, &self.db.config)
+    }
+
+    fn site(&self) -> &RecipeSite<'a> {
+        self.site.get_or_init(|| {
+            let (world, services) = (self.land.world, self.land.services);
+            let used = GoodsUsed::of(self.db, world.get());
+            let at = (self.place, world.get::<SimClock>().turn);
+            RecipeSite::new((world, services), self.db, at, Cow::Owned(used))
+        })
+    }
+
+    /// What it takes to open a farm of this type here now, by its `start`; `None` where it is not
+    /// admitted or cannot start.
+    fn opening(&self, def: i32, field: i64) -> Option<Opening> {
+        let def = self.db.facilities.get(usize::try_from(def).ok()?)?;
+        let start = self.admits(def).then(|| self.start(def, field))??;
+        Some(self.opening_with(def.index, start.method, start.first))
+    }
+
+    fn opening_with(&self, def: i32, method: Method, first: FirstCosts) -> Opening {
         Opening {
             node: self.place,
             def,
+            method,
             owner: None,
             payer: Account::Noble(self.house),
             kind: TransferKind::Seeding,
@@ -125,44 +190,44 @@ impl<'a> FarmLand<'a> {
 
     /// What the farm under way takes as it opens; seed that nobody sells today is left out.
     pub fn still_takes(&self) -> i64 {
-        let def = self.land.world.get::<LocalRule>().farm[self.house as usize];
+        let world = self.land.world;
+        let def = world.get::<LocalRule>().farm[self.house as usize];
         if def < 0 {
             return 0;
         }
-        let opening = self.opening(def);
-        let opening = opening.unwrap_or_else(|| self.opening_with(def, FirstCosts::default()));
-        opening.coins(self.land.world, self.db)
+        let opening = self.opening(def, promised(world, WorkHolder::House(self.house)));
+        let opening = opening.unwrap_or_else(|| {
+            let method = self.db.facilities[def as usize].methods[0];
+            self.opening_with(def, method, FirstCosts::default())
+        });
+        opening.coins(world, self.db)
     }
 
-    /// The profit of a year that an investor of the place would expect of the type.
-    pub fn profit(&self, def: i32) -> i64 {
-        let (world, services) = (self.land.world, self.land.services);
-        let used = GoodsUsed::of(self.db, world.get());
-        let at = (self.place, world.get::<SimClock>().turn);
-        let site = RecipeSite::new((world, services), self.db, at, Cow::Owned(used));
-        let recipe = self.db.starting_recipe(def);
+    /// P-h of the farm that `next` means by this type.
+    pub fn payback_of(&self, def: i32) -> Option<Payback> {
         let def = &self.db.facilities[def as usize];
-        site.weekly_gain(def, recipe, 1, Terms::PLAIN) * i64::from(WEEKS_PER_YEAR)
+        let start = self.start(def, self.field_price())?;
+        Some(self.payback(def, &start))
     }
 }
 
 /// Opens the farm that the house has built on the tile: it pays what the farm opens with and takes
-/// its part of the shares. `None`, and nothing has changed, where the type is not admitted, its seed
-/// cannot be bought or the house has too few coins above its keep.
+/// its part of the shares. The method is chosen in this week. `None`, and nothing has changed, where
+/// the type is not admitted, its seed cannot be bought or the house has too few coins above its keep.
 pub fn open_farm(ctx: &mut SimContext, house: i32, tile: u32, def: i32) -> Option<usize> {
     let (db, turn) = (Arc::clone(&ctx.services.database), ctx.turn());
     let works = ctx.world.try_get::<TileWorks>()?;
     let at = works.find_begun(|work| {
         field_of(work) == Some(house) && work.tiles == [tile] && work.is_ready(turn)
     })?;
-    let opening = FarmLand::of(&ctx.world, &ctx.services, house)?.opening(def)?;
+    let opening = FarmLand::of(&ctx.world, &ctx.services, house)?.opening(def, 0)?;
     let coins = opening.coins(&ctx.world, &db);
     if above_keep(&ctx.world, &db.config, house) < coins {
         return None;
     }
     let (works, roads) = ctx.world.get2_mut::<TileWorks, TileRoads>();
     works.finish(at, roads);
-    let f = opening.open((&mut ctx.world, &mut ctx.events), &ctx.services, turn + 1);
+    let f = opening.open((&mut ctx.world, &mut ctx.events), &ctx.services, turn);
     let facility = f as i32;
     let shares = outstanding(&ctx.world, &db.config, ShareIssuer::Facility(facility));
     let part = permille(shares, db.config.dispositions.farm_share_permille) as i32;

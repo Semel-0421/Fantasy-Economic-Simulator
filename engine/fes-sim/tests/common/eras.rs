@@ -103,12 +103,18 @@ pub fn still_place(kinds: &[&str]) -> (Simulation, Vec<usize>) {
 
 /// `still_place` in a world that holds `span`; two eras are known.
 pub fn still_in(span: (u8, u8), kinds: &[&str]) -> (Simulation, Vec<usize>) {
+    let (mut sim, rows) = still_unlearned(span, kinds);
+    know_all(&mut sim, 2);
+    (sim, rows)
+}
+
+/// `still_in` before any node is finished.
+pub fn still_unlearned(span: (u8, u8), kinds: &[&str]) -> (Simulation, Vec<usize>) {
     let still = [
         "production.variance_permille,0",
         "facility.output_wage_permille,0",
     ];
     let mut sim = build_with(span, 42, &still);
-    know_all(&mut sim, 2);
     let (first, db) = (open_rows(&sim, "bakery")[0], db(&sim));
     let table = sim.context_mut().world.get_mut::<FacilityTable>();
     // Rows that stand become the others, so that no table has to learn of a new one.

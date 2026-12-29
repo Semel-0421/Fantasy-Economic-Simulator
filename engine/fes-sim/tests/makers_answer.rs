@@ -12,6 +12,8 @@ use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_sim::agents::facilities::OWNER_PLAYER;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
+use fes_sim::agents::intermediation::tax_books::accrue_week;
+use fes_sim::agents::orders::RecipePlan;
 use fes_sim::agents::production::{lines_of, ProductionSystem};
 use fes_sim::agents::regional_guilds::books::GuildBooks;
 use fes_sim::agents::regional_guilds::{guild_region, member_of, GuildIndex};
@@ -23,6 +25,7 @@ use fes_sim::agents::{DemandForecast, FacilityTable, GroupTable, InputStore};
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::office::RegionOrders;
 use fes_sim::stats::{Account, TransferKind};
+use fes_sim::testing::company_tax::{put_under_company, revenue_and_fees};
 use fes_sim::testing::requests::post_funded;
 use fes_sim::testing::run_alone;
 use fes_sim::world::{
@@ -217,7 +220,7 @@ impl Works {
         let plan = Fx::from_permille(permille).raw();
         forecast.plan[cell] = plan;
         for (_, own) in forecast.by_recipe.range_mut((cell as i32, 0)..) {
-            (own.plan, own.used) = (plan, plan);
+            *own = RecipePlan::new(plan, plan);
         }
     }
 
@@ -258,6 +261,24 @@ fn the_makers_get_the_rest_when_the_luxury_tax_is_paid() {
         let own = goods.filter(|sale| sale.seller == works.account());
         assert_eq!(own.map(|sale| sale.value).sum::<i64>(), 600 - tax);
     }
+}
+
+/// The order books what is left after the luxury tax, so company tax deducts nothing more for it.
+#[test]
+fn company_tax_of_a_maker_counts_the_luxury_tax_once() {
+    let mut works = Works::making(|db, base| {
+        let good = base as usize * QualityGrade::COUNT;
+        !db.goods[good].traits.is_necessity
+    });
+    let maker = works.account();
+    put_under_company(works.sim.context_mut(), maker);
+    works.order(30, 20);
+    works.week(50);
+    assert_eq!((works.sold(), works.tax()), (600, 60));
+    let ctx = works.sim.context_mut();
+    accrue_week(&mut ctx.world, ctx.services.get::<NodeTable>());
+    let week = ctx.turn();
+    assert_eq!(revenue_and_fees(&ctx.world, maker, week), (540, 0));
 }
 
 /// The state lays out a farm where the maker works; what it has got of the good.

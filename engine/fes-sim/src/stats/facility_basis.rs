@@ -79,6 +79,7 @@ mod tests {
 #[cfg(test)]
 mod construction_tests {
     use crate::agents::investment::{found_facility, Founding};
+    use crate::agents::plots::Plot;
     use crate::agents::production::seed::needs_seed;
     use crate::agents::{FacilityTable, GroupTable};
     use crate::stats::journal_tests::fixture;
@@ -98,7 +99,8 @@ mod construction_tests {
         let config = &ctx.services.database.config;
         let building = config.facility_value[tier];
         let working_cash = config.facility_start_cash[tier];
-        let cost = building + working_cash + 173;
+        let plot = Plot::Town { price: 173 };
+        let cost = building + working_cash + plot.cost();
         let group = ctx
             .world
             .get_mut::<GroupTable>()
@@ -110,7 +112,10 @@ mod construction_tests {
                 node,
                 group,
                 def_index,
-                cost,
+                method: ctx.services.database.facilities[def_index as usize].methods[0],
+                equipped: true,
+                plot,
+                cost: building + working_cash,
                 opens: 1,
             },
         )

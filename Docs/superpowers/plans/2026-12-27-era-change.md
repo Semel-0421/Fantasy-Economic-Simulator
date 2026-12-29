@@ -138,7 +138,7 @@ The spec left these to the builder, or they came up while reading the code. Thos
 | 20 | Which span a save has | the client tries the ten spans against the hash in the save, without loading any: `EraSpan::of_hash` |
 | 21 | News | four kinds appended at the end of `ArticleKind`, since its byte is saved: `NodeFinished`, `PatentKept`, `RightSold`, `EraEntered`. `of_money` then needs an upper bound (`Debasement..=EmergencyEnded`) |
 | 22 | `transmutation_works` (era 4, solith from reagents) | as in today's data. Whether it should make a coin metal is asked in the balancing of era 4 |
-| 23 | Makers of machines (N3) | `GameDatabase::machine_output(recipe)` names the output that is a machine good of an era held; `None` for every recipe at (1, 1). Plan, gate and decision 10 look at that output alone; `unit_margin` counts the other outputs only while their cell passes today's test of `STOCK_WEEKS_ENOUGH` |
+| 23 | Makers of machines (N3) | `GameDatabase::machine_output(recipe)` names the output that is a machine good of an era held; `None` for every recipe at (1, 1). Founding (`asked_plan`, `wanted`) looks at that output alone. A workshop runs by the greater of two plans, that of the machine and that of the rest (`RecipePlan`, `Use::greater`), and orders its inputs by it **[User 12-29]** "추천안대로 바꿈". A founder's `unit_margin` counts the machine whole and the rest while its cell passes today's test of `STOCK_WEEKS_ENOUGH`. In decision 10 the good it runs for counts whole, the other one at its own share of the runs and only under the same test. Where the forecast knows no maker of the machine, a method that makes it counts more than the units sold today only if the market is short of it and has room **[Sub-session 12-29]** |
 | 24 | Gain of a coin-metal mine (M2) | the units of a week are capped by `rights.share / 52` of the mine as it stands; no right: no gain |
 | 25 | A place outside every nation | may use what every nation has finished, and pays nothing |
 | 26 | **A bar that is full before its turn** | R13 gives points to nodes that are not open yet. Such a node is finished in the week it opens. Until then nobody can work on it |
@@ -374,7 +374,7 @@ impl GameDatabase { pub fn machine_output(&self, recipe: usize) -> Option<usize>
 ```
 
 - `plan[cell]` stays for investors and for a recipe that is new at the cell: the largest plan among its makers, no longer the last written. The investor asks `plan_of(cell, recipe)`.
-- `plan_makers` counts target and capacity of the machine output alone where there is one. A maker of machines new to its cell starts at `START_PLAN`, not at the plan of the hand tools.
+- `plan_makers` counts target and capacity of the machine output and of the rest apart where there is one (since 12-29, decision 23). A maker of machines new to its cell starts at `START_PLAN`, not at the plan of the hand tools.
 - Production reads the plan per facility (`facility_plan: &[i64]` in the job instead of `cell_plan`).
 - **This changes era 1**, where hunting lodge and butchery sell meat into one cell. Its own commit; the report shows both plans before and after in the sample world.
 
@@ -537,7 +537,7 @@ pub fn at_start(db: &GameDatabase) -> Vec<i32>;                // figures when e
 
 | Takes the usual price | Keeps the base price |
 |---|---|
-| `pricing/reprice` 402 (pull); `production/job` 816 and `job/crop` 142 (wage), `requests/post` 124 (the same wage foretold); `recipe_profit` (investor's gate and wage); `asset_prices` 203; `places::add_prices` 50, `subsidies` 247, `state_projects` 421 (dear or not); `contract_system` 393; `requests/town` 40 `anchor_price`; `merchants/system` 797 (rumours, freight); `custody/freight` 115, `relocation/assets` 95 (value without a market); start price of a cell | `pricing/consumption` 320, `pricing/fresh` 210, `demand_forecast` 54, 592, 625, `bid_pass` 722, `merchants/needs` 116 (how much is wanted at a price); `licenses` 60, `policy_system` 501 (S2); statistics |
+| `pricing/reprice` 402 (pull); `production/job` 816 and `job/crop` 142 (wage), `requests/post` 124 (the same wage foretold); `recipe_profit` (investor's gate and wage); `asset_prices` 203; `places::add_prices` 50, `subsidies` 247, `state_projects` 421 (dear or not); `contract_system` 393; `requests/town` 40 `anchor_price`; `merchants/system` 797 (rumours, freight); `custody/freight` 115, `relocation/assets` 95 (value without a market); start price of a cell; **[Lead 12-29]** `demand_forecast` 592 `wholesale_retail` (what a dealer expects to sell at where nobody asked) | `pricing/consumption` 320, `pricing/fresh` 210, `demand_forecast` 54 (**[Lead 12-29]** price usual, anchor base), 625, `bid_pass` 722, `merchants/needs` 116 (how much is wanted at a price); `licenses` 60, `policy_system` 501 (S2); statistics |
 
 The plans that wait follow section 12 of the spec: what is paid or stored by a price takes the usual one (limit of BM2, poor chest of BK2), a fixed measure of worth keeps the base price (SP1, BK5, BM1).
 

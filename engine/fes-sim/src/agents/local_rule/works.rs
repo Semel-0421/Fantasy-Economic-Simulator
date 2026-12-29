@@ -165,8 +165,7 @@ impl<'a> Builder<'a> {
                 ))
             }
             LocalWork::Farm { def, .. } => {
-                let profit = FarmLand::of(self.world, self.s, self.house)?.profit(*def);
-                Some(Payback::of_farm(*price, profit, self.config))
+                FarmLand::of(self.world, self.s, self.house)?.payback_of(*def)
             }
         }
     }

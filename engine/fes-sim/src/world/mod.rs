@@ -615,7 +615,7 @@ impl WorldState {
             self.count_older_mining_year();
         }
         // Replays load recorded sections one at a time; the full load checks this after all of them.
-        self.validate_mining_cells()
+        self.validate_market_cells()
     }
 
     /// Reads every component from its section. An unknown or missing key is an error.
@@ -663,7 +663,7 @@ impl WorldState {
                 self.restore_claim_columns();
                 self.restore_trade();
                 self.count_older_mining_year();
-                self.validate_mining_cells()?;
+                self.validate_market_cells()?;
                 self.validate_dispositions()?;
                 self.validate_hq_relocations()
             }
@@ -701,17 +701,21 @@ impl WorldState {
         }
     }
 
-    fn validate_mining_cells(&self) -> Result<(), SimError> {
-        let (rights, markets) = (
-            self.try_get::<MiningRights>(),
-            self.try_get::<MarketStore>(),
-        );
-        match rights.zip(markets) {
-            Some((rights, markets)) if !rights.valid_cells(markets.price.len()) => Err(
-                SimError::Invalid("invalid saved market cell of a coin metal".into()),
-            ),
-            _ => Ok(()),
+    fn validate_market_cells(&self) -> Result<(), SimError> {
+        let Some(markets) = self.try_get::<MarketStore>() else {
+            return Ok(());
+        };
+        let cells = markets.price.len();
+        let (rights, trade) = (self.try_get::<MiningRights>(), self.try_get::<TradeState>());
+        if rights.is_some_and(|rights| !rights.valid_cells(cells)) {
+            let message = "invalid saved market cell of a coin metal";
+            return Err(SimError::Invalid(message.into()));
         }
+        if trade.is_some_and(|trade| !trade.valid_cells(cells)) {
+            let message = "invalid saved market cell of a machine";
+            return Err(SimError::Invalid(message.into()));
+        }
+        Ok(())
     }
 
     fn validate_dispositions(&self) -> Result<(), SimError> {

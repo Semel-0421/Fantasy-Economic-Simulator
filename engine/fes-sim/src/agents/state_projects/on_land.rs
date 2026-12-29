@@ -3,6 +3,7 @@
 use super::on_tiles::FreeLand;
 use super::*;
 use crate::world::{NodeSpecialties, Work, WorkHolder};
+use fes_data::defs::Method;
 
 /// The land as whoever founds there sees it.
 #[derive(Clone, Copy)]
@@ -25,25 +26,26 @@ impl<'a> NewLand<'a> {
             let on_land = works.iter().filter(|work| work.kind.is_on_land());
             on_land.filter(of_house).count() as i32
         });
-        development.land_level[place as usize] + begun < config.state_land_max
-            && facilities + begun + development.land_projects_at(place) < config.state_max_per_node
+        let coming = begun + development.land_projects_at(place);
+        development.land_level[place as usize] + coming < config.state_land_max
+            && facilities + coming < config.state_max_per_node
     }
 
     /// Of these types the one whose output is dearest at the place, and the tiles it takes there. A
-    /// type without a fitting tile, or whose seed or right cannot be bought, drops out.
+    /// type without a fitting tile, or that finds nothing to start with, drops out.
     pub fn dearest<'d>(
         self,
         place: i32,
         types: impl Iterator<Item = &'d FacilityDef>,
         free: Option<&FreeLand>,
-        founder: Founder,
+        starts: impl Fn(&'d FacilityDef) -> bool,
     ) -> Option<(i32, Vec<u32>)> {
         let mut best: Option<(i64, i32, Vec<u32>)> = None;
         for def in types {
             let Some(tiles) = FreeLand::tiles_for(free, place, def) else {
                 continue;
             };
-            if self.first_costs(place, def.index, founder).is_none() {
+            if !starts(def) {
                 continue;
             }
             let ratio = self.output_dearness(place, def);
@@ -54,12 +56,10 @@ impl<'a> NewLand<'a> {
         best.map(|(_, def, tiles)| (def, tiles))
     }
 
-    /// What a facility of the type buys as it opens there; `None` while it cannot be bought.
-    pub fn first_costs(self, place: i32, def: i32, founder: Founder) -> Option<FirstCosts> {
-        let db = &self.services.database;
-        let site = SeedSite::new_at(self.world, place, def, db.starting_method(def));
-        let method = db.facilities[def as usize].methods[0];
-        FirstCosts::quote(self.world, (db, self.services), site, method, founder)
+    /// A facility of the type that is not open yet.
+    pub fn facility(self, def: &'a FacilityDef, place: i32, founder: Founder) -> NewWorkshop<'a> {
+        let reads = (self.world, &*self.services.database, self.services);
+        NewWorkshop::founded(reads, def, place, founder)
     }
 
     fn output_dearness(self, node: i32, def: &FacilityDef) -> i64 {
@@ -71,8 +71,8 @@ impl<'a> NewLand<'a> {
                 ratio += 1000;
             }
             if let Some(cell) = markets.try_find_cell(node as usize, line.good.0) {
-                let base = i64::from(markets.good_base_price[line.good.0 as usize]).max(1);
-                ratio += i64::from(markets.price[cell]) * 1000 / base;
+                let usual = i64::from(markets.good_usual_price[line.good.0 as usize]).max(1);
+                ratio += i64::from(markets.price[cell]) * 1000 / usual;
             }
         }
         ratio
@@ -83,6 +83,7 @@ impl<'a> NewLand<'a> {
 pub(crate) struct Opening {
     pub node: i32,
     pub def: i32,
+    pub method: Method,
     /// `None`: the family of the place.
     pub owner: Option<i32>,
     pub payer: Account,
@@ -108,13 +109,13 @@ impl Opening {
         db.config.facility_start_cash[tier as usize] + self.first.total()
     }
 
-    /// The payer has the `coins` and `first` was quoted this week. Returns the new facility, which
-    /// works from the week `opens`.
+    /// The payer has the `coins` and `first` was quoted this week, `turn`. Returns the new facility,
+    /// which works from the next week on.
     pub fn open(
         self,
         (world, events): (&mut WorldState, &mut EventBus),
         services: &Services,
-        opens: i32,
+        turn: i32,
     ) -> usize {
         let (db, node) = (&services.database, self.node as usize);
         world.get_mut::<DevelopmentState>().land_level[node] += 1;
@@ -130,14 +131,14 @@ impl Opening {
             level: 1,
             efficiency: Fx::ONE,
             cash: 0,
-            method: db.starting_method(self.def),
-            method_turn: -1,
+            method: self.method.era,
+            method_turn: method_turn(&db.facilities[self.def as usize], self.method, turn),
         };
         let id = founding::found(world, services, new);
         world.get_mut::<FacilityTable>().group[id] = self.owner.unwrap_or(family);
         let (row, cash) = (Account::Facility(id as i32), self.cash(db));
         transfer(world, self.payer, row, cash, self.kind);
-        if let Some(right) = self.first.buy(world, (db, services), id, opens) {
+        if let Some(right) = self.first.buy(world, (db, services), id, turn + 1) {
             events.publish(right);
         }
         id

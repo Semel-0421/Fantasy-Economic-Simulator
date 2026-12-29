@@ -52,7 +52,10 @@ impl Manor {
     }
 
     pub fn of(map: &LandMap, place: &str, kind: u8) -> Self {
-        let mut sim = systems_of(map, &[]);
+        Self::living(systems_of(map, &[]), place, kind)
+    }
+
+    pub fn living(mut sim: Simulation, place: &str, kind: u8) -> Self {
         let place = node(&sim, place);
         let world = &mut sim.context_mut().world;
         world.get_mut::<Dispositions>().ruling.fill(kind);

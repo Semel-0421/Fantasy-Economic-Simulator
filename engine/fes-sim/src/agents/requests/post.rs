@@ -151,7 +151,7 @@ pub fn economics(
         if lines.is_input[k] == 0 {
             let sold = Fx::mul_int_raw(n, lines.output_mul[k]);
             revenue += sold * price;
-            wage_base += sold * i64::from(markets.good_base_price[lines.good[k] as usize]);
+            wage_base += sold * i64::from(markets.good_usual_price[lines.good[k] as usize]);
         } else {
             inputs += n * price;
         }

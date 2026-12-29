@@ -7,6 +7,7 @@ use common::{assert_conserved, build_sample};
 use fes_core::{GuidanceAxis, QualityGrade};
 use fes_sim::agents::asset_prices::{asking_price, Refs};
 use fes_sim::agents::cargo::PLAYER_CART;
+use fes_sim::agents::discontent::Discontent;
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::groups::{GroupTable, KIND_GUILD};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
@@ -161,7 +162,7 @@ fn player_actions_conserve_money() {
         markets.withdraw_owned(cell, lot.owner, lot.units);
     }
     markets.price[cell] = 1_000;
-    markets.good_base_price[bread as usize] = 1_000;
+    fes_sim::testing::eras::set_base_price(markets, bread, 1_000);
     assert_eq!(
         transfer(
             world,
@@ -370,7 +371,7 @@ fn buy_then_empty_dealer(sim: &mut Simulation, city: i32, bread: i32) -> (i32, u
     let markets = world.get_mut::<MarketStore>();
     let cell = markets.try_find_cell(city as usize, bread).unwrap();
     markets.price[cell] = 10_000;
-    markets.good_base_price[bread as usize] = 10_000;
+    fes_sim::testing::eras::set_base_price(markets, bread, 10_000);
     markets.good_base_demand[bread as usize] = 5_000;
     assert!(markets.consign_owned(cell, buyer, 10));
     BuyGoods {
@@ -431,6 +432,8 @@ fn withdrawal_leaves_the_tax_on_the_years_profit() {
     let city = node(&sim, CITY);
     set_coins(&mut sim, city, 0);
     let world = &mut sim.context_mut().world;
+    // A discontented place lets collect only a part of the tax.
+    world.get_mut::<Discontent>().figure[city as usize] = 0;
     restart_facility(world.get_mut::<IncomeTaxState>(), f, 0);
     world.get_mut::<FacilityTable>().cash[f] = 10_000; // a profit of 10,000, so 1,000 owed
     let too_much = MoveFacilityCash {

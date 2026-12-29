@@ -4,6 +4,7 @@ use super::*;
 use crate::agents::asset_prices::land_price;
 use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
 use crate::agents::investment::{found_facility, founding_cost as group_cost, may_stand, Founding};
+use crate::agents::plots::Plot;
 use crate::agents::production::lines::input_grades;
 use crate::agents::production::FacilityDemand;
 use crate::agents::ProductionSystem;
@@ -192,12 +193,15 @@ fn project(ctx: &SimContext, node: i32, def: i32, group: i32) -> Founding {
     let db = &ctx.services.database;
     let tier = db.facilities[def as usize].tier as usize;
     let nodes = ctx.services.get::<NodeTable>();
-    let plot = land_price(&ctx.world, nodes, &db.config, node as usize);
+    let price = land_price(&ctx.world, nodes, &db.config, node as usize);
     Founding {
         node,
         group,
         def_index: def,
-        cost: db.config.facility_value[tier] + db.config.facility_start_cash[tier] + plot,
+        method: db.facilities[def as usize].method(db.era()),
+        equipped: true,
+        plot: Plot::Town { price },
+        cost: db.config.facility_value[tier] + db.config.facility_start_cash[tier],
         opens: ctx.turn() + 1,
     }
 }

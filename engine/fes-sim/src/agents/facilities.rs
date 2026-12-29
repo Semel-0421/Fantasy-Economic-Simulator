@@ -2,11 +2,12 @@
 //! section `agents.facilities`).
 use super::columns::native_table;
 use super::places::allowed;
+use super::start::methods::StartMethods;
 use crate::world::{NodeTable, WorldState};
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
-use fes_data::defs::{FacilityDef, RecipeDef};
+use fes_data::defs::{FacilityDef, Method, RecipeDef};
 use std::collections::HashSet;
 
 pub(crate) mod closing;
@@ -60,6 +61,23 @@ pub struct NewFacility {
     pub method_turn: i32,
 }
 
+impl NewFacility {
+    /// A producer of a new world, its machines long built in.
+    pub(super) fn at_start(db: &GameDatabase, def: &FacilityDef, node: i32, method: u8) -> Self {
+        Self {
+            node,
+            def_index: def.index,
+            owner: OWNER_NPC,
+            mode: MODE_AUTOMATED,
+            level: 1,
+            efficiency: Fx::ONE,
+            cash: db.config.facility_start_cash[def.tier as usize],
+            method,
+            method_turn: -1,
+        }
+    }
+}
+
 impl FacilityTable {
     /// The recipe facility `f` runs: that of its own method, whatever else its type knows.
     pub fn recipe_of<'d>(&self, db: &'d GameDatabase, f: usize) -> &'d RecipeDef {
@@ -68,6 +86,22 @@ impl FacilityTable {
 
     fn def_of<'d>(&self, db: &'d GameDatabase, f: usize) -> &'d FacilityDef {
         &db.facilities[self.def_index[f] as usize]
+    }
+
+    /// Whether the type of every row has the method the row runs, and each was taken up by `turn`;
+    /// -1 is none taken up.
+    pub(crate) fn methods_are_sound(&self, db: &GameDatabase, turn: i32) -> bool {
+        let has = |(&def, &era): (&i32, &u8)| {
+            let def = usize::try_from(def)
+                .ok()
+                .and_then(|def| db.facilities.get(def));
+            def.is_some_and(|def| def.methods.iter().any(|method| method.era == era))
+        };
+        self.def_index.iter().zip(&self.method).all(has)
+            && self
+                .method_turn
+                .iter()
+                .all(|taken_up| (-1..=turn).contains(taken_up))
     }
 
     /// Facility `f` works by the method of `era` from `turn` on.
@@ -82,6 +116,12 @@ impl FacilityTable {
         self.level[f] = 1;
         self.repurposable[f] = 0;
         self.set_method(f, method, -1);
+    }
+
+    /// A row alone, for tests: `founding::change_use` is the way in a world in play.
+    #[cfg(test)]
+    pub fn change_use(&mut self, f: usize, def_index: i32, method: u8) {
+        self.turn_to(f, def_index, method);
     }
 
     /// A row alone, for tests: `founding::found` opens a workshop in a world in play.
@@ -116,11 +156,12 @@ impl FacilityTable {
             return super::start::spawn::sized(nodes, db, world);
         }
         let mut table = Self::default();
-        let mut spawn = FacilitySpawn::new(nodes, db, seed);
+        let methods = StartMethods::new(db, nodes);
+        let mut spawn = FacilitySpawn::new(nodes, db, seed, &methods);
         spawn.learn_what_nodes_make();
         spawn.add_producers(&mut table);
-        spawn_exclusive(&mut table, nodes, db);
-        spawn_missing(&mut table, nodes, db);
+        spawn_exclusive(&mut table, nodes, db, &methods);
+        spawn_missing(&mut table, nodes, db, &methods);
         table
     }
 }
@@ -146,10 +187,16 @@ struct FacilitySpawn<'a> {
     stream: u32,
     defs_by_tier: [Vec<&'a FacilityDef>; TIERS],
     made: Vec<HashSet<i32>>,
+    methods: &'a StartMethods,
 }
 
 impl<'a> FacilitySpawn<'a> {
-    fn new(nodes: &'a NodeTable, db: &'a GameDatabase, seed: u64) -> Self {
+    fn new(
+        nodes: &'a NodeTable,
+        db: &'a GameDatabase,
+        seed: u64,
+        methods: &'a StartMethods,
+    ) -> Self {
         let mut defs_by_tier: [Vec<&FacilityDef>; TIERS] = Default::default();
         // Facilities on exclusive terrain are spawned by `spawn_exclusive`, not drawn.
         for def in db
@@ -165,7 +212,12 @@ impl<'a> FacilitySpawn<'a> {
             stream: det_hash::of("agents.spawn"),
             defs_by_tier,
             made: vec![HashSet::new(); nodes.count()],
+            methods,
         }
+    }
+
+    fn method(&self, node: usize, def: &FacilityDef) -> Method {
+        self.methods.of(self.nodes.continent[node], def.index)
     }
 
     fn slots(&self, node: usize, tier: usize) -> i32 {
@@ -197,7 +249,7 @@ impl<'a> FacilitySpawn<'a> {
         let Some(def) = self.draw(n, t, k) else {
             return;
         };
-        for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
+        for line in &self.db.recipes[self.method(n, def).recipe].outputs {
             let mut m = n as i32;
             while m >= 0 {
                 self.made[m as usize].insert(line.good.0);
@@ -230,17 +282,8 @@ impl<'a> FacilitySpawn<'a> {
         if nodes.absorbed() && def.core_only && !nodes.is_seat(at) {
             at = nodes.core[nodes.ancestor_at(node as i32, WorldLevel::Region) as usize];
         }
-        table.push(NewFacility {
-            node: at,
-            def_index: def.index,
-            owner: OWNER_NPC,
-            mode: MODE_AUTOMATED,
-            level: 1,
-            efficiency: Fx::ONE,
-            cash: self.db.config.facility_start_cash[def.tier as usize],
-            method: self.db.starting_method(def.index),
-            method_turn: -1,
-        });
+        let method = self.method(node, def).era;
+        table.push(NewFacility::at_start(self.db, def, at, method));
     }
 
     fn draw(&self, node: usize, tier: usize, k: i32) -> Option<&'a FacilityDef> {
@@ -254,7 +297,7 @@ impl<'a> FacilitySpawn<'a> {
             .copied()
             .filter(fits_terrain)
             .filter(|def| {
-                db.recipes[def.method(db.era()).recipe]
+                db.recipes[self.method(node, def).recipe]
                     .inputs
                     .iter()
                     .all(|line| made.contains(&line.good.0))
@@ -279,7 +322,12 @@ impl<'a> FacilitySpawn<'a> {
 
 // A facility on exclusive terrain (its tag makes a good only such facilities output) starts with
 // producers spread over the villages carrying the tag, as the continental ones are.
-fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase) {
+fn spawn_exclusive(
+    table: &mut FacilityTable,
+    nodes: &NodeTable,
+    db: &GameDatabase,
+    methods: &StartMethods,
+) {
     let per = db.config.continental_producers;
     for def in db.start_types() {
         let tags = def.terrain_mask & db.exclusive_tag_mask();
@@ -295,17 +343,8 @@ fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDataba
         let mut k = 0;
         while k < per && count > 0 {
             let at = villages[((def.index + k * count / per) % count) as usize];
-            table.push(NewFacility {
-                node: at,
-                def_index: def.index,
-                owner: OWNER_NPC,
-                mode: MODE_AUTOMATED,
-                level: 1,
-                efficiency: Fx::ONE,
-                cash: db.config.facility_start_cash[def.tier as usize],
-                method: db.starting_method(def.index),
-                method_turn: -1,
-            });
+            let method = methods.of(nodes.continent[at as usize], def.index).era;
+            table.push(NewFacility::at_start(db, def, at, method));
             k += 1;
         }
     }
@@ -315,7 +354,12 @@ fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDataba
 // of that continent where it may stand and whose level has a slot for its tier, so every chain
 // the data names exists on every continent. Types of exclusive terrain are placed by
 // `spawn_exclusive`.
-fn spawn_missing(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase) {
+fn spawn_missing(
+    table: &mut FacilityTable,
+    nodes: &NodeTable,
+    db: &GameDatabase,
+    methods: &StartMethods,
+) {
     for def in db.start_types() {
         if def.terrain_mask & db.exclusive_tag_mask() != 0 {
             continue;
@@ -336,17 +380,8 @@ fn spawn_missing(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase
                     && allowed(def, nodes, n)
             });
             if let Some(node) = site {
-                table.push(NewFacility {
-                    node,
-                    def_index: def.index,
-                    owner: OWNER_NPC,
-                    mode: MODE_AUTOMATED,
-                    level: 1,
-                    efficiency: Fx::ONE,
-                    cash: db.config.facility_start_cash[def.tier as usize],
-                    method: db.starting_method(def.index),
-                    method_turn: -1,
-                });
+                let method = methods.of(continent, def.index).era;
+                table.push(NewFacility::at_start(db, def, node, method));
             }
         }
     }

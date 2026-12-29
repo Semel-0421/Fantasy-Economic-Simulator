@@ -40,7 +40,7 @@ pub(crate) fn seed(
                     let anchor =
                         find_nearest_market(nodes, markets, facilities.node[f], line.good.0)
                             .map_or(
-                                i64::from(db.goods[line.good.0 as usize].base_price),
+                                i64::from(markets.good_usual_price[line.good.0 as usize]),
                                 |(_, c)| i64::from(markets.price[c]),
                             );
                     scale.mul_int(i64::from(line.quantity)) * anchor
@@ -54,7 +54,7 @@ pub(crate) fn seed(
                     .outputs
                     .iter()
                     .map(|o| {
-                        let price = db.goods[o.good.0 as usize].base_price;
+                        let price = markets.good_usual_price[o.good.0 as usize];
                         scale.mul_int(i64::from(o.quantity)) * i64::from(price)
                     })
                     .sum();

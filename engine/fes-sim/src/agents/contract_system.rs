@@ -352,8 +352,8 @@ fn price_index(ctx: &SimContext, node: i32) -> i64 {
 
 fn anchor_price(ctx: &SimContext, node: i32, cell: usize) -> i64 {
     let markets = ctx.world.get::<MarketStore>();
-    let base = i64::from(markets.good_base_price[markets.cell_good[cell] as usize]);
-    Fx::round_shift(base.wrapping_mul(price_index(ctx, node)))
+    let usual = i64::from(markets.good_usual_price[markets.cell_good[cell] as usize]);
+    Fx::round_shift(usual.wrapping_mul(price_index(ctx, node)))
 }
 
 /// What the goods of a cell sell for over a contract's term.
@@ -394,7 +394,7 @@ impl Signer<'_> {
             &self.demand,
             config,
             level,
-            (good, self.markets().need_of(good)),
+            (good, self.markets()),
             self.index_of(node),
             population.necessity_weight(n, level, config).raw(),
             population.luxury_weight(n, level, config).raw(),

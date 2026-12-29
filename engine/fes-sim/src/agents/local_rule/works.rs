@@ -245,8 +245,10 @@ impl<'a> Builder<'a> {
     /// one week the lower node's.
     fn followed(&self) -> Option<WorkKind> {
         let routes = self.s.get::<RouteTable>();
-        let ends = routes.out_of(self.place as usize).iter();
-        let ends: BTreeSet<i32> = ends.map(|&route| routes.to[route as usize]).collect();
+        let ways = routes.out_of(self.place as usize).iter();
+        let ways = ways.map(|&route| route as usize);
+        let ways = ways.filter(|&route| !routes.is_trail(route));
+        let ends: BTreeSet<i32> = ways.map(|route| routes.to[route]).collect();
         let year_ago = self.world.get::<SimClock>().turn - WEEKS_PER_YEAR;
         let works = self.world.get::<TileWorks>().iter().filter(|work| {
             matches!(work.holder, WorkHolder::House(_))

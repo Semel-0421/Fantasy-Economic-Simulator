@@ -6,7 +6,7 @@ use crate::agents::groups::{
     KIND_CARRIER, KIND_GUILD, KIND_TRADE_BANK, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use crate::agents::local_rule::{toll, LocalRule};
-use crate::agents::private_banks::shares::policy;
+use crate::agents::private_banks::shares::{controller_is_player, policy};
 use crate::agents::trade_books::{margin_permille, TradeBooks};
 use crate::agents::{GroupTable, NobleState};
 use crate::context::{Services, SimContext};
@@ -41,7 +41,8 @@ pub struct HouseWork {
     pub finished_by: i32,
 }
 
-/// A wholesaler, trade bank, guild, trading company or carrier.
+/// A wholesaler, trade bank, guild, trading company or carrier. A bank the player controls has no
+/// line: its type no longer acts (C5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GroupLine {
@@ -135,7 +136,10 @@ impl<'a> Known<'a> {
     fn group(&self, group: i32) -> Option<GroupLine> {
         let kind = self.groups.kind[group as usize];
         let is_firm = matches!(kind, KIND_TRADING_COMPANY | KIND_CARRIER);
-        let is_typed = matches!(kind, KIND_WHOLESALER | KIND_TRADE_BANK | KIND_GUILD);
+        let is_typed = match kind {
+            KIND_TRADE_BANK => !controller_is_player(self.world, group),
+            _ => matches!(kind, KIND_WHOLESALER | KIND_GUILD),
+        };
         let style = self.types.style(group).filter(|_| is_typed);
         (is_firm || style.is_some()).then(|| GroupLine {
             group,

@@ -282,6 +282,7 @@ fn holders_of(world: &WorldState, f: usize) -> Vec<(i32, i32)> {
 
 /// After them: the holders' part of each facility's week of dividends, by shares held over shares
 /// outstanding, taken from its owner; the short seller pays the part on shares sold short (K7).
+/// Returns what each group that paid holders really paid them.
 pub fn pay_holders(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -289,9 +290,10 @@ pub fn pay_holders(
     db: &GameDatabase,
     before: &[(usize, i64)],
     week_offers: (&mut BondOffers, i32),
-) {
+) -> BTreeMap<usize, i64> {
     let (offers, turn) = week_offers;
     let mut holders = None;
+    let mut by_group = BTreeMap::new();
     for &(f, was) in before {
         let week = world.get::<IncomeTaxState>().facility_dividends[f] - was;
         if week <= 0 {
@@ -304,10 +306,16 @@ pub fn pay_holders(
         #[cfg(feature = "testing")]
         assert_eq!(rows, holders_of(world, f), "stale holders of facility {f}");
         let tables = (nodes, banks, db);
-        if pay_dividend_rows(world, tables, (offers, turn), (f, week), rows) {
+        let group = world.get::<FacilityTable>().group[f];
+        let (paid, short_paid) = pay_dividend_rows(world, tables, (offers, turn), (f, week), rows);
+        if group >= 0 {
+            *by_group.entry(group as usize).or_default() += paid;
+        }
+        if short_paid {
             holders = None;
         }
     }
+    by_group
 }
 
 /// The holders' part of `week`, a dividend of `f` its owner has received.
@@ -321,15 +329,15 @@ pub(crate) fn pay_facility_holders(
     pay_dividend_rows(world, tables, offers, (f, week), rows);
 }
 
-/// `pay_facility_holders` for its holders `rows`; whether a short seller paid, which may have
-/// moved shares.
+/// `pay_facility_holders` for its holders `rows`; what the owner paid them (nothing to itself),
+/// and whether a short seller paid, which may have moved shares.
 fn pay_dividend_rows(
     world: &mut WorldState,
     (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
     (offers, turn): (&mut BondOffers, i32),
     (f, week): (usize, i64),
     rows: Vec<(i32, i32)>,
-) -> bool {
+) -> (i64, bool) {
     let nation = banks.nation_of(nodes, world.get::<FacilityTable>().node[f]);
     let payer = heir_of(world, f);
     let out = outstanding(world, &db.config, ShareIssuer::Facility(f as i32)).max(1);
@@ -349,7 +357,7 @@ fn pay_dividend_rows(
             })
             .collect()
     };
-    let mut owed = Vec::new();
+    let (mut owed, mut paid) = (Vec::new(), 0);
     for (holder, count) in rows {
         let mut count = i64::from(count);
         if holder == -1 - nation {
@@ -359,7 +367,7 @@ fn pay_dividend_rows(
                 count -= sold;
             }
         }
-        pay_share_holder(
+        paid += pay_share_holder(
             world,
             nation,
             (payer, holder),
@@ -373,11 +381,11 @@ fn pay_dividend_rows(
     for (payment, amount) in owed {
         pay_for_short(world, offers, (r, turn), payment, amount, true);
     }
-    short_paid
+    (paid, short_paid)
 }
 
 /// A group keeps part of its dividends and passes the rest on; a state enterprise's go to the state
-/// (C# `PassOnDividends`).
+/// (C# `PassOnDividends`). `group_dividend`: what its outside holders left each group.
 pub fn pass_on_dividends(
     world: &mut WorldState,
     nodes: &NodeTable,

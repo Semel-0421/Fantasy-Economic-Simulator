@@ -687,7 +687,7 @@ impl System for ProductionSystem {
         let mark = ctx.world.probe().timer();
         let turn = ctx.turn();
         settle::announce_refunds(&mut ctx.events, turn, refunds);
-        pay_holders(
+        let to_holders = pay_holders(
             &mut ctx.world,
             nodes,
             banks,
@@ -695,6 +695,9 @@ impl System for ProductionSystem {
             &before,
             (&mut offers, turn),
         );
+        for (group, paid) in to_holders {
+            group_dividend[group] -= paid;
+        }
         pass_on_dividends(&mut ctx.world, nodes, banks, &db, &group_dividend);
         *ctx.services.get_mut::<super::credit::BondOffers>() = offers;
         ctx.world.probe().stop("production/dividends", mark);

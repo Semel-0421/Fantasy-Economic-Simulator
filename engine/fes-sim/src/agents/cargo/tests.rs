@@ -293,3 +293,50 @@ fn a_facilitys_returned_goods_are_the_players_in_the_cart() {
     cargo.move_player_lots(PLAYER_CART, warehouse_holder(4), 1, 5);
     assert_eq!(cargo.owned_quantity(warehouse_holder(4), 1), 5);
 }
+
+fn quantities(cargo: &CargoTable, holder: i32) -> [i32; 2] {
+    [
+        cargo.on_order_quantity(holder, 1),
+        cargo.filling_quantity(holder, 1),
+    ]
+}
+
+/// 3 units bought where the good was on order, 5 bought elsewhere after them.
+fn partly_on_order() -> CargoTable {
+    let mut cargo = CargoTable::default();
+    let marked = CargoLot::new(3, None).bought_on_order(true);
+    cargo.add_lot(PLAYER_CART, 1, marked);
+    cargo.add_lot(PLAYER_CART, 1, CargoLot::new(5, None));
+    cargo
+}
+
+#[test]
+fn goods_bought_on_order_stay_so_in_a_store_and_in_a_save() {
+    let mut cargo = partly_on_order();
+    assert_eq!(quantities(&cargo, PLAYER_CART), [3, 5]);
+    for (from, to) in [
+        (PLAYER_CART, warehouse_holder(0)),
+        (warehouse_holder(0), PLAYER_CART),
+    ] {
+        cargo.move_player_lots(from, to, 1, 8);
+        assert_eq!(quantities(&cargo, to), [3, 5]);
+    }
+    let mut bytes = DotNetWriter::new(Vec::new());
+    cargo.write(&mut bytes);
+    let bytes = bytes.into_inner();
+    let mut loaded = CargoTable::default();
+    loaded
+        .read(&mut DotNetReader::new(&bytes), cargo.version())
+        .unwrap();
+    assert_eq!(quantities(&loaded, PLAYER_CART), [3, 5]);
+    assert_eq!(loaded, cargo);
+}
+
+#[test]
+fn a_request_takes_only_goods_bought_elsewhere() {
+    let mut cargo = partly_on_order();
+    let taken = cargo.take_filling(PLAYER_CART, 1, 4);
+    assert!(taken.iter().all(|lot| !lot.on_order));
+    assert_eq!(taken.iter().map(|lot| lot.units).sum::<i32>(), 4);
+    assert_eq!(quantities(&cargo, PLAYER_CART), [3, 1]);
+}

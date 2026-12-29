@@ -7,7 +7,8 @@ use super::job_coins::GroupReach;
 use super::job_search::{trip_score, TripSearch};
 use crate::agents::bank_npc::internal_sale_basis;
 use crate::agents::cargo::CargoLot;
-use crate::agents::requests::{Poster, RequestBoard};
+use crate::agents::requests::settle::poster_account;
+use crate::agents::requests::{Poster, Request, RequestBoard};
 use crate::economy::markets::InventoryBasis;
 use crate::stats::{Account, TransferKind};
 use fes_core::Fx;
@@ -97,10 +98,10 @@ impl DetailedJob<'_> {
             return None;
         }
         let mut best: Option<RequestPick> = None;
-        let visible = self
-            .s
-            .board
-            .visible_from(node, self.p.roads, self.r.request_reach);
+        let visible =
+            self.s
+                .board
+                .visible_from(node, self.p.roads, self.r.request_reach, self.r.turn);
         for r in visible {
             let Some(pick) = self.weigh_request(a, r, search) else {
                 continue;
@@ -135,7 +136,11 @@ impl DetailedJob<'_> {
         let near = self.p.roads.within(search.node, self.r.request_reach);
         for (s, t1) in std::iter::once((search.node, 0)).chain(near.iter().copied()) {
             let cell = self.find_cell(s, q.good);
-            if cell < 0 || self.abroad(a, s) || self.available_to(a, cell) <= 0 {
+            if cell < 0
+                || self.abroad(a, s)
+                || self.available_to(a, cell) <= 0
+                || self.s.board.on_order(s, q.good)
+            {
                 continue;
             }
             let Some(t2) = self.p.roads.turns(s, q.node) else {
@@ -173,8 +178,7 @@ impl DetailedJob<'_> {
     fn poster_room(&self, q: &crate::agents::requests::Request) -> Option<i64> {
         match q.poster {
             Poster::Facility(f) => {
-                let store = &self.s.input_store;
-                let room = store.cap(f as usize, q.good) - store.held(f as usize, q.good);
+                let room = self.s.input_store.room_under(f as usize, q.good);
                 (room > 0).then_some(room)
             }
             Poster::Town(_) => (self.find_cell(q.node, q.good) >= 0).then_some(i64::MAX),
@@ -402,23 +406,13 @@ impl DetailedJob<'_> {
         let want = lot.units.min(have);
         let deliverable = want.min(q.outstanding());
         let units = match q.poster {
-            Poster::Facility(f) => {
-                let store = &self.s.input_store;
-                deliverable
-                    .min((store.cap(f as usize, q.good) - store.held(f as usize, q.good)).max(0))
-            }
+            Poster::Facility(f) => deliverable.min(self.s.input_store.room_under(u(f), q.good)),
             Poster::Town(_) => self.consign_to_town(q.node, q.good, deliverable),
         };
-        let mut coins = self.s.board.deliver(lot.request, units);
+        let coins = self.s.board.deliver(lot.request, units);
         let delivered = self.remove_cargo(a, q.good, units);
         let merchant = Self::merchant(a);
-        let escrow = Account::RequestEscrow(crate::agents::requests::request_id(q.poster, q.good));
-        let entry = self.entry(escrow, merchant, coins, TransferKind::Purchase);
-        let paid = self.s.transfer_from_detached(entry, &mut coins);
-        let recipient = crate::agents::requests::settle::poster_account(q.poster, q.payer);
-        let seller_group = self.group_of(merchant);
-        let buyer_group = self.group_of(recipient);
-        let continent = self.p.continent[u(self.g.home[a])];
+        let paid = self.pay_seller(&q, merchant, coins);
         let mut count = 0;
         let mut allocated = 0;
         for lot in delivered {
@@ -427,19 +421,8 @@ impl DetailedJob<'_> {
             let next = (i128::from(paid) * i128::from(count) / i128::from(units)) as i64;
             let value = next - allocated;
             allocated = next;
-            if let Poster::Facility(f) = q.poster {
-                let internal = buyer_group.filter(|&group| Some(group) == seller_group);
-                let basis = delivery_basis(lot.basis, internal, value, paid > 0);
-                let basis = self.acquisition_tax_basis(merchant, recipient, value, basis);
-                let spill = self
-                    .s
-                    .input_store
-                    .add_with_basis(f as usize, q.good, quantity, basis);
-                assert_eq!(spill, 0);
-            }
-            self.note_inventory_sale_cost(merchant, recipient, continent, lot.basis);
+            self.receive_lot(&q, merchant, (q.good, lot), (value, paid > 0));
             self.observe_unload(q.node, q.good, lot);
-            self.goods(merchant, recipient, q.good, quantity, value);
         }
         self.x.trip_stats[SOLD] += paid;
         if let Some(end) = self.s.board.end_lot(a as i32, units, lot.units - want) {
@@ -448,8 +431,32 @@ impl DetailedJob<'_> {
         }
     }
 
+    /// Books a lot the poster took and `value` of the coins its seller got; a facility stores it.
+    pub(super) fn receive_lot(
+        &mut self,
+        q: &Request,
+        seller: Account,
+        (good, lot): (i32, CargoLot),
+        (value, paid): (i64, bool),
+    ) {
+        let buyer = poster_account(q.poster, q.payer);
+        let units = i64::from(lot.units);
+        if let Poster::Facility(f) = q.poster {
+            let internal = self.group_of(buyer);
+            let internal = internal.filter(|&group| Some(group) == self.group_of(seller));
+            let basis = delivery_basis(lot.basis, internal, value, paid);
+            let basis = self.acquisition_tax_basis(seller, buyer, value, basis);
+            let store = &mut self.s.input_store;
+            let spill = store.add_under(u(f), q.good, good, units, basis);
+            assert_eq!(spill, 0);
+        }
+        let continent = self.carriage_currency(seller);
+        self.note_inventory_sale_cost(seller, buyer, continent, lot.basis);
+        self.goods(seller, buyer, good, units, value);
+    }
+
     /// Puts what a town asked for on its shelf, as far as the shelf has room.
-    fn consign_to_town(&mut self, node: i32, good: i32, deliverable: i64) -> i64 {
+    pub(super) fn consign_to_town(&mut self, node: i32, good: i32, deliverable: i64) -> i64 {
         match self.find_cell(node, good) {
             cell if cell >= 0 => {
                 let c = u(cell);

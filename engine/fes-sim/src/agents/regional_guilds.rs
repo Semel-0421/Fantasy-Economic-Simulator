@@ -1,5 +1,7 @@
 //! Guilds belong to a region (regional guilds design 8.1, 8.2): a craft guild for each trade worked
 //! there, and one merchant guild. The node of a guild's row is its region.
+pub mod books;
+
 use super::banks::sync_group_claims;
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_PLAYER};
 use super::groups::{city_of, GroupTable, GuildMembershipTable, KIND_GUILD, KIND_STATE_ENTERPRISE};
@@ -107,6 +109,19 @@ impl GuildIndex {
 
     pub fn merchants(&self, region: i32) -> Option<i32> {
         self.0.get(&(region, MERCHANT_TRADE)).copied()
+    }
+
+    /// The guild that receives an order for a good at a place: the craft guild of its trade in the
+    /// region, or the merchants where the region has none (RB1).
+    pub fn receiver(
+        &self,
+        (nodes, db): (&NodeTable, &GameDatabase),
+        node: i32,
+        good: i32,
+    ) -> Option<i32> {
+        let region = guild_region(nodes, node);
+        let craft = self.craft(region, db.goods[good as usize].category_index);
+        craft.or_else(|| self.merchants(region))
     }
 
     /// The craft guild a facility belongs to (CG2). State enterprises and facilities in the hands of

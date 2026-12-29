@@ -509,8 +509,8 @@ impl LotBook {
 }
 
 fn retitle_lot(lot: &mut StoredLot, recipient: Account, implicit_currency: Option<i32>) {
-    lot.owner = recipient;
+    lot.pass_to(recipient);
     if lot.basis.is_some() {
-        lot.basis_currency = lot.basis_currency.or(implicit_currency);
+        lot.basis_currency = lot.basis_currency.get().or(implicit_currency).into();
     }
 }

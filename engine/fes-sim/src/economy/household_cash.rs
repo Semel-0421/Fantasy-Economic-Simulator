@@ -279,7 +279,7 @@ impl HouseholdCash {
 
     /// C# `Settle`: brings a node's quintiles up to its cash. Income since the last settlement goes
     /// by income share; what was spent comes first from each one's fifth of the necessities, the
-    /// rest from whoever still holds money.
+    /// rest from whoever still holds money. A refund goes back to those who hold the money.
     pub fn settle(&mut self, node: usize, income_shares: &[Fx]) {
         let start = node * QUINTILES;
         let spent_now = self.spent_year[node] + self.spent[node];
@@ -290,7 +290,8 @@ impl HouseholdCash {
         if income > 0 {
             self.share_income(start, income, income_shares);
         }
-        let fifth = spent.min(self.desired_necessity[node]) / QUINTILES as i64;
+        // In a week whose refunds are more than its spending no fifth is paid.
+        let fifth = spent.min(self.desired_necessity[node]).max(0) / QUINTILES as i64;
         let mut rest = spent + (-income).max(0);
         for row in start..start + QUINTILES {
             let paid = self.quintile_cash[row].max(0).min(fifth);
@@ -381,6 +382,28 @@ mod tests {
             for amount in [1, total / 3, total / 2 + 1, total / 10 * 9, total] {
                 check_cuts(total, amount);
             }
+        }
+    }
+
+    /// An order comes mostly from those who hold the most, and so its refund goes back to them.
+    #[test]
+    fn a_refund_goes_back_to_those_who_paid() {
+        let mut cash = HouseholdCash::new(1, 1);
+        cash.quintile_cash = vec![400, 800, 1_600, 3_200, 14_000];
+        cash.cash[0] = 20_000;
+        cash.desired_necessity[0] = 500;
+        let mut week = |paid: i64| {
+            cash.cash[0] -= paid;
+            cash.spent_year[0] += paid;
+            cash.settle(0, &[]);
+            assert_eq!(cash.quintile_cash.iter().sum::<i64>(), cash.cash[0]);
+            cash.quintile_cash.clone()
+        };
+        let order = 6_000;
+        week(500 + order);
+        let after = week(-order);
+        for (has, had) in after.iter().zip([300, 700, 1_500, 3_100, 13_900]) {
+            assert!((has - had).abs() <= 1, "{after:?}");
         }
     }
 

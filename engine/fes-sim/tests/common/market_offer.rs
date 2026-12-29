@@ -1,4 +1,5 @@
-use fes_sim::agents::{groups::KIND_WHOLESALER, GroupTable};
+use fes_sim::agents::production::lines::input_grades;
+use fes_sim::agents::{groups::KIND_WHOLESALER, GroupTable, InputStore};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::Account;
 use fes_sim::Simulation;
@@ -14,6 +15,18 @@ pub fn set_owner_offer(markets: &mut MarketStore, cell: usize, owner: Account, u
     if units > 0 {
         assert!(markets.consign_owned(cell, owner, units));
     }
+}
+
+/// The store of `facility` holds many weeks of another grade of its input `good`, far over its cap.
+pub fn overfill_with_another_grade(sim: &mut Simulation, facility: usize, good: i32) {
+    let store = sim.context_mut().world.get_mut::<InputStore>();
+    let [wanted, other, ..] = input_grades(good);
+    store.take(facility, wanted, i64::MAX);
+    let cap = store.cap(facility, wanted);
+    assert!(cap > 0, "the facility uses the good");
+    store.set_cap(facility, wanted, 10 * cap);
+    assert_eq!(store.add_under(facility, wanted, other, 10 * cap, None), 0);
+    store.set_cap(facility, wanted, cap);
 }
 
 pub fn market_seller(sim: &mut Simulation, node: usize) -> Account {

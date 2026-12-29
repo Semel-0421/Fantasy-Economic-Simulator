@@ -89,7 +89,8 @@ pub fn boundary_line(record: &Record) -> Option<BoundaryLine> {
         T::RoadToll => Some(L::RoadToll),
         T::CompanyTax | T::CompanyTaxRefund => Some(L::CompanyTax),
         T::Tax => Some(match record.payer {
-            Account::Households(_) => L::TaxHouseholds,
+            // Only what households laid into an order is taxed there.
+            Account::Households(_) | Account::RequestEscrow(_) => L::TaxHouseholds,
             Account::Merchant(_) => L::TaxMerchants,
             _ => L::TaxOther,
         }),

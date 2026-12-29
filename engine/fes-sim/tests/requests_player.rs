@@ -8,26 +8,29 @@ use common::{build_sample, continent_count, continent_money, quiet_merchants};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::player::PlayerState;
-use fes_sim::agents::requests::player::PLAYER_GROUP;
-use fes_sim::agents::requests::{request_id, NewRequest, Poster, Request, RequestBoard};
+use fes_sim::agents::requests::least::open_entry;
+use fes_sim::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
 use fes_sim::agents::InputStore;
 use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::requests::SetFacilityRequests;
 use fes_sim::economy::{markets::InventoryBasis, MarketStore};
 use fes_sim::stats::{Account, PlayerSaleCost};
+use fes_sim::testing::requests::post_funded;
 use fes_sim::world::{Criterion, NodeTable};
 use fes_sim::{views, Command, CommandResult, PlayerCommand, Simulation};
 
-const UNITS: i64 = 12;
-const REWARD: i64 = 40;
+pub(crate) const UNITS: i64 = 12;
+/// Above the least reward, so the weekly step leaves it.
+const REWARD: i64 = 40_000;
+const PURSE: i64 = 1_000_000;
 const NO_DIVIDENDS: &str = "facility.dividend_permille,0";
 
-struct Scene {
-    money0: Vec<i64>,
-    sim: Simulation,
-    f: usize,
-    node: i32,
-    good: i32,
+pub(crate) struct Scene {
+    pub(crate) money0: Vec<i64>,
+    pub(crate) sim: Simulation,
+    pub(crate) f: usize,
+    pub(crate) node: i32,
+    pub(crate) good: i32,
 }
 
 fn one_input_facility(sim: &Simulation) -> (usize, i32) {
@@ -51,53 +54,51 @@ fn one_input_facility(sim: &Simulation) -> (usize, i32) {
     panic!("no facility with one input");
 }
 
-fn request(poster: Poster, node: i32, good: i32, quantity: i64, deadline: i32) -> Request {
-    Request::new(NewRequest {
+fn request(poster: Poster, node: i32, good: i32, quantity: i64, deadline: i32) -> NewRequest {
+    NewRequest {
         poster,
         node,
         good,
         min_grade: fes_core::GoodId(good).grade(),
         quantity,
         reward: REWARD,
-        posted: 0,
+        posted: -1,
         deadline,
-    })
+    }
 }
 
 /// A world with one request at facility `f` (after a one-unit town request when `filler`, which
 /// is already filled and leaves at the first sweep); the player stands at its node with coins and
 /// `have` units of the good in the cart. No merchant interferes.
-fn scene(have: i32, filler: bool) -> Scene {
+pub(crate) fn scene(have: i32, filler: bool) -> Scene {
     let mut sim = build_sample(&[NO_DIVIDENDS]);
     quiet_merchants(&mut sim);
     let (f, good) = one_input_facility(&sim);
     let node = sim.world().get::<FacilityTable>().node[f];
     let turn = sim.context().turn();
     let continent = sim.context().services.get::<NodeTable>().continent[node as usize] as usize;
-    let w = &mut sim.context_mut().world;
+    let ctx = sim.context_mut();
+    let w = &mut ctx.world;
     let store = w.get_mut::<InputStore>();
     let held: Vec<(i32, i64)> = store.slots(f).iter().map(|s| (s.good, s.qty)).collect();
     for (g, q) in held {
         store.take(f, g, q);
     }
-    // The facility pays the escrow and hands the player's coins over, so the ledger stays whole.
-    w.get_mut::<FacilityTable>().cash[f] = 1_000_000_000 - REWARD * UNITS - 100_000;
-    let board = w.get_mut::<RequestBoard>();
+    // The facility hands the player's coins over.
+    w.get_mut::<FacilityTable>().cash[f] = 1_000_000_000 - PURSE;
     if filler {
-        board.push(request(Poster::Town(node), node, good, 1, turn + 100));
-        board.deliver(0, 1);
+        let town = request(Poster::Town(node), node, good, 1, turn + 100);
+        let r = post_funded(w, town, Account::Noble(node));
+        w.get_mut::<RequestBoard>().deliver(r, 1);
     }
-    board.push(request(
-        Poster::Facility(f as i32),
-        node,
-        good,
-        UNITS,
-        turn + 8,
-    ));
+    let poster = Poster::Facility(f as i32);
+    let paid = [(Account::Facility(f as i32), REWARD * UNITS)];
+    let new = request(poster, node, good, UNITS, turn + 8);
+    open_entry(w, &ctx.services, new, &paid).expect("a paid entry");
     let p = w.get_mut::<PlayerState>();
     p.node = node;
     p.travel_destination = -1;
-    p.coins[continent] += 100_000;
+    p.coins[continent] += PURSE;
     let cargo = w.get_mut::<CargoTable>();
     cargo.clear(PLAYER_CART);
     cargo.change(PLAYER_CART, good, have);
@@ -353,7 +354,7 @@ fn facility_opt_in_command() {
 
 /// The player gone from the town of `traveller`: in transit on a planned trip, and on a bare tile
 /// after a walk.
-fn gone() -> [Traveller; 2] {
+pub(crate) fn gone() -> [Traveller; 2] {
     let (mut trip, mut walk) = (traveller(&[]), traveller(&[]));
     let order = PlannedJourney {
         destination: node(&trip.sim, EAST),
@@ -367,35 +368,4 @@ fn gone() -> [Traveller; 2] {
     let next = walk.row(1, [2]);
     walk.go(&next);
     [trip, walk]
-}
-
-#[test]
-fn the_town_behind_the_player_offers_no_request() {
-    // The town posts two requests; the player holds a lot of the first and owns a facility.
-    let post = |sim: &mut Simulation| {
-        let town = sim.world().get::<PlayerState>().node;
-        let world = &mut sim.context_mut().world;
-        let facilities = world.get_mut::<FacilityTable>();
-        let own = (0..facilities.count()).find(|&f| facilities.level[f] > 0);
-        facilities.owner[own.unwrap()] = OWNER_PLAYER;
-        let board = world.get_mut::<RequestBoard>();
-        let first = board.len();
-        for good in [2, 5] {
-            board.push(request(Poster::Town(town), town, good, UNITS, 6));
-        }
-        assert!(board.take_lot(first, PLAYER_GROUP, 5, 15, 0));
-        views::requests(sim.context())
-    };
-    let there = post(&mut traveller(&[]).sim);
-    assert!(!there.on_the_road && !there.requests.is_empty());
-    assert!(there.lot.is_some() && !there.facilities.is_empty());
-    for mut away in gone() {
-        let seen = post(&mut away.sim);
-        assert!(seen.on_the_road);
-        assert_eq!(seen.requests, []);
-        assert_eq!(
-            (seen.lot, seen.facilities),
-            (there.lot, there.facilities.clone())
-        );
-    }
 }

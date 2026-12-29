@@ -303,7 +303,8 @@ fn aggregate_carrier_does_not_buy_domestic_stock_or_import_on_own_account() {
 
 #[test]
 fn aggregate_carrier_can_fill_funded_procurement() {
-    use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+    use crate::agents::requests::{NewRequest, Poster, RequestBoard};
+    use crate::testing::requests::post_funded;
     use fes_core::QualityGrade;
 
     let mut sim = flow_simulation();
@@ -311,19 +312,19 @@ fn aggregate_carrier_can_fill_funded_procurement() {
     let (route, from, to, source, dest) = isolate_route(ctx, false);
     enroll_merchant(ctx, 0, KIND_CARRIER, from as i32);
     let good = stock_markets(ctx, from, to, source, dest);
+    ctx.services.get_mut::<LodState>().detail[to] = SimDetail::Aggregate as u8;
     let turn = ctx.turn();
-    let request = Request::new(NewRequest {
-        poster: Poster::Town(from as i32),
-        node: from as i32,
+    let request = NewRequest {
+        poster: Poster::Town(to as i32),
+        node: to as i32,
         good,
         min_grade: QualityGrade::Low,
         quantity: 2,
         reward: 100,
-        posted: turn,
-        deadline: turn + 2,
-    })
-    .paid_by(from as i32);
-    ctx.world.get_mut::<RequestBoard>().push(request);
+        posted: turn - 1,
+        deadline: turn + 60,
+    };
+    post_funded(&mut ctx.world, request, Account::Noble(to as i32));
     run_single_route(ctx, route, from, to, Fx::ONE);
     let request = ctx.world.get::<RequestBoard>().requests()[0];
     assert_eq!((request.open, request.reserved), (0, 2));
@@ -337,7 +338,8 @@ fn aggregate_carrier_can_fill_funded_procurement() {
 
 #[test]
 fn a_request_toll_is_a_road_toll() {
-    use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+    use crate::agents::requests::{NewRequest, Poster, RequestBoard};
+    use crate::testing::requests::post_funded;
 
     let mut sim = flow_simulation();
     let ctx = sim.context_mut();
@@ -346,18 +348,17 @@ fn a_request_toll_is_a_road_toll() {
     let good = stock_markets(ctx, from, to, source, dest);
     ctx.services.get_mut::<LodState>().detail[to] = SimDetail::Aggregate as u8;
     let turn = ctx.turn();
-    let request = Request::new(NewRequest {
+    let request = NewRequest {
         poster: Poster::Town(to as i32),
         node: to as i32,
         good,
         min_grade: fes_core::QualityGrade::Low,
         quantity: 2,
         reward: 100,
-        posted: turn,
+        posted: turn - 1,
         deadline: turn + 60,
-    })
-    .paid_by(to as i32);
-    ctx.world.get_mut::<RequestBoard>().push(request);
+    };
+    post_funded(&mut ctx.world, request, Account::Noble(to as i32));
     run_single_route(ctx, route, from, to, Fx::ONE);
     let filled = ctx.world.get::<RequestBoard>().requests()[0].reserved;
     let tolls: Vec<_> = ctx
@@ -540,7 +541,8 @@ fn a_flow_pays_no_tariff_for_a_trail_arrival() {
 
 /// What the state at a request's place takes of the reward when the goods come by this way.
 fn request_tolls(terrain: RouteTerrain) -> i64 {
-    use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+    use crate::agents::requests::{NewRequest, Poster, RequestBoard};
+    use crate::testing::requests::post_funded;
 
     let mut sim = flow_simulation();
     let ctx = sim.context_mut();
@@ -550,18 +552,17 @@ fn request_tolls(terrain: RouteTerrain) -> i64 {
     ctx.services.get_mut::<LodState>().detail[to] = SimDetail::Aggregate as u8;
     ctx.services.get_mut::<RouteTable>().terrain[route] = terrain as u8;
     let turn = ctx.turn();
-    let request = Request::new(NewRequest {
+    let request = NewRequest {
         poster: Poster::Town(to as i32),
         node: to as i32,
         good,
         min_grade: fes_core::QualityGrade::Low,
         quantity: 2,
         reward: 100,
-        posted: turn,
+        posted: turn - 1,
         deadline: turn + 9,
-    })
-    .paid_by(to as i32);
-    ctx.world.get_mut::<RequestBoard>().push(request);
+    };
+    post_funded(&mut ctx.world, request, Account::Noble(to as i32));
     run_single_route(ctx, route, from, to, Fx::ONE);
     assert_eq!(ctx.world.get::<RequestBoard>().requests()[0].reserved, 2);
     let records = ctx.world.journal.records().iter();

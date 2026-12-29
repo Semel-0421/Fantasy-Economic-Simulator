@@ -5,12 +5,13 @@ use crate::agents::cargo::CargoTable;
 use crate::agents::demand_forecast::DemandForecastSystem;
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::orders::DemandForecast;
-use crate::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+use crate::agents::requests::{NewRequest, Poster, RequestBoard};
 use crate::agents::{AgentTable, FacilityTable, HomeSurplusSystem, InputStore};
 use crate::economy::markets::InventoryBasis;
 use crate::economy::{HouseholdCash, MarketStore, PricingSystem};
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey, LossClass, MarketSpoilage};
 use crate::stats::Account;
+use crate::testing::requests::post_funded;
 use crate::world::{Component, NodeTable};
 use crate::{SimClock, SimContext, Simulation, SimulationBuilder, System};
 use fes_core::io::{DotNetReader, DotNetWriter};
@@ -315,17 +316,17 @@ fn a_traders_fish_on_a_shelf_spoils_from_the_first_pass() {
 
 /// A town's request for 100 units.
 fn ask_town(ctx: &mut SimContext, node: i32, good: i32) -> usize {
-    let board = ctx.world.get_mut::<RequestBoard>();
-    board.push(Request::new(NewRequest {
+    let new = NewRequest {
         poster: Poster::Town(node),
         node,
         good,
         min_grade: QualityGrade::Low,
         quantity: 100,
-        reward: 0,
+        reward: 1,
         posted: 0,
         deadline: 10,
-    }))
+    };
+    post_funded(&mut ctx.world, new, Account::Noble(node))
 }
 
 #[test]

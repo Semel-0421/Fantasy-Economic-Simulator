@@ -11,6 +11,7 @@ use super::local_rule::LocalRule;
 use super::merchants::AgentTable;
 use super::player::PlayerState;
 use super::private_banks::types::set_type_policies;
+use super::regional_guilds::books::GuildBooks;
 use super::research::{Research, ResearchTree};
 use super::seeding::{seed_column, seed_money};
 use super::ship::PlayerShip;
@@ -117,10 +118,17 @@ impl Module for AgentsModule {
         let nodes = b.services.get::<NodeTable>().count();
         draw_new(&mut b.world, seed, nodes, &db.config.dispositions);
         set_type_policies(&mut b.world, &db.config);
-        let books = TradeBooks::at_start(b.world.get());
-        b.world.add(books)?;
+        add_books(b)?;
         register_systems(b)
     }
+}
+
+fn add_books(b: &mut SimBuilder) -> Result<(), SimError> {
+    let books = TradeBooks::at_start(b.world.get());
+    b.world.add(books)?;
+    let guilds = GuildBooks::at_start(&b.world);
+    b.world.add(guilds)?;
+    Ok(())
 }
 
 /// What is known and in trade, and by which methods the world starts.
@@ -140,6 +148,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::MerchantSystem::default()))?;
     b.add_system(Box::new(crate::seasons::spoilage::StoreSpoilageSystem))?;
     b.add_system(Box::new(super::ProductionSystem))?;
+    b.add_system(Box::new(super::requests::makers::MakerSystem))?;
     if b.services.get::<crate::world::RouteTable>().on_tiles() {
         b.add_system(Box::new(super::sites::SiteSystem))?;
     }

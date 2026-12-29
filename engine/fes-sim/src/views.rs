@@ -70,6 +70,7 @@ use crate::agents::finance::FinanceState;
 use crate::agents::licenses::LicenseTable;
 use crate::agents::player::PlayerState;
 use crate::agents::private_banks::PrivateBanks;
+use crate::agents::requests::Take;
 use crate::agents::securities::{AssetMarkets, ShareTable, VentureTable};
 use crate::agents::share_capital::{outstanding, ShareCapital, ShareIssuer};
 use crate::agents::ship::PlayerShip;
@@ -632,7 +633,7 @@ pub fn caravans(ctx: &SimContext) -> Vec<CaravanView> {
         .collect()
 }
 
-/// One request the player could take: within `request.reach_turns` of the player's node.
+/// One request the player reads on the board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct RequestView {
@@ -646,9 +647,14 @@ pub struct RequestView {
     /// Coins a unit.
     pub reward: i64,
     pub deadline: i32,
+    /// -1 without a way.
     pub turns_away: i32,
     /// 0 a facility, 1 a town.
     pub poster_kind: u8,
+    /// The guild that received it (a row of the groups); -1 for none.
+    pub guild: i32,
+    /// Whether the player can take it from here.
+    pub take: Take,
 }
 
 /// The lot the player holds, with the same fields a scenario contract shows.
@@ -663,6 +669,8 @@ pub struct LotView {
     pub reward: i64,
     pub deadline_week: i32,
     pub bond: i64,
+    /// Units of the good in the cart that fill no request: bought where it was on order.
+    pub barred: i64,
 }
 
 /// A facility of the player and whether it posts requests.
@@ -678,7 +686,7 @@ pub struct PostingView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BoardView {
-    /// On a tile without a settlement or on a trip: no request can be taken, so none is listed.
+    /// On a tile without a settlement or on a trip: the list is read and nothing can be taken.
     pub on_the_road: bool,
     pub requests: Vec<RequestView>,
     pub lot: Option<LotView>,
@@ -695,34 +703,46 @@ fn own_request(ctx: &SimContext, poster: crate::agents::requests::Poster) -> boo
     }
 }
 
-/// Requests within reach of the town the player stands in (board order), the player's lot and the player's
-/// facilities with their opt-in flag.
-pub fn requests(ctx: &SimContext) -> BoardView {
+/// Units of the good in the player's cart that fill no request.
+pub fn barred_units(ctx: &SimContext, good: i32) -> i64 {
+    let cargo = ctx.world.get::<CargoTable>();
+    i64::from(cargo.on_order_quantity(PLAYER_CART, good))
+}
+
+/// What the player reads on the board: the player's own continent first, then by deadline.
+fn read_board(ctx: &SimContext) -> Vec<RequestView> {
     use crate::agents::requests::{request_id, Poster, RequestBoard};
+    use crate::commands::requests::{read_entries, take_here, turns_away};
     let board = ctx.world.get::<RequestBoard>();
-    let turn = ctx.turn();
-    let on_the_road = ctx.world.get::<PlayerState>().is_travelling();
-    let requests = board
-        .requests()
-        .iter()
-        .filter(|_| !on_the_road)
-        .filter(|q| q.open > 0 && !q.closed && turn < q.deadline)
-        .filter(|q| !own_request(ctx, q.poster))
-        .filter_map(|q| {
-            let turns_away = crate::commands::requests::turns_to(ctx, q.node)?;
-            Some(RequestView {
-                id: request_id(q.poster, q.good),
-                node: q.node,
-                good: q.good,
-                min_grade: q.min_grade as u8,
-                open: q.open,
-                reward: q.reward,
-                deadline: q.deadline,
-                turns_away,
-                poster_kind: u8::from(matches!(q.poster, Poster::Town(_))),
-            })
+    let continent = &ctx.services.get::<NodeTable>().continent;
+    let home = continent[ctx.world.get::<PlayerState>().node as usize];
+    let mut lines: Vec<RequestView> = read_entries(ctx)
+        .map(|r| (r, board.requests()[r]))
+        .filter(|(_, q)| ctx.turn() < q.deadline && !own_request(ctx, q.poster))
+        .map(|(r, q)| RequestView {
+            id: request_id(q.poster, q.good),
+            node: q.node,
+            good: q.good,
+            min_grade: q.min_grade as u8,
+            open: q.open,
+            reward: q.reward,
+            deadline: q.deadline,
+            turns_away: turns_away(ctx, q.node).unwrap_or(-1),
+            poster_kind: u8::from(matches!(q.poster, Poster::Town(_))),
+            guild: q.guild,
+            take: take_here(ctx, r),
         })
         .collect();
+    let abroad = |line: &RequestView| continent[line.node as usize] != home;
+    lines.sort_by_key(|line| (abroad(line), line.deadline, line.id));
+    lines
+}
+
+/// The board as the player reads it, the player's lot and the player's facilities with their opt-in
+/// flag.
+pub fn requests(ctx: &SimContext) -> BoardView {
+    use crate::agents::requests::{request_id, RequestBoard};
+    let board = ctx.world.get::<RequestBoard>();
     let lot = board.player_lot().map(|l| {
         let q = board.requests()[l.request];
         LotView {
@@ -733,6 +753,7 @@ pub fn requests(ctx: &SimContext) -> BoardView {
             reward: q.reward,
             deadline_week: q.deadline,
             bond: l.bond,
+            barred: barred_units(ctx, q.good),
         }
     });
     let facilities = ctx.world.get::<FacilityTable>();
@@ -745,8 +766,8 @@ pub fn requests(ctx: &SimContext) -> BoardView {
         })
         .collect();
     BoardView {
-        on_the_road,
-        requests,
+        on_the_road: ctx.world.get::<PlayerState>().is_travelling(),
+        requests: read_board(ctx),
         lot,
         facilities: postings,
     }

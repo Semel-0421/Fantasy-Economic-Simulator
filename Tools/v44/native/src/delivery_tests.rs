@@ -7,19 +7,23 @@ use fes_sim::{
         cargo::{CargoTable, PLAYER_CART},
         facilities::{FacilityTable, MODE_AUTOMATED, OWNER_PLAYER},
         player::PlayerState,
-        requests::{NewRequest, Poster, Request, RequestBoard, request_id},
+        requests::{
+            NewRequest, Poster, RequestBoard,
+            least::{least_reward, open_entry},
+            request_id,
+        },
     },
     economy::MarketStore,
-    world::NodeTable,
+    stats::Account,
+    world::{NodeTable, RouteTable},
 };
 use serde_json::{Value, json};
 
 const UNITS: i64 = 12;
-const REWARD: i64 = 40;
 
 #[derive(Debug)]
 struct PostFixture {
-    request: Request,
+    request: NewRequest,
     currency: usize,
     with_cargo: bool,
 }
@@ -45,8 +49,11 @@ impl Command for PostFixture {
         world.get_mut::<AgentTable>().mode.fill(MODE_AUTOMATED + 1);
         let store = world.get_mut::<InputStore>();
         store.take(facility, good, store.held(facility, good));
-        world.get_mut::<FacilityTable>().cash[facility] -= request.escrow;
-        world.get_mut::<RequestBoard>().push(request);
+        let paid = [(
+            Account::Facility(facility as i32),
+            request.reward * request.quantity,
+        )];
+        open_entry(world, &ctx.services, request, &paid).expect("a paid entry");
         let player = world.get_mut::<PlayerState>();
         player.node = node;
         player.travel_destination = -1;
@@ -81,6 +88,7 @@ struct Delivery {
     game: Game,
     payload: Value,
     good: i32,
+    reward: i64,
     currency: usize,
 }
 
@@ -91,7 +99,9 @@ impl Delivery {
         let facilities = ctx.world.get::<FacilityTable>();
         let database = &ctx.services.database;
         let markets = ctx.world.get::<MarketStore>();
-        let (facility, node, good) = (0..facilities.count())
+        let board = ctx.world.get::<RequestBoard>();
+        let routes = ctx.services.get::<RouteTable>();
+        let (facility, node, good, reward) = (0..facilities.count())
             .find_map(|facility| {
                 let def = &database.facilities[facilities.def_index[facility] as usize];
                 let recipe = &database.recipes[def.method(database.era()).recipe];
@@ -99,36 +109,44 @@ impl Delivery {
                 let [input] = recipe.inputs.as_slice() else {
                     return None;
                 };
+                markets.try_find_cell(node as usize, input.good.0)?;
+                let reward = least_reward(database, markets, routes, node, input.good.0)?;
+                let poster = Poster::Facility(facility as i32);
                 (!def.state_owned
+                    && board.find(poster, input.good.0).is_none()
                     && recipe.aids.is_empty()
                     && facilities.owner[facility] != OWNER_PLAYER
-                    && facilities.cash[facility] >= REWARD * UNITS
-                    && markets.try_find_cell(node as usize, input.good.0).is_some())
-                .then_some((facility, node, input.good))
+                    && facilities.cash[facility] >= reward * UNITS)
+                    .then_some((facility, node, input.good, reward))
             })
             .ok_or("No funded facility with one traded input")?;
         let currency = ctx.services.get::<NodeTable>().continent[node as usize] as usize;
         let poster = Poster::Facility(facility as i32);
-        let request = Request::new(NewRequest {
+        let request = NewRequest {
             poster,
             node,
             good: good.0,
             min_grade: good.grade(),
             quantity: UNITS,
-            reward: REWARD,
+            reward,
             posted: ctx.turn(),
             deadline: ctx.turn() + 8,
-        });
+        };
         game.0.queue(Box::new(PostFixture {
             request,
             currency,
             with_cargo,
         }));
         game.0.step().map_err(|error| error.to_string())?;
+        let board = game.0.world().get::<RequestBoard>();
+        let r = board.find(poster, good.0).ok_or("The entry is gone")?;
+        // The week may have raised it.
+        let reward = board.requests()[r].reward;
         Ok(Self {
             game,
             payload: json!({"request": request_id(poster, good.0), "qty": UNITS.to_string()}),
             good: good.0,
+            reward,
             currency,
         })
     }
@@ -148,7 +166,7 @@ impl Delivery {
                 .quantity_of(PLAYER_CART, self.good),
             0
         );
-        let paid = initial_coins + REWARD * UNITS;
+        let paid = initial_coins + self.reward * UNITS;
         assert_eq!(self.coins(), paid);
         let after_delivery = self.game.bytes()?;
         assert!(take(&mut self.game.0, &self.payload, true).is_err());

@@ -70,6 +70,21 @@ impl Elem for u8 {
     }
 }
 
+impl<T: Elem, const N: usize> Elem for [T; N]
+where
+    [T; N]: Default,
+{
+    const SIZE: usize = N * T::SIZE;
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        write_items(w, &self);
+    }
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let mut items = Self::default();
+        read_items(r, &mut items)?;
+        Ok(items)
+    }
+}
+
 /// Writes the elements only (a C# `foreach (x) writer.Write(x)` loop).
 pub fn write_items<T: Elem>(w: &mut DotNetWriter<Vec<u8>>, items: &[T]) {
     for v in items {

@@ -1,9 +1,10 @@
 //! The player's lot on the request board (economy-flow spec 6.6). The player takes a lot like a
 //! merchant group does, under the holder id `PLAYER_GROUP`, and delivers by standing at the
 //! poster's node with the goods in the cart: the weekly step hands them over automatically.
-use super::{lots::Lot, settle, RequestBoard};
+use super::{lots::Lot, settle, Request, RequestBoard};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::player::PlayerState;
+use crate::context::Services;
 use crate::stats::{record_goods, Account, GoodsRecord, TransferKind};
 use crate::world::WorldState;
 
@@ -17,23 +18,38 @@ impl RequestBoard {
     }
 }
 
-/// Delivers the player's lot when the player stands at the poster's node before the deadline with
-/// the whole lot in the cart: the poster takes the goods, the escrow pays the player and the bond
-/// comes back. A poster that cannot take the goods (a full store) leaves the lot standing.
-pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
-    let Some(lot) = world.get::<RequestBoard>().player_lot().copied() else {
-        return;
-    };
-    let Some(q) = world.get::<RequestBoard>().get(lot.request).copied() else {
-        return;
-    };
+/// The player's lot while the player stands with it at the poster's node before the deadline.
+fn lot_at_poster(world: &WorldState, turn: i32) -> Option<(Lot, Request)> {
+    let board = world.get::<RequestBoard>();
+    let lot = *board.player_lot()?;
+    let q = *board.get(lot.request)?;
     let p = world.get::<PlayerState>();
-    if p.is_travelling() || p.node != q.node || turn >= q.deadline {
-        return;
-    }
+    let there = !p.is_travelling() && p.node == q.node && turn < q.deadline;
+    there.then_some((lot, q))
+}
+
+/// Why the player's lot is not handed over although the player stands at its poster's node.
+pub fn refusal(world: &WorldState, turn: i32) -> Option<&'static str> {
+    let (lot, q) = lot_at_poster(world, turn)?;
     let cargo = world.get::<CargoTable>().probed(world.probe());
-    let have = cargo.quantity_of(PLAYER_CART, q.good);
-    if i64::from(have) < lot.units {
+    let short = |units: i32| i64::from(units) < lot.units;
+    if short(cargo.owned_quantity(PLAYER_CART, q.good)) {
+        Some("The cart does not hold the whole lot.")
+    } else if short(cargo.filling_quantity(PLAYER_CART, q.good)) {
+        Some("Goods bought where they were on order do not fill a request.")
+    } else {
+        None
+    }
+}
+
+/// Delivers the player's lot when the player stands at the poster's node before the deadline with
+/// the whole lot in the cart (`refusal`): the poster takes the goods, the escrow pays the player, less
+/// the luxury tax, and the bond comes back. A poster that cannot take the goods (a full store) leaves the lot standing.
+pub fn deliver_player_lot(world: &mut WorldState, services: &Services, turn: i32) {
+    let Some((lot, q)) = lot_at_poster(world, turn) else {
+        return;
+    };
+    if refusal(world, turn).is_some() {
         return;
     }
     let delivery = settle::deliver_to_poster(world, lot.request, lot.units);
@@ -45,19 +61,12 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
     let sold =
         world
             .get_mut::<CargoTable>()
-            .take_with_basis(PLAYER_CART, q.good, delivery.units as i32);
+            .take_filling(PLAYER_CART, q.good, delivery.units as i32);
     let board = world.get_mut::<RequestBoard>();
     let back = board
         .end_lot(PLAYER_GROUP, delivery.units, 0)
         .map_or(0, |end| end.back);
-    let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
-    settle::pay_detached(
-        world,
-        escrow,
-        player,
-        delivery.coins,
-        TransferKind::Purchase,
-    );
+    let value = settle::pay_seller(world, services, &q, player, delivery.coins);
     settle::pay_detached(
         world,
         Account::request_pending(q.node),
@@ -72,7 +81,7 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
             buyer: settle::poster_account(q.poster, q.payer),
             good: q.good,
             qty: delivery.units,
-            value: delivery.coins,
+            value,
             turn,
         },
     );

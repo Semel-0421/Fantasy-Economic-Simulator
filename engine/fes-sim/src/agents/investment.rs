@@ -8,7 +8,7 @@ use super::bond_desk::{offered, raise, CompanyRooms};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::facilities::closing::is_closing;
-use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
+use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE};
 use super::input_store::consign_unused_store;
 use super::land::LandState;
@@ -805,11 +805,7 @@ impl Investor<'_> {
     fn repurpose(&mut self, group: i32, project: &Project) {
         let f = project.facility as usize;
         self.world.facility_basis.reset(f);
-        self.world.get_mut::<FacilityTable>().change_use(
-            f,
-            project.def,
-            self.db.starting_method(project.def),
-        );
+        founding::change_use(self.world, self.services, f, project.def);
         consign_unused_store(self.world, self.db, self.nodes, f);
         withdraw_facility(self.world, self.events, self.turn, f);
         let first = project.first_costs();
@@ -1002,8 +998,7 @@ pub(crate) fn found_facility(
         cost - start,
         TransferKind::Construction,
     );
-    let facilities = world.get_mut::<FacilityTable>();
-    let id = facilities.add(NewFacility {
+    let new = NewFacility {
         node,
         def_index,
         owner: OWNER_NPC,
@@ -1013,8 +1008,9 @@ pub(crate) fn found_facility(
         cash: 0,
         method: db.starting_method(def_index),
         method_turn: -1,
-    });
-    facilities.group[id] = group;
+    };
+    let id = founding::found(world, services, new);
+    world.get_mut::<FacilityTable>().group[id] = group;
     // This payment combines the building and land. A partial payment has no allocation.
     if paid == cost - start {
         let turn = world.get::<crate::SimClock>().turn;

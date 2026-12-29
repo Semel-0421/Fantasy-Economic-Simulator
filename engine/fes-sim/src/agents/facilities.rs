@@ -10,6 +10,7 @@ use fes_data::defs::{FacilityDef, RecipeDef};
 use std::collections::HashSet;
 
 pub(crate) mod closing;
+pub mod founding;
 pub(crate) mod remote_sale;
 #[cfg(test)]
 mod remote_sale_tests;
@@ -76,15 +77,21 @@ impl FacilityTable {
     }
 
     /// Facility `f` becomes a new workshop of another type, built for `method`.
-    pub fn change_use(&mut self, f: usize, def_index: i32, method: u8) {
+    fn turn_to(&mut self, f: usize, def_index: i32, method: u8) {
         self.def_index[f] = def_index;
         self.level[f] = 1;
         self.repurposable[f] = 0;
         self.set_method(f, method, -1);
     }
 
-    /// C# `FacilityTable.Add`; returns the new row.
+    /// A row alone, for tests: `founding::found` opens a workshop in a world in play.
+    #[cfg(any(test, feature = "testing"))]
     pub fn add(&mut self, new: NewFacility) -> usize {
+        self.push(new)
+    }
+
+    /// C# `FacilityTable.Add`; returns the new row.
+    fn push(&mut self, new: NewFacility) -> usize {
         self.node.push(new.node);
         self.def_index.push(new.def_index);
         self.owner.push(new.owner);
@@ -114,6 +121,17 @@ impl FacilityTable {
         spawn.add_producers(&mut table);
         spawn_exclusive(&mut table, nodes, db);
         spawn_missing(&mut table, nodes, db);
+        table
+    }
+}
+
+/// The facilities a world begins with; `GroupTable::found` founds their guilds.
+impl FromIterator<NewFacility> for FacilityTable {
+    fn from_iter<T: IntoIterator<Item = NewFacility>>(rows: T) -> Self {
+        let mut table = Self::default();
+        for new in rows {
+            table.push(new);
+        }
         table
     }
 }
@@ -212,7 +230,7 @@ impl<'a> FacilitySpawn<'a> {
         if nodes.absorbed() && def.core_only && !nodes.is_seat(at) {
             at = nodes.core[nodes.ancestor_at(node as i32, WorldLevel::Region) as usize];
         }
-        table.add(NewFacility {
+        table.push(NewFacility {
             node: at,
             def_index: def.index,
             owner: OWNER_NPC,
@@ -277,7 +295,7 @@ fn spawn_exclusive(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDataba
         let mut k = 0;
         while k < per && count > 0 {
             let at = villages[((def.index + k * count / per) % count) as usize];
-            table.add(NewFacility {
+            table.push(NewFacility {
                 node: at,
                 def_index: def.index,
                 owner: OWNER_NPC,
@@ -318,7 +336,7 @@ fn spawn_missing(table: &mut FacilityTable, nodes: &NodeTable, db: &GameDatabase
                     && allowed(def, nodes, n)
             });
             if let Some(node) = site {
-                table.add(NewFacility {
+                table.push(NewFacility {
                     node,
                     def_index: def.index,
                     owner: OWNER_NPC,

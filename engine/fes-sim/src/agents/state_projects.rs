@@ -5,7 +5,7 @@ pub(crate) mod on_land;
 pub(crate) mod on_tiles;
 use super::banks::BankState;
 use super::development::{DevelopmentState, StateProject};
-use super::facilities::{FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
+use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};

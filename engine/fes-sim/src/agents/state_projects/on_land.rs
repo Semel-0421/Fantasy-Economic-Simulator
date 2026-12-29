@@ -122,8 +122,7 @@ impl Opening {
         land.plots[node] += 1; // new land is opened for it (DEC-128)
         land.used[node] += 1;
         let family = self.family(world, db);
-        let facilities = world.get_mut::<FacilityTable>();
-        let id = facilities.add(NewFacility {
+        let new = NewFacility {
             node: self.node,
             def_index: self.def,
             owner: OWNER_NPC,
@@ -133,8 +132,9 @@ impl Opening {
             cash: 0,
             method: db.starting_method(self.def),
             method_turn: -1,
-        });
-        facilities.group[id] = self.owner.unwrap_or(family);
+        };
+        let id = founding::found(world, services, new);
+        world.get_mut::<FacilityTable>().group[id] = self.owner.unwrap_or(family);
         let (row, cash) = (Account::Facility(id as i32), self.cash(db));
         transfer(world, self.payer, row, cash, self.kind);
         if let Some(right) = self.first.buy(world, (db, services), id, opens) {

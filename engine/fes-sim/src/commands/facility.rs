@@ -4,7 +4,7 @@ use super::support::{
     fail, fail_code, is_at, local_coins, local_continent, nodes, player, refs, site_check,
 };
 use crate::agents::asset_prices::asking_price;
-use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
+use crate::agents::facilities::{founding, FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::IncomeTaxState;
 use crate::agents::groups::{GroupTable, KIND_COMPANY};
 use crate::agents::guidance::GuidanceSignal;
@@ -459,11 +459,7 @@ impl Command for RepurposeFacility {
         );
         // Change of use resets the level; the remaining old building is not appraised.
         ctx.world.facility_basis.reset(f);
-        ctx.world.get_mut::<FacilityTable>().change_use(
-            f,
-            def.index,
-            db.starting_method(def.index),
-        );
+        founding::change_use(&mut ctx.world, &ctx.services, f, def.index);
         consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
         let turn = ctx.turn();
         withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);

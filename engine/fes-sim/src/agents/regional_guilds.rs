@@ -3,6 +3,7 @@
 pub mod books;
 pub mod types;
 
+use super::banks::sync_group_claims;
 use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::groups::{city_of, GroupTable, GuildMembershipTable, KIND_GUILD, KIND_STATE_ENTERPRISE};
 use crate::context::Services;
@@ -130,6 +131,22 @@ impl GuildIndex {
 pub fn member_of(world: &WorldState, services: &Services, facility: usize) -> Option<i32> {
     let data = (services.get::<NodeTable>(), &*services.database);
     GuildIndex::of(world.get::<GroupTable>()).member_of(world, data, facility)
+}
+
+/// CG1: the region of the workshop gets a guild of its trade, without coins, where it has none. As on
+/// the first day it does not matter who holds the workshop: a state's works bring one too.
+pub(super) fn found_craft_guild(world: &mut WorldState, services: &Services, facility: usize) {
+    let facilities = world.get::<FacilityTable>();
+    let region = guild_region(services.get::<NodeTable>(), facilities.node[facility]);
+    let trade = trade_of(&services.database, facilities.def_index[facility]);
+    let groups = world.get_mut::<GroupTable>();
+    if region >= 0
+        && trade != MERCHANT_TRADE
+        && GuildIndex::of(groups).craft(region, trade).is_none()
+    {
+        groups.add(KIND_GUILD, region, trade, 0, false);
+        sync_group_claims(world);
+    }
 }
 
 /// The guilds of the first day by region and trade, with their coins (MG4). Each trade made in a

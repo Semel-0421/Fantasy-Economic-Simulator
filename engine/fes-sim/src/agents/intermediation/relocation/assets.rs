@@ -1,8 +1,8 @@
+use super::ready::row_ready_for_relocation;
 use super::saved::{ManifestItem, Move, Portion, Relocations, Stock, HOLDER_BASE, HOLDER_LIMIT};
 use crate::agents::cargo::{merchant_holder, warehouse_holder, CargoCapacity, CargoLot};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::intermediation::carriage::capacity_with_traits;
-use crate::agents::intermediation::hiring::row_ready_for_relocation;
 use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::{AgentTable, CargoTable, FacilityTable};
 use crate::economy::markets::{lot_owner_currency, LotFill};

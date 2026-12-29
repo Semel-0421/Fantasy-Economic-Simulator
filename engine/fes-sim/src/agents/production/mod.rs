@@ -33,6 +33,7 @@ use super::{
     AgentTable, BankState, CargoTable, ContractTable, DemandForecast, DevelopmentState,
     FacilityTable, GroupTable, IncomeTaxState, InputStore, LodState, NobleState, PurseState,
 };
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use crate::economy::metal_purchases::{close_metal_week, open_metal_week, MetalWeek};
@@ -176,8 +177,8 @@ fn ensure_rows(world: &mut WorldState) {
     let (facility_from, merchant_from) = (books.facility_start.len(), books.merchant_start.len());
     let cash = &world.get::<FacilityTable>().cash;
     let facility_tail = cash[facility_from.min(cash.len())..].to_vec();
-    let merchants = &world.get::<AgentTable>().cash;
-    let merchant_tail = merchants[merchant_from.min(merchants.len())..].to_vec();
+    let merchants = merchant_from..world.get::<AgentTable>().count();
+    let merchant_tail: Vec<_> = merchants.map(|row| own_coins(world, row)).collect();
     let books = world.get_mut::<IncomeTaxState>();
     books.facility_start.extend_from_slice(&facility_tail);
     books

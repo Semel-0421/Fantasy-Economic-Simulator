@@ -6,6 +6,7 @@ use super::intermediation::partnership::assets::AssetReader;
 use super::intermediation::partnership::figures::RowFigures;
 use super::intermediation::partnership::purse::{book_move, Purpose};
 use super::labor::LaborState;
+use super::merchants::coins_at_bank::{draw, own_coins as coins_of, ready_coins};
 use super::merchants::{capital_start, AgentTable};
 use super::money_ledger::{merchant_settles_at, nation_wage_weights};
 use super::orders::MerchantTripStats;
@@ -128,6 +129,9 @@ pub fn levy_surplus(ctx: &mut SimContext) {
     let config = &ctx.services.database.config;
     let nodes = ctx.services.get::<NodeTable>();
     let world = &mut ctx.world;
+    for due in &dues {
+        draw(world, due.row, due.coins);
+    }
     let coins = |world: &WorldState, row: i32| world.get::<AgentTable>().cash[row as usize];
     let before: Vec<_> = dues.iter().map(|due| coins(world, due.row)).collect();
     let mut pooled = vec![vec![]; world.get::<PurseState>().nation_count];
@@ -183,7 +187,7 @@ fn list_levies(ctx: &SimContext) -> Vec<LevyDue> {
         .filter_map(|(at, row)| {
             let start = capital_start(config, ctx.seed(), row);
             let buffer = config.labor_merchant_buffer.mul_int(start);
-            let above = agents.cash[at] > buffer && !is_dormant(world, row);
+            let above = coins_of(world, at) > buffer && !is_dormant(world, row);
             above.then(|| (at, row, buffer, payroll_employer(world, row)))
         })
         .collect();
@@ -194,12 +198,12 @@ fn list_levies(ctx: &SimContext) -> Vec<LevyDue> {
     for (at, row, buffer, company) in rich {
         let own = match company {
             Some(_) => own_coins(world, &reader, row),
-            None => agents.cash[at],
+            None => coins_of(world, at),
         };
         let node = merchant_settles_at(nodes, agents.node[at], agents.home[at]);
         let purse = purses.node_float[node as usize] as usize;
         let due = config.labor_merchant_wage.mul_int((own - buffer).max(0));
-        let coins = labor.rate(purse).mul_int(due).min(agents.cash[at].max(0));
+        let coins = labor.rate(purse).mul_int(due).min(ready_coins(world, at));
         if coins > 0 {
             dues.push(LevyDue {
                 row,

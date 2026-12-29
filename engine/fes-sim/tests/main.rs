@@ -89,6 +89,7 @@ mod merchant_exits;
 mod merchant_facility_demand;
 mod merchant_guild;
 mod merchant_sales;
+mod merchant_vaults;
 mod merchant_wage_levy;
 mod metals_lots;
 mod metals_math;

@@ -4,6 +4,7 @@ use super::{BillRoom, CreditStats};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
 use crate::agents::groups::KIND_GUILD;
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::merchants::exits::credit::{may_take_credit, note_credit_loss, Refusals};
 use crate::agents::merchants::exits::estate::Lien;
 use crate::agents::private_banks::lender::{lendable_bill_coins, LenderId};
@@ -799,7 +800,7 @@ fn cash_short_consignors(
     };
     let mut borrowers: std::collections::BTreeMap<Account, i64> = (0..merchants.count())
         .filter(|&a| merchants.owner[a] == crate::agents::facilities::OWNER_NPC)
-        .filter_map(|a| shortfall(Account::Merchant(a as i32), merchants.cash[a]))
+        .filter_map(|a| shortfall(Account::Merchant(a as i32), own_coins(world, a)))
         .filter(|&(account, _)| match account {
             Account::Merchant(row) => !refusals.contain(world, row),
             _ => true,

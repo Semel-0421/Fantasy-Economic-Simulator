@@ -17,8 +17,8 @@ use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeTolls, RouteTable, WorldState};
 use fes_sim::{Simulation, System};
 
-const UNITS: i64 = 50;
-const PRICE: i32 = 300;
+pub(crate) const UNITS: i64 = 50;
+pub(crate) const PRICE: i32 = 300;
 /// Fifty units bring 1,000 as a free load and 850 as an order.
 const THERE: i32 = 320;
 const REWARD: i64 = 317;
@@ -49,16 +49,26 @@ fn permille(value: Fx) -> i64 {
 
 /// A merchant without goods at a market with fifty units; the only town that pays more for them
 /// lies a road away.
-struct Road {
-    sim: Simulation,
-    merchant: usize,
-    town: i32,
-    good: i32,
-    gap: Vec<i64>,
+pub(crate) struct Road {
+    pub(crate) sim: Simulation,
+    pub(crate) merchant: usize,
+    pub(crate) town: i32,
+    pub(crate) good: i32,
+    pub(crate) gap: Vec<i64>,
 }
 
 impl Road {
     fn new(personality: i32, swing: i64, rows: &[&str]) -> Self {
+        Self::from_place(None, personality, swing, rows)
+    }
+
+    /// The market with the units is at `place`, or at any road to the town.
+    pub(crate) fn from_place(
+        place: Option<i32>,
+        personality: i32,
+        swing: i64,
+        rows: &[&str],
+    ) -> Self {
         let rows = [&FREE_ROADS, rows].concat();
         let mut s = groups::scene(&rows, 1_000, true);
         let turn = s.sim.turn();
@@ -94,7 +104,7 @@ impl Road {
             good: s.good,
             gap: Vec::new(),
         };
-        let (source, good) = road.trade();
+        let (source, good) = road.trade(place);
         road.good = good;
         let agents = road.world().get_mut::<AgentTable>();
         (agents.home[s.a], agents.node[s.a]) = (source, source);
@@ -103,12 +113,12 @@ impl Road {
         road
     }
 
-    fn world(&mut self) -> &mut WorldState {
+    pub(crate) fn world(&mut self) -> &mut WorldState {
         &mut self.sim.context_mut().world
     }
 
     /// A market one road away from the town, and a necessity that both trade.
-    fn trade(&self) -> (i32, i32) {
+    fn trade(&self, place: Option<i32>) -> (i32, i32) {
         let services = &self.sim.context().services;
         let routes = services.get::<RouteTable>();
         let markets = self.sim.world().get::<MarketStore>();
@@ -118,7 +128,8 @@ impl Road {
             def.traits.is_necessity && !def.traits.is_luxury && trades(self.town, *good)
         });
         let ends = || routes.from.iter().zip(&routes.to);
-        let sources = || ends().filter(|(_, &to)| to == self.town);
+        let fits = |from: i32| place.is_none_or(|place| place == from);
+        let sources = || ends().filter(|(&from, &to)| to == self.town && fits(from));
         let trade = wanted.find_map(|(good, _)| {
             let mut from = sources().map(|(&from, _)| (from, good));
             from.find(|&(from, _)| trades(from, good))
@@ -163,7 +174,7 @@ impl Road {
         self
     }
 
-    fn go(&mut self) {
+    pub(crate) fn go(&mut self) {
         let done = MerchantSystem::default().execute(self.sim.context_mut());
         done.expect("a week of the merchants");
         assert_eq!(coin_gap(&self.sim), self.gap, "coins stay");

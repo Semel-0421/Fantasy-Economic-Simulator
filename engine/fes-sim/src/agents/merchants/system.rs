@@ -3,6 +3,7 @@
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
 use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
+use super::coins_at_bank::{take_back, Teller};
 use super::exits::{
     dormancy::{is_dormant, revive_dormant},
     estate::pay_estates,
@@ -383,6 +384,7 @@ impl MerchantSystem {
     /// trait table it used.
     pub fn run_detailed(&mut self, ctx: &mut SimContext) -> MerchantTraitTable {
         ctx.timed("merchants/refresh_tolls", refresh_tolls);
+        take_back(ctx);
         let build = ctx.services.get::<RoadDistances>().generation();
         let built = |statics: &Statics| statics.routes_build == build;
         if !self.statics.as_ref().is_some_and(built) {
@@ -443,7 +445,9 @@ impl MerchantSystem {
         });
         let mark = ctx.world.probe().timer();
         let company = crate::agents::contract_system::company_job_bookings(ctx);
+        let teller = Teller::open(ctx);
         let mut state = JobState::take_from(&mut ctx.world);
+        state.teller = teller;
         state.supply_intake = crate::agents::contract_system::SupplyIntake::read(
             &ctx.world,
             ctx.services.database.config.contract_deposit_share,
@@ -481,7 +485,9 @@ impl MerchantSystem {
         ctx.world.probe().set(Counter::CarriageProgress, progress);
         let mark = ctx.world.probe().timer();
         let arrivals = std::mem::take(&mut state.supply_arrivals);
+        let teller = std::mem::take(&mut state.teller);
         state.restore(&mut ctx.world);
+        teller.book(ctx);
         ctx.world.probe().stop("merchants/restore_job_state", mark);
         ctx.timed("merchants/accept_supply_arrivals", |ctx| {
             crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)

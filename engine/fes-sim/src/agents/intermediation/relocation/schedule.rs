@@ -1,10 +1,9 @@
 use super::cash::{self, relocations_mut};
+use super::ready::row_ready_for_relocation;
 use super::saved::{CourierReturn, ManifestItem, Move, Portion, Trip};
 use super::{assets, relocations};
 use crate::agents::intermediation::carriage::{hire_row_upkeep, CarriageMode};
-use crate::agents::intermediation::hiring::{
-    pay_from_unit_with, row_ready_for_relocation, Conversion,
-};
+use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion};
 use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::partnership::purse::tagged_debt_paid;
 use crate::agents::intermediation::{Debt, DebtKind};

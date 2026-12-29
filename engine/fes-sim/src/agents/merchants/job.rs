@@ -229,6 +229,7 @@ pub struct JobState {
     pub(crate) exchange: Option<crate::economy::settlement::exchange::ExchangeBudget>,
     /// Unpaid tolls and employer operating costs, moved to the debt ledger on restore.
     pub(crate) job_debts: Vec<crate::agents::intermediation::Debt>,
+    pub(crate) teller: super::coins_at_bank::Teller,
     pub journal: crate::stats::Journal,
     pub tolls_taken: TollsTaken,
     pub household_deliveries: Vec<(i32, i32, i64)>,

@@ -14,6 +14,7 @@ use super::private_banks::lender::{
     LenderId,
 };
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::merchants::exits::credit::{note_credit_loss, Refusals};
 use crate::agents::merchants::exits::dealer_sale::DealerSale;
 use crate::economy::{markets::InventoryBasis, MarketStore};
@@ -530,9 +531,9 @@ impl Bank<'_> {
         let refusals = Refusals::of(self.world, config);
         let agents = self.world.get::<AgentTable>();
         for a in 0..agents.count() {
-            let cash = agents.cash[a];
+            let coins = own_coins(self.world, a);
             let shortfall =
-                super::credit::working_cash_shortfall(cash, Account::Merchant(a as i32), &wages);
+                super::credit::working_cash_shortfall(coins, Account::Merchant(a as i32), &wages);
             if shortfall <= 0
                 || agents.owner[a] != OWNER_NPC
                 || refusals.contain(self.world, a as i32)

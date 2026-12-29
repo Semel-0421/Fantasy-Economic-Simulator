@@ -22,6 +22,7 @@ use crate::agents::intermediation::hiring::{
 };
 use crate::agents::intermediation::tax::TaxAmount;
 use crate::agents::intermediation::CarriageIntake;
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::{AgentTable, ContractTable, GroupTable, NpcLoanTable};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::{CurrencyState, MarketStore};
@@ -276,7 +277,7 @@ impl<'a> Opportunities<'a> {
         let agents = ctx.world.get::<AgentTable>();
         let home = agents.home[row as usize];
         let debt = reserved_debt(ctx, row);
-        let cash = agents.cash[row as usize]
+        let cash = own_coins(&ctx.world, row as usize)
             .saturating_add(group_cash)
             .saturating_sub(debt);
         let rate = forecast_rate(ctx, company, home);
@@ -414,7 +415,7 @@ impl<'a> Opportunities<'a> {
         for &row in rows {
             let home = agents.home[row as usize];
             let reserve = reserved_debt(self.ctx, row);
-            let working = agents.cash[row as usize].saturating_sub(reserve);
+            let working = own_coins(&self.ctx.world, row as usize).saturating_sub(reserve);
             let funded = group_funds(self.ctx, group, home, cash);
             let buyer = TradeBuyer {
                 row,
@@ -450,7 +451,8 @@ impl<'a> Opportunities<'a> {
         let mut loads = Vec::new();
         for &row in rows {
             let home = agents.home[row as usize];
-            let working = agents.cash[row as usize].saturating_sub(reserved_debt(self.ctx, row));
+            let working = own_coins(&self.ctx.world, row as usize)
+                .saturating_sub(reserved_debt(self.ctx, row));
             let funded = group_funds(self.ctx, group, home, cash);
             let Some(freight) = self.best_freight(
                 row,

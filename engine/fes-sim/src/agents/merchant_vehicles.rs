@@ -5,6 +5,7 @@ use super::facilities::MODE_AUTOMATED;
 use super::merchants::AgentTable;
 use super::orders::OrderTable;
 use super::production::lines::find_nearest_market;
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::merchants::exits::dormancy::rests;
 use crate::context::SimContext;
 use crate::economy::MarketStore;
@@ -145,7 +146,7 @@ impl MerchantVehicleSystem {
         }
         let (_, nearest) = find_nearest_market(nodes, markets, home, good)?;
         let times = i64::from(db.config.merchant_vehicle_cash_times[next as usize]);
-        if agents.cash[a] < i64::from(markets.price[nearest]) * times {
+        if own_coins(world, a) < i64::from(markets.price[nearest]) * times {
             return None;
         }
         let buyer = Account::Merchant(a as i32);

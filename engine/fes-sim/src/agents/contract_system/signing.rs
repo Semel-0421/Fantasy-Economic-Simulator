@@ -11,6 +11,7 @@ use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::carriage::FreightAsk;
 use crate::agents::intermediation::DeliveryTerm;
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::merchants::exits::dormancy::rests;
 use crate::agents::merchants::AgentTable;
 use crate::economy::CurrencyState;
@@ -93,7 +94,7 @@ impl Signer<'_> {
                 Some(KIND_TRADING_COMPANY) => {
                     ranked.push((groups.cash[group as usize], a as i32, group));
                 }
-                _ => ranked.push((agents.cash[a], a as i32, !(a as i32))),
+                _ => ranked.push((own_coins(&self.ctx.world, a), a as i32, !(a as i32))),
             }
         }
         ranked.sort_by_key(|&(cash, row, _)| (std::cmp::Reverse(cash), row));

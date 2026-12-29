@@ -27,12 +27,13 @@ jobs:
         id: classify
         run: node .github/scripts/asset-push.mjs
 
-  engine:
+  # PRs, release tags and manual runs skip classification and keep the full gate.
+  lint:
     needs: scope
-    # PRs, release tags and manual runs skip classification and keep the full gate.
     if: ${{ !cancelled() && !failure() && needs.scope.outputs.assets_only != 'true' }}
     runs-on: ubuntu-24.04
-    # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
+    permissions:
+      contents: read
     env:
       FES_WORKERS: "0"
     defaults:
@@ -48,4 +49,35 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test --all-features --no-fail-fast
+      # Nextest does not run doc tests.
+      - run: cargo test --doc --all-features
+
+  test:
+    needs: scope
+    if: ${{ !cancelled() && !failure() && needs.scope.outputs.assets_only != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
+    env:
+      FES_WORKERS: "0"
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - name: Install nextest 0.9.154
+        run: |
+          curl -fsSL https://get.nexte.st/0.9.154/linux | tar -xz -C ~/.cargo/bin cargo-nextest
+          echo "90a5dd796f645cb728c36c57c0aec269d7d7a4bf733e6f703749c984c630940d  $HOME/.cargo/bin/cargo-nextest" | sha256sum -c
+      # Profile `ci` runs every test that is not ignored; each part takes every third one.
+      - run: cargo nextest run --workspace --all-features --profile ci --partition slice:${{ matrix.part }}/3

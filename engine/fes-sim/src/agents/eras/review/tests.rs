@@ -56,6 +56,29 @@ fn a_full_market_gives_no_gain_from_more_of_the_same() {
     assert_eq!(same(0, 12), Fx::ZERO, "no room for what it never sold");
 }
 
+/// How the market of a good stands, with what its makers plan.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Market {
+    /// Dear, its shelf empty.
+    Short,
+    /// Less than the usual price is paid, though the shelf is empty.
+    Cheap,
+    /// Its shelf full, at the usual price.
+    Full,
+    /// Its shelf empty, at the usual price: it asks, for less than its makers could make.
+    Slow,
+}
+
+impl Market {
+    /// What its makers plan, in permille.
+    fn plan(self) -> i64 {
+        match self {
+            Self::Short => 1000,
+            Self::Cheap | Self::Full | Self::Slow => 100,
+        }
+    }
+}
+
 /// A workshop of the first era beside others whose plans a test sets.
 struct Workshop {
     sim: Simulation,
@@ -67,6 +90,60 @@ impl Workshop {
         let sim = four_eras();
         let f = open_row(&sim, kind);
         Self { sim, f }
+    }
+
+    /// A workshop of any kind with the inputs of all its methods, every good at its usual price.
+    fn supplied(kind: &str) -> Self {
+        let mut workshop = Self::new("toolsmith");
+        let (f, db) = (workshop.f, workshop.sim.context().services.database.clone());
+        let def = db.facilities.iter().find(|def| def.key == kind);
+        let def = def.expect("a type");
+        let world = &mut workshop.sim.context_mut().world;
+        let table = world.get_mut::<FacilityTable>();
+        table.change_use(f, def.index, def.methods[0].era);
+        let markets = world.get_mut::<MarketStore>();
+        for (price, &good) in markets.price.iter_mut().zip(&markets.cell_good) {
+            *price = markets.good_usual_price[good as usize];
+        }
+        workshop.fill_store();
+        workshop
+    }
+
+    /// A toolsmith that may take up the gears, its owner rich and calculating.
+    fn rich_smith() -> Self {
+        let (sim, f) = toolsmith();
+        let mut smith = Self { sim, f };
+        let world = &mut smith.sim.context_mut().world;
+        let group = world.get::<FacilityTable>().group[f] as usize;
+        let groups = world.get_mut::<GroupTable>();
+        (groups.cash[group], groups.aid_habit[group]) = (100_000_000, HABIT_CALCULATING);
+        smith.fill_store();
+        smith
+    }
+
+    fn fill_store(&mut self) {
+        let db = self.sim.context().services.database.clone();
+        let recipes = self.look().def.methods.iter();
+        let recipes: Vec<_> = recipes.map(|method| &db.recipes[method.recipe]).collect();
+        let store = self.sim.context_mut().world.get_mut::<InputStore>();
+        for good in recipes.iter().flat_map(|recipe| &recipe.inputs) {
+            let good = good.good.0;
+            store.set_cap(self.f, good, 1_000);
+            store.add(self.f, good, 1_000 - store.held(self.f, good));
+        }
+    }
+
+    /// The method it runs after its owner's look.
+    fn reviewed(&mut self) -> u8 {
+        let mut review = Review::new(self.sim.context_mut());
+        review.look_at(self.f);
+        review.close();
+        self.sim.world().get::<FacilityTable>().method[self.f]
+    }
+
+    fn good(&self, key: &str) -> GoodId {
+        let db = &self.sim.context().services.database;
+        db.try_get_good(key, QualityGrade::Mid).expect("a good")
     }
 
     fn look(&self) -> Look<'_> {
@@ -102,6 +179,68 @@ impl Workshop {
             let row = RecipePlan { plan, used: plan };
             forecast.by_recipe.insert((cell, recipe), row);
         }
+    }
+
+    fn set_market(&mut self, key: &str, state: Market) {
+        let good = self.good(key);
+        let site = self.look().today().site;
+        let cell = site.sold_at.find(site.node, good).expect("a market").1;
+        let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
+        let usual = markets.good_usual_price[good.0 as usize];
+        (markets.price[cell], markets.stock[cell]) = match state {
+            Market::Short => (usual * 2, 0),
+            Market::Cheap => (usual - 1, 0),
+            Market::Full => (usual, 1_000_000),
+            Market::Slow => (usual, 0),
+        };
+    }
+
+    /// Runs the method of `era` alone at its market: the forecast has its row and no other, of the
+    /// makers of machines the plan for `machine`, else that for what they sell first.
+    fn runs_alone(&mut self, era: u8, [first, machine]: [Market; 2]) {
+        self.runs(era);
+        let (cell, recipe) = (self.cell(), self.method(era).recipe);
+        let ctx = self.sim.context_mut();
+        let runs_for = match ctx.services.database.machine_made(recipe) {
+            Some(_) => machine,
+            None => first,
+        };
+        let raw = |state: Market| Fx::from_permille(state.plan()).raw();
+        let row = RecipePlan {
+            plan: raw(runs_for),
+            used: raw(runs_for),
+        };
+        let forecast = ctx.world.get_mut::<DemandForecast>();
+        forecast.plan[cell] = raw(first);
+        forecast.by_recipe = [((cell as i32, recipe as u32), row)].into();
+    }
+
+    /// Of the methods of `eras` none is better than another that is better than it, while the
+    /// markets of what it sells first and of its machine stand like `states`.
+    fn no_way_back(&mut self, eras: &[u8], goods: [&str; 2], states: [Market; 2]) {
+        let set = |(key, state)| self.set_market(key, state);
+        goods.into_iter().zip(states).for_each(set);
+        let mut changes = 0;
+        let pairs = eras.iter().flat_map(|a| eras.iter().map(move |b| (*a, *b)));
+        for (from, to) in pairs.filter(|(from, to)| from != to) {
+            self.runs_alone(from, states);
+            let gain = self.gain_from(to);
+            if gain <= 0 {
+                continue;
+            }
+            changes += 1;
+            self.runs_alone(to, states);
+            let back = self.gain_from(from);
+            let case = format!("{from} and {to}, {goods:?} {states:?}");
+            assert!(back <= 0, "{case}: {gain} and {back}");
+        }
+        assert!(changes > 0, "{goods:?} {states:?}: something is better");
+    }
+
+    /// What a week by the method of `era` brings more than today's, as the review counts it.
+    fn gain_from(&self, era: u8) -> i64 {
+        let [today, then] = self.gains(era);
+        then - today.max(0)
     }
 
     /// The share it uses today and the one it would use by the method of `era`.
@@ -196,32 +335,62 @@ fn what_lies_unsold_today_is_not_sold_by_an_older_method() {
     }
 }
 
+/// Prices and shelves stay as they are, and the method that runs is the only one with makers: what
+/// is worth a change is not worth the way back.
+#[test]
+fn no_two_methods_are_each_better_than_the_other() {
+    let states = [Market::Short, Market::Cheap, Market::Full];
+    let mut foundry = Workshop::supplied("gear_foundry");
+    for gears in states {
+        foundry.no_way_back(&[3, 4], ["rune_gears"; 2], [gears; 2]);
+    }
+    let mut smith = Workshop::supplied("toolsmith");
+    for states in states
+        .map(|tools| states.map(|gears| [tools, gears]))
+        .concat()
+    {
+        smith.no_way_back(&[1, 2, 3, 4], ["hand_tools", "mill_gear"], states);
+    }
+}
+
+/// Little is planned of a machine whose price and shelf still ask for it: another method for the
+/// same machine does not sell more of it.
+#[test]
+fn a_new_way_to_the_same_machine_finds_its_makers_plan() {
+    let mut foundry = Workshop::supplied("gear_foundry");
+    foundry.no_way_back(&[3, 4], ["rune_gears"; 2], [Market::Slow; 2]);
+    let mut smith = Workshop::supplied("toolsmith");
+    let goods = ["hand_tools", "mill_gear"];
+    smith.no_way_back(&[2, 3, 4], goods, [Market::Short, Market::Slow]);
+}
+
+/// No smith makes gears there yet: they count only where the market asks for them.
+#[test]
+fn a_smith_takes_up_gears_only_where_they_are_asked_for() {
+    for gears in [Market::Short, Market::Cheap, Market::Full] {
+        let mut smith = Workshop::rich_smith();
+        smith.set_market("hand_tools", Market::Full);
+        smith.set_market("mill_gear", gears);
+        smith.runs_alone(1, [Market::Full, gears]);
+        let (then, method) = match gears {
+            Market::Short => (Fx::ONE, 2),
+            _ => (Fx::ZERO, 1),
+        };
+        assert_eq!(smith.shares(2)[1], then, "{gears:?}");
+        assert_eq!(smith.reviewed(), method, "{gears:?}");
+    }
+}
+
 /// The shares of a week are those from before its first change, whoever asks first.
 #[test]
 fn a_change_does_not_move_the_shares_of_its_week() {
-    let (mut sim, f) = toolsmith();
-    let ctx = sim.context_mut();
+    let mut smith = Workshop::rich_smith();
+    let gears = smith.good("mill_gear");
+    let ctx = smith.sim.context_mut();
     let before = MethodShares::of(&ctx.world, &ctx.services);
-    let group = ctx.world.get::<FacilityTable>().group[f] as usize;
-    let groups = ctx.world.get_mut::<GroupTable>();
-    (groups.cash[group], groups.aid_habit[group]) = (100_000_000, HABIT_CALCULATING);
-    let gears = ctx
-        .services
-        .database
-        .try_get_good("mill_gear", QualityGrade::Mid);
-    make_dear(&mut ctx.world, gears.expect("a good"), 100);
-    let db = ctx.services.database.clone();
-    let def = ctx.world.get::<FacilityTable>().def_index[f] as usize;
-    let recipe = &db.recipes[db.facilities[def].method(2).recipe];
-    let store = ctx.world.get_mut::<InputStore>();
-    for line in &recipe.inputs {
-        store.set_cap(f, line.good.0, 1_000);
-        store.add(f, line.good.0, 1_000);
-    }
-    let mut review = Review::new(ctx);
-    review.look_at(f);
-    review.close();
-    assert_eq!(ctx.world.get::<FacilityTable>().method[f], 2, "a change");
+    make_dear(&mut ctx.world, gears, 100);
+    assert_eq!(smith.reviewed(), 2, "a change");
+    let ctx = smith.sim.context_mut();
     assert_ne!(MethodShares::of(&ctx.world, &ctx.services), before);
     assert_eq!(*MethodShares::of_week(ctx), before);
 }

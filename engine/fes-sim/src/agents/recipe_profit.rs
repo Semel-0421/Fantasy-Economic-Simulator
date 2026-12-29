@@ -169,10 +169,26 @@ impl<'a> RecipeSite<'a> {
 
     /// Whether the markets ask for what `recipe` makes at `scale` and its inputs are at hand.
     pub fn wanted(&self, recipe: &RecipeDef, scale: Fx) -> bool {
-        let mut asked = self.lines_asked(recipe);
         self.is_planned(recipe)
-            && asked.all(|line| self.is_short(line) && self.has_room_for(line, scale))
+            && self.is_asked_for(recipe, scale)
             && self.inputs_at_hand(recipe, scale)
+    }
+
+    /// Whether the market is short of what `recipe` is run for and has room for a maker at `scale`.
+    pub fn is_asked_for(&self, recipe: &RecipeDef, scale: Fx) -> bool {
+        let mut asked = self.lines_asked(recipe);
+        asked.all(|line| self.is_short(line) && self.has_room_for(line, scale))
+    }
+
+    /// Whether `recipe` makes a machine for a market where the forecast knows no maker of it.
+    pub fn is_first_maker(&self, recipe: &RecipeDef) -> bool {
+        let made_by = recipe.index as usize;
+        let is_first = |line: &RecipeLine| {
+            let market = self.sold_at.find(self.node, line.good);
+            let forecast = self.world.get::<DemandForecast>();
+            market.is_some_and(|(_, cell, _)| forecast.plan_there(self.db, cell, made_by).is_none())
+        };
+        self.db.machine_made(made_by).is_some() && recipe.outputs.first().is_some_and(is_first)
     }
 
     /// The outputs `recipe` is run for: the machine alone where it makes one (era change N3).

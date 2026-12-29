@@ -106,7 +106,7 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         "cost figure of a good"
     } else if forecast.is_some_and(|f| !f.rows_are_sound(db.recipes.len())) {
         "plan of a recipe"
-    } else if facilities.is_some_and(|table| !table.methods_are_sound(db)) {
+    } else if facilities.is_some_and(|table| !table.methods_are_sound(db, ctx.turn())) {
         "method of a workshop"
     } else {
         return Ok(());

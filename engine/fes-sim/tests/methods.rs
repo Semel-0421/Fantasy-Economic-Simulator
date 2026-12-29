@@ -315,6 +315,7 @@ fn a_sold_workshop_keeps_its_method() {
 fn methods_come_back_from_a_save() {
     let mut sim = build_in(ERAS, 42);
     know_all(&mut sim, 2);
+    sim.context_mut().clock_mut().turn = 9;
     let bakeries = open_rows(&sim, "bakery");
     let table = sim.context_mut().world.get_mut::<FacilityTable>();
     table.set_method(bakeries[0], 2, 7);
@@ -523,6 +524,36 @@ fn a_toolsmith_runs_for_the_gears() {
     assert_eq!(town.plan_of("toolsmith", 2, "hand_tools"), 100);
 }
 
+/// Who is new to a cell plans as those who make the same machine there, by whatever recipe.
+#[test]
+fn a_new_maker_plans_as_the_others_of_its_machine() {
+    let db = db(&build_in((1, 4), 42));
+    let recipe = |kind: &str, era: u8| {
+        let def = db.facilities.iter().find(|def| def.key == kind);
+        def.expect("a type").method(era).recipe
+    };
+    let smith = |era: u8| recipe("toolsmith", era);
+    let planned = |rows: &[(i32, usize, i64)]| {
+        let mut forecast = DemandForecast::new(2);
+        forecast.plan[1] = Fx::from_permille(100).raw();
+        let row = |&(cell, recipe, permille): &(i32, usize, i64)| {
+            let plan = Fx::from_permille(permille).raw();
+            ((cell, recipe as u32), RecipePlan { plan, used: plan })
+        };
+        forecast.by_recipe = rows.iter().map(row).collect();
+        permille(forecast.plan_of(&db, 1, smith(4)))
+    };
+    let foundry = recipe("gear_foundry", 3);
+    let others = [(1, smith(1), 200), (1, foundry, 300), (0, smith(2), 400)];
+    assert_eq!(planned(&[]), 1000);
+    assert_eq!(planned(&others), 1000, "no machine, another, another cell");
+    let siblings = [(1, smith(2), 600), (1, smith(3), 500)];
+    assert_eq!(planned(&siblings[1..]), 500);
+    assert_eq!(planned(&siblings), 600, "the busiest");
+    let own = [(1, smith(2), 600), (1, smith(4), 500)];
+    assert_eq!(planned(&own), 500, "its own before all");
+}
+
 /// The plan of a cell speaks of the good sold there, not of the gears its only maker runs for.
 #[test]
 fn the_plan_of_a_cell_is_that_of_its_good() {
@@ -556,4 +587,7 @@ fn plans_of_recipes_come_back_from_a_save() {
     assert_eq!(read.plan, kept.plan);
     let short = &bytes[..bytes.len() - 1];
     assert!(read.read(&mut DotNetReader::new(short), 3).is_err());
+    let (rest, last) = bytes.split_at(bytes.len() - 24);
+    let twice = [&rest[..rest.len() - 24], last, last].concat();
+    assert!(read.read(&mut DotNetReader::new(&twice), 3).is_err());
 }

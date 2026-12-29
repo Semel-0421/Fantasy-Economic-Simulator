@@ -11,7 +11,7 @@ use crate::agents::groups::{
     draw_habit, group_start_cash, HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_UNDRAWN,
     KIND_STATE_ENTERPRISE,
 };
-use crate::agents::investment::repurpose_cost;
+use crate::agents::investment::{output_scale, repurpose_cost};
 use crate::agents::production::lines::first_source;
 use crate::agents::recipe_profit::{AidUse, RecipeSite, Terms};
 use crate::agents::research::usable;
@@ -362,10 +362,14 @@ impl<'a> Look<'a> {
     }
 
     /// The share of its capacity it would use by another recipe: where the market does not take
-    /// what its makers make, it sells the units of today and no more.
+    /// what its makers make, it sells the units of today and no more. A machine nobody makes there
+    /// has no plan to go by: the market itself must ask for it.
     fn used_by(&self, recipe: &RecipeDef, site: &RecipeSite, today: &Today) -> Fx {
+        let scale = output_scale(self.level, &self.services.database.config);
+        let is_unasked = site.is_first_maker(recipe) && !site.is_asked_for(recipe, scale);
         let used = site.plan(recipe).zip(site.asked_for(recipe));
         used.map_or(Fx::ZERO, |(plan, good)| {
+            let plan = if is_unasked { Fx::ZERO } else { plan };
             let (sold, made) = (today.sells(good), units_of(&recipe.outputs, good));
             let sells = same_units(today.used, sold, made);
             used_at(plan, self.min_plan(), sells)

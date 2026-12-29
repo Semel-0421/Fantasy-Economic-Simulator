@@ -27,6 +27,14 @@ pub fn holder_of(nodes: &NodeTable, nobles: &NobleState, region: i32) -> Option<
     (holder >= 0).then_some(holder)
 }
 
+/// The region around the seat of a house that holds its core town.
+pub(crate) fn territory_of(nodes: &NodeTable, nobles: &NobleState, house: i32) -> Option<i32> {
+    let seat = nobles.seat_of(nodes, house)?;
+    let region = nodes.ancestor_at(seat, WorldLevel::Region);
+    let holds = region >= 0 && holder_of(nodes, nobles, region) == Some(house);
+    holds.then_some(region)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TollFacts {
     /// Whether a noble has what it keeps, or a king's treasury stands at its target.

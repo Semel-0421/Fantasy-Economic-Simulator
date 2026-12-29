@@ -1,10 +1,11 @@
 //! The settlement the player stands in (V44 Plan A Task 9): its bank branch, facilities, guilds
 //! and land, and for each offered action the code its command's `validate` gives now.
 use crate::agents::asset_prices::asking_price;
-use crate::agents::discontent::{causes, collected_at, Causes, Discontent};
+use crate::agents::discontent::{causes, collected_at, pace, Causes, Discontent};
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::groups::{GroupTable, KIND_GUILD};
 use crate::agents::land::LandState;
+use crate::agents::migration::MigrationState;
 use crate::agents::player::PlayerState;
 use crate::agents::regional_guilds::guild_region;
 use crate::commands::bank::BankTransfer;
@@ -60,6 +61,9 @@ pub struct DiscontentView {
     pub causes: Causes,
     /// The part of its taxes that is collected, in thousandths.
     pub collected_permille: i64,
+    /// How fast the bound people of a village become free, in thousandths of the customary pace;
+    /// `None` where all are.
+    pub pace_permille: Option<i64>,
 }
 
 /// The goods of a protected name on the shelf (regional guilds design PN5, PN8). The words of the
@@ -168,10 +172,14 @@ fn land(ctx: &SimContext, node: i32) -> PlaceEntry {
 }
 
 fn discontent(ctx: &SimContext, node: i32) -> DiscontentView {
+    let figure = ctx.world.get::<Discontent>().figure[node as usize];
+    let is_bound = !ctx.world.get::<MigrationState>().is_free(node);
+    let rules = &ctx.services.database.config.regional;
     DiscontentView {
-        figure: ctx.world.get::<Discontent>().figure[node as usize],
+        figure,
         causes: causes(&ctx.world, &ctx.services, node),
         collected_permille: collected_at(&ctx.world, &ctx.services, node, 1000),
+        pace_permille: is_bound.then(|| pace(figure, rules)),
     }
 }
 

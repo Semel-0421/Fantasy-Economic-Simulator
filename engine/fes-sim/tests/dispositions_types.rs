@@ -8,7 +8,7 @@ use fes_sim::agents::groups::{
     KIND_POSTAL_BANK, KIND_TRADE_BANK, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
 use fes_sim::agents::{GroupTable, NobleState};
-use fes_sim::views::{dispositions, GroupLine};
+use fes_sim::views::dispositions;
 use fes_sim::world::NodeTable;
 use fes_sim::Simulation;
 
@@ -109,13 +109,7 @@ fn the_view_hides_styles_of_firms() {
     let line = |group: i32| view.groups.iter().find(|line| line.group == group);
     for firm in firms {
         assert!(types(&sim).style(firm).is_some(), "it has a style");
-        assert_eq!(
-            line(firm),
-            Some(&GroupLine {
-                group: firm,
-                style: None
-            })
-        );
+        assert_eq!(line(firm).expect("a line").style, None);
     }
     assert!(line(dealer).unwrap().style.is_some());
     let groups = sim.world().get::<GroupTable>();
@@ -143,11 +137,7 @@ fn a_firm_that_closes_takes_its_founders_style_with_it() {
         let view = dispositions(sim.context());
         view.groups.into_iter().find(|line| line.group == firm)
     };
-    let hidden = GroupLine {
-        group: firm,
-        style: None,
-    };
-    assert_eq!(line(&sim), Some(hidden));
+    assert_eq!(line(&sim).expect("a line").style, None);
     for kind in [KIND_COMPANY_ESTATE, KIND_CLOSED_COMPANY] {
         let world = &mut sim.context_mut().world;
         world.get_mut::<GroupTable>().kind[firm as usize] = kind;

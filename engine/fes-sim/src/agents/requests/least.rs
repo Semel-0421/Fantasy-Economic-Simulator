@@ -91,7 +91,7 @@ pub fn open_entry(
     let guild = GuildIndex::of(world.get()).receiver(data, new.node, new.good);
     let guild = guild.unwrap_or(-1);
     let r = enter(world, new, guild, paid)?;
-    let until = first_right(world, services, (guild, new.good), new.posted);
+    let until = first_right(world, services, guild, &new);
     let board = world.get_mut::<RequestBoard>();
     board.update_request(r, |q| q.members_until = until);
     Some(r)

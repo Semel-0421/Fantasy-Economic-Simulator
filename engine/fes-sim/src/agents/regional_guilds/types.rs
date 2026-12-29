@@ -3,9 +3,12 @@
 use super::books::GuildBooks;
 use crate::agents::dispositions::Dispositions;
 use crate::agents::groups::GroupTable;
+use crate::agents::requests::{NewRequest, Poster};
+use crate::agents::FacilityTable;
 use crate::context::Services;
 use crate::world::WorldState;
 use fes_core::QualityGrade;
+use fes_data::database::GameDatabase;
 
 /// Styles of a craft guild.
 pub const OPEN: u8 = 0;
@@ -44,12 +47,23 @@ pub fn craft_style(world: &WorldState, guild: i32) -> Option<u8> {
     types.style(guild)
 }
 
-/// `members_until` for an order of `good` that `guild` receives.
+/// Whether an order serves a necessity: its good is one, or its poster is a workshop whose present
+/// recipe makes one. The chain is not followed further down.
+fn serves_necessity(world: &WorldState, db: &GameDatabase, new: &NewRequest) -> bool {
+    let is_necessity = |good: i32| db.goods[good as usize].traits.is_necessity;
+    let makes_one = |f: i32| {
+        let recipe = world.get::<FacilityTable>().recipe_of(db, f as usize);
+        recipe.outputs.iter().any(|line| is_necessity(line.good.0))
+    };
+    is_necessity(new.good) || matches!(new.poster, Poster::Facility(f) if makes_one(f))
+}
+
+/// `members_until` for a new order that `guild` receives.
 pub(crate) fn first_right(
     world: &WorldState,
     services: &Services,
-    (guild, good): (i32, i32),
-    posted: i32,
+    guild: i32,
+    new: &NewRequest,
 ) -> i32 {
     let db = &services.database;
     let books = world.try_get::<GuildBooks>();
@@ -57,8 +71,8 @@ pub(crate) fn first_right(
     members_until(
         craft_style(world, guild),
         off.copied().unwrap_or(false),
-        db.goods[good as usize].traits.is_necessity,
-        posted,
+        serves_necessity(world, db, new),
+        new.posted,
         db.config.regional.guild_first_right_weeks as i32,
     )
 }

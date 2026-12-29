@@ -57,7 +57,7 @@ fn price(sim: &mut Simulation, node: i32, good: i32, coins: i64) {
 }
 
 /// The ends of the land ways out of a place that trade the good.
-fn neighbours(sim: &Simulation, node: i32, good: i32) -> Vec<i32> {
+pub(crate) fn neighbours(sim: &Simulation, node: i32, good: i32) -> Vec<i32> {
     let routes = sim.context().services.get::<RouteTable>();
     let markets = sim.world().get::<MarketStore>();
     let ways = routes.out_of(node as usize).iter().map(|&w| w as usize);
@@ -265,7 +265,7 @@ fn an_entry_without_coins_cannot_be_made() {
 }
 
 /// The place orders the good, in another grade than `good`.
-fn want(sim: &mut Simulation, node: i32, good: i32) {
+pub(crate) fn want(sim: &mut Simulation, node: i32, good: i32) {
     let base = good / QualityGrade::COUNT as i32 * QualityGrade::COUNT as i32;
     let other = (base..base + QualityGrade::COUNT as i32).find(|&g| g != good);
     let new = new_entry(sim, Poster::Town(node), node, other.unwrap());
@@ -298,7 +298,7 @@ fn goods_bought_where_the_good_is_on_order_fill_nothing() {
 }
 
 /// The player stands at `node` and buys `units` there.
-fn buy(s: &mut player::Scene, node: i32, units: i32) {
+pub(crate) fn buy(s: &mut player::Scene, node: i32, units: i32) {
     let markets = s.sim.world().get::<MarketStore>();
     let cell = markets.try_find_cell(node as usize, s.good).unwrap();
     common::set_market_offer(&mut s.sim, cell, units);
@@ -318,13 +318,13 @@ fn buy(s: &mut player::Scene, node: i32, units: i32) {
     s.sim.context_mut().world.get_mut::<PlayerState>().node = s.node;
 }
 
-fn in_cart(s: &player::Scene) -> i32 {
+pub(crate) fn in_cart(s: &player::Scene) -> i32 {
     let cargo = s.sim.world().get::<CargoTable>();
     cargo.quantity_of(PLAYER_CART, s.good)
 }
 
 /// The player holds a lot of the facility's request, with `have` units from elsewhere.
-fn lot_scene(have: i32) -> (player::Scene, i32) {
+pub(crate) fn lot_scene(have: i32) -> (player::Scene, i32) {
     let mut s = player::scene(have, false);
     let away = neighbours(&s.sim, s.node, s.good)[0];
     let board = s.sim.context_mut().world.get_mut::<RequestBoard>();
@@ -333,13 +333,13 @@ fn lot_scene(have: i32) -> (player::Scene, i32) {
     (s, away)
 }
 
-fn deliver(s: &mut player::Scene) {
+pub(crate) fn deliver(s: &mut player::Scene) {
     let turn = s.sim.context().turn();
     let world = &mut s.sim.context_mut().world;
     fes_sim::agents::requests::player::deliver_player_lot(world, turn);
 }
 
-fn why(s: &player::Scene) -> Option<&'static str> {
+pub(crate) fn why(s: &player::Scene) -> Option<&'static str> {
     refusal(s.sim.world(), s.sim.context().turn())
 }
 

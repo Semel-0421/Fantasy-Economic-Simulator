@@ -94,3 +94,44 @@ New in `lord_farm.rs`: `a_house_founds_as_its_owner_may` (machines there and pai
 - `lord_farm`, `lord_works`, `era_founding`, `state_projects`, `method_change`, `investment`, `share_capital`, `subsid`, `local_rule`: 232 tests run, 232 passed. After `7f96bc9d`, `lord_farm` and `lord_works` again: 48 run, 48 passed.
 - `cargo fmt --all --check` and `cargo clippy -p fes-sim --all-targets --all-features -- -D warnings`: clean. All files touched stay under 1,000 lines.
 - Not run: the whole suite, any sweep, any long run (order).
+
+## Company tax deducts the luxury tax a shop withholds
+
+Commit `64c09b65`, one commit of its own on top of the fit above.
+
+**The fault, seen in a test first:** a company sells for 60; the shop withholds 4 of luxury tax, 2 of commission and 3 of storage; the goods cost 21. Its taxable profit was 34 and is now 30.
+
+### How it works
+
+| Where | What |
+|---|---|
+| `agents/purses_systems.rs`, `pay_household_sales` | After each sale is settled, the tax withheld from it (after `apportion_tax`, in the coins the seller did not get) is noted at its goods row. One place for home, abroad and agency sales |
+| `stats/journal.rs`, `withheld_taxes` | Goods row and coins. Only the latest turn's notes are kept |
+| `tax_books/postings.rs`, `goods_rows` | Beside `GoodsRevenue = sale.value` (gross, unchanged) it books the noted tax as `Fee`: same seller, same posting, same currency, same conditions |
+
+- **Kind:** `Fee`, no new kind 27. The kind is read only by `is_revenue`; a commission withheld from a sale is a `Fee` already, and entries are never merged, so the posting still tells the two apart.
+- **Not the way of `foreign_household_commissions`:** that finds a charge through the currency flow of a foreign sale. A sale at home has none, and a foreign sale whose seller is left with nothing to convert has none either (tested). A note at the goods row serves all three, so there is no second way for the same charge.
+- **Nothing new is saved, no section version is raised.** Sale and booking are in the same turn: `settle_spending` runs in the pricing system (`economy/pricing/mod.rs:138`) or in `purses_systems.rs:43`, `settle_weekly_company_tax` in `finish_turn` (`pipeline.rs:330`); a save is made between turns. The replay of observations (testing feature only) carries the notes and refuses one that is larger than its sale.
+- **Orders:** the note is made only from what `settle_spending` withheld from a shop sale. An order that books its goods at the lesser value makes no note, so nothing is deducted twice.
+- No coin moves otherwise. The annual tax, GDP and the statistics were not touched.
+
+### Tests (`economy/pricing/reprice/withheld_tax_tests.rs`)
+
+| Order | Test |
+|---|---|
+| (a), (b) | `a_company_is_taxed_on_a_sale_without_the_luxury_tax_withheld`, at home and abroad; `a_sale_that_leaves_no_receipt_deducts_its_tax` |
+| (c) | `only_a_company_whose_sale_is_taxed_deducts`: also a seller outside company tax |
+| (d) | `the_deductions_of_a_place_add_up_to_its_tax`: 1 and 3 of 4, also with the second seller abroad |
+| (e) | `the_forecast_and_the_books_tax_a_sale_alike` |
+| more | `the_consignor_deducts_the_tax_of_an_agency_sale`, `a_week_deducts_only_its_own_sales`, `replay_brings_the_tax_withheld_from_a_sale` |
+
+- The first six were run before the code and failed. The last two were written after it. The set-up of (e) was changed after the code: its tax is now a quarter, so the books round nothing, and only the households of the place shop.
+- (e) sets commission and storage to 0. The forecast takes the commission from the gross value, the shop from what is left after the tax, so with a commission the two differ by a little. That is older than this change and was left alone. The cost of the goods is added back, because the forecast leaves it to its caller.
+- **No older expected value changed.**
+
+### Checks
+
+- On the final code: `withheld_tax`, `replay`, `tax_books`, `purses`, `market_tests`, `reprice`, `coin_conservation`, `stats`: 373 tests run, 373 passed (afterwards only comments of one test were moved, and its module was run again).
+- Before the last tidying of `goods_rows` (same behaviour, less nesting), a wider set: 739 unit tests of pricing, intermediation, tax and stats, and 129 integration tests of coins, taxes, purses and households, all passed.
+- `cargo fmt --all --check` and clippy (`-D warnings`, all targets, all features): clean. `stats/journal.rs` was over 1,000 lines before (1,141, now 1,163).
+- Not run: the whole suite, any sweep (order). The client needs nothing for this change.

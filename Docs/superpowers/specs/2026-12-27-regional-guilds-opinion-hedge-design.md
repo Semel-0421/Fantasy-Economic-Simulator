@@ -107,7 +107,7 @@ Read for D13 and D14, mostly in search extracts, not whole works. Summaries in m
 | Open (개방형) | none, open to all at once | High (상등품) and Best (최상품) | many orders filled, more named goods, small premium |
 | Closed (폐쇄형) | 3 weeks | Best only | few named goods, high premium |
 
-  Reaction: a closed guild gives up its first right for the next year when more than half of the orders of last year ran out unfilled. **A necessity is open to everybody at once, whatever the type.** So no guild can hold back bread.
+  Reaction: a closed guild gives up its first right for the next year when more than half of the orders of last year ran out unfilled. **A necessity is open to everybody at once, whatever the type.** So no guild can hold back bread. **[Lead 12-29]** The order of a workshop that itself makes a necessity is open to everybody at once too, for every input it consumes.
 
 ### 8.2 The merchant guild
 

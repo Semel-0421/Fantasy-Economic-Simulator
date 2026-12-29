@@ -45,18 +45,6 @@ impl System for LocalRuleSystem {
         ORDER
     }
 
-    fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let db = &ctx.services.database;
-        let rule = ctx.world.get::<LocalRule>();
-        if !rule.steps_are_sound(&db.config.dispositions) {
-            return Err(SimError::Invalid("invalid saved step of a lord".into()));
-        }
-        if !farm::types_are_sound(&ctx.world, db) {
-            return Err(SimError::Invalid("invalid saved farm of a lord".into()));
-        }
-        Ok(())
-    }
-
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         farm::open_built(ctx);
         if ctx.clock().is_new_year() && ctx.turn() > 0 {
@@ -69,6 +57,21 @@ impl System for LocalRuleSystem {
         }
         Ok(())
     }
+}
+
+/// At load, before anything is built from the steps.
+pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
+    let db = &ctx.services.database;
+    let Some(rule) = ctx.world.try_get::<LocalRule>() else {
+        return Ok(());
+    };
+    if !rule.steps_are_sound(&db.config.dispositions) {
+        return Err(SimError::Invalid("invalid saved step of a lord".into()));
+    }
+    if !farm::types_are_sound(&ctx.world, db) {
+        return Err(SimError::Invalid("invalid saved farm of a lord".into()));
+    }
+    Ok(())
 }
 
 /// Version 1.
@@ -207,6 +210,10 @@ impl Component for LocalRule {
         1
     }
 
+    fn reads_version(&self, version: i32) -> bool {
+        version == self.version()
+    }
+
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.income_year);
         write_col(w, &self.income_last);
@@ -284,13 +291,20 @@ fn covers_keep(world: &WorldState, config: &SimulationConfig, house: i32) -> boo
 /// By a place or land in which a road starts: where such roads lead.
 pub(crate) type Roads = BTreeMap<i32, BTreeSet<i32>>;
 
-/// `land_of` a node: what is its neighbour.
+/// Roads and ways over water, no trails; `land_of` a node: what is its neighbour.
 pub(crate) fn roads_between(routes: &RouteTable, land_of: impl Fn(i32) -> i32) -> Roads {
     let mut roads = Roads::new();
-    for (&from, &to) in routes.from.iter().zip(&routes.to) {
-        roads.entry(land_of(from)).or_default().insert(land_of(to));
+    for route in (0..routes.from.len()).filter(|&route| !routes.is_trail(route)) {
+        let [from, to] = [routes.from[route], routes.to[route]].map(&land_of);
+        roads.entry(from).or_default().insert(to);
     }
     roads
+}
+
+/// Leaves only the neighbours that somebody rules: no other has a step to look at.
+fn keep_ruled(roads: &mut Roads, ruled: &BTreeSet<i32>) {
+    let ends = roads.values_mut();
+    ends.for_each(|ends| ends.retain(|far| ruled.contains(far)));
 }
 
 /// The sum of the steps of those at the other end of the roads of `own`, and how many they are.

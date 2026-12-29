@@ -52,6 +52,13 @@ pub fn service_checks() -> Vec<ServiceCheck> {
             differ: tolls_differ,
         },
         ServiceCheck {
+            label: "service:NodeTolls",
+            writer: "agents.local_rule",
+            rebuilt_on_load: true,
+            sources: &["agents.policy", "agents.local_rule"],
+            differ: tolls_differ,
+        },
+        ServiceCheck {
             label: "service:DevelopmentState.subsidy_rate",
             writer: "agents.production",
             rebuilt_on_load: false,
@@ -154,5 +161,29 @@ impl ServiceTracker {
             .zip(&self.fresh)
             .filter(|(_, fresh)| **fresh)
             .find_map(|(c, _)| (c.differ)(ctx).map(|i| (c.label, i)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The section of the lords changes in every week, so the rates count again once its own
+    /// system has run.
+    #[test]
+    fn the_tolls_are_compared_after_the_lords_review() {
+        let mut tracker = ServiceTracker::new(service_checks());
+        let tolls = |tracker: &ServiceTracker| {
+            let checks = tracker.checks.iter().zip(&tracker.fresh);
+            let mut tolls = checks.filter(|(check, _)| check.label == "service:NodeTolls");
+            tolls.any(|(_, &fresh)| fresh)
+        };
+        assert!(tolls(&tracker), "after the load");
+        let lords = ["agents.local_rule"];
+        tracker.note("system:agents.policy", &[], true);
+        tracker.note("clock", &lords, true);
+        assert!(!tolls(&tracker));
+        tracker.note("system:agents.local_rule", &lords, true);
+        assert!(tolls(&tracker));
     }
 }

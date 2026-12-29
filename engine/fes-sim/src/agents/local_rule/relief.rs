@@ -1,6 +1,6 @@
 //! Relief (dispositions design G3). The house of a place may forgo part of its own share of the
 //! tax there; it moves that by a step a year, by its type.
-use super::{covers_keep, neighbours, roads_between, toward_mean, LocalRule};
+use super::{covers_keep, keep_ruled, neighbours, roads_between, toward_mean, LocalRule};
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
 use crate::agents::NobleState;
@@ -62,12 +62,13 @@ pub(super) fn supply(people: &HouseholdState) -> Vec<i64> {
 fn seats<'a>(world: &'a WorldState, nodes: &'a NodeTable) -> impl Iterator<Item = (i32, i32)> + 'a {
     let (nobles, people) = (world.get::<NobleState>(), world.get::<HouseholdState>());
     let peopled = (0..nodes.count() as i32).filter(|&n| people.population[n as usize] > 0);
-    peopled.filter_map(|place| match nodes.level_of(place) {
+    let seats = peopled.filter_map(|place| match nodes.level_of(place) {
         _ if nodes.ancestor_at(place, WorldLevel::Nation) < 0 => None,
         WorldLevel::Village => Some((place, place)),
         WorldLevel::City => Some((place, nobles.city_holder[place as usize])),
         _ => None,
-    })
+    });
+    seats.filter(|&(_, house)| house >= 0)
 }
 
 /// Every house goes by the steps as they stood before any of them moved.
@@ -76,9 +77,11 @@ pub(super) fn review(ctx: &mut SimContext) {
     let config = &s.database.config;
     let (rules, rule) = (&config.dispositions, world.get::<LocalRule>());
     let types = world.get::<Dispositions>();
-    let roads = roads_between(s.get::<RouteTable>(), |node| node);
+    let seats: Vec<_> = seats(world, s.get::<NodeTable>()).collect();
+    let mut roads = roads_between(s.get::<RouteTable>(), |node| node);
+    keep_ruled(&mut roads, &seats.iter().map(|seat| seat.0).collect());
     let most = most_steps(rules);
-    let moves = seats(world, s.get::<NodeTable>()).map(|(place, house)| {
+    let moves = seats.into_iter().map(|(place, house)| {
         let own = rule.relief_step[place as usize];
         let facts = ReliefFacts {
             supply_permille: rule.supply_last[place as usize],

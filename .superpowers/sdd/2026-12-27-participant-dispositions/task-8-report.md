@@ -34,3 +34,15 @@ Built on `16a5fdda` (Task 7 with R12 and R10). Section `agents.local_rule` stays
 ## For the next task
 
 - Task 9 begins after both reviews in `LocalRuleSystem::execute`. `supply_last` is also the figure for an improver's choice between a farm and a road (`lord.relief_need_permille`).
+
+## After the review
+
+- A matcher looks along roads and ways over water, not along trails, and only at the places of `seats()`: a place without people has no step to look at.
+- `seats()` leaves out a city that no house holds. Before, a review of such a city stopped the program (index -1); every city of the data has a holder.
+- The saved steps are checked before anything is built from them, see Task 7.
+- New tests: `matchers_look_over_water_but_not_along_trails`, `a_matcher_looks_at_ruled_places_alone`, `a_workshop_with_a_profit_pays_less_and_owes_nothing` (passed at once: the code was right, the test was missing).
+- `matchers_look_at_the_places_at_the_other_end_of_their_roads`: its set-up cut the table of the routes short, which stopped the program since Task 9 reads that table in the same review. It now keeps the length. I had not run the tests of this task again after Task 9.
+
+The two new tests of the matcher were put in after the code; with each of the two changes taken out they fail as meant.
+
+**Checks:** see the same section of Task 7.

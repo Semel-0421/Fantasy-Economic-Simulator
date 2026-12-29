@@ -416,7 +416,7 @@ fn spendable(sim: &Simulation, nation: usize) -> i64 {
 fn passes_the_hold(r: &Record) -> bool {
     match r.kind {
         TransferKind::Interest | TransferKind::BondRedeem => true,
-        TransferKind::CompanyTaxRefund => true,
+        TransferKind::CompanyTaxRefund | TransferKind::TollPart => true,
         TransferKind::MarketCommission | TransferKind::StorageFee => true,
         TransferKind::InternalFunding => matches!(r.payee, Account::DebtFund(_)),
         TransferKind::Transfer => matches!(

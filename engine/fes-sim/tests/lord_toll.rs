@@ -1,14 +1,17 @@
 //! The toll a lord sets on his territory and his part of it (dispositions design G1 and G2, plan P-c
 //! to P-e and P-n).
+use crate::common::credibility::start_emergency;
 use crate::common::fiscal::*;
 use crate::common::land::{node, LandMap, EAST, MIDDLE, VILLAGE, WEST};
 use crate::common::metals::set_turn;
 use crate::walk::Traveller;
-use fes_core::{DetRandom, Fx};
+use fes_core::{DetRandom, Fx, RouteTerrain};
 use fes_sim::agents::dispositions::{Dispositions, Ruling};
 use fes_sim::agents::groups::KIND_COMPANY;
 use fes_sim::agents::intermediation::{Debt, DebtKind};
-use fes_sim::agents::local_rule::toll::{holder_of, refresh_tolls, toll_move, TollFacts};
+use fes_sim::agents::local_rule::toll::{
+    holder_of, refresh_tolls, toll_move, TollFacts, TollParts,
+};
 use fes_sim::agents::local_rule::{keep, LocalRule, LocalRuleSystem};
 use fes_sim::agents::policy::PolicyState;
 use fes_sim::agents::{AgentTable, ContractTable, FacilityTable, GroupTable, NobleState};
@@ -20,7 +23,7 @@ use fes_sim::replay_services::service_checks;
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::testing::run_alone;
 use fes_sim::world::{node_currency, NodeTable, NodeTolls, RouteTable, Way};
-use fes_sim::{Simulation, WorldState};
+use fes_sim::{Component, Simulation, WorldState};
 use std::collections::BTreeSet;
 
 const IMPROVER: u8 = 0;
@@ -41,7 +44,13 @@ struct Land {
 
 impl Land {
     fn new(kinds: [u8; 3]) -> Self {
-        Self::of(systems_of(&LandMap::new(&[]), &[]), kinds)
+        Self::with(&[], kinds)
+    }
+
+    /// Runs the lords' parts and the systems of `kept`.
+    fn with(kept: &[&str], kinds: [u8; 3]) -> Self {
+        let kept = [&["agents.toll_parts"], kept].concat();
+        Self::of(systems_of(&LandMap::new(&[]), &kept), kinds)
     }
 
     fn of(mut sim: Simulation, kinds: [u8; 3]) -> Self {
@@ -115,12 +124,16 @@ impl Land {
         self.steps()
     }
 
-    /// Closes a week in which each of these places took that much, already in its treasury.
-    fn close(&mut self, taken: &[(&str, i64)]) -> Vec<Record> {
+    /// Each of these places took that much this week, already in its treasury.
+    fn take(&mut self, taken: &[(&str, i64)]) {
         for &(place, coins) in taken {
             let place = node(&self.sim, place) as usize;
             self.rule_mut().toll_week[place] = coins;
         }
+    }
+
+    fn close(&mut self, taken: &[(&str, i64)]) -> Vec<Record> {
+        self.take(taken);
         self.sim.step().unwrap();
         turn_records(&self.sim)
     }
@@ -300,10 +313,43 @@ fn the_lords_part_is_no_tax_of_the_state() {
     assert_eq!(fiscal.receipts_year[0], 700);
 }
 
+/// The state never counts the part as its own: 300 over its target are the lord's, and one coin
+/// less leaves it short.
+#[test]
+fn the_part_is_gone_before_the_state_looks_at_its_treasury() {
+    for (over, left, step) in [(300, 0, -1), (299, -1, 1)] {
+        let mut land = Land::with(&["agents.local_rule"], [IMPROVER; 3]);
+        land.treasuries(over);
+        land.take(&[(MIDDLE, 1_000)]);
+        run_alone(&mut TollParts, land.sim.context_mut()).unwrap();
+        assert_eq!(raw_excess_of(&land.sim, 0), left);
+
+        let mut land = Land::with(&["agents.local_rule"], [IMPROVER; 3]);
+        land.treasuries(over);
+        set_turn(&mut land.sim, 52);
+        land.close(&[(MIDDLE, 1_000)]);
+        assert_eq!(land.steps()[0], step, "the king with {over} over");
+    }
+}
+
+#[test]
+fn an_emergency_leaves_the_lord_his_part() {
+    let mut land = Land::with(&["economy.emergency"], [IMPROVER; 3]);
+    let held = wallet_of(&land.sim, 0);
+    take_from_wallet(&mut land.sim, 0, held - 1_000);
+    start_emergency(&mut land.sim, 0, 2);
+    let records = land.close(&[(MIDDLE, 1_000)]);
+    let house = Account::Noble(land.houses[1]);
+    assert_eq!(parts(&records), [(wallet(0), house, 300)]);
+    let bill = records.iter().filter(|r| r.payer == wallet(0));
+    let bill = bill.filter(|r| r.kind == TransferKind::Wage);
+    assert_eq!(bill.map(|r| r.amount).sum::<i64>(), 700);
+    assert_eq!(wallet_of(&land.sim, 0), 0);
+}
+
 #[test]
 fn the_year_of_tolls_closes_after_the_review() {
-    let sim = systems_of(&LandMap::new(&[]), &["agents.local_rule"]);
-    let mut land = Land::of(sim, [EXTRACTOR; 3]);
+    let mut land = Land::with(&["agents.local_rule"], [EXTRACTOR; 3]);
     let books = |land: &Land| {
         let rule = land.rule();
         let region = land.regions[1];
@@ -347,6 +393,31 @@ fn a_territory_without_people_or_roads_stands_still() {
         let steps = cut_off.review();
         assert_eq!(steps[1..], [1, 1], "type {kind} without a road");
     }
+}
+
+#[test]
+fn trails_are_no_roads() {
+    for kind in [IMPROVER, EXTRACTOR, MATCHER] {
+        let mut land = Land::new([kind; 3]);
+        land.set_steps([0, 1, 1]);
+        land.incomes(9, 0);
+        let routes = land.sim.context_mut().services.get_mut::<RouteTable>();
+        routes.terrain.fill(RouteTerrain::Trail as u8);
+        assert_eq!(land.review(), [0, 1, 1], "type {kind}");
+    }
+}
+
+/// Land without a lord has no step of its own.
+#[test]
+fn a_matcher_looks_at_the_land_of_lords_alone() {
+    let mut land = Land::new([MATCHER; 3]);
+    land.set_steps([1, 2, 0]);
+    assert_eq!(land.review()[0], 1, "between the two");
+    let mut land = Land::new([MATCHER; 3]);
+    land.set_steps([1, 2, 0]);
+    let town = node(&land.sim, EAST) as usize;
+    land.world().get_mut::<NobleState>().city_holder[town] = -1;
+    assert_eq!(land.review()[0], 2);
 }
 
 /// The tolls the treasuries took, by nation, and who paid them.
@@ -409,16 +480,22 @@ fn enrich(sim: &mut Simulation) {
     more(&mut world.get_mut::<FacilityTable>().cash);
 }
 
-/// Runs half a year and returns what was paid and what was counted for the territories.
+/// Runs half a year and returns what was paid and what was counted for the territories. Each week
+/// the lord's part is of all that his land took in it, so no toll comes after the part.
 fn half_a_year(sim: &mut Simulation) -> (Paid, [i64; 2]) {
     let mut paid = Paid::default();
+    let [west, middle, east] = REGIONS.map(|key| node(sim, key) as usize);
+    let lords = |sim: &Simulation| sim.world().get::<LocalRule>().toll_year[middle];
     owe_a_late_toll(sim);
     for _ in 0..26 {
         enrich(sim);
+        let before = lords(sim);
         sim.step().unwrap();
-        paid.add(&turn_records(sim));
+        let records = turn_records(sim);
+        let part: i64 = parts(&records).iter().map(|part| part.2).sum();
+        assert_eq!(part, (lords(sim) - before) * 3 / 10);
+        paid.add(&records);
     }
-    let [west, middle, east] = REGIONS.map(|key| node(sim, key) as usize);
     let year = &sim.world().get::<LocalRule>().toll_year;
     (paid, [year[west] + year[middle], year[east]])
 }
@@ -473,12 +550,34 @@ fn a_loaded_world_charges_the_lords_tolls() {
         assert_ne!(rates(&loaded).0[region], before.tariff[region]);
     }
     let checks = service_checks();
-    let check = checks
+    let of_tolls = checks
         .iter()
-        .find(|check| check.label == "service:NodeTolls");
-    let check = check.expect("the check of the tolls");
-    assert_eq!((check.differ)(loaded.context()), None);
-    assert!(check.sources.contains(&"agents.local_rule"));
+        .filter(|check| check.label == "service:NodeTolls");
+    let of_tolls = of_tolls.inspect(|check| {
+        assert_eq!((check.differ)(loaded.context()), None);
+        assert!(check.sources.contains(&"agents.local_rule"));
+    });
+    let writers: Vec<_> = of_tolls.map(|check| check.writer).collect();
+    assert_eq!(writers, ["agents.policy", "agents.local_rule"]);
+}
+
+#[test]
+fn a_week_after_a_load_is_the_week_without_it() {
+    let mut walk = Traveller::loaded(&[]);
+    let sim = &mut walk.sim;
+    let [west, middle, _] = REGIONS.map(|key| node(sim, key) as usize);
+    let places = [VILLAGE, MIDDLE].map(|key| node(sim, key) as usize);
+    let rule = sim.context_mut().world.get_mut::<LocalRule>();
+    (rule.toll_step[west], rule.toll_step[middle]) = (2, -1);
+    (rule.relief_step[places[0]], rule.relief_step[places[1]]) = (1, 2);
+    (rule.toll_week[places[0]], rule.toll_week[places[1]]) = (500, 1_000);
+    refresh_tolls(sim.context_mut());
+    let mut loaded = load(sim, |_| {}).expect("load");
+    for sim in [&mut *sim, &mut loaded] {
+        sim.step().unwrap();
+        assert!(parts(&turn_records(sim))[0].2 >= 300);
+    }
+    assert_eq!(loaded.save(), sim.save());
 }
 
 fn load(sim: &Simulation, spoil: impl Fn(&mut LocalRule)) -> Result<Simulation, fes_sim::SimError> {
@@ -512,6 +611,25 @@ fn a_save_with_tolls_there_cannot_be_is_refused() {
     for (row, spoil) in spoiled.into_iter().enumerate() {
         assert!(load(&land.sim, spoil).is_err(), "row {row}");
     }
+    let rule = land.rule();
+    assert!(rule.reads_version(1) && !rule.reads_version(0) && !rule.reads_version(2));
+}
+
+/// The save is refused as such, before any system builds its rates from the steps.
+#[test]
+fn a_wrong_step_is_refused_whatever_systems_run() {
+    let mut land = Land::new([IMPROVER; 3]);
+    let load = |sim: &Simulation| {
+        let services = &sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        Simulation::load_with(db, map, &sim.save(), |builder| {
+            builder.remove_system("agents.local_rule")
+        })
+    };
+    assert!(load(&land.sim).is_ok());
+    land.set_steps([3, 0, 0]);
+    let refused = load(&land.sim).err().expect("a step of 3").to_string();
+    assert!(refused.contains("step of a lord"), "{refused}");
 }
 
 #[test]

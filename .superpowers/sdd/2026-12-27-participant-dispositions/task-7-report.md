@@ -52,3 +52,20 @@ Built on `1275d426` (Task 6 with R9 and R11). Section `agents.local_rule` stays 
 ## For the next task
 
 - `toward_mean`, the map of road neighbours and "the purse covers its keep" are in `toll.rs`. Task 8 needs them by place and moves them up to `local_rule.rs`.
+
+## After the review
+
+- **The part leaves the treasury before the state reads it.** The new system `agents.toll_parts` (Finance, `sim_order::EARLY`) pays it, before the first reader of that phase; `fiscal::close_week` no longer does. `net_tax` falls by it through the journal as before. No toll is taken in or after Finance: `every_toll_path_is_counted` now checks in each week that the part is three tenths of all that the land took. One reader stays before it: `agents.production` opens the week's subsidies after the player's own tolls, so it sees his toll whole.
+- **Trails are no roads** in `roads_between`; ways over water are. Only territories count as neighbours for the toll. The merchant guilds of Task 12 use the same function, so trails do not join them either.
+- **The check of the saved steps** (and of the farms of Task 10) is `local_rule::validate`, called in `Simulation::load_with` before `notify_loaded`. The section refuses any version but its own.
+- **`service:NodeTolls`** has a second entry with the writer `agents.local_rule`.
+- New tests: `the_part_is_gone_before_the_state_looks_at_its_treasury`, `an_emergency_leaves_the_lord_his_part`, `trails_are_no_roads`, `a_matcher_looks_at_the_land_of_lords_alone`, `a_week_after_a_load_is_the_week_without_it`, `a_wrong_step_is_refused_whatever_systems_run`, `the_tolls_are_compared_after_the_lords_review` (`replay_services.rs`). All but the week after a load failed before the repair.
+- For later: `works::followed` (Task 9, not part of this review) looks for what a neighbour built along trails too.
+
+- Older tests that the full run showed red, each changed here:
+  - `fiscal_service::a_behind_state_spends_nothing`: `TollPart` passes the hold. The lord's part is never the state's income (P-d), so it is another party's money, like a refund of company tax (decided by the lead).
+  - `houses_consume::the_year_closes_with_its_tax_in_it`: `TollPart` is in the list of what a house earns. That explains the whole difference: the sums are equal again at every house in the weeks 0, 1 and 52.
+  - `systems_finance_c::review_runs_yearly_and_sets_toll_rates_in_the_nation`: the expected rate is worked out from the nation's step and the lord's.
+- To move the commit before Task 10: `local_rule::validate` also checks the farms (`farm::types_are_sound`); leave those three lines out there.
+
+**Checks:** `lord_toll` 22, `lord_relief` 15, `lord_farm` 19, the tracker's test and the three older tests of the full run: 60 run, 60 passed; the same run held `guild_insurance`, with 17 passed and one red that was written for the repair of Task 12. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.

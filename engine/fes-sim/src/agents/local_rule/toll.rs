@@ -1,7 +1,9 @@
 //! The toll of a territory (dispositions design G1 and G2). The house of its core town moves it by
 //! a step a year, by its type; a noble gets a part of what the territory takes.
-use super::{covers_keep, keep_ruled, neighbours, roads_between, toward_mean, LocalRule, Roads};
+use super::{covers_keep, keep_ruled, neighbours, roads_between, tax_years, toward_mean};
+use super::{LocalRule, Roads};
 use crate::agents::asset_prices::Refs;
+use crate::agents::discontent;
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
 use crate::agents::money_ledger::raw_state_excess;
@@ -16,7 +18,7 @@ use crate::world::{NodeBanks, NodeTable, NodeTolls, RouteTable, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::config::DispositionRules;
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The house that holds the core town of `region`, if that is a town.
 pub fn holder_of(nodes: &NodeTable, nobles: &NobleState, region: i32) -> Option<i32> {
@@ -29,7 +31,9 @@ pub fn holder_of(nodes: &NodeTable, nobles: &NobleState, region: i32) -> Option<
 pub struct TollFacts {
     /// Whether a noble has what it keeps, or a king's treasury stands at its target.
     pub covers_keep: bool,
-    /// What the territory took in tolls this year and the year before.
+    /// Whether the cities of the territory are discontent on the mean.
+    pub restless: bool,
+    /// What the territory took in tolls and its house in tax, this year and the year before.
     pub income: (i64, i64),
     pub last_dir: i8,
     pub own: i8,
@@ -41,6 +45,7 @@ pub struct TollFacts {
 pub fn toll_move(kind: Ruling, facts: TollFacts) -> i8 {
     match kind {
         Ruling::Improver if facts.covers_keep => -1,
+        Ruling::Improver if facts.restless => 0,
         Ruling::Improver => 1,
         Ruling::Extractor => match facts.income.0.cmp(&facts.income.1) {
             Ordering::Greater => facts.last_dir,
@@ -104,17 +109,24 @@ struct Review<'a> {
     /// that nobody rules has an entry without neighbours: an improver and an extractor still move
     /// there, a matcher stands still.
     roads: Roads,
+    /// The territories whose cities are discontent on the mean.
+    restless: BTreeSet<i32>,
+    /// By node: the tax of the house there, this year and the year before.
+    tax: Vec<(i64, i64)>,
 }
 
 impl<'a> Review<'a> {
     fn new(world: &'a WorldState, r: Refs<'a>, routes: &RouteTable, lands: &[Territory]) -> Self {
-        let mut roads = roads_between(routes, |node| r.nodes.ancestor_at(node, WorldLevel::Region));
+        let region_of = |node| r.nodes.ancestor_at(node, WorldLevel::Region);
+        let mut roads = roads_between(routes, region_of);
         keep_ruled(&mut roads, &lands.iter().map(|land| land.region).collect());
         Self {
             world,
             r,
             people: by_region(r.nodes, &world.get::<HouseholdState>().population),
             roads,
+            restless: discontent::restless(world, r.nodes, &r.db.config.regional, region_of),
+            tax: tax_years(world),
         }
     }
 
@@ -131,9 +143,14 @@ impl<'a> Review<'a> {
     fn facts_of(&self, land: &Territory) -> TollFacts {
         let rule = self.world.get::<LocalRule>();
         let region = land.region as usize;
+        let (tax, tax_before) = self.tax[land.house as usize];
         TollFacts {
             covers_keep: self.covers_keep(land),
-            income: (rule.toll_year[region], rule.toll_last[region]),
+            restless: self.restless.contains(&land.region),
+            income: (
+                rule.toll_year[region] + tax,
+                rule.toll_last[region] + tax_before,
+            ),
             last_dir: rule.toll_dir[region],
             own: rule.toll_step[region],
             neighbours: neighbours(&self.roads, land.region, &rule.toll_step),

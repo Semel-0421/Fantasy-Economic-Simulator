@@ -315,10 +315,9 @@ impl TradeBooks {
 /// with an empty shelf it could never buy again.
 fn pay_markets(ctx: &mut SimContext, books: &TradeBooks) {
     let services = &ctx.services;
-    let nodes = services.try_get::<NodeTable>();
-    let Some((nodes, banks)) = nodes.zip(services.try_get::<NodeBanks>()) else {
+    if services.try_get::<NodeTable>().is_none() || services.try_get::<NodeBanks>().is_none() {
         return;
-    };
+    }
     let config = &services.database.config;
     let debtors = debtors(&ctx.world);
     let groups = ctx.world.get::<GroupTable>();
@@ -332,7 +331,7 @@ fn pay_markets(ctx: &mut SimContext, books: &TradeBooks) {
     for (dealer, market, gain) in gains {
         let world = &mut ctx.world;
         let tax = config.tax_company.mul_int(gain);
-        let paid = collect_tax(world, nodes, banks, config, market, dealer, tax);
+        let paid = collect_tax(world, services, market, dealer, tax);
         let homes = Account::Households(market);
         transfer(world, dealer, homes, gain - paid, TransferKind::Dividend);
     }

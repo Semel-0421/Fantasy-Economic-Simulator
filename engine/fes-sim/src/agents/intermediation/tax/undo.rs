@@ -9,8 +9,8 @@ use std::mem::size_of;
 
 /// The parts of the ledger a closing settlement writes, as they were when it began. The accrual
 /// list is not copied: it keeps what the settlement retires, and the record of retirements a
-/// closing defers is copied with the rest. A settlement leaves the rates, the
-/// periods, the vehicle books and the settled week alone.
+/// closing defers is copied with the rest. A settlement leaves the rates, the periods, the vehicle
+/// books, the collected parts and the settled week alone.
 #[derive(Clone)]
 pub(crate) struct LedgerUndo {
     quarter_payments: BTreeMap<TaxQuarterKey, TaxQuarterPayments>,

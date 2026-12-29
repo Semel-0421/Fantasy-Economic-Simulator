@@ -74,13 +74,16 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     Ok(())
 }
 
-/// Version 1.
+/// Version 2.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalRule {
     /// By node: the income of the house seated there since the first week of this year, and that
     /// of the year before.
     pub income_year: Vec<i64>,
     pub income_last: Vec<i64>,
+    /// By node: how much of that income was tax.
+    pub tax_year: Vec<i64>,
+    pub tax_last: Vec<i64>,
     /// By nation: the weeks in a row in which the treasury needed nobody, and what it still lacked
     /// when the king had last filled it.
     pub stable_weeks: Vec<i32>,
@@ -125,6 +128,8 @@ impl LocalRule {
         Self {
             income_year: vec![0; nodes.count()],
             income_last: nobles.opening_purses(nodes, people, config, WEEKS_PER_YEAR),
+            tax_year: vec![0; nodes.count()],
+            tax_last: vec![0; nodes.count()],
             stable_weeks: vec![0; nations],
             short_after_king: vec![0; nations],
             gate_income_year: vec![0; nations],
@@ -147,10 +152,12 @@ impl LocalRule {
 
     fn close_year(&mut self) {
         std::mem::swap(&mut self.income_last, &mut self.income_year);
-        self.income_year.fill(0);
+        std::mem::swap(&mut self.tax_last, &mut self.tax_year);
         std::mem::swap(&mut self.gate_income_last, &mut self.gate_income_year);
         std::mem::swap(&mut self.toll_last, &mut self.toll_year);
         for year in [
+            &mut self.income_year,
+            &mut self.tax_year,
             &mut self.gate_income_year,
             &mut self.toll_year,
             &mut self.placed_sum,
@@ -164,6 +171,8 @@ impl LocalRule {
         let coins = [
             &self.income_year,
             &self.income_last,
+            &self.tax_year,
+            &self.tax_last,
             &self.short_after_king,
             &self.gate_income_year,
             &self.gate_income_last,
@@ -207,7 +216,7 @@ impl Component for LocalRule {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn reads_version(&self, version: i32) -> bool {
@@ -217,6 +226,8 @@ impl Component for LocalRule {
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         write_col(w, &self.income_year);
         write_col(w, &self.income_last);
+        write_col(w, &self.tax_year);
+        write_col(w, &self.tax_last);
         write_col(w, &self.stable_weeks);
         write_col(w, &self.short_after_king);
         write_col(w, &self.gate_income_year);
@@ -242,6 +253,8 @@ impl Component for LocalRule {
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.income_year)?;
         read_col(r, &mut self.income_last)?;
+        read_col(r, &mut self.tax_year)?;
+        read_col(r, &mut self.tax_last)?;
         read_col(r, &mut self.stable_weeks)?;
         read_col(r, &mut self.short_after_king)?;
         read_col(r, &mut self.gate_income_year)?;
@@ -335,17 +348,36 @@ fn earner(record: &Record) -> Option<i32> {
         return None;
     };
     let earned = match record.kind {
-        TransferKind::Tax
-        | TransferKind::CompanyTaxDistribution
-        | TransferKind::TollPart
-        | TransferKind::Dividend
-        | TransferKind::Interest => true,
+        kind if is_tax(kind) => true,
+        TransferKind::TollPart | TransferKind::Dividend | TransferKind::Interest => true,
         TransferKind::Transfer => {
             matches!(record.payer, Account::Noble(_) | Account::Households(_))
         }
         _ => false,
     };
     earned.then_some(house)
+}
+
+fn is_tax(kind: TransferKind) -> bool {
+    use TransferKind::{CompanyTaxDistribution, Tax};
+    matches!(kind, Tax | CompanyTaxDistribution)
+}
+
+/// The house whose purse this tax reached.
+fn taxer(record: &Record) -> Option<i32> {
+    earner(record).filter(|_| is_tax(record.kind))
+}
+
+/// By node, for the reviews in the year's first week: the tax of the house there in the year that
+/// ends and in the one before. The yearly tax of this week is paid but not yet in the books.
+pub(crate) fn tax_years(world: &WorldState) -> Vec<(i64, i64)> {
+    let rule = world.get::<LocalRule>();
+    let mut year = rule.tax_year.clone();
+    let records = world.journal.week_records(world.get::<SimClock>().turn);
+    add(&mut year, rows_of(records, taxer));
+    year.into_iter()
+        .zip(rule.tax_last.iter().copied())
+        .collect()
 }
 
 /// The nation whose treasury took this as a toll or for a licence.
@@ -383,6 +415,12 @@ fn placed(world: &WorldState) -> Vec<(i32, i64)> {
     lent.chain(held).collect()
 }
 
+fn rows_of(records: &[Record], row: fn(&Record) -> Option<i32>) -> Vec<(i32, i64)> {
+    let rows = records.iter();
+    rows.filter_map(|record| Some((row(record)?, record.amount)))
+        .collect()
+}
+
 fn add(column: &mut [i64], rows: impl IntoIterator<Item = (i32, i64)>) {
     for (row, coins) in rows {
         column[row as usize] += coins;
@@ -399,12 +437,8 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     let clock = ctx.clock();
     let (turn, closes) = (clock.turn, clock.turn > 0 && clock.is_new_year());
     let records = ctx.world.journal.week_records(turn);
-    let week = |row: fn(&Record) -> Option<i32>| -> Vec<(i32, i64)> {
-        let rows = records.iter();
-        rows.filter_map(|record| Some((row(record)?, record.amount)))
-            .collect()
-    };
-    let (earned, gates, gifts) = (week(earner), week(gate), week(giver));
+    let [earned, taxes, gates, gifts] =
+        [earner, taxer, gate, giver].map(|row| rows_of(records, row));
     let placed = placed(&ctx.world);
     // The people start to count anew before the houses review the year.
     let year_ends = (turn + 1) % WEEKS_PER_YEAR == 0;
@@ -416,6 +450,7 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     }
     let tolls = toll::by_region(nodes, &rule.toll_week);
     add(&mut rule.income_year, earned);
+    add(&mut rule.tax_year, taxes);
     if closes {
         rule.close_year();
     }
@@ -443,6 +478,56 @@ mod tests {
             assert_eq!(transfer(&mut ctx.world, payer, HOUSE, coins, kind), coins);
         }
         close_week(ctx);
+    }
+
+    /// Each column holds a value of its own, so one left out or swapped is seen.
+    #[test]
+    fn every_column_is_saved_under_one_version() {
+        let coins = |first: i64| vec![first, first + 100];
+        let rule = LocalRule {
+            income_year: coins(1),
+            income_last: coins(2),
+            tax_year: coins(3),
+            tax_last: coins(4),
+            stable_weeks: vec![5],
+            short_after_king: vec![6],
+            gate_income_year: vec![7],
+            gate_income_last: vec![8],
+            vote_dir: vec![-1],
+            placed_sum: coins(9),
+            gifts_year: coins(10),
+            toll_step: vec![2, -2],
+            toll_dir: vec![1, -1],
+            toll_year: coins(11),
+            toll_last: coins(12),
+            toll_week: coins(13),
+            relief_step: vec![0, 1],
+            supply_last: coins(14),
+            set_aside: coins(15),
+            farm: vec![-1, 3],
+            loans: vec![StateLoan {
+                nation: 0,
+                lender: Account::Noble(1),
+                principal: 16,
+                interest: 17,
+                bears_interest: true,
+                asked: false,
+            }],
+        };
+        let mut save = DotNetWriter::new(Vec::new());
+        rule.write(&mut save);
+        let bytes = save.into_inner();
+        let mut loaded = LocalRule {
+            loans: Vec::new(),
+            ..rule.clone()
+        };
+        loaded.close_year();
+        assert_ne!(loaded, rule);
+        let mut save = DotNetReader::new(&bytes);
+        loaded.read(&mut save, rule.version()).expect("a save");
+        assert_eq!(loaded, rule);
+        assert_eq!(rule.version(), 2);
+        assert!(!rule.reads_version(1), "without the columns of tax");
     }
 
     fn books(ctx: &SimContext) -> (i64, i64) {

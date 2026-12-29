@@ -32,6 +32,7 @@ pub(crate) use weekly::{
     retire_closings, settle_weekly_company_tax,
 };
 
+use crate::agents::discontent::TaxPart;
 use crate::stats::Account;
 use crate::world::UndoList;
 use fes_core::Fx;
@@ -78,6 +79,8 @@ pub struct CompanyTaxLedger {
     accruals: UndoList<TaxAccrual>,
     pub vehicle_books: BTreeMap<i32, TaxVehicleBook>,
     pub quarter_payments: BTreeMap<TaxQuarterKey, TaxQuarterPayments>,
+    /// What is collected of the tax of a quarter, fixed in its first week with books.
+    parts: BTreeMap<TaxQuarterKey, TaxPart>,
     /// This week's postings already carried in a lot's cost basis. Transient, never saved.
     pub(crate) capitalized: super::tax_books::CapitalizedPostings,
     /// The last week whose books were read. Its payments of arrears and advances follow.
@@ -97,6 +100,7 @@ impl PartialEq for CompanyTaxLedger {
             && self.kept_accruals().eq(other.kept_accruals())
             && self.vehicle_books == other.vehicle_books
             && self.quarter_payments == other.quarter_payments
+            && self.parts == other.parts
             && self.capitalized == other.capitalized
             && self.settled_week == other.settled_week
             && self.pending_fx_fees == other.pending_fx_fees
@@ -133,6 +137,7 @@ impl CompanyTaxLedger {
             && self.kept_accruals().next().is_none()
             && self.vehicle_books.is_empty()
             && self.quarter_payments.is_empty()
+            && self.parts.is_empty()
             && self.settled_week.is_none()
             && self.pending_fx_fees.is_empty()
             && self.pending_quarter.is_none()

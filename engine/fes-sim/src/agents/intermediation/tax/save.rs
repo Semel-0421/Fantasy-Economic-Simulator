@@ -31,6 +31,19 @@ impl CompanyTaxLedger {
         }
     }
 
+    pub(crate) fn write_parts(&self, writer: &mut Writer) {
+        self.parts.write(writer);
+    }
+
+    /// Follows the extension since version 17 of the contracts.
+    pub(crate) fn read_parts(&mut self, reader: &mut Reader) -> Result<(), IoError> {
+        self.parts = Wire::read(reader)?;
+        let sound = self.parts.iter().all(|(key, part)| {
+            key.quarter >= 0 && self.periods.contains_key(&key.period) && part.is_sound()
+        });
+        sound.then_some(()).ok_or(IoError::InvalidLength)
+    }
+
     pub(crate) fn read_extension(reader: &mut Reader, allotment: bool) -> Result<Self, IoError> {
         let ledger = Self {
             rates: Wire::read(reader)?,
@@ -38,6 +51,7 @@ impl CompanyTaxLedger {
             accruals: Wire::read(reader)?,
             vehicle_books: Wire::read(reader)?,
             quarter_payments: Wire::read(reader)?,
+            parts: Default::default(),
             capitalized: Default::default(),
             settled_week: Wire::read(reader)?,
             pending_fx_fees: Wire::read(reader)?,

@@ -127,7 +127,8 @@ impl Module for AgentsModule {
 fn add_books(b: &mut SimBuilder) -> Result<(), SimError> {
     let books = TradeBooks::at_start(b.world.get());
     b.world.add(books)?;
-    b.world.add(GuildBooks::default())?;
+    let guilds = GuildBooks::at_start(&b.world);
+    b.world.add(guilds)?;
     let swing = super::price_swing::at_start(&b.world);
     let discontent = Discontent::new(b.world.get(), swing);
     b.world.add(discontent)?;

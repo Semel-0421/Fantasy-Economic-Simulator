@@ -66,8 +66,8 @@ pub fn reward_cap(
     cap.max(start_reward(db, i64::from(markets.price[cell])))
 }
 
-/// Whether households buy the good as a necessity.
-fn is_necessity(db: &GameDatabase, good: i32) -> bool {
+/// Whether households buy the good as a necessity: a good without a written class is one to them.
+pub(super) fn is_necessity(db: &GameDatabase, good: i32) -> bool {
     let traits = &db.goods[good as usize].traits;
     !traits.is_luxury && !traits.is_semi
 }

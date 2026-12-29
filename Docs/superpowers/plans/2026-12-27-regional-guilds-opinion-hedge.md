@@ -482,6 +482,8 @@ pub(crate) fn review_names(ctx: &mut SimContext);                        // year
 
 ### Task R17: All rules together, texts (V3)
 
+**[Lead 12-30]** Task 14 of the participant dispositions plan is built with this task, as one package after package G. The three checks both tasks name are written once, on the world with the rules of both plans on; no test of either is dropped.
+
 **Files:** create `tests/regional_world.rs`; modify `views.rs`, `views/{settlement,dispositions}.rs`, `Docs/GDD/03_Decisions.md`, the texts of section 9 of the spec, the decision log.
 
 - The views now hold everything V3 lists: for a guild also region, trade, members, orders open and filled, names; for a village the pace.

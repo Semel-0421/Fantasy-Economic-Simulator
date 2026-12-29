@@ -97,7 +97,7 @@ impl TopUp {
 /// Makes an entry from coins its payers hold: the payments come to exactly its reward times its
 /// units and go into escrow first. None, and nothing moved, for any other sum, for a reward or
 /// units under one, for a payer who is short, or when the poster has an entry for the good.
-/// The entry names the guild that receives it.
+/// The entry names the guild that receives it. Each payer is named once.
 pub fn open_entry(
     world: &mut WorldState,
     services: &Services,

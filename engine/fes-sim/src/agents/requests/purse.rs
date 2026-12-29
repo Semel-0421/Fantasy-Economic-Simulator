@@ -1,6 +1,7 @@
 //! Who pays for the orders of a place (regional guilds design 8.3, RB4): its households first, from
 //! the coins they hold beyond the week's wants, then for a necessity the noble house. The account
 //! of an entry notes the part of the households, and both are paid back by their parts.
+use super::town::is_necessity;
 use super::{Refund, Request};
 use crate::agents::nobles::NobleState;
 use crate::agents::purses_systems::luxury_tax;
@@ -95,8 +96,11 @@ impl Request {
         coins: i64,
     ) -> (i64, Account) {
         let spent = self.parts_of(coins).0;
-        let good = &services.database.goods[self.good as usize];
-        let necessity = if good.traits.is_necessity { spent } else { 0 };
+        let necessity = if is_necessity(&services.database, self.good) {
+            spent
+        } else {
+            0
+        };
         let node = world.household_account_node(self.node);
         luxury_tax(services, node, spent, necessity)
     }

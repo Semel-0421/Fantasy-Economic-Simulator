@@ -14,6 +14,7 @@ use fes_sim::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{transfer, Account, GoodsRecord, Record, TransferKind};
 use fes_sim::testing::company_tax::{company, put_under_company, revenue_and_fees};
+use fes_sim::testing::requests::make_semi;
 use fes_sim::{PlayerCommand, Simulation};
 
 /// The households of a place in the stead of its workshop: they order the same at the same reward.
@@ -47,12 +48,8 @@ impl Town {
             deadline: q.deadline,
         };
         let paid = [(payer, q.escrow)];
+        make_semi(&mut ctx.services, q.good);
         open_entry(&mut ctx.world, &ctx.services, new, &paid).expect("a paid entry");
-        assert!(
-            !ctx.services.database.goods[q.good as usize]
-                .traits
-                .is_necessity
-        );
         let gap = coin_gap(&sim);
         Self {
             sim,

@@ -246,13 +246,16 @@ fn a_member_fills_the_order_before_the_shelf() {
     assert_eq!(works.open(), 0);
 }
 
+/// Whether households pay the luxury tax for the base good.
+fn is_taxed(db: &GameDatabase, base: i32) -> bool {
+    let traits = &db.goods[base as usize * QualityGrade::COUNT].traits;
+    traits.is_luxury || traits.is_semi
+}
+
 #[test]
 fn the_makers_get_the_rest_when_the_luxury_tax_is_paid() {
     for (necessity, tax) in [(false, 60), (true, 0)] {
-        let is = |db: &GameDatabase, base: i32| {
-            let good = base as usize * QualityGrade::COUNT;
-            db.goods[good].traits.is_necessity == necessity
-        };
+        let is = |db: &GameDatabase, base: i32| is_taxed(db, base) != necessity;
         let mut works = Works::making(is);
         works.order(30, 20);
         works.week(50);
@@ -266,10 +269,7 @@ fn the_makers_get_the_rest_when_the_luxury_tax_is_paid() {
 /// The order books what is left after the luxury tax, so company tax deducts nothing more for it.
 #[test]
 fn company_tax_of_a_maker_counts_the_luxury_tax_once() {
-    let mut works = Works::making(|db, base| {
-        let good = base as usize * QualityGrade::COUNT;
-        !db.goods[good].traits.is_necessity
-    });
+    let mut works = Works::making(is_taxed);
     let maker = works.account();
     put_under_company(works.sim.context_mut(), maker);
     works.order(30, 20);

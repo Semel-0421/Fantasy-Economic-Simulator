@@ -482,6 +482,8 @@ pub(crate) fn review_names(ctx: &mut SimContext);                        // year
 
 ### 과제 R17: 모든 규칙을 함께, 그리고 문서 (V3)
 
+**[Lead 12-30]** 참가자 성향 계획의 과제 14를 이 과제와 함께, 묶음 G 다음에 한 묶음으로 짓는다. 두 과제가 똑같이 적은 세 가지 확인은 두 계획의 규칙을 모두 켠 세계에서 한 번만 쓰고, 어느 쪽의 시험도 빼지 않는다.
+
 **파일:** 새로 만들기 `tests/regional_world.rs`. 고치기 `views.rs`, `views/{settlement,dispositions}.rs`, `Docs/GDD/03_Decisions.md`, 설계서 9절에 적힌 문서들, 결정 기록.
 
 - 이제 보여 줄 값에 V3에 적힌 것이 모두 담깁니다. 길드는 지역, 업종, 조합원, 열린 주문과 채운 주문, 이름까지. 마을은 속도까지입니다.

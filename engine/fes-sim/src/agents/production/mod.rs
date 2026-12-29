@@ -26,6 +26,7 @@ use super::dispositions::draw_new;
 use super::facilities::OWNER_PLAYER;
 use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
 use super::intermediation::tax_books::company_period;
+use super::local_rule::toll::unpaid_parts;
 use super::money_ledger::state_excess;
 use super::requests::settle;
 use super::{
@@ -186,7 +187,8 @@ fn ensure_rows(world: &mut WorldState) {
 }
 
 /// What each nation with a product or aid subsidy may pay this week (DEC-074, DEC-150): one cap
-/// per nation, shared by both; also sets `subsidy_left`.
+/// per nation, shared by both; also sets `subsidy_left`. The lords' parts of the week's tolls are
+/// no excess of the state.
 fn open_subsidies(ctx: &mut SimContext) {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
@@ -203,9 +205,10 @@ fn open_subsidies(ctx: &mut SimContext) {
     {
         budget[p.nation as usize] = 1;
     }
+    let held = unpaid_parts(&ctx.world, &ctx.services);
     for (n, b) in budget.iter_mut().enumerate() {
         if *b != 0 {
-            let excess = state_excess(&ctx.world, nodes, banks, &db.config, n as i32);
+            let excess = state_excess(&ctx.world, nodes, banks, &db.config, n as i32) - held[n];
             *b = db.config.subsidy_share.mul_int(excess.max(0)) / i64::from(WEEKS_PER_YEAR);
         }
     }
@@ -297,6 +300,8 @@ struct TakenColumns {
     player_cash: Vec<i64>,
     household_cash: Vec<i64>,
     bank_reserve: Vec<i64>,
+    /// The lords' parts of the week's tolls, by nation: in no reserve while the job runs.
+    lords_parts: Vec<i64>,
     sovereign: SovereignPurses,
     household_account_node: Vec<i32>,
     journal: crate::stats::Journal,
@@ -310,7 +315,8 @@ struct TakenColumns {
 }
 
 impl TakenColumns {
-    fn take(w: &mut WorldState, nodes: &NodeTable) -> Self {
+    /// `unpaid`: what of each treasury is not the state's to spend.
+    fn take(w: &mut WorldState, nodes: &NodeTable, unpaid: &[i64]) -> Self {
         let markets = std::mem::replace(w.get_mut::<MarketStore>(), MarketStore::new(0, 0, 0));
         let produced = std::mem::take(&mut w.get_mut::<DemandForecast>().produced);
         let cash = std::mem::take(&mut w.get_mut::<FacilityTable>().cash);
@@ -321,7 +327,14 @@ impl TakenColumns {
             std::mem::take(&mut w.get_mut::<crate::agents::player::PlayerState>().coins);
         let household_cash = std::mem::take(&mut w.get_mut::<HouseholdCash>().cash);
         let sovereign = SovereignPurses::take(w, nodes);
-        let bank_reserve = std::mem::take(&mut w.get_mut::<BankState>().reserve);
+        let mut bank_reserve = std::mem::take(&mut w.get_mut::<BankState>().reserve);
+        let treasuries = bank_reserve.iter_mut().zip(unpaid);
+        let held = |(coins, &unpaid): (&mut i64, &i64)| {
+            let part = unpaid.min(*coins).max(0);
+            *coins -= part;
+            part
+        };
+        let lords_parts = treasuries.map(held).collect();
         let household_account_node = (0..household_cash.len() as i32)
             .map(|node| w.household_account_node(node))
             .collect();
@@ -345,6 +358,7 @@ impl TakenColumns {
             player_cash,
             household_cash,
             bank_reserve,
+            lords_parts,
             sovereign,
             household_account_node,
             journal,
@@ -358,7 +372,7 @@ impl TakenColumns {
         }
     }
 
-    fn restore(self, w: &mut WorldState) {
+    fn restore(mut self, w: &mut WorldState) {
         w.production_evidence.current = self.production;
         *w.get_mut::<MarketStore>() = self.markets;
         w.get_mut::<DemandForecast>().produced = self.produced;
@@ -368,6 +382,9 @@ impl TakenColumns {
         w.get_mut::<AgentTable>().cash = self.merchant_cash;
         w.get_mut::<crate::agents::player::PlayerState>().coins = self.player_cash;
         w.get_mut::<HouseholdCash>().cash = self.household_cash;
+        for (coins, part) in self.bank_reserve.iter_mut().zip(self.lords_parts) {
+            *coins += part;
+        }
         w.get_mut::<BankState>().reserve = self.bank_reserve;
         self.sovereign.restore(w);
         let development = w.get_mut::<DevelopmentState>();
@@ -432,11 +449,11 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
     let lines = ctx.timed("production/lines", lines_cache::shared_lines);
     let metal_allowance = weekly_allowances(&ctx.world, &ctx.services);
     let mut metal = open_metal_week(&mut ctx.world, &ctx.services, &metal_allowance);
+    let unpaid = unpaid_parts(&ctx.world, &ctx.services);
     let (season, take) = (seasons_now(ctx), ctx.world.probe().timer());
     let (w, nodes) = (&mut ctx.world, ctx.services.get::<NodeTable>());
-    let mut taken = TakenColumns::take(w, nodes);
-    let mut week = Week::new(taken.cash.len());
-    let facilities = w.get::<FacilityTable>();
+    let mut taken = TakenColumns::take(w, nodes, &unpaid);
+    let (mut week, facilities) = (Week::new(taken.cash.len()), w.get::<FacilityTable>());
     w.probe().stop("production/take_columns", take);
     let mark = w.probe().timer();
     let mut job = ProductionJob {

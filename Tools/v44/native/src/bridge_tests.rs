@@ -13,12 +13,13 @@ use fes_sim::{
         banks::AuctionTable,
         cargo::{CargoTable, PLAYER_CART},
         facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER},
-        groups::KIND_GUILD,
+        groups::{KIND_GUILD, city_of},
         investment::{expansion_possible, may_stand},
         private_banks::{
             fund::FundVentureShares,
             shares::{BankShareTable, share_price},
         },
+        regional_guilds::guild_region,
         securities::VentureTable,
         share_capital::{IssueRight, ShareCapital},
     },
@@ -107,7 +108,10 @@ fn suits(ctx: &SimContext, node: i32, need: &str) -> bool {
         "land" => ctx.world.get::<LandState>().free(node as usize) > 0,
         "guild" => {
             let groups = ctx.world.get::<GroupTable>();
-            (0..groups.count()).any(|g| groups.kind[g] == KIND_GUILD && groups.node[g] == node)
+            let region = guild_region(map, node);
+            city_of(map, node) == node
+                && (0..groups.count())
+                    .any(|g| groups.kind[g] == KIND_GUILD && groups.node[g] == region)
         }
         "exchange" => {
             let ventures = ctx.world.get::<VentureTable>();

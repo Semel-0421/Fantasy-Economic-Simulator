@@ -8,6 +8,7 @@ use fes_sim::{
         licenses::LicenseTable,
         player::PlayerState,
         policy::PolicyState,
+        regional_guilds::{guild_region, halls_of},
         ship::PlayerShip,
     },
     clock::WEEKS_PER_YEAR,
@@ -157,34 +158,62 @@ fn ship_purchase_and_sale_survive_restore() -> Result<(), String> {
     Ok(())
 }
 
+/// The merchant guild of a region with a city, and that city.
+fn merchants(ctx: &SimContext) -> (i32, i32) {
+    let groups = ctx.world.get::<GroupTable>();
+    (0..groups.count() as i32)
+        .find_map(|guild| Some((guild, *halls_of(nodes(ctx), guild, groups).first()?)))
+        .expect("a merchant guild")
+}
+
+fn guilds_of(ctx: &SimContext, city: i32) -> Vec<i32> {
+    let groups = ctx.world.get::<GroupTable>();
+    let region = guild_region(nodes(ctx), city);
+    (0..groups.count())
+        .filter(|&g| groups.kind[g] == KIND_GUILD && groups.node[g] == region)
+        .map(|g| g as i32)
+        .collect()
+}
+
+fn join_all(ctx: &mut SimContext) {
+    let (turn, city) = (ctx.turn(), ctx.world.get::<PlayerState>().node);
+    for guild in guilds_of(ctx, city) {
+        let paid = ctx.world.get_mut::<GuildMembershipTable>();
+        paid.extend(guild, turn);
+    }
+    let cargo = ctx.world.get_mut::<CargoTable>();
+    cargo.add_with_basis(PLAYER_CART, 0, 2, None);
+}
+
+#[test]
+fn the_guild_desk_shows_the_region_and_a_hall_only_for_its_merchants() -> Result<(), String> {
+    let mut game = Game::new()?;
+    let (guild, city) = merchants(game.0.context());
+    visit(&mut game, city, join_all)?;
+    let guilds = guilds_of(game.0.context(), city);
+    assert!(guilds.len() > 1);
+    let shown = |op: &str| -> Result<Vec<i32>, String> {
+        let view = game.view()?;
+        let actions = view["actions"].as_array().unwrap();
+        let desk = actions.iter().find(|action| action["op"] == op).unwrap();
+        let options = desk["options"].as_array().unwrap().iter();
+        Ok(options
+            .map(|option| option["args"]["guild"].as_i64().unwrap() as i32)
+            .collect())
+    };
+    assert_eq!(shown("JoinGuild")?, guilds);
+    let halls = shown("MoveGuildHallCargo")?;
+    assert!(!halls.is_empty() && halls.iter().all(|&of| of == guild));
+    Ok(())
+}
+
 #[test]
 fn guild_hall_cargo_moves_both_ways_after_restore() -> Result<(), String> {
     let mut game = Game::new()?;
-    let guilds = game.0.world().get::<GroupTable>();
-    let guild = guilds
-        .kind
-        .iter()
-        .position(|&kind| kind == KIND_GUILD)
-        .expect("local guild");
-    let node = guilds.node[guild];
-    let guild = guild as i32;
-    visit(&mut game, node, |ctx| {
-        let guilds = ctx.world.get::<GroupTable>();
-        let guild = guilds
-            .kind
-            .iter()
-            .position(|&kind| kind == KIND_GUILD)
-            .unwrap() as i32;
-        let turn = ctx.turn();
-        ctx.world
-            .get_mut::<GuildMembershipTable>()
-            .extend(guild, turn);
-        ctx.world
-            .get_mut::<CargoTable>()
-            .add_with_basis(PLAYER_CART, 0, 2, None);
-    })?;
+    let (guild, city) = merchants(game.0.context());
+    visit(&mut game, city, join_all)?;
     let good = 0;
-    let hall = guild_hall_holder(guild);
+    let hall = guild_hall_holder(city);
     let stocks = |game: &Game| {
         let cargo = game.0.world().get::<CargoTable>();
         (

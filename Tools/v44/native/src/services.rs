@@ -4,11 +4,12 @@ use fes_sim::{
     agents::{
         cargo::{CargoTable, guild_hall_holder},
         groups::{GroupTable, GuildMembershipTable, KIND_GUILD},
+        regional_guilds::guild_region,
     },
     commands::{
         Command, CommandResult,
         bank::{BankTransfer, TakeLoan},
-        places::MoveGuildHallCargo,
+        places::{JoinGuild, MoveGuildHallCargo},
         support::{branch, local_coins, local_continent, nodes, player},
         trade::{ConsignGoods, WithdrawConsignment},
     },
@@ -49,8 +50,9 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
     let cargo = ctx.world.get::<CargoTable>();
     let mut join = vec![];
     let mut hall = vec![];
+    let region = guild_region(nodes(ctx), p.node);
     for i in 0..groups.count() {
-        if groups.kind[i] != KIND_GUILD || groups.node[i] != p.node || p.is_travelling() {
+        if groups.kind[i] != KIND_GUILD || groups.node[i] != region || p.is_travelling() {
             continue;
         }
         let guild = i as i32;
@@ -59,7 +61,7 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
             || "가입".to_string(),
             |r| format!("갱신 · {}주 차 만료", members.expires_turn[r] + 1),
         );
-        if cash >= cfg.guild_fee {
+        if valid(&JoinGuild { guild }) {
             join.push(json!({"label":format!("길드 {guild} · {status}"),"args":{"guild":guild}}));
         }
         if !active {
@@ -74,7 +76,7 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
                 ),
                 (
                     false,
-                    cargo.quantity_of(guild_hall_holder(guild), good),
+                    cargo.quantity_of(guild_hall_holder(p.node), good),
                     "찾기",
                 ),
             ] {

@@ -15,6 +15,7 @@ use super::settlement::{note_inventory_sale_cost, settle_metal_purchase};
 use super::sovereign_sales::{settle_sales, settle_sovereign_sales};
 use super::treasure::{is_piece, metal_content};
 use super::treasure_demand::pieces;
+use crate::agents::local_rule::toll::unpaid_parts;
 use crate::agents::money_ledger::state_excess;
 use crate::agents::sites::promised;
 use crate::agents::{BankState, DemandForecast, FacilityTable, PurseState};
@@ -160,6 +161,15 @@ pub(super) fn need(world: &WorldState, services: &Services, nation: usize) -> Ne
     }
 }
 
+impl PreemptBudget {
+    /// Leaves these coins of each nation's wallet alone as well.
+    fn hold_back(&mut self, coins: &[i64]) {
+        for (floor, coins) in self.floor.iter_mut().zip(coins) {
+            *floor += coins;
+        }
+    }
+}
+
 /// Zeros for a nation that is suspended.
 pub fn preempt_budget(world: &WorldState, services: &Services) -> PreemptBudget {
     let mut budget = PreemptBudget::default();
@@ -186,6 +196,7 @@ pub fn crown_shares(
     world: &WorldState,
     services: &Services,
     allowances: &BTreeMap<usize, i64>,
+    budget: &PreemptBudget,
 ) -> BTreeMap<usize, i64> {
     let config = &services.database.config;
     let par = CoinageRules::of(config).par;
@@ -203,16 +214,17 @@ pub fn crown_shares(
         if purchases_suspended(world, nation) {
             continue;
         }
-        let need = need(world, services, nation);
+        let wallet = world.get::<BankState>().reserve[nation];
+        let spendable = (wallet - budget.floor[nation]).max(0);
         let (rows, terms): (Vec<_>, Vec<_>) = mines.into_iter().unzip();
-        let units = crown_shares_of(need.gap_value, need.spendable, &terms);
+        let units = crown_shares_of(budget.gap_value[nation], spendable, &terms);
         shares.extend(rows.into_iter().zip(units));
     }
     shares
 }
 
-/// Before production: a new year's figures, the budgets (P2, P3b) and what
-/// the mines dig for their crowns (G5a).
+/// Before production: a new year's figures, the budgets (P2, P3b) and what the mines dig for their
+/// crowns (G5a). The lords' parts of the week's tolls are still in the wallets.
 pub(crate) fn open_metal_week(
     world: &mut WorldState,
     services: &Services,
@@ -228,11 +240,13 @@ pub(crate) fn open_metal_week(
     let pieces = goods
         .filter(|&item| is_piece(world, item))
         .filter_map(|item| Some((item, metal_content(world, item)?)));
+    let mut budget = preempt_budget(world, services);
+    budget.hold_back(&unpaid_parts(world, services));
     MetalWeek {
         pieces: pieces.collect(),
         goods: metal_goods(&services.database),
-        budget: preempt_budget(world, services),
-        crown_shares: crown_shares(world, services, allowances),
+        crown_shares: crown_shares(world, services, allowances, &budget),
+        budget,
         ..MetalWeek::default()
     }
 }

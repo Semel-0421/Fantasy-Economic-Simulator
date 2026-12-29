@@ -55,7 +55,7 @@ Built on `1275d426` (Task 6 with R9 and R11). Section `agents.local_rule` stays 
 
 ## After the review
 
-- **The part leaves the treasury before the state reads it.** The new system `agents.toll_parts` (Finance, `sim_order::EARLY`) pays it, before the first reader of that phase; `fiscal::close_week` no longer does. `net_tax` falls by it through the journal as before. No toll is taken in or after Finance: `every_toll_path_is_counted` now checks in each week that the part is three tenths of all that the land took. One reader stays before it: `agents.production` opens the week's subsidies after the player's own tolls, so it sees his toll whole.
+- **The part leaves the treasury before the state reads it.** The new system `agents.toll_parts` (Finance, `sim_order::EARLY`) pays it, before the first reader of that phase; `fiscal::close_week` no longer does. `net_tax` falls by it through the journal as before. No toll is taken in or after Finance: `every_toll_path_is_counted` now checks in each week that the part is three tenths of all that the land took. Production still comes before it and reads the treasury twice after the player's own tolls: for the week's subsidies and for the crown's metal (see "After the second review").
 - **Trails are no roads** in `roads_between`; ways over water are. Only territories count as neighbours for the toll. The merchant guilds of Task 12 use the same function, so trails do not join them either.
 - **The check of the saved steps** (and of the farms of Task 10) is `local_rule::validate`, called in `Simulation::load_with` before `notify_loaded`. The section refuses any version but its own.
 - **`service:NodeTolls`** has a second entry with the writer `agents.local_rule`.
@@ -69,3 +69,17 @@ Built on `1275d426` (Task 6 with R9 and R11). Section `agents.local_rule` stays 
 - To move the commit before Task 10: `local_rule::validate` also checks the farms (`farm::types_are_sound`); leave those three lines out there.
 
 **Checks:** `lord_toll` 22, `lord_relief` 15, `lord_farm` 19, the tracker's test and the three older tests of the full run: 60 run, 60 passed; the same run held `guild_insurance`, with 17 passed and one red that was written for the repair of Task 12. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.
+
+## After the second review
+
+- **Production holds the unpaid parts back.** `toll::unpaid_parts` gives by nation what the lords still get of `toll_week`; `pay_parts` pays the same list (`parts_of_week`), so both use one sum per territory. No new column and no second time of payment.
+- **The crown's metal:** `open_metal_week` asks once and adds the figure to each nation's floor. `crown_shares` now takes the week's budget in place of reading `need` a second time, so the shares of the mines and the pre-emption stand on one floor; `plan_pre_emption` is as it was. The mint's bid and `treasure_demand` run after the parts were paid and hold nothing back.
+- **The subsidies:** `open_subsidies` takes the figure off the excess before the cap is worked out.
+- The comment on `Review::roads` names the territory whose roads lead only to land that nobody rules.
+- New tests in `lord_toll`: `the_crown_takes_no_metal_for_the_lords_part` (floors of 500 and 0 permille), `the_crown_asks_its_mines_for_nothing_on_the_lords_part`, `the_cap_of_the_subsidies_leaves_the_part_out`; these three failed before the repair. `the_mint_holds_nothing_back` passed before it as well and guards against a second deduction.
+- `metals_purchases.rs`: the rig `Crown` is open to `lord_toll`, and its `shares` passes the budget. No assertion changed.
+- **A third reader, not repaired here:** `agents.sites` (`sites::purse_left`, phase Production, after `agents.production`) spends the whole treasury on the state's building sites, without a floor. It is not in the review head, so it stays out of this commit. Proposal: `purse_left` takes `unpaid_parts` off a nation's coins; all three of its callers are in that system.
+
+**Checks:** `lord_toll` 26, `metals_purchases`, the aid tests and the sites tests of the library: 73 run, 73 passed. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.
+
+One of these, `aid_tests::a_blocked_destination_gets_no_grant_serial_and_forked`, was red on the work branch before this repair and is green on the review head. The rule stands: a field is worked whatever room the shelves have (`is_seasonal(f) || has_output_room`), and in the sample world of the branch a farm happens to need a tool in that week. The test now leaves the fields without coins. That is a commit of its own, which the review head does not need.

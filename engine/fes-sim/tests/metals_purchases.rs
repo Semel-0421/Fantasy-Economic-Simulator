@@ -27,7 +27,9 @@ use fes_sim::economy::coinage_split::bullion_target;
 use fes_sim::economy::coinage_system::CoinageSystem;
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::markets::consign_sovereign;
-use fes_sim::economy::metal_purchases::{crown_shares, offer_bullion_lots, purchases_suspended};
+use fes_sim::economy::metal_purchases::{
+    crown_shares, offer_bullion_lots, preempt_budget, purchases_suspended,
+};
 use fes_sim::economy::mining_rights::{allowed_this_week, MiningRights};
 use fes_sim::economy::sovereign_sales::settle_sovereign_sales;
 use fes_sim::economy::{CurrencyState, MarketStore, MintBidSystem};
@@ -41,13 +43,13 @@ use std::collections::{BTreeMap, BTreeSet};
 const PATH: i64 = 100_000_000;
 
 /// A solith mine of the first nation, rich in cash; no other coin-metal mine digs in week 0.
-struct Crown {
-    sim: Simulation,
+pub(crate) struct Crown {
+    pub sim: Simulation,
     mine: usize,
-    nation: usize,
+    pub nation: usize,
 }
 
-fn crown(lines: &[&str]) -> Crown {
+pub(crate) fn crown(lines: &[&str]) -> Crown {
     let mut sim = build_sample(lines);
     let mine = mines(&sim, SOLITH)[0];
     for other in [mines(&sim, SOLITH), mines(&sim, ARGEN)].concat() {
@@ -78,7 +80,7 @@ impl Crown {
         db.try_get_good(key, grade).expect("a good").0
     }
 
-    fn solith(&self, grade: QualityGrade) -> i32 {
+    pub fn solith(&self, grade: QualityGrade) -> i32 {
         self.item("solith", grade)
     }
 
@@ -94,7 +96,7 @@ impl Crown {
     }
 
     /// Bullion worth exactly `gap` coins less than the target.
-    fn set_gap(&mut self, gap: i64) {
+    pub fn set_gap(&mut self, gap: i64) {
         let rules = CoinageRules::of(&self.sim.context().services.database.config);
         let nodes = self.sim.context().services.get::<NodeTable>();
         let node = self.sim.world().get::<FacilityTable>().node[self.mine] as usize;
@@ -112,11 +114,11 @@ impl Crown {
         self.set_bullion((value - argen * 8_000) / 10_000, argen);
     }
 
-    fn wallet(&self) -> i64 {
+    pub fn wallet(&self) -> i64 {
         self.sim.world().get::<BankState>().reserve[self.nation]
     }
 
-    fn excess(&self) -> i64 {
+    pub fn excess(&self) -> i64 {
         let ctx = self.sim.context();
         let (nodes, banks) = (ctx.services.get(), ctx.services.get::<NodeBanks>());
         let config = &ctx.services.database.config;
@@ -124,7 +126,7 @@ impl Crown {
     }
 
     /// The wallet at its target plus `coins`.
-    fn set_excess(&mut self, coins: i64) {
+    pub fn set_excess(&mut self, coins: i64) {
         let change = coins - self.excess();
         let wallet = Account::BankReserve(self.nation as i32);
         move_coins(&mut self.sim, wallet, self.mine, change);
@@ -132,12 +134,12 @@ impl Crown {
     }
 
     /// The wallet at its floor, half its target, plus `coins`.
-    fn set_spendable(&mut self, coins: i64) {
+    pub fn set_spendable(&mut self, coins: i64) {
         let target = self.wallet() - self.excess();
         self.set_excess(target / 2 - target + coins);
     }
 
-    fn stage(&mut self, week: &[(QualityGrade, i64)]) {
+    pub fn stage(&mut self, week: &[(QualityGrade, i64)]) {
         let week = self.batch(week);
         stage_output(&mut self.sim, self.mine, 0, &week);
     }
@@ -148,12 +150,12 @@ impl Crown {
             .collect()
     }
 
-    fn produce(&mut self) {
+    pub fn produce(&mut self) {
         let produced = ProductionSystem.execute(self.sim.context_mut());
         produced.expect("production");
     }
 
-    fn bid(&mut self) {
+    pub fn bid(&mut self) {
         MintBidSystem.execute(self.sim.context_mut()).expect("bids");
     }
 
@@ -175,7 +177,7 @@ impl Crown {
             .collect()
     }
 
-    fn paid(&self) -> i64 {
+    pub fn paid(&self) -> i64 {
         self.payments().iter().map(|r| r.amount).sum()
     }
 
@@ -220,7 +222,7 @@ impl Crown {
         i64::from(cargo.quantity_of(warehouse_holder(self.mine as i32), item))
     }
 
-    fn dug(&self) -> i64 {
+    pub fn dug(&self) -> i64 {
         let r = self.sim.world().get::<MiningRights>();
         r.dug[r.row(self.mine).expect("a right")]
     }
@@ -275,7 +277,7 @@ impl Crown {
     }
 
     /// The market of the capital holds these units of the mine at this price and no other metal.
-    fn offer(&mut self, item: i32, price: i64, units: i32) -> usize {
+    pub fn offer(&mut self, item: i32, price: i64, units: i32) -> usize {
         let capital = self.capital();
         let market = self.sim.context().services.get::<NodeTable>().core[capital] as usize;
         let mut metals = Vec::new();
@@ -736,9 +738,8 @@ fn own_and_noble_lots(own: i64, noble: i32) -> (Crown, usize, Account) {
     let cell = crown.offer(mid, 7_000, 1);
     let mine = Account::Facility(crown.mine as i32);
     let ctx = crown.sim.context_mut();
-    ctx.world
-        .get_mut::<MarketStore>()
-        .withdraw_owned(cell, mine, 1);
+    let market = ctx.world.get_mut::<MarketStore>();
+    market.withdraw_owned(cell, mine, 1);
     assert_eq!(offer_bullion_lots(ctx, crown.nation, SOLITH, own), own);
     assert!(consign_sovereign(ctx, cell, house, noble, 7_000));
     (crown, cell, house)
@@ -752,10 +753,8 @@ fn mint_does_not_buy_its_own_lots() {
     crown.bid();
     assert_eq!(crown.units_bought(crown.solith(Mid)), 5);
     assert!(crown.payments().iter().all(|r| r.payee == house));
-    assert_eq!(
-        (crown.paid(), purse(&crown) - before),
-        (5 * 7_000, 5 * 7_000)
-    );
+    let got = purse(&crown) - before;
+    assert_eq!((crown.paid(), got), (5 * 7_000, 5 * 7_000));
     let own = Account::BankReserve(crown.nation as i32);
     let markets = crown.sim.world().get::<MarketStore>();
     assert_eq!(markets.owned_by(cell, own), 10);
@@ -914,7 +913,7 @@ fn start_bullion_shows_no_gain() {
 
 /// A crown that lacks `gap` coins of bullion and may spend `coins`, with every market's forecast
 /// at its least.
-fn slack_market(gap: i64, coins: i64) -> Crown {
+pub(crate) fn slack_market(gap: i64, coins: i64) -> Crown {
     let mut crown = crown(&[]);
     crown.set_gap(gap);
     crown.set_spendable(coins);
@@ -944,7 +943,8 @@ impl Crown {
 
     fn shares(&self) -> BTreeMap<usize, i64> {
         let ctx = self.sim.context();
-        crown_shares(&ctx.world, &ctx.services, &self.allowances())
+        let budget = preempt_budget(&ctx.world, &ctx.services);
+        crown_shares(&ctx.world, &ctx.services, &self.allowances(), &budget)
     }
 }
 

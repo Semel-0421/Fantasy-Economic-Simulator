@@ -245,7 +245,6 @@ fn part7(c: &mut SimulationConfig) {
     c.hedge_floor = Fx::from_permille(850);
     c.hedge_fee = Fx::ZERO;
     c.hedge_fall = Fx::from_permille(150);
-    c.hedge_fall_chance = Fx::from_permille(300);
     c.hedge_bank_share = Fx::from_permille(100);
     c.order_expiry_weeks = 52;
     c.forecast_enabled = false;

@@ -59,6 +59,7 @@ pub mod places;
 pub mod player;
 pub mod policy;
 pub mod policy_system;
+pub mod price_swing;
 pub mod private_banks;
 pub mod production;
 pub mod purses;

@@ -33,4 +33,7 @@ whole_number_rules! {
     /// How fast bound people become free where the figure is 0 and where it is 1,000.
     migration_pace_least_permille: i64 = 500, 0..=10_000, "migration.pace_least_permille";
     migration_pace_most_permille: i64 = 2000, 0..=10_000, "migration.pace_most_permille";
+    /// How many times the swings of a trip's weeks a price is feared to fall, and the most.
+    hedge_swing_factor: i64 = 2, 0..=1000, "merchants.hedge_swing_factor";
+    hedge_chance_max_permille: i64 = 500, 0..=1000, "merchants.hedge_chance_max_permille";
 }

@@ -32,7 +32,7 @@ impl Firm {
         let cities = [first, first + 1];
         let config = SimulationConfig::defaults();
         let people = MigrationState::new(&nodes, 1, &config);
-        let mut books = Discontent::new(&people);
+        let mut books = Discontent::new(&people, Vec::new());
         for (city, figure) in cities.into_iter().zip(figures) {
             books.figure[city as usize] = figure;
         }

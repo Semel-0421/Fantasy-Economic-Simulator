@@ -16,6 +16,7 @@ mod job_facility;
 mod job_freight;
 mod job_orders;
 mod job_requests;
+mod job_risk;
 mod job_sales;
 mod job_search;
 mod job_trip;

@@ -113,6 +113,7 @@ mod policy_commands;
 mod prehistory;
 mod preview_equals_applied;
 mod price_gap_band;
+mod price_risk;
 mod private_banks_events;
 mod private_banks_founding;
 mod private_banks_fund;

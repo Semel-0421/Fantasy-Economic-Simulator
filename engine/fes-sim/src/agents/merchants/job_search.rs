@@ -197,13 +197,14 @@ impl DetailedJob<'_> {
         self.x.node_values = memo;
     }
 
-    /// A group with no cargo takes its best request when that beats its best free load.
+    /// A group with no cargo takes its best request when that beats its best free load, which has
+    /// a price to fear for.
     fn took_a_request(&mut self, a: usize, search: &TripSearch) -> bool {
         if self.has_cargo(a) {
             return false;
         }
         match self.weigh_requests_with(a, search) {
-            Some(pick) if pick.score > search.score => self.take_request(a, &pick),
+            Some(pick) if pick.score > self.score_at_risk(a, search) => self.take_request(a, &pick),
             _ => false,
         }
     }

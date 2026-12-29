@@ -454,35 +454,30 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
 }
 
 /// With bare shelves of preserved food its whole group is wanted fresh, so a short town posts for
-/// the fresh good and never for the preserved one.
+/// the fresh good and never for the preserved one. It reads the wishes of the week before: the
+/// shelves of its own week settle them anew after it has posted.
 #[test]
 fn a_town_does_not_ask_for_a_preserved_good_nobody_wishes_for() {
     let mut sim = started(&SHORT);
     common::quiet_merchants(&mut sim);
     let db = std::sync::Arc::clone(&sim.context().services.database);
     fund_houses(&mut sim, 1_000_000);
-    let wanted = |sim: &Simulation, node: i32, good: i32| {
-        let markets = sim.world().get::<MarketStore>();
-        let cell = markets.try_find_cell(node as usize, good).unwrap();
-        let groups = sim.world().get::<FreshGroups>();
-        groups.portion(cell).map(|part| part.necessity)
-    };
     let (mut fresh, mut unwanted) = (0, 0);
     for _ in 0..4 {
-        sim.step().unwrap();
-        for q in town_requests(&sim)
-            .iter()
-            .filter(|q| q.posted == sim.turn() - 1)
-        {
-            let part = wanted(&sim, q.node, q.good);
-            assert_ne!(part, Some(0), "{}", db.goods[q.good as usize].base_key);
-            fresh += i32::from(part.is_some());
-        }
-        let markets = sim.world().get::<MarketStore>();
+        let cells = 0..sim.world().get::<MarketStore>().cell_count();
         let groups = sim.world().get::<FreshGroups>();
-        unwanted += (0..markets.cell_count())
-            .filter(|&c| groups.portion(c).is_some_and(|part| part.necessity == 0))
-            .count();
+        let needs = cells.map(|c| groups.portion(c).map(|part| part.necessity));
+        let needs: Vec<Option<i64>> = needs.collect();
+        unwanted += needs.iter().filter(|&&need| need == Some(0)).count();
+        sim.step().unwrap();
+        let posted = town_requests(&sim).into_iter();
+        for q in posted.filter(|q| q.posted == sim.turn() - 1) {
+            let markets = sim.world().get::<MarketStore>();
+            let cell = markets.try_find_cell(q.node as usize, q.good).unwrap();
+            let need = needs[cell];
+            assert_ne!(need, Some(0), "{}", db.goods[q.good as usize].base_key);
+            fresh += i32::from(need.is_some());
+        }
     }
     assert!(
         fresh > 0 && unwanted > 0,

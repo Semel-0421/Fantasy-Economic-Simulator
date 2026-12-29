@@ -3,11 +3,13 @@ use super::employment_tests::SentByFacility;
 use super::*;
 use crate::agents::cargo::warehouse_holder;
 use crate::agents::groups::KIND_GUILD;
+use crate::agents::intermediation::tax_books::accrue_week;
 use crate::agents::regional_guilds::{guild_region, member_of, trade_of};
 use crate::agents::requests::least::enter;
 use crate::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
 use crate::agents::FacilityTable;
 use crate::stats::transfer;
+use crate::testing::company_tax::{put_under_company, revenue_and_fees};
 use fes_core::GoodId;
 
 const MAKER: Account = SentByFacility::OWNER;
@@ -76,6 +78,28 @@ fn a_makers_own_load_fills_the_entry_where_it_arrives() {
             assert_eq!(sent.delivered(), shelf, "{detail:?} {is_its_guild}");
         }
     }
+}
+
+/// The order books what is left after the luxury tax, so company tax deducts nothing more for it.
+#[test]
+fn company_tax_of_a_load_counts_the_luxury_tax_once() {
+    let mut sent = SentByFacility::new(SimDetail::Detailed);
+    let place = sent.rig.destinations[0];
+    let ctx = sent.rig.sim.context_mut();
+    put_under_company(ctx, MAKER);
+    let guild = guild_of_maker(ctx);
+    order(ctx, place, guild);
+    let mut booked = (0, 0);
+    for turn in 1..=3 {
+        sent.rig.run(turn);
+        let ctx = sent.rig.sim.context_mut();
+        ctx.world.get_mut::<SimClock>().turn = turn;
+        accrue_week(&mut ctx.world, ctx.services.get::<NodeTable>());
+        let week = revenue_and_fees(&ctx.world, MAKER, turn);
+        booked = (booked.0 + week.0, booked.1 + week.1);
+    }
+    assert_eq!(answer(&sent.rig), ANSWERED);
+    assert_eq!(booked, (ANSWERED.1, 0));
 }
 
 /// The same with a carrier that carries for a fee.

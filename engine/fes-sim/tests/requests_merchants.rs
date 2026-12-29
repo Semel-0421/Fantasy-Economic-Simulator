@@ -13,7 +13,7 @@ use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
 use fes_sim::Simulation;
 
 const NO_DIVIDENDS: &str = "facility.dividend_permille,0";
-const UNITS: i64 = 20;
+pub(crate) const UNITS: i64 = 20;
 const MERCHANT_HOLDER_BASE: i32 = 2 << 28;
 
 pub(crate) struct Scene {

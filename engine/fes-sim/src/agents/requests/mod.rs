@@ -24,6 +24,8 @@ pub mod town;
 
 #[cfg(test)]
 mod lookup_tests;
+#[cfg(test)]
+mod tax_tests;
 
 use crate::world::{Component, EditUndo, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};

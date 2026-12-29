@@ -409,12 +409,10 @@ impl DetailedJob<'_> {
             Poster::Facility(f) => deliverable.min(self.s.input_store.room_under(u(f), q.good)),
             Poster::Town(_) => self.consign_to_town(q.node, q.good, deliverable),
         };
-        let mut coins = self.s.board.deliver(lot.request, units);
+        let coins = self.s.board.deliver(lot.request, units);
         let delivered = self.remove_cargo(a, q.good, units);
         let merchant = Self::merchant(a);
-        let escrow = Account::RequestEscrow(crate::agents::requests::request_id(q.poster, q.good));
-        let entry = self.entry(escrow, merchant, coins, TransferKind::Purchase);
-        let paid = self.s.transfer_from_detached(entry, &mut coins);
+        let paid = self.pay_seller(&q, merchant, coins);
         let mut count = 0;
         let mut allocated = 0;
         for lot in delivered {

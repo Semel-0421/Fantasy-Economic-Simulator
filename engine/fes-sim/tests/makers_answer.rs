@@ -198,8 +198,16 @@ impl Works {
         ours.map(|entry| entry.amount).sum()
     }
 
+    fn tax(&self) -> i64 {
+        let escrow = Account::RequestEscrow(request_id(Poster::Town(self.node), self.good));
+        let records = self.sim.world().journal.records().iter();
+        let taxes = records.filter(|r| (r.payer, r.kind) == (escrow, TransferKind::Tax));
+        taxes.map(|entry| entry.amount).sum()
+    }
+
+    /// What the order of the town paid for goods, the tax included.
     fn sold(&self) -> i64 {
-        self.paid(Poster::Town(self.node), TransferKind::Purchase)
+        self.paid(Poster::Town(self.node), TransferKind::Purchase) + self.tax()
     }
 
     /// The forecast asks for this share of full output of all that is made at the place.
@@ -233,6 +241,23 @@ fn a_member_fills_the_order_before_the_shelf() {
     assert_eq!(works.on_shelf(works.account(), works.good), 20);
     assert_eq!(works.on_shelf(works.town(), works.good), 30);
     assert_eq!(works.open(), 0);
+}
+
+#[test]
+fn the_makers_get_the_rest_when_the_luxury_tax_is_paid() {
+    for (necessity, tax) in [(false, 60), (true, 0)] {
+        let is = |db: &GameDatabase, base: i32| {
+            let good = base as usize * QualityGrade::COUNT;
+            db.goods[good].traits.is_necessity == necessity
+        };
+        let mut works = Works::making(is);
+        works.order(30, 20);
+        works.week(50);
+        assert_eq!((works.sold(), works.tax()), (600, tax));
+        let goods = works.sim.world().journal.goods().iter();
+        let own = goods.filter(|sale| sale.seller == works.account());
+        assert_eq!(own.map(|sale| sale.value).sum::<i64>(), 600 - tax);
+    }
 }
 
 /// The state lays out a farm where the maker works; what it has got of the good.

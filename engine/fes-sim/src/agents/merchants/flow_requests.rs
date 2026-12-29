@@ -3,9 +3,10 @@
 //! (`merchants.flow_permille` and the pooled traits of the source's idle groups), scaled by the
 //! margin of the reward over the cheapest source's price plus transport. The units leave that
 //! source market's real stock and are reserved on the request as a flight; the escrow pays the
-//! source its price when they set off and the rest of the reward stays with the flow, split the way
-//! the flow job splits its margin (wages to the source's households, the rest to the participating
-//! carrier). They arrive after the road travel time (`settle::land_flights`); no bond applies.
+//! source its price when they set off, then the luxury tax, and the rest of the reward stays with
+//! the flow, split the way the flow job splits its margin (wages to the source's households, the
+//! rest to the participating carrier). They arrive after the road travel time
+//! (`settle::land_flights`); no bond applies.
 //!
 //! Requests run before the ordinary flow and take their weight off the same pooled capacity, so
 //! the flow gets what they leave. Only sources on the request's continent fill it, which keeps
@@ -36,6 +37,8 @@ struct Source {
     cell: usize,
     turns: i32,
     price: i64,
+    /// What a unit of the order leaves after the luxury tax.
+    reward: i64,
     margin_raw: i64,
     tolls: Vec<Toll>,
 }
@@ -215,7 +218,8 @@ impl Fill<'_> {
         let price = i64::from(markets.price[cell]);
         let road = self.road(s, q, price)?;
         let toll: i64 = road.tolls.iter().map(|toll| toll.per_unit).sum();
-        let margin_raw = ((q.reward - price - toll) << Fx::FRACTION_BITS) - road.unit_raw;
+        let reward = q.reward - self.luxury_tax(q, q.reward).0;
+        let margin_raw = ((reward - price - toll) << Fx::FRACTION_BITS) - road.unit_raw;
         if margin_raw <= 0 || margin_raw < self.pool.min_margin[n] * price {
             return None;
         }
@@ -224,9 +228,14 @@ impl Fill<'_> {
             cell,
             turns,
             price,
+            reward,
             margin_raw,
             tolls: road.tolls,
         })
+    }
+
+    fn luxury_tax(&self, q: &Request, coins: i64) -> (i64, Account) {
+        q.luxury_tax(&self.ctx.world, &self.ctx.services, coins)
     }
 
     /// The charges along the way of the table from `s` to the request's node; `None` when there is
@@ -306,7 +315,7 @@ impl Fill<'_> {
             let licensed = Fx::from_permille(i64::from(config.licensed_merchant_permille)).raw();
             share = (share * i128::from(licensed)) >> Fx::FRACTION_BITS;
         }
-        let den = i128::from(q.reward) << (2 * Fx::FRACTION_BITS);
+        let den = i128::from(source.reward) << (2 * Fx::FRACTION_BITS);
         let want = (i128::from(q.open) * share * i128::from(source.margin_raw) + den - 1) / den;
         let mut qty = (want.min(i128::from(i64::MAX)) as i64)
             .min(q.open)
@@ -335,6 +344,10 @@ impl Fill<'_> {
         let turn = self.ctx.turn();
         let wage_raw = self.ctx.services.database.config.merchant_flow_wage.raw();
         let continent = self.ctx.services.get::<NodeTable>().continent[source.node as usize];
+        let coins = qty * q.reward;
+        // `q` is a copy: an earlier source may have drawn on the account since.
+        let tax = self.luxury_tax(&self.board.requests()[r], coins);
+        let (margin, wage) = freight_margin(source, qty, coins - tax.0, wage_raw);
         let w = &mut self.ctx.world;
         let market = w.get_mut::<MarketStore>();
         let market_node = market.market_for_cell(cell);
@@ -345,7 +358,6 @@ impl Fill<'_> {
         let carrier_group = owner_group(w, carrier);
         let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
         let mut balance = 0;
-        let (margin, wage) = freight_margin(q, source, qty, wage_raw);
         let internal_freight =
             buyer_group.is_some() && buyer_group == carrier_group && margin > wage;
         for fill in fills {
@@ -403,15 +415,16 @@ impl Fill<'_> {
                     .note_player_sale_costs([(units, fill.sale_cost())]);
             }
         }
+        pay_tax(w, escrow, tax, &mut balance, turn);
         pay_tolls(w, source, qty, escrow, &mut balance, turn);
         pay_wage_and_fee(w, source.node, escrow, carrier, wage, &mut balance, turn);
     }
 }
 
-/// What the reward leaves after the source price and tolls, and the wage taken from it.
-fn freight_margin(q: &Request, source: &Source, qty: i64, wage_raw: i64) -> (i64, i64) {
+/// What the taxed reward leaves after the source price and tolls, and the wage taken from it.
+fn freight_margin(source: &Source, qty: i64, reward: i64, wage_raw: i64) -> (i64, i64) {
     let tolls: i64 = source.tolls.iter().map(|toll| toll.per_unit * qty).sum();
-    let margin = (q.reward - source.price) * qty - tolls;
+    let margin = reward - source.price * qty - tolls;
     let wage =
         Fx::mul_int_clamped(Fx::mul_int_clamped(qty, source.margin_raw), wage_raw).clamp(0, margin);
     (margin, wage)
@@ -460,6 +473,23 @@ fn carry_group_basis(
             tax: basis.carried_tax(group, carried, carried, book - value),
         })
     })
+}
+
+fn pay_tax(
+    w: &mut WorldState,
+    escrow: Account,
+    (amount, state): (i64, Account),
+    balance: &mut i64,
+    turn: i32,
+) {
+    let record = Record {
+        payer: escrow,
+        payee: state,
+        amount,
+        kind: TransferKind::Tax,
+        turn,
+    };
+    assert_eq!(transfer_from_buffer(w, record, balance), amount);
 }
 
 fn pay_tolls(

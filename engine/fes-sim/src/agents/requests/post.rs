@@ -84,7 +84,7 @@ impl System for RequestSystem {
         ctx.timed("requests/land_flights", |ctx| {
             settle::land_flights(&mut ctx.world, turn);
             if ctx.player_started() {
-                player::deliver_player_lot(&mut ctx.world, turn);
+                player::deliver_player_lot(&mut ctx.world, &ctx.services, turn);
             }
         });
         ctx.timed("requests/sweep", |ctx| {

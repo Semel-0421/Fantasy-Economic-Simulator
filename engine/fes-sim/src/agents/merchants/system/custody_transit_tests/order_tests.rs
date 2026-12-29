@@ -5,13 +5,15 @@ use crate::agents::cargo::warehouse_holder;
 use crate::agents::groups::KIND_GUILD;
 use crate::agents::regional_guilds::{guild_region, member_of, trade_of};
 use crate::agents::requests::least::enter;
-use crate::agents::requests::{NewRequest, Poster, RequestBoard};
+use crate::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
 use crate::agents::FacilityTable;
 use crate::stats::transfer;
 use fes_core::GoodId;
 
 const MAKER: Account = SentByFacility::OWNER;
 const REWARD: i64 = 50;
+/// All is brought, and a tenth of the reward is luxury tax.
+const ANSWERED: (i64, i64, i64) = (0, 45, 5);
 
 /// The guild of facility 0, which its region may lack.
 fn guild_of_maker(ctx: &mut SimContext) -> i32 {
@@ -44,19 +46,24 @@ fn order(ctx: &mut SimContext, (node, good): (i32, i32), guild: i32) {
     enter(world, new, guild, &[(payer, REWARD)]).expect("a paid order");
 }
 
-/// The units still wanted and the coins facility 0 got for the others.
-fn answer(rig: &DispatchRig) -> (i64, i64) {
+/// The units still wanted, the coins facility 0 got for the others, and the luxury tax on them.
+fn answer(rig: &DispatchRig) -> (i64, i64, i64) {
     let world = rig.sim.world();
+    let q = world.get::<RequestBoard>().requests()[0];
+    let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
     let entries = world.journal.records().iter();
-    let pay = entries.filter(|entry| (entry.payee, entry.kind) == (MAKER, TransferKind::Purchase));
-    let open = world.get::<RequestBoard>().requests()[0].open;
-    (open, pay.map(|entry| entry.amount).sum())
+    let paid = entries.filter(|entry| entry.payer == escrow);
+    let of = |kind| {
+        let entries = paid.clone().filter(move |entry| entry.kind == kind);
+        entries.map(|entry| entry.amount).sum()
+    };
+    (q.open, of(TransferKind::Purchase), of(TransferKind::Tax))
 }
 
 #[test]
 fn a_makers_own_load_fills_the_entry_where_it_arrives() {
     for detail in [SimDetail::Detailed, SimDetail::Aggregate] {
-        for (is_its_guild, answered, shelf) in [(true, (0, REWARD), 1), (false, (1, 0), 2)] {
+        for (is_its_guild, answered, shelf) in [(true, ANSWERED, 1), (false, (1, 0, 0), 2)] {
             let mut sent = SentByFacility::new(detail);
             let place = sent.rig.destinations[0];
             let ctx = sent.rig.sim.context_mut();
@@ -107,7 +114,7 @@ fn a_makers_carried_load_fills_the_entry_where_it_arrives() {
     for turn in 1..=4 {
         rig.run(turn);
     }
-    assert_eq!(answer(&rig), (0, REWARD));
+    assert_eq!(answer(&rig), ANSWERED);
     let markets = rig.sim.world().get::<MarketStore>();
     let cell = markets.try_find_cell(destination as usize, good).unwrap();
     assert_eq!(markets.owned_by(cell, MAKER), 1);

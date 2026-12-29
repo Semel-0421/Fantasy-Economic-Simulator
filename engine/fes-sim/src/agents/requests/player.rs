@@ -4,6 +4,7 @@
 use super::{lots::Lot, settle, Request, RequestBoard};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::player::PlayerState;
+use crate::context::Services;
 use crate::stats::{record_goods, Account, GoodsRecord, TransferKind};
 use crate::world::WorldState;
 
@@ -42,9 +43,9 @@ pub fn refusal(world: &WorldState, turn: i32) -> Option<&'static str> {
 }
 
 /// Delivers the player's lot when the player stands at the poster's node before the deadline with
-/// the whole lot in the cart (`refusal`): the poster takes the goods, the escrow pays the player and the bond
-/// comes back. A poster that cannot take the goods (a full store) leaves the lot standing.
-pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
+/// the whole lot in the cart (`refusal`): the poster takes the goods, the escrow pays the player, less
+/// the luxury tax, and the bond comes back. A poster that cannot take the goods (a full store) leaves the lot standing.
+pub fn deliver_player_lot(world: &mut WorldState, services: &Services, turn: i32) {
     let Some((lot, q)) = lot_at_poster(world, turn) else {
         return;
     };
@@ -65,14 +66,7 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
     let back = board
         .end_lot(PLAYER_GROUP, delivery.units, 0)
         .map_or(0, |end| end.back);
-    let escrow = Account::RequestEscrow(super::request_id(q.poster, q.good));
-    settle::pay_detached(
-        world,
-        escrow,
-        player,
-        delivery.coins,
-        TransferKind::Purchase,
-    );
+    let value = settle::pay_seller(world, services, &q, player, delivery.coins);
     settle::pay_detached(
         world,
         Account::request_pending(q.node),
@@ -87,7 +81,7 @@ pub fn deliver_player_lot(world: &mut WorldState, turn: i32) {
             buyer: settle::poster_account(q.poster, q.payer),
             good: q.good,
             qty: delivery.units,
-            value: delivery.coins,
+            value,
             turn,
         },
     );

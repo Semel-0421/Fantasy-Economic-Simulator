@@ -6,12 +6,14 @@ use fes_sim::agents::bond_desk::{allotment, offers_of};
 use fes_sim::agents::credit_system::BOND_PLAYER_HOLDER;
 use fes_sim::agents::credit_system::{self, state_room, state_service_due};
 use fes_sim::agents::dispositions::{Dispositions, Ruling};
+use fes_sim::agents::groups::{KIND_POSTAL_BANK, KIND_TRADE_BANK};
 use fes_sim::agents::local_rule::LocalRule;
 use fes_sim::agents::private_banks::fund::FundTable;
 use fes_sim::agents::private_banks::PrivateBanks;
 use fes_sim::agents::{BankState, BondOffers, BondTable, GroupTable, PurseState};
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal::Fiscal;
+use fes_sim::economy::national_credibility::keep_level;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
@@ -388,18 +390,35 @@ pub fn continent_of(sim: &Simulation, nation: usize) -> usize {
 /// Moves the coins of every buyer of the nation's bonds, its groups and funds, to the test's own
 /// account: the desk then has room and no buyer.
 pub fn drain_buyers(sim: &mut Simulation, nation: usize) {
-    let groups = {
-        let world = sim.world();
-        let groups = world.get::<GroupTable>();
-        let float = &world.get::<PurseState>().node_float;
-        let here = |g: &usize| float[groups.node[*g] as usize] == nation as i32;
-        let here = (0..groups.count()).filter(here);
-        here.map(|g| (Account::Group(g as i32), groups.cash[g]))
-            .collect()
-    };
+    let cash = &sim.world().get::<GroupTable>().cash;
+    let groups = groups_in(sim.world(), nation).into_iter();
+    let groups = groups.map(|g| (Account::Group(g as i32), cash[g]));
+    let groups = groups.collect();
     drain(&mut sim.context_mut().world, nation, groups);
     drain_funds(&mut sim.context_mut().world, nation);
     assert_eq!(desk_room(sim, nation), 0, "no buyer");
+}
+
+/// The nation's groups, its banks apart, keep what the groups' rule leaves them; what they could offer
+/// for bonds or entrust goes to the test's own account.
+pub fn without_spare_coins(sim: &mut Simulation, nation: usize) {
+    let config = &sim.context().services.database.config;
+    let (world, groups) = (sim.world(), sim.world().get::<GroupTable>());
+    let is_bank = |g: usize| matches!(groups.kind[g], KIND_POSTAL_BANK | KIND_TRADE_BANK);
+    let here = groups_in(world, nation).into_iter();
+    let spare = here.filter(|&g| !is_bank(g)).map(|g| {
+        let spare = groups.cash[g] - keep_level(world, config, g);
+        (Account::Group(g as i32), spare)
+    });
+    let spare = spare.collect();
+    drain(&mut sim.context_mut().world, nation, spare);
+}
+
+fn groups_in(world: &fes_sim::WorldState, nation: usize) -> Vec<usize> {
+    let groups = world.get::<GroupTable>();
+    let float = &world.get::<PurseState>().node_float;
+    let here = |g: &usize| float[groups.node[*g] as usize] == nation as i32;
+    (0..groups.count()).filter(here).collect()
 }
 
 /// The nation's funds offer nothing: their coins go to the test's own account.

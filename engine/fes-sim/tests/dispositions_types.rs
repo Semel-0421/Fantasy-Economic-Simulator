@@ -16,6 +16,13 @@ fn types(sim: &Simulation) -> &Dispositions {
     sim.world().get::<Dispositions>()
 }
 
+/// The first guild of the merchants (`crafts` false) or of a trade.
+fn guild(sim: &Simulation, crafts: bool) -> i32 {
+    let groups = sim.world().get::<GroupTable>();
+    let of = |&g: &usize| groups.kind[g] == KIND_GUILD && (groups.category[g] >= 0) == crafts;
+    (0..groups.count()).find(of).expect("a guild") as i32
+}
+
 fn load(sim: &Simulation) -> Simulation {
     let services = &sim.context().services;
     let (db, map) = (&services.database, &services.map);
@@ -34,8 +41,7 @@ fn shares_that_do_not_sum_to_1000_are_refused() {
 #[test]
 fn types_come_back_from_a_save_and_are_not_drawn_again() {
     let mut sim = build_sample(&[]);
-    let guild = sim.world().get::<GroupTable>().kind.iter();
-    let guild = guild.clone().position(|&kind| kind == KIND_GUILD).unwrap() as i32;
+    let guild = guild(&sim, false);
     let other = 1 - types(&sim).style(guild).unwrap();
     let world = &mut sim.context_mut().world;
     world.get_mut::<Dispositions>().set_style(guild, other);
@@ -78,6 +84,7 @@ fn every_kind_with_a_choice_is_drawn_within_its_types() {
     for (group, &kind) in groups.kind.iter().enumerate() {
         let style = types.style(group as i32);
         match kind {
+            KIND_GUILD if groups.category[group] >= 0 => assert_eq!(style, None, "a craft guild"),
             KIND_WHOLESALER | KIND_GUILD => assert!(style.unwrap() < 2, "{kind}"),
             KIND_TRADE_BANK => assert!(style.unwrap() < 3),
             KIND_COMPANY | KIND_POSTAL_BANK => assert_eq!(style, None, "{kind}"),
@@ -113,10 +120,15 @@ fn the_view_hides_styles_of_firms() {
     }
     assert!(line(dealer).unwrap().style.is_some());
     let groups = sim.world().get::<GroupTable>();
-    for kind in [KIND_TRADE_BANK, KIND_GUILD] {
-        let group = groups.kind.iter().position(|&k| k == kind).unwrap();
-        assert!(line(group as i32).unwrap().style.is_some(), "{kind}");
+    let bank = groups
+        .kind
+        .iter()
+        .position(|&k| k == KIND_TRADE_BANK)
+        .unwrap() as i32;
+    for group in [bank, guild(&sim, false)] {
+        assert!(line(group).unwrap().style.is_some(), "{group}");
     }
+    assert_eq!(line(guild(&sim, true)), None, "a craft guild has no style");
     let company = groups.kind.iter().position(|&k| k == KIND_COMPANY).unwrap();
     assert_eq!(line(company as i32), None, "a company has no style to hide");
 }
@@ -153,23 +165,24 @@ fn a_style_its_kind_does_not_have_is_refused_at_load() {
     groups.add_wholesaler(groups.node[0]);
     let kinds = groups.kind.clone();
     let row = |kind| kinds.iter().position(|&k| k == kind).unwrap() as i32;
+    let guilds = [false, true].map(|crafts| guild(&sim, crafts));
     let services = std::sync::Arc::clone(&sim.context().services.database);
     let map = std::sync::Arc::clone(&sim.context().services.map);
     let loads = |sim: &Simulation| {
         Simulation::load((*services).clone(), (*map).clone(), &sim.save()).is_ok()
     };
-    for (kind, last) in [
-        (KIND_WHOLESALER, 1),
-        (KIND_GUILD, 1),
-        (KIND_TRADE_BANK, 2),
-        (KIND_COMPANY, NO_TYPE),
+    for (group, last) in [
+        (row(KIND_WHOLESALER), 1),
+        (guilds[0], 1),
+        (guilds[1], NO_TYPE),
+        (row(KIND_TRADE_BANK), 2),
+        (row(KIND_COMPANY), NO_TYPE),
     ] {
-        let group = row(kind);
         let own = types(&sim).style.clone();
         for (style, sound) in [(last, true), (2, last == 2), (0, last != NO_TYPE)] {
             let world = &mut sim.context_mut().world;
             world.get_mut::<Dispositions>().set_style(group, style);
-            assert_eq!(loads(&sim), sound, "kind {kind}, style {style}");
+            assert_eq!(loads(&sim), sound, "group {group}, style {style}");
         }
         sim.context_mut().world.get_mut::<Dispositions>().style = own;
     }

@@ -6,7 +6,7 @@ use super::support::{
 use crate::agents::asset_prices::asking_price;
 use crate::agents::eras::founding::{best_start, method_turn, NewWorkshop, Start};
 use crate::agents::eras::has_inputs_for;
-use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
+use crate::agents::facilities::{founding, FacilityTable, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::finance::IncomeTaxState;
 use crate::agents::groups::{GroupTable, KIND_COMPANY};
 use crate::agents::guidance::GuidanceSignal;
@@ -510,9 +510,9 @@ impl Command for RepurposeFacility {
         // Change of use resets the level; the remaining old building is not appraised.
         ctx.world.facility_basis.reset(f);
         let turn = ctx.turn();
-        let facilities = ctx.world.get_mut::<FacilityTable>();
-        facilities.change_use(f, def.index, start.method.era);
-        facilities.method_turn[f] = method_turn(def, start.method, turn);
+        let method = start.method;
+        founding::change_use(&mut ctx.world, &ctx.services, f, def.index, method.era);
+        ctx.world.get_mut::<FacilityTable>().method_turn[f] = method_turn(def, method, turn);
         let (workshop, coins) = (Account::Facility(self.facility), start.first.total());
         if coins > 0 {
             transfer(

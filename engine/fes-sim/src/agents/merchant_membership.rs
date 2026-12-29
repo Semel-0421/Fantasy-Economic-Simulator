@@ -1,13 +1,14 @@
 //! `agents.merchant_membership` (C# `MerchantMembershipSystem`, DEC-086): each year a group not in
-//! an association may join the richest guild of its home's city, else the richest company of its
+//! an association may join the merchant guild of its home's region, else the richest company of its
 //! nation. Members pay a yearly fee on cash above their starting cash, and the association tops up
 //! a member running short from a share of its own cash.
 use super::facilities::OWNER_NPC;
 use super::finance::IncomeTaxState;
-use super::groups::{city_of, GroupTable, KIND_COMPANY, KIND_GUILD};
+use super::groups::{GroupTable, KIND_COMPANY, KIND_GUILD};
 use super::intermediation::hiring::payroll_employer;
 use super::merchants::{capital_start, AgentTable};
 use super::orders::MerchantTripStats;
+use super::regional_guilds::guild_region;
 use crate::agents::merchants::exits::dormancy::is_dormant;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -106,22 +107,17 @@ impl System for MerchantMembershipSystem {
 
 impl MerchantMembershipSystem {
     fn find(&self, groups: &GroupTable, nodes: &NodeTable, home: i32) -> i32 {
-        let city = city_of(nodes, home);
-        let kind = if city >= 0 { KIND_GUILD } else { KIND_COMPANY };
-        let at = if city >= 0 {
-            city
-        } else {
-            nodes.ancestor_at(home, WorldLevel::Nation)
-        };
-        let mut best = -1i32;
-        for &g in &self.open_at[at as usize] {
-            let gu = g as usize;
-            if groups.kind[gu] == kind && (best < 0 || groups.cash[gu] > groups.cash[best as usize])
-            {
-                best = g;
-            }
-        }
-        best
+        let guild = self.richest(groups, KIND_GUILD, guild_region(nodes, home));
+        let nation = nodes.ancestor_at(home, WorldLevel::Nation);
+        let association = guild.or_else(|| self.richest(groups, KIND_COMPANY, nation));
+        association.unwrap_or(-1)
+    }
+
+    /// The first of the richest open groups of a kind at a node.
+    fn richest(&self, groups: &GroupTable, kind: u8, node: i32) -> Option<i32> {
+        let open = self.open_at.get(node as usize)?.iter().copied();
+        let of_kind = open.filter(|&g| groups.kind[g as usize] == kind);
+        of_kind.max_by_key(|&g| (groups.cash[g as usize], std::cmp::Reverse(g)))
     }
 
     fn list_open_groups(&mut self, groups: &GroupTable, node_count: usize) {
@@ -130,8 +126,8 @@ impl MerchantMembershipSystem {
             list.clear();
         }
         for g in 0..groups.count() {
-            let kind = groups.kind[g];
-            if groups.is_player[g] == 0 && (kind == KIND_GUILD || kind == KIND_COMPANY) {
+            let joined = groups.is_merchant_guild(g) || groups.kind[g] == KIND_COMPANY;
+            if groups.is_player[g] == 0 && joined {
                 self.open_at[groups.node[g] as usize].push(g as i32);
             }
         }
@@ -198,9 +194,7 @@ mod tests {
         let nodes = ctx.services.get::<NodeTable>();
         let rows: Vec<_> = (0..agents.count())
             .filter(|&row| {
-                agents.owner[row] == OWNER_NPC
-                    && city_of(nodes, agents.home[row]) >= 0
-                    && payroll_employer(&ctx.world, row as i32).is_none()
+                agents.owner[row] == OWNER_NPC && payroll_employer(&ctx.world, row as i32).is_none()
             })
             .take(2)
             .collect();
@@ -212,11 +206,11 @@ mod tests {
             ctx.world
                 .get_mut::<GroupTable>()
                 .add(KIND_TRADING_COMPANY, home, -1, 0, false);
-        let city = city_of(nodes, home);
+        let region = guild_region(nodes, home);
         let association = ctx
             .world
             .get_mut::<GroupTable>()
-            .add(KIND_GUILD, city, -1, 0, false);
+            .add(KIND_GUILD, region, -1, 0, false);
         let agents = ctx.world.get_mut::<AgentTable>();
         agents.group[member] = company;
         agents.association[member] = association;

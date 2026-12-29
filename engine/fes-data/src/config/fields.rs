@@ -1,8 +1,8 @@
 //! The field list of `SimulationConfig`, in C# declaration order.
 
 use super::{
-    BuildingRules, DispositionRules, EraRules, MerchantExits, ResearchRules, StatutoryShares,
-    TierCadence, WorldLevel,
+    BuildingRules, DispositionRules, EraRules, MerchantExits, RegionalRules, ResearchRules,
+    StatutoryShares, TierCadence, WorldLevel,
 };
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -517,6 +517,7 @@ config_fields! {
     eras: EraRules,
     research: ResearchRules,
     dispositions: DispositionRules,
+    regional: RegionalRules,
     emergency: EmergencyConfig,
     debasement: DebasementConfig,
     hoard: HoardConfig,

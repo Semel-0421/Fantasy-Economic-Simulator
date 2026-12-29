@@ -81,6 +81,7 @@ fn both_files_state_every_number_of_the_dispositions() {
         "guild.undercut",
         "guild.cartel",
         "guild.premium",
+        "guild.merchant",
         "partner.",
         "bank.expander",
         "bank.prudent",

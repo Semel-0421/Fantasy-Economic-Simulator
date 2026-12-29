@@ -2,8 +2,8 @@
 use super::*;
 use crate::agents::credit::{draw_bill, issue_bill, BillTerms};
 use crate::agents::credit_system::CreditSystem;
-use crate::agents::groups::KIND_GUILD;
 use crate::agents::order_system::OrderSystem;
+use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::agents::{BillRoom, FacilityTable, GroupTable, OrderTable, PlayerState, PrivateBanks};
 use crate::economy::markets::player_consign_room;
 use crate::economy::settlement::accrue_storage;
@@ -53,8 +53,10 @@ fn pledged((commission, storage): (i32, i32), units: i32, face: i64, recourse: b
     let facility = sites.iter().position(served).unwrap();
     let node = sites[facility];
     let nation = banks.nation_of(nodes, node) as usize;
+    let region = guild_region(nodes, node);
     let groups = ctx.world.get_mut::<GroupTable>();
-    let guild = groups.add(KIND_GUILD, node, -1, 1_000, false);
+    let guild = GuildIndex::of(groups).merchants(region).unwrap();
+    groups.cash[guild as usize] = 1_000;
     groups.add_wholesaler(node); // the operator, unless the market has one
     let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.group[facility] = guild;

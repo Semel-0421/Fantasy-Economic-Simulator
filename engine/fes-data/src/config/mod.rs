@@ -38,6 +38,7 @@ mod policy;
 mod prices_and_currency;
 mod private_banks;
 mod reader;
+mod regional;
 mod request;
 mod research;
 mod road;
@@ -64,6 +65,7 @@ pub use eras::EraRules;
 pub use fes_core::{TierCadence, WorldLevel};
 pub use fields::SimulationConfig;
 pub use merchant_exits::MerchantExits;
+pub use regional::RegionalRules;
 pub use research::ResearchRules;
 pub use statutory::{LateDebt, StatutoryShares};
 
@@ -194,6 +196,7 @@ impl SimulationConfig {
         self.eras = EraRules::read(r)?;
         self.research = ResearchRules::read(r)?;
         self.dispositions = DispositionRules::read(r)?;
+        self.regional = RegionalRules::read(r)?;
         self.market_commission_permille = r.int(MARKET_COMMISSION_KEY, 0)?;
         if !(0..=1000).contains(&self.market_commission_permille) {
             return Err(DataError::Format(format!(

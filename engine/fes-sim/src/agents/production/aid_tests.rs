@@ -5,7 +5,7 @@ use super::lines::output_cells;
 use super::lines_cache::shared_lines;
 use super::{
     aid_week, ensure_rows, open_aid_week, open_subsidies, refresh_subsidy_rates, run_production,
-    ProductionSystem, Week,
+    seasonal_output, ProductionSystem, Week,
 };
 use crate::agents::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use crate::agents::groups::{HABIT_CUSTOMARY, HABIT_FRUGAL};
@@ -349,6 +349,19 @@ fn nation_cells(sim: &mut Simulation, nation: usize) -> Vec<usize> {
     cells
 }
 
+/// A field is worked whatever room the shelves have; without a coin it buys no aid.
+fn empty_the_fields(sim: &mut Simulation) {
+    let ctx = sim.context_mut();
+    let db = &ctx.services.database;
+    let facilities = ctx.world.get_mut::<FacilityTable>();
+    for f in 0..facilities.count() {
+        let method = db.facilities[facilities.def_index[f] as usize].method(db.era());
+        if seasonal_output(db, &db.recipes[method.recipe]).is_some() {
+            facilities.cash[f] = 0;
+        }
+    }
+}
+
 /// A funded week with aid subsidies on the aided goods and product subsidies on the aidless
 /// ones of every nation but `aided`, so that `aided` pays aid grants only.
 fn funded_week(workers: usize, sizes: Batching, aided: usize, funding: Funding) -> Outcome {
@@ -375,6 +388,7 @@ fn funded_week(workers: usize, sizes: Batching, aided: usize, funding: Funding) 
                 let room = markets.consign_room(cell);
                 assert!(markets.consign_owned(cell, Account::Households(0), room));
             }
+            empty_the_fields(&mut sim);
         }
     }
     let room = left(&sim);

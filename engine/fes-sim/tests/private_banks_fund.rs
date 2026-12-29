@@ -3,7 +3,7 @@ use crate::common;
 
 use common::bank_kit::*;
 use common::banks::{assert_full_reserve, player_at_branch};
-use common::fiscal::drain_buyers;
+use common::fiscal::{drain_buyers, without_spare_coins};
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_core::Fx;
 use fes_data::money::FIRST_FUND_UNIT_PRICE;
@@ -200,6 +200,7 @@ fn a_fund_offers_no_coins_it_has_paid_out() {
 #[test]
 fn a_selling_fund_buys_none_of_its_own_bonds() {
     let mut sim = build_sample(&[]);
+    without_spare_coins(&mut sim, NATION);
     let [postal, trade] = banks(&sim);
     let (seller, rival) = (fund_of(&sim, postal), fund_of(&sim, trade));
     let savers = savers(&mut sim, 2, 1000);

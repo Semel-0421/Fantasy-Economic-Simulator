@@ -94,7 +94,8 @@ pub struct Dispositions {
     /// Per node: how that house rules.
     pub ruling: Vec<u8>,
     /// Per group: thin or stock for a wholesaler; expander, prudent or matcher for a trade bank;
-    /// undercutter or cartel for a guild; cautious, normal or bold for a trading company or carrier.
+    /// undercutter or cartel for a merchant guild, none for a craft guild; cautious, normal or bold
+    /// for a trading company or carrier.
     pub style: Vec<u8>,
 }
 
@@ -126,8 +127,11 @@ impl Dispositions {
 
     /// Whether every group has a style its kind knows, or none; asked after a load.
     pub(crate) fn styles_are_sound(&self, groups: &GroupTable) -> bool {
-        let known = |(&style, &kind): (&u8, &u8)| style >= UNDRAWN || style < types_of(kind);
-        self.style.len() <= groups.count() && self.style.iter().zip(&groups.kind).all(known)
+        let known = |(group, &style): (usize, &u8)| {
+            let chosen = !groups.is_craft_guild(group) && style < types_of(groups.kind[group]);
+            style >= UNDRAWN || chosen
+        };
+        self.style.len() <= groups.count() && self.style.iter().enumerate().all(known)
     }
 
     /// Draws every row added since the last call.
@@ -144,7 +148,8 @@ impl Dispositions {
         for (group, style) in self.style.iter_mut().enumerate() {
             if *style == UNDRAWN {
                 let choice = choice(groups.kind[group], rules);
-                *style = match choice.filter(|_| groups.is_player[group] == 0) {
+                let free = groups.is_player[group] == 0 && !groups.is_craft_guild(group);
+                *style = match choice.filter(|_| free) {
                     Some((stream, shares)) => draw(seed, stream, group as i32, shares),
                     None => NO_TYPE,
                 };

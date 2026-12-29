@@ -571,7 +571,10 @@ fn the_input_store_passes_to_the_owner_with_its_cost() {
     let mut scene = Scene::new();
     let f = scene.f;
     let store = scene.sim.context_mut().world.get_mut::<InputStore>();
-    let good = store.slots(f).iter().find(|s| s.qty > 1).unwrap().good;
+    let slot = store.slots(f).iter().find(|s| s.qty > 1).unwrap();
+    let (good, held) = (slot.good, slot.qty);
+    // A better grade than the recipe's has no cap of its own.
+    store.set_cap(f, good, held);
     store.take(f, good, 2);
     assert_eq!(store.add_with_basis(f, good, 2, Some(COST)), 0);
     let stored = store.held(f, good);

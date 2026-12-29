@@ -148,6 +148,7 @@ mod requests_post;
 mod requests_reward;
 mod requests_town;
 mod research_houses;
+mod research_rights;
 mod road_distance;
 mod royal_vote;
 mod rulers_answer;

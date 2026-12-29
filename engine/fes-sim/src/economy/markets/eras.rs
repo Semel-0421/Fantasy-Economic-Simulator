@@ -3,7 +3,7 @@ use super::MarketStore;
 use crate::agents::eras::TradeState;
 use crate::economy::usual_prices::usual_price;
 use fes_core::GoodId;
-use fes_data::defs::GoodDef;
+use fes_data::defs::{GoodDef, RecipeLine};
 
 impl MarketStore {
     /// Takes over which goods are in trade and what they usually cost; what does not change keeps
@@ -19,6 +19,14 @@ impl MarketStore {
                 self.good_base_demand[good] = self.good_full_demand[good] * i32::from(open);
             }
         }
+    }
+
+    /// What the goods of `lines` usually cost.
+    pub(crate) fn usual_worth(&self, lines: &[RecipeLine]) -> i64 {
+        let worth = |line: &RecipeLine| {
+            i64::from(line.quantity) * i64::from(self.good_usual_price[line.good.0 as usize])
+        };
+        lines.iter().map(worth).sum()
     }
 
     /// Whether the cell's good is not in trade: nobody asks for it and its price stands still.

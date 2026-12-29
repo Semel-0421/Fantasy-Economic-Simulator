@@ -17,9 +17,12 @@ use super::merchants::AgentTable;
 use super::money_ledger::{merchant_settles_at, state_account};
 use super::nobles::{collect_allotted_tax, collect_tax};
 use super::orders::MerchantTripStats;
+use super::production::upkeep::pay_out;
 use super::requests::RequestBoard;
+use super::research::Research;
 use super::share_capital::Desk;
-use super::ContractTable;
+use super::{ContractTable, GroupTable};
+use crate::clock::SimClock;
 use crate::context::{Services, SimContext};
 use crate::economy::HouseholdCash;
 use crate::error::SimError;
@@ -431,6 +434,7 @@ impl Taxer<'_> {
             spent += paid;
             companies += paid;
         }
+        companies += self.collect_on_rights();
         with_books(self.world, |books, facilities, coins, board| {
             books.open_books_except(
                 facilities,
@@ -441,6 +445,27 @@ impl Taxer<'_> {
             )
         });
         (households, companies, spent)
+    }
+
+    /// Groups pay on what their rights brought in the calendar year just ended, less what they paid
+    /// for research, and pass on their share of the rest (era change S5).
+    fn collect_on_rights(&mut self) -> i64 {
+        let year = self.world.get::<SimClock>().year() - 1;
+        let research = self.world.try_get::<Research>();
+        let gains = research.map(|research| research.rights.books.gains(year));
+        let mut taxed = 0;
+        for (group, gain) in gains.into_iter().flatten() {
+            let (groups, g) = (self.world.get::<GroupTable>(), group as usize);
+            let (node, npc) = (groups.node[g], groups.is_player[g] == 0);
+            let paid = self.pay(Account::Group(group), node, gain, npc);
+            taxed += paid;
+            // The player takes out of the company what they want.
+            if npc {
+                let tables = (self.nodes, self.services.get(), &*self.db);
+                pay_out(self.world, tables, g, gain - paid);
+            }
+        }
+        taxed
     }
 
     /// C# `Pay`: as far as the payer's coins go; a merchant's bank pays for it from its claim.

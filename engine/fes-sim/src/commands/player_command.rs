@@ -18,7 +18,9 @@ use super::private_bank::{
     SellBankShare, SendMoneyOrder, SetBankPolicy, SetMainBank,
 };
 use super::requests::{SetFacilityRequests, TakeRequest};
-use super::research::{FoundResearchHouse, RaiseResearchHouse, StartResearch, StopResearch};
+use super::research::{
+    FoundResearchHouse, RaiseResearchHouse, SellRight, StartResearch, StopResearch,
+};
 use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
     TakeUpRight,
@@ -34,6 +36,7 @@ use crate::agents::receipts::ReceiptId;
 use crate::agents::research::Aim;
 use crate::stats::fraud::FraudMethod;
 use crate::world::{Criterion, Way};
+use fes_data::research::TechId;
 
 /// One C# `ICommand` per variant, with the same fields. Ids are dense indices; enum-typed C#
 /// fields (`GuidanceAxis`, `ControlMode`, `PolicyKind`, `AssetMarketKind`, `TradeLicenseKind`) are
@@ -292,6 +295,10 @@ pub enum PlayerCommand {
     StopResearch {
         slot: u8,
     },
+    SellRight {
+        nation: i32,
+        tech: TechId,
+    },
 }
 
 impl PlayerCommand {
@@ -539,6 +546,7 @@ impl PlayerCommand {
             P::RaiseResearchHouse { slot } => Box::new(RaiseResearchHouse { slot }),
             P::StartResearch { slot, aim, years } => Box::new(StartResearch { slot, aim, years }),
             P::StopResearch { slot } => Box::new(StopResearch { slot }),
+            P::SellRight { nation, tech } => Box::new(SellRight { nation, tech }),
             _ => unreachable!("handled by into_command"),
         }
     }
@@ -693,6 +701,7 @@ from_command! {
     RaiseResearchHouse { slot },
     StartResearch { slot, aim, years },
     StopResearch { slot },
+    SellRight { nation, tech },
 }
 
 impl PlayerCommand {

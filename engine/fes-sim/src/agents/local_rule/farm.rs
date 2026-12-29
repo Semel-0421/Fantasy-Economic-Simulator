@@ -11,7 +11,7 @@ use crate::agents::money_ledger::family_at_node;
 use crate::agents::places::{allowed, project_kind};
 use crate::agents::production::first_costs::FirstCosts;
 use crate::agents::production::lines::GoodsUsed;
-use crate::agents::recipe_profit::{RecipeSite, Terms};
+use crate::agents::recipe_profit::RecipeSite;
 use crate::agents::research::may_found;
 use crate::agents::share_capital::{outstanding, ShareIssuer};
 use crate::agents::sites::{can_supply, promised};
@@ -122,7 +122,7 @@ impl<'a> FarmLand<'a> {
         let start = |method: Method| {
             let first = new.first_costs(method)?;
             let recipe = &db.recipes[method.recipe];
-            let gain = self.site().weekly_gain(def, recipe, 1, Terms::PLAIN);
+            let gain = self.site().weekly_gain(def, recipe, 1, new.terms(method));
             Some(Start {
                 method,
                 first,

@@ -121,6 +121,8 @@ pub struct ProductionJob<'a> {
 
     pub cell_produced: &'a mut [i64],
     pub facility_output_wage: &'a mut [i64],
+    /// What all it made in the week usually costs.
+    pub facility_output_worth: &'a mut [i64],
     pub facility_output_capacity: &'a mut [i64],
     pub facility_handed: &'a mut [i64],
     pub idle: &'a mut IdleWeek,
@@ -175,6 +177,7 @@ pub(crate) mod survey;
 mod unsold;
 
 use aid::AidChoice;
+pub(crate) use crop::FullWeek;
 pub use crop::Harvests;
 pub use lack::{FacilityLack, LackBook};
 use survey::CellMarks;
@@ -380,6 +383,7 @@ impl ProductionJob<'_> {
         self.facility_output_capacity[f] = self.idle.capacity[f];
         self.facility_handed[f] = 0;
         self.facility_output_wage[f] = 0;
+        self.facility_output_worth[f] = 0;
         let node = self.facility_node[f] as usize;
         let detailed = self.node_detail[node] == SimDetail::Detailed as u8;
         let output = self.planned_output(f, detailed);
@@ -810,14 +814,13 @@ impl ProductionJob<'_> {
                 false => i64::from(out.taken) + i64::from(out.sent()),
             })
             .sum();
-        self.facility_output_wage[f] = outputs
-            .iter()
-            .map(|out| {
-                let price = self.markets.good_usual_price[out.good as usize];
-                let value = i64::from(out.units) * i64::from(price);
-                Fx::mul_int_clamped(value, self.p.output_wage_raw)
-            })
-            .sum();
+        let (mut worth, mut wage) = (0, 0);
+        for out in &outputs {
+            let made = self.usual_worth(out);
+            worth += made;
+            wage += Fx::mul_int_clamped(made, self.p.output_wage_raw);
+        }
+        (self.facility_output_worth[f], self.facility_output_wage[f]) = (worth, wage);
         let payroll = self.facility_base_wage.get(f).map(|&base| {
             ProductionCost::operating_expense(wages_due(
                 base,

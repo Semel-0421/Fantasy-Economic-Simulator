@@ -116,6 +116,8 @@ pub(crate) struct RecipeSite<'a> {
     services: &'a Services,
     db: &'a GameDatabase,
     turn: i32,
+    /// What no market has a price for yet counts at its usual one.
+    is_guess: bool,
 }
 
 impl<'a> RecipeSite<'a> {
@@ -133,7 +135,13 @@ impl<'a> RecipeSite<'a> {
             services,
             db,
             turn,
+            is_guess: false,
         }
+    }
+
+    /// Counts a good at its usual price where it is not in trade or no market in reach carries it.
+    pub fn guessing(self, is_guess: bool) -> Self {
+        Self { is_guess, ..self }
     }
 
     /// The node of workshop `f` once `f` runs `recipe`.
@@ -191,13 +199,10 @@ impl<'a> RecipeSite<'a> {
         terms: Terms,
         used: impl Fn(Fx) -> Use,
     ) -> Run {
-        let markets = self.world.get::<MarketStore>();
-        let (nodes, roads) = (self.services.get(), self.services.get());
         let cost = |lines: &[RecipeLine]| -> Option<i64> {
-            let price = |good| input_price(nodes, markets, roads, self.node, good);
             lines
                 .iter()
-                .map(|l| Some(i64::from(l.quantity) * price(l.good)?))
+                .map(|l| Some(i64::from(l.quantity) * self.bought_at(l.good)?))
                 .sum()
         };
         let run = |made: Fx| Run {
@@ -235,6 +240,26 @@ impl<'a> RecipeSite<'a> {
         Run { margin, ..run }
     }
 
+    /// What a unit of an input costs there.
+    fn bought_at(&self, good: GoodId) -> Option<i64> {
+        let (nodes, roads) = (self.services.get(), self.services.get());
+        let price = || input_price(nodes, self.world.get(), roads, self.node, good);
+        self.guess(good, || price().is_some()).or_else(price)
+    }
+
+    /// What a unit of an output brings there.
+    fn brings_a_unit(&self, good: GoodId) -> i64 {
+        let guess = self.guess(good, || self.sold_at.find(self.node, good).is_some());
+        guess.unwrap_or_else(|| self.sold_at.net_price(self.node, good))
+    }
+
+    /// The usual price of a good that has no market price yet, if this site counts so.
+    fn guess(&self, good: GoodId, has_market: impl Fn() -> bool) -> Option<i64> {
+        let (markets, id) = (self.world.get::<MarketStore>(), good.0 as usize);
+        let has_price = || markets.good_in_trade[id] != 0 && has_market();
+        (self.is_guess && !has_price()).then(|| i64::from(markets.good_usual_price[id]))
+    }
+
     /// What the outputs of a run as written bring, their wage and royalty paid, and what an aid of
     /// quality adds.
     fn brings(&self, recipe: &RecipeDef, terms: Terms, run: &Run) -> [i64; 2] {
@@ -246,7 +271,7 @@ impl<'a> RecipeSite<'a> {
         let mut output = 0i64;
         let mut gap = 0i64;
         for (line, part) in self.lines_that_sell(recipe, run) {
-            let price = self.sold_at.net_price(self.node, line.good);
+            let price = self.brings_a_unit(line.good);
             output += part.mul_int(i64::from(line.quantity) * price);
             let usual = markets.good_usual_price[line.good.0 as usize];
             let made = part.mul_int(i64::from(line.quantity) * i64::from(usual));
@@ -257,7 +282,7 @@ impl<'a> RecipeSite<'a> {
                     .facility_aided_grade_up
                     .mul_int(i64::from(line.quantity));
                 let higher = GoodId(line.good.0 + 1);
-                let more = self.sold_at.net_price(self.node, higher) - price;
+                let more = self.brings_a_unit(higher) - price;
                 gap += part.mul_int(moved * more);
             }
         }

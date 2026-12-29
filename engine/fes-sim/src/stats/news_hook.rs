@@ -3,7 +3,7 @@ use crate::agents::contract_system::{SupplyContractBroken, SupplyContractSigned}
 use crate::agents::merchants::MerchantBankrupt;
 use crate::agents::migration_system::EmancipationEnacted;
 use crate::agents::production::FacilityBankrupt;
-use crate::agents::research::{EraEntered, NodeFinished};
+use crate::agents::research::{EraEntered, NodeFinished, PatentKept, RightSold};
 use crate::agents::subsidies::SubsidyEnacted;
 use crate::agents::{AgentTable, FacilityTable, GroupTable};
 use crate::economy::coinage::NO_ISSUER;
@@ -39,6 +39,10 @@ fn nation_news(event: &dyn Any) -> Option<(Option<i32>, i32, ArticleKind)> {
         (e.nation, ArticleKind::NodeFinished)
     } else if let Some(e) = event.downcast_ref::<EraEntered>() {
         (e.nation, ArticleKind::EraEntered)
+    } else if let Some(e) = event.downcast_ref::<PatentKept>() {
+        (e.nation, ArticleKind::PatentKept)
+    } else if let Some(e) = event.downcast_ref::<RightSold>() {
+        (e.nation, ArticleKind::RightSold)
     } else {
         let e = event.downcast_ref::<EmergencyEnded>()?;
         (e.nation, ArticleKind::EmergencyEnded)

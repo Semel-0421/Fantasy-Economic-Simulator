@@ -14,7 +14,7 @@ use crate::agents::groups::{
 use crate::agents::investment::{output_scale, repurpose_cost};
 use crate::agents::production::lines::first_source;
 use crate::agents::recipe_profit::{makes, AidUse, RecipeSite, Run, Terms, Use};
-use crate::agents::research::usable;
+use crate::agents::research::{terms_of, usable, Dues, Research};
 use crate::agents::{BondOffers, CreditStats, FacilityTable, GroupTable, PurseState};
 use crate::clock::{SimClock, WEEKS_PER_YEAR};
 use crate::context::{Services, SimContext};
@@ -30,9 +30,6 @@ use fes_data::config::EraRules;
 use fes_data::defs::{FacilityDef, Method, RecipeDef};
 use fes_data::research::TechId;
 use std::cmp::Reverse;
-
-/// Every finished node is free to all as yet, so no right to one still runs.
-const RIGHT_OVER: bool = true;
 
 pub struct MethodReviewSystem;
 
@@ -97,14 +94,10 @@ impl Habit {
         }
     }
 
-    fn terms(self) -> Terms {
-        let aids = match self {
+    fn aids(self) -> AidUse {
+        match self {
             Self::Thrifty => AidUse::Never,
             Self::Calculating | Self::Customary => AidUse::Best,
-        };
-        Terms {
-            aids,
-            ..Terms::PLAIN
         }
     }
 }
@@ -231,7 +224,9 @@ struct Look<'a> {
     f: usize,
     level: i32,
     def: &'a FacilityDef,
-    terms: Terms,
+    aids: AidUse,
+    /// Goods no market has a price for yet count at their usual one.
+    is_guess: bool,
 }
 
 impl<'a> Look<'a> {
@@ -243,8 +238,40 @@ impl<'a> Look<'a> {
             f,
             level: facilities.level[f],
             def: &services.database.facilities[facilities.def_index[f] as usize],
-            terms: habit.terms(),
+            aids: habit.aids(),
+            is_guess: false,
         }
+    }
+
+    /// What it counts on when it runs the method of `era`.
+    fn terms(&self, era: u8) -> Terms {
+        let group = self.world.get::<FacilityTable>().group[self.f];
+        let (db, owner) = (&self.services.database, (group, self.nation()));
+        Terms {
+            aids: self.aids,
+            ..terms_of(Dues::of(self.world, db, (self.def, era), owner))
+        }
+    }
+
+    /// What the method of `tech` brings it a week more than the best other one its owner may use:
+    /// at today's prices and by what the markets take, whether the inputs are at hand or not.
+    fn gain_of_node(&self, tech: TechId) -> i64 {
+        let (world, db) = (self.world, &self.services.database);
+        let facilities = world.get::<FacilityTable>();
+        let (group, runs) = (facilities.group[self.f], facilities.method[self.f]);
+        let is_new = |method: &Method| db.tech(self.def, method.era) == Some(tech);
+        let Some(&new) = self.def.methods.iter().find(|method| is_new(method)) else {
+            return 0;
+        };
+        let today = self.today();
+        let gain = |method: Method| match method.era == runs {
+            true => self.gain(&today),
+            false => self.gain_by(method, &today),
+        };
+        let others = usable(world, db, self.def, group, self.nation());
+        let others = others.into_iter().map(|(method, _)| method);
+        let best = others.filter(|method| !is_new(method)).map(gain).max();
+        (gain(new) - best.unwrap_or(0).max(0)).max(0)
     }
 
     /// Where it stands: the nation, -1 outside of all.
@@ -346,9 +373,10 @@ impl<'a> Look<'a> {
         used: impl Fn(&RecipeDef, &RecipeSite, Fx) -> Use,
     ) -> Working<'a> {
         let site = RecipeSite::after_change((self.world, self.services), (self.f, recipe));
+        let site = site.guessing(self.is_guess);
         let covered = right_covers(self.world, self.services, self.f, era);
         let used = |made| used(recipe, &site, made).at_most(covered);
-        let run = site.run(recipe, self.scale(), self.terms, used);
+        let run = site.run(recipe, self.scale(), self.terms(era), used);
         Working { recipe, site, run }
     }
 
@@ -403,6 +431,19 @@ impl<'a> Look<'a> {
         let facilities = self.world.get::<FacilityTable>();
         facilities.recipe_of(&self.services.database, self.f)
     }
+}
+
+/// `Look::gain_of_node` of workshop `f`, a good without a market price yet at its usual one.
+pub(crate) fn gain_of_node(world: &WorldState, services: &Services, f: usize, tech: TechId) -> i64 {
+    let habit = match world.get::<FacilityTable>().group[f] {
+        group if group >= 0 => Habit::of_group(world, services, group),
+        _ => Habit::Calculating,
+    };
+    let look = Look {
+        is_guess: true,
+        ..Look::new(world, services, f, habit)
+    };
+    look.gain_of_node(tech)
 }
 
 /// The looks of one week, one after the other: each finds the shelves, the places and the offers
@@ -487,7 +528,9 @@ impl<'a> Review<'a> {
             return true;
         };
         let used = MethodShares::of_week(self.ctx).used_permille(nation, tech);
-        customary_follows(used, RIGHT_OVER, &self.ctx.services.database.config.eras)
+        let research = self.ctx.world.get::<Research>();
+        let is_over = research.rights.over(&research.tree, nation, tech);
+        customary_follows(used, is_over, &self.ctx.services.database.config.eras)
     }
 
     fn can_pay(&mut self, owner: &Owner, cost: i64) -> bool {

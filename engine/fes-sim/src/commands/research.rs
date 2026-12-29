@@ -1,12 +1,15 @@
-//! The research houses of the player's company (era change C4).
+//! The research houses and rights of the player's company (era change C4).
 use super::facility::player_company;
 use super::support::{check, fail, fail_code};
 use super::{Command, CommandResult, RejectCode};
 use crate::agents::private_banks::postal::nation_at;
-use crate::agents::research::{extra_permille, Aim, House, NewHouse, NoHouse, Project, Research};
+use crate::agents::research::{
+    extra_permille, sell, Aim, House, NewHouse, NoHouse, Project, Research,
+};
 use crate::agents::GroupTable;
 use crate::context::SimContext;
 use crate::stats::{transfer, Account, TransferKind};
+use fes_data::research::TechId;
 
 /// Builds a research house where the company is at home.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +33,13 @@ pub struct StartResearch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StopResearch {
     pub slot: u8,
+}
+
+/// Sells the use of a node the company holds the right to, to everybody in the nation and for good.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SellRight {
+    pub nation: i32,
+    pub tech: TechId,
 }
 
 /// The player's company; -1 for none, which has no house.
@@ -166,5 +176,19 @@ impl Command for StopResearch {
     fn apply(&self, ctx: &mut SimContext) {
         let turn = ctx.turn();
         house_mut(ctx, self.slot).end_project(turn);
+    }
+}
+
+impl Command for SellRight {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        let rights = &ctx.world.get::<Research>().rights;
+        match rights.keeper(self.nation, self.tech) {
+            Some(keeper) if keeper == company(ctx) => CommandResult::Ok,
+            _ => fail("The company keeps no such right."),
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        sell(ctx, self.nation, self.tech);
     }
 }

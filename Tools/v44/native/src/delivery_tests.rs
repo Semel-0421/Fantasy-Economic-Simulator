@@ -5,17 +5,20 @@ use fes_sim::{
     agents::{
         AgentTable, InputStore,
         cargo::{CargoTable, PLAYER_CART},
+        dispositions::Dispositions,
         facilities::{FacilityTable, MODE_AUTOMATED, OWNER_PLAYER},
         player::PlayerState,
+        regional_guilds::{GuildIndex, types::OPEN},
         requests::{
             NewRequest, Poster, RequestBoard,
             least::{least_reward, open_entry},
             request_id,
         },
     },
+    context::Services,
     economy::MarketStore,
     stats::Account,
-    world::{NodeTable, RouteTable},
+    world::{NodeTable, RouteTable, WorldState},
 };
 use serde_json::{Value, json};
 
@@ -53,6 +56,10 @@ impl Command for PostFixture {
             Account::Facility(facility as i32),
             request.reward * request.quantity,
         )];
+        // A closed guild would keep the order for its members first.
+        if let Some(guild) = receiver(world, &ctx.services, node, good) {
+            world.get_mut::<Dispositions>().set_style(guild, OPEN);
+        }
         open_entry(world, &ctx.services, request, &paid).expect("a paid entry");
         let player = world.get_mut::<PlayerState>();
         player.node = node;
@@ -67,6 +74,22 @@ impl Command for PostFixture {
             cart.change(PLAYER_CART, good, UNITS as i32);
         }
     }
+}
+
+fn receiver(world: &WorldState, services: &Services, node: i32, good: i32) -> Option<i32> {
+    let data = (services.get::<NodeTable>(), &*services.database);
+    GuildIndex::of(world.get()).receiver(data, node, good)
+}
+
+/// Whether a maker of the place would fill an order for the good from its output of the week.
+fn has_maker(world: &WorldState, services: &Services, node: i32, good: i32) -> bool {
+    let data = (services.get::<NodeTable>(), &*services.database);
+    let guilds = GuildIndex::of(world.get());
+    let guild = guilds.receiver(data, node, good);
+    let facilities = world.get::<FacilityTable>();
+    (0..facilities.count())
+        .filter(|&f| facilities.node[f] == node)
+        .any(|f| guild.is_some() && guilds.member_of(world, data, f) == guild)
 }
 
 #[derive(Debug)]
@@ -112,7 +135,8 @@ impl Delivery {
                 markets.try_find_cell(node as usize, input.good.0)?;
                 let reward = least_reward(database, markets, routes, node, input.good.0)?;
                 let poster = Poster::Facility(facility as i32);
-                (!def.state_owned
+                (!has_maker(&ctx.world, &ctx.services, node, input.good.0)
+                    && !def.state_owned
                     && board.find(poster, input.good.0).is_none()
                     && recipe.aids.is_empty()
                     && facilities.owner[facility] != OWNER_PLAYER

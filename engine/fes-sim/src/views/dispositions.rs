@@ -23,7 +23,8 @@ pub struct HouseLine {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GroupLine {
     pub group: i32,
-    /// `None` for a firm: how it asks is learned by dealing with it.
+    /// Of a guild: undercutter or cartel for the merchants, open or closed for a craft. `None` for a
+    /// firm: how it asks is learned by dealing with it.
     pub style: Option<u8>,
 }
 

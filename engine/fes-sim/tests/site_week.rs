@@ -177,6 +177,37 @@ impl Yard {
         }
     }
 
+    /// Nothing on offer at the base price, and no bids.
+    fn dry(&mut self) {
+        for good in [STONE, LUMBER, TOOLS] {
+            self.clear(good);
+            self.offer(good, 0, self.base(good));
+        }
+    }
+
+    /// Another site of the same builder for the same work.
+    fn again(&mut self) {
+        let work = Work {
+            site: None,
+            ..self.work().unwrap().clone()
+        };
+        let ctx = self.sim.context_mut();
+        open_site(&mut ctx.world, &ctx.services.database, work);
+    }
+
+    /// The bids for stone and lumber.
+    fn bids(&self) -> (i32, i32) {
+        (self.bid(STONE), self.bid(LUMBER))
+    }
+
+    /// What each site has, by its number.
+    fn goods(&self) -> Vec<(i32, Vec<i32>)> {
+        let sites = self.sim.world().get::<TileWorks>().sites();
+        let mut goods: Vec<_> = sites.map(|(_, site)| (site.id, site.got.clone())).collect();
+        goods.sort();
+        goods
+    }
+
     fn left(&self, good: &str) -> i32 {
         let markets = self.sim.world().get::<MarketStore>();
         markets.shelf_units(self.cell(good))
@@ -705,25 +736,132 @@ fn an_open_work_of_version_1_ends_in_its_week() {
     assert_eq!(old.purse(), coins, "it was paid whole before");
 }
 
-/// Two builders want the same stone: the lower site at the lower place is served first.
+/// Two sites want the same stone: the lower number at a place is served first.
 #[test]
-fn the_older_site_of_a_place_buys_first() {
+fn the_lower_number_at_a_place_buys_first() {
     let mut yard = Yard::harbour();
-    let first = yard.work().unwrap().clone();
-    let ctx = yard.sim.context_mut();
-    let second = Work {
-        site: None,
-        ..first
-    };
-    open_site(&mut ctx.world, &ctx.services.database, second);
+    yard.again();
     yard.offer(STONE, 20, yard.base(STONE));
     yard.week();
-    let works = yard.sim.world().get::<TileWorks>().iter();
-    let sites: Vec<(i32, i32)> = works
-        .filter_map(|work| work.site.as_ref())
-        .map(|site| (site.id, site.got[0]))
-        .collect();
-    assert_eq!(sites, [(0, 17), (1, 3)]);
+    assert_eq!(yard.goods(), [(0, vec![17, 0]), (1, vec![3, 0])]);
+}
+
+#[test]
+fn one_purse_backs_the_bids_for_all_goods() {
+    let mut yard = Yard::harbour();
+    let (stone, lumber) = (yard.base(STONE), yard.base(LUMBER));
+    for (coins, bids) in [
+        (17 * stone + 6 * lumber, (17, 6)),
+        (17 * stone + 2 * lumber, (17, 2)),
+        (5 * stone, (5, 0)),
+        (0, (0, 0)),
+    ] {
+        yard.dry();
+        yard.fund(coins);
+        yard.week();
+        assert_eq!((yard.bids(), yard.purse()), (bids, coins));
+    }
+}
+
+/// With coins for one of them the lower number has the bids, and the goods when they are there.
+#[test]
+fn two_sites_do_not_bid_with_the_same_coins() {
+    let mut yard = Yard::harbour();
+    yard.again();
+    let part = 17 * yard.base(STONE) + 6 * yard.base(LUMBER);
+    yard.fund(part);
+    yard.dry();
+    yard.week();
+    assert_eq!(yard.bids(), (17, 6));
+    yard.dry();
+    yard.stock();
+    yard.week();
+    assert_eq!(yard.goods(), [(0, vec![17, 6]), (1, vec![0, 0])]);
+    assert_eq!((yard.bids(), yard.purse()), ((0, 0), 0));
+}
+
+/// The lower number lacks everything, and the other pays its hands after it.
+#[test]
+fn the_wages_of_the_week_are_not_bid_with_again() {
+    let mut yard = Yard::harbour();
+    yard.again();
+    let (stone, lumber) = (yard.base(STONE), yard.base(LUMBER));
+    yard.stock();
+    yard.fund(2 * (17 * stone + 6 * lumber) + 31_250);
+    yard.week();
+    assert_eq!(yard.goods(), [(0, vec![17, 6]), (1, vec![17, 6])]);
+    let works = yard.world_mut::<TileWorks>();
+    let first = works.find_begun(|work| work.site.as_ref().is_some_and(|site| site.id == 0));
+    works.give_up(first.unwrap());
+    yard.again();
+    yard.dry();
+    yard.fund(31_250 + 2 * stone);
+    yard.week();
+    assert_eq!(yard.paid(Construction), 31_250);
+    assert_eq!((yard.bids(), yard.purse()), ((2, 0), 2 * stone));
+}
+
+#[test]
+fn a_site_given_up_leaves_no_bid() {
+    let mut yard = Yard::harbour();
+    yard.weeks(50);
+    for bids in [(17, 6), (0, 0)] {
+        yard.dry();
+        yard.week();
+        assert_eq!(yard.bids(), bids);
+    }
+    assert_eq!(yard.site_count(), 0);
+}
+
+#[test]
+fn a_player_in_debt_takes_no_bid_of_others_away() {
+    let (mut yard, [(destination, price), _]) = crossroads();
+    settle(&mut yard, price);
+    BuildRoad { destination }.apply(yard.sim.context_mut());
+    settle(&mut yard, -100_000);
+    yard.dry();
+    let cell = yard.cell(STONE);
+    yard.world_mut::<MarketStore>().input_bid[cell] = 3;
+    yard.week();
+    assert_eq!(yard.bid(STONE), 3);
+}
+
+/// The treasury pays the households of the place in its own coins, so a save that moves the place
+/// to another continent, or to where nobody lives, is refused.
+#[test]
+fn a_state_builds_only_where_its_coins_are_spent() {
+    let yard = Yard::harbour();
+    let services = &yard.sim.context().services;
+    let (nodes, land) = (
+        services.get::<NodeTable>(),
+        services.get::<SettlementLand>(),
+    );
+    let continent = |node: i32| nodes.continent[node as usize];
+    let place = |near: bool, settled: bool| {
+        let fits = |&node: &i32| {
+            node != yard.place
+                && (continent(node) == continent(yard.place)) == near
+                && land.tile_of(node).is_some() == settled
+        };
+        (0..nodes.count() as i32).find(fits).expect("such a place")
+    };
+    let loads = |from: i32| {
+        let (db, map) = load(free_data_dir());
+        let mut moved = Simulation::load(db, map, &yard.sim.save()).expect("load");
+        let works = moved.context_mut().world.get_mut::<TileWorks>();
+        let at = works.find_begun(|work| work.site.is_some()).unwrap();
+        let work = Work {
+            from,
+            ..works.get(at).clone()
+        };
+        works.give_up(at);
+        works.begin(work);
+        let (db, map) = load(free_data_dir());
+        Simulation::load(db, map, &moved.save()).is_ok()
+    };
+    assert!(loads(yard.place) && loads(place(true, true)));
+    assert!(!loads(place(false, true)), "across the sea");
+    assert!(!loads(place(true, false)), "nobody lives there");
 }
 
 /// A kind of which nothing can come to the place is no candidate, and no order of the player.

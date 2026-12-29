@@ -19,6 +19,7 @@ use crate::world::{
 };
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
+use std::collections::BTreeMap;
 
 /// After production, before `RequestSystem`: the harvest is on the shelves, and the bids the sites
 /// leave are read the same week (K-a).
@@ -128,7 +129,8 @@ impl System for SiteSystem {
         ORDER
     }
 
-    /// By place, then by age. Every kind of today serves; BB1 puts those before the ones for show.
+    /// By place, then by number; a new site may have the number of one that is gone. Every kind of
+    /// today serves; BB1 puts those before the ones for show.
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         ctx.world.get_mut::<BuildingState>().wages_week.fill(0);
         let sites = ctx.world.get::<TileWorks>().sites();
@@ -140,17 +142,66 @@ impl System for SiteSystem {
         }
         // No toll comes in while the sites buy.
         let unpaid = unpaid_parts(&ctx.world, &ctx.services);
+        let mut lacks = Vec::new();
         for (_, id) in order {
             let works = ctx.world.get::<TileWorks>();
             let is_it = |work: &Work| work.site.as_ref().is_some_and(|site| site.id == id);
             let at = works.find_begun(is_it).expect("an open site");
-            if SiteWeek::new(ctx, at, &unpaid).pass()
-                >= ctx.services.database.config.buildings.site_idle_weeks
-            {
+            let (idle, lacking) = SiteWeek::new(ctx, at, &unpaid).pass();
+            if idle >= ctx.services.database.config.buildings.site_idle_weeks {
                 give_up(ctx, at);
+            } else {
+                lacks.extend(lacking);
             }
         }
+        leave_bids(ctx, &unpaid, lacks);
         Ok(())
+    }
+}
+
+/// What the next week of work of a site still lacks of a good, and where it would buy it.
+struct Lack {
+    payer: Account,
+    place: i32,
+    cell: usize,
+    cost: i64,
+    units: i32,
+}
+
+/// Once every site has bought and built, a builder bids with what its purse still holds, and with
+/// each coin once: the first site first.
+fn leave_bids(ctx: &mut SimContext, unpaid: &[i64], lacks: Vec<Lack>) {
+    let mut pledged = BTreeMap::<Account, i64>::new();
+    for lack in lacks {
+        let builder = (lack.payer, lack.place);
+        let purse = purse_left(&ctx.world, &ctx.services, unpaid, builder);
+        let pledged = pledged.entry(lack.payer).or_default();
+        // A player may hold less where this site stands than another site has pledged.
+        let units = i64::from(lack.units).min((purse - *pledged).max(0) / lack.cost);
+        *pledged += units * lack.cost;
+        let bid = &mut ctx.world.get_mut::<MarketStore>().input_bid[lack.cell];
+        *bid = MarketStore::clamp_to_non_negative_int(i64::from(*bid) + units);
+    }
+}
+
+/// The coins a builder can pay at a place this week: the treasury's (K-f) without the lords' parts,
+/// or the player's deposit and purse (K-g).
+fn purse_left(
+    world: &WorldState,
+    services: &Services,
+    unpaid: &[i64],
+    (payer, place): (Account, i32),
+) -> i64 {
+    match payer {
+        Account::BankReserve(nation) => {
+            let nation = nation as usize;
+            (world.get::<BankState>().spendable(nation) - unpaid[nation]).max(0)
+        }
+        Account::Player(continent) => {
+            let saved = deposit(world, services, place).map_or(0, |(_, coins)| coins);
+            (saved + world.get::<PlayerState>().coins[continent as usize]).max(0)
+        }
+        _ => 0,
     }
 }
 
@@ -215,21 +266,9 @@ impl<'a> SiteWeek<'a> {
         }
     }
 
-    /// The coins its builder can pay this week: the treasury's (K-f) without the lords' parts,
-    /// or the player's deposit and purse (K-g).
     fn purse_left(&self) -> i64 {
-        let world = &*self.world;
-        match self.payer {
-            Account::BankReserve(nation) => {
-                let nation = nation as usize;
-                (world.get::<BankState>().spendable(nation) - self.unpaid[nation]).max(0)
-            }
-            Account::Player(continent) => {
-                let saved = deposit(world, self.services, self.place).map_or(0, |(_, coins)| coins);
-                saved + world.get::<PlayerState>().coins[continent as usize]
-            }
-            _ => 0,
-        }
+        let builder = (self.payer, self.place);
+        purse_left(self.world, self.services, self.unpaid, builder)
     }
 
     fn work(&self) -> &Work {
@@ -245,11 +284,14 @@ impl<'a> SiteWeek<'a> {
         work.site.as_mut().expect("an open site")
     }
 
-    /// Buys and builds; returns the weeks in a row without a unit or a step.
-    fn pass(mut self) -> i64 {
+    /// Buys and builds; returns the weeks in a row without a unit or a step, and what it lacks.
+    fn pass(mut self) -> (i64, Vec<Lack>) {
         let mut bought = 0;
+        let mut lacks = Vec::new();
         for i in 0..self.bill.goods.len() {
-            bought += self.supply(i);
+            let (units, lack) = self.supply(i);
+            bought += units;
+            lacks.extend(lack);
         }
         let moved = self.build() || bought > 0;
         let site = self.site_mut();
@@ -258,17 +300,17 @@ impl<'a> SiteWeek<'a> {
         } else {
             site.idle.saturating_add(1)
         };
-        i64::from(site.idle)
+        (i64::from(site.idle), lacks)
     }
 
-    /// Buys what the next week of work lacks of a good, the cheapest first, and leaves a bid for the
-    /// rest that its coins would pay. Returns the units bought.
-    fn supply(&mut self, i: usize) -> i32 {
+    /// Buys what the next week of work lacks of a good, the cheapest first. Returns the units bought
+    /// and the rest.
+    fn supply(&mut self, i: usize) -> (i32, Option<Lack>) {
         let needed = self.bill.needed(i, self.site().steps + 1);
         let lacking = needed - self.site().got[i];
         let mut sources = self.sources(self.bill.goods[i].0);
-        let Some((nearest, cost)) = sources.first().map(|s| (s.cell, s.cost())) else {
-            return 0;
+        let Some((cell, cost)) = sources.first().map(|s| (s.cell, s.cost())) else {
+            return (0, None);
         };
         sources.sort_by_key(Source::cost);
         let mut missing = lacking.max(0);
@@ -277,11 +319,14 @@ impl<'a> SiteWeek<'a> {
         }
         let bought = lacking.max(0) - missing;
         self.site_mut().got[i] += bought;
-        let funded = self.purse_left() / cost;
-        let bid = &mut self.world.get_mut::<MarketStore>().input_bid[nearest];
-        let more = i64::from(missing).min(funded);
-        *bid = MarketStore::clamp_to_non_negative_int(i64::from(*bid) + more);
-        bought
+        let lack = Lack {
+            payer: self.payer,
+            place: self.place,
+            cell,
+            cost,
+            units: missing,
+        };
+        (bought, (missing > 0).then_some(lack))
     }
 
     /// The cells a workshop of the place buys from, as far as price and haul stay under the cap.

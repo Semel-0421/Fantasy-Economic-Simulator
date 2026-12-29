@@ -11,6 +11,8 @@ use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
 use fes_sim::agents::bank_npc::merchant_borrower;
 use fes_sim::agents::credit::SecuredBill;
+use fes_sim::agents::facilities::OWNER_PLAYER;
+use fes_sim::agents::groups::KIND_TRADING_COMPANY;
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::labor_market::levy_surplus;
 use fes_sim::agents::merchants::coins_at_bank::{
@@ -20,8 +22,8 @@ use fes_sim::agents::merchants::traits::{AGGRESSIVE, CAUTIOUS};
 use fes_sim::agents::private_banks::deposits::{deposit, withdraw, CustodyTable};
 use fes_sim::agents::private_banks::postal::send_order;
 use fes_sim::agents::{
-    AgentTable, BillRoom, DevelopmentState, IncomeTaxState, LaborState, MoneyOrders, NpcLoanTable,
-    PrivateBanks, PurseState,
+    AgentTable, BillRoom, DevelopmentState, GroupTable, IncomeTaxState, LaborState, MoneyOrders,
+    NpcLoanTable, PrivateBanks, PurseState,
 };
 use fes_sim::clock::WEEKS_PER_YEAR;
 use fes_sim::economy::credibility::Credibility;
@@ -321,6 +323,35 @@ fn it_takes_all_back_at_any_branch_of_the_nation() {
         trip.stand_at(node);
         let (hand, claim) = trip.after_taking_back();
         assert_eq!((hand - cash, claim), (taken, 700 - taken), "at {node}");
+    }
+}
+
+/// Gives the group to the player, or makes it a hand of a trading company.
+fn change_hands(trip: &mut Trip, hired: bool) {
+    trip.put(|world, a| {
+        let home = world.get::<AgentTable>().home[a];
+        if hired {
+            let groups = world.get_mut::<GroupTable>();
+            let company = groups.add(KIND_TRADING_COMPANY, home, -1, 0, false);
+            world.get_mut::<AgentTable>().group[a] = company;
+        } else {
+            world.get_mut::<AgentTable>().owner[a] = OWNER_PLAYER;
+        }
+    });
+}
+
+#[test]
+fn a_group_bought_or_hired_in_between_gets_its_coins() {
+    for hired in [false, true] {
+        let mut trip = Trip::laden(1_000);
+        trip.leave(700);
+        change_hands(&mut trip, hired);
+        assert_full_reserve(&trip.road.sim, "in other hands");
+        let cash = trip.cash();
+        assert_eq!(trip.after_taking_back(), (cash + 700, 0));
+        trip.road.go();
+        assert_eq!((trip.claim(), trip.orders()), (0, vec![]), "hired: {hired}");
+        assert_full_reserve(&trip.road.sim, "a week in other hands");
     }
 }
 

@@ -35,17 +35,19 @@ struct Sells {
     needs_room: bool,
 }
 
-/// What a maker of machines sells of a run: of the machine and of the rest (era change N3). Other
-/// recipes sell all they make.
+/// The share of its capacity a workshop uses by a recipe, and what a maker of machines sells of its
+/// runs: of the machine and of the rest (era change N3). Other recipes sell all they make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RunSales {
+pub struct Use {
+    pub share: Fx,
     machine: Sells,
     rest: Sells,
 }
 
-impl RunSales {
-    /// As a founder counts: the machine whole, and the rest while its market has room.
-    pub const FOUNDED: Self = Self {
+impl Use {
+    /// As a founder counts: all of it, for the machine, and the rest while its market has room.
+    const FOUNDED: Self = Self {
+        share: Fx::ONE,
         machine: Sells {
             part: Fx::ONE,
             needs_room: false,
@@ -58,24 +60,41 @@ impl RunSales {
 
     /// Of a maker whose market takes these shares of its capacity: it runs for the greater, and the
     /// other sells no more than its own share, while its market has room.
-    pub fn by_use(machine: Fx, rest: Fx) -> Self {
+    pub fn greater([machine, rest]: [Fx; 2]) -> Self {
         let share = machine.max(rest);
         let of_run = |used: Fx| Sells {
             part: if used == share { Fx::ONE } else { used / share },
             needs_room: used < share,
         };
         Self {
+            share,
             machine: of_run(machine),
             rest: of_run(rest),
         }
     }
+
+    pub fn at_most(self, share: Fx) -> Self {
+        Self {
+            share: Fx::min(self.share, share),
+            ..self
+        }
+    }
+}
+
+/// A workshop at work by a recipe, as its owner counts it: with the aid or without.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// The part it makes of the outputs as written: less than all without an aid of quantity.
+    made: Fx,
+    pub used: Use,
+    /// What a run of level one earns.
+    pub margin: i64,
 }
 
 /// What an owner counts on beside the prices of the place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Terms {
     pub aids: AidUse,
-    pub sales: RunSales,
     /// What it owes of the usual worth of all it makes.
     pub royalty_permille: i64,
 }
@@ -83,7 +102,6 @@ pub struct Terms {
 impl Terms {
     pub const PLAIN: Self = Self {
         aids: AidUse::Best,
-        sales: RunSales::FOUNDED,
         royalty_permille: 0,
     };
 }
@@ -143,29 +161,27 @@ impl<'a> RecipeSite<'a> {
             - config.facility_upkeep[def.tier as usize] * i64::from(level)
     }
 
-    /// `weekly_gain` of a facility that uses the share `runs` of its capacity. What does not pay
-    /// its inputs is not made. The upkeep counts whole at any use, though hands without work get no
-    /// wage: hands a newer method saves in a full market are no gain, else every farm of a full
-    /// region would change (era change M2).
-    pub fn gain_at(
-        &self,
-        def: &FacilityDef,
-        recipe: &RecipeDef,
-        (level, runs): (i32, Fx),
-        terms: Terms,
-    ) -> i64 {
+    /// `weekly_gain` of a facility that works like `run`. What does not pay its inputs is not made.
+    /// The upkeep counts whole at any use, though hands without work get no wage: hands a newer
+    /// method saves in a full market are no gain, else every farm of a full region would change
+    /// (era change M2).
+    pub fn gain_of(&self, def: &FacilityDef, level: i32, run: &Run) -> i64 {
         let config = &self.db.config;
-        let margin = self.unit_margin(recipe, terms).max(0);
-        (output_scale(level, config) * runs).mul_int(margin)
+        (output_scale(level, config) * run.used.share).mul_int(run.margin.max(0))
             - config.facility_upkeep[def.tier as usize] * i64::from(level)
     }
 
-    /// A week's output of one level one facility at what it brings where it sells, less its inputs
-    /// where it buys them, run with its aid or without, whichever earns more (aid redesign 5.2);
-    /// 0 when an input is not in reach, as it cannot run. A maker of machines counts what else it
-    /// makes only while that sells (era change N3).
+    /// The `Run::margin` of a new facility.
     pub fn unit_margin(&self, recipe: &RecipeDef, terms: Terms) -> i64 {
-        let config = &self.db.config;
+        self.run(recipe, terms, |_| Use::FOUNDED).margin
+    }
+
+    /// A week of one level one facility: its output at what it brings where it sells, less its
+    /// inputs where it buys them, with its aid or without, whichever earns more (aid redesign 5.2);
+    /// it earns 0 when an input is not in reach, as it cannot run. A maker of machines counts what
+    /// else it makes only while that sells (era change N3). `used` says how it is used, by the part
+    /// it makes of its outputs.
+    pub fn run(&self, recipe: &RecipeDef, terms: Terms, used: impl Fn(Fx) -> Use) -> Run {
         let markets = self.world.get::<MarketStore>();
         let (nodes, roads) = (self.services.get(), self.services.get());
         let cost = |lines: &[RecipeLine]| -> Option<i64> {
@@ -175,15 +191,39 @@ impl<'a> RecipeSite<'a> {
                 .map(|l| Some(i64::from(l.quantity) * price(l.good)?))
                 .sum()
         };
-        let Some(inputs) = cost(&recipe.inputs) else {
-            return 0;
+        let with = |aid: Option<i64>| {
+            let made = match (recipe.aid_kind, aid) {
+                (AidKind::Quantity, None) => self.db.config.facility_unaided_output,
+                _ => Fx::ONE,
+            };
+            let used = used(made);
+            let [output, gap] = self.brings(recipe, terms, used);
+            let gap = match (recipe.aid_kind, aid) {
+                (AidKind::Quality, Some(_)) => gap,
+                _ => 0,
+            };
+            let margin = made.mul_int(output) + gap - aid.unwrap_or(0);
+            Run { made, used, margin }
         };
+        let aid = cost(&recipe.aids).filter(|_| terms.aids == AidUse::Best);
+        let (aided, unaided) = (aid.map(|aid| with(Some(aid))), with(None));
+        let better = aided.filter(|aided| aided.margin > unaided.margin);
+        let run = better.unwrap_or(unaided);
+        let margin = cost(&recipe.inputs).map_or(0, |inputs| run.margin - inputs);
+        Run { margin, ..run }
+    }
+
+    /// What the outputs of a run as written bring, their wage and royalty paid, and what an aid of
+    /// quality adds.
+    fn brings(&self, recipe: &RecipeDef, terms: Terms, used: Use) -> [i64; 2] {
+        let config = &self.db.config;
+        let markets = self.world.get::<MarketStore>();
         // A new facility's run at the recipe as written: its inputs' lowest grade caps the output.
         let cap = recipe.inputs.iter().map(|l| l.good.grade()).min();
         let cap = cap.unwrap_or(QualityGrade::Best);
         let mut output = 0i64;
         let mut gap = 0i64;
-        for (line, part) in self.lines_that_sell(recipe, terms.sales) {
+        for (line, part) in self.lines_that_sell(recipe, used) {
             let price = self.sold_at.net_price(self.node, line.good);
             output += part.mul_int(i64::from(line.quantity) * price);
             let usual = markets.good_usual_price[line.good.0 as usize];
@@ -199,19 +239,14 @@ impl<'a> RecipeSite<'a> {
                 gap += part.mul_int(moved * more);
             }
         }
-        let unaided = match recipe.aid_kind {
-            AidKind::Quantity => config.facility_unaided_output.mul_int(output),
-            AidKind::None | AidKind::Quality => output,
-        };
-        if terms.aids == AidUse::Never {
-            return unaided - inputs;
-        }
-        let aided = cost(&recipe.aids).map(|aid| match recipe.aid_kind {
-            AidKind::None => output,
-            AidKind::Quantity => output - aid,
-            AidKind::Quality => output + gap - aid,
-        });
-        aided.map_or(unaided, |aided| aided.max(unaided)) - inputs
+        [output, gap]
+    }
+
+    /// The units of `good` that `run` sells a run at full capacity, in raw Fx.
+    pub fn sells(&self, recipe: &RecipeDef, run: &Run, good: GoodId) -> i64 {
+        let counts = run.used.share * run.made;
+        let lines = self.lines_that_sell(recipe, run.used);
+        units(lines.map(|(line, part)| (line, part * counts)), good)
     }
 
     /// Whether the markets ask for what `recipe` makes at `scale` and its inputs are at hand.
@@ -249,18 +284,18 @@ impl<'a> RecipeSite<'a> {
     }
 
     /// The outputs a run brings coins for, each with the part of it that sells.
-    pub fn lines_that_sell<'r>(
+    fn lines_that_sell<'r>(
         &'r self,
         recipe: &'r RecipeDef,
-        sales: RunSales,
+        used: Use,
     ) -> impl Iterator<Item = (&'r RecipeLine, Fx)> + 'r {
         let machine = self.db.machine_output(recipe.index as usize);
         let lines = recipe.outputs.iter().enumerate();
         lines.filter_map(move |(i, line)| {
             let Sells { part, needs_room } = match machine {
                 None => return Some((line, Fx::ONE)),
-                Some(machine) if machine == i => sales.machine,
-                Some(_) => sales.rest,
+                Some(machine) if machine == i => used.machine,
+                Some(_) => used.rest,
             };
             (!needs_room || self.has_room_for(line, Fx::ONE)).then_some((line, part))
         })
@@ -334,6 +369,19 @@ impl<'a> RecipeSite<'a> {
             on_sale >= enough_of(recipe, line, scale)
         })
     }
+}
+
+/// The units of `good` in any grade that a run of `recipe` makes at the part `made`, in raw Fx.
+pub fn makes(recipe: &RecipeDef, made: Fx, good: GoodId) -> i64 {
+    units(recipe.outputs.iter().map(|line| (line, made)), good)
+}
+
+/// The units of `good` in any grade in `lines`, each with the part of it that counts, in raw Fx.
+fn units<'r>(lines: impl Iterator<Item = (&'r RecipeLine, Fx)>, good: GoodId) -> i64 {
+    let alike = lines.filter(|(line, _)| line.good.base_index() == good.base_index());
+    alike
+        .map(|(line, part)| i64::from(line.quantity) * part.raw())
+        .sum()
 }
 
 /// The units of input `line` that count as at hand for runs of `recipe` at `scale`: some weeks of

@@ -645,6 +645,9 @@ fn plans_of_recipes_come_back_from_a_save() {
     read.read(&mut DotNetReader::new(before), 2).unwrap();
     assert!(read.by_recipe.is_empty());
     assert_eq!(read.plan, kept.plan);
+    for unknown in [0, 5] {
+        assert!(read.read(&mut DotNetReader::new(&bytes), unknown).is_err());
+    }
     let short = &bytes[..bytes.len() - 1];
     assert!(read.read(&mut DotNetReader::new(short), 4).is_err());
     let last = &rows[ROW..];

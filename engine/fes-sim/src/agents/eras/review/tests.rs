@@ -1,6 +1,7 @@
 use super::*;
 use crate::agents::orders::RecipePlan;
 use crate::agents::{DemandForecast, InputStore};
+use crate::economy::mining_rights::{yearly_capacity, MiningRights};
 use crate::testing::eras::{finish, four_eras, make_dear, open_row, toolsmith};
 use crate::Simulation;
 use fes_core::QualityGrade;
@@ -50,7 +51,7 @@ fn a_full_market_gives_no_gain_from_more_of_the_same() {
     let permille = Fx::from_permille;
     let used = |plan| used_at(permille(plan), permille(800), permille(300));
     assert_eq!([799, 800].map(used), [permille(300), Fx::ONE]);
-    let same = |old, new| same_units(permille(500).raw() * old, new);
+    let same = |old, new| same_units(permille(500).raw() * old, Fx::ONE_RAW * new);
     assert_eq!(same(8, 12).raw(), permille(500).raw() * 8 / 12);
     assert_eq!(same(12, 4), Fx::ONE, "never more than all");
     assert_eq!(same(0, 12), Fx::ZERO, "no room for what it never sold");
@@ -92,13 +93,15 @@ impl Market {
 struct Workshop {
     sim: Simulation,
     f: usize,
+    habit: Habit,
 }
 
 impl Workshop {
     fn new(kind: &str) -> Self {
         let sim = four_eras();
         let f = open_row(&sim, kind);
-        Self { sim, f }
+        let habit = Habit::Calculating;
+        Self { sim, f, habit }
     }
 
     /// A workshop of any kind with the inputs of all its methods, every good at its usual price.
@@ -121,7 +124,8 @@ impl Workshop {
     /// A toolsmith that may take up the gears, its owner rich and calculating.
     fn rich_smith() -> Self {
         let (sim, f) = toolsmith();
-        let mut smith = Self { sim, f };
+        let habit = Habit::Calculating;
+        let mut smith = Self { sim, f, habit };
         let world = &mut smith.sim.context_mut().world;
         let group = world.get::<FacilityTable>().group[f] as usize;
         let groups = world.get_mut::<GroupTable>();
@@ -157,7 +161,7 @@ impl Workshop {
 
     fn look(&self) -> Look<'_> {
         let ctx = self.sim.context();
-        Look::new(&ctx.world, &ctx.services, self.f, Habit::Calculating)
+        Look::new(&ctx.world, &ctx.services, self.f, self.habit)
     }
 
     fn runs(&mut self, era: u8) {
@@ -176,6 +180,18 @@ impl Workshop {
         let good = look.recipe().outputs[0].good;
         let market = site.sold_at.find(site.node, good);
         market.expect("a market").1
+    }
+
+    /// Its recipes ask for an aid that no market has.
+    fn no_aid_in_reach(&mut self) {
+        let methods = self.look().def.methods.clone();
+        let db = Arc::make_mut(&mut self.sim.context_mut().services.database);
+        let unknown = GoodId(db.goods.len() as i32);
+        db.goods.push(db.goods[0].clone());
+        for method in methods {
+            let aids = &mut db.recipes[method.recipe].aids;
+            aids.iter_mut().for_each(|aid| aid.good = unknown);
+        }
     }
 
     /// Sets what the makers there plan by the methods of eras 1 and 2, in permille.
@@ -246,9 +262,16 @@ impl Workshop {
     /// The share it uses today and the one it would use by the method of `era`.
     fn shares(&self, era: u8) -> [Fx; 2] {
         let (look, today) = (self.look(), self.look().today());
-        let recipe = &look.services.database.recipes[self.method(era).recipe];
-        let site = RecipeSite::after_change((look.world, look.services), (self.f, recipe));
-        [today.used, look.used_by(recipe, &site, &today)].map(|used| used.share)
+        let then = look.by_method(self.method(era), &today);
+        [today, then].map(|working| working.run.used.share)
+    }
+
+    /// The units of `good` it sells a run today and would sell by the method of `era`, in raw Fx.
+    fn sold(&self, era: u8, good: &str) -> [i64; 2] {
+        let (look, today) = (self.look(), self.look().today());
+        let good = self.good(good);
+        let then = look.by_method(self.method(era), &today);
+        [today, then].map(|working| working.site.sells(working.recipe, &working.run, good))
     }
 
     /// What it earns today and what it would earn by the method of `era`.
@@ -327,7 +350,7 @@ fn a_worse_method_is_no_gain_at_any_plan() {
 fn what_lies_unsold_today_is_not_sold_by_an_older_method() {
     let mut smith = Workshop::supplied("toolsmith");
     let gears = Market::asking(1000);
-    let tenth = same_units(Fx::from_permille(100).raw() * 12, 8);
+    let tenth = same_units(Fx::from_permille(100).raw() * 12, Fx::ONE_RAW * 8);
     for (tools, then) in [
         (Market::asking(1000), Fx::ONE),
         (Market::asking(100), tenth),
@@ -338,6 +361,59 @@ fn what_lies_unsold_today_is_not_sold_by_an_older_method() {
         smith.runs_alone(2, [tools, gears]);
         assert_eq!(smith.shares(1), [Fx::ONE, then], "{tools:?}");
     }
+}
+
+/// The thrifty make seven tenths of what a method with an aid of quantity says, and so do others
+/// whose aid no market in reach has: 12 barrels by the first method, 12.6 by the second.
+#[test]
+fn what_is_made_without_the_aid_is_what_is_sold() {
+    for habit in [Habit::Thrifty, Habit::Calculating] {
+        let mut cooper = Workshop::supplied("cooperage");
+        cooper.habit = habit;
+        cooper.no_aid_in_reach();
+        cooper.plan([500, 500]);
+        let made = [12_000, 18 * 700].map(|thousandths| Fx::from_permille(thousandths).raw());
+        for (from, to) in [(1, 2), (2, 1)] {
+            cooper.runs(from);
+            let [today, then] = cooper.shares(to);
+            assert_eq!(today, Fx::from_permille(500));
+            let [sold, after] = [(from, today), (to, then)]
+                .map(|(era, share)| share.mul_int(made[usize::from(era) - 1]));
+            assert!(
+                (0..20).contains(&(sold - after)),
+                "{habit:?} from {from}: {sold} units sold today, {after} then"
+            );
+        }
+    }
+}
+
+/// A mine whose right covers less than its market takes counts what it may dig today, and no more
+/// by the first method.
+#[test]
+fn a_mine_counts_what_its_right_covers() {
+    let mut mine = Workshop::supplied("solith_mine");
+    mine.habit = Habit::Thrifty;
+    mine.plan([600, 600]);
+    mine.runs(2);
+    let ctx = mine.sim.context_mut();
+    let yearly = yearly_capacity(&ctx.world, &ctx.services, mine.f);
+    let (turn, solith) = (ctx.turn(), 0);
+    let rights = ctx.world.get_mut::<MiningRights>();
+    rights.hold_for_test(mine.f, 0, solith, turn + 520);
+    let row = rights.row(mine.f).expect("its right");
+    (rights.share[row], rights.share_weeks[row]) = (yearly * 3 / 10, 52);
+    let sold = mine.sold(1, "solith").map(|units| units * 10 / Fx::ONE_RAW);
+    assert_eq!(sold, [125, 125], "three tenths of 60, made without the aid");
+}
+
+/// Seven tenths of the tools and gears of the second method are fewer than are written, so the way
+/// back does not find buyers for the rest.
+#[test]
+fn a_thrifty_smith_does_not_pay_twice() {
+    let mut smith = Workshop::supplied("toolsmith");
+    smith.habit = Habit::Thrifty;
+    let (goods, states) = (["hand_tools", "mill_gear"], [500, 100].map(Market::asking));
+    smith.no_way_back(&[1, 2], goods, states);
 }
 
 /// Prices and shelves stay as they are, and the method that runs is the only one with makers: what
@@ -397,7 +473,8 @@ fn a_smith_counts_for_the_good_that_sells_more() {
         smith.runs_alone(2, states);
         assert_eq!(smith.shares(3), [Fx::ONE; 2], "{states:?}");
         let today = smith.look().today();
-        let units = goods.map(|good| today.sells(good) * 10 / Fx::ONE_RAW);
+        let units =
+            goods.map(|good| today.site.sells(today.recipe, &today.run, good) * 10 / Fx::ONE_RAW);
         assert_eq!(units, sold, "{states:?}");
     }
 }
@@ -414,7 +491,7 @@ fn a_smith_takes_up_gears_only_where_they_are_asked_for() {
         let [today, then] = smith.shares(2);
         let (used, method) = match gears {
             Market::SHORT => (Fx::ONE, 2),
-            _ => (same_units(today.raw() * 8, 12), 1),
+            _ => (same_units(today.raw() * 8, Fx::ONE_RAW * 12), 1),
         };
         assert_eq!(then, used, "{gears:?}");
         assert_eq!(smith.reviewed(), method, "{gears:?}");

@@ -2,7 +2,7 @@
 
 **Built right before the balance patch stage, and not before (lead 12-30, told to the user).**
 
-Date: 2026-12-30. Status: **draft, for the user to read and correct.** Korean copy: `2026-12-30-npc-company-founding-design.ko.md`. No plan yet. Revised the same day, and repaired three times after adversarial reviews.
+Date: 2026-12-30. Status: **draft, for the user to read and correct.** Korean copy: `2026-12-30-npc-company-founding-design.ko.md`. No plan yet. Revised the same day, and repaired four times after adversarial reviews.
 
 It adds to three approved designs: `2026-12-23-merchant-exits-design.md` ("the exits design"), `2026-12-27-participant-dispositions-design.md` ("the dispositions design") and `2026-12-27-regional-guilds-opinion-hedge-design.md` ("the guilds design"). It is built after the plans of the last two.
 
@@ -119,7 +119,7 @@ The company is a person of its own. It owns its facilities, owes its debts, pays
     | Company tax in advance (`prepay`, `intermediation/tax/weekly.rs:392`) | as today | as today | none; own test |
     | Quarterly tax (`settle_continuing_companies`, `ExitAction::FacilityReturn`; both pass `rank_tax = false`) | as today | as today | `rank_tax = true`: the tax is a debt of rank 1 and is not paid |
     | Yearly tax of its facilities (NC24) | facility, then company | no facility left | not paid; the whole of each part is a debt of rank 1 |
-    | Dividend of its facilities to outside holders (`pay_holders`, `production/upkeep.rs:295`) | as today | no facility left | none until NC11, step 3, because the lender comes first; own test |
+    | Dividend of its facilities, to the company and to outside holders (the test before `pay_dividend`, `production/upkeep.rs:167`; `pay_holders`, 295) | as today | no facility left | none at all until NC11, step 3: the coins stay in the facility, because its lender and its outside holders come first; own test |
     | Seizure of a facility (`go_bankrupt`, `production/bankruptcy.rs:77`; the end of `service_npc_into`, `bank_npc.rs:254-267`) | as today, after the rescue (NC25) | no facility left | both pass it over; only NC11, step 3, seizes it. What it pays on its own loan goes on |
     | Set-off of an overdue facility loan against its custody (`set_off_claim`, `bank_npc.rs:272`) | after the rescue (NC25) | nothing left to take | never; own test. That lender has the facility's coins and price (NC18) |
     | Lobbying, method review, new bonds, investing | as today | no | no |
@@ -148,7 +148,7 @@ The company is a person of its own. It owns its facilities, owes its debts, pays
 
   One company can take several of these steps in the same week.
 - **NC32 [Lead 12-30, after review] The freeze.** From the step that makes a company bankrupt until its final payment, no coin leaves its row or its facilities, except by the steps of NC11 and by what a facility that still works needs. The table of NC30 lists the passes known to break this. This rule also covers those nobody named.
-  - **What may be paid.** From the row: nothing. A freight, penalty or fee that falls due on the row is a debt of rank 1. From a facility of its (`OWNER_NPC`): wages, inputs, rent, upkeep, storage, freight, tolls, sales charges, a mine's fee, what its contracts ask for, and interest and repayment of its own loan. Coins between the facility and the row do not count. Everything else is forbidden, also a kind of payment that is added later: the list names what is allowed.
+  - **What may be paid.** From the row: only what a sale of its own goods (NC11, step 4) withholds from the price of that sale, which is the market's commission, the storage owed on that shelf and a tax the sale books **[Lead 12-30, after review]**. Any other freight, penalty or fee that falls due on the row is a debt of rank 1. From a facility of its (`OWNER_NPC`): wages, inputs, rent, upkeep, storage, freight, tolls, sales charges, a mine's fee, what its contracts ask for, and interest and repayment of its own loan. Between the two **[Lead 12-30, after review]**: nothing from the row to a facility, and from a facility to the row only in NC11, step 3. Everything else is forbidden, also a kind of payment that is added later: the list names what is allowed.
   - **How it is held.** Every payment leaves a `Record` with payer and kind in the week's journal. Under the `testing` feature one function reads these records and stops the program at a payer that is frozen and a kind that is not allowed. It is called twice: as the first thing in NC31, over the week so far; and just before the statistics close the week (`finish:stats`), over what came after NC31. So the payments of NC31 itself need no exception. Every test and every long run built with that feature then checks each pass; the game itself pays nothing for it.
   - **Why not inside `transfer`** (`stats/journal.rs:1011`). It is not the only way: `transfer_buffered` (516) moves coins for the jobs that run in parallel and has no world, so it cannot ask what state the payer is in. Both write the same record.
   - **Why not an account that no pass reads.** It would be a real barrier, but only for the row. The facilities must keep their coins to work, so the guards on them stay. It also needs a new account in the balances, statistics, saves and price.
@@ -285,7 +285,7 @@ The company is a person of its own. It owns its facilities, owes its debts, pays
      - **Bankrupt.** When one debt of an open company is `company_default_weeks` (26) behind (for a debt that is not a bond, counted from its `accrual_turn`), after that week's collection. Loans on a facility are not among them; there NC25 holds.
 
      A company that is winding up goes bankrupt only when its coins are below what it owes, once nothing is left to sell or at the limit (NC13).
-  2. **It stops.** The book gets the state *bankrupt*, custody comes out in the same step, and NC30 says what every weekly pass then does. No creditor is paid before step 5, except from a facility and its price (rank 0). NC32 holds from here.
+  2. **It stops.** The book gets the state *bankrupt*, custody comes out in the same step, and NC30 says what every weekly pass then does. No creditor is paid before step 5, except from a thing in hand and its price (rank 0): the facility for its lender, the goods on a shelf for the keeper of the market. NC32 holds from here.
   3. **Sale of the facilities.** By the auction that exists, with no new estate: the row of the company is the estate. A facility with open contracts waits until it is free (`has_open_commitments`). NC31 asks each week and seizes it in the week it is free; no other pass does. For each **[Lead 12-30, after review]**:
      1. It leaves the board (`leave_board`), so coins set aside for its requests come back first. `seize_facility_in` does this too late, after the coins were counted, and they would go to the buyer.
      2. Its coins pay its loan, up to the whole balance, not only what is due.
@@ -293,12 +293,13 @@ The company is a person of its own. It owns its facilities, owes its debts, pays
      4. Its open debts for tolls and fees pass to the company, and `seize_facility_in` puts it up.
 
      Families and the player bid as at every auction. The buyer pays the price and the start cash, the lender with a pledge is repaid from the price, and the company's part arrives on its row.
-  4. **Sale of the rest.** Goods on the shelf, bonds held by the resale that exists. Deposits come at their date.
+  4. **Sale of the rest.** Goods on the shelf, bonds held by the resale that exists. Deposits come at their date. **[Lead 12-30, after review]** The keeper of the market takes its commission and the storage owed on that shelf from the price, as from every seller today (`economy/settlement/charges.rs:48-60`, booked with the seller as payer, `stats/journal.rs:1122`): it has the goods in hand, as the lender has the facility. Only the rest reaches the row.
   5. **Payment,** once, when nothing is left to sell, custody and deposits are 0 and no hired merchant is left, or at the limit of NC26. Nothing is paid before, so that no lender is better off by chance:
 
      | Rank | Who | From |
      |---|---|---|
      | 0 | the lender with a pledge, then outside holders of that facility | the coins and the price of that facility, already at the auction |
+     | 0 | the keeper of a market, for its commission and the storage owed on the shelf | the price of the goods sold there, already at the sale |
      | 1 | wages, clients, taxes, tolls and fees, in the order of `rank_of` (exits design, 6.4) | the company's coins |
      | 2 | bonds, pro rata by face and unpaid interest (`split`, `pay_bond_holder`) | what is left |
      | 3 | owners | a surplus, as at a closing (NC13) |
@@ -456,6 +457,7 @@ Used as they are: `groups.payout_permille` (500), `investment.payback_years` (8)
   - An open founded company with a mine gets the strategic subsidy, a stopped one does not; a stopped one has no vote, nor have its waiting facility and its hired merchant.
   - A company founded at a nation's node, on a map that allows it, is not the investor of another town.
   - The freeze (NC32): a planted payment from the row, by `transfer` and by a job's buffer, stops the test run; so does a dividend or tax from a waiting facility, and the wage of that facility does not.
+  - A waiting facility of a bankrupt company with coins above its buffer pays nothing to the row; at its seizure its lender and its outside holders get those coins. A sale of the row's goods on a shelf with storage owed does not stop the run: the keeper gets commission and storage from the price, the row the rest.
   - A bankrupt company's waiting facility has 80 in coins, 20 on the board and an overdue loan of 150. The grace passes: it is not seized. In the week its contract ends the lender gets 100 and it goes to auction. A quarter that ends meanwhile adds the tax to the debts and moves no coin.
   - Winding up with 200 in coins and a bond of 100 with 400 weeks to run: when the last thing is sold, the holder gets 100 and the interest, the members the rest, and it was never bankrupt. With 90 in coins it is bankrupt that week.
   - A tax debt is 26 weeks old, and the company gets the coins in that week: it is paid and not bankrupt. A company newly behind makes no deposit and gives nothing into custody in the next week.

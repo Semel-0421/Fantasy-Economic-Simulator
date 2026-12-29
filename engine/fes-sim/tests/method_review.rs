@@ -372,7 +372,8 @@ fn a_method_taken_up_after_the_save_is_refused() {
             world.get_mut::<FacilityTable>().method_turn[place.rows[0]] = taken_up;
         })
     };
-    assert_eq!([-1, turn, turn + 1].map(load), [true, true, false]);
+    let loaded = [-2, -1, turn, turn + 1].map(load);
+    assert_eq!(loaded, [false, true, true, false]);
 }
 
 /// An owner who could not pay for the machines does not ask for them.

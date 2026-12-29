@@ -364,6 +364,9 @@ impl Component for DemandForecast {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        if !(1..=self.version()).contains(&version) {
+            return Err(IoError::InvalidLength);
+        }
         read_col(r, &mut self.plan)?;
         read_col(r, &mut self.produced)?;
         if version >= 2 {

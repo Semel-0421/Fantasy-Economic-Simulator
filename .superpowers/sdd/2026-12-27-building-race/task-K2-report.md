@@ -56,4 +56,24 @@ All because a work is no longer paid whole at the start, or not finished without
 Not run: the whole suite, the full map, any long run. An earlier run of `disclosure`, `macro_accounts` and `migration` passed before the last repairs; they were not run again.
 
 ## For the next tasks
-`sites::payer` and `purse_left` are the two places a new holder needs. `supply_sites` finishes a site in a test.
+`sites::payer` and `SiteWeek::purse_left` are the two places a new holder needs. `supply_sites` finishes a site in a test.
+
+## Repair: the lords' unpaid parts
+
+A site took the whole treasury as its purse, with the lords' parts of the week's tolls still in it (`agents.toll_parts` pays them in Finance, after the sites). `SiteWeek::purse_left` now takes `unpaid_parts` off a nation's coins, never below 0. The figure is worked out once a run of `agents.sites`, and not at all in a week without an open site.
+
+New test in `site_week`: `the_lords_part_of_the_week_builds_nothing`. A treasury that holds nothing but a toll of the week builds for seven tenths of it, and the lord then gets his whole part. Before the repair he got nothing.
+
+Do other systems I added stand between Commands and `agents.toll_parts` and spend or measure a treasury?
+
+| System | |
+|---|---|
+| `agents.sites` | yes, repaired here |
+| `agents.roads` (upkeep of the works) | no: Finance, `LATE`, after the parts |
+| `agents.tile_works` | no: Finance, `LATE + 20`, and it reads no treasury |
+| `agents.state_projects`, `agents.local_rule` | no: Finance, after `EARLY` |
+| the closings of `trade_books` and `local_rule` | no: after the pipeline |
+
+Not mine, looked at in passing: `agents.production` holds the parts back since the third repair of Tasks 7 and 8. `agents.debt_service` runs before the commands, when last week's parts are paid.
+
+**Checks:** `site_week`, `lord_toll`, `lord_works` and `sites::tests`: 69 run, 69 passed. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.

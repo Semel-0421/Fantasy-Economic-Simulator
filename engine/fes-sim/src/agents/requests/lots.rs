@@ -22,6 +22,10 @@ pub struct Lot {
     pub source: i32,
 }
 
+/// How a save names who is owed: a group is 0; the posters by their kind.
+const OWED_PLAYER: i32 = 3;
+const OWED_POSTERS: [i32; 3] = [1, 2, 4];
+
 /// Who coins held by the board are owed to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Payee {
@@ -68,6 +72,14 @@ impl RequestBoard {
     /// Coins the board holds for someone until they can be credited.
     pub fn owed(&self) -> &[Owed] {
         &self.owed
+    }
+
+    /// The posters among them, with the node.
+    pub(crate) fn owed_posters(&self) -> impl Iterator<Item = (Poster, i32)> + '_ {
+        self.owed.iter().filter_map(|owed| match owed.to {
+            Payee::Poster { poster, .. } => Some((poster, owed.node)),
+            Payee::Group(_) | Payee::Player(_) => None,
+        })
     }
 
     /// Coins the board holds as bonds and owed payments (the money ledger counts them).
@@ -255,13 +267,13 @@ impl RequestBoard {
                     let _ = w.write_i32(-1);
                 }
                 Payee::Player(continent) => {
-                    let _ = w.write_i32(3);
+                    let _ = w.write_i32(OWED_PLAYER);
                     let _ = w.write_i32(continent);
                     let _ = w.write_i32(-1);
                 }
                 Payee::Poster { poster, payer } => {
-                    let (kind, id) = super::poster_parts(poster);
-                    let _ = w.write_i32(1 + kind);
+                    let (kind, id) = poster.parts();
+                    let _ = w.write_i32(OWED_POSTERS[kind as usize]);
                     let _ = w.write_i32(id);
                     let _ = w.write_i32(payer);
                 }
@@ -297,16 +309,13 @@ impl RequestBoard {
             let payer = r.read_i32()?;
             let to = match kind {
                 0 => Payee::Group(id),
-                1 => Payee::Poster {
-                    poster: Poster::Facility(id),
-                    payer,
-                },
-                2 => Payee::Poster {
-                    poster: Poster::Town(id),
-                    payer,
-                },
-                3 => Payee::Player(id),
-                _ => return Err(IoError::InvalidLength),
+                OWED_PLAYER => Payee::Player(id),
+                _ => {
+                    let poster = OWED_POSTERS.iter().position(|&of| of == kind);
+                    let poster = poster.and_then(|kind| Poster::from_parts(kind as i32, id));
+                    let poster = poster.ok_or(IoError::InvalidLength)?;
+                    Payee::Poster { poster, payer }
+                }
             };
             self.owed.push(Owed {
                 to,

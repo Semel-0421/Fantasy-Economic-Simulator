@@ -80,7 +80,7 @@ pub fn deliver_player_lot(world: &mut WorldState, services: &Services, turn: i32
         world,
         GoodsRecord {
             seller: player,
-            buyer: settle::poster_account(q.poster, q.payer),
+            buyer: settle::poster_account(world, q.poster, q.payer),
             good: q.good,
             qty: delivery.units,
             value,

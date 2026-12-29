@@ -17,6 +17,7 @@ use crate::agents::production::aid_habit;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::{AidTerms, Lines, AID_LINE};
 use crate::agents::production::lines_cache::shared_lines;
+use crate::agents::sites::orders::check_loaded;
 use crate::agents::{FacilityTable, InputStore};
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
@@ -55,6 +56,7 @@ impl System for RequestSystem {
 
     /// An entry names a guild or none, and only a craft guild's members come first.
     fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        check_loaded(ctx)?;
         let groups = ctx.world.get::<GroupTable>();
         let rows = ctx.world.get::<RequestBoard>().requests();
         let is_guild = |guild: i32| groups.kind.get(guild as usize) == Some(&KIND_GUILD);
@@ -82,7 +84,7 @@ impl System for RequestSystem {
         let db = Arc::clone(&ctx.services.database);
         let turn = ctx.turn();
         ctx.timed("requests/land_flights", |ctx| {
-            settle::land_flights(&mut ctx.world, turn);
+            settle::land_flights(ctx, turn);
             if ctx.player_started() {
                 player::deliver_player_lot(&mut ctx.world, &ctx.services, turn);
             }
@@ -316,6 +318,8 @@ fn raise_rewards(
         match q.poster {
             Poster::Facility(f) => raise_facility_reward(ctx, db, lines, memo, (r, f as usize)),
             Poster::Town(_) => town::raise_reward(ctx, db, purses, r),
+            // It has raised its own (`agents.sites`).
+            Poster::Site(_) => {}
         }
     }
 }

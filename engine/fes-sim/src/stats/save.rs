@@ -34,8 +34,8 @@ const CARRIAGE_LINKS_VERSION: i32 = 19;
 const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
-/// The statistics series with the transfers of the merchant exits.
-const STATS_VERSION: i32 = 27;
+/// The accounts of building sites among those of requests.
+const STATS_VERSION: i32 = 28;
 pub(super) type Reader<'a> = DotNetReader<'a>;
 pub(super) type Writer = DotNetWriter<Vec<u8>>;
 

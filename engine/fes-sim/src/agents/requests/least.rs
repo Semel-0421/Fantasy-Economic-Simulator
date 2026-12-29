@@ -161,7 +161,7 @@ pub(crate) fn enter(
 }
 
 /// Adds units at the reward the live entry has.
-pub(super) fn add_units(world: &mut WorldState, r: usize, units: i64, payers: &[(Account, i64)]) {
+pub(crate) fn add_units(world: &mut WorldState, r: usize, units: i64, payers: &[(Account, i64)]) {
     let coins = units * world.get::<RequestBoard>().requests()[r].reward;
     let paid = pay_escrow(world, r, payers, coins);
     assert_eq!(paid, coins, "the payers hold what they add");
@@ -201,7 +201,7 @@ fn pay_escrow(world: &mut WorldState, r: usize, payers: &[(Account, i64)], coins
 }
 
 /// What a week offers an entry nobody has taken from.
-pub(super) struct Offer<'a> {
+pub(crate) struct Offer<'a> {
     pub least: i64,
     /// The most the poster pays on its own account; the least reward goes before it.
     pub ceiling: i64,
@@ -209,27 +209,46 @@ pub(super) struct Offer<'a> {
     pub payers: &'a [(Account, i64)],
 }
 
-/// The week of an entry nobody has taken from: up to the least reward first, then the weekly rise.
-/// An entry left without a unit ends. Returns the coins paid in.
+impl Offer<'_> {
+    /// The week of an entry nobody has taken from: up to the least reward first, then the weekly
+    /// rise.
+    pub(crate) fn week_of(&self, db: &GameDatabase, q: &Request) -> TopUp {
+        let coins = self.payers.iter().map(|(_, most)| most).sum::<i64>();
+        let next = top_up(q.open, q.reward, self.least, coins);
+        let rise = i64::from(db.config.request_weekly_rise_permille);
+        if next.open == 0 || rise == 0 {
+            return next;
+        }
+        let risen = super::post::risen(next.reward, rise).min(self.ceiling.max(self.least));
+        next.risen_to(risen, coins)
+    }
+}
+
+/// `Offer::week_of`, paid by those who offer it. Returns the coins paid in.
 pub(super) fn reprice(ctx: &mut SimContext, r: usize, offer: &Offer) -> i64 {
     let q = ctx.world.get::<RequestBoard>().requests()[r];
-    let coins = offer.payers.iter().map(|(_, most)| most).sum::<i64>();
-    let mut next = top_up(q.open, q.reward, offer.least, coins);
+    let next = offer.week_of(&ctx.services.database, &q);
+    settle_week(ctx, r, next, offer.payers)
+}
+
+/// What a week makes of an entry; one left without a unit ends. Returns the coins paid in.
+pub(crate) fn settle_week(
+    ctx: &mut SimContext,
+    r: usize,
+    next: TopUp,
+    payers: &[(Account, i64)],
+) -> i64 {
+    let q = ctx.world.get::<RequestBoard>().requests()[r];
     if next.open == 0 {
         end(ctx, r);
         return 0;
-    }
-    let rise = i64::from(ctx.services.database.config.request_weekly_rise_permille);
-    if rise > 0 {
-        let risen = super::post::risen(next.reward, rise).min(offer.ceiling.max(offer.least));
-        next = next.risen_to(risen, coins);
     }
     if next.reward == q.reward {
         return 0;
     }
     ctx.world.probe().count(Counter::RequestsRaised, 1);
     let world = &mut ctx.world;
-    let paid = pay_escrow(world, r, offer.payers, next.pay_in);
+    let paid = pay_escrow(world, r, payers, next.pay_in);
     assert_eq!(paid, next.pay_in, "the payers hold what they offer");
     let board = world.get_mut::<RequestBoard>();
     board.tally.units(q.guild, tally::LEFT, q.open - next.open);
@@ -242,8 +261,25 @@ pub(super) fn reprice(ctx: &mut SimContext, r: usize, offer: &Offer) -> i64 {
     paid
 }
 
+/// Takes back up to `units` that nobody has taken, with their coins; an entry left without a unit
+/// ends.
+pub(crate) fn shrink(ctx: &mut SimContext, r: usize, units: i64) {
+    let q = ctx.world.get::<RequestBoard>().requests()[r];
+    let units = units.min(q.open);
+    if units == q.outstanding() {
+        return end(ctx, r);
+    }
+    let board = ctx.world.get_mut::<RequestBoard>();
+    board.tally.units(q.guild, tally::LEFT, units);
+    let back = board.update_request(r, |q| {
+        q.open -= units;
+        q.give_back(units * q.reward)
+    });
+    settle::refund(&mut ctx.world, &back);
+}
+
 /// Ends the entry unfilled and pays its escrow back.
-pub(super) fn end(ctx: &mut SimContext, r: usize) {
+pub(crate) fn end(ctx: &mut SimContext, r: usize) {
     let turn = ctx.turn();
     let refund = ctx.world.get_mut::<RequestBoard>().end_entry(r);
     settle::pay_back(&mut ctx.world, &mut ctx.events, turn, vec![refund]);
@@ -271,7 +307,7 @@ impl RequestBoard {
             .requests
             .iter()
             .zip(flown)
-            .all(|(q, flown)| q.is_paid(flown));
+            .all(|(q, flown)| q.is_paid(flown) && (q.payer == -1 || !q.is_of_site()));
         sound.then_some(()).ok_or(IoError::InvalidLength)
     }
 }
@@ -391,6 +427,18 @@ mod tests {
         assert!(!loads(&board(|q| q.closed = true)), "ended with coins");
         let filled = |q: &mut Request| (q.open, q.escrow) = (0, 0);
         assert!(loads(&board(filled)), "filled, before the sweep");
+        let of_a_site =
+            |payer: i32| move |q: &mut Request| (q.poster, q.payer) = (Poster::Site(2), payer);
+        let mut site = board(of_a_site(-1));
+        site.forfeit_to_poster(0, 10);
+        assert!(
+            loads(&site),
+            "the bond of a lot it waits for is its builder's"
+        );
+        assert!(
+            !loads(&board(of_a_site(5))),
+            "the builder pays, and no house"
+        );
         assert!(!loads(&board(|q| q.open = 0)), "filled with coins left");
     }
 
@@ -422,7 +470,7 @@ mod tests {
         assert_eq!(owed(150, 5), [(to(-1), 7), (to(5), 3)]);
         assert_eq!(owed(200, -1), [(to(-1), 10)]);
         assert_eq!(owed(0, 5), [(to(5), 10)]);
-        let account = |payer| settle::poster_account(poster, payer);
+        let account = |payer| poster.account(payer, |_| unreachable!("a town"));
         assert_eq!(account(-1), Account::Households(3));
         assert_eq!(account(5), Account::Noble(5));
     }

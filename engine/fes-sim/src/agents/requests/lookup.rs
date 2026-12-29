@@ -1,5 +1,5 @@
 //! Derived indices use board indices throughout; compaction and loading rebuild them.
-use super::{poster_parts, Poster, Request, RequestBoard};
+use super::{Poster, Request, RequestBoard};
 use crate::world::{NodeTable, RoadDistances};
 use fes_core::GoodId;
 use std::cmp::Reverse;
@@ -80,9 +80,7 @@ impl RequestIndex {
     }
 
     pub(super) fn rows_of(&self, poster: Poster) -> &[usize] {
-        self.posters
-            .get(&poster_parts(poster))
-            .map_or(&[], Vec::as_slice)
+        self.posters.get(&poster.parts()).map_or(&[], Vec::as_slice)
     }
 
     pub(super) fn update(&mut self, r: usize, before: Option<Request>, after: Option<Request>) {
@@ -90,8 +88,8 @@ impl RequestIndex {
         change(
             &mut self.posters,
             r,
-            before.map(|q| poster_parts(q.poster)),
-            after.map(|q| poster_parts(q.poster)),
+            before.map(|q| q.poster.parts()),
+            after.map(|q| q.poster.parts()),
         );
         change(
             &mut self.open,
@@ -125,7 +123,7 @@ impl RequestIndex {
 }
 
 fn key(poster: Poster, good: i32) -> PosterGood {
-    let (kind, id) = poster_parts(poster);
+    let (kind, id) = poster.parts();
     (kind, id, good)
 }
 
@@ -205,7 +203,7 @@ impl RequestBoard {
     }
 
     /// The goods of the poster's live entries.
-    pub(super) fn live_goods(&self, poster: Poster) -> impl Iterator<Item = i32> + '_ {
+    pub(crate) fn live_goods(&self, poster: Poster) -> impl Iterator<Item = i32> + '_ {
         let rows = self.index.rows_of(poster).iter();
         let live = rows.map(|&r| &self.requests[r]).filter(|q| q.is_live());
         live.map(|q| q.good)

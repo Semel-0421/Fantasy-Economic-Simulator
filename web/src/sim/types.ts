@@ -80,7 +80,7 @@ const tripQuote = obj({
   encounter_chance: num,
 });
 
-const poster = tag({ Facility: num, Town: num });
+const poster = tag({ Facility: num, Town: num, Site: num });
 const take = tag({ Now: null, MembersFirst: num, TooFar: num, NoWay: null });
 const edgeTurn = obj({ from: num, to: num, turn: num });
 const yearOnly = obj({ year: num });
@@ -413,7 +413,7 @@ export const viewSchemas = {
   goods: arr(obj({ id: num, key: str, base_price: num })),
   /**
    * The request board as the player sees it: the requests within reach (id is stable across weeks;
-   * poster_kind 0 a facility, 1 a town), the lot the player holds (same fields as a scenario
+   * poster_kind 0 a facility, 1 a town, 2 a building site), the lot the player holds (same fields as a scenario
    * contract, reward a coin per unit, plus the bond) and the player's facilities with their
    * posting switch.
    */

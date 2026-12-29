@@ -146,12 +146,12 @@ Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`,
 | `economy.mining_rights` | 2 | Rights by mine, with the units dug this year and last year, and quotas by nation and metal. Version 1 lacks last year's units: a save from between two years (week 0 after the first year) still holds the ended year as this year's units, which become last year's on loading; every other version 1 save is read with each mine's share in their place |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
-| `stats.history` | 27 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 27 loads. All other versions are refused without conversion. |
+| `stats.history` | 28 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 28 loads. All other versions are refused without conversion. |
 
-### The statistics series of `stats.history` (version 27)
+### The statistics series of `stats.history` (version 28)
 
 All values are integers or raw `Fx`. Version 25 added a goods position to the changes of a group's owner and
-the money totals to the regional records; version 27 the transfers of the merchant exits. The section is outside the world hash, and no rule of the game reads it.
+the money totals to the regional records; version 27 the transfers of the merchant exits; version 28 the numbers of requests, which name three kinds of poster. The section is outside the world hash, and no rule of the game reads it.
 
 | Part, in order | Contents |
 |---|---|
@@ -446,7 +446,7 @@ A save from before these packages does not load, and no converter is written.
 | `economy.household_hoards` (version 1) | coins kept by the households of a node, by issuer and fineness, the balance of each account and the weeks left of a release |
 | `economy.player_hoards` (version 1) | the player's hoard by continent, issuer and fineness, and what each nation's trade bank sold this week |
 
-`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 27: articles and pending
+`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 28: articles and pending
 news name a nation.
 
 Accounts: `HouseholdHoard` (tag 21, by node) and `PlayerHoard` (tag 22, by continent). Their coins are conserved and
@@ -514,7 +514,7 @@ A save from before this stage does not load, and no converter is written.
 | `agents.trade_books` (version 1, new) | per group: a wholesaler's halvings, purchases of two quarters and unserved buyers; a merchant guild's step under the standard premium, premiums and claims; a carrier's loads and faults |
 | `agents.regional_guilds` (version 2, new) | per guild: orders made, ended and run out, units ordered, filled and left open, the year's spending, a first right given up. Per facility: sales of the year, dues paid and to whom. The orders of the last closed year by region; every name; better grades made; sealed goods aboard ventures |
 | `agents.discontent` (version 1, new) | per place: the figure, the necessities met and wanted when the quarter began, whether all are free, how much better the best town pays. Per nation and good: the mean weekly change of price |
-| `agents.requests` (version 7) | each request also keeps who tops up its reward, the guild that received it, the part paid by the noble house and the week until which it is for members; then the lots bought where the good is on order, and the tally of the week |
+| `agents.requests` (version 8) | each request also keeps who tops up its reward, the guild that received it, the part paid by the noble house and the week until which it is for members; then the lots bought where the good is on order, and the tally of the week. Since version 8 a building site can post one |
 | `economy.markets` (16), `agents.cargo` (6 while a seal is aboard), `agents.receipts` (4), `agents.input_store` (3) | a lot can carry a seal (name and maker); the input store also knows which inputs are from the region |
 | `agents.policy` (version 3) | after the lobbying: each nation's whole influence and each group's own at the last review |
 

@@ -43,7 +43,7 @@ fn statistics_section(save: &[u8]) -> Vec<u8> {
         .iter()
         .find(|s| s.key == STATISTICS_SECTION_KEY)
         .expect("the statistics section");
-    assert_eq!(section.version, 27);
+    assert_eq!(section.version, 28);
     section.bytes.to_vec()
 }
 

@@ -42,15 +42,18 @@ const START: i32 = 1;
 
 /// A world in which only the works move, a place in it with nothing of their material on offer, and
 /// the coins its works are paid from.
-struct Yard {
-    sim: Simulation,
-    place: i32,
-    account: Account,
+pub(crate) struct Yard {
+    pub(crate) sim: Simulation,
+    pub(crate) place: i32,
+    pub(crate) account: Account,
 }
 
 impl Yard {
-    fn at(fits: impl Fn(&Simulation, i32) -> bool) -> Self {
-        let mut sim = build(free_data_dir());
+    pub(crate) fn at(fits: impl Fn(&Simulation, i32) -> bool) -> Self {
+        Self::of(build(free_data_dir()), fits)
+    }
+
+    fn of(mut sim: Simulation, fits: impl Fn(&Simulation, i32) -> bool) -> Self {
         set_turn(&mut sim, START);
         let count = sim.context().services.get::<NodeTable>().count() as i32;
         let place = (0..count).find(|&node| fits(&sim, node));
@@ -69,8 +72,12 @@ impl Yard {
     }
 
     /// A port whose state has just begun a harbour, with the coins for all of it.
-    fn harbour() -> Self {
-        let mut yard = Self::at(|sim, node| {
+    pub(crate) fn harbour() -> Self {
+        Self::harbour_of(build(free_data_dir()))
+    }
+
+    pub(crate) fn harbour_of(sim: Simulation) -> Self {
+        let mut yard = Self::of(sim, |sim, node| {
             let services = &sim.context().services;
             services.get::<NodePorts>().contains(node)
                 && services.get::<NodeTable>().level_of(node) == WorldLevel::City
@@ -96,7 +103,7 @@ impl Yard {
     }
 
     /// A village with a way to its city where the state lays out a farm.
-    fn farm() -> Self {
+    pub(crate) fn farm() -> Self {
         let mut yard = Self::at(|sim, node| {
             let services = &sim.context().services;
             let nodes = services.get::<NodeTable>();
@@ -125,11 +132,11 @@ impl Yard {
         yard
     }
 
-    fn world_mut<C: fes_sim::world::Component>(&mut self) -> &mut C {
+    pub(crate) fn world_mut<C: fes_sim::world::Component>(&mut self) -> &mut C {
         self.sim.context_mut().world.get_mut::<C>()
     }
 
-    fn nation(&self) -> usize {
+    pub(crate) fn nation(&self) -> usize {
         match self.account {
             Account::BankReserve(nation) => nation as usize,
             _ => unreachable!("a work of a state"),
@@ -137,7 +144,7 @@ impl Yard {
     }
 
     /// The cells the place buys this good from, the nearest market and its middle grade first.
-    fn cells(&self, good: &str) -> Vec<usize> {
+    pub(crate) fn cells(&self, good: &str) -> Vec<usize> {
         let services = &self.sim.context().services;
         let good = services.database.try_get_good(good, QualityGrade::Mid);
         let markets = self.sim.world().get::<MarketStore>();
@@ -147,11 +154,11 @@ impl Yard {
     }
 
     /// The cell of the middle grade on the nearest market.
-    fn cell(&self, good: &str) -> usize {
+    pub(crate) fn cell(&self, good: &str) -> usize {
         self.cells(good)[0]
     }
 
-    fn clear(&mut self, good: &str) {
+    pub(crate) fn clear(&mut self, good: &str) {
         for cell in self.cells(good) {
             let markets = self.world_mut::<MarketStore>();
             clear_market_cell(markets, cell);
@@ -159,26 +166,26 @@ impl Yard {
         }
     }
 
-    fn base(&self, good: &str) -> i64 {
+    pub(crate) fn base(&self, good: &str) -> i64 {
         let markets = self.sim.world().get::<MarketStore>();
         i64::from(markets.good_base_price[markets.cell_good[self.cell(good)] as usize])
     }
 
-    fn offer(&mut self, good: &str, units: i32, price: i64) {
+    pub(crate) fn offer(&mut self, good: &str, units: i32, price: i64) {
         let cell = self.cell(good);
         self.world_mut::<MarketStore>().price[cell] = price as i32;
         set_market_offer(&mut self.sim, cell, units);
     }
 
     /// Plenty of everything at the base price.
-    fn stock(&mut self) {
+    pub(crate) fn stock(&mut self) {
         for good in [STONE, LUMBER, TOOLS] {
             self.offer(good, 10_000, self.base(good));
         }
     }
 
     /// Nothing on offer at the base price, and no bids.
-    fn dry(&mut self) {
+    pub(crate) fn dry(&mut self) {
         for good in [STONE, LUMBER, TOOLS] {
             self.clear(good);
             self.offer(good, 0, self.base(good));
@@ -186,7 +193,7 @@ impl Yard {
     }
 
     /// Another site of the same builder for the same work.
-    fn again(&mut self) {
+    pub(crate) fn again(&mut self) {
         let work = Work {
             site: None,
             ..self.work().unwrap().clone()
@@ -196,39 +203,39 @@ impl Yard {
     }
 
     /// The bids for stone and lumber.
-    fn bids(&self) -> (i32, i32) {
+    pub(crate) fn bids(&self) -> (i32, i32) {
         (self.bid(STONE), self.bid(LUMBER))
     }
 
     /// What each site has, by its number.
-    fn goods(&self) -> Vec<(i32, Vec<i32>)> {
+    pub(crate) fn goods(&self) -> Vec<(i32, Vec<i32>)> {
         let sites = self.sim.world().get::<TileWorks>().sites();
         let mut goods: Vec<_> = sites.map(|(_, site)| (site.id, site.got.clone())).collect();
         goods.sort();
         goods
     }
 
-    fn left(&self, good: &str) -> i32 {
+    pub(crate) fn left(&self, good: &str) -> i32 {
         let markets = self.sim.world().get::<MarketStore>();
         markets.shelf_units(self.cell(good))
     }
 
-    fn bid(&self, good: &str) -> i32 {
+    pub(crate) fn bid(&self, good: &str) -> i32 {
         self.sim.world().get::<MarketStore>().input_bid[self.cell(good)]
     }
 
-    fn purse(&self) -> i64 {
+    pub(crate) fn purse(&self) -> i64 {
         self.sim.world().get::<BankState>().reserve[self.nation()]
     }
 
     /// The treasury holds just this; the difference goes to or comes from the households.
-    fn fund(&mut self, coins: i64) {
+    pub(crate) fn fund(&mut self, coins: i64) {
         let (near, more) = (self.near(), coins - self.purse());
         move_coins(&mut self.sim, self.account, near, more);
     }
 
     /// A facility of its continent.
-    fn near(&self) -> usize {
+    pub(crate) fn near(&self) -> usize {
         let nodes = self.sim.context().services.get::<NodeTable>();
         let continent = nodes.continent[self.place as usize];
         let places = &self.sim.world().get::<FacilityTable>().node;
@@ -236,51 +243,51 @@ impl Yard {
         places.iter().position(near).unwrap()
     }
 
-    fn week(&mut self) {
+    pub(crate) fn week(&mut self) {
         let turn = self.sim.turn() + 1;
         set_turn(&mut self.sim, turn);
         SiteSystem.execute(self.sim.context_mut()).unwrap();
     }
 
-    fn weeks(&mut self, count: i32) {
+    pub(crate) fn weeks(&mut self, count: i32) {
         (0..count).for_each(|_| self.week());
     }
 
-    fn states(&mut self) {
+    pub(crate) fn states(&mut self) {
         let ctx = self.sim.context_mut();
         StateProjectSystem::default().execute(ctx).unwrap();
     }
 
-    fn work(&self) -> Option<&Work> {
+    pub(crate) fn work(&self) -> Option<&Work> {
         let mut works = self.sim.world().get::<TileWorks>().iter();
         works.find(|work| work.site.is_some())
     }
 
-    fn site(&self) -> &Site {
+    pub(crate) fn site(&self) -> &Site {
         self.work()
             .and_then(|work| work.site.as_ref())
             .expect("a site")
     }
 
-    fn site_count(&self) -> usize {
+    pub(crate) fn site_count(&self) -> usize {
         let works = self.sim.world().get::<TileWorks>();
         works.iter().filter(|work| work.site.is_some()).count()
     }
 
     /// What it paid this week.
-    fn records(&self) -> Vec<Record> {
+    pub(crate) fn records(&self) -> Vec<Record> {
         let turn = self.sim.turn();
         let records = self.sim.world().journal.records().iter();
         let own = records.filter(|r| r.turn == turn && r.payer == self.account);
         own.copied().collect()
     }
 
-    fn paid(&self, kind: TransferKind) -> i64 {
+    pub(crate) fn paid(&self, kind: TransferKind) -> i64 {
         let own = self.records().into_iter().filter(|r| r.kind == kind);
         own.map(|r| r.amount).sum()
     }
 
-    fn promised(&self) -> i64 {
+    pub(crate) fn promised(&self) -> i64 {
         promised(self.sim.world(), WorkHolder::Nation(self.nation() as i32))
     }
 }
@@ -337,12 +344,13 @@ fn no_stone_no_wages_no_step() {
     let price = yard.base(LUMBER);
     for (offered, got, idle) in [(4, 4, 0), (2, 6, 0), (5, 6, 1), (5, 6, 2)] {
         yard.offer(LUMBER, offered, price);
-        let before = yard.purse();
+        let before = yard.purse() + yard.escrows();
         let had = yard.site().got[1];
         yard.week();
         assert_eq!(yard.site().got, [0, got]);
         assert_eq!((yard.site().steps, yard.site().idle), (0, idle));
-        assert_eq!(yard.purse(), before - i64::from(got - had) * price);
+        let left = yard.purse() + yard.escrows();
+        assert_eq!(left, before - i64::from(got - had) * price);
     }
 }
 
@@ -477,7 +485,8 @@ fn after_a_rest_it_asks_for_one_part() {
 fn after_a_year_without_progress_it_is_given_up() {
     let mut yard = Yard::harbour();
     yard.weeks(51);
-    assert_eq!((yard.site().idle, yard.promised()), (51, HARBOUR));
+    let promised = yard.promised() + yard.escrows();
+    assert_eq!((yard.site().idle, promised), (51, HARBOUR));
     yard.week();
     assert_eq!((yard.site_count(), yard.promised()), (0, 0));
     assert!(yard
@@ -538,7 +547,7 @@ fn two_ways(sim: &Simulation) -> (i32, [(i32, i64); 2]) {
 }
 
 /// The player in that city with these coins of its continent.
-fn settle(yard: &mut Yard, coins: i64) {
+pub(crate) fn settle(yard: &mut Yard, coins: i64) {
     let place = yard.place;
     let nodes = yard.sim.context().services.get::<NodeTable>();
     let continent = nodes.continent[place as usize] as usize;
@@ -557,7 +566,7 @@ fn refusal(yard: &Yard, destination: i32) -> Option<String> {
 }
 
 /// A yard at the first of `two_ways`, the player there, and the ways.
-fn crossroads() -> (Yard, [(i32, i64); 2]) {
+pub(crate) fn crossroads() -> (Yard, [(i32, i64); 2]) {
     let (place, ways) = two_ways(&build(free_data_dir()));
     let mut yard = Yard::at(|_, node| node == place);
     let nodes = yard.sim.context().services.get::<NodeTable>();

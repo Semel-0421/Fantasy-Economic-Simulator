@@ -5,11 +5,12 @@ use super::support::{fail, local_coins, nodes, player};
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::regional_guilds::GuildIndex;
 use crate::agents::requests::player::PLAYER_GROUP;
+use crate::agents::requests::settle::poster_account;
 use crate::agents::requests::{settle, Poster, Request, RequestBoard, Take};
 use crate::commands::{Command, CommandResult};
 use crate::context::SimContext;
 use crate::stats::{transfer_to_buffer, Account, Record, TransferKind};
-use crate::world::RoadDistances;
+use crate::world::{RoadDistances, WorldState};
 
 /// Reserves a lot of `quantity` units of a request (by its stable id) and pledges the bond out of
 /// the local coins; the player delivers by being at the poster's node with the goods.
@@ -44,6 +45,15 @@ pub fn take_here(ctx: &SimContext, r: usize) -> Take {
     match board.take_from(r, roads, from, ctx.turn(), reach) {
         Take::MembersFirst(_) if is_member(ctx, q.guild) => board.way_from(r, roads, from, reach),
         take => take,
+    }
+}
+
+/// Whether the player posted it, by a workshop or a site.
+pub(crate) fn is_own(world: &WorldState, poster: Poster) -> bool {
+    match poster {
+        Poster::Facility(f) => world.get::<FacilityTable>().owner[f as usize] == OWNER_PLAYER,
+        Poster::Town(_) => false,
+        Poster::Site(_) => matches!(poster_account(world, poster, -1), Account::Player(_)),
     }
 }
 
@@ -95,10 +105,8 @@ impl TakeRequest {
         if q.open < self.quantity {
             return Err("The request does not have that many units open.");
         }
-        if let Poster::Facility(f) = q.poster {
-            if ctx.world.get::<FacilityTable>().owner[f as usize] == OWNER_PLAYER {
-                return Err("This is your own request.");
-            }
+        if is_own(&ctx.world, q.poster) {
+            return Err("This is your own request.");
         }
         if let Some(why) = take_here(ctx, r).refusal() {
             return Err(why);

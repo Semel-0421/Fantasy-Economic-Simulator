@@ -115,6 +115,25 @@ async function marksCurrentSettlement(){
   })
 }
 
+async function worksDetails(){
+  const {atlas}=atlasFixture(true)
+  const nodes=[{id:0,name:'Ash House'},{id:1,name:'Mill',kind:'city'},{id:2,name:'North Kingdom'}]
+  const view={node:1,week:2,journey:{active:false},atlas:{nodes:[nodes[1]],routes:[]}}
+  const work={tiles:[0],kind:4,granted_by:[2],holder:{House:0},duty:'Upkeep',term:null,
+    lost_when:'PavingGone',finished:false,finished_by:3}
+  const land={road:[2],paving:[3],holder:[2],shore:[false],works:[work,
+    {...work,holder:{Nation:2},finished:true,finished_by:-1},
+    {...work,holder:'Player',finished:true,finished_by:3},
+    {...work,holder:'Nobody',duty:'None',finished:true,finished_by:-1}]}
+  const map_tiles={node:[1],terrain:[0],river:[false],land}
+  await atlas.prepare(view,{rpc:async()=>({nodes,map_tiles})})
+  const body=atlas.details(view,1).body
+  assert.match(body,/포장 공사 · 공사 중 · 빨라도 4주차 완공 · Ash House · 유지비 의무 · 포장 소실 시 권리 종료/)
+  assert.match(body,/포장 공사 · 완공 · North 왕국/)
+  assert.match(body,/포장 공사 · 완공 · 플레이어/)
+  assert.match(body,/포장 공사 · 완공 · 권리자 없음/)
+}
+
 async function pavingDetails(){
   const {atlas}=atlasFixture(true)
   const nodes=[0,1,2,3].map(id=>({id,name:'Site '+id,kind:'city'}))
@@ -165,6 +184,7 @@ function roadMasks(){
 ;(async()=>{
   let failed=0
   try{roadMasks()}catch(error){failed++;console.error(error.stack)}
+  try{await worksDetails()}catch(error){failed++;console.error(error.stack)}
   try{await pavingDetails()}catch(error){failed++;console.error(error.stack)}
   try{await marksCurrentSettlement()}catch(error){failed++;console.error(error.stack)}
   try{

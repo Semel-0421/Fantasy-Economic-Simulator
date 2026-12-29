@@ -24,6 +24,7 @@ function engine(){
   Object.defineProperty(window,'gamePort',{set(){},get:()=>({connect:async()=>true,rpc:async(op,p)=>{
     await new Promise(done=>setTimeout(done,op==='advance'?sim.delay:20))
     if(op==='geography')throw Error('none')
+    if(op==='freeEras')return [1,2,3,4]
     if(op.startsWith('read'))return false
     if(op==='start'){if(sim.story)view.story={events:[],contracts:[],ended:false};return structuredClone(view)}
     if(op==='mapRoutes')return []

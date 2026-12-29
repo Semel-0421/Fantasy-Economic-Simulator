@@ -2,6 +2,9 @@
 #desk > footer .btn {padding-inline:10px;font-size:22px;white-space:nowrap}
 #desk > header {padding-inline:20px;font-size:23px;white-space:nowrap}
 #desk > header .btn {font-size:22px}
+#desk .eraChoice {display:flex;align-items:center;justify-content:space-between;gap:10px;font:21px pixel;color:#492c31}
+#desk .eraChoice select {font:21px pixel;min-height:40px;min-width:110px;padding:2px 8px;color:#422334;background:#fff3d6;border:2px solid #986039}
+#desk .eraChoice select:focus-visible {outline:4px solid #165f58;outline-offset:1px}
 #desk #notice {flex:1;max-height:60px;overflow:auto;text-align:center}
 #desk .welcome section.paper {height:auto;top:130px}
 #desk #stage[data-view=stories],#desk #stage[data-view=story] {background:url(assets/scenes/gate-pixel.png) center/cover}

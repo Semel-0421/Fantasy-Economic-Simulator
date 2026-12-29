@@ -11,6 +11,17 @@ assert.equal(load('ko').translateEnglish,undefined)
 assert.equal(load(undefined).english,false)
 const t=load('en').translateEnglish
 for(const [korean,english] of [
+  ['빨라도 4주차 완공','Completion in week 4 at the earliest'],
+  ['자유 모드 시작 시대','Starting era for free play'],
+  ['3시대','Era 3'],
+  ['생산 방식 변경','Change method'],
+  ['새 생산 방식','New method'],
+  ['현재 방식','Current method'],
+  ['선택한 방식','Selected method'],
+  ['생산 방식 변경 #12 · 2시대 · 전환 비용 40 골드 20 실버','Change production method #12 · Era 2 · Conversion cost 40 gold 20 silver'],
+  ['연간 예상 이익 -10 골드 3 실버','Estimated annual profit -10 gold 3 silver'],
+  ['Mill gear · 필요 26개 · 부족 17개','Mill gear · 26 units required · 17 units short'],
+  ['157주차부터 다시 변경할 수 있습니다.','You can change the method again from week 157.'],
   ['27주차','Week 27'],
   ['현금 1,511 코인','Cash 1,511'],
   ['현금 15 골드 11 실버','Cash 15 gold 11 silver'],

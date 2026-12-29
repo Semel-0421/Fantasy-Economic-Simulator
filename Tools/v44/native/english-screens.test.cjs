@@ -284,6 +284,7 @@ async function test(){
           connect:async()=>true,
           async rpc(op){
             if(['readSlot','readLarge','readStory'].includes(op))return false
+            if(op==='freeEras')return [1,2,3,4]
             if(op==='start')return routeView
             if(op==='geography')return {nodes:towns,baseFees:[5030],goods:[null,'Cheese@low']}
             if(op==='mapRoutes')return [{edges:[0],cost:'6020',nextCost:'5030'}]
@@ -296,6 +297,7 @@ async function test(){
       await page.addScriptTag({path:path.join(__dirname,'desk.js')})
       await page.locator('#start:enabled').waitFor()
       await page.evaluate(()=>window.checkEnglishDesk('desk title'))
+      assert.equal(await page.locator('#startEra option').last().textContent(),'Era 4')
       await page.click('#start')
       await page.click('#site1')
       await page.locator('#plan0').waitFor()

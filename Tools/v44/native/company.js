@@ -1,5 +1,6 @@
 function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
   const names={FoundCompany:'상회 설립',BuyFacility:'시설 매입',MoveFacilityCash:'운영 자금',
+    ChangeMethod:'생산 방식 변경',
     SetFacilityControl:'운영 방식',SetFacilityRequests:'납품 의뢰 게시',ExpandFacility:'시설 확장',
     BuyMiningRight:'광업권 구매·갱신',RepurposeFacility:'업종 전환',MoveCargo:'창고 입출고'}
   const axes=['교역','농업','공업','금융','길드']
@@ -15,6 +16,28 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     const value=window.v44Money.parse(val(id),minimum)
     if(value==null)throw Error('금액을 확인하세요.')
     return value
+  }
+  const available=m=>m && !m.running && !m.blocked && m.cost!=null
+  function reason(block){
+    switch(block?.kind){
+      case 'noMachines': return label(block)+' · 필요 '+number(block.units)+'개 · 부족 '+number(block.missing)+'개'
+      case 'notOpen': return '이곳에서는 아직 이 방식을 사용할 수 없습니다.'
+      case 'resting': return number(block.untilWeek)+'주차부터 다시 변경할 수 있습니다.'
+      case 'placeFull': return '이 지역의 생산 방식 변경 한도에 도달했습니다.'
+      case 'busy': return '폐업이나 압류 절차, 미결제 대금, 납품과 보관료를 확인하세요.'
+      case 'closed': return '폐업한 시설입니다.'
+      case 'sameMethod': return '이미 사용 중인 방식입니다.'
+      default: return '지금은 생산 방식을 변경할 수 없습니다.'
+    }
+  }
+  function showMethod(method,current){
+    byId('previewBusiness').disabled=!available(method)
+    byId('methodQuote').innerHTML=method?`<strong>연간 예상 이익</strong><dl>
+      <dt>현재 방식</dt><dd>${money(current?.gain)}</dd>
+      <dt>선택한 방식</dt><dd>${money(method.gain)}</dd>
+      <dt>로열티</dt><dd>${number(method.royaltyPermille/10)}%</dd>
+      <dt>전환 비용</dt><dd>${available(method)?money(method.cost):'—'}</dd></dl>
+      ${available(method)?'':'<small class="urgent">'+reason(method.blocked)+'</small>'}`:''
   }
   const title=x=>facilityName(x.key)+' #'+x.id
   let tab,kind,out,shown
@@ -77,10 +100,15 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     const f=overview?null:list.chosen()
     const inTown=inSettlement(v)
     const local=inTown && f?.node===v.node
+    const methods=f?.owned&&!v.story&&!reclaim?f.methods??[]:[]
+    const current=methods.find(m=>m.running)
+    const running=f?.method??current?.era
+    const choices=methods.filter(m=>!m.running)
     if(reclaim) out=true
     const actions=!inTown?[]:reclaim?(local?['MoveCargo']:[]):overview?(h.company==null?['FoundCompany']:[]):!f?[]:!f.owned?['BuyFacility']:
       ['SetFacilityControl','SetFacilityRequests',...(local?['MoveFacilityCash','MoveCargo','ExpandFacility','RepurposeFacility']:[])]
     if(local && f?.owned && f.level>0 && isMine(f.key)) actions.push('BuyMiningRight')
+    if(local && choices.length) actions.push('ChangeMethod')
     if(!actions.includes(kind)) kind=actions[0]
     let fields='',hint='',blocked=false
     if(kind==='FoundCompany'||kind==='BuyFacility'){
@@ -94,6 +122,11 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     else if(kind==='SetFacilityRequests') fields=select('posting','게시 여부',[[1,'허용'],[0,'중단']])
     else if(kind==='BuyMiningRight') hint='유효 기간이 1년 이하로 남으면 갱신할 수 있습니다. 수수료는 현지 개인 지갑에서 지불합니다.'
     else if(kind==='ExpandFacility') hint='한 단계 확장합니다. 필요한 비용을 확인하세요.'
+    else if(kind==='ChangeMethod'){
+      fields=select('method','새 생산 방식',choices.map(m=>[m.era,m.era+'시대']))+
+        '<div id="methodQuote" aria-live="polite"></div>'
+      blocked=true
+    }
     else if(kind==='RepurposeFacility'){
       fields=select('use','새 업종',h.uses.map((key,i)=>[i,facilityName(key)]))
       hint='파산 후 인수한 시설에서 입지에 맞는 업종을 선택하세요.'
@@ -110,6 +143,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       ${f?.owned?`<p>${modes[f.mode]??'방식 미확인'} · 의뢰 ${f.requests?'허용':'중단'} · 창고 ${f.stock.length}종</p>
       ${isMine(f.key)&&!v.story?`<p>광업권 ${f.rightThrough==null?'없음':(f.rightThrough<v.week?number(f.rightThrough+1)+'주차에 만료':number(f.rightThrough)+'주차까지 유효')}</p>`:''}
       ${local?'':'<p>입출고와 자금 이동은 현지에서 가능합니다.</p>'}`:''}
+      ${running!=null?'<p class="currentMethod">현재 생산 방식 '+running+'시대</p>':''}
       ${!inTown&&f?.stock.length?'<ul>'+f.stock.map(x=>'<li>'+label(x)+' · '+number(x.qty)+'개</li>').join('')+'</ul>':''}
       ${kind?`<form>${actions.length===1?'<h3>'+names[kind]+'</h3>':select('operation','업무',actions.map(k=>[k,names[k]]))}
       ${fields}${hint?'<small>'+hint+'</small>':''}${button('previewBusiness','미리보기',blocked)}</form>`:
@@ -122,6 +156,12 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       byId('direction').value=out?'out':'in'
       byId('direction').onchange=e=>{out=e.target.value==='out';work(v);byId('direction').focus()}
     }
+    if(kind==='ChangeMethod'){
+      const field=byId('method')
+      field.value=String((choices.find(available)??choices[0]).era)
+      field.onchange=()=>showMethod(choices.find(m=>m.era===Number(field.value)),current)
+      field.onchange()
+    }
   }
 
   function payload(v){
@@ -133,6 +173,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
       case 'MoveFacilityCash': return {...p,amount:(val('cashFlow')==='out'?'-':'')+moneyValue('amount',1)}
       case 'SetFacilityControl': return {...p,mode:Number(val('mode'))}
       case 'SetFacilityRequests': return {...p,on:val('posting')==='1'}
+      case 'ChangeMethod': return {...p,method:Number(val('method'))}
       case 'RepurposeFacility': return {...p,def_key:h.uses[Number(val('use'))]}
       case 'MoveCargo': return {...p,good:Number(val('cargo')),quantity:val('quantity'),to_warehouse:!out}
       case 'BuyMiningRight':
@@ -153,6 +194,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
         case 'SetFacilityRequests': return r.on?'허용':'중단'
         case 'BuyMiningRight': return (r.renewal?'갱신':'신규')+' · 수수료 '+money(r.cost)+(r.validThrough!=null?' · '+number(r.validThrough)+'주차까지 유효':'')
         case 'RepurposeFacility': return facilityName(r.def_key)
+        case 'ChangeMethod': return r.method+'시대 · 전환 비용 '+money(r.cost)
         case 'MoveCargo': return (r.to_warehouse?'입고 ':'출고 ')+(r.name?label(r):'상품 #'+r.good)+' · 요청 '+number(r.quantity)+'개'+(r.moved==null?'':' · 실제 '+number(r.moved)+'개')
         default: return money(r.cost)
       }

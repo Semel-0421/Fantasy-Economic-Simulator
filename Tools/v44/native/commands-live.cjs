@@ -317,7 +317,7 @@ async function refuseAll(t,unmet){
   const npc = before.holdings.facilities.find(f=>!f.owned)?.id ?? 0
   const site = kind=>({kind,facility:npc})
   for(const p of [{...site('BuyFacility'),price:'1',axis:0},{...site('MoveFacilityCash'),amount:'1'},{...site('SetFacilityControl'),mode:1},
-    {...site('SetFacilityRequests'),on:true},site('ExpandFacility'),{...site('RepurposeFacility'),def_key:'mill'},site('BuyMiningRight'),
+    {...site('SetFacilityRequests'),on:true},site('ExpandFacility'),{...site('ChangeMethod'),method:2},{...site('RepurposeFacility'),def_key:'mill'},site('BuyMiningRight'),
     {...site('MoveCargo'),good:0,quantity:'1',to_warehouse:true},{kind:'FoundCompany',headquarters:before.node,focus:0,cost:'9000000000000000000'}])
     for(const op of ['previewBusiness','business']) await refuse(p.kind,op,p,'not allowed here')
   await refuse('Travel','travel',{destination:before.node,guards:false,insurance:false},'already there')
@@ -438,6 +438,26 @@ const staged = {
     await t.company('SetFacilityControl',{id,fill:p=>p.selectOption('#mode','1'),effect:changed(v=>facility(v,id).mode)})
     await t.company('SetFacilityRequests',{id,fill:p=>p.selectOption('#posting','1'),effect:changed(v=>facility(v,id).requests)})
     await t.company('ExpandFacility',{id,effect:changed(v=>facility(v,id).level)})
+  },
+
+  async methods(t){
+    await t.page.selectOption('#startEra','2')
+    await t.desk.begin('start')
+    await t.desk.keep()
+    await t.desk.load([{do:'at',needs:['improvable']},{do:'fund'},{do:'own'}],{from:'slot'})
+    const site=(await t.desk.view()).holdings.facilities.find(f=>f.owned)
+    const next=site.methods.find(m=>m.cost!=null)
+    const locked=site.methods.find(m=>m.blocked?.kind==='notOpen')
+    assert(next && locked,'expected a choice and a later method')
+    await t.company('ChangeMethod',{id:site.id,fill:async p=>{
+      await p.selectOption('#method',String(locked.era))
+      assert(await p.isDisabled('#previewBusiness'))
+      await p.selectOption('#method',String(next.era))
+    },effect:(before,after,entry)=>{
+      assert.equal(entry.cost,next.cost)
+      assert.equal(facility(after,site.id).method,next.era)
+      return [site.method,next.era]
+    }})
   },
 
   async repurpose(t){

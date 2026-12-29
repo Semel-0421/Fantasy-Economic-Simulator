@@ -18,6 +18,7 @@ async function test(){
     await page.evaluate(()=>{
       window.calls=[]
       window.gamePort={connect:async()=>true,rpc:async op=>{
+        if(op==='freeEras')return [1,2,3,4]
         if(op.startsWith('read'))return true
         calls.push(op)
         await new Promise(resolve=>setTimeout(resolve,op==='load'?550:100))

@@ -18,6 +18,18 @@ for (const file of files.filter(f=>f.endsWith('.js'))) {
   assert.doesNotMatch(script,/indexedDB|WasmSim|localhost|127\.0\.0\.1/)
 }
 const roster={}
+require('node:vm').runInNewContext(fs.readFileSync(path.join(dir,'names.js'),'utf8'),{window:roster})
+for(const world of ['free','fullscale']){
+  for(const [file,lookup] of [['goods','goodName'],['facilities','facilityName']]){
+    const rows=fs.readFileSync(path.join(__dirname,'../../../data',world,file+'.csv'),'utf8')
+      .split(/\r?\n/).filter(line=>line.trim()&&!line.startsWith('#')).slice(1)
+    assert(rows.length>0)
+    for(const row of rows){
+      const key=row.split(',')[0]
+      assert.match(roster.names43[lookup](key),/[가-힣]/,world+' '+file+' '+key)
+    }
+  }
+}
 require('node:vm').runInNewContext(fs.readFileSync(path.join(dir,'locals.js'),'utf8'),{window:roster})
 assert.equal(new Set(roster.localPeople.map(p=>p.id)).size,86)
 assert.equal(roster.localPeople.filter(p=>p.second).length,2)

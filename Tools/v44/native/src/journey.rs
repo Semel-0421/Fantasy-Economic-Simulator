@@ -40,6 +40,10 @@ pub fn known_quotes(sim: &Simulation) -> Vec<Value> {
             let prices: Vec<_> = market
                 .prices
                 .into_iter()
+                .filter(|(good, _)| {
+                    sim.is_scenario()
+                        || fes_sim::commands::support::known_good(sim.context(), *good)
+                })
                 .map(|(good, price)| json!({"good":good,"price":price}))
                 .collect();
             json!({"node":market.node,"currency":market.currency,"seenWeek":market.seen_turn+1,

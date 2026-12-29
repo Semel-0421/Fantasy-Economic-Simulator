@@ -148,6 +148,7 @@
     <button id="load" disabled>${icon('save')}이어하기<small>수동 저장</small></button>
     <button id="startLarge" disabled>${icon('compass')}대형 자유 모드<small>5대륙 · 새 게임</small></button>
     <button id="loadLarge" disabled>${icon('save')}대형 이어하기<small>별도 수동 저장</small></button>
+    <label class="eraChoice">자유 모드 시작 시대<select id="startEra" disabled><option value="1">1시대</option></select></label>
     <button id="stories" disabled>시나리오<small>세 가지 여정</small></button>
     <button id="settings">환경 설정<small>화면 · 소리 · 조작</small></button>
     <small id="notice" role="status">저장 기록 확인 중…</small></section><button class="btn" id="guide">F3 · 상단 길잡이</button></div>`
@@ -162,7 +163,16 @@
     byId('loadLarge').disabled = !hasLarge
   } catch { hasLarge=null }
   try {hasStory=await port.rpc('readStory')}catch{hasStory=null}
-  notice([hasSlot,hasLarge,hasStory].includes(null)?'일부 저장 칸을 확인할 수 없습니다.':
+  const era=byId('startEra')
+  try {
+    const choices=await port.rpc('freeEras')
+    if(Array.isArray(choices) && choices.length && choices.every((n,i)=>n===i+1)){
+      era.replaceChildren(...choices.map(n=>new Option(n+'시대',String(n))))
+      era.disabled=false
+    }
+  } catch { /* A failed read leaves the default era available. */ }
+  notice(era.disabled?'시작 시대를 읽지 못해 1시대로 시작합니다.':
+    [hasSlot,hasLarge,hasStory].includes(null)?'일부 저장 칸을 확인할 수 없습니다.':
     hasSlot||hasLarge||hasStory?'저장 기록이 있습니다.':'저장 기록이 없습니다.')
   byId('stories').disabled=false
   byId('start').disabled = false
@@ -428,7 +438,7 @@
     labelText(r)+' 미체결 · 이번 주에 거래된 수량이 없습니다.'
 
   async function request(op,args){
-    if (busy || (op==='preview' && byId('preview').disabled)) return
+    if (busy || ['preview','previewBusiness','previewCounter'].includes(op) && byId(op)?.disabled) return
     busy = true
     root.inert = true
     const loadingView=travelScene(op)??loadingScreen(op)
@@ -630,6 +640,7 @@
     const target = event.target.closest('button')
     if (busy || !target || target.disabled) return
     const id = target.id
+    if(id==='start'||id==='startLarge'){request(id,{startEra:Number(byId('startEra').value)});return}
     if(id==='previewPlannedJourney'||id==='tilesInReach'){request(id);return}
     if(id.startsWith('journey-')){request('plannedJourney',{...quote,way:id.slice(8)});return}
     if(id==='walkGuards'){request('tilesInReach',{guards:!quote.guards});return}
@@ -775,6 +786,6 @@
     } else if (id==='cancel') cancel()
     else if (id==='save' && (view.story?hasStory:view.large?hasLarge:hasSlot)===null) notice('저장 칸을 확인할 수 없어 저장하지 않았습니다.')
     else if (id==='save' && (view.story?hasStory:view.large?hasLarge:hasSlot)) confirmAction('저장 기록을 덮어쓸까요?','<p>통합판 '+(view.story?'시나리오':view.large?'대형 자유':'일반 자유')+' 기록이 교체됩니다.</p>',button('replace','덮어쓰기'))
-    else if (['start','load','startLarge','loadLarge','buy','sell','travel','take','wait','advance','business','counter','save','replace','view'].includes(id)) request(id==='replace'?'save':id)
+    else if (['load','loadLarge','buy','sell','travel','take','wait','advance','business','counter','save','replace','view'].includes(id)) request(id==='replace'?'save':id)
   }
 })()

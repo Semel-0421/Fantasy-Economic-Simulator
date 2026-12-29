@@ -77,6 +77,47 @@ fn local_site(game: &Game, eligible: impl Fn(usize) -> bool) -> usize {
         .expect("eligible fixture facility")
 }
 
+fn own_site(game: &mut Game, f: usize, budget: i64) -> Result<(), String> {
+    fixture(
+        game,
+        move |ctx, f| {
+            let node = ctx.world.get::<FacilityTable>().node[f];
+            place_and_fund(ctx, node, budget);
+            let table = ctx.world.get_mut::<FacilityTable>();
+            table.owner[f] = OWNER_PLAYER;
+            table.repurposable[f] = 1;
+        },
+        f,
+    )
+}
+
+#[test]
+fn repurpose_quote_includes_machines_for_the_new_method() -> Result<(), String> {
+    let mut game = Game::free(false, 2)?;
+    let ctx = game.0.context();
+    let db = &ctx.services.database;
+    let table = ctx.world.get::<FacilityTable>();
+    let ports = ctx.services.get::<fes_sim::world::NodePorts>();
+    let f = local_site(&game, |f| {
+        ports.is_port[table.node[f] as usize]
+            && db.facilities[table.def_index[f] as usize].key == "butchery"
+    });
+    let mill = db.facilities.iter().find(|d| d.key == "mill").unwrap();
+    let building = repurpose_cost(mill, &db.config);
+    own_site(&mut game, f, 1_000_000)?;
+    let payload = json!({"kind":"RepurposeFacility","facility":f,"def_key":"mill"});
+    let before = game.bytes()?;
+    let quote = operate(&mut game.0, &payload, false)?;
+    assert_eq!(game.bytes()?, before);
+    let cost = quote["cost"].as_str().unwrap().parse::<i64>().unwrap();
+    assert!(cost > building, "the port mill should buy its gears");
+    assert_eq!(quote["balance"], (1_000_000 - cost).to_string());
+    let receipt = operate(&mut game.0, &payload, true)?;
+    assert_eq!(receipt["cost"], quote["cost"]);
+    assert_eq!(game.0.world().get::<FacilityTable>().method[f], 2);
+    Ok(())
+}
+
 #[test]
 fn expansion_and_repurpose_apply_and_survive_restore() -> Result<(), String> {
     let mut game = Game::new()?;
@@ -101,17 +142,7 @@ fn expansion_and_repurpose_apply_and_survive_restore() -> Result<(), String> {
         table.level[f],
         &db.config,
     ) + repurpose_cost(&target, &db.config);
-    fixture(
-        &mut game,
-        move |ctx, f| {
-            let node = ctx.world.get::<FacilityTable>().node[f];
-            place_and_fund(ctx, node, budget);
-            let table = ctx.world.get_mut::<FacilityTable>();
-            table.owner[f] = OWNER_PLAYER;
-            table.repurposable[f] = 1;
-        },
-        f,
-    )?;
+    own_site(&mut game, f, budget)?;
     let level = game.0.world().get::<FacilityTable>().level[f];
 
     let expand = json!({"kind":"ExpandFacility","facility":f});
@@ -213,7 +244,7 @@ fn auction_terms_follow_the_reserve_and_allow_an_unfunded_bid() -> Result<(), St
             assert_eq!(deposit(&mut ctx.world, purse, postal, 15), 15);
             ctx.world.get_mut::<FacilityTable>().cash[f] = -125;
             let bid = |ctx: &SimContext| {
-                crate::region::actions(ctx)
+                crate::region::actions(ctx, true)
                     .into_iter()
                     .find(|a| a["op"] == "Bid")
                     .unwrap()

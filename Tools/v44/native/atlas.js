@@ -192,9 +192,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       grade>=2 && paving!=null?'포장 '+paving+'/4':''].filter(Boolean)
     const works=(land?.works??[]).filter(work=>work.tiles.includes(tile)).map(work=>{
       const name=['농지','광산','항구','도로 공사','포장 공사','간선도로 공사'][work.kind]
-      const nation=geography.nodes[work.holder?.Nation]
-      const owner=nation?place(nation.name||nation.key):work.holder==='Player'?'플레이어':'권리자 없음'
-      return '<li>'+name+' · '+(work.finished?'완공':'공사 중 · '+work.finished_by+'주차 예정')+' · '+owner+
+      const ownerNode=geography.nodes[work.holder?.Nation??work.holder?.House]
+      const owner=ownerNode?place(ownerNode.name||ownerNode.key):work.holder==='Player'?'플레이어':'권리자 없음'
+      return '<li>'+name+' · '+(work.finished?'완공':'공사 중 · 빨라도 '+(work.finished_by+1)+'주차 완공')+' · '+owner+
         (work.term==null?'':' · '+work.term+'주차까지')+(work.duty==='Upkeep'?' · 유지비 의무':'')+
         (work.lost_when==='PavingGone'?' · 포장 소실 시 권리 종료':'')+'</li>'
     })

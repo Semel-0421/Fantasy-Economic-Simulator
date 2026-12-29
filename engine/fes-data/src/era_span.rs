@@ -33,7 +33,8 @@ impl EraSpan {
 
     /// The content hash of a load. The first era alone hashes the files as they are; the others
     /// add their last era, and the era in use where it is an earlier one.
-    pub(crate) fn hash(self, files: u64) -> u64 {
+    pub(crate) fn hash(self, hashes: [u64; ERAS as usize]) -> u64 {
+        let files = hashes[self.start as usize - 1];
         if self == Self::FIRST {
             return files;
         }
@@ -46,8 +47,8 @@ impl EraSpan {
 
     /// The span whose definitions and map give this data hash (that of a save header).
     pub fn of_hash(source: &dyn DataSource, hash: u64) -> Option<Self> {
-        let files = Tables::read(source).ok()?.hash;
+        let hashes = Tables::read(source, 1).ok()?.hashes;
         let map = MapDef::load(source).ok()?.compute_hash();
-        Self::all().find(|span| with_map(span.hash(files), map) == hash)
+        Self::all().find(|span| with_map(span.hash(hashes), map) == hash)
     }
 }

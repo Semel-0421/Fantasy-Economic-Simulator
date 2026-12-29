@@ -52,6 +52,8 @@ async function test(){
       window.testView=view
       window.orders = []
       window.gamePort = {connect:async()=>true, rpc:async(op,payload)=>{
+        if(op==='freeEras')return [1,2,3,4]
+        if(['start','startLarge','loadLarge'].includes(op))window.startArgs={op,payload:payload??{}}
         if(op==='geography')return {nodes:[{id:0,parent:-1,level:0,name:'알더미어',continent:0,key:'k0n0r0c0',specialties:[]},
           {id:1,parent:-1,continent:0,key:'k0n1r0c0',specialties:['비단']}],baseFees:[3,3],goods:[]}
         if(op==='mapRoutes')return [0,1,2].map(()=>({edges:[0],cost:'8'}))
@@ -82,7 +84,11 @@ async function test(){
           window.draft=payload
           return {title:'위탁',target:'상품 5',value:payload.value,field:'수량',before:'100'}
         }
-        if(op==='previewBusiness'){window.draft=payload;return {...payload,cost:'0',balance:'100'}}
+        if(op==='previewBusiness'){
+          window.draft=payload
+          if(payload.kind==='ChangeMethod')return {...payload,cost:'4020',before:'5000',balance:'980'}
+          return {...payload,cost:'0',balance:'100'}
+        }
         if(op==='previewTravel') return {to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
         if(op==='previewTake') return {...requests[payload.request],qty:payload.qty,bond:'2'}
         const {good,qty} = payload
@@ -141,6 +147,8 @@ async function test(){
     }),[[0,1,2,3],1,'경유지 도착',2,3,2,'최종 목적지에 도착했습니다.',null])
     await page.addScriptTag({path:path.join(__dirname,'desk.js')})
     await page.keyboard.press('Shift')
+    assert.deepEqual(await page.locator('#startEra option').evaluateAll(options=>options.map(x=>x.value)),['1','2','3','4'])
+    assert.equal(await page.inputValue('#startEra'),'1')
     await checkLayout()
     for(const [width,height] of [[1600,900],[1920,1080],[1366,768],[1280,720]]){
       await page.setViewportSize({width,height})
@@ -158,6 +166,7 @@ async function test(){
     await page.keyboard.press('Escape')
     await page.click('#stories')
     assert.equal(await page.locator('[data-story]').count(),3)
+    assert.equal(await page.locator('#startEra').count(),0)
     assert(await page.isVisible('#storyResume'))
     assert(await page.isDisabled('#storyResume'))
     await page.evaluate(()=>{window.oldSlots=true})
@@ -172,8 +181,12 @@ async function test(){
     await page.evaluate(()=>{window.oldSlots=false})
     await page.click('#storyBack')
     assert(await page.isDisabled('#loadLarge'))
+    await page.focus('#startEra')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
     await page.click('#startLarge')
     await page.fill('#filter-sites','국제은행')
+    assert.deepEqual(await page.evaluate(()=>window.startArgs),{op:'startLarge',payload:{startEra:3}})
     assert.equal(await page.locator('#siteResults button').count(),1)
     await page.fill('#filter-products','비단')
     await page.fill('#filter-people','메이브')
@@ -205,12 +218,16 @@ async function test(){
     await page.click('#home')
     await page.click('#confirmedHome')
     assert(await page.isDisabled('#load'))
+    await page.selectOption('#startEra','2')
     await page.click('#loadLarge')
     await page.waitForSelector('#siteSearch')
+    assert.deepEqual(await page.evaluate(()=>window.startArgs),{op:'loadLarge',payload:{}})
     await page.click('#home')
     await page.click('#confirmedHome')
-    await page.click('#start')
+    await page.selectOption('#startEra','4')
+    await page.press('#start','Enter')
     await page.waitForSelector('#loading')
+    assert.deepEqual(await page.evaluate(()=>window.startArgs),{op:'start',payload:{startEra:4}})
     await page.waitForSelector('#loading',{state:'detached'})
     assert(await page.evaluate(()=>!document.querySelector('#desk').inert && !document.querySelector('#desk.waiting')))
     assert.match(await page.innerText('header'),/수도/)
@@ -310,6 +327,43 @@ async function test(){
       }
       await preview({kind,facility:0,...fields})
     }
+    assert.equal(await page.locator('#operation option[value=ChangeMethod]').count(),0)
+    await page.evaluate(()=>{
+      window.testView.holdings.facilities[1].methods=[
+        {era:1,running:true,gain:'800',royaltyPermille:0,cost:null,blocked:null},
+        {era:2,running:false,gain:'4050',royaltyPermille:0,cost:null,blocked:{kind:'noMachines',name:'Mill gear',units:'26',missing:'17'}},
+        {era:3,running:false,gain:'-1003',royaltyPermille:25,cost:'4020',blocked:null},
+        {era:4,running:false,gain:'9150',royaltyPermille:0,cost:null,blocked:{kind:'notOpen'}}
+      ]
+    })
+    await page.click('#fac1')
+    assert.match(await page.innerText('.firmDesk'),/현재 생산 방식 1시대/)
+    await page.selectOption('#operation','ChangeMethod')
+    assert.deepEqual(await page.locator('#method option').evaluateAll(all=>all.map(x=>x.value)),['2','3','4'])
+    const methodTerms=page.locator('#methodQuote')
+    assert.match(await methodTerms.innerText(),/현재 방식\s+8 골드/)
+    assert.match(await methodTerms.innerText(),/선택한 방식\s+-10 골드 3 실버/)
+    assert.match(await methodTerms.innerText(),/2\.5%/)
+    assert.match(await methodTerms.innerText(),/40 골드 20 실버/)
+    await checkLayout()
+    assert.equal(await page.inputValue('#method'),'3')
+    await page.press('#method','ArrowUp')
+    assert.match(await methodTerms.innerText(),/Mill gear · 필요 26개 · 부족 17개/)
+    assert(await page.isDisabled('#previewBusiness'))
+    await checkLayout()
+    await page.selectOption('#method','4')
+    assert(await page.isDisabled('#previewBusiness'))
+    assert.match(await methodTerms.innerText(),/아직.*사용할 수 없습니다/)
+    await page.selectOption('#method','3')
+    await page.press('#previewBusiness','Enter')
+    await page.waitForSelector('#business')
+    assert.deepEqual(await page.evaluate(()=>window.draft),{kind:'ChangeMethod',facility:1,method:3})
+    assert.match(await page.innerText('dialog'),/3시대 · 전환 비용 40 골드 20 실버/)
+    await page.keyboard.press('Escape')
+    assert(await page.isVisible('#previewBusiness:focus'))
+    assert.equal(await page.inputValue('#method'),'3')
+    await page.click('#fac0')
+    assert.equal(await page.locator('#method').count(),0)
     await checkLayout()
     await page.fill('#listSearch','#4')
     assert.deepEqual(await page.locator('[data-facility]').evaluateAll(all=>all.map(x=>x.id)),['fac4'])

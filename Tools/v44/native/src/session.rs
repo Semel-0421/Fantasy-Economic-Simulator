@@ -1,7 +1,7 @@
 use crate::{
     immediate,
     slot::{GREETING_NODES, Snapshot},
-    trade::{Game, Side},
+    trade::{FREE_LAST, Game, Side},
 };
 use fes_sim::{PlayerCommand, SimEventRecord, TurnReport, commands::RejectReason};
 use serde::Deserialize;
@@ -93,6 +93,25 @@ pub struct Request {
     version: u64,
     op: String,
     payload: Value,
+}
+
+impl Request {
+    fn start_era(&self) -> Result<u8, &'static str> {
+        const INVALID: &str = "시작 시대를 확인하세요.";
+        let fields = self.payload.as_object().ok_or(INVALID)?;
+        if fields.is_empty() {
+            return Ok(1);
+        }
+        if fields.len() != 1 {
+            return Err(INVALID);
+        }
+        fields
+            .get("startEra")
+            .and_then(Value::as_u64)
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| (1..=FREE_LAST).contains(n))
+            .ok_or(INVALID)
+    }
 }
 
 pub struct Session {
@@ -487,6 +506,7 @@ impl Session {
         let active = || self.current.as_ref().ok_or("게임을 먼저 시작하세요.");
         let mut outcome = None;
         let next = match r.op.as_str() {
+            "freeEras" => return Ok(json!((1..=FREE_LAST).collect::<Vec<_>>())),
             "readLarge" => {
                 return Ok(json!(crate::slot::exists(&crate::slot::readable_path(
                     &large_path
@@ -567,7 +587,7 @@ impl Session {
             }
             "startLarge" | "loadLarge" => {
                 let (snap, game) = if r.op == "startLarge" {
-                    let mut game = Game::large()?;
+                    let mut game = Game::free(true, r.start_era()?)?;
                     immediate::open(&mut game.0)?;
                     (Snapshot::capture(&game, json!([]))?, game)
                 } else {
@@ -579,7 +599,7 @@ impl Session {
             }
             "start" | "load" => {
                 let snap = if r.op == "start" {
-                    let mut game = Game::new()?;
+                    let mut game = Game::free(false, r.start_era()?)?;
                     immediate::open(&mut game.0)?;
                     Snapshot::capture(&game, json!([]))?
                 } else {
@@ -822,6 +842,10 @@ impl Progress {
 }
 
 #[cfg(test)]
+#[path = "era_tests.rs"]
+mod era_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -908,6 +932,7 @@ mod tests {
             "SetFacilityControl",
             "SetFacilityRequests",
             "ExpandFacility",
+            "ChangeMethod",
             "RepurposeFacility",
             "BuyMiningRight",
             "MoveCargo",

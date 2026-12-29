@@ -4,6 +4,12 @@ Engine ref: `origin/claude/plan4a-impl` at `f814cf83`. Plan: `Docs/superpowers/p
 
 Codex owns this client contract and its mock replies. Anything marked **not verified** was not checked at the ref.
 
+### Free play and workshop methods
+
+`freeEras` reads the supported starting eras without changing the version. Only `start` and `startLarge` accept `{"startEra": 2}`. An empty object starts in Era 1. Other payloads must contain just the integer `startEra` in the offered range. The free view reports `startEra` from the loaded definitions. Loading a save uses its own definitions. Story views keep their original shape.
+
+An active owned facility exposes `method` in free play. At its location, `methods` lists the engine's `era`, `running`, annual `gain`, `royaltyPermille`, `cost` and `blocked`. Gain and cost are decimal silver strings. Cost is null for the current or a blocked method. The optional block gives a `kind`, plus `untilWeek` for a waiting period or `name`, `units` and `missing` for a machine shortage. `previewBusiness` and `business` take `{"kind":"ChangeMethod","facility":21,"method":1}`. Only the latter queues the change and advances one week.
+
 On M3, the shell also handles `trade_on_continent` and `unified_exchange_only`. Free play quotes the engine's default way for a destination. Chapters with tile roads quote a planned journey with the engine's default criterion order and use the same destination confirmation. M3 writes separate `*-p4-v2.slot` files. When a v2 slot is absent, an M2 slot is discoverable and loading it returns `old_save`.
 
 ## 1. Conventions (kept from protocol 3)

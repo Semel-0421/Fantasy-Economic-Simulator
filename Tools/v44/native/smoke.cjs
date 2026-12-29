@@ -113,6 +113,24 @@ async function run(saved,mode='trade'){
         }
         return
       }
+      if(mode==='eras'){
+        assert.equal(await page.inputValue('#startEra'),'1')
+        await page.press('#startEra',saved?'ArrowDown':'End')
+        assert.equal(await page.inputValue('#startEra'),saved?'2':'4')
+        if(!saved)await snapshot('era4')
+        await page.press(saved?'#load':'#start','Enter')
+        await ready()
+        const state=await read()
+        assert.equal(state.startEra,4)
+        if(saved){
+          assert.deepEqual(state,saved)
+          console.log('Restored Era 4 with Era 2 selected for new games')
+          return
+        }
+        await page.click('#save')
+        await page.locator('#notice').filter({hasText:'저장했습니다'}).waitFor()
+        return state
+      }
       if(mode==='largeProfile'){
         const dir=path.join(profile,mode,'plan4-v1')
         await page.click(saved?'#loadLarge':'#startLarge')

@@ -3,6 +3,7 @@
 //! Where the tiles hold the roads a stretch takes the place of a route (tile territory, spec 7.3).
 use super::banks::BankState;
 use super::player::PlayerState;
+use super::NobleState;
 use crate::agents::banks::pay_from_deposit;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -68,7 +69,7 @@ impl System for RoadSystem {
         };
         let on_tiles = k.routes.on_tiles();
         if on_tiles {
-            k.finish_player_works();
+            k.finish_works();
         }
         for seats in [true, false] {
             if on_tiles {
@@ -97,11 +98,15 @@ impl Keeper<'_> {
         self.nodes.is_seat(from) || self.nodes.is_seat(to)
     }
 
-    /// The states finish their own works in `agents.state_projects`.
-    fn finish_player_works(&mut self) {
+    /// The states finish their own works in `agents.state_projects`, houses their farms in
+    /// `agents.local_rule`.
+    fn finish_works(&mut self) {
         let turn = self.turn;
         let (works, roads) = self.world.get2_mut::<TileWorks, TileRoads>();
-        let is_due = |work: &Work| work.holder == WorkHolder::Player && work.is_ready(turn);
+        let is_due = |work: &Work| {
+            let is_private = matches!(work.holder, WorkHolder::Player | WorkHolder::House(_));
+            is_private && work.kind.is_on_road() && work.is_ready(turn)
+        };
         while let Some(at) = works.find_begun(is_due) {
             let (from, to) = (works.get(at).from, works.get(at).to);
             works.finish(at, roads);
@@ -114,11 +119,15 @@ impl Keeper<'_> {
         let mut at = 0;
         while at < self.world.get::<TileWorks>().count() {
             let work = self.world.get::<TileWorks>().get(at);
-            let (from, owner) = (work.from, work.holder.code());
+            let (from, holder) = (work.from, work.holder);
             let is_due = work.is_stretch()
                 && work.finished_by < self.turn
                 && self.leads_to_seat(from, work.to) == seats;
-            let is_paid = |step: &mut Self| owner != NO_OWNER && step.pay_upkeep(owner, from);
+            let is_paid = |step: &mut Self| match holder {
+                WorkHolder::Nobody => false,
+                WorkHolder::House(house) => step.pay_of_house(house, from),
+                holder => step.pay_upkeep(holder.code(), from),
+            };
             let is_kept = !is_due || is_paid(self) || !self.wears_out(at);
             // A lost stretch leaves its place to the next one.
             at += usize::from(is_kept);
@@ -167,6 +176,13 @@ impl Keeper<'_> {
         roads.condition[r] = 0;
         roads.owner[r] = NO_OWNER;
         self.events.publish(RoadLost { from, to, turn });
+    }
+
+    /// G5: a duty, so the house pays it from its keep as well.
+    fn pay_of_house(&mut self, house: i32, from: i32) -> bool {
+        let (payer, payee) = (Account::Noble(house), Account::Households(from));
+        let holds = self.world.get::<NobleState>().cash[house as usize] >= self.upkeep;
+        holds && transfer(self.world, payer, payee, self.upkeep, TransferKind::Wage) == self.upkeep
     }
 
     /// Upkeep is wages where the road starts (DEC-061).

@@ -10,6 +10,7 @@ use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::working_cash_need;
 use crate::agents::investing::holder_purse;
 use crate::agents::loans::find_npc_loan;
+use crate::agents::local_rule::farm::is_lords_farm;
 use crate::agents::money_ledger::transfer_to_nation_households;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::agents::private_banks::fund::{
@@ -55,8 +56,12 @@ fn starting_count(config: &SimulationConfig, issuer: ShareIssuer) -> i64 {
     }
 }
 
-/// `short.max_lent_shares` read as a part of the starting count (K7).
+/// `short.max_lent_shares` read as a part of the starting count (K7); a farm of a house has no
+/// shares on the market to lend.
 pub fn lent_share_limit(world: &WorldState, config: &SimulationConfig, issuer: ShareIssuer) -> i64 {
+    if matches!(issuer, ShareIssuer::Facility(f) if is_lords_farm(world, f as usize)) {
+        return 0;
+    }
     i64::from(config.short_max_lent_shares) * outstanding(world, config, issuer)
         / starting_count(config, issuer).max(1)
 }
@@ -86,8 +91,11 @@ fn real_outside(world: &WorldState, f: usize) -> i64 {
 }
 
 /// The shares of `f` the group may still let go before the outside cap (K4), the shares sold
-/// short not counted.
+/// short not counted; none of a farm of a house.
 pub fn listing_room(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
+    if is_lords_farm(world, f) {
+        return 0;
+    }
     (outside_cap(world, config, f) - real_outside(world, f)).max(0)
 }
 
@@ -328,7 +336,7 @@ impl<'a> Desk<'a> {
         let permille = i64::from(self.config().facility_max_outside_permille);
         let room = (permille * out - 1000 * outside) / (1000 - permille).max(1);
         let wanted = room.min(amount / price + i64::from(amount % price > 0));
-        if wanted <= 0 || nation < 0 {
+        if wanted <= 0 || nation < 0 || is_lords_farm(self.world, f) {
             return 0;
         }
         let held = i64::from(self.world.get::<ShareTable>().held(f as i32, PLAYER_HOLDER));
@@ -779,6 +787,11 @@ impl Desk<'_> {
         }
     }
 
+    /// The farm of a house has no price on the market (dispositions design G6).
+    fn is_closed(&self, issuer: ShareIssuer) -> bool {
+        matches!(issuer, ShareIssuer::Facility(f) if is_lords_farm(self.world, f as usize))
+    }
+
     pub(crate) fn regroup(&mut self, issuer: ShareIssuer) {
         if self.holders_value(issuer) <= 0 {
             return;
@@ -803,9 +816,14 @@ impl Desk<'_> {
         if reference <= 0 || ratio <= 1 {
             return;
         }
-        if price >= reference.saturating_mul(ratio) {
+        let is_risen = price >= reference.saturating_mul(ratio);
+        let is_fallen = price.saturating_mul(ratio) <= reference;
+        if !(is_risen || is_fallen) || self.is_closed(issuer) {
+            return;
+        }
+        if is_risen {
             self.bonus_issue(issuer, ratio);
-        } else if price.saturating_mul(ratio) <= reference {
+        } else {
             self.consolidate(issuer, ratio);
         }
     }
@@ -883,6 +901,7 @@ impl Desk<'_> {
     /// The group pays `coins` into its facility as a paid issue to itself at the price, after a
     /// consolidation if one is due (K9, third case). That one takes its remainders from the group
     /// and stays; false when the group then lacks the coins, and nothing is paid in.
+    /// The family of a house's farm gets no share for them.
     pub fn refill_as_paid_issue(&mut self, f: usize, group: i32, coins: i64) -> bool {
         if coins <= 0 {
             return true;
@@ -901,7 +920,9 @@ impl Desk<'_> {
             coins,
             TransferKind::Transfer,
         );
-        self.change_count(issuer, ShareChange::PaidIssue, paid / price, (paid, 0));
+        if !self.is_closed(issuer) {
+            self.change_count(issuer, ShareChange::PaidIssue, paid / price, (paid, 0));
+        }
         true
     }
 }

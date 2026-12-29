@@ -6,12 +6,12 @@ use super::gates::Levy;
 use super::nodes::NodeTable;
 use super::road_distance::{RoadDistances, DEFAULT_MAX_TURNS};
 use super::routes::{water_routes, RouteTable};
-use super::tile_costs::TileCosts;
+use super::tile_costs::{Rates, TileCosts, WayCost};
 use super::tiles::{TileHolders, TileRoad};
 use crate::context::Services;
 use crate::error::SimError;
 use fes_core::WorldLevel;
-use fes_data::{MapDef, SimulationConfig, TileMap};
+use fes_data::{MapDef, RoadGrade, SimulationConfig, TileMap};
 
 /// What the tables are built from and no road changes.
 pub struct LandSource<'a> {
@@ -74,6 +74,19 @@ impl<'a> LandSource<'a> {
         };
         routes.push_land(land, self.nodes.count());
         Ok(LandTables { costs, routes })
+    }
+
+    /// What a way would cost with these of its tiles paved.
+    pub fn paved_way(&self, costs: &TileCosts, way: &[u32], paved: &[u32]) -> Option<WayCost> {
+        let road = TileRoad::new(RoadGrade::Paved);
+        let rates = Rates {
+            config: self.config,
+        };
+        costs.way_with(way, |tile| {
+            let factor = self.danger.of(self.holders.region(tile));
+            let is_paved = paved.contains(&(tile as u32));
+            is_paved.then(|| rates.on(self.tiles, tile, road, factor))?
+        })
     }
 
     fn voyage_danger(&self, routes: &RouteTable, route: usize) -> i64 {

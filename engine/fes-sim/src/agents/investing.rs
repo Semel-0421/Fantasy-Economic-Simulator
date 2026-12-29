@@ -5,7 +5,8 @@ use super::asset_prices::Refs;
 use super::bond_desk::offers_of;
 use super::credit::{BondOffers, BondTable};
 use super::dispositions::{Dispositions, Investing};
-use super::local_rule::{keep, needs};
+use super::local_rule::works::builds_first;
+use super::local_rule::{held_back, needs};
 use super::money_ledger::state_target;
 use super::private_banks::fund::{
     chosen_fund, coins_of, raise_coins, redeem_counted, subscribe_counted, units_for, worth_of,
@@ -26,6 +27,7 @@ use fes_core::Fx;
 use fes_data::config::DispositionRules;
 use fes_data::SimulationConfig;
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,7 +159,7 @@ impl<'a> UnitDesk<'a> {
 
     /// The weeks of a quarter are dealt out by node, for crowns by nation.
     fn is_week_of(&self, seat: i32) -> bool {
-        self.turn % WEEKS_PER_QUARTER == seat % WEEKS_PER_QUARTER
+        is_week_of(self.turn, seat)
     }
 
     fn continent(&self, investor: &Investor) -> i32 {
@@ -367,6 +369,10 @@ fn needs_before_tax(world: &WorldState, config: &SimulationConfig, house: i32) -
     needs(world, config, house)
 }
 
+fn is_week_of(turn: i32, seat: i32) -> bool {
+    turn % WEEKS_PER_QUARTER == seat % WEEKS_PER_QUARTER
+}
+
 /// Lets `deal` buy and sell with this week's bond offers.
 fn at_desk(ctx: &mut SimContext, deal: impl FnOnce(&mut UnitDesk)) {
     let turn = ctx.turn();
@@ -384,10 +390,21 @@ fn at_desk(ctx: &mut SimContext, deal: impl FnOnce(&mut UnitDesk)) {
     *ctx.services.get_mut::<BondOffers>() = offers;
 }
 
+/// The houses whose week it is and that build before they help the state (G14).
+fn builders_of(ctx: &SimContext) -> BTreeSet<i32> {
+    let (world, s, turn) = (&ctx.world, &ctx.services, ctx.turn());
+    let houses = world.get::<NobleState>().houses(s.get::<NodeTable>());
+    houses
+        .filter(|&house| is_week_of(turn, house) && builds_first(world, s, house))
+        .collect()
+}
+
 /// The houses and crowns whose week it is; the households went before, with the funds. First the
-/// nobles help a state that is short. All place before any house gives back, so the trades do not
-/// hang on the order of the nodes (C3). A crown never sells to fill its own purse (P-q).
+/// nobles help a state that is short, but no improver with something to build. All place before any
+/// house gives back, so the trades do not hang on the order of the nodes (C3). A crown never sells
+/// to fill its own purse (P-q).
 pub fn step(ctx: &mut SimContext) {
+    let builders = builders_of(ctx);
     at_desk(ctx, |desk| {
         let Refs { db, nodes, banks } = desk.r;
         let seats: Vec<i32> = desk.world.get::<NobleState>().houses(nodes).collect();
@@ -400,12 +417,13 @@ pub fn step(ctx: &mut SimContext) {
             .collect();
         for nation in 0..banks.nation_count(nodes) {
             let own = houses.iter().filter(|(_, house)| house.nation == nation);
-            let own: Vec<i32> = own.map(|&(node, _)| node).collect();
+            let own = own.map(|&(node, _)| node);
+            let own: Vec<i32> = own.filter(|node| !builders.contains(node)).collect();
             help_state(desk.world, desk.offers, desk.r, (nation, &own));
         }
         for (node, house) in &houses {
             let for_state = desk.offers.nobles_state[*node as usize];
-            desk.place(house, keep(desk.world, &db.config, *node) + for_state);
+            desk.place(house, held_back(desk.world, &db.config, *node) + for_state);
         }
         for nation in 0..banks.nation_count(nodes) {
             if desk.is_week_of(nation) {

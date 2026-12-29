@@ -174,6 +174,19 @@ fn the_second_purse_gives_only_above_its_keep() {
 }
 
 #[test]
+fn what_the_royal_house_has_set_aside_is_not_given() {
+    let mut sim = under(MATCHER);
+    let king = king(&sim) as usize;
+    let kept = house_keep(&sim);
+    fill_house(&mut sim, kept + 400);
+    rule_mut(&mut sim).set_aside[king] = 250;
+    set_short(&mut sim, 0, 1_000);
+    sim.step().unwrap();
+    assert_eq!(cash(&sim, house(&sim)), kept + 250);
+    assert_eq!(rule(&sim).short_after_king[0], 850);
+}
+
+#[test]
 fn the_crown_sells_its_savings_before_its_house_gives() {
     let mut sim = under(MATCHER);
     let kept = house_keep(&sim);

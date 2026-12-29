@@ -6,7 +6,7 @@ use crate::common::land::LandMap;
 use crate::common::metals::set_turn;
 use crate::common::{assert_saved_and_loaded, build_sample};
 use fes_core::Fx;
-use fes_data::SimulationConfig;
+use fes_data::{RoadGrade, SimulationConfig};
 use fes_sim::agents::bond_desk::{allotment, raise};
 use fes_sim::agents::credit::{BondOffers, BondTable};
 use fes_sim::agents::dispositions::{Dispositions, Ruling};
@@ -21,6 +21,7 @@ use fes_sim::economy::state_loans::StateLoan;
 use fes_sim::economy::HouseholdState;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::testing::run_alone;
+use fes_sim::world::{TileGround, TileRoads, TileWorks, WorkHolder, WorkKind};
 use fes_sim::{Simulation, WorldState};
 
 const NATION_ID: i32 = NATION as i32;
@@ -40,8 +41,8 @@ const QUIET: [&str; 4] = [
 const INCOME: i64 = 52_000;
 const KEEP: i64 = 39_000;
 
-/// A nation alone on its continent. All its houses are of one type, have empty purses and hold
-/// what they have invested.
+/// A nation alone on its continent. All its houses are of one type, have empty purses, hold what
+/// they have invested and have no road left to pave.
 struct Realm {
     sim: Simulation,
     king: i32,
@@ -71,7 +72,20 @@ impl Realm {
         for house in houses.into_iter().chain([king]) {
             realm.fill(house, 0);
         }
+        realm.pave();
         realm
+    }
+
+    /// Every road that is not paved becomes a stretch nobody holds.
+    fn pave(&mut self) {
+        let ctx = self.sim.context_mut();
+        let ground = TileGround::of(&ctx.services).unwrap();
+        let (works, roads) = ctx.world.get2_mut::<TileWorks, TileRoads>();
+        let open = |&tile: &u32| roads.grade(tile as usize) == RoadGrade::Road;
+        let tiles = (0..roads.now().len() as u32).filter(open).collect();
+        let ends = (self.king, self.king);
+        works.begin(ground.work(WorkKind::Paving, tiles, WorkHolder::Nobody, ends, 0));
+        works.finish(works.count() - 1, roads);
     }
 
     fn world(&mut self) -> &mut WorldState {
@@ -321,6 +335,17 @@ fn a_noble_helps_last_and_only_above_its_keep() {
         [(0, 0), (0, 2_500)],
         "a broken contract"
     );
+}
+
+#[test]
+fn what_is_set_aside_is_not_lent() {
+    for (aside, lent) in [(4_000, 1_500), (12_000, 0)] {
+        let mut realm = Realm::new(MATCHER);
+        realm.spare([10_000, 0]);
+        let house = realm.nobles[0] as usize;
+        realm.rule_mut().set_aside[house] = aside;
+        assert_eq!(realm.help(50_000)[0], (0, lent));
+    }
 }
 
 /// R9: after the king the state may have sold bonds or taken coins in.

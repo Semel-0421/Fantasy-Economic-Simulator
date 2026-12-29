@@ -281,6 +281,9 @@ pub struct Journal {
     pub(super) relocation_locations: BTreeMap<Account, Vec<RelocationLocation>>,
     pub(super) relocation_cash_posted: bool,
     pub(super) goods_currencies: BTreeMap<usize, i32>,
+    /// Luxury tax the shop withheld from the sales of the newest turn with one, by goods row. Not
+    /// saved: the week's tax books are read before a save.
+    pub(super) withheld_taxes: BTreeMap<usize, i64>,
     pub(super) week: week::WeekLanes,
 }
 
@@ -360,6 +363,23 @@ impl Journal {
     /// Currency explicitly recorded for a goods posting whose value uses market units.
     pub(crate) fn goods_currency(&self, index: usize) -> Option<i32> {
         self.goods_currencies.get(&index).copied()
+    }
+
+    /// Luxury tax withheld from the sale at `index`, in the currency of the sale.
+    pub(crate) fn withheld_tax(&self, index: usize) -> Option<i64> {
+        self.withheld_taxes.get(&index).copied()
+    }
+
+    /// Notes what the shop withheld from the sale at `index`. Only the latest turn's are kept.
+    pub(crate) fn note_withheld_tax(&mut self, index: usize, tax: i64) {
+        let sale = self.goods[index];
+        assert!((1..=sale.value).contains(&tax), "a tax beyond its sale");
+        let first = self.withheld_taxes.keys().next();
+        let earlier = |&at: &usize| self.goods.get(at).is_none_or(|old| old.turn != sale.turn);
+        if first.is_some_and(earlier) {
+            self.withheld_taxes.clear();
+        }
+        self.withheld_taxes.insert(index, tax);
     }
 
     /// Commission withheld in market currency on behalf of a foreign lot owner.
@@ -588,6 +608,7 @@ impl Journal {
             other.ownership.is_empty()
                 && other.merchant_ownership.is_empty()
                 && other.titles.is_empty()
+                && other.withheld_taxes.is_empty()
                 && other.relocation_locations.is_empty()
                 && !other.relocation_cash_posted
                 && other.rate_spans.is_empty()
@@ -665,6 +686,7 @@ impl Journal {
         self.relocation_locations.clear();
         self.relocation_cash_posted = false;
         self.goods_currencies.clear();
+        self.withheld_taxes.clear();
         self.week = week::WeekLanes::default();
     }
 

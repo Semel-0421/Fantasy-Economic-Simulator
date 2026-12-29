@@ -180,7 +180,7 @@ impl<'a> RecipeSite<'a> {
     }
 
     /// The week of a facility at `scale`: its output at what it brings where it sells, less its
-    /// inputs where it buys them, with its aid or without, whichever earns more (aid redesign 5.2);
+    /// inputs where it buys them, with its aid where that adds more than it costs (aid redesign 5.2);
     /// it earns 0 when an input is not in reach, as it cannot run. A maker of machines counts what
     /// else it makes only while that sells (era change N3). `used` says how it is used, by the part
     /// it makes of its outputs.
@@ -200,29 +200,37 @@ impl<'a> RecipeSite<'a> {
                 .map(|l| Some(i64::from(l.quantity) * price(l.good)?))
                 .sum()
         };
-        let with = |aid: Option<i64>| {
-            let made = match (recipe.aid_kind, aid) {
-                (AidKind::Quantity, None) => self.db.config.facility_unaided_output,
-                _ => Fx::ONE,
-            };
-            let run = Run {
-                scale,
-                made,
-                used: used(made),
-                margin: 0,
-            };
+        let run = |made: Fx| Run {
+            scale,
+            made,
+            used: used(made),
+            margin: 0,
+        };
+        let part = match recipe.aid_kind {
+            AidKind::Quantity => self.db.config.facility_unaided_output,
+            AidKind::None | AidKind::Quality => Fx::ONE,
+        };
+        // The same output with the aid and without it, as production weighs it: a run without it
+        // may be used otherwise.
+        let with_aid = |aid: i64| {
+            let run = run(Fx::ONE);
             let [output, gap] = self.brings(recipe, terms, &run);
-            let gap = match (recipe.aid_kind, aid) {
-                (AidKind::Quality, Some(_)) => gap,
-                _ => 0,
+            let better = match recipe.aid_kind {
+                AidKind::Quality => gap,
+                AidKind::None | AidKind::Quantity => 0,
             };
-            let margin = made.mul_int(output) + gap - aid.unwrap_or(0);
+            let margin = output + better - aid;
+            (margin > part.mul_int(output)).then_some(Run { margin, ..run })
+        };
+        let without = || {
+            let run = run(part);
+            let [output, _] = self.brings(recipe, terms, &run);
+            let margin = part.mul_int(output);
             Run { margin, ..run }
         };
-        let aid = cost(&recipe.aids).filter(|_| terms.aids == AidUse::Best);
-        let (aided, unaided) = (aid.map(|aid| with(Some(aid))), with(None));
-        let better = aided.filter(|aided| aided.margin > unaided.margin);
-        let run = better.unwrap_or(unaided);
+        let may_aid = terms.aids == AidUse::Best && !recipe.aids.is_empty();
+        let aid = cost(&recipe.aids).filter(|_| may_aid);
+        let run = aid.and_then(with_aid).unwrap_or_else(without);
         let margin = cost(&recipe.inputs).map_or(0, |inputs| run.margin - inputs);
         Run { margin, ..run }
     }
@@ -256,7 +264,8 @@ impl<'a> RecipeSite<'a> {
         [output, gap]
     }
 
-    /// The units of `good` that `run` sells a run at full capacity, in raw Fx.
+    /// The units of `good` that sell for each run `run` has the capacity for, in raw Fx: of the part
+    /// it makes, at the share it is used.
     pub fn sells(&self, recipe: &RecipeDef, run: &Run, good: GoodId) -> i64 {
         let counts = run.used.share * run.made;
         let lines = self.lines_that_sell(recipe, run);

@@ -79,6 +79,8 @@ pub struct MapWorkView {
 pub enum MapWorkHolder {
     /// The node of the nation.
     Nation(i32),
+    /// The node of the house.
+    House(i32),
     Player,
     Nobody,
 }
@@ -153,6 +155,7 @@ fn works(ctx: &SimContext) -> Vec<MapWorkView> {
     let banks = ctx.services.get::<NodeBanks>();
     let holder = |holder| match holder {
         WorkHolder::Nation(nation) => MapWorkHolder::Nation(banks.nation_node(nodes, nation)),
+        WorkHolder::House(house) => MapWorkHolder::House(house),
         WorkHolder::Player => MapWorkHolder::Player,
         WorkHolder::Nobody => MapWorkHolder::Nobody,
     };

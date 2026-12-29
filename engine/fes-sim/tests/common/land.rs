@@ -63,6 +63,7 @@ pub struct LandMap {
     sample: Sample,
     columns: bool,
     aside: bool,
+    fertile: bool,
 }
 
 impl LandMap {
@@ -71,6 +72,7 @@ impl LandMap {
             sample: sample_config(config),
             columns: true,
             aside: false,
+            fertile: false,
         }
     }
 
@@ -86,6 +88,18 @@ impl LandMap {
             aside: true,
             ..self
         }
+    }
+
+    /// Middle City has fields, as no town of the data does.
+    pub fn fertile(self) -> Self {
+        let fertile = true;
+        Self { fertile, ..self }
+    }
+
+    fn nodes(&self) -> String {
+        let town = "Middle City,City,x_n1_r2,";
+        let tags = if self.fertile { "plains" } else { "" };
+        NODES.replace(town, &format!("{town}{tags}"))
     }
 
     pub fn build(&self) -> Simulation {
@@ -150,7 +164,7 @@ impl DataSource for LandMap {
 
     fn read_text(&self, name: &str) -> Result<String, DataError> {
         match name {
-            "map_nodes.csv" => Ok(NODES.to_string()),
+            "map_nodes.csv" => Ok(self.nodes()),
             "map_routes.csv" => Ok(ROUTES.to_string()),
             MAP_TILES_FILE => Ok(self.grid()),
             _ => self.sample.read_text(name),

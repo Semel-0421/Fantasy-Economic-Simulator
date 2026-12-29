@@ -12,7 +12,14 @@ const GOODS: [&str; 5] = ["hand_tools", "mill_gear", "iron", "lumber", "charcoal
 const SHELVES: [i32; 4] = [0, 130, 200, 100_000];
 
 /// What the makers plan of the tools and of the gears, in permille.
-const PLANS: [[i64; 2]; 4] = [[1_000, 1_000], [1_000, 100], [500, 1_000], [500, 100]];
+const PLANS: [[i64; 2]; 6] = [
+    [1_000, 1_000],
+    [1_000, 100],
+    [500, 1_000],
+    [500, 100],
+    [100, 1_000],
+    [100, 100],
+];
 
 /// What the owner finds when it looks.
 #[derive(Clone, Copy, Debug)]
@@ -142,4 +149,34 @@ fn nor_where_no_aid_is_in_reach() {
     let mut smith = Workshop::followed();
     smith.no_aid_in_reach();
     no_way_back(smith);
+}
+
+/// 130 gears leave room for a first maker with its aid and none for one without: the aid is weighed
+/// at the use of the smith that has it.
+#[test]
+fn a_first_maker_is_not_refused_for_the_room_it_lacks_without_its_aid() {
+    let state = State {
+        habit: Habit::Calculating,
+        level: 1,
+        prices: [1_000; 5],
+        gears: 130,
+        plans: [100, 1_000],
+        is_alone: true,
+    };
+    let mut smith = Workshop::followed();
+    smith.finds(state);
+    assert!(smith.leaves((1, 2), state));
+    assert_eq!(smith.reviewed(), 2);
+}
+
+/// The aid is weighed by the run, as production weighs it: by the week, each of these methods would
+/// be better than the other.
+#[test]
+fn the_two_last_methods_of_a_smith_do_not_take_turns() {
+    let mut smith = Workshop::supplied("toolsmith");
+    let [tools, machines] = [500, 100].map(Market::asking);
+    for machine in ["rune_gears", "precision_runetools"] {
+        smith.set_market(machine, machines);
+    }
+    smith.no_way_back(&[3, 4], ["hand_tools", "mill_gear"], [tools, machines]);
 }

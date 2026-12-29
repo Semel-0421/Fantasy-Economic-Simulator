@@ -372,6 +372,26 @@ fn state_money_buys_the_machines_of_a_finished_node() {
     assert_eq!(spent[1].0, spent[2].0);
 }
 
+/// Machines are paid from what lies above the target of the reserve, a first method from all of it.
+#[test]
+fn a_state_keeps_its_target_from_the_machines() {
+    let farm = |reserve: Option<i64>| {
+        let mut town = Town::new(&["mill"]);
+        town.ready_for("grain_farm", 100);
+        town.lay_out_farm();
+        let nation = town.nation();
+        let had = reserve.unwrap_or_else(|| town.reserve());
+        let world = &mut town.sim.context_mut().world;
+        world.get_mut::<BankState>().reserve[nation] = had;
+        town.sim.context_mut().clock_mut().turn += 1;
+        let new = town.run(&mut StateProjectSystem::default());
+        (town.way(new[0]), had - town.reserve())
+    };
+    let (way_new, price) = farm(None);
+    assert_eq!(way_new, way("grain_farm", 2, OPENING + 1));
+    assert_eq!(farm(Some(price)).0, way("grain_farm", 1, -1));
+}
+
 /// Nothing between the newest and the first: a state waits for no second best.
 #[test]
 fn a_state_without_the_newest_machines_builds_the_first_way() {

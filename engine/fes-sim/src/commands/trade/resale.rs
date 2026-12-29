@@ -43,23 +43,35 @@ impl Bid {
             premium: Some((contract.sponsor, contract.floor - contract.base_price)),
         }
     }
-    fn deliver(&self, ctx: &mut SimContext, market: i32, cell: usize, local: i32, good: i32) {
+    fn deliver(
+        &self,
+        ctx: &mut SimContext,
+        (market, cell): (i32, usize),
+        local: i32,
+        (good, sold): (i32, &[CargoLot]),
+    ) {
         let listed = if self.continent == local {
             self.units.min(player_consign_room(&ctx.world, cell))
         } else {
             0
         };
         if listed > 0 {
-            assert!(ctx.world.get_mut::<MarketStore>().consign_owned_with_basis(
-                cell,
-                self.buyer,
-                listed,
-                crate::economy::markets::InventoryBasis {
-                    book: i64::from(self.price) * i64::from(listed),
-                    group: None,
-                    tax: None
-                },
-            ));
+            let price = crate::economy::markets::InventoryBasis {
+                book: i64::from(self.price) * i64::from(listed),
+                group: None,
+                tax: None,
+            };
+            let mut left = listed;
+            let parts = sold.iter().map(|lot| {
+                let units = lot.units.min(left);
+                left -= units;
+                (units, lot.mark)
+            });
+            let lots = CargoLot::new(listed, Some(price)).by_seal(parts);
+            let markets = ctx.world.get_mut::<MarketStore>();
+            for lot in lots.into_iter().filter(|lot| lot.units > 0) {
+                assert!(markets.consign_cargo(cell, self.buyer, lot));
+            }
         }
         if listed < self.units {
             assert!(
@@ -289,11 +301,9 @@ impl SellGoods {
         let mut fills = Vec::with_capacity(bids.len());
         for bid in bids {
             let seller = Account::Player(bid.continent);
-            bid.deliver(ctx, market, cell, local, self.good);
-            let sold =
-                ctx.world
-                    .get_mut::<CargoTable>()
-                    .take_untagged(PLAYER_CART, self.good, bid.units);
+            let cargo = ctx.world.get_mut::<CargoTable>();
+            let sold = cargo.take_untagged(PLAYER_CART, self.good, bid.units);
+            bid.deliver(ctx, (market, cell), local, (self.good, &sold));
             let qty = i64::from(bid.units);
             settle_funded_purchase(
                 &mut ctx.world,

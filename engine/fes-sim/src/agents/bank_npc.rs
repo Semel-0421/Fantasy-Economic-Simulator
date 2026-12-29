@@ -455,6 +455,7 @@ impl Bank<'_> {
             Some(basis) => market.consign_owned_with_basis(ctx.cell, ctx.buyer, lot.units, basis),
             None => market.consign_owned(ctx.cell, ctx.buyer, lot.units),
         });
+        market.seal_last(ctx.cell, lot.mark);
         if let Some(source) = lot.freight_source().filter(|&source| {
             source == crate::stats::freight::UNKNOWN_SOURCE || (source as usize) < ctx.market_count
         }) {

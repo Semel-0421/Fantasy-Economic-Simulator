@@ -2,7 +2,7 @@
 //! that were bought on order. Arrival counts by quarter: inside one the deliveries of an owner sell
 //! in the place of the first, between quarters the order of arrival stays (wholesaler design,
 //! section 2).
-use super::{InventoryBasis, LotBook, MarketStore, StoredLot};
+use super::{InventoryBasis, LotBook, LotMark, MarketStore, StoredLot};
 use crate::agents::merchants::exits::estate::estate_groups;
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::SimContext;
@@ -24,11 +24,12 @@ pub(crate) fn join_deliveries(ctx: &mut SimContext) {
 }
 
 impl StoredLot {
-    /// A lot without an intake price pays no storage and is no collateral, and marked goods fill no
-    /// request: each joins only its like.
-    fn terms(&self) -> (Account, bool, Option<i32>, bool) {
+    /// A lot without an intake price pays no storage and is no collateral, marked goods fill no
+    /// request, and a seal names its maker: each joins only its like.
+    fn terms(&self) -> (Account, bool, Option<i32>, bool, Option<LotMark>) {
         let priced = self.intake_price > 0;
-        (self.owner, priced, self.basis_currency.get(), self.on_order)
+        let currency = self.basis_currency.get();
+        (self.owner, priced, currency, self.on_order, self.mark.get())
     }
 
     /// The mean intake price of two lots by their units, to the nearest coin.

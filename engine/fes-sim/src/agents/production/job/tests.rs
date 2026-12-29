@@ -151,6 +151,7 @@ fn run_recipe(
         aid_lined: &mut [],
         store: &mut store,
         cargo: &mut CargoTable::default(),
+        names: &mut Default::default(),
         warehouse: CargoCapacity::default(),
         harvests: Harvests::new(&[], &mut Default::default()),
         journal: &mut Journal::default(),
@@ -162,13 +163,8 @@ fn run_recipe(
     .execute_observed(|_| true, |_, _| false, |_, event| observed.push(event));
     assert_eq!(markets.supply, vec![0; good_count]);
     let owned = (0..good_count).map(|c| markets.owned_units(c)).collect();
-    (
-        owned,
-        cash,
-        wage,
-        observed,
-        markets.titled_lots().map(|(_, lot)| lot).collect(),
-    )
+    let lots = markets.titled_lots().map(|(_, lot)| lot).collect();
+    (owned, cash, wage, observed, lots)
 }
 
 #[test]
@@ -616,6 +612,7 @@ fn run_job_on(case: AidCase, lines: &Lines, act: impl FnOnce(&mut ProductionJob)
         aid_lined: &mut lined,
         store: &mut store,
         cargo: &mut CargoTable::default(),
+        names: &mut Default::default(),
         warehouse: CargoCapacity::default(),
         journal: &mut Journal::default(),
         metal_allowance: &case.allowance.map(|units| (0, units)).into_iter().collect(),

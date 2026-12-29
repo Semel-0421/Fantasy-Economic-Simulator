@@ -25,6 +25,8 @@ pub struct TripQuoteView {
     /// The travel pass: the destination's toll, paid at departure and never refunded (DEC-151).
     pub toll: i64,
     pub toll_currency: i32,
+    /// What the makers of named goods get as these leave their region, in `fee_currency`.
+    pub makers: i64,
     pub affordable: bool,
 }
 
@@ -74,6 +76,7 @@ pub fn trip_quote(
         fee_currency: q.fee_continent,
         toll: q.toll,
         toll_currency: q.toll_continent,
+        makers: q.makers,
         affordable: q.affordable_with(&player.coins),
     })
 }

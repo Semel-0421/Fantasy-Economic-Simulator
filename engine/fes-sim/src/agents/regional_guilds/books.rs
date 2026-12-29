@@ -1,6 +1,7 @@
 //! `agents.regional_guilds`: what became of the orders each guild received in this year, what its
 //! members sold and paid it, and what the statistics office published of the last year (regional
 //! guilds design 8.1, CG5; 8.3, RB8).
+use super::names::{seals::seals_are_sound, Name, WEAK_YEARS};
 use super::types::{craft_style, gives_up, CLOSED};
 use super::GuildIndex;
 use crate::agents::columns::{read_list, write_col, Elem};
@@ -11,13 +12,17 @@ use crate::agents::production::lines_cache::shared_lines;
 use crate::agents::requests::post::{economics, spendable};
 use crate::agents::requests::tally::{GuildOrders, OrderTally, ENDED, RAN_OUT};
 use crate::agents::requests::RequestBoard;
+use crate::agents::VentureTable;
 use crate::context::SimContext;
+use crate::economy::markets::LotMark;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::stats::office::{by_region, RegionOrders};
 use crate::stats::{is_financing, transfer, Account, TransferKind};
 use crate::world::{Component, NodeTable, WorldState};
+use crate::SimClock;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
-use std::collections::BTreeMap;
+use fes_core::QualityGrade;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,6 +42,33 @@ pub struct GuildBooks {
     pub dues_to: Vec<i32>,
     /// The last closed year, by region.
     pub published: Vec<RegionOrders>,
+    /// Every name ever given, in the order they were: the seals name the row.
+    pub names: Vec<Name>,
+    /// By guild and base good: what its members made of the better grades since the last review.
+    pub made: BTreeMap<(i32, i32), i64>,
+    /// What they made in the open week; the week's close adds it.
+    pub made_now: BTreeMap<(i32, i32), i64>,
+    /// The sealed part of what the ventures at sea carry.
+    pub aboard: Vec<SealedCargo>,
+}
+
+/// Units of one seal in the hold of a venture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SealedCargo {
+    pub venture: i32,
+    pub good: i32,
+    pub name: u16,
+    pub maker: i32,
+    pub units: i32,
+}
+
+impl SealedCargo {
+    pub(crate) fn mark(&self) -> LotMark {
+        LotMark {
+            name: self.name,
+            maker: self.maker,
+        }
+    }
 }
 
 /// Takes over what the board counted this week, and what the members sold and the guilds spent.
@@ -50,10 +82,19 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     books.fit(world);
     books.count_orders(&tally);
     books.count_coins(ctx);
+    add(&mut books.made, std::mem::take(&mut books.made_now));
     if ctx.clock().is_year_end() {
         books.close_year(ctx);
     }
     *ctx.world.get_mut::<GuildBooks>() = books;
+}
+
+type Made = BTreeMap<(i32, i32), i64>;
+
+fn add(made: &mut Made, more: Made) {
+    for (trade, units) in more {
+        *made.entry(trade).or_default() += units;
+    }
 }
 
 /// CG5: what a member pays its guild for a year's sales.
@@ -135,6 +176,11 @@ impl GuildBooks {
     /// The new year of the guilds, in this order: each gives back what it holds above its spending
     /// of the year, by the dues it took a year ago; the members pay the dues of this year; the
     /// closed guilds are judged by their orders; the office publishes these; the counts start again.
+    /// What the workshops made of the better grades, before the week closes.
+    pub(crate) fn note_made(&mut self, made: Made) {
+        add(&mut self.made_now, made);
+    }
+
     fn close_year(&mut self, ctx: &mut SimContext) {
         self.give_back(&mut ctx.world);
         self.collect_dues(ctx);
@@ -231,7 +277,9 @@ pub(crate) fn books_are_sound(world: &WorldState) -> bool {
     let facilities = world.try_get::<FacilityTable>();
     let facilities = facilities.map_or(0, FacilityTable::count);
     let books = world.try_get::<GuildBooks>();
-    of_guilds && books.is_none_or(|books| books.fits(groups, facilities))
+    of_guilds
+        && books.is_none_or(|books| books.fits(groups, facilities) && books.names_fit(world))
+        && seals_are_sound(world)
 }
 
 impl GuildBooks {
@@ -251,6 +299,46 @@ impl GuildBooks {
             && self.dues_to.iter().all(|&g| g < 0 || is_craft(g as usize))
     }
 
+    /// Whether the names are those of craft guilds in their regions, and what is made and at sea is
+    /// of guilds, goods and ventures that exist.
+    fn names_fit(&self, world: &WorldState) -> bool {
+        let groups = world.get::<GroupTable>();
+        let goods = world.try_get::<MarketStore>();
+        let goods = goods.map_or(0, |markets| markets.good_weight.len());
+        let bases = 0..(goods / QualityGrade::COUNT) as i32;
+        let is_craft =
+            |g: i32| (0..groups.count() as i32).contains(&g) && groups.is_craft_guild(g as usize);
+        let turn = world.try_get::<SimClock>().map_or(0, |clock| clock.turn);
+        let ventures = world.try_get::<VentureTable>();
+        let mut held = BTreeSet::new();
+        let mut names = self.names.iter();
+        let mut made = self.made.keys().chain(self.made_now.keys());
+        let at_sea = |goods: &SealedCargo| {
+            let of = ventures.filter(|table| (goods.venture as usize) < table.count());
+            of.is_some_and(|table| table.good[goods.venture as usize] == goods.good)
+        };
+        names.all(|name| {
+            is_craft(name.guild)
+                && groups.node[name.guild as usize] == name.region
+                && bases.contains(&name.good)
+                && (0..=turn).contains(&name.since)
+                && (name.lost < 0 || (name.since..=turn).contains(&name.lost))
+                && (name.lost >= 0 || held.insert((name.region, name.good)))
+        }) && made.all(|&(guild, good)| is_craft(guild) && bases.contains(&good))
+            && self.aboard.iter().all(at_sea)
+            && ventures.is_none_or(|table| self.sealed_aboard_fits(&table.units))
+    }
+
+    /// Whether no venture has more sealed units than units.
+    fn sealed_aboard_fits(&self, units: &[i32]) -> bool {
+        let mut sealed = BTreeMap::<i32, i64>::new();
+        for goods in &self.aboard {
+            *sealed.entry(goods.venture).or_default() += i64::from(goods.units);
+        }
+        let mut sealed = sealed.into_iter();
+        sealed.all(|(venture, sealed)| sealed <= i64::from(units[venture as usize]))
+    }
+
     fn is_sound(&self) -> bool {
         let positive =
             |row: &RegionOrders| [row.ordered, row.filled, row.left].iter().all(|&n| n >= 0);
@@ -266,6 +354,15 @@ impl GuildBooks {
             && self.rows().all(|(_, row)| row.is_sound())
             && self.published.iter().all(positive)
             && self.published.is_sorted_by(|a, b| a.region < b.region)
+            && self.names.len() <= usize::from(u16::MAX) + 1
+            && self.names.iter().all(Name::is_sound)
+            && [&self.made, &self.made_now]
+                .iter()
+                .all(|made| made.values().all(|&units| units > 0))
+            && self
+                .aboard
+                .iter()
+                .all(|goods| goods.units > 0 && goods.maker >= 0)
     }
 }
 
@@ -287,13 +384,95 @@ impl Elem for RegionOrders {
     }
 }
 
+impl Elem for Name {
+    const SIZE: usize = 6 * i32::SIZE;
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        let years = [self.since, self.weak_years, self.lost];
+        [self.region, self.good, self.guild].put(w);
+        years.put(w);
+    }
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let [region, good, guild] = <[i32; 3]>::get(r)?;
+        let [since, weak_years, lost] = <[i32; 3]>::get(r)?;
+        Ok(Self {
+            region,
+            good,
+            guild,
+            since,
+            weak_years,
+            lost,
+        })
+    }
+}
+
+impl Name {
+    /// Whether its years fit each other.
+    fn is_sound(&self) -> bool {
+        let weak = if self.is_held() {
+            0..WEAK_YEARS
+        } else {
+            WEAK_YEARS..WEAK_YEARS + 1
+        };
+        self.lost >= -1 && weak.contains(&self.weak_years)
+    }
+}
+
+impl Elem for SealedCargo {
+    const SIZE: usize = 5 * i32::SIZE;
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        [self.venture, self.good].put(w);
+        [i32::from(self.name), self.maker, self.units].put(w);
+    }
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let [venture, good] = <[i32; 2]>::get(r)?;
+        let [name, maker, units] = <[i32; 3]>::get(r)?;
+        Ok(Self {
+            venture,
+            good,
+            name: u16::try_from(name).map_err(|_| IoError::InvalidLength)?,
+            maker,
+            units,
+        })
+    }
+}
+
+/// A row of `GuildBooks::made`: guild and base good, and the units.
+#[derive(Clone, Copy, Debug, Default)]
+struct MadeRow((i32, i32), i64);
+
+impl Elem for MadeRow {
+    const SIZE: usize = 2 * i32::SIZE + i64::SIZE;
+    fn put(self, w: &mut DotNetWriter<Vec<u8>>) {
+        [self.0 .0, self.0 .1].put(w);
+        self.1.put(w);
+    }
+    fn get(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let [guild, good] = <[i32; 2]>::get(r)?;
+        Ok(Self((guild, good), i64::get(r)?))
+    }
+}
+
+fn write_made(w: &mut DotNetWriter<Vec<u8>>, made: &Made) {
+    let rows = made.iter().map(|(&trade, &units)| MadeRow(trade, units));
+    write_col(w, &rows.collect::<Vec<_>>());
+}
+
+/// A trade that stands twice is refused.
+fn read_made(r: &mut DotNetReader) -> Result<Made, IoError> {
+    let mut rows = Vec::<MadeRow>::new();
+    read_list(r, &mut rows)?;
+    let made: Made = rows.iter().map(|row| (row.0, row.1)).collect();
+    let is_sound = made.len() == rows.len();
+    is_sound.then_some(made).ok_or(IoError::InvalidLength)
+}
+
 impl Component for GuildBooks {
     fn key(&self) -> &'static str {
         "agents.regional_guilds"
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn reads_version(&self, version: i32) -> bool {
@@ -309,6 +488,10 @@ impl Component for GuildBooks {
         write_col(w, &self.dues_year);
         write_col(w, &self.dues_to);
         write_col(w, &self.published);
+        write_col(w, &self.names);
+        write_made(w, &self.made);
+        write_made(w, &self.made_now);
+        write_col(w, &self.aboard);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
@@ -320,7 +503,10 @@ impl Component for GuildBooks {
         read_list(r, &mut self.dues_year)?;
         read_list(r, &mut self.dues_to)?;
         read_list(r, &mut self.published)?;
-        let sound = self.is_sound();
-        sound.then_some(()).ok_or(IoError::InvalidLength)
+        read_list(r, &mut self.names)?;
+        self.made = read_made(r)?;
+        self.made_now = read_made(r)?;
+        read_list(r, &mut self.aboard)?;
+        self.is_sound().then_some(()).ok_or(IoError::InvalidLength)
     }
 }

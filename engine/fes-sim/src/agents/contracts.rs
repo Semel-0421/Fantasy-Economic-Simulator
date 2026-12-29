@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 pub(crate) mod finished;
 mod settlement_undo;
 
-const BOOKS_VERSION: i32 = 17;
+const BOOKS_VERSION: i32 = 18;
 /// Before the parts of the company tax that discontent cities let collect.
 const BEFORE_TAX_PARTS: i32 = 16;
 /// The oldest version read: an older section is refused, not converted (pre-release rule).

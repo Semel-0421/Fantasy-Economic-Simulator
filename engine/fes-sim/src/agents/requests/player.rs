@@ -52,16 +52,18 @@ pub fn deliver_player_lot(world: &mut WorldState, services: &Services, turn: i32
     if refusal(world, turn).is_some() {
         return;
     }
-    let delivery = settle::deliver_to_poster(world, lot.request, lot.units);
+    let mut sold = Vec::new();
+    let delivery = settle::deliver_lots(world, lot.request, lot.units, |world, units| {
+        let cargo = world.get_mut::<CargoTable>();
+        sold = cargo.take_filling(PLAYER_CART, q.good, units as i32);
+        let parts = sold.iter().map(|lot| (i64::from(lot.units), lot.mark));
+        parts.collect()
+    });
     if delivery.units == 0 {
         return;
     }
     let currency = lot.source.max(0);
     let player = Account::Player(currency);
-    let sold =
-        world
-            .get_mut::<CargoTable>()
-            .take_filling(PLAYER_CART, q.good, delivery.units as i32);
     let board = world.get_mut::<RequestBoard>();
     let back = board
         .end_lot(PLAYER_GROUP, delivery.units, 0)

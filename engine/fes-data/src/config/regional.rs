@@ -11,6 +11,14 @@ whole_number_rules! {
     guild_dues_permille: i64 = 2, 0..=1000, "guild.dues_permille";
     /// Weeks the members of a closed craft guild come first on an order.
     guild_first_right_weeks: i64 = 3, 0..=52, "guild.first_right_weeks";
+    /// What part of a year's output of the better grades must leave its region to earn a name.
+    name_export_permille: i64 = 200, 1..=1000, "name.export_permille";
+    /// Names a region may hold at once.
+    name_per_region: i64 = 2, 0..=100, "name.per_region";
+    /// What a guild pays its nation for a new name.
+    name_charter_fee: i64 = 0, 0..=1_000_000_000, "name.charter_fee";
+    /// What the maker gets of the shelf price of its sealed goods when they leave the region.
+    name_maker_permille: i64 = 100, 0..=1000, "name.maker_permille";
     /// Weeks until an entry of the board is read across the sea.
     board_sea_weeks: i64 = 4, 1..=52, "board.sea_weeks";
     /// Orders a place may have open; the last one is kept for a necessity.

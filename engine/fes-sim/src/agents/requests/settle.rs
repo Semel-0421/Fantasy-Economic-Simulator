@@ -3,9 +3,10 @@
 //! facility's input store.
 use super::purse::note_spent;
 use super::{Flight, Payee, Poster, Refund, Request, RequestBoard, RequestExpired, RequestFilled};
-use crate::agents::{FacilityTable, InputStore};
+use crate::agents::input_store::{InputLot, InputStore};
+use crate::agents::FacilityTable;
 use crate::context::Services;
-use crate::economy::markets::InventoryBasis;
+use crate::economy::markets::{InventoryBasis, LotMark};
 use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::stats::{transfer_from_buffer, Account, Record, TransferKind};
@@ -177,6 +178,16 @@ pub struct Delivery {
 /// out. The caller pays `coins` on by `pay_seller`. Units a full store refuses are not
 /// taken from the request: they stay open and `overflow` tells the caller to keep them.
 pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery {
+    deliver_lots(world, r, qty, |_, units| vec![(units, None)])
+}
+
+/// `deliver_to_poster` of the units and seals that `take` gets for what the poster has room for.
+pub(super) fn deliver_lots(
+    world: &mut WorldState,
+    r: usize,
+    qty: i64,
+    take: impl FnOnce(&mut WorldState, i64) -> Vec<(i64, Option<LotMark>)>,
+) -> Delivery {
     let Some(q) = world.get::<RequestBoard>().get(r).copied() else {
         return Delivery::default();
     };
@@ -186,12 +197,26 @@ pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery
     }
     let units = want.min(room(world, &q, q.good));
     let coins = world.get_mut::<RequestBoard>().deliver(r, units);
-    let basis = (coins > 0).then_some(InventoryBasis {
+    let mut left = (coins > 0).then_some(InventoryBasis {
         book: coins,
         group: None,
         tax: None,
     });
-    hand_over(world, &q, q.good, units, basis);
+    let mut open = units;
+    for (part, mark) in take(world, units) {
+        let basis = left.as_mut().map(|left| {
+            let cost = left.allocate_quantity(part, open);
+            left.subtract(cost);
+            cost
+        });
+        open -= part;
+        let lot = InputLot {
+            mark,
+            ..InputLot::new(part, basis)
+        };
+        hand_over(world, &q, q.good, lot);
+    }
+    assert_eq!(open, 0);
     Delivery {
         units,
         coins,
@@ -212,20 +237,15 @@ pub(super) fn room(world: &WorldState, q: &Request, good: i32) -> i64 {
 }
 
 /// Puts units its poster has `room` for where it keeps them. What a facility paid is its cost.
-pub(super) fn hand_over(
-    world: &mut WorldState,
-    q: &Request,
-    good: i32,
-    units: i64,
-    basis: Option<InventoryBasis>,
-) {
+pub(super) fn hand_over(world: &mut WorldState, q: &Request, good: i32, lot: InputLot) {
+    let units = lot.units;
     if units <= 0 {
         return;
     }
     match q.poster {
         Poster::Facility(f) => {
             let store = world.get_mut::<InputStore>();
-            let spill = store.add_under(f as usize, q.good, good, units, basis);
+            let spill = store.add_lot_under(f as usize, (q.good, good), lot);
             assert_eq!(spill, 0);
         }
         Poster::Town(node) => {
@@ -235,6 +255,7 @@ pub(super) fn hand_over(
             let cell = cell.expect("the place has room for the good");
             let old = markets.titled_to(cell, owner);
             assert!(markets.consign_owned(cell, owner, units as i32));
+            markets.seal_last(cell, lot.mark);
             world.loss_evidence.consign_bought(cell, old, units);
         }
     }
@@ -259,6 +280,7 @@ fn consign_landed(
         }
         None => assert!(markets.consign_owned(cell, owner, units)),
     }
+    markets.seal_last(cell, flight.mark);
     if matches!(owner, Account::Households(_)) {
         let evidence = &mut world.loss_evidence;
         evidence.consign_bought(cell, old, i64::from(units));
@@ -280,13 +302,14 @@ pub fn land_flights(world: &mut WorldState, turn: i32) {
         if let Poster::Facility(f) = flight.poster {
             if (f as usize) < world.get::<FacilityTable>().count() {
                 let node = world.get::<FacilityTable>().node[f as usize];
-                let left = world.get_mut::<InputStore>().add_under(
-                    f as usize,
-                    flight.good,
-                    flight.good,
-                    flight.qty,
-                    flight.basis,
-                );
+                let lot = InputLot {
+                    units: flight.qty,
+                    basis: flight.basis,
+                    regional: flight.regional,
+                    mark: flight.mark,
+                };
+                let store = world.get_mut::<InputStore>();
+                let left = store.add_lot_under(f as usize, (flight.good, flight.good), lot);
                 let units = flight.qty - left;
                 world
                     .freight_evidence

@@ -169,6 +169,7 @@ fn the_merchant_exit_kinds_survive_a_save() {
         (53, CrownLoan),
         (54, TollPart),
         (55, SiteGoods),
+        (56, MakersPart),
     ] {
         let mut writer = fes_core::io::DotNetWriter::new(Vec::new());
         crate::stats::write_kind_code(kind, &mut writer);

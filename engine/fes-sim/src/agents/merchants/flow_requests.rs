@@ -16,6 +16,7 @@ use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::intermediation::tax::quarterly_taxpayer;
 use crate::agents::local_rule::toll::count_toll;
 use crate::agents::production::lines::find_nearest_market;
+use crate::agents::regional_guilds::names::law::proves_origin;
 use crate::agents::requests::{request_id, settle::poster_account, Poster, Request, RequestBoard};
 use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState};
 use crate::context::SimContext;
@@ -361,10 +362,8 @@ impl Fill<'_> {
         let internal_freight =
             buyer_group.is_some() && buyer_group == carrier_group && margin > wage;
         for fill in fills {
-            let seller = fill.owner;
-            let units = i64::from(fill.units);
-            let value = units * source.price;
-            let book = units * q.reward;
+            let (seller, units) = (fill.owner, i64::from(fill.units));
+            let (value, book) = (units * source.price, units * q.reward);
             let seller_group = owner_group(w, seller);
             let groups = (buyer_group, seller_group);
             let basis = fill_basis(fill.basis, internal_freight, groups, (book, value));
@@ -378,9 +377,11 @@ impl Fill<'_> {
             } else {
                 basis
             };
+            let nodes = self.ctx.services.get::<NodeTable>();
+            let origin = (proves_origin(w, nodes, seller, q.node), fill.mark);
             let mut proceeds_buffer = self
                 .board
-                .send_flight_with_basis(r, units, source.node, arrives, basis)
+                .send_flight_with_basis(r, units, (source.node, arrives), basis, origin)
                 .expect("funded request covers every source fill");
             assert_eq!(proceeds_buffer, book);
             let proceeds = transfer_from_buffer(

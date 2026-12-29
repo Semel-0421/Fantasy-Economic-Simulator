@@ -709,8 +709,6 @@ impl GameDatabase {
         Ok(())
     }
 
-    /// A Primary facility may put out an exclusive good only on exactly its tag; a works of a
-    /// later tier needs no vein.
     /// What a maker of machines makes beside them is read from its first output.
     fn check_machine_makers(&self) -> Result<(), DataError> {
         let is_wrong =
@@ -724,6 +722,8 @@ impl GameDatabase {
         )))
     }
 
+    /// A Primary facility may put out an exclusive good only on exactly its tag; a works of a
+    /// later tier needs no vein.
     fn check_exclusive_goods(&self) -> Result<(), DataError> {
         for rule in self.specialties.values() {
             let bit = self.tag_bit(&rule.tag).unwrap_or(0);

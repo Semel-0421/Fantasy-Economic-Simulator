@@ -480,6 +480,56 @@ mod tests {
         close_week(ctx);
     }
 
+    /// Each column holds a value of its own, so one left out or swapped is seen.
+    #[test]
+    fn every_column_is_saved_under_one_version() {
+        let coins = |first: i64| vec![first, first + 100];
+        let rule = LocalRule {
+            income_year: coins(1),
+            income_last: coins(2),
+            tax_year: coins(3),
+            tax_last: coins(4),
+            stable_weeks: vec![5],
+            short_after_king: vec![6],
+            gate_income_year: vec![7],
+            gate_income_last: vec![8],
+            vote_dir: vec![-1],
+            placed_sum: coins(9),
+            gifts_year: coins(10),
+            toll_step: vec![2, -2],
+            toll_dir: vec![1, -1],
+            toll_year: coins(11),
+            toll_last: coins(12),
+            toll_week: coins(13),
+            relief_step: vec![0, 1],
+            supply_last: coins(14),
+            set_aside: coins(15),
+            farm: vec![-1, 3],
+            loans: vec![StateLoan {
+                nation: 0,
+                lender: Account::Noble(1),
+                principal: 16,
+                interest: 17,
+                bears_interest: true,
+                asked: false,
+            }],
+        };
+        let mut save = DotNetWriter::new(Vec::new());
+        rule.write(&mut save);
+        let bytes = save.into_inner();
+        let mut loaded = LocalRule {
+            loans: Vec::new(),
+            ..rule.clone()
+        };
+        loaded.close_year();
+        assert_ne!(loaded, rule);
+        let mut save = DotNetReader::new(&bytes);
+        loaded.read(&mut save, rule.version()).expect("a save");
+        assert_eq!(loaded, rule);
+        assert_eq!(rule.version(), 2);
+        assert!(!rule.reads_version(1), "without the columns of tax");
+    }
+
     fn books(ctx: &SimContext) -> (i64, i64) {
         let rule = ctx.world.get::<LocalRule>();
         (rule.income_year[0], rule.income_last[0])

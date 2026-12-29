@@ -1122,7 +1122,7 @@ fn closing_sales(
     {
         if !matches!(
             record.kind,
-            TransferKind::Purchase | TransferKind::MetalPurchase
+            TransferKind::Purchase | TransferKind::MetalPurchase | TransferKind::SiteGoods
         ) {
             continue;
         }

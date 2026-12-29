@@ -172,8 +172,8 @@ pub(super) fn review(ctx: &mut SimContext) {
 }
 
 /// `agents.toll_parts`: the lords' parts leave the treasuries before anyone of Finance reads them.
-/// Every toll is taken in the phases before; production, which spends in one of these, holds the
-/// parts back (`unpaid_parts`).
+/// Every toll is taken in the phases before; production and the building sites, which spend in one
+/// of these, hold the parts back (`unpaid_parts`).
 pub struct TollParts;
 
 impl System for TollParts {

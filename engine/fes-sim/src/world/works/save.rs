@@ -52,6 +52,51 @@ pub fn write_tiles(w: &mut DotNetWriter<Vec<u8>>, tiles: &[u32]) {
     }
 }
 
+/// The most that all sites of a save may cost together; what is worked out of a price fits.
+const MAX_PRICES: i64 = i64::MAX / 1_000_000;
+
+impl Site {
+    fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_i32(self.id);
+        let _ = w.write_i64(self.price);
+        for value in [self.weeks, self.steps, self.idle, self.got.len() as i32] {
+            let _ = w.write_i32(value);
+        }
+        for &units in &self.got {
+            let _ = w.write_i32(units);
+        }
+    }
+
+    /// Whether its goods are those of its bill is asked where the data are at hand.
+    fn read(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let site = Self {
+            id: r.read_i32()?,
+            price: r.read_i64()?,
+            weeks: r.read_i32()?,
+            steps: r.read_i32()?,
+            idle: r.read_i32()?,
+            got: (0..read_count(r, 4)?)
+                .map(|_| r.read_i32())
+                .collect::<Result<_, _>>()?,
+        };
+        let fits = site.id >= 0
+            && (0..=MAX_PRICES).contains(&site.price)
+            && site.weeks >= 1
+            && (0..=site.weeks).contains(&site.steps)
+            && site.idle >= 0
+            && site.got.iter().all(|&units| units >= 0);
+        fits.then_some(site).ok_or(IoError::InvalidLength)
+    }
+}
+
+fn read_flag(r: &mut DotNetReader) -> Result<bool, IoError> {
+    match r.read_u8()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(IoError::InvalidLength),
+    }
+}
+
 impl Work {
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         let _ = w.write_u8(self.kind as u8);
@@ -65,9 +110,11 @@ impl Work {
         }
         let _ = w.write_u8(u8::from(self.finished));
         let _ = w.write_i32(self.condition);
+        let _ = w.write_u8(u8::from(self.site.is_some()));
+        self.site.iter().for_each(|site| site.write(w));
     }
 
-    fn read(r: &mut DotNetReader, size: usize) -> Result<Self, IoError> {
+    fn read(r: &mut DotNetReader, size: usize, version: i32) -> Result<Self, IoError> {
         let wrong = || IoError::InvalidLength;
         let kind = usize::from(r.read_u8()?);
         let work = Self {
@@ -80,12 +127,13 @@ impl Work {
             from: r.read_i32()?,
             to: r.read_i32()?,
             finished_by: r.read_i32()?,
-            finished: match r.read_u8()? {
-                0 => false,
-                1 => true,
-                _ => return Err(wrong()),
-            },
+            finished: read_flag(r)?,
             condition: r.read_i32()?,
+            site: if version >= 2 && read_flag(r)? {
+                Some(Site::read(r)?)
+            } else {
+                None
+            },
         };
         let one_tile = work.kind.is_on_road() || work.tiles.len() == 1;
         let whole = work.is_stretch() || work.condition == MAX_CONDITION;
@@ -93,9 +141,22 @@ impl Work {
             && one_tile
             && whole
             && (work.is_stretch() || work.holder != WorkHolder::Nobody)
+            && !(work.finished && work.site.is_some())
             && (1..=MAX_CONDITION).contains(&work.condition)
             && work.finished_by >= BEFORE_START;
         fits.then_some(work).ok_or_else(wrong)
+    }
+}
+
+impl TileWorks {
+    /// No two sites of one id, and all prices in reach of the sums.
+    fn sites_are_sound(&self) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut sum = self.sites().map(|(_, site)| site.price);
+        self.sites().all(|(_, site)| seen.insert(site.id))
+            && sum
+                .try_fold(0i64, |sum, price| sum.checked_add(price))
+                .is_some_and(|sum| sum <= MAX_PRICES)
     }
 }
 
@@ -105,11 +166,12 @@ impl Component for TileWorks {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
+    /// An open work of version 1 was paid whole: it has no site and ends in its week (K-m).
     fn reads_version(&self, version: i32) -> bool {
-        version == self.version()
+        (1..=self.version()).contains(&version)
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -119,15 +181,16 @@ impl Component for TileWorks {
     }
 
     /// Another tile count than this map's is `IoError::InvalidLength`.
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         if usize::try_from(r.read_i32()?) != Ok(self.size) {
             return Err(IoError::InvalidLength);
         }
-        // Kind, a tile, a grantor, holder, both places, the week, finished and condition.
-        self.works = (0..read_count(r, 38)?)
-            .map(|_| Work::read(r, self.size))
+        // Kind, a tile, a grantor, holder, both places, the week, finished, condition; the site.
+        let bytes_each = if version >= 2 { 39 } else { 38 };
+        self.works = (0..read_count(r, bytes_each)?)
+            .map(|_| Work::read(r, self.size, version))
             .collect::<Result<_, _>>()?;
-        if r.remaining() != 0 {
+        if r.remaining() != 0 || !self.sites_are_sound() {
             return Err(IoError::InvalidLength);
         }
         Ok(())

@@ -25,7 +25,7 @@ use crate::stats::{transfer, Account, TransferKind};
 use crate::world::roads::MAX_CONDITION;
 use crate::world::{
     NodeBanks, NodePorts, NodeSpecialties, NodeTable, RoadState, RouteTable, TileGround, TileWorks,
-    Way, WorldState,
+    Way, WorkKind, WorldState,
 };
 use fes_core::{Fx, IndustryTier, WorldLevel};
 use fes_data::database::GameDatabase;
@@ -173,13 +173,15 @@ impl Planner<'_> {
             if bank.spendable(n) < cost {
                 continue;
             }
-            if transfer(
-                self.world,
-                Account::BankReserve(n as i32),
-                Account::Households(project.node),
-                cost,
-                TransferKind::Purchase,
-            ) < cost
+            // K-k: without tiles it is paid whole, on them week by week.
+            if self.ground.is_none()
+                && transfer(
+                    self.world,
+                    Account::BankReserve(n as i32),
+                    Account::Households(project.node),
+                    cost,
+                    TransferKind::Purchase,
+                ) < cost
             {
                 continue;
             }
@@ -197,10 +199,8 @@ impl Planner<'_> {
             if p.nation != nation {
                 continue;
             }
-            if self.turn < p.done_turn {
-                return None;
-            }
             if p.done_turn >= 0 {
+                self.built_since(p)?;
                 continue; // finished, waiting for its seed
             }
             next = next.or(Some(i));
@@ -215,11 +215,12 @@ impl Planner<'_> {
         let turn = self.turn;
         // A6: a held nation keeps what it finished; it opens when the hold ends.
         let held = self.world.get::<BankState>().held(nation as usize);
-        let projects = &mut self.world.get_mut::<DevelopmentState>().projects;
-        let gives_up = |p: &mut StateProject| {
-            p.nation == nation && (p.done_turn < 0 || p.done_turn < turn && !held)
-        };
-        let given_up: Vec<StateProject> = projects.extract_if(.., gives_up).collect();
+        let projects = std::mem::take(&mut self.world.get_mut::<DevelopmentState>().projects);
+        let is_old = |p: &StateProject| self.built_since(p).is_some_and(|week| week < turn);
+        let gives_up =
+            |p: &StateProject| p.nation == nation && (p.done_turn < 0 || is_old(p) && !held);
+        let (given_up, kept): (Vec<_>, Vec<_>) = projects.into_iter().partition(gives_up);
+        self.world.get_mut::<DevelopmentState>().projects = kept;
         given_up.iter().for_each(|p| self.give_up_work(p));
         let excess = state_excess(self.world, self.nodes, self.banks, config, nation);
         let king = self.banks.nation_node(self.nodes, nation);
@@ -332,6 +333,7 @@ impl Planner<'_> {
                             && development.harbor_level[node as usize]
                                 < self.db.config.state_harbor_max
                             && !self.underway(kind, node, -1)
+                            && self.can_supply(node, WorkKind::Harbour)
                     })
                     .unwrap_or(-1);
                 project.tiles = self.port_tile(project.node);
@@ -439,6 +441,9 @@ impl Planner<'_> {
             if !self.some_type_fits(kind, (nation, node), free) {
                 continue; // no terrain of the node suits a farm or a mine
             }
+            if !self.can_supply(node, land_work(kind)) {
+                continue; // nothing to build it of comes there
+            }
             let supplied = population.necessity_supplied_permille(n);
             if supplied >= lowest {
                 continue;
@@ -471,7 +476,8 @@ impl Planner<'_> {
                 continue;
             }
             let (from, to) = (self.routes.from[r], self.routes.to[r]);
-            if !self.ports.contains(from) && !self.ends_highway(from) {
+            let begins = self.ports.contains(from) || self.ends_highway(from);
+            if !begins || !self.can_supply(from, WorkKind::Highway) {
                 continue;
             }
             let underway = self.underway(kind::HIGHWAY, from, to);
@@ -503,7 +509,9 @@ impl Planner<'_> {
                 continue;
             }
             let (from, to) = (self.routes.from[r], self.routes.to[r]);
-            if !self.is_town(from) || !self.is_town(to) {
+            let plan = self.way_plan(kind::ROAD, r);
+            let has_material = plan.is_none_or(|plan| self.can_supply(from, plan.kind));
+            if !self.is_town(from) || !self.is_town(to) || !has_material {
                 continue;
             }
             if !self.underway(kind::ROAD, from, to) {
@@ -580,7 +588,7 @@ impl Planner<'_> {
         let mut i = 0;
         while i < self.development().projects.len() {
             let p = self.development().projects[i].clone();
-            if p.done_turn < 0 || self.turn < p.done_turn {
+            if self.built_since(&p).is_none() {
                 i += 1;
                 continue;
             }
@@ -723,6 +731,14 @@ impl Planner<'_> {
                 self.world.get_mut::<DevelopmentState>().route_grade[r] = grade;
             }
         }
+    }
+}
+
+fn land_work(project_kind: u8) -> WorkKind {
+    if project_kind == kind::FARMLAND {
+        WorkKind::Farmland
+    } else {
+        WorkKind::Mine
     }
 }
 

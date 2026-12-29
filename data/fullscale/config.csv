@@ -240,6 +240,22 @@ share.group_list_premium_permille,1300
 share.group_buyback_premium_permille,800
 # The state opens a subsidised producer, or a land project's, at the node shortest of necessities where it may stand, with a plot and fewer than 24 facilities; a fine workshop at the core town shortest of them (DEC-135).
 state.max_per_node,24
+# [Draft] Buildings (building race design 8.9): a level of temple takes calm_permille off the discontent of its place, the rich put gift_permille of what they hold into its chest, which holds chest_weeks of the poor's bread and gives an order at most order_permille of itself; a level of wall keeps keep_permille of the tax lost to discontent; a wall and a checkpoint add to the burden, a checkpoint makes its tiles safer, and a territory has at most max of them.
+temple.calm_permille,100
+temple.gift_permille,5
+temple.chest_weeks,4
+temple.order_permille,500
+wall.keep_permille,250
+wall.burden,125
+checkpoint.burden,125
+checkpoint.safety_permille,250
+checkpoint.max,4
+# [Draft] Works: how many times a house's a king's castle is, the upkeep a year of a building's price; the part of a price that is material, the most a site pays for it with the haul (permille of the base price), the weeks without progress after which it is given up.
+building.royal_scale,4
+building.upkeep_permille,20
+site.material_permille,500
+site.price_cap_permille,1500
+site.idle_weeks,52
 # [Draft] Facility input store (economy-flow spec 6.8, 6.9): the weekly target and the cap, in weeks of the recipe's need, and what every facility holds when a world starts.
 request.store_weeks,4
 request.store_cap_weeks,8

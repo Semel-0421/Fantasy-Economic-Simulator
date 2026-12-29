@@ -24,6 +24,7 @@ macro_rules! data_set {
     ($folder:literal) => {
         embed!(
             $folder,
+            "buildings.csv",
             "config.csv",
             "eras.csv",
             "events.csv",
@@ -37,6 +38,7 @@ macro_rules! data_set {
             "map_tiles.csv",
             "market_profiles.csv",
             "recipes.csv",
+            "research.csv",
             "specialties.csv"
         )
     };

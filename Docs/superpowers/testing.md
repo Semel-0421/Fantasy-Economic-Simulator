@@ -12,7 +12,7 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 |---|---|---|
 | Default | `cargo nextest run --workspace --all-features` | about 1,160 tests, about 20 min |
 | Long gate | `cargo nextest run --workspace --all-features --profile long --run-ignored all` | the ignored tests plus the long-profile tests that are not ignored, hours; only when the user asks; rewrites `web/tests/fixtures` |
-| CI | `cargo nextest run --workspace --all-features --profile ci --partition hash:N/3` | the default tests plus the three that profile leaves out; three jobs beside a lint job (`.github/workflows/engine.yml`), 12 and 16 min in the first two runs |
+| CI | `cargo nextest run --workspace --all-features --profile ci --partition hash:N/3` | the default tests plus the three that profile leaves out; four jobs beside a lint job (`.github/workflows/engine.yml`): parts 1 to 3 by this command with `-E "not (<the test of longest>)"`, and `longest` with `scenario_s2::workshop_row_is_the_toolsmith_in_its_town` alone; 12 to 16 min in the first four runs |
 | Build check | `cargo check --tests --workspace --all-features` | no tests run |
 
 ## Settings
@@ -21,12 +21,14 @@ Run from `engine/`. A full run is heavy on memory and CPU, so tell the user befo
 - `engine/.cargo/config.toml` sets `FES_WORKERS=1`, so concurrent test processes do not each start eight threads. Tests that compare worker counts set their own counts. An `FES_WORKERS` already set in the shell wins. The setting also applies to `cargo run` in `engine/`: set `FES_WORKERS=0` to use the machine's cores (up to eight), as CI does.
 - Three older ignored tests are manual studies and are in neither profile: `fullscale_price_windows_and_loss_classes`, `full_scale_turns_0_to_53` and `economy_health`. Their files say how to run them.
 - nextest stops a test after 5 minutes in the default profile, after 20 minutes in `ci` (one test 30) and after 1 hour in `long` (`engine/.config/nextest.toml`).
+- The CI test jobs build without debug information and check out no LFS files. A failure still names its file and line.
 
 ## Adding a test
 
 - `fes-sim` integration tests are one binary. A new file under `engine/fes-sim/tests/` needs a `mod <file>;` line in `tests/main.rs` and uses `use crate::common;`. The test `every_test_file_is_listed` fails otherwise. `autotests = false` keeps cargo from building one binary per file.
 - A test that steps a full-scale world for many turns goes to the long gate: mark it `#[ignore = "long gate: <reason>"]` and add `test(/<name>$/)` to the `[profile.long]` default-filter.
 - Build an expensive world once and load copies from its save bytes (`Simulation::save` / `Simulation::load`) instead of building it again per case.
+- A new test falls into one of the CI parts 1 to 3 by its name. So does the test of the part `longest` when it is renamed; that part then fails with "no tests to run" until `LONGEST` in `engine.yml` has the new name.
 
 ## Known failures (2026-12-19)
 

@@ -58,20 +58,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, longest]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
     env:
+      # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
       FES_WORKERS: "0"
+      # A shorter build. A panic still names its file and line.
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      LONGEST: "binary_id(=fes-sim::integration) & test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)"
     defaults:
       run:
         working-directory: engine
     steps:
+      # Without the LFS files (images): no test of the engine reads one.
       - uses: actions/checkout@v4
-        with:
-          lfs: true
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.99.1
@@ -80,5 +82,9 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/nextest.tar.gz" https://get.nexte.st/0.9.154/linux
           echo "4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31  $RUNNER_TEMP/nextest.tar.gz" | sha256sum -c
           tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C ~/.cargo/bin cargo-nextest
-      # Profile `ci` runs every test that is not ignored. A test's part follows from its name alone.
-      - run: cargo nextest run --workspace --all-features --profile ci --partition hash:${{ matrix.part }}/3
+      # Profile `ci` runs every test that is not ignored: the longest one alone, each other test in
+      # the part that follows from its name. `--workspace` keeps the features of the other parts.
+      - if: matrix.part == 'longest'
+        run: cargo nextest run --workspace --test integration --all-features --profile ci -E "$LONGEST"
+      - if: matrix.part != 'longest'
+        run: cargo nextest run --workspace --all-features --profile ci --partition hash:${{ matrix.part }}/3 -E "not ($LONGEST)"

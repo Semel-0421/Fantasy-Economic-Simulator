@@ -11,6 +11,7 @@ use super::local_rule::LocalRule;
 use super::merchants::AgentTable;
 use super::player::PlayerState;
 use super::private_banks::types::set_type_policies;
+use super::regional_guilds::books::GuildBooks;
 use super::research::{Research, ResearchTree};
 use super::seeding::{seed_column, seed_money};
 use super::ship::PlayerShip;
@@ -117,10 +118,16 @@ impl Module for AgentsModule {
         let nodes = b.services.get::<NodeTable>().count();
         draw_new(&mut b.world, seed, nodes, &db.config.dispositions);
         set_type_policies(&mut b.world, &db.config);
-        let books = TradeBooks::at_start(b.world.get());
-        b.world.add(books)?;
+        add_books(b)?;
         register_systems(b)
     }
+}
+
+fn add_books(b: &mut SimBuilder) -> Result<(), SimError> {
+    let books = TradeBooks::at_start(b.world.get());
+    b.world.add(books)?;
+    b.world.add(GuildBooks::default())?;
+    Ok(())
 }
 
 /// What is known and in trade, and by which methods the world starts.

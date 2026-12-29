@@ -1,5 +1,7 @@
 //! Guilds belong to a region (regional guilds design 8.1, 8.2): a craft guild for each trade worked
 //! there, and one merchant guild. The node of a guild's row is its region.
+pub mod books;
+
 use super::banks::sync_group_claims;
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_PLAYER};
 use super::groups::{city_of, GroupTable, GuildMembershipTable, KIND_GUILD, KIND_STATE_ENTERPRISE};

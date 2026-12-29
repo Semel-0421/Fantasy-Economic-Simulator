@@ -457,7 +457,10 @@ impl MerchantSystem {
                 company_period(&ctx.world, actor, ctx.turn())
                     .is_some_and(|period| period.taxpayer == Account::Group(group))
             };
-            let groups = groups_of(ctx, statics, traits, &in_company_tax);
+            let guilds = GuildIndex::of(ctx.world.get());
+            let data = (ctx.services.get(), &*ctx.services.database);
+            let guild_of = |facility: i32| guilds.member_of(&ctx.world, data, facility as usize);
+            let groups = groups_of(ctx, statics, traits, &in_company_tax, &guild_of);
             DetailedJob {
                 r: &rules,
                 p: &places,
@@ -896,6 +899,7 @@ fn groups_of<'a>(
     statics: &'a Statics,
     traits: &'a MerchantTraitTable,
     in_company_tax: &'a dyn Fn(Account, i32) -> bool,
+    guild_of: &'a dyn Fn(i32) -> Option<i32>,
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
     let facilities = ctx.world.get::<crate::agents::FacilityTable>();
@@ -909,6 +913,7 @@ fn groups_of<'a>(
         companies: &agents.group,
         facility_companies: &facilities.group,
         in_company_tax,
+        guild_of,
         association: &agents.association,
         mode: &agents.mode,
         scale: &agents.scale,

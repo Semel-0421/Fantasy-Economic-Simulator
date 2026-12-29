@@ -14,10 +14,12 @@ pub mod flights;
 pub mod least;
 mod lookup;
 pub mod lots;
+pub mod makers;
 pub mod player;
 pub mod post;
 pub mod purse;
 pub mod settle;
+pub mod tally;
 pub mod town;
 
 #[cfg(test)]
@@ -152,6 +154,7 @@ pub struct RequestBoard {
     owed: Vec<Owed>,
     /// Goods the aggregate flows have on the road to requests, in the order they were sent.
     flights: Vec<Flight>,
+    tally: tally::OrderTally,
     /// The flight bases a closing settlement replaced.
     basis_log: flights::BasisLog,
 }
@@ -251,16 +254,27 @@ impl RequestBoard {
     /// Zero when the request is gone, withdrawn or already filled. The units delivered are
     /// `coins / reward`.
     pub fn deliver(&mut self, r: usize, qty: i64) -> i64 {
+        let held = self.get(r).map_or(0, |q| qty.clamp(0, q.reserved));
+        self.pay_out(r, held, qty - held)
+    }
+
+    /// `deliver` of goods nobody reserved: what takers hold stays theirs.
+    pub(crate) fn deliver_open(&mut self, r: usize, qty: i64) -> i64 {
+        self.pay_out(r, 0, qty)
+    }
+
+    fn pay_out(&mut self, r: usize, from_reserved: i64, from_open: i64) -> i64 {
         let Some(q) = self.requests.get_mut(r) else {
             return 0;
         };
         let before = *q;
-        let units = qty.max(0).min(q.outstanding());
-        let from_reserved = units.min(q.reserved);
+        let from_open = from_open.clamp(0, q.open);
         q.reserved -= from_reserved;
-        q.open -= units - from_reserved;
-        let coins = (units * q.reward).min(q.escrow);
+        q.open -= from_open;
+        let coins = ((from_reserved + from_open) * q.reward).min(q.escrow);
         q.take_out(coins);
+        let filled = before.unpaid() - q.unpaid();
+        self.tally.units(q.guild, tally::FILLED, filled);
         self.index.update(r, Some(before), Some(*q));
         coins
     }
@@ -319,6 +333,9 @@ impl RequestBoard {
                     "request {r} skipped lot drop but holds a lot"
                 );
             }
+            if q.unpaid() > 0 {
+                self.tally.entry(q.guild, tally::RAN_OUT);
+            }
             out.push(self.end_entry(r));
         }
         out
@@ -326,6 +343,9 @@ impl RequestBoard {
 
     /// Ends the entry unfilled; the caller pays back what its escrow held.
     fn end_entry(&mut self, r: usize) -> Refund {
+        let q = self.requests[r];
+        self.tally.entry(q.guild, tally::ENDED);
+        self.tally.units(q.guild, tally::LEFT, q.unpaid());
         self.update_request(r, |q| {
             let units = q.outstanding();
             let refund = Refund {
@@ -356,6 +376,7 @@ impl RequestBoard {
         let keep: Vec<bool> = self.requests.iter().map(|q| !q.is_done()).collect();
         for (q, &kept) in self.requests.iter().zip(&keep) {
             if !kept && !q.closed {
+                self.tally.entry(q.guild, tally::ENDED);
                 filled.push(*q);
             }
         }
@@ -484,6 +505,7 @@ impl Component for RequestBoard {
         }
         self.write_lots(w);
         self.write_flights(w);
+        self.tally.write(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -552,6 +574,10 @@ impl Component for RequestBoard {
         self.flights.clear();
         if version >= 4 {
             self.read_flights(r, version)?;
+        }
+        self.tally = tally::OrderTally::default();
+        if version >= 6 {
+            self.tally.read(r)?;
         }
         self.check_loaded()
     }

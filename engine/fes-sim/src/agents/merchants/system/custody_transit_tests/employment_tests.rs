@@ -62,16 +62,16 @@ fn toll_payments(world: &crate::WorldState) -> Vec<(Account, i64)> {
 }
 
 /// Facility 0 has sent two units of its own to the rig's first destination with the hired row.
-struct SentByFacility {
-    rig: DispatchRig,
+pub(super) struct SentByFacility {
+    pub(super) rig: DispatchRig,
     inputs: RouteInputs,
     cell: usize,
 }
 
 impl SentByFacility {
-    const OWNER: Account = Account::Facility(0);
+    pub(super) const OWNER: Account = Account::Facility(0);
 
-    fn new(detail: SimDetail) -> Self {
+    pub(super) fn new(detail: SimDetail) -> Self {
         use crate::agents::cargo::warehouse_holder;
         use crate::agents::intermediation::carriage::{
             direct_facility_room, dispatch_facility_direct,
@@ -127,7 +127,7 @@ impl SentByFacility {
     }
 
     /// The units that lie in the destination's market.
-    fn delivered(&self) -> i32 {
+    pub(super) fn delivered(&self) -> i32 {
         let markets = self.rig.sim.world().get::<MarketStore>();
         markets.owned_by(self.cell, Self::OWNER)
     }

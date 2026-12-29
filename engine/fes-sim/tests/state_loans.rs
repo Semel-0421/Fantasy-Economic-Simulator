@@ -315,7 +315,7 @@ fn a_held_nation_repays_nothing_and_nothing_is_late() {
 }
 
 /// The save sections in which two worlds differ.
-fn differing(a: &Simulation, b: &Simulation) -> Vec<String> {
+pub fn differing(a: &Simulation, b: &Simulation) -> Vec<String> {
     let (a, b) = (a.save(), b.save());
     let (_, a) = read_save_borrowed(&a).unwrap();
     let (_, b) = read_save_borrowed(&b).unwrap();
@@ -341,19 +341,25 @@ fn the_money_rules_do_not_see_the_debt() {
     let (free, owing) = (year(0), year(1_000_000));
     assert!(rule(&owing).loans[0].interest > 0);
     assert_eq!(differing(&free, &owing), ["agents.local_rule"]);
-    let figures = |sim: &Simulation| {
-        let (world, config) = (sim.world(), &sim.context().services.database.config);
-        let credibility = world.get::<Credibility>();
-        (
-            [cap_of(sim, 0), player_room(sim, 0), state_debt(world, 0)],
-            state_service_due(world, config, 0, &[]),
-            state_spread(world, config, 0),
-            fiscal(sim).published[0].debt_ratio,
-            (base_rate(config), weekly(sim, COINS)),
-            credibility.clone(),
-        )
-    };
-    assert_eq!(figures(&free), figures(&owing));
+    assert_eq!(money_figures(&free, 0), money_figures(&owing, 0));
+}
+
+/// What the rules of money, credit and default read or set for a nation, in one text.
+pub fn money_figures(sim: &Simulation, nation: usize) -> String {
+    let (world, config) = (sim.world(), &sim.context().services.database.config);
+    let limits = [
+        cap_of(sim, nation),
+        player_room(sim, nation),
+        state_debt(world, nation as i32),
+    ];
+    let bonds = (
+        state_service_due(world, config, nation as i32, &[]),
+        state_spread(world, config, nation),
+        fiscal(sim).published[nation].debt_ratio,
+    );
+    let rates = (base_rate(config), weekly(sim, COINS));
+    let credibility = world.get::<Credibility>();
+    format!("{limits:?} {bonds:?} {rates:?} {credibility:?}")
 }
 
 #[test]

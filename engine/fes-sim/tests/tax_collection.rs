@@ -200,7 +200,7 @@ fn figures(sim: &mut Simulation) -> &mut Vec<i32> {
 }
 
 /// In the order of a week.
-fn money_rules() -> [Box<dyn System>; 5] {
+pub fn money_rules() -> [Box<dyn System>; 5] {
     [
         Box::new(DebtServiceSystem),
         Box::new(CurrencySystem),

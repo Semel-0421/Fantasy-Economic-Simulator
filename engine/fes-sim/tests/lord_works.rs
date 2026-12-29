@@ -4,7 +4,7 @@ use crate::common::fiscal::{set_short, systems_of};
 use crate::common::land::{node, LandMap, MIDDLE, VILLAGE, WEST};
 use crate::common::metals::set_turn;
 use crate::common::{assert_saved_and_loaded, build_written_roads, coin_gap, set_market_offer};
-use fes_core::QualityGrade;
+use fes_core::{QualityGrade, RouteTerrain};
 use fes_data::RoadGrade;
 use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::development::StateProject;
@@ -21,7 +21,7 @@ use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::testing::{dispatch_alone, run_alone};
 use fes_sim::views::{map_tiles, MapWorkHolder};
 use fes_sim::world::{
-    Component, NodeTable, TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind,
+    Component, NodeTable, RouteTable, TileGround, TileRoads, TileWorks, Work, WorkHolder, WorkKind,
 };
 use fes_sim::Simulation;
 use TransferKind::{Construction, Wage};
@@ -478,6 +478,26 @@ fn a_matcher_follows_what_a_neighbour_finished_this_year() {
     let lower = "the lower node of two in a week";
     assert_eq!(both(road, farm, 9), Some(road), "{lower}");
     assert_eq!(both(farm, road, 9), Some(farm), "{lower}");
+}
+
+/// All ways out of the matcher's place are of one kind.
+#[test]
+fn a_matcher_follows_along_roads_and_over_water_but_not_along_a_trail() {
+    let choice = |ways: RouteTerrain| {
+        let mut manor = Manor::of(&LandMap::new(&[]).fertile(), MIDDLE, MATCHER);
+        manor.stock_of("grain");
+        set_turn(&mut manor.sim, 104);
+        let from = node(&manor.sim, VILLAGE);
+        let made = manor.paving(WorkHolder::House(from), from, &[29], 104);
+        manor.finished(made);
+        let routes = manor.sim.context_mut().services.get_mut::<RouteTable>();
+        for route in routes.out_of(manor.place as usize).to_vec() {
+            routes.terrain[route as usize] = ways as u8;
+        }
+        manor.choice().is_some()
+    };
+    let ways = [RouteTerrain::Road, RouteTerrain::Sea, RouteTerrain::Trail];
+    assert_eq!(ways.map(choice), [true, true, false]);
 }
 
 #[test]

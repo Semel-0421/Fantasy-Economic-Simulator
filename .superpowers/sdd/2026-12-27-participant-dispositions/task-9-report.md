@@ -45,7 +45,7 @@ Readers of the whole purse are unchanged: weekly spending, aid, a town's request
 
 - "A town" in P-g is a node of the city level. The first tiles follow the order of the way from the place.
 - Only a tile of grade *road* is paved; a highway that lost its paving is the state's.
-- A matcher looks at finished works of houses at the other end of any of its routes; those of a state do not count. A farm there means no work until Task 10.
+- A matcher looks at finished works of houses at the other end of its roads and ways over water, not of its trails; those of a state do not count. A farm there means no work until Task 10.
 - With an open site `choose` is not asked; the target is what the site still needs.
 - The haul of the material comes on top of the price, so a work can take a little more than was set aside. It is paid from what is above the keep.
 
@@ -65,3 +65,9 @@ Not run: `works` and `roads::tile_tests` (order of the lead), the merged tree's 
 ## For the next task
 
 `choose` needs the farm for the improver and the matcher, `begin` its arm, and `finish_works` leaves a finished farmland as a road event today: Task 10 has to split that.
+
+## After the review
+
+"Repair of Task 9": a matcher followed a work along a trail too. The design means the roads that start at the place, for relief and works alike, so `followed` leaves trails out. `a_matcher_follows_along_roads_and_over_water_but_not_along_a_trail` failed before the change.
+
+**Checks:** `lord_works` 20 run, 20 passed; `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean.

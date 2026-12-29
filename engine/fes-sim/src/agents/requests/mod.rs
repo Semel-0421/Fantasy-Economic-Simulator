@@ -510,9 +510,13 @@ pub(crate) fn poster_for_request_id(id: i32) -> Poster {
     Poster::from_parts(kind as i32, owner as i32).expect("one of the kinds")
 }
 
-/// No site was a poster before version 8.
 fn read_poster(r: &mut DotNetReader, version: i32) -> Result<Poster, IoError> {
     let (kind, id) = (r.read_i32()?, r.read_i32()?);
+    poster_of_save(kind, id, version)
+}
+
+/// No site was a poster before version 8.
+fn poster_of_save(kind: i32, id: i32, version: i32) -> Result<Poster, IoError> {
     let poster = Poster::from_parts(kind, id);
     let poster = poster.filter(|poster| version >= 8 || !matches!(poster, Poster::Site(_)));
     poster.ok_or(IoError::InvalidLength)
@@ -619,7 +623,7 @@ impl Component for RequestBoard {
         self.lots.clear();
         self.owed.clear();
         if version >= 3 {
-            self.read_lots(r)?;
+            self.read_lots(r, version)?;
         }
         self.flights.clear();
         if version >= 4 {

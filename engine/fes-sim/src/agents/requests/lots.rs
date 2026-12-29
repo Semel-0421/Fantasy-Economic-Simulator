@@ -4,7 +4,7 @@
 //! poster when the lot is not delivered; coins that cannot reach their owner inside the board wait
 //! in `owed` until `settle::pay_owed` credits them.
 use super::purse::split_back;
-use super::{Poster, RequestBoard};
+use super::{poster_of_save, Poster, RequestBoard};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 /// The lot a merchant group holds on a request. A group holds at most one. The player holds lots
@@ -283,7 +283,7 @@ impl RequestBoard {
         }
     }
 
-    pub(super) fn read_lots(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
+    pub(super) fn read_lots(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         let count = r.read_i32()?;
         if count < 0 {
             return Err(IoError::InvalidLength);
@@ -311,9 +311,9 @@ impl RequestBoard {
                 0 => Payee::Group(id),
                 OWED_PLAYER => Payee::Player(id),
                 _ => {
-                    let poster = OWED_POSTERS.iter().position(|&of| of == kind);
-                    let poster = poster.and_then(|kind| Poster::from_parts(kind as i32, id));
-                    let poster = poster.ok_or(IoError::InvalidLength)?;
+                    let kind = OWED_POSTERS.iter().position(|&of| of == kind);
+                    let kind = kind.ok_or(IoError::InvalidLength)? as i32;
+                    let poster = poster_of_save(kind, id, version)?;
                     Payee::Poster { poster, payer }
                 }
             };

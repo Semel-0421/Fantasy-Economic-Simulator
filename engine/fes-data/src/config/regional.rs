@@ -28,4 +28,6 @@ whole_number_rules! {
     discontent_relief_step: i64 = 100, 0..=1000, "discontent.relief_step";
     /// The part of the taxes that stays uncollected at a figure of 1,000.
     discontent_cut_permille: i64 = 500, 0..=1000, "discontent.cut_permille";
+    /// The figure above which an improver answers.
+    discontent_answer_permille: i64 = 300, 0..=1000, "discontent.answer_permille";
 }

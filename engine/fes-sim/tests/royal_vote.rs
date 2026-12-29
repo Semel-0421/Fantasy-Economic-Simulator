@@ -43,15 +43,15 @@ const KEEP: i64 = 39_000;
 
 /// A nation alone on its continent. All its houses are of one type, have empty purses, hold what
 /// they have invested and have no road left to pave.
-struct Realm {
-    sim: Simulation,
-    king: i32,
+pub(crate) struct Realm {
+    pub(crate) sim: Simulation,
+    pub(crate) king: i32,
     /// Two nobles who invest in the year's first week.
-    nobles: [i32; 2],
+    pub(crate) nobles: [i32; 2],
 }
 
 impl Realm {
-    fn new(kind: u8) -> Self {
+    pub(crate) fn new(kind: u8) -> Self {
         Self::of(build_sample(&QUIET), kind)
     }
 
@@ -88,15 +88,15 @@ impl Realm {
         works.finish(works.count() - 1, roads);
     }
 
-    fn world(&mut self) -> &mut WorldState {
+    pub(crate) fn world(&mut self) -> &mut WorldState {
         &mut self.sim.context_mut().world
     }
 
-    fn rule(&self) -> &LocalRule {
+    pub(crate) fn rule(&self) -> &LocalRule {
         self.sim.world().get::<LocalRule>()
     }
 
-    fn rule_mut(&mut self) -> &mut LocalRule {
+    pub(crate) fn rule_mut(&mut self) -> &mut LocalRule {
         self.world().get_mut::<LocalRule>()
     }
 
@@ -151,14 +151,14 @@ impl Realm {
 
     /// The review of that year: what is lobbied for (1), against (-1) or for neither side of the
     /// tolls counts as the votes of all others. The toll step it leaves.
-    fn review(&mut self, year: i32, others: &[(i64, i32)]) -> i32 {
+    pub(crate) fn review(&mut self, year: i32, others: &[(i64, i32)]) -> i32 {
         lobby(&mut self.sim, NATION_ID, others);
         set_turn(&mut self.sim, 52 * year);
         run_alone(&mut PolicySystem, self.sim.context_mut()).unwrap();
         self.policy().toll_step[NATION]
     }
 
-    fn policy(&self) -> &PolicyState {
+    pub(crate) fn policy(&self) -> &PolicyState {
         self.sim.world().get::<PolicyState>()
     }
 }
@@ -215,7 +215,7 @@ fn two_thirds_of_the_others_turn_him_back() {
 fn each_king_votes_by_his_facts() {
     let calm = VoteFacts::default();
     let gates = |year, last, last_dir| VoteFacts {
-        gate_income: (year, last),
+        income: (year, last),
         last_dir,
         ..calm
     };

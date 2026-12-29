@@ -1,6 +1,7 @@
 //! Relief (dispositions design G3). The house of a place may forgo part of its own share of the
 //! tax there; it moves that by a step a year, by its type.
 use super::{covers_keep, keep_ruled, neighbours, roads_between, toward_mean, LocalRule};
+use crate::agents::discontent::Discontent;
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
 use crate::agents::NobleState;
@@ -8,12 +9,14 @@ use crate::context::SimContext;
 use crate::economy::HouseholdState;
 use crate::world::{NodeTable, RouteTable, WorldState};
 use fes_core::WorldLevel;
-use fes_data::config::DispositionRules;
+use fes_data::config::{DispositionRules, RegionalRules};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReliefFacts {
     /// How much of their necessities the people of the place got last year.
     pub supply_permille: i64,
+    /// How discontent they are.
+    pub figure: i32,
     pub covers_keep: bool,
     pub own: i8,
     /// The sum of the steps of the neighbours, and how many they are.
@@ -21,8 +24,14 @@ pub struct ReliefFacts {
 }
 
 /// The way a house moves its relief this year: -1, 0 or 1.
-pub fn relief_move(kind: Ruling, facts: ReliefFacts, rules: &DispositionRules) -> i8 {
-    let need = facts.supply_permille < rules.relief_need_permille;
+pub fn relief_move(
+    kind: Ruling,
+    facts: ReliefFacts,
+    rules: &DispositionRules,
+    regional: &RegionalRules,
+) -> i8 {
+    let need = facts.supply_permille < rules.relief_need_permille
+        || i64::from(facts.figure) > regional.discontent_answer_permille;
     match kind {
         Ruling::Improver if need && facts.covers_keep => 1,
         Ruling::Improver | Ruling::Extractor => -1,
@@ -77,6 +86,7 @@ pub(super) fn review(ctx: &mut SimContext) {
     let config = &s.database.config;
     let (rules, rule) = (&config.dispositions, world.get::<LocalRule>());
     let types = world.get::<Dispositions>();
+    let discontent = world.try_get::<Discontent>();
     let seats: Vec<_> = seats(world, s.get::<NodeTable>()).collect();
     let mut roads = roads_between(s.get::<RouteTable>(), |node| node);
     keep_ruled(&mut roads, &seats.iter().map(|seat| seat.0).collect());
@@ -85,12 +95,13 @@ pub(super) fn review(ctx: &mut SimContext) {
         let own = rule.relief_step[place as usize];
         let facts = ReliefFacts {
             supply_permille: rule.supply_last[place as usize],
+            figure: discontent.map_or(0, |books| books.figure[place as usize]),
             covers_keep: covers_keep(world, config, house),
             own,
             neighbours: neighbours(&roads, place, &rule.relief_step),
         };
-        let step = own.saturating_add(relief_move(types.ruler(house), facts, rules));
-        (place, step.clamp(0, most))
+        let way = relief_move(types.ruler(house), facts, rules, &config.regional);
+        (place, own.saturating_add(way).clamp(0, most))
     });
     let steps: Vec<_> = moves.collect();
     let rule = ctx.world.get_mut::<LocalRule>();

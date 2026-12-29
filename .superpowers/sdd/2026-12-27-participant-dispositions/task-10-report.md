@@ -146,7 +146,7 @@ Two commits: `a839996d` (the five points and their tests) and `cbd3cd07` (the re
 | 2. The player buys such a farm | `BuyFacility::apply` calls `write_off_facility`, as the auction does: the house gets its part of what the family received, and the row goes | `a_bought_farm_takes_the_row_with_it` |
 | 3. An extractor | Of the methods the house can pay, the best one that pays back in time. If none does, as before | `an_extractor_takes_the_best_method_that_pays_in_time`, `a_built_field_opens_though_no_method_pays_in_time` |
 | 4. The room of a place | `NewLand::has_room` counts the state's projects on the land in both caps | `a_mine_under_way_leaves_no_room_for_the_last_field` |
-| 5. A recipe without an aid | `RecipeSite::run` weighs it once | none: speed only, the results are the same |
+| 5. A recipe without an aid | `RecipeSite::run` weighs it once | none: speed only, the results are the same for every recipe the data can make (see below) |
 
 Five of the six tests were red before the code. `a_built_field_opens_though_no_method_pays_in_time` was green: it states what already held, so that point 3 does not break it.
 
@@ -155,6 +155,8 @@ Decisions:
 - **Point 2:** the family first repays the farm's bank loan from the price, as before. The house's part is counted on what is left, by the count of shares, and the family pays it: the same way as at an auction.
 - **Point 3:** the choice of the method and the later check of the works list now use one calculation (`FarmLand::payback`): the whole price of the field plus what it takes to open. It takes the place of `profit`.
 - **Point 4 also reaches the state's own planner.** `neediest_land` asks the same `has_room`, so the state too no longer starts a field at a place whose last room is taken by a project under way. I left that: the cap is one rule for both.
+
+- **Point 5 turned one unit test red, and I had not run it:** `investment::margin_tests::the_higher_grade_is_priced_at_the_town`. It kept the kind of the aid (`Quality`) and emptied its lines, so it relied on an aid that costs nothing. The data takes the kind from the first aid line, so no such recipe exists. The full run found it; `37516599` gives the test one aid line with a price of its own. The tests of all callers of the calculation then ran: 158 of 158 passed.
 
 ### The red mine test
 

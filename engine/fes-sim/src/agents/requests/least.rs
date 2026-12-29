@@ -312,21 +312,25 @@ mod tests {
     #[test]
     fn coins_never_go_in_and_out_in_one_week() {
         let mut both = 0;
-        for (open, reward) in (1..=12).flat_map(|open| (1..=12).map(move |reward| (open, reward))) {
-            for (least, coins) in (1..=30).flat_map(|least| (0..=40).map(move |c| (least, c))) {
-                let topped = top_up(open, reward, least, coins);
-                for rise in (0..=4).filter(|_| topped.open > 0) {
-                    let next = topped.risen_to(topped.reward + rise, coins);
-                    let week = (open, reward, least, coins, rise);
-                    let held = open * reward;
-                    let cost = next.open * next.reward;
-                    assert_eq!(cost, held + next.pay_in - next.back, "{week:?}");
-                    assert!(next.pay_in == 0 || next.back == 0, "{week:?}: {next:?}");
-                    assert!((0..=coins).contains(&next.pay_in), "{week:?}: {next:?}");
-                    assert!(next.back >= 0 && next.reward >= topped.reward, "{week:?}");
-                    both += i32::from(topped.back > 0 && next.reward > topped.reward);
-                }
+        // Every mix of 12 numbers of units, 12 rewards, 30 least rewards, 41 purses and 5 rises.
+        for week in 0..12 * 12 * 30 * 41 * 5 {
+            let [open, reward, least] = [week % 12, week / 12 % 12, week / 144 % 30].map(|n| n + 1);
+            let (coins, rise) = (week / 4_320 % 41, week / 177_120);
+            let topped = top_up(open, reward, least, coins);
+            if topped.open == 0 {
+                continue;
             }
+            let next = topped.risen_to(topped.reward + rise, coins);
+            let case = (open, reward, least, coins, rise, next);
+            let paid = next.open * next.reward - open * reward;
+            assert_eq!(paid, next.pay_in - next.back, "{case:?}");
+            assert!(next.pay_in == 0 || next.back == 0, "{case:?}");
+            assert!(
+                (0..=coins).contains(&next.pay_in) && next.back >= 0,
+                "{case:?}"
+            );
+            assert!(next.reward >= topped.reward, "{case:?}");
+            both += i32::from(topped.back > 0 && next.reward > topped.reward);
         }
         assert!(both > 0, "a week with coins left over and a rise");
     }

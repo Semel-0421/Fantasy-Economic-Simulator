@@ -6,6 +6,7 @@ use super::PartnershipBook;
 use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion};
 use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::settlement::exchange::{ExchangeBudget, ExchangePayment, FeePayer};
 use crate::economy::CurrencyState;
@@ -50,6 +51,11 @@ impl Desk<'_> {
 
     pub(crate) fn coins(&self, row: i32) -> i64 {
         self.world.get::<AgentTable>().cash[row as usize]
+    }
+
+    /// With what the row has at the bank.
+    pub(crate) fn own_coins(&self, row: i32) -> i64 {
+        own_coins(self.world, row as usize)
     }
 
     pub(crate) fn row_currency(&self, row: i32) -> i32 {

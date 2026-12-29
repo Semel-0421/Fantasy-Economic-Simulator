@@ -13,6 +13,7 @@ use crate::agents::merchant_vehicles::{vehicle_good, CART, PACK};
 use crate::agents::{AgentTable, BankState, CargoTable, GroupTable};
 use crate::economy::markets::dealer_offer;
 use crate::economy::{HouseholdCash, MarketStore};
+use crate::stats::{Record, TransferKind};
 use crate::System;
 use BankruptcyCause::{Bill, Loan};
 
@@ -36,6 +37,16 @@ impl Case {
 
     fn balance(&self) -> i64 {
         self.world().get::<NpcLoanTable>().balance[0]
+    }
+
+    /// What the row has paid its lenders.
+    fn repaid(&self) -> i64 {
+        let records = self.world().journal.records().iter();
+        let to_lenders = |r: &&Record| {
+            let kinds = [TransferKind::Repay, TransferKind::Interest];
+            r.payer == self.account() && kinds.contains(&r.kind)
+        };
+        records.filter(to_lenders).map(|r| r.amount).sum()
     }
 
     fn may_borrow(&self) -> bool {
@@ -90,6 +101,24 @@ fn a_loan_ends_one_week_after_its_limit() {
     assert!(s.listed().is_empty());
     s.bank_week(26);
     assert_eq!(s.listed(), [(s.solo.row, Loan)]);
+}
+
+#[test]
+fn the_bank_pays_a_loan_and_a_bill_from_the_vault() {
+    let mut s = Case::new(1_000, 0);
+    s.solo.leave_at_bank(1_000);
+    s.loan(100);
+    s.bank_week(26);
+    assert!(s.listed().is_empty());
+    let after_loan = s.repaid();
+    assert!(after_loan > 0);
+    s.bill(10, 40);
+    let due = s.world().get::<BillRoom>().secured[0].due;
+    s.at(due);
+    service_bills(s.solo.ctx());
+    assert!(s.world().get::<BillRoom>().secured.is_empty());
+    assert_eq!(s.repaid(), after_loan + 40);
+    assert_eq!((s.solo.cash(), s.solo.at_bank()), (0, 1_000 - s.repaid()));
 }
 
 #[test]

@@ -900,7 +900,7 @@ mod raids {
                 r.hedge_fee_raw = fee_raw;
                 r.hedge_floor_raw = Fx::from_permille(900).raw();
                 r.hedge_fall_raw = 0;
-                r.hedge_chance_raw = Fx::ONE_RAW;
+                (r.hedge_swing_factor, r.hedge_chance_max_permille) = (1_000, 1_000);
             },
             |job, a| {
                 job.add_cargo(a, good, own_lot(60, row, node));

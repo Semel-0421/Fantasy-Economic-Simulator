@@ -5,6 +5,7 @@ use crate::agents::cargo::CargoTable;
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use crate::agents::intermediation::tax_books::lot_basis;
 use crate::agents::merchant_vehicles::vehicle_good;
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::{AgentTable, ContractTable};
 use crate::economy::markets::lot_owner_currency;
@@ -159,7 +160,7 @@ fn transfer_values(
     let to_book = |raw, from| revalue(rates, raw, from, currency);
     let home_price =
         |good, units| home_market_value(world, nodes, home, good, units, consideration_currency);
-    let cash = TaxAmount::from_coins(agents.cash[index]).raw();
+    let cash = TaxAmount::from_coins(own_coins(world, index)).raw();
     let mut market = to_market(cash, currency);
     let mut book = cash;
     let mut add_lot = |good, units, basis, basis_currency: Option<i32>| {
@@ -285,10 +286,13 @@ mod tests {
     use crate::agents::intermediation::expected_profit::{
         expected_profit as forecast_profit, ExpectedProfit, ProfitForecast,
     };
+    use crate::agents::intermediation::partnership::assets::row_assets;
     use crate::agents::intermediation::tax::TaxVehicleBook;
     use crate::agents::intermediation::tax_books::take_exit_inventory_in;
     use crate::agents::loans::NpcLoanTable;
     use crate::agents::merchant_vehicles::CART;
+    use crate::agents::merchants::exits::rig::Solo;
+    use crate::agents::private_banks::{deposits::deposit, merchants_bank};
     use crate::agents::GroupTable;
     use crate::economy::markets::InventoryBasis;
     use crate::world::NodeBanks;
@@ -389,6 +393,25 @@ mod tests {
         assert_eq!(value.book, TaxAmount::from_coins(80));
         let value = row_transfer_values(ctx, row, annual, currency).unwrap();
         assert_eq!(value.book, TaxAmount::from_coins(42));
+    }
+
+    #[test]
+    fn coins_at_the_bank_are_part_of_what_a_group_is_worth() {
+        let mut solo = Solo::new(5_000);
+        let (row, owner, account) = (solo.row, solo.owner, solo.debtor());
+        let currency = solo.currency();
+        let worth = |solo: &mut Solo| {
+            let ctx = solo.ctx();
+            let value = row_transfer_values(ctx, row, owner, currency).unwrap();
+            let assets = row_assets(&ctx.world, ctx.services.get(), &[], row);
+            let without_cash = value.market_without_cash;
+            (value.market, without_cash, value.book, assets.coins)
+        };
+        let in_hand = worth(&mut solo);
+        let bank = merchants_bank(solo.world(), row).expect("a trade bank");
+        assert_eq!(deposit(solo.world_mut(), account, bank, 4_000), 4_000);
+        assert_eq!(worth(&mut solo), in_hand);
+        assert_eq!(in_hand.3, 5_000);
     }
 
     #[test]

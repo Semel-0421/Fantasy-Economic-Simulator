@@ -108,11 +108,19 @@ fn allowed(path: &str, line: &str) -> bool {
             "purse.coins[currency as usize] -= coins;"
                 | "purse.coins[currency as usize] = held.expect(\"cash balance overflow\");"
         ),
+        // A sum in a local list; and the coins a merchant leaves behind before a trip, which its job
+        // sets aside and which are back in its hands before the bank or the post takes them.
+        "agents/merchants/coins_at_bank.rs" => matches!(
+            line,
+            "coins[row as usize] += amount;"
+                | "self.s.cash[a] -= coins;"
+                | "ctx.world.get_mut::<AgentTable>().cash[left.merchant] += left.coins;"
+        ),
         // Disclosure cash is a derived balance, built from immutable world components.
         "stats/disclosure.rs" => matches!(
             line,
             "b.cash += rates.convert(facility_funds, node_continent, g);"
-                | "b.cash += convert(merchants.cash[a], rates.continent(merchants.home[a]), g);"
+                | "b.cash += convert(own_coins(w, a), rates.continent(merchants.home[a]), g);"
                 | "balance.cash += convert(amount, rates.continent(merchants.home[a]), group);"
                 | "out[bank as usize].cash += coins;"
         ),

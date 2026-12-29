@@ -3,6 +3,7 @@
 mod aggregate;
 mod bankrupt;
 mod cell_bids;
+pub mod coins_at_bank;
 mod consign;
 pub mod exits;
 pub mod flow_job;
@@ -16,6 +17,7 @@ mod job_facility;
 mod job_freight;
 mod job_orders;
 mod job_requests;
+mod job_risk;
 mod job_sales;
 mod job_search;
 mod job_trip;
@@ -122,6 +124,15 @@ impl AgentTable {
     pub(crate) fn held_arrival(&self, row: usize) -> Option<i32> {
         let held = self.destination[row] >= 0 && self.destination[row] == self.node[row];
         held.then(|| self.arrival_turn[row])
+    }
+
+    /// Where the row stands this week: on a trip only once the week of its arrival has come.
+    pub(crate) fn stands_at(&self, row: i32, turn: i32) -> Option<i32> {
+        let row = usize::try_from(row).ok()?;
+        match *self.destination.get(row)? {
+            there if there < 0 => Some(self.node[row]),
+            there => (self.arrival_turn[row] <= turn).then_some(there),
+        }
     }
 
     /// The row is on no trip.

@@ -2,6 +2,21 @@
 
 Commit `f6e74a76`, parent `9764311d`. Model: Opus.
 
+## After the review of package C (commit `8f488471`)
+
+- **The client's trade list** (finding 7): `Game::view` leaves out a good that `is_known` denies, unless the player's cart holds some.
+  An order for a good outside the list is refused by the session as before, so such a good can no longer be asked for; one on a shelf counts as
+  in trade and stays. Test beside it: `the_trade_list_leaves_out_what_nobody_knows`, fails without the change. The client's tests of `trade.rs`:
+  5 run, 5 passed, its fmt clean. Its other tests and its clippy were not run. `region_tests::visit` is `pub(crate)` now, for this test.
+- **Damaged saves** (finding 8): `eras::validate`, called when a whole save is loaded, refuses a figure below `era.figure_floor_permille`, one
+  other than 1000 for a coin metal, a row of `by_recipe` at no cell, of no recipe or with a negative value, and a method that the type of its
+  workshop does not have. It is not in `load_section`, which knows no definitions. Tests in `method_review`: `a_figure_no_year_leaves_is_refused`,
+  `a_plan_of_no_recipe_or_market_is_refused`, `a_method_its_type_does_not_have_is_refused`; each fails without the check.
+- **`eras_shut::a_damaged_section_of_doors_or_nodes_is_refused`** damaged a column that is empty since Task 10. It now damages the last figure,
+  and a wish of 0 units is a case of its own (a wish of 1 is taken).
+
+The other checks are in the report of Task 10.
+
 ## Question for the lead: the later starts need more coins than a continent has
 
 The start refuses a world whose opening coins and stock are worth more than `currency.coin_supply`. Read once, seed 42, without the history,

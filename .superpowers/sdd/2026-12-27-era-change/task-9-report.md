@@ -11,6 +11,14 @@ function now, `eras::has_inputs_for` (own store and the shelves in reach, for a 
 `the_player_buys_no_machines_for_a_way_that_cannot_run`: failed before (gears bought without produce on any shelf), passes now, with
 the case in which no way has its inputs. The two older tests of the command share its set-up. fmt and clippy clean.
 
+## After the review of package C (commit `8f488471`)
+
+- **Order of buying and consigning** (finding 6): `Investor::repurpose` and `RepurposeFacility::apply` buy first and consign the old store and
+  withdraw the requests after it, as `MethodChange::carry_out` does. A quote and its purchase now see the same shelves, so the check in
+  `FirstCosts::build_in` asks for the quoted coins exactly, not "at most". No new test, as ordered.
+- **Six unit tests of `agents::investment`** founded a project without a method. The helper `Village::project` takes the type and gives its
+  first method; `far_owner_tests` uses the helper instead of a project of its own. The `expect` in `found` stays.
+
 ## What was built
 
 - `agents/plots.rs`: `Plot`, `plot_for`, `take_plot`. The investor, the subsidised producer, the boom of the prehistory and the

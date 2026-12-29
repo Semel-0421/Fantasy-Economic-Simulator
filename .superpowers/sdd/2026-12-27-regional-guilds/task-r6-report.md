@@ -54,3 +54,23 @@ Those that count shelf stock, sales or the reward paid in a sample world where a
 ## For the next task
 
 R8 reads `GuildBooks.entries`: made, ended, run out. The columns are cleared at the year's end in `close_week`, after the publication; a rule that judges the year has to run before that.
+
+## Repair: the orders come before the sites, a store counts every grade
+
+1. **An own step.** `agents.makers` (`MakerSystem` in `requests/makers.rs`) runs after `ProductionSystem` and before `SiteSystem`, and closes the week's output. This changes the plan's words "first step of `RequestSystem`"; it was decided in the review of R6. Everything else stays where it was: flights land and the board sweeps at `LATE`, and the bids of the sites are read there in the same week. The id is new in `fes-golden/src/steps.rs`.
+2. **One room.** `InputStore::room_under(facility, line)`: the line's cap less what is held in any grade. Used by `settle::room`, `poster_room`, both callers of the former `store_room` (it is gone), `room` in `flow_requests.rs`, and `add_under`. `post_for_line` takes what is held in any grade off its wish.
+3. **One place beyond the list.** `settle::land_flights` put a flight under the cap of its own grade alone, so a flight under way while a better grade came in went over the cap. It uses `add_under` now; what does not fit goes to the shelf, as before.
+4. **`CarriageIntake::FacilityInput` is left alone.** No game code opens a carriage with it: outside the tests only the reader of a save and the matches on the type name it. So it cannot meet the case. Should one be opened later, its `assert_eq!(spill, 0)` still counts one grade only.
+
+Tests, each red before the change: `an_order_is_filled_before_a_site_of_the_place_buys` (31 made, 30 ordered by a workshop, a farm laid out there: the order has 30, the site 1), and with a store far over its cap in another grade `a_store_full_of_another_grade_posts_nothing`, `merchant_brings_nothing_to_…`, `aggregate_fill_sends_nothing_to_…`, `a_workshop_full_of_another_grade_takes_none_of_the_wanted_one`. `a_flight_lands_beside_a_store_that_another_grade_has_filled` was red until point 3 was built. With points 1 and 3 switched off again exactly their two tests failed.
+
+Older tests changed, both for the same reason: a workshop beside the poster makes the good, and since point 1 its output goes to the request and no longer to a site.
+
+| Test | Change |
+|---|---|
+| `requests_merchants` (`scene`) | the other facilities of the wanting place stand still, so that only a carrier can serve |
+| `requests_merchants::merchant_keeps_free_trade_when_it_pays_more` | it looks at the first week and at the goods the group bought for itself. From the third week the shelf at the source is empty, its price rises and the reward follows it (RB9), so the group takes the request, as it should |
+
+Checks: `makers_answer`, `requests_post`, `requests_merchants`, `requests_aggregate` and the tests of the input store: 72 run, 72 passed. fmt and clippy clean. Not run: everything else.
+
+May turn red: tests that count what a site buys in a week in which a workshop or a place has the same good on order there.

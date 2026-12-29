@@ -2,12 +2,14 @@
 use super::super::OWNER_PLAYER;
 use super::*;
 use crate::agents::banks::{change_group_claim, claims_fit};
+use crate::agents::dispositions::Dispositions;
 use crate::agents::groups::{
     GroupTable, KIND_CLOSED_COMPANY, KIND_COMPANY, KIND_GUILD, KIND_STATE_ENTERPRISE,
 };
 use crate::agents::investment::right_tests::MineSite;
 use crate::agents::investment::{found_facility, has_crop, may_stand, Founding};
 use crate::agents::player::PlayerState;
+use crate::agents::regional_guilds::books::{close_week, dues, GuildBooks};
 use crate::agents::regional_guilds::{guild_region, member_of, trade_of, MERCHANT_TRADE};
 use crate::agents::research::may_found;
 use crate::agents::state_projects::on_land::Opening;
@@ -16,7 +18,7 @@ use crate::commands::facility::RepurposeFacility;
 use crate::commands::{Command, CommandResult};
 use crate::stats::{Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
-use crate::Simulation;
+use crate::{SimClock, Simulation};
 use fes_core::{IndustryTier, WorldLevel};
 use fes_data::defs::FacilityDef;
 use std::sync::Arc;
@@ -283,4 +285,39 @@ fn a_save_in_between_keeps_the_guild() {
     assert_eq!(new.rows(), before, "still one");
     let guild = Some(before[0].0);
     assert_eq!([first, second].map(|f| guild_of(&new.sim, f)), [guild; 2]);
+}
+
+/// An order of the same step meets an open or a closed guild, and the draw is the one of its row.
+#[test]
+fn the_new_guild_has_its_type_at_once() {
+    let mut new = NewTrade::new();
+    new.invest(0);
+    let guild = new.rows()[0].0;
+    let ctx = new.sim.context();
+    let (nodes, groups) = (ctx.services.get::<NodeTable>(), ctx.world.get());
+    let mut weekly = Dispositions::default();
+    let rules = &ctx.services.database.config.dispositions;
+    weekly.fit(ctx.seed(), nodes.count(), groups, rules);
+    let style = ctx.world.get::<Dispositions>().style(guild);
+    assert!(style.is_some(), "drawn");
+    assert_eq!(style, weekly.style(guild));
+}
+
+#[test]
+fn the_new_guild_takes_dues_from_its_first_year_on() {
+    let mut new = NewTrade::new();
+    let f = new.invest(0);
+    let ctx = new.sim.context_mut();
+    ctx.world.get_mut::<SimClock>().turn = 51;
+    close_week(ctx);
+    assert_eq!(new.rows()[0].1, 0, "nothing sold");
+    let sales = 1_000_000;
+    let ctx = new.sim.context_mut();
+    ctx.world.get_mut::<FacilityTable>().cash[f] = 100_000_000;
+    ctx.world.get_mut::<GuildBooks>().sales_year[f] = sales;
+    close_week(ctx);
+    let permille = ctx.services.database.config.regional.guild_dues_permille;
+    let due = dues(sales, permille);
+    assert!(due > 0);
+    assert_eq!(new.rows()[0].1, due);
 }

@@ -306,6 +306,7 @@ impl Simulation {
         debug_assert!(crate::agents::banks::claims_fit(&sim.ctx.world));
         crate::stats::load_section(&mut sim.ctx.world, &stats)?;
         crate::agents::road_works::validate(&sim.ctx)?;
+        crate::agents::local_rule::validate(&sim.ctx)?;
         crate::agents::start::history::restore_roads(&mut sim.ctx)?;
         sim.pipeline.notify_loaded(&mut sim.ctx)?;
         Ok(sim)

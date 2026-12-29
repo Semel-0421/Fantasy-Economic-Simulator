@@ -1,6 +1,6 @@
 //! The toll of a territory (dispositions design G1 and G2). The house of its core town moves it by
 //! a step a year, by its type; a noble gets a part of what the territory takes.
-use super::{covers_keep, neighbours, roads_between, toward_mean, LocalRule, Roads};
+use super::{covers_keep, keep_ruled, neighbours, roads_between, toward_mean, LocalRule, Roads};
 use crate::agents::asset_prices::Refs;
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
@@ -9,6 +9,8 @@ use crate::agents::policy::PolicyState;
 use crate::agents::NobleState;
 use crate::context::SimContext;
 use crate::economy::HouseholdState;
+use crate::error::SimError;
+use crate::pipeline::{sim_order, SimPhase, System};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, NodeTolls, RouteTable, WorldState};
 use fes_core::{Fx, WorldLevel};
@@ -98,17 +100,19 @@ struct Review<'a> {
     r: Refs<'a>,
     /// By region with people: how many.
     people: BTreeMap<i32, i64>,
-    /// By region.
+    /// By region, the territories at the other end of its roads.
     roads: Roads,
 }
 
 impl<'a> Review<'a> {
-    fn new(world: &'a WorldState, r: Refs<'a>, routes: &RouteTable) -> Self {
+    fn new(world: &'a WorldState, r: Refs<'a>, routes: &RouteTable, lands: &[Territory]) -> Self {
+        let mut roads = roads_between(routes, |node| r.nodes.ancestor_at(node, WorldLevel::Region));
+        keep_ruled(&mut roads, &lands.iter().map(|land| land.region).collect());
         Self {
             world,
             r,
             people: by_region(r.nodes, &world.get::<HouseholdState>().population),
-            roads: roads_between(routes, |node| r.nodes.ancestor_at(node, WorldLevel::Region)),
+            roads,
         }
     }
 
@@ -152,8 +156,8 @@ pub(super) fn review(ctx: &mut SimContext) {
         banks: s.get::<NodeBanks>(),
     };
     let most = most_steps(&r.db.config.dispositions);
-    let review = Review::new(&ctx.world, r, s.get::<RouteTable>());
     let lands = Territory::all(r.nodes, r.banks, ctx.world.get::<NobleState>());
+    let review = Review::new(&ctx.world, r, s.get::<RouteTable>(), &lands);
     let moves = lands.iter().map(|land| (land.region, review.move_of(land)));
     let moves: Vec<_> = moves.filter(|&(_, dir)| dir != 0).collect();
     let rule = ctx.world.get_mut::<LocalRule>();
@@ -165,13 +169,33 @@ pub(super) fn review(ctx: &mut SimContext) {
     refresh_tolls(ctx);
 }
 
-/// G2: a noble gets a part of the week's tolls of its territory. It leaves the treasury before the
-/// week's tax is counted, so it is none of it.
-pub(crate) fn pay_parts(ctx: &mut SimContext) {
-    let Some(rule) = ctx.world.try_get::<LocalRule>() else {
-        return;
-    };
-    let s = &ctx.services;
+/// `agents.toll_parts`: before anyone of the week reads the treasuries, the lords' parts leave them.
+/// Every toll is taken in the phases before.
+pub struct TollParts;
+
+impl System for TollParts {
+    fn id(&self) -> &'static str {
+        "agents.toll_parts"
+    }
+
+    fn phase(&self) -> SimPhase {
+        SimPhase::Finance
+    }
+
+    fn order(&self) -> i32 {
+        sim_order::EARLY
+    }
+
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        pay_parts(ctx);
+        Ok(())
+    }
+}
+
+/// G2: a noble gets a part of the week's tolls of its territory. The state's tax of the week is
+/// less by it.
+fn pay_parts(ctx: &mut SimContext) {
+    let (s, rule) = (&ctx.services, ctx.world.get::<LocalRule>());
     let nodes = s.get::<NodeTable>();
     let taken = by_region(nodes, &rule.toll_week);
     let share = s.database.config.dispositions.toll_share_permille;

@@ -3,13 +3,14 @@ use crate::common::build_sample;
 use crate::common::fiscal::{systems_of, turn_records, wallet};
 use crate::common::land::{node, LandMap, EAST, MIDDLE, VILLAGE, WEST};
 use crate::common::metals::set_turn;
+use fes_core::RouteTerrain;
 use fes_data::config::DispositionRules;
 use fes_sim::agents::dispositions::{Dispositions, Ruling};
 use fes_sim::agents::intermediation::Debt;
 use fes_sim::agents::local_rule::relief::{relief_move, relieved, ReliefFacts};
 use fes_sim::agents::local_rule::{keep, LocalRule, LocalRuleSystem};
 use fes_sim::agents::nobles::collect_tax;
-use fes_sim::agents::{ContractTable, NobleState};
+use fes_sim::agents::{ContractTable, FacilityTable, IncomeTaxState, NobleState};
 use fes_sim::economy::{HouseholdCash, HouseholdState};
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::testing::run_alone;
@@ -220,19 +221,54 @@ fn extractors_take_it_back() {
     assert_eq!(fief.review(), [0; 6]);
 }
 
-/// The roads lead from West to Middle and to East, and back.
-#[test]
-fn matchers_look_at_the_places_at_the_other_end_of_their_roads() {
+/// Matchers with ways from West to Middle and to East, and back; the other ways end where they start.
+fn matchers(ways: RouteTerrain) -> Fief {
     let mut fief = Fief::of(MATCHER);
-    let [west, middle, east] = [WEST, MIDDLE, EAST].map(|place| fief.at(place));
+    let [west, middle, east, village] = [WEST, MIDDLE, EAST, VILLAGE].map(|place| fief.at(place));
     let routes = fief.sim.context_mut().services.get_mut::<RouteTable>();
     let ends = [(west, middle), (west, east), (middle, west), (east, west)];
-    routes.from = ends.iter().map(|end| end.0).collect();
-    routes.to = ends.iter().map(|end| end.1).collect();
+    let ends = ends
+        .into_iter()
+        .chain(std::iter::repeat((village, village)));
+    let rows = routes.from.iter_mut().zip(&mut routes.to);
+    rows.zip(ends)
+        .for_each(|((from, to), end)| (*from, *to) = end);
+    routes.terrain.fill(ways as u8);
+    fief
+}
+
+#[test]
+fn matchers_look_at_the_places_at_the_other_end_of_their_roads() {
+    let mut fief = matchers(RouteTerrain::Road);
     fief.set_step(MIDDLE, 2);
     fief.set_step(VILLAGE, 1);
     // All go by the steps as they stood before: West up to Middle's, Middle down to West's.
     assert_eq!(fief.review(), [1, 1, 1, 0, 0, 0]);
+}
+
+#[test]
+fn matchers_look_over_water_but_not_along_trails() {
+    for (ways, west) in [(RouteTerrain::Sea, 1), (RouteTerrain::Trail, 0)] {
+        let mut fief = matchers(ways);
+        fief.set_step(MIDDLE, 2);
+        assert_eq!(fief.review()[0], west, "{ways:?}");
+    }
+}
+
+/// A place without people has no step of its own to look at.
+#[test]
+fn a_matcher_looks_at_ruled_places_alone() {
+    let west = |people: bool| {
+        let mut fief = matchers(RouteTerrain::Road);
+        fief.set_step(WEST, 1);
+        fief.set_step(MIDDLE, 2);
+        let east = fief.at(EAST) as usize;
+        if !people {
+            fief.world().get_mut::<HouseholdState>().population[east] = 0;
+        }
+        fief.review()[0]
+    };
+    assert_eq!((west(true), west(false)), (1, 2));
 }
 
 #[test]
@@ -302,6 +338,44 @@ fn relief_leaves_no_debt() {
     let ((whole, share), (less, half)) = (raised(0), raised(2));
     assert_eq!(half, share - share / 2);
     assert!(share > 0 && less < whole);
+}
+
+/// The yearly tax of a workshop that no company owns.
+#[test]
+fn a_workshop_with_a_profit_pays_less_and_owes_nothing() {
+    let raised = |step: i8| {
+        let mut fief = Fief::new(&["agents.income_tax"]);
+        fief.rule_mut().relief_step.fill(step);
+        let village = fief.at(VILLAGE);
+        let facilities = fief.sim.world().get::<FacilityTable>();
+        let mut own = (0..facilities.count()).filter(|&f| facilities.node[f] == village);
+        let workshop = own.next().expect("a workshop in the village");
+        set_turn(&mut fief.sim, 51);
+        fief.sim.step().unwrap();
+        fief.world().get_mut::<FacilityTable>().cash[workshop] += 100_000;
+        fief.sim.step().unwrap();
+        let mut paid = taxes(&fief.sim);
+        paid.retain(|r| r.payer == Account::Facility(workshop as i32));
+        assert!(debts(&fief.sim).is_empty());
+        let world = fief.sim.world();
+        let left = world.get::<FacilityTable>().cash[workshop];
+        let books = world.get::<IncomeTaxState>();
+        assert_eq!(
+            books.facility_profit(workshop, left),
+            0,
+            "the year is closed"
+        );
+        fief.sim.step().unwrap();
+        assert_eq!(taxes(&fief.sim), []);
+        let house = Account::Noble(village);
+        let own = paid.iter().filter(|r| r.payee == house);
+        let own: i64 = own.map(|r| r.amount).sum();
+        (paid.iter().map(|r| r.amount).sum::<i64>(), own)
+    };
+    let ((whole, share), (less, half)) = (raised(0), raised(2));
+    assert_eq!(half, share - share / 2);
+    assert_eq!(whole - less, share - half);
+    assert!(share > 0);
 }
 
 /// The quarterly tax of companies is split by allotment, which knows no relief.

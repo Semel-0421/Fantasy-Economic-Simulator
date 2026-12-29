@@ -268,8 +268,9 @@ test(=web_fixtures::write_web_fixtures)
 filter = "(binary_id(=fes-sim::integration) & test(/^scenario_restore::/))"
 test-group = "restore"
 
-# The join gate (`.github/workflows/engine.yml`) runs every test that is not ignored, split over
-# its jobs with `--partition`. The groups and the order of the default profile stay.
+# The join gate (`.github/workflows/engine.yml`) runs every test that is not ignored: the longest
+# one in a job of its own, the others split over three jobs with `--partition`. The groups and the
+# order of the default profile stay.
 [profile.ci]
 default-filter = "all()"
 

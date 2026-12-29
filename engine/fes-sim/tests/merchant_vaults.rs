@@ -11,6 +11,7 @@ use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx};
 use fes_sim::agents::bank_npc::merchant_borrower;
 use fes_sim::agents::cargo::merchant_holder;
+use fes_sim::agents::contract_system::{ContractRoute, NewContract};
 use fes_sim::agents::credit::SecuredBill;
 use fes_sim::agents::facilities::OWNER_PLAYER;
 use fes_sim::agents::groups::KIND_TRADING_COMPANY;
@@ -23,8 +24,8 @@ use fes_sim::agents::merchants::traits::{AGGRESSIVE, CAUTIOUS};
 use fes_sim::agents::private_banks::deposits::{deposit, withdraw, CustodyTable};
 use fes_sim::agents::private_banks::postal::send_order;
 use fes_sim::agents::{
-    AgentTable, BillRoom, CargoTable, DevelopmentState, GroupTable, IncomeTaxState, LaborState,
-    MoneyOrders, NpcLoanTable, PrivateBanks, PurseState,
+    AgentTable, BillRoom, CargoTable, ContractTable, DevelopmentState, GroupTable, IncomeTaxState,
+    LaborState, MoneyOrders, NpcLoanTable, PrivateBanks, PurseState,
 };
 use fes_sim::clock::WEEKS_PER_YEAR;
 use fes_sim::economy::credibility::Credibility;
@@ -187,6 +188,31 @@ impl Trip {
         };
         let room = self.road.world().get_mut::<BillRoom>();
         room.secured.push(bill);
+    }
+
+    /// A year of deliveries from where it stands to the town.
+    fn signs_supply(&mut self, seller: i32, buyer: i32) {
+        let (good, end_turn) = (self.road.good, self.road.sim.turn() + WEEKS_PER_YEAR);
+        let world = self.road.world();
+        let markets = world.get::<MarketStore>();
+        let [from_cell, to_cell] = [AWAY, TOWN].map(|node| {
+            let cell = markets.try_find_cell(node as usize, good);
+            cell.unwrap() as i32
+        });
+        world.get_mut::<ContractTable>().add(NewContract {
+            seller,
+            buyer,
+            route: ContractRoute {
+                from_cell,
+                to_cell,
+                from_node: AWAY,
+                to_node: TOWN,
+            },
+            quantity: 1,
+            unit_price: 1,
+            end_turn,
+            prepaid: 0,
+        });
     }
 
     fn endanger(&mut self, permille: i64) {
@@ -522,6 +548,24 @@ fn abroad_away_from_a_branch_or_with_an_overdue_loan_it_carries_its_coins() {
     let mut late = Trip::laden(5_000);
     late.drew_a_bill(100, -1);
     carries(late, "an overdue bill");
+}
+
+/// Its deliveries are paid from its hands.
+#[test]
+fn a_party_of_a_supply_contract_carries_its_coins() {
+    let after = |sides: fn(i32) -> Option<(i32, i32)>| {
+        let mut trip = Trip::laden(5_000);
+        if let Some((seller, buyer)) = sides(!(trip.road.merchant as i32)) {
+            trip.signs_supply(seller, buyer);
+        }
+        trip.go();
+        assert_eq!(trip.orders(), []);
+        (trip.cash(), trip.claim())
+    };
+    const OTHER: i32 = 0;
+    assert_eq!(after(|_| None), (0, 5_000));
+    assert_eq!(after(|own| Some((OTHER, own))), (5_000, 0), "the buyer");
+    assert_eq!(after(|own| Some((own, OTHER))), (5_000, 0), "the seller");
 }
 
 /// Merchants of the nation of the bank kit's banks.

@@ -23,6 +23,8 @@ Code `c569d6f7`. The guild rows, the repairs and the eleven are in `guild-rows-a
 | It never comes by a branch | Dues, bills, debts and taxes draw on the claim; it goes bankrupt only when claim and hands are empty, and then orders under way join the estate (tests) |
 | Seen from afar (aggregate) | It stands still and the claim waits (read, no test) |
 
+**Repair after the reading:** a group that is a party of a supply contract, as buyer or seller, keeps all its coins in hand until the contract's row is gone (`dues`; test `a_party_of_a_supply_contract_carries_its_coins`, red first for the buyer; `merchant_vaults` 22 of 22, fmt and clippy clean). A group that signs while coins already wait at the bank gets them at its next branch, not before.
+
 **Tests**
 
 New in `merchant_vaults`: `it_leaves_its_coins_before_a_laden_trip_to_a_village`, `what_it_left_comes_back_over_a_branch`, `an_order_goes_to_any_place_with_a_post_office` (paid there; in hand where nobody lives), `each_way_asks_for_its_own_places`, `with_empty_hands_it_goes_to_its_coins`, `coins_at_the_bank_keep_a_group_from_bankruptcy`. In `exits`: `a_row_with_coins_at_the_bank_is_not_bankrupt`, `what_the_bank_keeps_ends_with_the_debts`, `the_bank_pays_a_loan_and_a_bill_from_the_vault`.

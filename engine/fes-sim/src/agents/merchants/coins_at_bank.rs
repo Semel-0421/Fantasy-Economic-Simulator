@@ -6,7 +6,7 @@ use crate::agents::bank_npc::merchant_of;
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::private_banks::deposits::{deposit, withdraw, CustodyTable};
 use crate::agents::private_banks::{merchants_bank, postal, PrivateBanks};
-use crate::agents::{BillRoom, MoneyOrders, NpcLoanTable};
+use crate::agents::{BillRoom, ContractTable, MoneyOrders, NpcLoanTable};
 use crate::context::SimContext;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -297,6 +297,13 @@ fn dues(world: &WorldState, turn: i32) -> BTreeMap<usize, Dues> {
     for (row, &owner) in world.get::<AgentTable>().owner.iter().enumerate() {
         if owner != OWNER_NPC {
             dues.entry(row).or_default().in_hand = true;
+        }
+    }
+    // A delivery is paid from the hands; the row stays until the last one is settled.
+    if let Some(contracts) = world.try_get::<ContractTable>() {
+        let parties = contracts.seller.iter().chain(&contracts.buyer);
+        for &party in parties.filter(|&&party| party < 0) {
+            dues.entry(!party as usize).or_default().in_hand = true;
         }
     }
     if let Some(loans) = world.try_get::<NpcLoanTable>() {

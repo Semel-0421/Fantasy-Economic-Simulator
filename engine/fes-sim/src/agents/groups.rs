@@ -4,7 +4,7 @@ use super::cargo::{guild_hall_city, CargoTable};
 use super::columns::native_table;
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use super::merchants::AgentTable;
-use super::regional_guilds::{guild_region, opening_guilds};
+use super::regional_guilds::opening_guilds;
 use crate::stats::{inventory::owner_group, Account};
 use crate::world::{NodeTable, WorldState};
 use fes_core::det::det_hash;
@@ -270,12 +270,6 @@ pub fn city_of(nodes: &NodeTable, node: i32) -> i32 {
         }
         _ => -1,
     }
-}
-
-/// The merchant guild that insures trips from `node`, or -1.
-pub fn insurance_guild(groups: &GroupTable, nodes: &NodeTable, node: i32) -> i32 {
-    let guild = groups.merchant_guild_of(guild_region(nodes, node));
-    guild.unwrap_or(-1)
 }
 
 fn pick(candidates: &[i32], index: usize) -> i32 {

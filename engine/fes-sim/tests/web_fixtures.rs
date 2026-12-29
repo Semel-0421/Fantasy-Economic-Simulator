@@ -252,6 +252,7 @@ fn quote() -> TripQuote {
         passage: 3,
         guards: 2,
         insurance: 1,
+        insurer: Some(7),
         cargo_value: 90,
         encounter_chance: 6554,
     }

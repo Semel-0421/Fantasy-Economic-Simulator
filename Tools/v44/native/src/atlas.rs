@@ -116,7 +116,6 @@ pub fn plans(ctx: &SimContext, payload: &Value) -> Value {
                 guards: payload["guards"] == true,
                 insurance: payload["insurance"] == true,
                 own_ship: ship.available_at(from),
-                guild_member: travel::member_here(&ctx.world, nodes, from, ctx.turn()),
             };
             let q = travel::quote(&ctx.world, &ctx.services, r, &cart, options);
             let convert = |amount, currency: i32| {

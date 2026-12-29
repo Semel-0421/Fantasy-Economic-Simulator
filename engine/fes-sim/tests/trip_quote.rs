@@ -156,6 +156,7 @@ fn view_has_no_private_fields() {
         passage: _,
         guards: _,
         insurance: _,
+        insurer: _,
         fee_currency: _,
         toll: _,
         toll_currency: _,

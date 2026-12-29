@@ -2,8 +2,8 @@
 use super::support::{fail_code, nodes, player};
 use crate::agents::cargo::{CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::development::DevelopmentState;
-use crate::agents::groups::{insurance_guild, GroupTable, GuildMembershipTable};
 use crate::agents::intermediation::arrears::record_job_debts;
+use crate::agents::intermediation::tax_books::purse_currency;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::licenses::{
     LicenseTable, TRADE_LICENSE_INTERCONTINENTAL, TRADE_LICENSE_INTERNATIONAL,
@@ -15,9 +15,13 @@ use crate::agents::production::lines::find_nearest_market;
 use crate::agents::purses::PurseState;
 use crate::agents::ship::PlayerShip;
 use crate::agents::travel_costs::TravelCosts;
+use crate::agents::trip_insurance::player_cover;
 use crate::commands::RejectCode as Code;
 use crate::commands::{Command, CommandResult, RejectReason};
 use crate::context::SimContext;
+use crate::economy::settlement::exchange::{
+    principal_within, ExchangeBudget, ExchangeFill, ExchangePayment, FeePayer,
+};
 use crate::economy::{CurrencyState, MarketStore};
 use crate::scenario::rules::take_raid;
 use crate::scenario::ScenarioRules;
@@ -30,7 +34,6 @@ use crate::world::{
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
-use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
 /// C# `EncounterLoss`.
@@ -54,6 +57,8 @@ pub struct TripQuote {
     pub passage: i64,
     pub guards: i64,
     pub insurance: i64,
+    /// The merchant guild that insures; `None` for the people of the place left, or no insurance.
+    pub insurer: Option<i32>,
     /// The cargo's value at the destination's prices, in the toll's coin.
     pub cargo_value: i64,
     /// Raw Fx.
@@ -83,7 +88,6 @@ pub struct TripOptions {
     pub guards: bool,
     pub insurance: bool,
     pub own_ship: bool,
-    pub guild_member: bool,
 }
 
 /// The trip started (C# `TripStarted`).
@@ -193,16 +197,6 @@ pub(crate) fn value_at(
     cargo.iter().filter_map(value).sum()
 }
 
-/// The price of insuring goods of `value` for a trip.
-pub(crate) fn premium(config: &SimulationConfig, value: i64, guild_member: bool) -> i64 {
-    let full = config.insurance_premium.mul_int(value);
-    if guild_member {
-        full - config.guild_insurance_discount.mul_int(full)
-    } else {
-        full
-    }
-}
-
 /// C# `TravelCosts.Quote`.
 pub fn quote(
     world: &WorldState,
@@ -215,8 +209,8 @@ pub fn quote(
     let config = &db.config;
     let nodes = services.get::<NodeTable>();
     let routes = services.get::<RouteTable>();
-    let to = routes.to[route];
-    let from_continent = nodes.continent[routes.from[route] as usize];
+    let (from, to) = (routes.from[route], routes.to[route]);
+    let from_continent = nodes.continent[from as usize];
     let to_continent = nodes.continent[to as usize];
     let units: i64 = cargo.iter().map(|&(_, units)| i64::from(units)).sum();
     let value = value_at(world, nodes, to, cargo);
@@ -237,10 +231,11 @@ pub fn quote(
     } else {
         0
     };
-    let insurance = if options.insurance && !routes.is_trail(route) {
-        premium(config, value_here, options.guild_member)
+    let (insurer, insurance) = if options.insurance && !routes.is_trail(route) {
+        let standard = config.insurance_premium.mul_int(value_here);
+        player_cover(world, services, (from, to), standard)
     } else {
-        0
+        (None, 0)
     };
     TripQuote {
         route: route as i32,
@@ -252,6 +247,7 @@ pub fn quote(
         passage,
         guards,
         insurance,
+        insurer,
         cargo_value: value,
         encounter_chance: encounter_chance(&c, route, value, options.guards).raw(),
     }
@@ -268,12 +264,6 @@ pub fn roll_encounter(seed: u64, turn: i32, entity: i32, salt: u32, chance: i64)
     } else {
         LOSS_CARGO
     }
-}
-
-/// Whether the player is a member of the guild that insures trips from `node`.
-pub fn member_here(world: &WorldState, nodes: &NodeTable, node: i32, turn: i32) -> bool {
-    let guild = insurance_guild(world.get::<GroupTable>(), nodes, node);
-    world.get::<GuildMembershipTable>().is_member(guild, turn)
 }
 
 /// C# `PlayerTrip.TryQuote`.
@@ -294,7 +284,6 @@ pub fn try_quote(
         guards,
         insurance,
         own_ship: ctx.world.get::<PlayerShip>().available_at(node),
-        guild_member: member_here(&ctx.world, nodes(ctx), node, ctx.turn()),
     };
     Some(quote(&ctx.world, &ctx.services, route, &cart, options))
 }
@@ -432,7 +421,6 @@ impl Command for Travel {
             return;
         };
         let node = player(ctx).node;
-        let n = ctx.services.get::<NodeTable>();
         let departure = Account::Player(q.fee_continent);
         let households = Account::Households(node);
         transfer(
@@ -442,7 +430,9 @@ impl Command for Travel {
             q.fee + q.passage + q.guards,
             TransferKind::Fee,
         );
-        pay_premium(&mut ctx.world, n, node, q.insurance);
+        let insured = self.insurance.then_some((q.insurer, q.insurance));
+        let insurer = insured.and_then(|cover| pay_premium(ctx, cover));
+        let n = ctx.services.get::<NodeTable>();
         let cart = ctx.world.get::<CargoTable>().collect(PLAYER_CART);
         for (place, toll) in tolls(&ctx.world, &ctx.services, q.route as usize, &cart) {
             let customs = state_account(n, ctx.services.get::<NodeBanks>(), place);
@@ -475,7 +465,7 @@ impl Command for Travel {
         let risk = TripRisk {
             destination: self.destination,
             guards: self.guards,
-            insurance: self.insurance,
+            insurer,
             chance: q.encounter_chance,
             currency: q.fee_continent,
         };
@@ -517,23 +507,65 @@ impl Command for WaitOnRoad {
     }
 }
 
-/// Pays the premium to the insurers' guild at `node`, or to its people where there is none.
-pub(crate) fn pay_premium(world: &mut WorldState, nodes: &NodeTable, node: i32, coins: i64) {
-    let guild = insurance_guild(world.get::<GroupTable>(), nodes, node);
-    let insurer = if guild >= 0 {
-        Account::Group(guild)
-    } else {
-        Account::Households(node)
+/// Pays the quoted premium to the guild that insures or, without one, to the people of the place
+/// left. Returns the insurer that took it.
+pub(crate) fn pay_premium(
+    ctx: &mut SimContext,
+    (guild, coins): (Option<i32>, i64),
+) -> Option<Account> {
+    let node = player(ctx).node;
+    let traveller = Account::Player(nodes(ctx).continent[node as usize]);
+    let insurer = guild.map_or(Account::Households(node), Account::Group);
+    let paid = pay_across(ctx, (traveller, insurer), coins, TransferKind::Premium);
+    (paid.source > 0 || coins == 0).then_some(insurer)
+}
+
+/// Pays up to `coins` of the payer, with the exchange fee where the payee keeps another coin.
+fn pay_across(
+    ctx: &mut SimContext,
+    (payer, payee): (Account, Account),
+    coins: i64,
+    kind: TransferKind,
+) -> ExchangeFill {
+    let nodes = ctx.services.get::<NodeTable>();
+    let coin_of = |account| purse_currency(&ctx.world, nodes, account).expect("a purse of a coin");
+    let (from, to) = (coin_of(payer), coin_of(payee));
+    if from == to {
+        let paid = transfer(&mut ctx.world, payer, payee, coins, kind);
+        return ExchangeFill {
+            source: paid,
+            destination: paid,
+            fee: 0,
+        };
+    }
+    let fee_rate = ctx.services.database.config.exchange_fee;
+    let payment = ExchangePayment {
+        pair: (from, to),
+        payer,
+        payee,
+        amount: principal_within(coins, fee_rate),
+        destination_limit: i64::MAX,
+        rate: ctx
+            .world
+            .get::<CurrencyState>()
+            .rate(from as usize, to as usize),
+        fee_rate,
+        fee_payer: FeePayer::Payer,
+        kind,
+        turn: ctx.turn(),
     };
-    let traveller = Account::Player(nodes.continent[node as usize]);
-    transfer(world, traveller, insurer, coins, TransferKind::Premium);
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let fill = budget.convert_and_pay(&mut ctx.world, payment);
+    budget.put_back(&mut ctx.world);
+    fill.unwrap_or_default()
 }
 
 /// What can happen on a trip: one roll at departure (DEC-026).
 pub(crate) struct TripRisk {
     pub destination: i32,
     pub guards: bool,
-    pub insurance: bool,
+    /// Who took the premium.
+    pub insurer: Option<Account>,
     /// Raw Fx.
     pub chance: i64,
     /// The coin of the place left.
@@ -585,12 +617,11 @@ impl TripRisk {
         } else {
             self.lose_cargo(ctx, node, cargo_share)
         };
-        let refund = if self.insurance && loss == LOSS_CARGO {
-            let promised = ctx.services.database.config.insurance_refund.mul_int(value);
-            settle_trip_claim(ctx, node, self.currency, promised)
-        } else {
-            0
-        };
+        let promised = ctx.services.database.config.insurance_refund.mul_int(value);
+        let insurer = self.insurer.filter(|_| loss == LOSS_CARGO);
+        let refund = insurer.map_or(0, |insurer| {
+            settle_trip_claim(ctx, insurer, self.currency, promised)
+        });
         ctx.events.publish(TripEncounter {
             destination: self.destination,
             loss,
@@ -635,35 +666,42 @@ impl TripRisk {
     }
 }
 
-fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: i64) -> i64 {
-    let guild = insurance_guild(ctx.world.get::<GroupTable>(), nodes(ctx), node);
-    let player = Account::Player(continent);
-    let paid = pay_from_group(
-        &mut ctx.world,
-        guild,
-        node,
-        player,
-        promised,
-        TransferKind::Claim,
-    );
-    let payer = if guild >= 0 {
-        Account::Group(guild)
-    } else {
-        Account::Households(Account::Households(node).node(&ctx.world))
+/// The insurer pays what it can of the claim now and owes the rest, both in its own coin. Nobody
+/// pays for a guild; the people of a place stand in for one another.
+fn settle_trip_claim(ctx: &mut SimContext, insurer: Account, continent: i32, promised: i64) -> i64 {
+    let (player, kind) = (Account::Player(continent), TransferKind::Claim);
+    let (payer, currency) = match insurer {
+        Account::Households(_) => {
+            let home = insurer.node(&ctx.world);
+            (Account::Households(home), continent)
+        }
+        guild => {
+            let currency = purse_currency(&ctx.world, nodes(ctx), guild);
+            (guild, currency.unwrap_or(continent))
+        }
     };
-    let (week, outstanding) = (ctx.turn(), promised - paid);
+    let currencies = ctx.world.get::<CurrencyState>();
+    let due = currencies.convert(promised, continent as usize, currency as usize);
+    let (paid, refund) = if let Account::Households(node) = insurer {
+        let paid = pay_from_group(&mut ctx.world, -1, node, player, due, kind);
+        (paid, paid)
+    } else {
+        let fill = pay_across(ctx, (payer, player), due, kind);
+        (fill.source + fill.fee, fill.destination)
+    };
+    let (week, outstanding) = (ctx.turn(), due - paid);
     ctx.world.journal.accrue(Accrual {
         week,
         payer,
         payee: player,
         amount: outstanding,
-        kind: TransferKind::Claim,
+        kind,
     });
     if outstanding > 0 {
         let debt = Debt {
             debtor: payer,
             creditor: player,
-            currency: continent,
+            currency,
             kind: DebtKind::Claim,
             accrual_turn: week,
             row: None,
@@ -671,7 +709,7 @@ fn settle_trip_claim(ctx: &mut SimContext, node: i32, continent: i32, promised: 
         };
         record_job_debts(&mut ctx.world, vec![debt]);
     }
-    paid
+    refund
 }
 
 /// C# `Encounters.TakeCargo`: takes `share` of every carried good; returns what was lost.

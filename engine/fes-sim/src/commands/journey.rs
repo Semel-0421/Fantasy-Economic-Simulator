@@ -1,10 +1,11 @@
 //! The planned journey over the tiles to a settlement (tile territory, spec 7.4): three ways to
 //! choose from, all paid at departure.
 use super::support::player;
-use super::travel::{member_here, premium, TripRisk};
+use super::travel::{pay_premium, TripRisk};
 use super::walk::pay_bill;
 use super::walk::rules::{Bill, Toll, WalkRules};
 use crate::agents::player::{Journey, PlayerState, Walk};
+use crate::agents::trip_insurance::player_cover;
 use crate::commands::{Command, CommandResult, RejectCode as Code, RejectReason};
 use crate::context::SimContext;
 use crate::economy::CurrencyState;
@@ -43,6 +44,8 @@ pub struct PlannedWay {
     pub base_fee: i64,
     pub guards: i64,
     pub insurance: i64,
+    /// The merchant guild that insures; `None` for the people of the settlement left.
+    pub insurer: Option<i32>,
     pub currency: i32,
     /// (node, coins in its coin): the regions entered by road in the order of the way, then the
     /// surcharge of the destination.
@@ -234,7 +237,7 @@ impl<'a> Planner<'a> {
         let (rules, config) = (&self.rules, &self.ctx.services.database.config);
         let (mut cost, mut danger) = (WayCost::default(), Fx::ZERO);
         let (mut bill, mut licences) = (Bill::default(), Vec::new());
-        let (mut insurable, mut by_road) = (true, false);
+        let (mut insurable, mut by_road, mut insurer) = (true, false, None);
         for pair in way.windows(2) {
             let stride = rules.stride(pair[0], pair[1].tile);
             let stride = stride.expect("a step of the search");
@@ -266,9 +269,12 @@ impl<'a> Planner<'a> {
             bill.guards = rules.guards_for(value_here);
         }
         if self.insurance && insurable {
-            let (nodes, turn) = (self.ctx.services.get(), self.ctx.turn());
-            let member = member_here(&self.ctx.world, nodes, rules.payee, turn);
-            bill.insurance = premium(config, value_here, member);
+            let SimContext {
+                world, services, ..
+            } = self.ctx;
+            let standard = config.insurance_premium.mul_int(value_here);
+            let ends = (rules.payee, self.destination);
+            (insurer, bill.insurance) = player_cover(world, services, ends, standard);
         }
         PlannedWay {
             by,
@@ -278,6 +284,7 @@ impl<'a> Planner<'a> {
             base_fee: bill.base_fee,
             guards: bill.guards,
             insurance: bill.insurance,
+            insurer,
             currency: rules.currency,
             danger: danger.raw(),
             encounter_chance: rules.chance(danger, value, self.guards).raw(),
@@ -377,6 +384,8 @@ impl Command for PlannedJourney {
             turn,
         });
         pay_bill(ctx, &way.bill());
+        let insured = self.insurance.then_some((way.insurer, way.insurance));
+        let insurer = insured.and_then(|cover| pay_premium(ctx, cover));
         let player = ctx.world.get_mut::<PlayerState>();
         player.travel_destination = self.destination;
         player.arrival_turn = arrival_turn;
@@ -384,7 +393,7 @@ impl Command for PlannedJourney {
         let risk = TripRisk {
             destination: self.destination,
             guards: self.guards,
-            insurance: self.insurance,
+            insurer,
             chance: way.encounter_chance,
             currency: way.currency,
         };

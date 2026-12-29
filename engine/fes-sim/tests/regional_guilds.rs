@@ -10,7 +10,7 @@ use fes_sim::agents::credit_system::CreditSystem;
 use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::facilities::{NewFacility, MODE_AUTOMATED, OWNER_NPC, OWNER_PLAYER};
 use fes_sim::agents::groups::{
-    insurance_guild, KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE,
+    KIND_COMPANY, KIND_GUILD, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE,
 };
 use fes_sim::agents::merchant_membership::MerchantMembershipSystem;
 use fes_sim::agents::places::allowed;
@@ -20,6 +20,7 @@ use fes_sim::agents::regional_guilds::{
     guild_region, member_of, trade_of, GuildIndex, MERCHANT_TRADE,
 };
 use fes_sim::agents::subsidies::SubsidySystem;
+use fes_sim::agents::trip_insurance::{trip_insurer, InsuredTrip};
 use fes_sim::agents::{
     AgentTable, BankState, BillRoom, DevelopmentState, FacilityTable, GroupTable,
     GuildMembershipTable, PurseState,
@@ -469,11 +470,18 @@ fn a_place_on_no_nation_has_no_guild() {
 fn trips_from_every_place_of_a_region_are_insured_by_its_merchant_guild() {
     let sim = build_sample(&[]);
     let (guilds, table) = (index(&sim), nodes(&sim));
-    let groups = sim.world().get::<GroupTable>();
+    let ctx = sim.context();
     for level in [WorldLevel::City, WorldLevel::Village] {
         for place in at_level(&sim, level) {
             let guild = guilds.merchants(guild_region(table, place)).unwrap();
-            assert_eq!(insurance_guild(groups, table, place), guild);
+            let trip = InsuredTrip {
+                from: place,
+                to: place,
+                own: None,
+                premium: 100,
+            };
+            let insurer = trip_insurer(&ctx.world, &ctx.services, &trip).unwrap();
+            assert_eq!(insurer.account, Account::Group(guild));
         }
     }
 }

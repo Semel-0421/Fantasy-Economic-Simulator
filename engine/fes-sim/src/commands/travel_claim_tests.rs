@@ -1,5 +1,7 @@
 use super::*;
+use crate::agents::groups::GroupTable;
 use crate::agents::intermediation::arrears::claim_tests::close_week;
+use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::economy::HouseholdCash;
 use crate::stats::aggregate::QuarterStats;
 use crate::stats::disclosure::true_statement;
@@ -12,7 +14,10 @@ fn the_players_unpaid_claim_is_a_debt_that_the_guild_pays_later() {
     let ctx = sim.context_mut();
     let node = player(ctx).node;
     let currency = nodes(ctx).continent[node as usize];
-    let guild = insurance_guild(ctx.world.get::<GroupTable>(), nodes(ctx), node) as usize;
+    let guilds = GuildIndex::of(ctx.world.get());
+    let guild = guilds.merchants(guild_region(nodes(ctx), node)).unwrap();
+    let insurer = Account::Group(guild);
+    let guild = guild as usize;
     ctx.world.get_mut::<GroupTable>().cash[guild] = 30;
     ctx.world.get_mut::<HouseholdCash>().cash.fill(0);
     let coins = |ctx: &SimContext| ctx.world.get::<PlayerState>().coins[currency as usize];
@@ -22,7 +27,7 @@ fn the_players_unpaid_claim_is_a_debt_that_the_guild_pays_later() {
     };
     let before = coins(ctx);
 
-    assert_eq!(settle_trip_claim(ctx, node, currency, 100), 30);
+    assert_eq!(settle_trip_claim(ctx, insurer, currency, 100), 30);
     assert_eq!((claims_due(ctx), coins(ctx) - before), (70, 30));
 
     for (taken_in, due) in [(50, 20), (90, 0)] {

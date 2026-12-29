@@ -12,6 +12,7 @@ use fes_sim::agents::places::project_kind;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::private_banks::lender::{take_repayment, LenderId, Owed};
 use fes_sim::agents::production::upkeep::pass_on_dividends;
+use fes_sim::agents::sites::promised;
 use fes_sim::agents::state_projects::{is_mine, StateProjectSystem};
 use fes_sim::agents::{
     BankState, BondTable, CreditStats, DevelopmentState, FacilityTable, GroupTable, PurseState,
@@ -23,7 +24,7 @@ use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal_math::share_shortfall;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
-use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::world::{NodeBanks, NodeTable, WorkHolder};
 use fes_sim::{Simulation, SimulationBuilder, System};
 
 const BONDS_OFF: &str = "credit.state_debt_permille,0";
@@ -519,12 +520,10 @@ fn a_behind_state_starts_no_project() {
         pay_tax(&mut sim, 0, 2 * cost);
         assert_eq!(held(&sim, 0), behind);
         let records = run_projects(&mut sim);
-        let paid: i64 = records
-            .iter()
-            .filter(|r| r.payer == wallet(0))
-            .map(|r| r.amount)
-            .sum();
-        assert_eq!(paid, if behind { 0 } else { cost });
+        // A site is paid week by week: the start promises the price and spends nothing.
+        assert!(records.iter().all(|r| r.payer != wallet(0)));
+        let site = promised(sim.world(), WorkHolder::Nation(0));
+        assert_eq!(site, if behind { 0 } else { cost });
         assert_eq!(projects(&sim)[0].done_turn < 0, behind);
     }
 }

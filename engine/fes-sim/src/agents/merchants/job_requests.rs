@@ -178,8 +178,7 @@ impl DetailedJob<'_> {
     fn poster_room(&self, q: &crate::agents::requests::Request) -> Option<i64> {
         match q.poster {
             Poster::Facility(f) => {
-                let store = &self.s.input_store;
-                let room = store.cap(f as usize, q.good) - store.held(f as usize, q.good);
+                let room = self.s.input_store.room_under(f as usize, q.good);
                 (room > 0).then_some(room)
             }
             Poster::Town(_) => (self.find_cell(q.node, q.good) >= 0).then_some(i64::MAX),
@@ -407,7 +406,7 @@ impl DetailedJob<'_> {
         let want = lot.units.min(have);
         let deliverable = want.min(q.outstanding());
         let units = match q.poster {
-            Poster::Facility(f) => deliverable.min(self.store_room(u(f), q.good, q.good)),
+            Poster::Facility(f) => deliverable.min(self.s.input_store.room_under(u(f), q.good)),
             Poster::Town(_) => self.consign_to_town(q.node, q.good, deliverable),
         };
         let mut coins = self.s.board.deliver(lot.request, units);
@@ -450,11 +449,7 @@ impl DetailedJob<'_> {
             let basis = delivery_basis(lot.basis, internal, value, paid);
             let basis = self.acquisition_tax_basis(seller, buyer, value, basis);
             let store = &mut self.s.input_store;
-            let spill = if good == q.good {
-                store.add_with_basis(u(f), good, units, basis)
-            } else {
-                store.add_under(u(f), q.good, good, units, basis)
-            };
+            let spill = store.add_under(u(f), q.good, good, units, basis);
             assert_eq!(spill, 0);
         }
         let continent = self.carriage_currency(seller);

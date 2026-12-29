@@ -147,6 +147,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::MerchantSystem::default()))?;
     b.add_system(Box::new(crate::seasons::spoilage::StoreSpoilageSystem))?;
     b.add_system(Box::new(super::ProductionSystem))?;
+    b.add_system(Box::new(super::requests::makers::MakerSystem))?;
     if b.services.get::<crate::world::RouteTable>().on_tiles() {
         b.add_system(Box::new(super::sites::SiteSystem))?;
     }

@@ -87,7 +87,8 @@ fn reachable_source(sim: &Simulation, node: i32, good: i32) -> i32 {
 }
 
 /// A world with a request at facility `f` and one group with no cargo at a market that stocks the
-/// good: the poster's own (`far` false) or another within road reach. No other market has stock.
+/// good: the poster's own (`far` false) or another within road reach. No other market has stock, and
+/// no maker beside the poster could fill the request from its output.
 pub(crate) fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
     let mut config = vec![NO_DIVIDENDS];
     config.extend_from_slice(extra);
@@ -120,7 +121,13 @@ pub(crate) fn scene(extra: &[&str], reward_permille: i64, far: bool) -> Scene {
             store.take(f, g, q);
         }
     }
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] = 1_000_000_000;
+    let facilities = sim.context_mut().world.get_mut::<FacilityTable>();
+    facilities.cash[f] = 1_000_000_000;
+    for other in (0..facilities.count()).filter(|&other| other != f) {
+        if facilities.node[other] == node {
+            facilities.level[other] = 0;
+        }
+    }
     let a = {
         let w = &mut sim.context_mut().world;
         let agents = w.get_mut::<AgentTable>();
@@ -201,14 +208,27 @@ fn merchant_takes_a_better_request_over_free_trade() {
 
 #[test]
 fn merchant_keeps_free_trade_when_it_pays_more() {
-    // A reward at the market price cannot beat the upkeep: the group takes no lot.
+    // The reward beats the prices around by a tenth, a trip of its own by more (at four times the
+    // price the first week ends with a lot). Later weeks are left out: the shelf it buys from
+    // empties, and the reward follows its price.
     let mut s = scene(&[], 500, true);
+    step(&mut s);
+    assert!(board(&s.sim).lot_of(s.a as i32).is_none());
+    assert_eq!(board(&s.sim).requests()[0].reserved, 0);
+    let cargo = s.sim.world().get::<CargoTable>();
+    let own = cargo.quantity_of(MERCHANT_HOLDER_BASE + s.a as i32, s.good);
+    assert!(own > 0, "it trades the same good on its own account");
+}
+
+/// Production eats every grade, so a store full of another one has no room for the wanted one.
+#[test]
+fn merchant_brings_nothing_to_a_store_full_of_another_grade() {
+    let mut s = scene(&[], 4000, true);
+    common::overfill_with_another_grade(&mut s.sim, s.f, s.good);
     for _ in 0..3 {
         step(&mut s);
         assert!(board(&s.sim).lot_of(s.a as i32).is_none());
     }
-    assert_eq!(held(&s), 0);
-    assert_eq!(board(&s.sim).requests()[0].reserved, 0);
 }
 
 #[test]

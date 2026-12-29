@@ -232,6 +232,14 @@ fn aggregate_fill_takes_real_stock() {
     assert_money(&s, "after departure");
 }
 
+#[test]
+fn aggregate_fill_sends_nothing_to_a_store_full_of_another_grade() {
+    let mut s = scene(&[], 20, 6, 1, 1);
+    common::overfill_with_another_grade(&mut s.sim, s.f, s.good);
+    step(&mut s);
+    assert_eq!(in_flight(&s), 0);
+}
+
 /// Plan 4m Task 3A: a nation's lot on the source market fills a request on its continent.
 #[test]
 fn funded_request_pays_a_sovereign_stock_owner() {
@@ -509,6 +517,18 @@ fn aggregate_fill_arrives_after_travel() {
     }
     assert!(held(&s) >= fl.qty, "the goods reached the poster's store");
     assert_money(&s, "after arrival");
+}
+
+#[test]
+fn a_flight_lands_beside_a_store_that_another_grade_has_filled() {
+    let mut s = scene(&[], 20, 6, 1, 1);
+    step(&mut s);
+    assert_eq!(in_flight(&s), 6);
+    common::overfill_with_another_grade(&mut s.sim, s.f, s.good);
+    for _ in 0..s.turns {
+        step(&mut s);
+    }
+    assert_eq!((in_flight(&s), held(&s)), (0, 0));
 }
 
 #[test]

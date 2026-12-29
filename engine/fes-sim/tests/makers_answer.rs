@@ -2,25 +2,32 @@
 //! guild that received an order fills it from the week's output, an open order lifts what the
 //! members plan, and the year's orders are published by region.
 use crate::common::metals::{capacity_of, set_turn, stage_output};
-use crate::common::{assert_saved_and_loaded, coin_gap, set_owner_offer};
+use crate::common::{
+    assert_saved_and_loaded, clear_market_cell, coin_gap, overfill_with_another_grade,
+    set_owner_offer,
+};
 use crate::requests_post::posting_sample;
 
 use fes_core::{Fx, GoodId, QualityGrade};
+use fes_data::database::GameDatabase;
 use fes_sim::agents::facilities::OWNER_PLAYER;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
 use fes_sim::agents::production::{lines_of, ProductionSystem};
 use fes_sim::agents::regional_guilds::books::GuildBooks;
 use fes_sim::agents::regional_guilds::{guild_region, member_of, GuildIndex};
 use fes_sim::agents::requests::least::open_entry;
-use fes_sim::agents::requests::makers::lifted;
+use fes_sim::agents::requests::makers::{lifted, MakerSystem};
 use fes_sim::agents::requests::{request_id, NewRequest, Poster, RequestBoard, RequestSystem};
+use fes_sim::agents::sites::open_site;
 use fes_sim::agents::{DemandForecast, FacilityTable, GroupTable, InputStore};
 use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::office::RegionOrders;
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::testing::requests::post_funded;
 use fes_sim::testing::run_alone;
-use fes_sim::world::NodeTable;
+use fes_sim::world::{
+    NodeBanks, NodeTable, SettlementLand, TileGround, TileWorks, WorkHolder, WorkKind,
+};
 use fes_sim::Simulation;
 
 /// Nobody orders on its own account, output does not vary and no lot is dearer than its price.
@@ -42,8 +49,13 @@ struct Works {
 
 impl Works {
     fn new() -> Self {
+        Self::making(|_, _| true)
+    }
+
+    /// `is` takes the definitions and the base good.
+    fn making(is: impl Fn(&GameDatabase, i32) -> bool) -> Self {
         let mut sim = posting_sample(&QUIET);
-        let (f, node, good) = Self::find(&sim);
+        let (f, node, good) = Self::find(&sim, is);
         let world = &mut sim.context_mut().world;
         let levels = &mut world.get_mut::<FacilityTable>().level;
         for (id, level) in levels.iter_mut().enumerate() {
@@ -54,7 +66,7 @@ impl Works {
         works
     }
 
-    fn find(sim: &Simulation) -> (usize, i32, i32) {
+    fn find(sim: &Simulation, is: impl Fn(&GameDatabase, i32) -> bool) -> (usize, i32, i32) {
         let ctx = sim.context();
         let (db, nodes) = (&ctx.services.database, ctx.services.get::<NodeTable>());
         let (lines, markets) = (lines_of(ctx), ctx.world.get::<MarketStore>());
@@ -69,7 +81,8 @@ impl Works {
             let own = markets.try_find_cell(node as usize, good)? as i32;
             let k = (lines.start[f]..lines.start[f + 1]).find(|&k| lines.is_input[k] == 0)?;
             let guild = guilds.receiver((nodes, db), node, good);
-            let fits = !db.is_seasonal(output.good.base_index())
+            let fits = is(db, output.good.base_index())
+                && !db.is_seasonal(output.good.base_index())
                 && lines.cell[k] == own
                 && guild.is_some()
                 && guild == member_of(&ctx.world, &ctx.services, f);
@@ -86,6 +99,18 @@ impl Works {
         for (good, units) in room {
             store.add(self.f, good, units);
         }
+    }
+
+    /// Another workshop with `coins` and a store for `cap` units of the good.
+    fn workshop(&mut self, cap: i64, coins: i64) -> i32 {
+        let world = &mut self.sim.context_mut().world;
+        let facilities = world.get::<FacilityTable>();
+        let mut others = (0..facilities.count()).filter(|&f| f != self.f);
+        let buyer = others.find(|&f| facilities.cash[f] >= coins);
+        let buyer = buyer.expect("a workshop with coins");
+        let store = world.get_mut::<InputStore>();
+        store.set_cap(buyer, self.good, cap);
+        buyer as i32
     }
 
     fn account(&self) -> Account {
@@ -143,6 +168,7 @@ impl Works {
         let gap = coin_gap(&self.sim);
         let ctx = self.sim.context_mut();
         run_alone(&mut ProductionSystem, ctx).expect("production");
+        run_alone(&mut MakerSystem, ctx).expect("makers");
         run_alone(&mut RequestSystem::default(), ctx).expect("requests");
         assert_eq!(coin_gap(&self.sim), gap, "coins stay");
     }
@@ -209,6 +235,53 @@ fn a_member_fills_the_order_before_the_shelf() {
     assert_eq!(works.open(), 0);
 }
 
+/// The state lays out a farm where the maker works; what it has got of the good.
+fn lay_out_a_farm(works: &mut Works) {
+    let services = &works.sim.context().services;
+    let node = works.node;
+    let tile = services.get::<SettlementLand>().tile_of(node).unwrap() as u32;
+    let nation = services.get::<NodeBanks>().nation_of(services.get(), node);
+    let holder = WorkHolder::Nation(nation);
+    let ground = TileGround::of(services).unwrap();
+    let work = ground.work(
+        WorkKind::Farmland,
+        vec![tile],
+        holder,
+        (node, node),
+        i32::MAX,
+    );
+    let ctx = works.sim.context_mut();
+    open_site(&mut ctx.world, &ctx.services.database, work);
+}
+
+#[test]
+fn an_order_is_filled_before_a_site_of_the_place_buys() {
+    let part_of_a_farm = |db: &GameDatabase, base: i32| {
+        let bill = &db.buildings.get(WorkKind::Farmland.key()).bill;
+        bill.iter().position(|&(good, _)| good == base)
+    };
+    let mut works = Works::making(|db, base| part_of_a_farm(db, base).is_some());
+    let base = GoodId(works.good).base_index();
+    let part = part_of_a_farm(&works.sim.context().services.database, base).unwrap();
+    let markets = works.sim.context_mut().world.get_mut::<MarketStore>();
+    for cell in 0..markets.cell_count() {
+        if GoodId(markets.cell_good[cell]).base_index() == base {
+            clear_market_cell(markets, cell);
+        }
+    }
+    lay_out_a_farm(&mut works);
+    let buyer = works.workshop(30, 600);
+    works.order_of(Poster::Facility(buyer), Account::Facility(buyer), 30, 20);
+    let turn = works.sim.context().turn();
+    stage_output(&mut works.sim, works.f, turn, &[(works.good, 31)]);
+    works.sim.step().unwrap();
+    let paid = works.paid(Poster::Facility(buyer), TransferKind::Purchase);
+    assert_eq!((works.open(), paid), (0, 600));
+    let sites = works.sim.world().get::<TileWorks>().sites();
+    let got: Vec<i32> = sites.map(|(_, site)| site.got[part]).collect();
+    assert_eq!(got, [1], "the site has what the order leaves");
+}
+
 #[test]
 fn a_better_grade_fills_and_stays_what_it_is() {
     let mut works = Works::new();
@@ -231,22 +304,28 @@ fn a_workshop_stores_a_better_grade_under_the_cap_of_its_slot() {
     let mut works = Works::new();
     works.good = GoodId(works.good).base_index() * 4 + QualityGrade::Mid as i32;
     let (good, better) = (works.good, works.good + 1);
-    let ctx = works.sim.context_mut();
-    let facilities = ctx.world.get::<FacilityTable>();
-    let mut others = (0..facilities.count()).filter(|&f| f != works.f);
-    let buyer = others
-        .find(|&f| facilities.cash[f] >= 600)
-        .expect("a workshop with coins");
-    let store = ctx.world.get_mut::<InputStore>();
-    store.set_cap(buyer, good, 30);
+    let id = works.workshop(30, 600);
+    let (buyer, poster) = (id as usize, Poster::Facility(id));
+    let store = works.sim.context_mut().world.get_mut::<InputStore>();
     store.add(buyer, good, 10);
-    let poster = Poster::Facility(buyer as i32);
-    works.order_of(poster, Account::Facility(buyer as i32), 30, 20);
+    works.order_of(poster, Account::Facility(id), 30, 20);
     works.week_of(&[(better, 25)]);
     let store = works.sim.world().get::<InputStore>();
     assert_eq!(store.held(buyer, better), 20);
     assert_eq!(works.paid(poster, TransferKind::Purchase), 400);
     assert_eq!(works.on_shelf(works.account(), better), 5);
+}
+
+#[test]
+fn a_workshop_full_of_another_grade_takes_none_of_the_wanted_one() {
+    let mut works = Works::new();
+    let buyer = works.workshop(30, 600);
+    let (good, poster) = (works.good, Poster::Facility(buyer));
+    overfill_with_another_grade(&mut works.sim, buyer as usize, good);
+    works.order_of(poster, Account::Facility(buyer), 30, 20);
+    works.week(25);
+    assert_eq!(works.paid(poster, TransferKind::Purchase), 0);
+    assert_eq!(works.on_shelf(works.account(), good), 25);
 }
 
 #[test]

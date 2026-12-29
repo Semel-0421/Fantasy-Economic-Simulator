@@ -16,12 +16,14 @@ use fes_sim::agents::banks::AuctionTable;
 use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::credit_system::working_cash_need;
 use fes_sim::agents::facilities::{OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
+use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
 use fes_sim::agents::loans::NpcLoanTable;
 use fes_sim::agents::private_banks::fund::{fund_holder, FundTable, FundVentureShares};
 use fes_sim::agents::private_banks::lender::LenderId;
 use fes_sim::agents::private_banks::shares::BankShareTable;
 use fes_sim::agents::production::bankruptcy::go_bankrupt;
 use fes_sim::agents::production::upkeep::pay_holders;
+use fes_sim::agents::production::ProductionSystem;
 use fes_sim::agents::share_capital::{
     facility_debt, lent_share_limit, outside_equity, outstanding, quarterly_share_changes,
     IssueRight, ShareCapital, ShareChange, ShareChangeRecord, ShareCountChanged, ShareIssuer,
@@ -35,7 +37,7 @@ use fes_sim::agents::{
 use fes_sim::commands::securities::TakeUpRight;
 use fes_sim::pipeline::System;
 use fes_sim::stats::disclosure::must_disclose;
-use fes_sim::stats::Account;
+use fes_sim::stats::{Account, TransferKind};
 use fes_sim::views::shares;
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::{Command, CommandResult, Simulation};
@@ -806,6 +808,56 @@ fn pay_dividend(sim: &mut Simulation, f: usize) -> (i32, i64) {
     let offers = (&mut fes_sim::agents::credit::BondOffers::default(), 0);
     pay_holders(&mut ctx.world, &nodes, &banks, &db, &before, offers);
     (g, group)
+}
+
+/// What a group pays its outside holders is not its own to pass on; what it holds itself is.
+#[test]
+fn a_group_passes_on_a_share_of_the_dividends_it_keeps() {
+    let mut sim = build_sample(&[
+        "groups.payout_permille,800",
+        "state.facility_levy_permille,800",
+    ]);
+    let of_state = |&f: &usize| {
+        let (g, world) = (group_of(&sim, f), sim.world());
+        g >= 0
+            && world.get::<GroupTable>().kind[g as usize] == KIND_STATE_ENTERPRISE
+            && world.get::<FacilityTable>().owner[f] == OWNER_NPC
+    };
+    let state = (0..).map(|n| facility(&sim, n) as usize).find(of_state);
+    let owned = [company(&sim), state.expect("a state enterprise")];
+    let bank = banks(&sim)[1];
+    for f in owned {
+        let g = group_of(&sim, f);
+        hand(&mut sim, f, fund_holder(bank), 49);
+        hand(&mut sim, f, g, 10);
+        facility_cash(&mut sim, f, 100_000_000);
+    }
+    sim.context_mut().world.journal.clear();
+    ProductionSystem.execute(sim.context_mut()).unwrap();
+    let records = sim.world().journal.records().iter();
+    let dividends: Vec<_> = records
+        .filter(|r| r.kind == TransferKind::Dividend)
+        .collect();
+    for f in owned {
+        let g = Account::Group(group_of(&sim, f));
+        let received: i64 = dividends
+            .iter()
+            .filter(|r| r.payee == g)
+            .map(|r| r.amount)
+            .sum();
+        let mut paid = dividends.iter().filter(|r| r.payer == g);
+        let (held, passed) = (paid.next().expect("holders"), paid.next().expect("a share"));
+        assert!(paid.next().is_none());
+        assert_eq!(held.payee, Account::BankFund(bank));
+        let kept = received - held.amount;
+        let passed = passed.amount;
+        assert!(
+            held.amount > 0 && passed <= kept,
+            "{g:?} keeps {kept} of {received} and passes on {passed}"
+        );
+        assert_eq!(passed, Fx::from_permille(800).mul_int(kept), "{g:?}");
+    }
+    settled(&sim, "after the dividends");
 }
 
 fn player_loan(sim: &Simulation, bank: i32) -> i64 {

@@ -424,8 +424,9 @@ guild.undercut_permille,400
 guild.cartel_permille,600
 guild.premium_step_permille,100
 guild.premium_max_steps,3
-# [Draft] Guilds of a region: the merchant guild's part of the coins they start with.
+# [Draft] Guilds of a region: the merchant guild's part of the coins they start with, and what a craft guild takes of its members' sales a year.
 guild.merchant_start_permille,300
+guild.dues_permille,2
 # [Draft] The request board: weeks until an entry is read across the sea.
 board.sea_weeks,4
 # [Draft] Orders of households: how many a place may have open (the last one is kept for a necessity), and the part of the coins beyond one week's wants that goes into them a week.

@@ -101,6 +101,7 @@ mod method_review;
 mod methods;
 mod money_commands;
 mod money_long;
+mod name_demand;
 mod old_save;
 mod one_board;
 mod opening_wholesaler;

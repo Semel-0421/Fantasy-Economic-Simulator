@@ -13,7 +13,7 @@ mod wish_survey;
 
 use self::consumption::{Books, Scratch};
 use self::demand::{CurveMemo, DemandParams};
-pub(crate) use self::foreign::MarketReservations;
+pub(crate) use self::foreign::{ExchangeRoom, ForeignFill, MarketReservations};
 use self::reprice::{PriceParams, Reprice};
 use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::context::SimContext;

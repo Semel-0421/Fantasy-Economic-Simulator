@@ -2,6 +2,7 @@
 //! owner and store until the goods are used up or the name is lost.
 use super::{LotBook, MarketStore};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use std::ops::Range;
 
 /// The row of the name in `GuildBooks::names`, and the workshop that made the goods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -83,6 +84,12 @@ impl MarketStore {
     /// `LotBook::seal_last`.
     pub(crate) fn seal_last(&mut self, cell: usize, mark: Option<LotMark>) {
         self.lots.seal_last(cell, mark);
+    }
+
+    /// The cells of a range with a seal on their shelves, in order.
+    pub(crate) fn sealed_cells(&self, cells: Range<usize>) -> Vec<usize> {
+        let stocked = self.lots.cells.range(cells).map(|(&cell, _)| cell);
+        stocked.filter(|&cell| self.lots.has_seals(cell)).collect()
     }
 
     /// Every seal on a shelf, with the good it is on.

@@ -29,13 +29,11 @@ pub enum TransferKind {
     Purchase,
     /// Compensation of employees.
     Wage,
-    /// Rent.
     Rent,
     /// Taxes and compulsory levies.
     Tax,
     /// Subsidies.
     Subsidy,
-    /// Interest.
     Interest,
     /// Dividends.
     Dividend,
@@ -124,6 +122,8 @@ pub enum TransferKind {
     TollPart,
     /// Material that a work under way bought.
     SiteGoods,
+    /// What the workshop gets when others carry its named goods out of the region.
+    MakersPart,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

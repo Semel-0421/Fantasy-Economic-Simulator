@@ -55,6 +55,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (MetalPurchase, "주화용 금속 매입", Ordinary),
     (SiteGoods, "건설 자재 매입", Ordinary),
     (RouteFee, "운송 경로 이용료", Ordinary),
+    (MakersPart, "이름난 상품의 생산자 몫", Ordinary),
     (EscortFee, "호위비", Ordinary),
     (MarketCommission, "위탁 판매 수수료", Ordinary),
     (StorageFee, "보관료", Ordinary),

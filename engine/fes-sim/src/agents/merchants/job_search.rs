@@ -614,7 +614,8 @@ impl DetailedJob<'_> {
         run.remaining_units -= units;
         let basis = self.purchase_basis(merchant, fill, book, charge, here, home);
         let basis = self.acquisition_tax_basis(seller, merchant, book + charge, basis);
-        self.add_cargo(a, goods.good, CargoLot::loaded(fill.units, basis, node));
+        let lot = CargoLot::loaded(fill.units, basis, node).sealed(fill.mark);
+        self.add_cargo(a, goods.good, lot);
     }
 
     fn purchase_basis(

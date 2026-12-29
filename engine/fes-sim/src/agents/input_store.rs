@@ -5,7 +5,7 @@
 use super::facilities::FacilityTable;
 use super::production::lines::{find_nearest_market, input_grades};
 use super::production::seed::is_seed;
-use crate::economy::markets::InventoryBasis;
+use crate::economy::markets::{unseal, InventoryBasis, LotMark, SEALED};
 use crate::economy::MarketStore;
 use crate::seasons::spoilage::store_weeks;
 use crate::stats::Account;
@@ -28,21 +28,21 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// Puts `put` of `qty` units and their proportional cost into the slot.
-    fn put(&mut self, put: i64, qty: i64, basis: Option<InventoryBasis>) {
+    /// Puts `put` units of the lot and their proportional cost into the slot.
+    fn put(&mut self, put: i64, lot: InputLot) {
         if put <= 0 {
             return;
         }
-        assert!(basis.is_none_or(InventoryBasis::is_valid));
-        let basis = basis.map(|cost| cost.allocate_quantity(put, qty));
-        if let Some(last) = self
-            .lots
-            .last_mut()
-            .filter(|last| last.basis.is_none() && basis.is_none())
-        {
-            last.units += put;
-        } else {
-            self.lots.push(InputLot { units: put, basis });
+        assert!(lot.basis.is_none_or(InventoryBasis::is_valid));
+        let cost = lot.basis;
+        let part = InputLot {
+            units: put,
+            basis: cost.map(|cost| cost.allocate_quantity(put, lot.units)),
+            ..lot
+        };
+        match self.lots.last_mut().filter(|last| last.takes(&part)) {
+            Some(last) => last.units += put,
+            None => self.lots.push(part),
         }
         self.qty += put;
     }
@@ -52,6 +52,28 @@ impl Slot {
 pub struct InputLot {
     pub units: i64,
     pub basis: Option<InventoryBasis>,
+    /// Bought from a workshop of the holder's own region, or made by the holder (regional guilds
+    /// design 8.4, PN4). Households and dealers prove no origin.
+    pub regional: bool,
+    pub mark: Option<LotMark>,
+}
+
+impl InputLot {
+    /// Units of no proven origin.
+    pub fn new(units: i64, basis: Option<InventoryBasis>) -> Self {
+        Self {
+            units,
+            basis,
+            regional: false,
+            mark: None,
+        }
+    }
+
+    /// Whether the units of `other` join this lot: neither has a cost to keep apart.
+    fn takes(&self, other: &Self) -> bool {
+        let alike = (self.regional, self.mark) == (other.regional, other.mark);
+        alike && self.basis.is_none() && other.basis.is_none()
+    }
 }
 
 /// Per facility, the goods it holds (grade is part of the good id), in first-seen order.
@@ -184,10 +206,15 @@ impl InputStore {
         qty: i64,
         basis: Option<InventoryBasis>,
     ) -> i64 {
+        self.add_lot(facility, good, InputLot::new(qty, basis))
+    }
+
+    /// Puts what fits under the good's own cap into the store; returns the rest.
+    pub(crate) fn add_lot(&mut self, facility: usize, good: i32, lot: InputLot) -> i64 {
         let slot = self.slot_mut(facility, good);
-        let put = qty.max(0).min((slot.cap - slot.qty).max(0));
-        slot.put(put, qty, basis);
-        qty.max(0) - put
+        let put = lot.units.max(0).min((slot.cap - slot.qty).max(0));
+        slot.put(put, lot);
+        lot.units.max(0) - put
     }
 
     /// `add_with_basis` for `good`, any grade of `line`'s base, as far as `room_under` goes.
@@ -199,9 +226,37 @@ impl InputStore {
         qty: i64,
         basis: Option<InventoryBasis>,
     ) -> i64 {
-        let put = qty.max(0).min(self.room_under(facility, line));
-        self.slot_mut(facility, good).put(put, qty, basis);
-        qty.max(0) - put
+        self.add_lot_under(facility, (line, good), InputLot::new(qty, basis))
+    }
+
+    /// `add_lot` for `good`, any grade of `line`'s base, as far as `room_under` goes.
+    pub(crate) fn add_lot_under(
+        &mut self,
+        facility: usize,
+        (line, good): (i32, i32),
+        lot: InputLot,
+    ) -> i64 {
+        let put = lot.units.max(0).min(self.room_under(facility, line));
+        self.slot_mut(facility, good).put(put, lot);
+        lot.units.max(0) - put
+    }
+
+    fn all_lots_mut(&mut self) -> impl Iterator<Item = &mut InputLot> + '_ {
+        let slots = self.rows.iter_mut().flatten();
+        slots.flat_map(|slot| &mut slot.lots)
+    }
+
+    /// Every seal in a store, with the good it is on.
+    pub(crate) fn seals(&self) -> impl Iterator<Item = (i32, LotMark)> + '_ {
+        self.rows.iter().flatten().flat_map(|slot| {
+            let marks = slot.lots.iter().filter_map(|lot| lot.mark);
+            marks.map(|mark| (slot.good, mark))
+        })
+    }
+
+    pub(crate) fn unseal(&mut self, lost: impl Fn(u16) -> bool) {
+        self.all_lots_mut()
+            .for_each(|lot| unseal(&mut lot.mark, &lost));
     }
 
     /// Takes up to `qty` out of the store; returns what was taken.
@@ -232,7 +287,11 @@ impl InputStore {
             }
             lot.units -= units;
             exhausted += usize::from(lot.units == 0);
-            lots.push(InputLot { units, basis });
+            lots.push(InputLot {
+                units,
+                basis,
+                ..*lot
+            });
             left -= units;
             if left == 0 {
                 break;
@@ -292,7 +351,28 @@ fn write_slot(w: &mut DotNetWriter<Vec<u8>>, s: &Slot) {
     for lot in &s.lots {
         let _ = w.write_i64(lot.units);
         InventoryBasis::write(lot.basis, w);
+        write_origin((lot.regional, lot.mark), w);
     }
+}
+
+/// The bit of a lot whose origin is proven, beside that of its seal.
+const REGIONAL: u8 = 1;
+
+/// What is known of where goods come from: whether it is proven, and their seal.
+pub(crate) type Origin = (bool, Option<LotMark>);
+
+pub(crate) fn write_origin((regional, mark): Origin, w: &mut DotNetWriter<Vec<u8>>) {
+    let regional = if regional { REGIONAL } else { 0 };
+    let _ = w.write_u8(regional | LotMark::bit(mark));
+    LotMark::write(mark, w);
+}
+
+pub(crate) fn read_origin(r: &mut DotNetReader) -> Result<Origin, IoError> {
+    let byte = r.read_u8()?;
+    if byte & !(REGIONAL | SEALED) != 0 {
+        return Err(IoError::InvalidLength);
+    }
+    Ok((byte & REGIONAL != 0, LotMark::read(byte, r)?))
 }
 
 fn read_slot(r: &mut DotNetReader, version: i32) -> Result<Slot, IoError> {
@@ -304,12 +384,9 @@ fn read_slot(r: &mut DotNetReader, version: i32) -> Result<Slot, IoError> {
     }
     let mut lots = Vec::new();
     if version >= 2 {
-        read_lots(r, qty, &mut lots)?;
+        read_lots(r, version, qty, &mut lots)?;
     } else if qty > 0 {
-        lots.push(InputLot {
-            units: qty,
-            basis: None,
-        });
+        lots.push(InputLot::new(qty, None));
     }
     Ok(Slot {
         good,
@@ -319,7 +396,12 @@ fn read_slot(r: &mut DotNetReader, version: i32) -> Result<Slot, IoError> {
     })
 }
 
-fn read_lots(r: &mut DotNetReader, qty: i64, lots: &mut Vec<InputLot>) -> Result<(), IoError> {
+fn read_lots(
+    r: &mut DotNetReader,
+    version: i32,
+    qty: i64,
+    lots: &mut Vec<InputLot>,
+) -> Result<(), IoError> {
     let count = r.read_i32()?;
     let mut left = qty;
     if count < 0 {
@@ -331,9 +413,17 @@ fn read_lots(r: &mut DotNetReader, qty: i64, lots: &mut Vec<InputLot>) -> Result
             return Err(IoError::InvalidLength);
         }
         left -= units;
+        let basis = InventoryBasis::read(r)?;
+        let (regional, mark) = if version >= 3 {
+            read_origin(r)?
+        } else {
+            (false, None)
+        };
         lots.push(InputLot {
             units,
-            basis: InventoryBasis::read(r)?,
+            basis,
+            regional,
+            mark,
         });
     }
     if left != 0 {
@@ -348,7 +438,7 @@ impl Component for InputStore {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -450,6 +540,7 @@ pub(crate) fn consign_store(
                 }
                 None => assert!(markets.consign_owned(cell, owner, units as i32)),
             }
+            markets.seal_last(cell, lot.mark);
         }
     }
 }

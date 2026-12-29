@@ -127,6 +127,7 @@ fn consign(ctx: &mut SimContext, cell: usize, owner: Account, lot: CargoLot) {
         shelf.consign_owned_at(cell, owner, lot.units, lot.basis, lot.basis_currency),
         "the carriage intake reserved the shelf room"
     );
+    shelf.seal_last(cell, lot.mark);
     let market = shelf.market_for_cell(cell);
     if owner_currency != Some(node_currency(nodes, market)) {
         shelf.lots.reserve_for_foreign_settlement(cell, owner);

@@ -248,6 +248,7 @@ fn quote() -> TripQuote {
         fee_continent: 0,
         toll: 5,
         toll_continent: 1,
+        makers: 0,
         cargo_units: 4,
         passage: 3,
         guards: 2,

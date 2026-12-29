@@ -13,6 +13,7 @@ use crate::commands::places::{BuyPlot, JoinGuild, SellPlot};
 use crate::commands::support::{branch, refs};
 use crate::commands::{Command, RejectCode, RejectReason};
 use crate::context::SimContext;
+use crate::economy::name_demand::NameShelf;
 use crate::economy::MarketStore;
 use crate::simulation::Simulation;
 use crate::world::NodeTable;
@@ -61,6 +62,20 @@ pub struct DiscontentView {
     pub collected_permille: i64,
 }
 
+/// The goods of a protected name on the shelf (regional guilds design PN5, PN8). The words of the
+/// name are the reader's to make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NameView {
+    /// The region whose guild has the name.
+    pub region: i32,
+    /// The base good.
+    pub good: i32,
+    pub stock: i64,
+    /// Over the shelf price, in thousandths; none in its own region.
+    pub premium_permille: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SettlementView {
@@ -69,6 +84,8 @@ pub struct SettlementView {
     /// The nation whose bank has a branch here.
     pub bank_branch: Option<i32>,
     pub discontent: DiscontentView,
+    /// In the order the names were given.
+    pub names: Vec<NameView>,
     pub places: Vec<PlaceEntry>,
 }
 
@@ -158,6 +175,17 @@ fn discontent(ctx: &SimContext, node: i32) -> DiscontentView {
     }
 }
 
+fn names(ctx: &SimContext, node: i32) -> Vec<NameView> {
+    let shelf = NameShelf::of(&ctx.world, &ctx.services, node as usize);
+    let shown = shelf.names().iter().map(|named| NameView {
+        region: named.region,
+        good: named.good,
+        stock: named.stock,
+        premium_permille: named.premium,
+    });
+    shown.collect()
+}
+
 /// The player's current node; `RemoteNode` while travelling.
 pub fn settlement(sim: &Simulation) -> Result<SettlementView, RejectReason> {
     let ctx = sim.context();
@@ -180,6 +208,7 @@ pub fn settlement(sim: &Simulation) -> Result<SettlementView, RejectReason> {
         market: ctx.world.get::<MarketStore>().market_cell_count[node as usize] > 0,
         bank_branch: branch(ctx).ok().map(|n| n as i32),
         discontent: discontent(ctx, node),
+        names: names(ctx, node),
         places,
     })
 }

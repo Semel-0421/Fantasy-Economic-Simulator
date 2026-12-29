@@ -95,6 +95,8 @@ pub struct TileInReach {
     pub currency: i32,
     /// (node, coins in its coin): regions entered by road, and the surcharge of a settlement.
     pub tolls: Vec<(i32, i64)>,
+    /// To the makers of named goods that left their region, in the coin of `currency`.
+    pub makers: i64,
     /// The chance of an encounter this week with these steps, raw `Fx`.
     pub danger: i64,
     pub affordable: bool,
@@ -167,6 +169,7 @@ fn row(
         guards: bill.guards,
         currency: rules.currency,
         tolls: bill.tolls.iter().map(|t| (t.node, t.coins)).collect(),
+        makers: bill.makers.iter().map(|part| part.coins).sum(),
         danger: rules
             .encounter_chance(&walker.week, walker.place.region)
             .raw(),

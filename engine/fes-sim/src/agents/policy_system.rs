@@ -13,6 +13,7 @@ use super::intermediation::tax::{CompanyTaxLedger, NationalTaxRate};
 use super::local_rule::toll::refresh_tolls;
 use super::merchants::{capital_start, AgentTable};
 use super::policy::PolicyState;
+use super::regional_guilds::names::review_names;
 use super::regional_guilds::GuildIndex;
 use super::requests::RequestBoard;
 use super::ContractTable;
@@ -100,6 +101,7 @@ impl System for PolicySystem {
         review.weigh(year);
         review.world.get_mut::<PolicyState>().lobbying.clear();
         refresh_tolls(ctx);
+        review_names(ctx);
         Ok(())
     }
 }

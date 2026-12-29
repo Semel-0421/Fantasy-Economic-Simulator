@@ -147,7 +147,7 @@ fn an_older_save_pays_its_open_quarter_whole() {
     bytes.truncate(bytes.len() - tail.len());
     let mut older = ContractTable::default();
     let mut reader = DotNetReader::new(&bytes);
-    older.read(&mut reader, table.version() - 1).unwrap();
+    older.read(&mut reader, 16).unwrap();
     *firm.world.get_mut::<ContractTable>() = older;
     assert_eq!(firm.close().1, due(PROFITS.iter().sum()));
 }

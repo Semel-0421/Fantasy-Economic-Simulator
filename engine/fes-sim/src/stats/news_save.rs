@@ -7,7 +7,8 @@ wire_enum!(ArticleKind {
     0 => StateDecision, 1 => Contract, 2 => Bankruptcy, 3 => FraudDetected,
     4 => OfficeRelease, 5 => Disclosure, 6 => RedFlag, 7 => FraudRumour, 8 => ContractBroken,
     9 => Debasement, 10 => RecoinageStarted, 11 => RecoinageCompleted, 12 => StandardCoinChanged,
-    13 => EmergencyStarted, 14 => EmergencyEnded,
+    13 => EmergencyStarted, 14 => EmergencyEnded, 15 => NodeFinished, 16 => PatentKept,
+    17 => RightSold, 18 => EraEntered,
 });
 wire_struct!(NewsSignal { continent: i32, subject: Option<i32>, kind: ArticleKind, nation: Option<i32> });
 wire_struct!(Article {
@@ -25,8 +26,8 @@ pub(super) fn read_press(r: &mut Reader, world: &WorldState) -> Result<Newspaper
     let groups = world.try_get::<GroupTable>().map_or(0, GroupTable::count);
     let nations = world.try_get::<PurseState>().map_or(0, |p| p.nation_count);
     let nation_valid = |kind: ArticleKind, nation: Option<i32>| match nation {
-        Some(n) => kind.of_money() && in_range(n, nations),
-        None => !kind.of_money() || kind == ArticleKind::StandardCoinChanged,
+        Some(n) => kind.of_nation() && in_range(n, nations),
+        None => !kind.of_nation() || kind == ArticleKind::StandardCoinChanged,
     };
     let subject_valid = |g: Option<i32>| g.is_none_or(|g| in_range(g, groups));
     if press.pending.iter().any(|s| {
@@ -102,6 +103,10 @@ fn article_kinds_keep_their_wire_numbers() {
         StandardCoinChanged,
         EmergencyStarted,
         EmergencyEnded,
+        NodeFinished,
+        PatentKept,
+        RightSold,
+        EraEntered,
     ];
     let bytes = |write: &dyn Fn(&mut Writer) -> io::Result<()>| {
         let mut w = Writer::new(Vec::new());

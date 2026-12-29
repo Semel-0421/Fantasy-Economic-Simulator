@@ -1,18 +1,36 @@
-//! Section `agents.research`: what each nation has found out, and who may use it (era change
-//! R1, R2). In code a node of the tree is a `tech`, since a node is a place.
-use crate::world::{Component, WorldState};
+//! Section `agents.research`: what each nation has found out, who works on the rest, and who may
+//! use it (era change R1 to R6). In code a node of the tree is a `tech`, since a node is a place.
+use crate::agents::eras::EraCtx;
+use crate::agents::GroupTable;
+use crate::context::SimContext;
+use crate::error::SimError;
+use crate::pipeline::{sim_order, SimPhase, System};
+use crate::world::{Component, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{FacilityDef, Method};
 use fes_data::research::TechId;
 
+mod houses;
 mod tree;
-pub use tree::ResearchTree;
+pub(crate) use houses::{extra_permille, NewHouse, NoHouse};
+pub use houses::{Aim, House, Project, ResearchHouses};
+pub use tree::{Bar, Giver, ResearchTree};
 
 /// Version 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Research {
     pub tree: ResearchTree,
+    pub houses: ResearchHouses,
+}
+
+impl Research {
+    pub fn at_start(db: &GameDatabase, nations: usize) -> Self {
+        Self {
+            tree: ResearchTree::at_start(db, nations),
+            houses: ResearchHouses::default(),
+        }
+    }
 }
 
 impl Component for Research {
@@ -26,11 +44,102 @@ impl Component for Research {
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         self.tree.write(w);
+        self.houses.write(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
-        self.tree.read(r)
+        self.tree.read(r)?;
+        self.houses.read(r)
     }
+}
+
+/// Refuses a loaded section that names a group, a place or a node the world does not have.
+pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
+    let Some(research) = ctx.world.try_get::<Research>() else {
+        return Ok(());
+    };
+    let (db, nodes) = (&ctx.services.database, ctx.services.get::<NodeTable>());
+    let groups = ctx.world.get::<GroupTable>().count() as i32;
+    let is_sound = |(&(owner, _), house): (&(i32, u8), &House)| {
+        let aim = house.project.as_ref().map(|project| project.aim);
+        let known = match aim {
+            Some(Aim::Node(tech)) => usize::from(tech) < db.techs().len(),
+            _ => true,
+        };
+        known && owner < groups && (house.node as usize) < nodes.count()
+    };
+    let is_sound = research.tree.last_group() < groups && research.houses.rows.iter().all(is_sound);
+    let error = || SimError::Invalid("invalid saved research".into());
+    is_sound.then_some(()).ok_or_else(error)
+}
+
+/// A nation finished a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NodeFinished {
+    pub nation: i32,
+    pub tech: TechId,
+}
+
+/// A nation finished half the nodes of an era.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct EraEntered {
+    pub nation: i32,
+    pub era: u8,
+}
+
+pub struct ResearchSystem;
+
+impl System for ResearchSystem {
+    fn id(&self) -> &'static str {
+        "agents.research"
+    }
+
+    fn phase(&self) -> SimPhase {
+        SimPhase::Finance
+    }
+
+    fn order(&self) -> i32 {
+        sim_order::LATE + 4
+    }
+
+    fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let turn = ctx.turn();
+        let ctx = &mut EraCtx::of(ctx);
+        let config = &ctx.services.database.config;
+        if !ctx.services.database.techs().is_empty() {
+            ResearchHouses::work(ctx.world, config, turn);
+            finish_full_bars(ctx, turn);
+            ResearchHouses::close_idle(ctx.world, &config.research, turn);
+        }
+        Ok(())
+    }
+}
+
+/// Finishes every full bar whose turn has come; one may open the next.
+fn finish_full_bars(ctx: &mut EraCtx, turn: i32) {
+    let db = &ctx.services.database;
+    let tree = |ctx: &EraCtx| ctx.world.get::<Research>().tree.next_full(db);
+    while let Some((nation, tech)) = tree(ctx) {
+        let era = db.techs()[usize::from(tech)].era;
+        let tree = &mut ctx.world.get_mut::<Research>().tree;
+        let was_in = tree.entered(db, nation, era);
+        tree.finish(nation, tech, turn);
+        let is_in = tree.entered(db, nation, era);
+        ResearchHouses::end_projects(ctx.world, nation, tech, turn);
+        ctx.events.publish(NodeFinished { nation, tech });
+        if is_in && !was_in {
+            ctx.events.publish(EraEntered { nation, era });
+        }
+    }
+}
+
+/// A group that closes leaves its points in nobody's name, and its houses.
+pub fn group_ended(world: &mut WorldState, group: i32) {
+    let research = world.get_mut::<Research>();
+    research.tree.forget_giver(Giver::Group(group));
+    research.houses.rows.retain(|&(owner, _), _| owner != group);
 }
 
 /// On what terms an owner uses a finished node.

@@ -1,0 +1,170 @@
+//! The research houses of the player's company (era change C4).
+use super::facility::player_company;
+use super::support::{check, fail, fail_code};
+use super::{Command, CommandResult, RejectCode};
+use crate::agents::private_banks::postal::nation_at;
+use crate::agents::research::{extra_permille, Aim, House, NewHouse, NoHouse, Project, Research};
+use crate::agents::GroupTable;
+use crate::context::SimContext;
+use crate::stats::{transfer, Account, TransferKind};
+
+/// Builds a research house where the company is at home.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundResearchHouse;
+
+/// Builds another level of a house.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RaiseResearchHouse {
+    pub slot: u8,
+}
+
+/// Puts an idle house to work for 1, 2, 4 or 8 years.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartResearch {
+    pub slot: u8,
+    pub aim: Aim,
+    pub years: u8,
+}
+
+/// Breaks a project off: its points stay, what a full term gives on top is lost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StopResearch {
+    pub slot: u8,
+}
+
+/// The player's company; -1 for none, which has no house.
+fn company(ctx: &SimContext) -> i32 {
+    player_company(ctx.world.get::<GroupTable>())
+}
+
+fn house(ctx: &SimContext, slot: u8) -> Result<&House, CommandResult> {
+    let houses = &ctx.world.get::<Research>().houses;
+    let house = houses.rows.get(&(company(ctx), slot));
+    house.ok_or_else(|| fail("The company has no such research house."))
+}
+
+fn house_mut(ctx: &mut SimContext, slot: u8) -> &mut House {
+    let key = (company(ctx), slot);
+    let houses = &mut ctx.world.get_mut::<Research>().houses;
+    houses.rows.get_mut(&key).expect("validated")
+}
+
+/// Whether the company holds the coins now.
+fn can_pay(ctx: &SimContext, cost: i64) -> CommandResult {
+    match Account::Group(company(ctx)).spendable(&ctx.world) {
+        Some(cash) if cash >= cost => CommandResult::Ok,
+        _ => fail_code(RejectCode::NoFunds, &[], "The company has not enough cash."),
+    }
+}
+
+impl FoundResearchHouse {
+    fn quote(ctx: &SimContext) -> Result<NewHouse, CommandResult> {
+        let company = company(ctx);
+        if company < 0 {
+            return Err(fail("The player has no company."));
+        }
+        let house = NewHouse::quote(&ctx.world, &ctx.services, company);
+        house.map_err(|why| {
+            fail(match why {
+                NoHouse::NoResearch => "There is no research in this world.",
+                NoHouse::NoOwner => "The company is at home in no nation.",
+                NoHouse::Enough => "The company has all the research houses it may have.",
+                NoHouse::NoPlot => "There is no free plot where the company is at home.",
+            })
+        })
+    }
+}
+
+impl Command for FoundResearchHouse {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        match Self::quote(ctx) {
+            Ok(house) => can_pay(ctx, house.cost()),
+            Err(refusal) => refusal,
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let turn = ctx.turn();
+        let house = Self::quote(ctx).expect("validated");
+        house.build(&mut ctx.world, turn);
+    }
+}
+
+impl Command for RaiseResearchHouse {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        match house(ctx, self.slot).map(|house| house.raise_cost(&ctx.services.database.config)) {
+            Ok(Some(cost)) => can_pay(ctx, cost),
+            Ok(None) => fail("The research house has its last level."),
+            Err(refusal) => refusal,
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let owner = Account::Group(company(ctx));
+        let config = &ctx.services.database.config;
+        let house = house(ctx, self.slot).expect("validated");
+        let cost = house.raise_cost(config).expect("validated");
+        let builders = Account::Households(house.node);
+        transfer(
+            &mut ctx.world,
+            owner,
+            builders,
+            cost,
+            TransferKind::Construction,
+        );
+        house_mut(ctx, self.slot).level += 1;
+    }
+}
+
+impl StartResearch {
+    fn refusal(&self, ctx: &SimContext, house: &House) -> Option<&'static str> {
+        let db = &ctx.services.database;
+        let nation = nation_at(&ctx.world, house.node);
+        let is_open = match self.aim {
+            Aim::Node(tech) => {
+                usize::from(tech) < db.techs().len()
+                    && ctx.world.get::<Research>().tree.open(db, nation, tech)
+            }
+            // Comes with the levels of quality (Task 18).
+            Aim::Quality(_) => false,
+        };
+        let rules = &db.config.research;
+        if house.project.is_some() {
+            Some("The research house is at work.")
+        } else if extra_permille(rules, self.years).is_none() {
+            Some("A project runs for 1, 2, 4 or 8 years.")
+        } else if !is_open || rules.points_a_week == 0 {
+            Some("The nation cannot work on this now.")
+        } else {
+            None
+        }
+    }
+}
+
+impl Command for StartResearch {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        match house(ctx, self.slot) {
+            Ok(house) => check(self.refusal(ctx, house)),
+            Err(refusal) => refusal,
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        house_mut(ctx, self.slot).project = Some(Project::new(self.aim, self.years));
+    }
+}
+
+impl Command for StopResearch {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        match house(ctx, self.slot) {
+            Ok(house) if house.project.is_some() => CommandResult::Ok,
+            Ok(_) => fail("The research house has no project."),
+            Err(refusal) => refusal,
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let turn = ctx.turn();
+        house_mut(ctx, self.slot).end_project(turn);
+    }
+}

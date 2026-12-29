@@ -13,7 +13,7 @@ use crate::agents::groups::{
 };
 use crate::agents::investment::{output_scale, repurpose_cost};
 use crate::agents::production::lines::first_source;
-use crate::agents::recipe_profit::{AidUse, RecipeSite, Terms};
+use crate::agents::recipe_profit::{AidUse, RecipeSite, RunSales, Terms};
 use crate::agents::research::usable;
 use crate::agents::{BondOffers, CreditStats, FacilityTable, GroupTable, PurseState};
 use crate::clock::{SimClock, WEEKS_PER_YEAR};
@@ -119,10 +119,10 @@ fn used_at(plan: Fx, min_plan: Fx, sells: Fx) -> Fx {
     }
 }
 
-/// The share of its capacity that makes, at `new_qty` a run, what `used` of it makes at `old_qty`.
-fn same_units(used: Fx, old_qty: i32, new_qty: i32) -> Fx {
-    let sold = i64::from(old_qty) * used.raw();
-    Fx::min(Fx::ONE, Fx::from_raw(sold / i64::from(new_qty).max(1)))
+/// The share of its capacity that makes, at `quantity` a run, what sells today: `sold` in raw Fx
+/// of units.
+fn same_units(sold: i64, quantity: i32) -> Fx {
+    Fx::min(Fx::ONE, Fx::from_raw(sold / i64::from(quantity).max(1)))
 }
 
 /// Whether a gain of so much a week pays `cost` back in the years its owner allows.
@@ -217,24 +217,53 @@ struct Choice {
     change: Result<MethodChange, Wish>,
 }
 
-/// The recipe a workshop runs, where it sells and the share of its capacity it uses there.
-struct Today<'a> {
-    recipe: &'a RecipeDef,
-    site: RecipeSite<'a>,
-    used: Fx,
+/// The share of its capacity a workshop uses by a method, and what sells of its runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Use {
+    share: Fx,
+    sales: RunSales,
 }
 
-impl Today<'_> {
-    /// The units of `good` in any grade that a run brings to a market that takes them.
-    fn sells(&self, good: GoodId) -> i32 {
-        units_of(self.site.lines_that_sell(self.recipe), good)
+impl Use {
+    /// It runs for the machine or for the rest, whichever its market takes more of.
+    fn greater([machine, rest]: [Fx; 2]) -> Self {
+        Self {
+            share: machine.max(rest),
+            sales: RunSales::by_use(machine, rest),
+        }
+    }
+
+    fn at_most(self, share: Fx) -> Self {
+        Self {
+            share: Fx::min(self.share, share),
+            ..self
+        }
     }
 }
 
-/// The units of `good` in any grade in these lines.
-fn units_of<'r>(lines: impl IntoIterator<Item = &'r RecipeLine>, good: GoodId) -> i32 {
+/// The recipe a workshop runs, where it sells and how much of its capacity it uses there.
+struct Today<'a> {
+    recipe: &'a RecipeDef,
+    site: RecipeSite<'a>,
+    used: Use,
+}
+
+impl Today<'_> {
+    /// The units of `good` in any grade that it sells for a run at full capacity, in raw Fx.
+    fn sells(&self, good: GoodId) -> i64 {
+        let Use { share, sales } = self.used;
+        let lines = self.site.lines_that_sell(self.recipe, sales);
+        let alike = lines.filter(|(line, _)| line.good.base_index() == good.base_index());
+        let sold =
+            |(line, part): (&RecipeLine, Fx)| i64::from(line.quantity) * (share * part).raw();
+        alike.map(sold).sum()
+    }
+}
+
+/// The units of `good` in any grade that a run of `recipe` makes.
+fn units_of(recipe: &RecipeDef, good: GoodId) -> i32 {
     let alike = |line: &&RecipeLine| line.good.base_index() == good.base_index();
-    let lines = lines.into_iter().filter(alike);
+    let lines = recipe.outputs.iter().filter(alike);
     lines.map(|line| line.quantity).sum()
 }
 
@@ -338,8 +367,12 @@ impl<'a> Look<'a> {
     fn today(&self) -> Today<'a> {
         let recipe = self.recipe();
         let site = RecipeSite::after_change((self.world, self.services), (self.f, recipe));
-        let plan = site.plan(recipe).unwrap_or(Fx::ZERO);
-        let used = used_at(plan, self.min_plan(), plan);
+        let plans = [site.asked_plan(recipe), site.rest_plan(recipe)];
+        let used = plans.map(|plan| {
+            let plan = plan.unwrap_or(Fx::ZERO);
+            used_at(plan, self.min_plan(), plan)
+        });
+        let used = Use::greater(used);
         Today { recipe, site, used }
     }
 
@@ -349,7 +382,7 @@ impl<'a> Look<'a> {
             return 0;
         }
         let era = self.world.get::<FacilityTable>().method[self.f];
-        let used = Fx::min(today.used, self.right_covers(era));
+        let used = today.used.at_most(self.right_covers(era));
         self.gain(&today.site, today.recipe, used)
     }
 
@@ -358,30 +391,40 @@ impl<'a> Look<'a> {
         let recipe = &self.services.database.recipes[method.recipe];
         let site = RecipeSite::after_change((self.world, self.services), (self.f, recipe));
         let used = self.used_by(recipe, &site, today);
-        self.gain(&site, recipe, Fx::min(used, self.right_covers(method.era)))
+        self.gain(&site, recipe, used.at_most(self.right_covers(method.era)))
     }
 
-    /// The share of its capacity it would use by another recipe: where the market does not take
-    /// what its makers make, it sells the units of today and no more. A machine nobody makes there
-    /// has no plan to go by: the market itself must ask for it.
-    fn used_by(&self, recipe: &RecipeDef, site: &RecipeSite, today: &Today) -> Fx {
+    /// What it would use by another recipe: where the market does not take what its makers make, it
+    /// sells the units of today and no more. A machine nobody makes there has no plan to go by: the
+    /// market itself must ask for it.
+    fn used_by(&self, recipe: &RecipeDef, site: &RecipeSite, today: &Today) -> Use {
         let scale = output_scale(self.level, &self.services.database.config);
         let is_unasked = site.is_first_maker(recipe) && !site.is_asked_for(recipe, scale);
-        let used = site.plan(recipe).zip(site.asked_for(recipe));
-        used.map_or(Fx::ZERO, |(plan, good)| {
-            let plan = if is_unasked { Fx::ZERO } else { plan };
-            let (sold, made) = (today.sells(good), units_of(&recipe.outputs, good));
-            let sells = same_units(today.used, sold, made);
-            used_at(plan, self.min_plan(), sells)
-        })
+        let asked = |plan| if is_unasked { Fx::ZERO } else { plan };
+        let used = |(plan, good): (Option<Fx>, Option<GoodId>)| {
+            plan.zip(good).map_or(Fx::ZERO, |(plan, good)| {
+                let sells = same_units(today.sells(good), units_of(recipe, good));
+                used_at(plan, self.min_plan(), sells)
+            })
+        };
+        let first = recipe.outputs.first().map(|line| line.good);
+        let goods = [
+            (site.asked_plan(recipe).map(asked), site.asked_for(recipe)),
+            (site.rest_plan(recipe), first),
+        ];
+        Use::greater(goods.map(used))
     }
 
     fn min_plan(&self) -> Fx {
         self.services.database.config.investment_min_plan
     }
 
-    fn gain(&self, site: &RecipeSite, recipe: &RecipeDef, used: Fx) -> i64 {
-        site.gain_at(self.def, recipe, (self.level, used), self.terms)
+    fn gain(&self, site: &RecipeSite, recipe: &RecipeDef, used: Use) -> i64 {
+        let terms = Terms {
+            sales: used.sales,
+            ..self.terms
+        };
+        site.gain_at(self.def, recipe, (self.level, used.share), terms)
     }
 
     /// The recipe it runs.

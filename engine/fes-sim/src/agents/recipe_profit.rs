@@ -27,10 +27,55 @@ pub enum AidUse {
     Never,
 }
 
+/// How much of what a run makes of a good finds buyers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Sells {
+    part: Fx,
+    /// Only while less than some weeks of it lie unsold.
+    needs_room: bool,
+}
+
+/// What a maker of machines sells of a run: of the machine and of the rest (era change N3). Other
+/// recipes sell all they make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunSales {
+    machine: Sells,
+    rest: Sells,
+}
+
+impl RunSales {
+    /// As a founder counts: the machine whole, and the rest while its market has room.
+    pub const FOUNDED: Self = Self {
+        machine: Sells {
+            part: Fx::ONE,
+            needs_room: false,
+        },
+        rest: Sells {
+            part: Fx::ONE,
+            needs_room: true,
+        },
+    };
+
+    /// Of a maker whose market takes these shares of its capacity: it runs for the greater, and the
+    /// other sells no more than its own share, while its market has room.
+    pub fn by_use(machine: Fx, rest: Fx) -> Self {
+        let share = machine.max(rest);
+        let of_run = |used: Fx| Sells {
+            part: if used == share { Fx::ONE } else { used / share },
+            needs_room: used < share,
+        };
+        Self {
+            machine: of_run(machine),
+            rest: of_run(rest),
+        }
+    }
+}
+
 /// What an owner counts on beside the prices of the place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Terms {
     pub aids: AidUse,
+    pub sales: RunSales,
     /// What it owes of the usual worth of all it makes.
     pub royalty_permille: i64,
 }
@@ -38,6 +83,7 @@ pub struct Terms {
 impl Terms {
     pub const PLAIN: Self = Self {
         aids: AidUse::Best,
+        sales: RunSales::FOUNDED,
         royalty_permille: 0,
     };
 }
@@ -137,11 +183,11 @@ impl<'a> RecipeSite<'a> {
         let cap = cap.unwrap_or(QualityGrade::Best);
         let mut output = 0i64;
         let mut gap = 0i64;
-        for line in self.lines_that_sell(recipe) {
+        for (line, part) in self.lines_that_sell(recipe, terms.sales) {
             let price = self.sold_at.net_price(self.node, line.good);
-            output += i64::from(line.quantity) * price;
+            output += part.mul_int(i64::from(line.quantity) * price);
             let usual = markets.good_usual_price[line.good.0 as usize];
-            let made = i64::from(line.quantity) * i64::from(usual);
+            let made = part.mul_int(i64::from(line.quantity) * i64::from(usual));
             output -= config.facility_output_wage.mul_int(made);
             output -= made * terms.royalty_permille / 1000;
             if line.good.grade() < cap {
@@ -149,7 +195,8 @@ impl<'a> RecipeSite<'a> {
                     .facility_aided_grade_up
                     .mul_int(i64::from(line.quantity));
                 let higher = GoodId(line.good.0 + 1);
-                gap += moved * (self.sold_at.net_price(self.node, higher) - price);
+                let more = self.sold_at.net_price(self.node, higher) - price;
+                gap += part.mul_int(moved * more);
             }
         }
         let unaided = match recipe.aid_kind {
@@ -186,12 +233,13 @@ impl<'a> RecipeSite<'a> {
         let is_first = |line: &RecipeLine| {
             let market = self.sold_at.find(self.node, line.good);
             let forecast = self.world.get::<DemandForecast>();
-            market.is_some_and(|(_, cell, _)| forecast.plan_there(self.db, cell, made_by).is_none())
+            let asked = |(_, cell, _)| forecast.asked_there(self.db, cell, made_by);
+            market.is_some_and(|market| asked(market).is_none())
         };
         self.db.machine_made(made_by).is_some() && recipe.outputs.first().is_some_and(is_first)
     }
 
-    /// The outputs `recipe` is run for: the machine alone where it makes one (era change N3).
+    /// The outputs `recipe` is founded for: the machine alone where it makes one (era change N3).
     fn lines_asked<'r>(&self, recipe: &'r RecipeDef) -> impl Iterator<Item = &'r RecipeLine> {
         let machine = self.db.machine_output(recipe.index as usize);
         let lines = recipe.outputs.iter().enumerate();
@@ -200,40 +248,56 @@ impl<'a> RecipeSite<'a> {
             .map(|(_, line)| line)
     }
 
-    /// The outputs a run brings coins for: what is asked for, and what else a maker of machines
-    /// makes while its market has room.
+    /// The outputs a run brings coins for, each with the part of it that sells.
     pub fn lines_that_sell<'r>(
         &'r self,
         recipe: &'r RecipeDef,
-    ) -> impl Iterator<Item = &'r RecipeLine> + 'r {
+        sales: RunSales,
+    ) -> impl Iterator<Item = (&'r RecipeLine, Fx)> + 'r {
         let machine = self.db.machine_output(recipe.index as usize);
         let lines = recipe.outputs.iter().enumerate();
-        let sells = move |&(i, line): &(usize, &RecipeLine)| {
-            machine.is_none_or(|machine| machine == i) || self.has_room_for(line, Fx::ONE)
-        };
-        lines.filter(sells).map(|(_, line)| line)
+        lines.filter_map(move |(i, line)| {
+            let Sells { part, needs_room } = match machine {
+                None => return Some((line, Fx::ONE)),
+                Some(machine) if machine == i => sales.machine,
+                Some(_) => sales.rest,
+            };
+            (!needs_room || self.has_room_for(line, Fx::ONE)).then_some((line, part))
+        })
     }
 
-    /// The good `recipe` is run for.
+    /// The good `recipe` is founded for.
     pub fn asked_for(&self, recipe: &RecipeDef) -> Option<GoodId> {
         self.lines_asked(recipe).next().map(|line| line.good)
     }
 
-    /// The share of its capacity that the forecast plans for a maker of `recipe`, at the market of
-    /// its first output; `None` when it has none.
-    pub fn plan(&self, recipe: &RecipeDef) -> Option<Fx> {
+    /// The share of its capacity that the forecast plans for a maker of `recipe` by what it is
+    /// founded for, at the market of its first output; `None` when it has none.
+    pub fn asked_plan(&self, recipe: &RecipeDef) -> Option<Fx> {
+        self.planned(recipe, DemandForecast::asked_plan)
+    }
+
+    /// `asked_plan` by what `recipe` sells there beside a machine.
+    pub fn rest_plan(&self, recipe: &RecipeDef) -> Option<Fx> {
+        self.planned(recipe, DemandForecast::rest_plan)
+    }
+
+    fn planned(
+        &self,
+        recipe: &RecipeDef,
+        by: impl Fn(&DemandForecast, &GameDatabase, usize, usize) -> i64,
+    ) -> Option<Fx> {
         let Some(line) = recipe.outputs.first() else {
             return Some(Fx::ONE);
         };
         let (_, cell, _) = self.sold_at.find(self.node, line.good)?;
-        let forecast = self.world.get::<DemandForecast>();
-        let plan = forecast.plan_of(self.db, cell, recipe.index as usize);
+        let plan = by(self.world.get(), self.db, cell, recipe.index as usize);
         Some(Fx::from_raw(plan))
     }
 
-    /// Whether the forecast plans enough of `recipe`.
+    /// Whether the forecast plans enough of what `recipe` is founded for.
     fn is_planned(&self, recipe: &RecipeDef) -> bool {
-        let plan = self.plan(recipe);
+        let plan = self.asked_plan(recipe);
         plan.is_some_and(|plan| plan >= self.db.config.investment_min_plan)
     }
 

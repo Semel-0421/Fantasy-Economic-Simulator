@@ -318,23 +318,25 @@ fn a_plan_of_no_recipe_or_market_is_refused() {
     let place = Place::baking(ERAS, &["bakery"]);
     let cells = place.markets().cell_count() as i32;
     let recipes = db(&place.sim).recipes.len() as u32;
-    let load = |(key, plan, used)| {
+    let load = |(key, asked, rest, used)| {
         loads(&place, |world| {
             let forecast = world.get_mut::<DemandForecast>();
-            forecast.by_recipe = [(key, RecipePlan { plan, used })].into();
+            forecast.by_recipe = [(key, RecipePlan { asked, rest, used })].into();
         })
     };
     let last = (cells - 1, recipes - 1);
-    assert!(load((last, 0, 0)));
-    assert!(load((last, Fx::ONE_RAW, Fx::ONE_RAW)));
+    assert!(load((last, 0, 0, 0)));
+    assert!(load((last, Fx::ONE_RAW, Fx::ONE_RAW, Fx::ONE_RAW)));
     let damaged = [
-        ((cells, 0), 0, 0),
-        ((-1, 0), 0, 0),
-        ((0, recipes), 0, 0),
-        (last, -1, 0),
-        (last, 0, -1),
-        (last, Fx::ONE_RAW + 1, 0),
-        (last, 0, Fx::ONE_RAW + 1),
+        ((cells, 0), 0, 0, 0),
+        ((-1, 0), 0, 0, 0),
+        ((0, recipes), 0, 0, 0),
+        (last, -1, 0, 0),
+        (last, 0, -1, 0),
+        (last, 0, 0, -1),
+        (last, Fx::ONE_RAW + 1, 0, 0),
+        (last, 0, Fx::ONE_RAW + 1, 0),
+        (last, 0, 0, Fx::ONE_RAW + 1),
     ];
     for row in damaged {
         assert!(!load(row), "{row:?}");

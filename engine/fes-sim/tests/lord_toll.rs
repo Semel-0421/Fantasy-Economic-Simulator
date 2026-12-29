@@ -7,7 +7,7 @@ use crate::common::metals::set_turn;
 use crate::metals_purchases::{crown, slack_market, Crown};
 use crate::walk::Traveller;
 use fes_core::QualityGrade::Mid;
-use fes_core::{DetRandom, Fx, RouteTerrain, WorldLevel};
+use fes_core::{DetRandom, Fx, GoodId, RouteTerrain, WorldLevel};
 use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::dispositions::{Dispositions, Ruling};
 use fes_sim::agents::groups::KIND_COMPANY;
@@ -24,7 +24,7 @@ use fes_sim::agents::{
 use fes_sim::commands::travel::Travel;
 use fes_sim::commands::Command;
 use fes_sim::economy::fiscal::{week_receipts, Fiscal};
-use fes_sim::economy::HouseholdState;
+use fes_sim::economy::{HouseholdState, MarketStore};
 use fes_sim::replay_services::service_checks;
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::testing::run_alone;
@@ -691,6 +691,44 @@ fn the_crown_takes_no_metal_for_the_lords_part() {
         assert_eq!(paid, [part], "a floor of {permille}");
         assert_eq!(crown.wallet(), floor + 6_000);
     }
+}
+
+/// The crown's metal takes the wallet down to the lord's part; the subsidies paid after it take
+/// nothing out of that.
+#[test]
+fn no_subsidy_comes_out_of_the_lords_part() {
+    let mut crown = crown(&[
+        "mint.wallet_floor_permille,0",
+        "bank.state_reserve_target_permille,0",
+        "state.subsidy_share_permille,1000",
+    ]);
+    crown.set_gap(400_000);
+    crown.stage(&[(Mid, 40)]);
+    crown.set_excess(30 * 8_000 + 90_000);
+    assert_eq!(crown.wallet(), crown.excess(), "no target");
+    let house = take_in_a_nobles_land(&mut crown, 300_000);
+    let base = |&good: &i32| GoodId(good).base_index();
+    let before = crown.goods_made_before_the_mine();
+    let before: BTreeSet<i32> = before.iter().map(base).collect();
+    let world = &mut crown.sim.context_mut().world;
+    let goods = 0..world.get::<MarketStore>().good_base_price.len() as i32;
+    let policy = |good| SubsidyPolicy {
+        nation: crown.nation as i32,
+        good,
+        end_year: 9_999,
+    };
+    let after = goods.filter(|good| !before.contains(&base(good)));
+    world.get_mut::<DevelopmentState>().subsidies = after.map(policy).collect();
+    crown.produce();
+    assert_eq!(crown.paid(), 30 * 8_000);
+    assert_eq!(crown.wallet(), 90_000);
+    let development = crown.sim.world().get::<DevelopmentState>();
+    let left = development.subsidy_left[crown.nation];
+    assert_eq!(left, 30 * 8_000 / 52, "a subsidy was open");
+    run_alone(&mut TollParts, crown.sim.context_mut()).unwrap();
+    let paid = parts(crown.sim.world().journal.records());
+    let part = (wallet(crown.nation), Account::Noble(house), 90_000);
+    assert_eq!(paid, [part]);
 }
 
 #[test]

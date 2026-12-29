@@ -83,3 +83,12 @@ Built on `1275d426` (Task 6 with R9 and R11). Section `agents.local_rule` stays 
 **Checks:** `lord_toll` 26, `metals_purchases`, the aid tests and the sites tests of the library: 73 run, 73 passed. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.
 
 One of these, `aid_tests::a_blocked_destination_gets_no_grant_serial_and_forked`, was red on the work branch before this repair and is green on the review head. The rule stands: a field is worked whatever room the shelves have (`is_seasonal(f) || has_output_room`), and in the sample world of the branch a farm happens to need a tool in that week. The test now leaves the fields without coins. That is a commit of its own, which the review head does not need.
+
+## After the third review
+
+- **The production job never sees the unpaid parts.** `TakenColumns::take` takes them off each nation's reserve and `restore` adds the same figures again, so no payment of the job can reach them: neither the metal nor an aid grant nor a product subsidy. `hold_back` is gone, and `crown_shares`, which reads the world, takes the wallet less the parts. `open_subsidies` is as it was. Never more is held than the treasury has, so no reserve goes below 0.
+- **The other user of these columns** is `seed::with_job` (seed for the fields, tools for machines). It takes nothing out of a treasury, and it also runs in Finance, when the parts are paid but `toll_week` still stands. It therefore holds nothing back.
+- New test in `lord_toll`: `no_subsidy_comes_out_of_the_lords_part`. With a floor and a target of 0 the crown buys metal for 240,000 coins and keeps the 90,000 of the lord; before the repair the subsidies of the week left 85,385. That sum is exact, so what is taken off comes back whole.
+- `metals_purchases.rs`: `goods_made_before_the_mine` is open to `lord_toll`. No assertion changed.
+
+**Checks:** `lord_toll`, `metals_purchases`, the aid tests, the tests of the production job and of the seed: 152 run, 152 passed. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.

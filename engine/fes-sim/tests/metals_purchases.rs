@@ -246,7 +246,7 @@ impl Crown {
     }
 
     /// What the nation's own facilities that produce before the mine make.
-    fn goods_made_before_the_mine(&self) -> BTreeSet<i32> {
+    pub fn goods_made_before_the_mine(&self) -> BTreeSet<i32> {
         let db = &self.sim.context().services.database;
         let facilities = self.sim.world().get::<FacilityTable>();
         let floats = &self.sim.world().get::<PurseState>().node_float;

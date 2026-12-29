@@ -77,6 +77,7 @@ mod lord_relief;
 mod lord_toll;
 mod lord_works;
 mod map_view_tags;
+mod mark_on_the_shelf;
 mod market_reach;
 mod merchant_exits;
 mod merchant_facility_demand;

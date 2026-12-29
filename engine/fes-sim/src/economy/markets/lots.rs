@@ -179,7 +179,7 @@ impl MarketStore {
         true
     }
 
-    /// Consigns a lot out of the player's cart, keeping its cost and receipt tag.
+    /// Consigns a lot out of the player's cart, keeping its cost, its mark and its receipt tag.
     pub(crate) fn consign_cargo(&mut self, cell: usize, owner: Account, lot: CargoLot) -> bool {
         let sequence = self.lots.next_sequence;
         if !self.consign_owned_at(cell, owner, lot.units, lot.basis, lot.basis_currency) {
@@ -187,6 +187,9 @@ impl MarketStore {
         }
         if let Some(tag) = lot.receipt {
             self.lots.receipts.insert(sequence, tag);
+        }
+        if lot.on_order {
+            self.lots.mark_last(cell);
         }
         true
     }
@@ -363,6 +366,7 @@ impl MarketStore {
             }
             if lots.entries.iter().any(|lot| {
                 lot.basis_currency
+                    .get()
                     .is_some_and(|id| !(0..nodes.continent_count()).contains(&id))
             }) {
                 return Err(SimError::Invalid(format!(
@@ -554,7 +558,7 @@ impl MarketStore {
         })
     }
 
-    /// `withdraw_owned_with_basis` as cart lots, with the receipt tags they were consigned with.
+    /// `withdraw_owned_with_basis` as cart lots, with the marks and receipt tags they came with.
     pub(crate) fn withdraw_cargo(
         &mut self,
         cell: usize,
@@ -567,6 +571,7 @@ impl MarketStore {
             .map(|lot| {
                 CargoLot::in_currency(lot.units, lot.basis, lot.basis_currency)
                     .with_receipt(tags.get(&lot.sequence).copied())
+                    .bought_on_order(lot.on_order)
             })
             .collect()
     }
@@ -671,8 +676,7 @@ impl CellLots {
         let mut custody = CellCustody::new();
         for _ in 0..length {
             let sequence = r.read_u64()?;
-            let tag = r.read_u8()?;
-            let id = r.read_i32()?;
+            let (owner, on_order) = StoredLot::read_owner(r)?;
             let units = r.read_i32()?;
             let intake_price = if version >= 7 { r.read_i32()? } else { 0 };
             let basis = if version >= 8 {
@@ -691,7 +695,6 @@ impl CellLots {
             {
                 return Err(IoError::InvalidLength);
             }
-            let owner = decode_owner(tag, id)?;
             let basis_currency = if version >= 11 && basis.is_some() {
                 InventoryBasis::read_currency(r)?
             } else {
@@ -713,7 +716,8 @@ impl CellLots {
                 units,
                 intake_price,
                 basis,
-                basis_currency,
+                basis_currency: basis_currency.into(),
+                on_order,
             });
         }
         Ok((lots, custody))
@@ -826,7 +830,8 @@ impl LotBook {
             intake_price,
             sequence,
             basis,
-            basis_currency,
+            basis_currency: basis_currency.into(),
+            on_order: false,
         });
         lots.units += units;
         self.traders.add(owner, cell);
@@ -834,6 +839,13 @@ impl LotBook {
             self.sovereign_cells.insert(cell);
         }
         true
+    }
+
+    /// The lot that came to the cell last was bought where the good was on order.
+    fn mark_last(&mut self, cell: usize) {
+        let lots = self.cells.get_mut(&cell).expect("a cell with a lot");
+        let lot = lots.entries.last_mut().expect("a cell with a lot");
+        lot.on_order = StoredLot::may_be_marked(lot.owner);
     }
 
     pub(crate) fn reserve_for_foreign_settlement(&mut self, cell: usize, owner: Account) {
@@ -1061,7 +1073,8 @@ impl LotBook {
                     units: fill.units,
                     intake_price: fill.intake_price,
                     basis: fill.basis,
-                    basis_currency: fill.basis_currency,
+                    basis_currency: fill.basis_currency.into(),
+                    on_order: fill.on_order,
                 },
             ),
         }

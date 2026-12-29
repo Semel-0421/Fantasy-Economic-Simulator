@@ -18,7 +18,7 @@ fn with_basis(
         .iter_mut()
         .enumerate()
         .filter_map(|(position, lot)| {
-            let (owner, currency) = (lot.owner, lot.basis_currency);
+            let (owner, currency) = (lot.owner, lot.basis_currency.get());
             lot.basis
                 .as_mut()
                 .map(|basis| (position, owner, currency, basis))

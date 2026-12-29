@@ -2,7 +2,7 @@
 use super::auction_title_tests::Rig;
 use super::handover_tests::{Failing, DEBT, FAILING};
 use super::*;
-use crate::agents::cargo::{warehouse_holder, PLAYER_CART};
+use crate::agents::cargo::{warehouse_holder, CargoLot, PLAYER_CART};
 use crate::agents::production::bankruptcy::{expire_warehouse_claims, go_bankrupt};
 use crate::agents::{CargoTable, OrderTable};
 use crate::commands::trade::MoveCargo;
@@ -140,6 +140,26 @@ fn a_bankrupt_players_free_lots_at_home_go_back_and_can_be_taken_out() {
     assert_eq!(rig.warehouse().0, 0);
     assert!(!matches!(rig.take_out(1), CommandResult::Ok));
     assert_eq!(cart(&rig), 1);
+}
+
+/// The facility made what it had on the shelf, so nothing of it is marked. What the player put
+/// there from the cart stays the player's, with its mark.
+#[test]
+fn only_the_players_own_lot_on_the_lost_shelf_is_marked() {
+    let mut rig = Rig::new().failing(Failing::Player);
+    let (f, cell, good, stock) = (rig.f, rig.cell, rig.good(), rig.stock());
+    let player = Account::Player(0);
+    let lot = CargoLot::new(2, cost(5)).bought_on_order(true);
+    assert!(rig.markets().consign_cargo(cell, player, lot));
+
+    go_bankrupt(rig.sim.context_mut(), f);
+
+    let cargo = rig.sim.world().get::<CargoTable>();
+    let holder = warehouse_holder(f as i32);
+    let filling = cargo.filling_quantity(holder, good);
+    assert_eq!((rig.warehouse().0, filling), (stock, stock));
+    let back = rig.markets().withdraw_cargo(cell, player, 2);
+    assert_eq!(back, [lot]);
 }
 
 #[test]

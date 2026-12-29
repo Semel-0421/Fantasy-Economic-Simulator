@@ -2,7 +2,6 @@ use super::{
     load_capacity, local_continent, player, player_may_sell, refuse, trade_check, Refusal,
 };
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
-use crate::agents::requests::RequestBoard;
 use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
 use crate::economy::markets::player_consign_room;
@@ -143,12 +142,9 @@ impl Command for WithdrawConsignment {
         let lots = markets.withdraw_cargo(cell, seller, units);
         assert_eq!(lots.iter().map(|lot| lot.units).sum::<i32>(), units);
         let pending = markets.title_units(cell, seller);
-        // A shelf keeps no mark, so goods taken off one count as bought there.
-        let board = ctx.world.get::<RequestBoard>();
-        let on_order = board.on_order(player(ctx).node, self.good);
         let cargo = ctx.world.get_mut::<CargoTable>();
         for lot in lots {
-            cargo.add_lot(PLAYER_CART, self.good, lot.bought_on_order(on_order));
+            cargo.add_lot(PLAYER_CART, self.good, lot);
         }
         ctx.events.publish(ConsignmentChanged {
             market: player(ctx).node,

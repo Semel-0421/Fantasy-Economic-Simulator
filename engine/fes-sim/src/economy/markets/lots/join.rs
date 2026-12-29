@@ -1,6 +1,7 @@
-//! One lot for what an owner delivers to a shelf in a quarter. Arrival counts by quarter: inside
-//! one the deliveries of an owner sell in the place of the first, between quarters the order of
-//! arrival stays (wholesaler design, section 2).
+//! One lot for what an owner delivers to a shelf in a quarter, and one more for the player's goods
+//! that were bought on order. Arrival counts by quarter: inside one the deliveries of an owner sell
+//! in the place of the first, between quarters the order of arrival stays (wholesaler design,
+//! section 2).
 use super::{InventoryBasis, LotBook, MarketStore, StoredLot};
 use crate::agents::merchants::exits::estate::estate_groups;
 use crate::clock::WEEKS_PER_QUARTER;
@@ -23,9 +24,11 @@ pub(crate) fn join_deliveries(ctx: &mut SimContext) {
 }
 
 impl StoredLot {
-    /// A lot without an intake price pays no storage and is no collateral: it joins only its like.
-    fn terms(&self) -> (Account, bool, Option<i32>) {
-        (self.owner, self.intake_price > 0, self.basis_currency)
+    /// A lot without an intake price pays no storage and is no collateral, and marked goods fill no
+    /// request: each joins only its like.
+    fn terms(&self) -> (Account, bool, Option<i32>, bool) {
+        let priced = self.intake_price > 0;
+        (self.owner, priced, self.basis_currency.get(), self.on_order)
     }
 
     /// The mean intake price of two lots by their units, to the nearest coin.
@@ -80,7 +83,7 @@ impl LotBook {
 
     /// Each lot of the quarter joins the first one of its owner and terms. A lot that is held,
     /// or whose owner `kept_apart` names, keeps its own entry.
-    fn join_quarter(&mut self, kept_apart: impl Fn(Account) -> bool) {
+    pub(super) fn join_quarter(&mut self, kept_apart: impl Fn(Account) -> bool) {
         let mut cells = std::mem::take(&mut self.cells);
         for (&cell, lots) in &mut cells {
             let entries = &mut lots.entries;

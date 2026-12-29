@@ -14,6 +14,8 @@ pub struct LotFill {
     pub basis: Option<InventoryBasis>,
     pub basis_currency: Option<i32>,
     pub agency: Option<ShelfCustody>,
+    /// Goods the player bought where they were on order (`CargoLot::on_order`).
+    pub on_order: bool,
 }
 
 /// The signed agency and its custodian. The lot's owner remains the consignor.
@@ -92,10 +94,50 @@ pub(super) struct StoredLot {
     pub(super) units: i32,
     pub(super) intake_price: i32,
     pub(super) basis: Option<InventoryBasis>,
-    pub(super) basis_currency: Option<i32>,
+    pub(super) basis_currency: KnownCurrency,
+    pub(super) on_order: bool,
 }
 
+/// A currency or none, in four bytes: -1 for none, as in a save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct KnownCurrency(i32);
+
+impl From<Option<i32>> for KnownCurrency {
+    fn from(currency: Option<i32>) -> Self {
+        Self(currency.unwrap_or(-1))
+    }
+}
+
+impl KnownCurrency {
+    pub(super) fn get(self) -> Option<i32> {
+        (self.0 >= 0).then_some(self.0)
+    }
+}
+
+/// The mark `on_order`, beside the owner's kind in one byte.
+const ON_ORDER: u8 = 0x80;
+
 impl StoredLot {
+    /// Only the player's goods carry a mark.
+    pub(super) fn may_be_marked(owner: Account) -> bool {
+        matches!(owner, Account::Player(_))
+    }
+
+    /// The owner and the mark out of the owner's kind and id; every other bit is refused.
+    pub(super) fn read_owner(r: &mut DotNetReader) -> Result<(Account, bool), IoError> {
+        let (kind, id) = (r.read_u8()?, r.read_i32()?);
+        let (owner, on_order) = (decode_owner(kind & !ON_ORDER, id)?, kind & ON_ORDER != 0);
+        if on_order && !Self::may_be_marked(owner) {
+            return Err(IoError::InvalidLength);
+        }
+        Ok((owner, on_order))
+    }
+
+    pub(super) fn pass_to(&mut self, owner: Account) {
+        self.owner = owner;
+        self.on_order &= Self::may_be_marked(owner);
+    }
+
     pub(super) fn write(
         self,
         custody: Option<&CellCustody>,
@@ -104,13 +146,14 @@ impl StoredLot {
     ) {
         let (tag, id) = owner_key(self.owner).expect("a real goods owner");
         w.write_u64(self.sequence).unwrap();
-        w.write_u8(tag).unwrap();
+        w.write_u8(tag | if self.on_order { ON_ORDER } else { 0 })
+            .unwrap();
         w.write_i32(id).unwrap();
         w.write_i32(self.units).unwrap();
         w.write_i32(self.intake_price).unwrap();
         InventoryBasis::write(self.basis, w);
         if self.basis.is_some() {
-            w.write_i32(self.basis_currency.unwrap_or(-1)).unwrap();
+            w.write_i32(self.basis_currency.0).unwrap();
         }
         ShelfCustody::write_lot(self.fill(custody).agency, w, version);
     }
@@ -122,10 +165,15 @@ impl StoredLot {
             units: self.units,
             intake_price: self.intake_price,
             basis: self.basis,
-            basis_currency: self.basis_currency,
+            basis_currency: self.basis_currency.get(),
             agency: custody.and_then(|entries| entries.get(&self.sequence).copied()),
+            on_order: self.on_order,
         }
     }
 }
 
 pub(super) type CellCustody = BTreeMap<u64, ShelfCustody>;
+
+#[cfg(test)]
+#[path = "record_tests.rs"]
+mod tests;

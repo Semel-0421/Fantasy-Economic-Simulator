@@ -60,6 +60,7 @@ pub mod player;
 pub(crate) mod plots;
 pub mod policy;
 pub mod policy_system;
+pub mod price_swing;
 pub mod private_banks;
 pub mod production;
 pub mod purses;

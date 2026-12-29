@@ -8,6 +8,7 @@ use super::local_rule::LocalRule;
 use super::migration::MigrationState;
 use super::migration_system::count_jobs;
 use super::policy::PolicyState;
+use super::price_swing;
 use crate::context::{Services, SimContext};
 use crate::economy::HouseholdState;
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
@@ -44,10 +45,12 @@ pub struct Discontent {
     /// By place, 0 to 1,000: how much better than the village the best town paid when the year
     /// began, as a part of its pay.
     pub pull: Vec<i32>,
+    /// By nation and base good: the mean weekly change of its prices of late (raw `Fx`).
+    pub swing: Vec<i64>,
 }
 
 impl Discontent {
-    pub fn new(state: &MigrationState) -> Self {
+    pub fn new(state: &MigrationState, swing: Vec<i64>) -> Self {
         let places = state.free_share.len();
         Self {
             figure: vec![0; places],
@@ -55,11 +58,13 @@ impl Discontent {
             wanted_seen: vec![0; places],
             free: state.all_free().collect(),
             pull: vec![0; places],
+            swing,
         }
     }
 
     fn is_sound(&self) -> bool {
-        let mut seen = self.met_seen.iter().chain(&self.wanted_seen);
+        let seen = self.met_seen.iter().chain(&self.wanted_seen);
+        let mut seen = seen.chain(&self.swing);
         let mut figures = self.figure.iter().chain(&self.pull);
         seen.all(|&sum| sum >= 0) && figures.all(|&figure| (0..=MOST as i32).contains(&figure))
     }
@@ -253,8 +258,14 @@ pub fn restless(
         .collect()
 }
 
+/// After the week's prices and consumption.
+pub(crate) fn close_week(ctx: &mut SimContext) {
+    price_swing::close_week(ctx);
+    close_quarter(ctx);
+}
+
 /// In the last week of a quarter, after its consumption.
-pub(crate) fn close_quarter(ctx: &mut SimContext) {
+fn close_quarter(ctx: &mut SimContext) {
     if !ctx.clock().is_quarter_end() || ctx.world.try_get::<Discontent>().is_none() {
         return;
     }
@@ -299,6 +310,7 @@ impl Component for Discontent {
         write_col(w, &self.wanted_seen);
         write_col(w, &self.free);
         write_col(w, &self.pull);
+        write_col(w, &self.swing);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
@@ -307,6 +319,7 @@ impl Component for Discontent {
         read_col(r, &mut self.wanted_seen)?;
         read_col(r, &mut self.free)?;
         read_col(r, &mut self.pull)?;
+        read_col(r, &mut self.swing)?;
         let sound = self.is_sound();
         sound.then_some(()).ok_or(IoError::InvalidLength)
     }

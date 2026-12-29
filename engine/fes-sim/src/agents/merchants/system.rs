@@ -19,6 +19,7 @@ use super::needs::refresh_needs;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
+use crate::agents::discontent::Discontent;
 use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::custody;
 use crate::agents::intermediation::relocation::row_is_committed;
@@ -781,6 +782,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         licensed: &ctx.world.get::<PolicyState>().licensed,
         dealer: &caches.dealer,
         node_float: &ctx.world.get::<PurseState>().node_float,
+        swing: &ctx.world.get::<Discontent>().swing,
         banks: ctx.world.get(),
         continent_index: &caches.continent_index,
         node_port: &statics.node_port,
@@ -889,7 +891,8 @@ fn job_rules(ctx: &SimContext) -> JobRules {
         hedge_floor_raw: c.hedge_floor.raw(),
         hedge_fee_raw: c.hedge_fee.raw(),
         hedge_fall_raw: c.hedge_fall.raw(),
-        hedge_chance_raw: c.hedge_fall_chance.raw(),
+        hedge_swing_factor: c.regional.hedge_swing_factor,
+        hedge_chance_max_permille: c.regional.hedge_chance_max_permille,
         guard_cost_share_raw: c.guard_cost_share.raw(),
         guard_reduction_raw: c.guard_reduction.raw(),
         insurance_premium_raw: c.insurance_premium.raw(),

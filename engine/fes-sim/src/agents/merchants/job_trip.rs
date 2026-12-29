@@ -3,6 +3,7 @@
 //! `RefundFrom`; DEC-015, DEC-026, DEC-061, DEC-095, DEC-096, DEC-099, DEC-106).
 use super::job::{u, DetailedJob};
 use super::job_coins::{job_balance, CashPreview, Limit};
+use super::job_risk::MeanChance;
 use crate::agents::intermediation::carriage::{allocate_raid_loss, load_values};
 use crate::agents::intermediation::DebtKind;
 use crate::agents::merchants::VEHICLE_PACK;
@@ -27,6 +28,8 @@ struct Load {
     total: i64,
     own: i64,
     owners: Vec<(Account, i64)>,
+    /// How likely the price of the own part falls on the way, by the value of its goods (raw).
+    fall_chance: i64,
 }
 
 /// Add a positive own value to its owner's sum.
@@ -203,22 +206,24 @@ impl DetailedJob<'_> {
         self.mark_cargo_dispatched(a);
         // Plan 3 line 290: the whole load draws encounters and prices guards; only own cargo is
         // insured or covered against a price fall.
-        let load = self.load_at(a, destination, facility);
+        let load = self.load_at(a, route, facility);
         let mut chance = self.encounter_chance(a, route, load.total);
         self.x.trip_stats[0] += 1;
         let insurer = self.buy_protection(a, (node, route), &load, &mut chance);
         if facility.is_none() {
-            self.buy_cover(a, destination, load.own, self.r.hedge_chance_raw);
+            self.buy_cover(a, destination, load.own, load.fall_chance);
         }
         self.roll_encounter(a, node, &load, chance, insurer);
     }
 
     /// The collected rows valued at the destination in the row's coins, whole and own, with the
     /// own part by legal owner (plan §2: the row, its owning group or its employer).
-    fn load_at(&self, a: usize, destination: i32, facility: Option<Account>) -> Load {
+    fn load_at(&self, a: usize, route: i32, facility: Option<Account>) -> Load {
+        let destination = self.p.route_to[u(route)];
         let (row, group) = (a as i32, self.group_of(Self::merchant(a)));
         let employer = self.s.intermediation_rows.get(&a).copied();
         let (mut total, mut owners) = (0i64, Vec::<(Account, i64)>::new());
+        let mut falls = MeanChance::default();
         for &r in &self.x.rows {
             let (holder, good) = (self.s.cargo_holder[u(r)], self.s.cargo_good[u(r)]);
             let cell = self.find_nearest_cell(destination, good);
@@ -241,6 +246,7 @@ impl DetailedJob<'_> {
                     .contract_id()
                     .and_then(|id| self.s.carriage_agencies.get(&id))
                     .map_or(own, |_| 0);
+                falls.add(insurable, self.fall_chance(a, route, good));
                 add_to(
                     &mut owners,
                     lot.title().unwrap_or(Self::merchant(a)),
@@ -255,6 +261,7 @@ impl DetailedJob<'_> {
             total: self.earn(a, destination, total),
             own: owners.iter().map(|&(_, value)| value).sum(),
             owners,
+            fall_chance: falls.mean(),
         }
     }
 

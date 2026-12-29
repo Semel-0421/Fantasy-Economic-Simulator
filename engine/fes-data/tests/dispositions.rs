@@ -87,6 +87,8 @@ fn both_files_state_every_number_of_the_dispositions() {
         "guild.first_right",
         "discontent.",
         "migration.pace",
+        "merchants.hedge_swing",
+        "merchants.hedge_chance_max",
         "partner.",
         "bank.expander",
         "bank.prudent",

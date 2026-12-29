@@ -38,7 +38,11 @@ fn bill_advance_leaves_the_banks_capital() {
 
 #[test]
 fn cover_premium_and_claim_use_bank_capital() {
-    let mut sim = build_sample(&["lod.mode,1", "merchants.hedge_chance_permille,1000"]);
+    let mut sim = build_sample(&[
+        "lod.mode,1",
+        "merchants.hedge_swing_factor,1000",
+        "merchants.hedge_chance_max_permille,1000",
+    ]);
     let (mut premiums, mut claims) = (0, 0);
     for _ in 0..104 {
         sim.step().expect("step");

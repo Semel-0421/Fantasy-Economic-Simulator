@@ -384,7 +384,6 @@ fn part7(c: &SimulationConfig, m: &mut Fields) {
     put(m, "HedgeFloor", fx_str(c.hedge_floor));
     put(m, "HedgeFee", fx_str(c.hedge_fee));
     put(m, "HedgeFall", fx_str(c.hedge_fall));
-    put(m, "HedgeFallChance", fx_str(c.hedge_fall_chance));
     put(m, "HedgeBankShare", fx_str(c.hedge_bank_share));
     put(m, "OrderExpiryWeeks", json!(c.order_expiry_weeks));
     put(m, "ForecastEnabled", json!(c.forecast_enabled));

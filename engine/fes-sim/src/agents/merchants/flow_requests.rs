@@ -37,7 +37,7 @@ struct Source {
     cell: usize,
     turns: i32,
     price: i64,
-    /// What a unit of the order leaves after the luxury tax.
+    /// What a unit of the order leaves at least after the luxury tax, in a lot of any size.
     reward: i64,
     margin_raw: i64,
     tolls: Vec<Toll>,
@@ -218,7 +218,7 @@ impl Fill<'_> {
         let price = i64::from(markets.price[cell]);
         let road = self.road(s, q, price)?;
         let toll: i64 = road.tolls.iter().map(|toll| toll.per_unit).sum();
-        let reward = q.reward - self.luxury_tax(q, q.reward).0;
+        let reward = q.reward - q.tax_of_unit(&self.ctx.world, &self.ctx.services);
         let margin_raw = ((reward - price - toll) << Fx::FRACTION_BITS) - road.unit_raw;
         if margin_raw <= 0 || margin_raw < self.pool.min_margin[n] * price {
             return None;

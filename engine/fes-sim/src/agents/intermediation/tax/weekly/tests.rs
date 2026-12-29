@@ -47,7 +47,7 @@ fn enable_allotment(
         );
 }
 
-fn reload_contract_table(world: &mut WorldState) {
+pub(super) fn reload_contract_table(world: &mut WorldState) {
     let mut writer = DotNetWriter::new(Vec::new());
     let before = world.get::<ContractTable>();
     before.write(&mut writer);
@@ -276,7 +276,7 @@ fn pending_assessment_equals_what_the_assessment_posts() {
     }
 }
 
-fn fixture(cash: i64) -> (WorldState, NodeTable) {
+pub(super) fn fixture(cash: i64) -> (WorldState, NodeTable) {
     let source = FileDataSource::new(flat_free_data_dir());
     let mut nodes = crate::world::build_nodes(
         &MapDef::load(&source).unwrap(),
@@ -301,7 +301,12 @@ fn fixture(cash: i64) -> (WorldState, NodeTable) {
     (world, nodes)
 }
 
-fn open(world: &mut WorldState, start_turn: i32, nation: i32, rate: i32) -> TaxPeriodKey {
+pub(super) fn open(
+    world: &mut WorldState,
+    start_turn: i32,
+    nation: i32,
+    rate: i32,
+) -> TaxPeriodKey {
     let key = TaxPeriodKey {
         taxpayer: Account::Group(0),
         start_turn,
@@ -319,7 +324,7 @@ fn open(world: &mut WorldState, start_turn: i32, nation: i32, rate: i32) -> TaxP
     key
 }
 
-fn enter(world: &mut WorldState, period: TaxPeriodKey, week: i32, profit: i64) {
+pub(super) fn enter(world: &mut WorldState, period: TaxPeriodKey, week: i32, profit: i64) {
     world.get_mut::<SimClock>().turn = week;
     assert!(world
         .get_mut::<ContractTable>()
@@ -349,17 +354,18 @@ fn settle_with_fee(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx) {
             budget: &mut budget,
             fee_rate,
         },
+        &RegionalRules::default(),
         crate::parallel::ForkJoin::new(1),
     )
     .unwrap();
     budget.put_back(world);
 }
 
-fn settle(world: &mut WorldState, nodes: &NodeTable) {
+pub(super) fn settle(world: &mut WorldState, nodes: &NodeTable) {
     settle_with_fee(world, nodes, Fx::ZERO);
 }
 
-fn assess_at_opening(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx) {
+pub(super) fn assess_at_opening(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx) {
     assess_closing(world, nodes, fee_rate, false);
 }
 

@@ -18,6 +18,8 @@ use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
 #[path = "transport_tests/bankruptcy_tests.rs"]
 mod bankruptcy;
+#[path = "transport_tests/carrier_ask_tests.rs"]
+mod carrier_ask;
 
 const SEED: u64 = 42;
 const FREIGHT: i64 = 1_000;

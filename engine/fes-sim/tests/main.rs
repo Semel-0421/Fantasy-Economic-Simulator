@@ -18,6 +18,7 @@ mod bank_commands;
 mod bank_types;
 mod build;
 mod bulk_carriage;
+mod carrier_record;
 mod chronicle;
 mod coin_conservation;
 mod coinage_ledger;

@@ -4,12 +4,11 @@
 use super::{
     aggregate_own_rows, blocked_row, open_carriage_rows, party_group, payroll_employer,
     prospective_room, self_carriage_bookings, self_option, AgentTable, CarrierOption,
-    CompanyCalendar, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts, Standing,
-    MODE_AUTOMATED,
+    CompanyCalendar, FreightAsk, FreshCosts, Lane, MerchantTraitTable, OutsideCosts, RowFacts,
+    Standing, MODE_AUTOMATED,
 };
 use crate::agents::PolicyState;
 use crate::probe::Counter;
-use crate::stats::Account;
 use crate::world::{NodeBanks, NodeTable};
 use crate::SimContext;
 use fes_core::{det::det_hash, DetRandom, QualityGrade};
@@ -257,15 +256,16 @@ impl SigningRows {
         self_option(ctx, &self.pass, !party, false, lane, self.by_turn)
     }
 
-    /// The outside row with the lowest freight, then row, that has room for the weekly load.
-    /// Freight comes from the run's quotes (`OutsideCosts`), priced on first need.
+    /// The lowest freight an outside row with room for the weekly load asks, and the lowest one of
+    /// them comes down to: signing ties none of them to the contract. Freight comes from the run's
+    /// quotes (`OutsideCosts`), priced on first need.
     pub(in crate::agents::contract_system) fn outside(
         &self,
         ctx: &SimContext,
         calendar: &CompanyCalendar,
         (party, lane): (i32, Lane),
         (costs, fresh): (&OutsideCosts, &mut FreshCosts),
-    ) -> Option<CarrierOption> {
+    ) -> Option<FreightAsk> {
         #[cfg(feature = "testing")]
         assert_eq!(
             calendar.returns,
@@ -304,22 +304,16 @@ impl SigningRows {
                     && holds_licence(row)
                     && prospective_room(ctx, &self.pass, row, lane.good) >= lane.units
             })
-            .filter_map(|(row, group)| {
-                Some(CarrierOption {
-                    row,
-                    carrier: Account::Group(group),
-                    cost: costs.cost(fresh, ctx, row, party, lane)?,
-                    own: false,
-                })
-            })
-            .min_by_key(|option| (option.cost, option.row))
+            .filter_map(|(row, _)| costs.cost(fresh, ctx, row, party, lane))
+            .reduce(FreightAsk::beside)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::{prospective_room, CompanyCalendar, Lane, Live};
+    use super::super::{prospective_room, CompanyCalendar, FreightAsk, Lane, Live};
     use super::SigningRows;
+    use crate::agents::dispositions::Dispositions;
     use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
     use crate::agents::groups::{GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY};
     use crate::agents::merchants::AgentTable;
@@ -329,7 +323,7 @@ mod tests {
     use fes_data::FileDataSource;
 
     #[test]
-    fn the_lazy_outside_row_is_the_first_priced_option_with_room() {
+    fn the_lazy_outside_price_is_the_lowest_of_the_options_with_room() {
         let source = FileDataSource::new(flat_free_data_dir());
         let mut sim = SimulationBuilder::from_data(&source, 1)
             .and_then(|builder| builder.build())
@@ -350,6 +344,9 @@ mod tests {
             let at = agents.add(node, OWNER_NPC, 1, MODE_AUTOMATED, 1_000);
             agents.group[at] = group;
         }
+        let types = ctx.world.get_mut::<Dispositions>();
+        types.set_style(carrier, 0);
+        types.set_style(company, 2);
         let rows = SigningRows::new(ctx, first);
         let calendar = CompanyCalendar::rebuild_in(ctx, rows.pass());
         let mut found = 0;
@@ -364,9 +361,10 @@ mod tests {
                 unit_value: 1_000,
             };
             let options = rows.options(ctx, party, lane);
-            let direct = options.iter().copied().find(|option| {
+            let fits = options.iter().filter(|option| {
                 !option.own && prospective_room(ctx, &Live, option.row, lane.good) >= lane.units
             });
+            let direct = fits.map(|option| option.ask).reduce(FreightAsk::beside);
             let costs = super::super::OutsideCosts::default();
             let mut fresh = super::super::FreshCosts::default();
             let lazy = rows.outside(ctx, &calendar, (party, lane), (&costs, &mut fresh));
@@ -374,8 +372,8 @@ mod tests {
                 lazy, direct,
                 "party {party} units {units} lane {origin}-{destination}"
             );
-            found += usize::from(lazy.is_some());
+            found += usize::from(lazy.is_some_and(|ask| ask.least < ask.asked));
         }
-        assert!(found > 0, "the fixture prices no outside row");
+        assert!(found > 0, "no outside row asks more than its least");
     }
 }

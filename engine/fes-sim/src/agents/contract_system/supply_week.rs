@@ -5,12 +5,12 @@ use super::carriage_plan::{
     carrier_options, company_return_pending, CarrierOption, CompanyCalendar, DispatchCosts, Lane,
 };
 use super::payment::{record_supply_sale, SupplyPayment};
-use super::{account, cash, mark_supply_closed, of_merchant, SupplyContractBroken};
+use super::{account, cash, mark_supply_closed, of_merchant, settled_price, SupplyContractBroken};
 use crate::agents::contracts::ContractTable;
 use crate::agents::intermediation::carriage::market_load::{
     commit_market_leg, market_leg_room, prepare_market_leg, MarketLeg,
 };
-use crate::agents::intermediation::carriage::{approved_terms, Prospect};
+use crate::agents::intermediation::carriage::{approved_terms, FreightAsk, Prospect};
 use crate::agents::intermediation::{
     CarriageTerms, Debt, DebtKind, DeliveryTerm, Settlement, SettlementStatus, SupplyDispatch,
     SupplyTerms, TitleEvent,
@@ -287,7 +287,25 @@ fn procure(ctx: &mut SimContext, row: Row, units: i32, turn: i32) -> Vec<LotFill
     lots
 }
 
-/// The first carrier option whose row has room this week, with that room.
+/// The most freight at which the carrying side gains on `units`, in its own coins.
+fn freight_worth(ctx: &SimContext, row: Row, units: i64) -> i64 {
+    let nodes = ctx.services.get::<NodeTable>();
+    let fx = ctx.world.get::<CurrencyState>();
+    let currency = row.currency(ctx) as usize;
+    let margin = match row.term {
+        DeliveryTerm::SupplierCarries => {
+            let source = i64::from(ctx.world.get::<MarketStore>().price[row.from]);
+            let from = node_currency(nodes, row.from_node) as usize;
+            row.unit - fx.convert(source, from, currency)
+        }
+        DeliveryTerm::BuyerCarries => settled_price(ctx, row.to_node, row.to) - row.unit,
+    };
+    let own = node_currency(nodes, account(row.carrying()).node(&ctx.world));
+    fx.convert(units * margin.max(0), currency, own as usize) - 1
+}
+
+/// The first carrier option whose row has room this week, with that room: the party's own rows,
+/// then outside ones by the freight they settle for.
 fn pick_carrier(
     costs: &mut DispatchCosts,
     ctx: &SimContext,
@@ -296,7 +314,11 @@ fn pick_carrier(
     booked: Option<i32>,
     calendar: &CompanyCalendar,
 ) -> Option<(CarrierOption, i32)> {
-    let options = carrier_options(costs, ctx, row.carrying(), booked, lane, ctx.turn());
+    let party = row.carrying();
+    let mut options = carrier_options(costs, ctx, party, booked, lane, ctx.turn());
+    let worth = freight_worth(ctx, row, i64::from(lane.units)).min(cash(&ctx.world, party));
+    let settled = |ask: FreightAsk| ask.within(worth).unwrap_or(ask.least);
+    options.sort_by_key(|option| (!option.own, settled(option.ask), option.row));
     options
         .into_iter()
         .filter(|option| booked.is_none() || option.own)
@@ -328,9 +350,9 @@ fn freight_for(
     lane: Lane,
     carrier: CarrierOption,
     units: i64,
-) -> Option<i64> {
+) -> Option<FreightAsk> {
     if carrier.own || units == 0 {
-        return Some(0);
+        return Some(FreightAsk::at_cost(0));
     }
     costs.cost(
         ctx,
@@ -354,6 +376,9 @@ struct DispatchPlan {
     unpaid: i32,
 }
 
+/// The largest load that is paid for at its carrier's least freight. The contract stands whatever
+/// it brings: only the price above the least gives way, to what the carrying side can pay and to
+/// its gain (T1).
 fn plan_load(
     costs: &mut DispatchCosts,
     ctx: &SimContext,
@@ -374,14 +399,21 @@ fn plan_load(
         };
     };
     let max = offered.min(i64::from(room)).min(guard);
-    let mut freight_for = |qty| freight_for(costs, ctx, row, lane, carrier, qty);
+    let mut ask_for = |qty| freight_for(costs, ctx, row, lane, carrier, qty);
+    let settle = |ask: Option<FreightAsk>, units, pays: &dyn Fn(i64) -> bool| {
+        let ask = ask.expect("quoted supply freight");
+        let worth = freight_worth(ctx, row, units);
+        let agreed = ask.agreed(|freight| freight <= worth && pays(freight));
+        agreed.unwrap_or(ask.least)
+    };
     if row.term == DeliveryTerm::SupplierCarries {
+        let pays = |qty, freight| {
+            freight <= seller_cash && qty <= procurable(ctx, row, seller_cash - freight)
+        };
         let units = funded_units(max, |qty| {
-            freight_for(qty).is_some_and(|freight| {
-                freight <= seller_cash && qty <= procurable(ctx, row, seller_cash - freight)
-            })
+            ask_for(qty).is_some_and(|ask| pays(qty, ask.least))
         });
-        let freight = freight_for(units).expect("quoted supply freight");
+        let freight = settle(ask_for(units), units, &|freight| pays(units, freight));
         return DispatchPlan {
             offered: tender.min(procurable(ctx, row, seller_cash - freight)),
             units: units as i32,
@@ -396,12 +428,14 @@ fn plan_load(
     let payment = row.price_payment(ctx);
     let price = |qty| qty * row.unit - advance_draw(share, prepaid, qty, row.unit);
     let cash_funded = funded_units(max, |qty| {
-        freight_for(qty).is_some_and(|freight| {
-            freight <= buyer_cash && payment.affordable_amount(price(qty), buyer_cash - freight)
+        ask_for(qty).is_some_and(|ask| {
+            ask.least <= buyer_cash && payment.affordable_amount(price(qty), buyer_cash - ask.least)
         })
     });
+    let pays =
+        |qty, freight| freight <= buyer_cash && payment.fits(ctx, price(qty), buyer_cash - freight);
     let units = funded_units(cash_funded, |qty| {
-        freight_for(qty).is_some_and(|freight| payment.fits(ctx, price(qty), buyer_cash - freight))
+        ask_for(qty).is_some_and(|ask| pays(qty, ask.least))
     });
     let units = if payment.has_principals(price(units)) {
         units
@@ -411,7 +445,7 @@ fn plan_load(
     DispatchPlan {
         offered,
         units: units as i32,
-        freight: freight_for(units).expect("quoted supply freight"),
+        freight: settle(ask_for(units), units, &|freight| pays(units, freight)),
         unpaid: (max - cash_funded) as i32,
     }
 }

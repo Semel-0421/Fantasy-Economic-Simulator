@@ -1,5 +1,6 @@
-//! `agents.trade_books`: what the traders counted, how a dealer answers its quarter and how a
-//! merchant guild answers its year (dispositions design 7.5, 7.7).
+//! `agents.trade_books`: what the traders counted, how a dealer answers its quarter, how a
+//! merchant guild answers its year and what a carrier's record is (dispositions design 7.5, 7.7,
+//! 7.10).
 use super::columns::native_table;
 use super::dispositions::Dispositions;
 use super::groups::{group_start_cash, KIND_WHOLESALER};
@@ -22,7 +23,7 @@ use std::collections::BTreeSet;
 const UNDERCUTTER: u8 = 0;
 
 native_table! {
-    /// Per group: first what counts for a wholesaler, then what counts for a merchant guild.
+    /// Per group: what counts for a wholesaler, then for a merchant guild, then for a carrier.
     TradeBooks, "agents.trade_books", 1,
     {
         /// How often the dealer has halved its margin.
@@ -40,6 +41,10 @@ native_table! {
         premiums: i64,
         claims: i64,
         claims_last: i64,
+        /// Carriages for others that it ended, and those of them that were late or lost goods by its
+        /// own fault. Both are halved every year.
+        loads: i32,
+        faults: i32,
     }
 }
 
@@ -147,6 +152,15 @@ impl TradeBooks {
         self.premiums.resize(groups, 0);
         self.claims.resize(groups, 0);
         self.claims_last.resize(groups, 0);
+        self.loads.resize(groups, 0);
+        self.faults.resize(groups, 0);
+    }
+
+    /// T2: the loads of a carrier and its faults among them.
+    pub(crate) fn carriage_record(&self, carrier: i32) -> (i32, i32) {
+        let carrier = carrier as usize;
+        let row = self.loads.get(carrier).zip(self.faults.get(carrier));
+        row.map_or((0, 0), |(&loads, &faults)| (loads, faults))
     }
 
     /// The step of a guild, and the coins it needs to insure.
@@ -159,7 +173,9 @@ impl TradeBooks {
     /// Whether a loaded table can be one of `groups` groups.
     pub(crate) fn is_sound(&self, groups: usize) -> bool {
         let coins = [&self.premiums, &self.claims, &self.claims_last];
+        let mut records = self.loads.iter().zip(&self.faults);
         self.count() <= groups
+            && records.all(|(loads, faults)| (0..=*loads).contains(faults))
             && self.premium_step.iter().all(|&step| step >= 0)
             && coins.into_iter().flatten().all(|&coins| coins >= 0)
     }
@@ -196,6 +212,28 @@ impl TradeBooks {
             let mut cells = first..first + markets.market_cell_count[market] as usize;
             self.unserved[dealer] |= cells.any(|cell| demand.wanted(cell));
         }
+        self.count_carriages(world, turn);
+    }
+
+    /// The carriages that ended in this week; one's own goods are no customer's.
+    fn count_carriages(&mut self, world: &WorldState, turn: i32) {
+        let Some(contracts) = world.try_get::<ContractTable>() else {
+            return;
+        };
+        for (id, terms) in &contracts.intermediation.carriage {
+            let Account::Group(carrier) = terms.carrier else {
+                continue;
+            };
+            if terms.closed_turn != Some(turn) || terms.shipper == terms.carrier {
+                continue;
+            }
+            let returned = contracts.custody.returns.get(id);
+            let held = returned.map_or(0, |goods| goods.original_held);
+            let failed = terms.failed(contracts.carriage_progress.get(id), held);
+            let row = carrier as usize;
+            self.loads[row] = self.loads[row].saturating_add(1);
+            self.faults[row] = self.faults[row].saturating_add(i32::from(failed));
+        }
     }
 
     /// W2: who bought less while buyers went unserved asks for half its margin; any other quarter
@@ -216,7 +254,7 @@ impl TradeBooks {
         self.unserved.fill(false);
     }
 
-    /// Every guild moves by the year that ends: no move sees another.
+    /// Every guild moves by the year that ends: no move sees another. A carrier's record fades.
     fn close_year(&mut self, world: &WorldState, services: &Services) {
         let most = services.database.config.dispositions.premium_max_steps;
         let most = i8::try_from(most).unwrap_or(i8::MAX);
@@ -228,6 +266,9 @@ impl TradeBooks {
         std::mem::swap(&mut self.claims_last, &mut self.claims);
         self.premiums.fill(0);
         self.claims.fill(0);
+        for count in self.loads.iter_mut().chain(&mut self.faults) {
+            *count /= 2;
+        }
     }
 
     fn moved_steps(

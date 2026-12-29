@@ -5,7 +5,7 @@ use super::dispatch::{
 };
 use super::settlement::aggregate_fixed_cost;
 use super::utilisation::group_utilisation;
-use super::{encounter_chance_at, expected_raid_loss, AggregateRoute};
+use super::{encounter_chance_at, expected_raid_loss, recorded_fault, AggregateRoute, FreightAsk};
 use crate::agents::intermediation::expected_profit::{
     freight_revenue, FreightForecast, FreightRisk, RetailDelivery,
 };
@@ -26,9 +26,11 @@ use std::sync::Arc;
 
 const FACILITY_MARKET_HOLDER: i32 = 4 << 28;
 
+mod agency_leg;
 pub(super) mod inputs;
 mod prospect;
 pub(crate) mod role;
+pub(crate) use agency_leg::{agency_leg, AgencyLegEconomics};
 pub(crate) use inputs::{CarriageQuoteInputs, StagedTitle};
 pub(crate) use prospect::{prospective_cost, prospective_cost_with, Prospect};
 
@@ -105,6 +107,8 @@ pub struct CarriageFaultForecast {
 pub struct CarriageQuote {
     load: CarriageLoad,
     order: DetailedOrder,
+    /// The least freight that pays the carrier.
+    least: i64,
     mode: CarriageMode,
     issued: i32,
     currency: i32,
@@ -114,6 +118,24 @@ pub struct CarriageQuote {
 impl CarriageQuote {
     pub fn order(&self) -> &DetailedOrder {
         &self.order
+    }
+
+    pub fn least(&self) -> i64 {
+        self.least
+    }
+
+    pub(crate) fn ask(&self) -> FreightAsk {
+        FreightAsk {
+            least: self.least,
+            asked: self.order.freight,
+        }
+    }
+
+    /// Takes the load for at most `most`; false where that does not pay the carrier.
+    pub(crate) fn come_down_to(&mut self, most: i64) -> bool {
+        let freight = self.ask().within(most);
+        self.order.freight = freight.unwrap_or(self.order.freight);
+        freight.is_some()
     }
 
     pub fn deadline(&self) -> i32 {
@@ -200,7 +222,8 @@ impl CarriageQuote {
     }
 }
 
-/// Quote the minimum profitable whole-coin freight for this particular row.
+/// Quote what this particular row asks: the minimum profitable whole-coin freight, marked up by
+/// its firm's character as far as the shipper can pay.
 /// This query does not record comparison evidence or mutate the simulation.
 pub fn quote_carriage(
     ctx: &SimContext,
@@ -235,19 +258,13 @@ pub(crate) fn quote_opening_facility_carriage(
         latest_deadline: load.latest_deadline.checked_sub(departure)?,
         ..load
     };
-    let mut quote = quote_carriage_with(
-        ctx,
-        quoted_load,
-        row,
-        CarriageFaultForecast::default(),
-        None,
-        |order, aggregate| screen_opening_facility_order(ctx, order, aggregate),
-    )?;
-    if quote.order.freight > budget {
-        return None;
-    }
+    let carrier = payroll_employer(&ctx.world, row)?;
+    let fault = recorded_fault(&ctx.world, carrier, load);
+    let mut quote = quote_carriage_with(ctx, quoted_load, row, fault, None, |order, aggregate| {
+        screen_opening_facility_order(ctx, order, aggregate)
+    })?;
     quote.load = load;
-    Some(quote)
+    quote.come_down_to(budget).then_some(quote)
 }
 
 fn quote_carriage_with(
@@ -284,10 +301,13 @@ fn quote_carriage_with(
         return None;
     }
     let forecast = freight_forecast(ctx, &order, mode, load, (deadline, currency), fault, inputs)?;
-    order.freight = forecast.minimum_freight(load.shipper.spendable(&ctx.world)?)?;
+    let purse = load.shipper.spendable(&ctx.world)?;
+    let ask = FreightAsk::of(ctx, carrier, &forecast, purse)?;
+    order.freight = ask.asked;
     Some(CarriageQuote {
         load,
         order,
+        least: ask.least,
         mode,
         issued: ctx.turn(),
         currency,
@@ -584,44 +604,6 @@ fn operating_forecast(
             config.exchange_fee
         },
         tax_permille: company_rate(ctx, order.carrier, deadline),
-    })
-}
-
-pub(crate) struct AgencyLegEconomics {
-    pub cost: TaxAmount,
-    pub delivery_ratio: i128,
-}
-
-/// The carrier and the sales agent price the same route, costs and raid exposure.
-/// The agency also projects its own toll bill and any unused freight refund.
-pub(crate) fn agency_leg_economics(
-    ctx: &SimContext,
-    order: &mut DetailedOrder,
-    mode: CarriageMode,
-    load: CarriageLoad,
-    (deadline, currency): (i32, i32),
-    own_vehicle: bool,
-    inputs: Option<&CarriageQuoteInputs>,
-) -> Option<AgencyLegEconomics> {
-    let route = route_between(ctx, load.origin, load.destination, inputs)?;
-    let forecast = operating_forecast(
-        ctx,
-        order,
-        mode,
-        load,
-        (deadline, currency),
-        CarriageFaultForecast::default(),
-        (&route, None, inputs, None),
-    )?;
-    let haul = if own_vehicle {
-        forecast.costs
-    } else {
-        order.freight = forecast.minimum_freight(order.shipper.spendable(&ctx.world)?)?;
-        freight_revenue(order.freight, forecast.risk)
-    };
-    Some(AgencyLegEconomics {
-        cost: TaxAmount::from_raw(haul.raw() + route_tolls(ctx, load, &route, currency)),
-        delivery_ratio: freight_revenue(1, forecast.risk).raw(),
     })
 }
 

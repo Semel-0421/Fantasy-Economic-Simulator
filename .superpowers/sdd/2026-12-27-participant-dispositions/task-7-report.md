@@ -78,7 +78,7 @@ Built on `1275d426` (Task 6 with R9 and R11). Section `agents.local_rule` stays 
 - The comment on `Review::roads` names the territory whose roads lead only to land that nobody rules.
 - New tests in `lord_toll`: `the_crown_takes_no_metal_for_the_lords_part` (floors of 500 and 0 permille), `the_crown_asks_its_mines_for_nothing_on_the_lords_part`, `the_cap_of_the_subsidies_leaves_the_part_out`; these three failed before the repair. `the_mint_holds_nothing_back` passed before it as well and guards against a second deduction.
 - `metals_purchases.rs`: the rig `Crown` is open to `lord_toll`, and its `shares` passes the budget. No assertion changed.
-- **A third reader, not repaired here:** `agents.sites` (`sites::purse_left`, phase Production, after `agents.production`) spends the whole treasury on the state's building sites, without a floor. It is not in the review head, so it stays out of this commit. Proposal: `purse_left` takes `unpaid_parts` off a nation's coins; all three of its callers are in that system.
+- **A third reader:** `agents.sites` (`sites::purse_left`, phase Production, after `agents.production`) spends the whole treasury on the state's building sites, without a floor. It is not in the review head, so it stayed out of that commit. Repaired since, see the report of Task K2 of the building race.
 
 **Checks:** `lord_toll` 26, `metals_purchases`, the aid tests and the sites tests of the library: 73 run, 73 passed. `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean. Nothing wider was run.
 

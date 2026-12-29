@@ -27,6 +27,72 @@ pub enum AidUse {
     Never,
 }
 
+/// How much of what a run makes of a good finds buyers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Sells {
+    part: Fx,
+    /// Only while less than some weeks of it lie unsold.
+    needs_room: bool,
+}
+
+/// The share of its capacity a workshop uses by a recipe, and what a maker of machines sells of its
+/// runs: of the machine and of the rest (era change N3). Other recipes sell all they make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Use {
+    pub share: Fx,
+    machine: Sells,
+    rest: Sells,
+}
+
+impl Use {
+    /// As a founder counts: all of it, for the machine, and the rest while its market has room.
+    const FOUNDED: Self = Self {
+        share: Fx::ONE,
+        machine: Sells {
+            part: Fx::ONE,
+            needs_room: false,
+        },
+        rest: Sells {
+            part: Fx::ONE,
+            needs_room: true,
+        },
+    };
+
+    /// Of a maker whose market takes these shares of its capacity: it runs for the greater, for the
+    /// rest on a tie, and the other sells no more than its own share, while its market has room.
+    pub fn greater([machine, rest]: [Fx; 2]) -> Self {
+        let share = machine.max(rest);
+        let of_run = |used: Fx, needs_room: bool| Sells {
+            part: if used == share { Fx::ONE } else { used / share },
+            needs_room,
+        };
+        Self {
+            share,
+            machine: of_run(machine, machine <= rest),
+            rest: of_run(rest, rest < machine),
+        }
+    }
+
+    pub fn at_most(self, share: Fx) -> Self {
+        Self {
+            share: Fx::min(self.share, share),
+            ..self
+        }
+    }
+}
+
+/// A workshop at work by a recipe, as its owner counts it: with the aid or without.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// Its runs of level one.
+    scale: Fx,
+    /// The part it makes of the outputs as written: less than all without an aid of quantity.
+    made: Fx,
+    pub used: Use,
+    /// What a run of level one earns.
+    pub margin: i64,
+}
+
 /// What an owner counts on beside the prices of the place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Terms {
@@ -92,34 +158,39 @@ impl<'a> RecipeSite<'a> {
         level: i32,
         terms: Terms,
     ) -> i64 {
-        let config = &self.db.config;
-        output_scale(level, config).mul_int(self.unit_margin(recipe, terms))
-            - config.facility_upkeep[def.tier as usize] * i64::from(level)
+        let scale = output_scale(level, &self.db.config);
+        scale.mul_int(self.unit_margin(recipe, scale, terms)) - self.upkeep(def, level)
     }
 
-    /// `weekly_gain` of a facility that uses the share `runs` of its capacity. What does not pay
-    /// its inputs is not made. The upkeep counts whole at any use, though hands without work get no
-    /// wage: hands a newer method saves in a full market are no gain, else every farm of a full
-    /// region would change (era change M2).
-    pub fn gain_at(
+    /// `weekly_gain` of a facility that works like `run`. What does not pay its inputs is not made.
+    /// The upkeep counts whole at any use, though hands without work get no wage: hands a newer
+    /// method saves in a full market are no gain, else every farm of a full region would change
+    /// (era change M2).
+    pub fn gain_of(&self, def: &FacilityDef, level: i32, run: &Run) -> i64 {
+        (run.scale * run.used.share).mul_int(run.margin.max(0)) - self.upkeep(def, level)
+    }
+
+    fn upkeep(&self, def: &FacilityDef, level: i32) -> i64 {
+        self.db.config.facility_upkeep[def.tier as usize] * i64::from(level)
+    }
+
+    /// The `Run::margin` of a facility at `scale` as a founder counts.
+    pub fn unit_margin(&self, recipe: &RecipeDef, scale: Fx, terms: Terms) -> i64 {
+        self.run(recipe, scale, terms, |_| Use::FOUNDED).margin
+    }
+
+    /// The week of a facility at `scale`: its output at what it brings where it sells, less its
+    /// inputs where it buys them, with its aid or without, whichever earns more (aid redesign 5.2);
+    /// it earns 0 when an input is not in reach, as it cannot run. A maker of machines counts what
+    /// else it makes only while that sells (era change N3). `used` says how it is used, by the part
+    /// it makes of its outputs.
+    pub fn run(
         &self,
-        def: &FacilityDef,
         recipe: &RecipeDef,
-        (level, runs): (i32, Fx),
+        scale: Fx,
         terms: Terms,
-    ) -> i64 {
-        let config = &self.db.config;
-        let margin = self.unit_margin(recipe, terms).max(0);
-        (output_scale(level, config) * runs).mul_int(margin)
-            - config.facility_upkeep[def.tier as usize] * i64::from(level)
-    }
-
-    /// A week's output of one level one facility at what it brings where it sells, less its inputs
-    /// where it buys them, run with its aid or without, whichever earns more (aid redesign 5.2);
-    /// 0 when an input is not in reach, as it cannot run. A maker of machines counts what else it
-    /// makes only while that sells (era change N3).
-    pub fn unit_margin(&self, recipe: &RecipeDef, terms: Terms) -> i64 {
-        let config = &self.db.config;
+        used: impl Fn(Fx) -> Use,
+    ) -> Run {
         let markets = self.world.get::<MarketStore>();
         let (nodes, roads) = (self.services.get(), self.services.get());
         let cost = |lines: &[RecipeLine]| -> Option<i64> {
@@ -129,19 +200,48 @@ impl<'a> RecipeSite<'a> {
                 .map(|l| Some(i64::from(l.quantity) * price(l.good)?))
                 .sum()
         };
-        let Some(inputs) = cost(&recipe.inputs) else {
-            return 0;
+        let with = |aid: Option<i64>| {
+            let made = match (recipe.aid_kind, aid) {
+                (AidKind::Quantity, None) => self.db.config.facility_unaided_output,
+                _ => Fx::ONE,
+            };
+            let run = Run {
+                scale,
+                made,
+                used: used(made),
+                margin: 0,
+            };
+            let [output, gap] = self.brings(recipe, terms, &run);
+            let gap = match (recipe.aid_kind, aid) {
+                (AidKind::Quality, Some(_)) => gap,
+                _ => 0,
+            };
+            let margin = made.mul_int(output) + gap - aid.unwrap_or(0);
+            Run { margin, ..run }
         };
+        let aid = cost(&recipe.aids).filter(|_| terms.aids == AidUse::Best);
+        let (aided, unaided) = (aid.map(|aid| with(Some(aid))), with(None));
+        let better = aided.filter(|aided| aided.margin > unaided.margin);
+        let run = better.unwrap_or(unaided);
+        let margin = cost(&recipe.inputs).map_or(0, |inputs| run.margin - inputs);
+        Run { margin, ..run }
+    }
+
+    /// What the outputs of a run as written bring, their wage and royalty paid, and what an aid of
+    /// quality adds.
+    fn brings(&self, recipe: &RecipeDef, terms: Terms, run: &Run) -> [i64; 2] {
+        let config = &self.db.config;
+        let markets = self.world.get::<MarketStore>();
         // A new facility's run at the recipe as written: its inputs' lowest grade caps the output.
         let cap = recipe.inputs.iter().map(|l| l.good.grade()).min();
         let cap = cap.unwrap_or(QualityGrade::Best);
         let mut output = 0i64;
         let mut gap = 0i64;
-        for line in self.lines_that_sell(recipe) {
+        for (line, part) in self.lines_that_sell(recipe, run) {
             let price = self.sold_at.net_price(self.node, line.good);
-            output += i64::from(line.quantity) * price;
+            output += part.mul_int(i64::from(line.quantity) * price);
             let usual = markets.good_usual_price[line.good.0 as usize];
-            let made = i64::from(line.quantity) * i64::from(usual);
+            let made = part.mul_int(i64::from(line.quantity) * i64::from(usual));
             output -= config.facility_output_wage.mul_int(made);
             output -= made * terms.royalty_permille / 1000;
             if line.good.grade() < cap {
@@ -149,33 +249,46 @@ impl<'a> RecipeSite<'a> {
                     .facility_aided_grade_up
                     .mul_int(i64::from(line.quantity));
                 let higher = GoodId(line.good.0 + 1);
-                gap += moved * (self.sold_at.net_price(self.node, higher) - price);
+                let more = self.sold_at.net_price(self.node, higher) - price;
+                gap += part.mul_int(moved * more);
             }
         }
-        let unaided = match recipe.aid_kind {
-            AidKind::Quantity => config.facility_unaided_output.mul_int(output),
-            AidKind::None | AidKind::Quality => output,
-        };
-        if terms.aids == AidUse::Never {
-            return unaided - inputs;
-        }
-        let aided = cost(&recipe.aids).map(|aid| match recipe.aid_kind {
-            AidKind::None => output,
-            AidKind::Quantity => output - aid,
-            AidKind::Quality => output + gap - aid,
-        });
-        aided.map_or(unaided, |aided| aided.max(unaided)) - inputs
+        [output, gap]
+    }
+
+    /// The units of `good` that `run` sells a run at full capacity, in raw Fx.
+    pub fn sells(&self, recipe: &RecipeDef, run: &Run, good: GoodId) -> i64 {
+        let counts = run.used.share * run.made;
+        let lines = self.lines_that_sell(recipe, run);
+        units(lines.map(|(line, part)| (line, part * counts)), good)
     }
 
     /// Whether the markets ask for what `recipe` makes at `scale` and its inputs are at hand.
     pub fn wanted(&self, recipe: &RecipeDef, scale: Fx) -> bool {
-        let mut asked = self.lines_asked(recipe);
         self.is_planned(recipe)
-            && asked.all(|line| self.is_short(line) && self.has_room_for(line, scale))
+            && self.is_asked_for(recipe, scale)
             && self.inputs_at_hand(recipe, scale)
     }
 
-    /// The outputs `recipe` is run for: the machine alone where it makes one (era change N3).
+    /// Whether the market is short of what `recipe` is run for and has room for a maker at `scale`.
+    pub fn is_asked_for(&self, recipe: &RecipeDef, scale: Fx) -> bool {
+        let mut asked = self.lines_asked(recipe);
+        asked.all(|line| self.is_short(line) && self.has_room_for(line, scale))
+    }
+
+    /// Whether `recipe` makes a machine for a market where the forecast knows no maker of it.
+    pub fn is_first_maker(&self, recipe: &RecipeDef) -> bool {
+        let made_by = recipe.index as usize;
+        let is_first = |line: &RecipeLine| {
+            let market = self.sold_at.find(self.node, line.good);
+            let forecast = self.world.get::<DemandForecast>();
+            let asked = |(_, cell, _)| forecast.asked_there(self.db, cell, made_by);
+            market.is_some_and(|market| asked(market).is_none())
+        };
+        self.db.machine_made(made_by).is_some() && recipe.outputs.first().is_some_and(is_first)
+    }
+
+    /// The outputs `recipe` is founded for: the machine alone where it makes one (era change N3).
     fn lines_asked<'r>(&self, recipe: &'r RecipeDef) -> impl Iterator<Item = &'r RecipeLine> {
         let machine = self.db.machine_output(recipe.index as usize);
         let lines = recipe.outputs.iter().enumerate();
@@ -184,40 +297,65 @@ impl<'a> RecipeSite<'a> {
             .map(|(_, line)| line)
     }
 
-    /// The outputs a run brings coins for: what is asked for, and what else a maker of machines
-    /// makes while its market has room.
-    pub fn lines_that_sell<'r>(
+    /// The outputs a run brings coins for, each with the part of it that sells.
+    fn lines_that_sell<'r>(
         &'r self,
         recipe: &'r RecipeDef,
-    ) -> impl Iterator<Item = &'r RecipeLine> + 'r {
+        run: &Run,
+    ) -> impl Iterator<Item = (&'r RecipeLine, Fx)> + 'r {
+        let (used, scale) = (run.used, run.scale * run.made);
         let machine = self.db.machine_output(recipe.index as usize);
         let lines = recipe.outputs.iter().enumerate();
-        let sells = move |&(i, line): &(usize, &RecipeLine)| {
-            machine.is_none_or(|machine| machine == i) || self.has_room_for(line, Fx::ONE)
-        };
-        lines.filter(sells).map(|(_, line)| line)
+        lines.filter_map(move |(i, line)| {
+            let Sells { part, needs_room } = match machine {
+                None => return Some((line, Fx::ONE)),
+                Some(machine) if machine == i => used.machine,
+                Some(_) => used.rest,
+            };
+            (!needs_room || self.has_room_for(line, scale)).then_some((line, part))
+        })
     }
 
-    /// The good `recipe` is run for.
+    /// The good `recipe` is founded for.
     pub fn asked_for(&self, recipe: &RecipeDef) -> Option<GoodId> {
         self.lines_asked(recipe).next().map(|line| line.good)
     }
 
-    /// The share of its capacity that the forecast plans for a maker of `recipe`, at the market of
-    /// its first output; `None` when it has none.
-    pub fn plan(&self, recipe: &RecipeDef) -> Option<Fx> {
+    /// The good `recipe` makes beside a machine, or all it makes where it makes no machine.
+    pub fn rest_of(&self, recipe: &RecipeDef) -> Option<GoodId> {
+        let makes_rest = self.db.machine_output(recipe.index as usize) != Some(0);
+        let first = recipe.outputs.first().filter(|_| makes_rest);
+        first.map(|line| line.good)
+    }
+
+    /// The share of its capacity that the forecast plans for a maker of `recipe` by what it is
+    /// founded for, at the market of its first output; `None` when it has none.
+    pub fn asked_plan(&self, recipe: &RecipeDef) -> Option<Fx> {
+        self.planned(recipe, DemandForecast::asked_plan)
+    }
+
+    /// `asked_plan` by what `recipe` sells there beside a machine; `None` when that is nothing.
+    pub fn rest_plan(&self, recipe: &RecipeDef) -> Option<Fx> {
+        self.rest_of(recipe)?;
+        self.planned(recipe, DemandForecast::rest_plan)
+    }
+
+    fn planned(
+        &self,
+        recipe: &RecipeDef,
+        by: impl Fn(&DemandForecast, &GameDatabase, usize, usize) -> i64,
+    ) -> Option<Fx> {
         let Some(line) = recipe.outputs.first() else {
             return Some(Fx::ONE);
         };
         let (_, cell, _) = self.sold_at.find(self.node, line.good)?;
-        let forecast = self.world.get::<DemandForecast>();
-        let plan = forecast.plan_of(self.db, cell, recipe.index as usize);
+        let plan = by(self.world.get(), self.db, cell, recipe.index as usize);
         Some(Fx::from_raw(plan))
     }
 
-    /// Whether the forecast plans enough of `recipe`.
+    /// Whether the forecast plans enough of what `recipe` is founded for.
     fn is_planned(&self, recipe: &RecipeDef) -> bool {
-        let plan = self.plan(recipe);
+        let plan = self.asked_plan(recipe);
         plan.is_some_and(|plan| plan >= self.db.config.investment_min_plan)
     }
 
@@ -254,6 +392,19 @@ impl<'a> RecipeSite<'a> {
             on_sale >= enough_of(recipe, line, scale)
         })
     }
+}
+
+/// The units of `good` in any grade that a run of `recipe` makes at the part `made`, in raw Fx.
+pub fn makes(recipe: &RecipeDef, made: Fx, good: GoodId) -> i64 {
+    units(recipe.outputs.iter().map(|line| (line, made)), good)
+}
+
+/// The units of `good` in any grade in `lines`, each with the part of it that counts, in raw Fx.
+fn units<'r>(lines: impl Iterator<Item = (&'r RecipeLine, Fx)>, good: GoodId) -> i64 {
+    let alike = lines.filter(|(line, _)| line.good.base_index() == good.base_index());
+    alike
+        .map(|(line, part)| i64::from(line.quantity) * part.raw())
+        .sum()
 }
 
 /// The units of input `line` that count as at hand for runs of `recipe` at `scale`: some weeks of

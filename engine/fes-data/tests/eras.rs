@@ -137,6 +137,17 @@ fn an_unknown_machine_good_names_its_row() {
     assert!(with_machines([",0", "mill_gear,26", "mill_gaer,26", ",0"], 2).is_ok());
 }
 
+/// What a maker of machines makes beside them is read from its first output.
+#[test]
+fn a_machine_before_what_else_a_recipe_makes_is_refused() {
+    let machines = [",0", "hand_tools,26", ",0", ",0"];
+    let text = with_machines(machines, 2).unwrap_err().to_string();
+    assert!(
+        text.contains("recipes.csv") && text.contains("toolsmith_e2"),
+        "{text}"
+    );
+}
+
 #[test]
 fn shipped_data_loads_in_every_span() {
     for dir in [free_data_dir(), fullscale_data_dir()] {

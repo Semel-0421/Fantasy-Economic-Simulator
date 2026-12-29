@@ -67,7 +67,7 @@ fn margin(sim: &mut Simulation, def: &FacilityDef) -> i64 {
     let at = node(sim);
     with_investor(sim, &db, |i| {
         i.site_at(at)
-            .unit_margin(db.starting_recipe(def.index), Terms::PLAIN)
+            .unit_margin(db.starting_recipe(def.index), Fx::ONE, Terms::PLAIN)
     })
 }
 

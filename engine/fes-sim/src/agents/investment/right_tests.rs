@@ -270,10 +270,10 @@ fn a_mine_is_ranked_by_its_cost_with_the_fee() {
     let upkeep = site.db.config.facility_upkeep[IndustryTier::Primary as usize];
     let db = site.db.clone();
     with_investor(&mut site.sim, &db, |i| {
-        let gain = i
-            .site_at(node)
-            .unit_margin(i.db.starting_recipe(mine.index), Terms::PLAIN)
-            - upkeep;
+        let gain =
+            i.site_at(node)
+                .unit_margin(i.db.starting_recipe(mine.index), Fx::ONE, Terms::PLAIN)
+                - upkeep;
         for (rival_cost, chosen) in [(building + fee - 1, false), (building + fee + 1, true)] {
             let mut best = Project {
                 facility: -1,

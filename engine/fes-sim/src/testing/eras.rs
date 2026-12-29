@@ -45,11 +45,16 @@ pub fn open_row(sim: &Simulation, key: &str) -> usize {
 
 /// Asks `times` the usual price for a good in every market.
 pub fn make_dear(world: &mut WorldState, good: GoodId, times: i32) {
+    set_price(world, good, i64::from(times) * 1000);
+}
+
+/// Asks so many thousandths of the usual price for a good in every market.
+pub fn set_price(world: &mut WorldState, good: GoodId, permille: i64) {
     let markets = world.get_mut::<MarketStore>();
-    let price = markets.good_usual_price[good.0 as usize] * times;
+    let usual = i64::from(markets.good_usual_price[good.0 as usize]);
     let cells = markets.cell_good.iter().zip(&mut markets.price);
     for (_, asked) in cells.filter(|(&held, _)| held == good.0) {
-        *asked = price;
+        *asked = (usual * permille / 1000) as i32;
     }
 }
 

@@ -1,4 +1,5 @@
 //! All static definitions, immutable after load, matching C# `GameDatabase`.
+use crate::buildings::Buildings;
 use crate::defs::{
     AidKind, EraScaleDef, FacilityDef, GoodCategoryDef, GoodDef, GoodStage, GoodTags, GoodTraits,
     MarketProfileRule, Method, ModifierTarget, RecipeDef, RecipeLine, SpecialtyKind, SpecialtyRule,
@@ -62,6 +63,7 @@ pub struct GameDatabase {
     pub history_events: Vec<crate::history_events::HistoryEffectDef>,
     pub market_profiles: Vec<MarketProfileRule>,
     pub harvests: Vec<HarvestDef>,
+    pub buildings: Buildings,
     pub food_groups: Vec<FoodGroupDef>,
     specialties: BTreeMap<String, SpecialtyRule>,
     era_scales: Vec<EraScaleDef>,
@@ -105,6 +107,7 @@ impl GameDatabase {
             history_events: crate::history_events::load(tables.history_events.as_ref())?,
             market_profiles: Vec::new(),
             harvests: Vec::new(),
+            buildings: Buildings::default(),
             food_groups: Vec::new(),
             specialties: BTreeMap::new(),
             era_scales: Vec::new(),
@@ -121,6 +124,7 @@ impl GameDatabase {
         db.era_scales = era_scales::load(tables.eras.as_ref(), &db)?;
         db.load_tag_vocabulary(tables.specialties.as_ref())?;
         db.load_recipes_and_facilities(tables.recipes.as_ref(), tables.facilities.as_ref())?;
+        db.check_machine_makers()?;
         db.techs = research::load(tables.research.as_ref(), &db)?;
         research::check(&db)?;
         db.load_events(tables.events.as_ref())?;
@@ -128,6 +132,7 @@ impl GameDatabase {
         db.load_specialties(tables.specialties.as_ref())?;
         db.check_exclusive_goods()?;
         db.harvests = harvest::load(tables.harvests.as_ref(), &db)?;
+        db.buildings = Buildings::load(tables.buildings.as_ref(), &db)?;
         db.food_groups = food_groups::load(tables.food_groups.as_ref(), &db)?;
         Ok(db)
     }
@@ -164,6 +169,12 @@ impl GameDatabase {
             machines().any(|(good, _)| good.base_index() == line.good.base_index())
         };
         self.recipes[recipe].outputs.iter().position(is_machine)
+    }
+
+    /// The machine a recipe makes, as a base good.
+    pub fn machine_made(&self, recipe: usize) -> Option<i32> {
+        let output = self.machine_output(recipe)?;
+        Some(self.recipes[recipe].outputs[output].good.base_index())
     }
 
     /// The research nodes of eras 2 to the last one held, in file order.
@@ -700,6 +711,19 @@ impl GameDatabase {
             rows.exclusive.insert(base_index);
         }
         Ok(())
+    }
+
+    /// What a maker of machines makes beside them is read from its first output.
+    fn check_machine_makers(&self) -> Result<(), DataError> {
+        let is_wrong =
+            |&r: &usize| self.recipes[r].outputs.len() > 1 && self.machine_output(r) == Some(0);
+        let Some(wrong) = (0..self.recipes.len()).find(is_wrong) else {
+            return Ok(());
+        };
+        Err(bad(format!(
+            "recipes.csv: recipe '{}' makes a machine before its other goods.",
+            self.recipes[wrong].key
+        )))
     }
 
     /// A Primary facility may put out an exclusive good only on exactly its tag; a works of a

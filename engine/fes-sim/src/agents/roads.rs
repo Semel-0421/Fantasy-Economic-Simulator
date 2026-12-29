@@ -101,7 +101,7 @@ impl Keeper<'_> {
     fn finish_player_works(&mut self) {
         let turn = self.turn;
         let (works, roads) = self.world.get2_mut::<TileWorks, TileRoads>();
-        let is_due = |work: &Work| work.holder == WorkHolder::Player && turn >= work.finished_by;
+        let is_due = |work: &Work| work.holder == WorkHolder::Player && work.is_ready(turn);
         while let Some(at) = works.find_begun(is_due) {
             let (from, to) = (works.get(at).from, works.get(at).to);
             works.finish(at, roads);

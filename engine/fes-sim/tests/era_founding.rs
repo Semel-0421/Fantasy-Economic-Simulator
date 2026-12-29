@@ -7,7 +7,7 @@ use common::coin_gap;
 use common::credibility::add_supply;
 use common::eras::{db, know_all, know_one, mid, shelve, still_unlearned};
 use fes_core::{Fx, GoodId, WorldLevel};
-use fes_data::defs::{FacilityDef, RecipeLine};
+use fes_data::defs::{AidKind, FacilityDef, RecipeLine};
 use fes_sim::agents::development::{DevelopmentState, StateProject, SubsidyPolicy};
 use fes_sim::agents::eras::{Machines, TradeState};
 use fes_sim::agents::facilities::{OWNER_NPC, OWNER_PLAYER};
@@ -17,7 +17,8 @@ use fes_sim::agents::places::{allowed, project_kind};
 use fes_sim::agents::state_projects::StateProjectSystem;
 use fes_sim::agents::subsidies::SubsidySystem;
 use fes_sim::agents::{
-    BankState, DemandForecast, FacilityTable, GroupTable, LandState, PlayerState, PurseState,
+    BankState, DemandForecast, FacilityTable, GroupTable, InputStore, LandState, PlayerState,
+    PurseState,
 };
 use fes_sim::commands::facility::RepurposeFacility;
 use fes_sim::economy::{HouseholdState, MarketStore};
@@ -138,12 +139,17 @@ impl Town {
         quote.expect("gears on the shelves")
     }
 
-    /// Runs one system alone, every coin of the world on the books; the rows it opened.
-    fn run(&mut self, system: &mut dyn System) -> Vec<usize> {
-        let before = self.table().count();
+    /// Puts every coin of the world on the books.
+    fn settle(&mut self) {
         for (continent, gap) in coin_gap(&self.sim).into_iter().enumerate() {
             add_supply(&mut self.sim.context_mut().world, continent, gap);
         }
+    }
+
+    /// Runs one system alone, every coin of the world on the books; the rows it opened.
+    fn run(&mut self, system: &mut dyn System) -> Vec<usize> {
+        let before = self.table().count();
+        self.settle();
         run_alone(system, self.sim.context_mut()).expect("a run");
         assert_conserved(&self.sim, "after the founding");
         (before..self.table().count()).collect()
@@ -382,13 +388,7 @@ fn a_state_without_the_newest_machines_builds_the_first_way() {
 fn a_change_of_use_takes_the_best_way_too() {
     for (gears, method, turn) in [(GEARS, 2, OPENING), (GEARS - 1, 1, -1)] {
         let mut town = Town::new(&["mill"]);
-        let (f, family) = (town.rows[0], town.family as i32);
-        let node = town.node as usize;
-        let world = &mut town.sim.context_mut().world;
-        let table = world.get_mut::<FacilityTable>();
-        (table.owner[f], table.group[f], table.repurposable[f]) = (OWNER_NPC, family, 1);
-        let land = world.get_mut::<LandState>();
-        land.plots[node] = land.used[node];
+        let f = town.offer_for_change();
         town.ready_for("bakery", gears);
         let cash = town.table().cash[f];
         let new = town.run(&mut InvestmentSystem::default());
@@ -400,6 +400,18 @@ fn a_change_of_use_takes_the_best_way_too() {
 }
 
 impl Town {
+    /// The first workshop is the family's and may change its use, and no plot is left for another.
+    fn offer_for_change(&mut self) -> usize {
+        let (f, node) = (self.rows[0], self.node as usize);
+        let family = self.family as i32;
+        let world = &mut self.sim.context_mut().world;
+        let table = world.get_mut::<FacilityTable>();
+        (table.owner[f], table.group[f], table.repurposable[f]) = (OWNER_NPC, family, 1);
+        let land = world.get_mut::<LandState>();
+        land.plots[node] = land.used[node];
+        f
+    }
+
     /// The first workshop is the player's, who stands beside it with `coins`; the order to make it
     /// a workshop of type `key`.
     fn order_change(&mut self, key: &str, coins: i64) -> RepurposeFacility {
@@ -462,6 +474,47 @@ fn the_player_turns_a_workshop_to_the_best_way_the_purse_allows() {
         assert_eq!(town.table().cash[f], cash);
         let gears_left = if method == 2 { 0 } else { gears };
         assert_eq!(town.on_sale("mill_gear"), i64::from(gears_left));
+    }
+}
+
+/// Gears left in the store that the new recipe has no use for: the machines are bought from the
+/// others' shelves as quoted, and its own go on sale after that.
+#[test]
+fn gears_left_in_the_store_are_sold_and_not_built_in() {
+    const LEFT: i64 = 10;
+    for by_player in [true, false] {
+        let mut town = Town::new(&["mill"]);
+        let f = town.offer_for_change();
+        let (def, gear) = (town.def("bakery"), mid(&town.sim, "mill_gear").0);
+        let data = Arc::make_mut(&mut town.sim.context_mut().services.database);
+        let recipe = &mut data.recipes[def.method(2).recipe];
+        recipe.aids.clear();
+        recipe.aid_kind = AidKind::None;
+        town.ready_for("bakery", GEARS);
+        let cost = repurpose_cost(&def, &db(&town.sim).config) + town.gear_price(town.node);
+        let store = town.sim.context_mut().world.get_mut::<InputStore>();
+        store.set_cap(f, gear, LEFT);
+        assert_eq!(store.add(f, gear, LEFT), 0);
+        let (cash, had) = (town.table().cash[f], town.cash());
+        if by_player {
+            let order = town.order_change("bakery", cost);
+            town.settle();
+            town.change(order);
+            assert_conserved(&town.sim, "after the change");
+            let player = town.sim.world().get::<PlayerState>();
+            assert_eq!(player.coins[town.continent()], 0);
+        } else {
+            town.run(&mut InvestmentSystem::default());
+            assert_eq!(had - town.cash(), cost);
+        }
+        assert_eq!(town.way(f), way("bakery", 2, OPENING));
+        assert_eq!(
+            town.table().cash[f],
+            cash,
+            "its own gears bring nothing yet"
+        );
+        let held = town.sim.world().get::<InputStore>().held(f, gear);
+        assert_eq!((held, town.on_sale("mill_gear")), (0, LEFT));
     }
 }
 

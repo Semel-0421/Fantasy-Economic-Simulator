@@ -2,6 +2,24 @@
 
 Commit `c542d9f9`, parent `8cf42a85`. `origin/rust-port` held nothing new to merge. Model: Opus.
 
+## After the fourth review: the aid choice (merge `e6ecdc13`, commit `b7fface2`)
+
+- **Merge.** The branch takes rust-port `61c078a2` in; the merged tree equals rust-port. Nothing of mine was missing there.
+- **Repair.** `RecipeSite::run` weighs the aid on one output: what the run with the aid sells, against the unaided part of the same, as `aid_pays` does.
+  The run without the aid keeps its own use and is reckoned only when it is the one returned.
+- **Reading.** "The same use" includes the room: the goods that have room with the aid count on both sides of the comparison.
+- **The doc comment of `sells`** says what it counts: the part made, at the share used, for each run of the capacity.
+
+| Test | Before |
+|---|---|
+| `way_back::a_first_maker_is_not_refused_for_the_room_it_lacks_without_its_aid` (the review's example; the change is carried out) | failed |
+| `way_back::the_two_last_methods_of_a_smith_do_not_take_turns` (tools 500, gears 100, empty shelves) | passed; fails when the gain of the week is compared (8,310 and 9,286) |
+| The grid with tools planned at 100 permille, 104,976 states in each of its two tests | passed, and passes |
+
+- **A look at the other eras, thrown away:** every pair of the four methods of a smith, thrifty and calculating, 69,984 states with prices of 0.9 to 1.1:
+  no state with both ways chosen. Compared by the week, the pair of eras 3 and 4 has 1,152 for calculating owners.
+- **Checks.** `eras::review`, `recipe_profit`, `investment`: 89 run, 89 passed. fmt and clippy clean. No sweep, no full suite.
+
 ## After the third review (commits `19fa0465` and `5baec83d`)
 
 Two commits on top of `2e77f341`. The second one can be reverted alone. No approved rule or value was changed and nothing was merged.

@@ -24,7 +24,7 @@ use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::fiscal_math::share_shortfall;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
-use fes_sim::world::{NodeBanks, NodeTable, WorkHolder};
+use fes_sim::world::{NodeBanks, NodeTable, SettlementLand, WorkHolder};
 use fes_sim::{Simulation, SimulationBuilder, System};
 
 const BONDS_OFF: &str = "credit.state_debt_permille,0";
@@ -471,12 +471,14 @@ fn mine_project(sim: &mut Simulation, done_turn: i32) -> StateProject {
                 && is_mine(&db.facilities[facilities.def_index[f] as usize])
         })
         .expect("a mine of nation 0");
+    let land = ctx.services.get::<SettlementLand>();
+    let tile = land.tile_of(facilities.node[f]).expect("its tile");
     let project = StateProject {
         kind: project_kind::MINE,
         nation: 0,
         node: facilities.node[f],
         to: -1,
-        tiles: Vec::new(),
+        tiles: vec![tile as u32],
         paves: false,
         def_index: facilities.def_index[f],
         done_turn,

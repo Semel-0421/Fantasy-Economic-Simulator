@@ -1,7 +1,7 @@
 //! A world of research houses, and what the tests do to its nations and owners (era change R3 to
 //! R14).
 use super::banks::found_player_company;
-use super::eras::{build_in, db, fund};
+use super::eras::{build_in, db, fund, know_one};
 use fes_core::{GuidanceAxis, WorldLevel};
 use fes_sim::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use fes_sim::agents::player::PlayerState;
@@ -84,6 +84,14 @@ impl Lab {
         }
     }
 
+    /// A world in which every nation can work on food, which takes 25,000 points; that node.
+    pub fn at_food() -> (Self, u8) {
+        let mut lab = Self::new();
+        (0..2).for_each(|nation| know_one(&mut lab.sim, nation, "tools", 2));
+        let food = lab.tech("food", 2);
+        (lab, food)
+    }
+
     pub fn owners(&self, nation: i32) -> Vec<i32> {
         owners(&self.sim, nation)
     }
@@ -153,6 +161,10 @@ impl Lab {
 
     pub fn week(&mut self) {
         research_week(&mut self.sim);
+    }
+
+    pub fn set_turn(&mut self, turn: i32) {
+        self.sim.context_mut().clock_mut().turn = turn;
     }
 
     pub fn weeks(&mut self, count: i32) {

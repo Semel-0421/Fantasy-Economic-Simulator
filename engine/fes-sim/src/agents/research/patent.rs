@@ -105,9 +105,7 @@ impl<'a> Trade<'a> {
     /// The method of the node that workshop `f` could run.
     fn method(&self, f: usize) -> Option<Method> {
         let (db, facilities) = (&self.services.database, self.world.get::<FacilityTable>());
-        let def = &db.facilities[facilities.def_index[f] as usize];
-        let mut methods = def.methods.iter().copied();
-        methods.find(|method| db.tech(def, method.era) == Some(self.tech))
+        db.method_of(&db.facilities[facilities.def_index[f] as usize], self.tech)
     }
 
     /// The royalties of a week in which all who pay any work by the node.

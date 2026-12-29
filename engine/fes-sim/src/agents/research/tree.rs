@@ -180,16 +180,36 @@ impl ResearchTree {
         }
     }
 
-    /// Points in the giver's name, more of them by the share of the other nations that have
-    /// finished the node, up to double (R9).
+    /// What a point counts in a nation that has not finished the node, as a fraction: more by the
+    /// share of the other nations that have, up to double (R9).
+    fn worth(&self, tech: TechId) -> (i128, i128) {
+        let others = i128::from(self.nations()) - 1;
+        let ahead = self.of_tech(tech).filter(|bar| bar.is_finished()).count() as i128;
+        match others {
+            1.. => (others + ahead, others),
+            _ => (1, 1),
+        }
+    }
+
+    /// The points to work for until so many `missing` ones are there.
+    pub(super) fn to_give(&self, tech: TechId, missing: i64) -> i64 {
+        let (counts, of) = self.worth(tech);
+        // At most `missing`: a point counts one or more.
+        ((i128::from(missing) * of + counts - 1) / counts) as i64
+    }
+
+    /// Whether `giver` would have more than any other giver if it gave all that is missing.
+    pub(super) fn can_lead(&self, nation: i32, tech: TechId, giver: Giver, missing: i64) -> bool {
+        let givers = &self.bar(nation, tech).givers;
+        let own = givers.get(&giver).copied().unwrap_or(0);
+        let mut others = givers.iter().filter(|&(&other, _)| other != giver);
+        others.all(|(_, &points)| own + missing > points)
+    }
+
+    /// Points in the giver's name, more of them for those behind.
     pub fn give(&mut self, nation: i32, tech: TechId, giver: Giver, points: i64) {
-        let others = i64::from(self.nations()) - 1;
-        let ahead = self.of_tech(tech).filter(|bar| bar.is_finished()).count() as i64;
-        let points = if others > 0 {
-            (i128::from(points) * i128::from(others + ahead) / i128::from(others)) as i64
-        } else {
-            points
-        };
+        let (counts, of) = self.worth(tech);
+        let points = (i128::from(points) * counts / of) as i64;
         let bar = self.bar_mut(nation, tech);
         bar.points += points;
         *bar.givers.entry(giver).or_default() += points;
@@ -255,8 +275,21 @@ mod tests {
             let bar = tree.bar(0, 0);
             assert_eq!((bar.points, bar.givers[&giver]), (points, points));
         }
+        assert_eq!(tree.to_give(0, 200), 100, "all others have it");
         let mut alone = ResearchTree::at_start(&db, 1);
         alone.give(0, 0, giver, 100);
         assert_eq!(alone.bar(0, 0).points, 100);
+        assert_eq!(alone.to_give(0, 100), 100);
+    }
+
+    #[test]
+    fn points_already_given_make_it_cheaper() {
+        let db = four_eras().context().services.database.clone();
+        let mut tree = ResearchTree::at_start(&db, 4);
+        tree.finish(3, 0, 1);
+        tree.gift(0, 0, 10_000);
+        let missing = 25_000 - tree.bar(0, 0).points;
+        assert_eq!(tree.to_give(0, missing), 11_250);
+        assert_eq!(tree.to_give(0, missing + 1), 11_251, "never too few");
     }
 }

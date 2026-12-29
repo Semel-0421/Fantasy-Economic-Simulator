@@ -189,6 +189,14 @@ impl GameDatabase {
         self.techs.iter().position(node).map(|id| id as TechId)
     }
 
+    /// The method of the type that a node opens.
+    pub fn method_of(&self, def: &FacilityDef, tech: TechId) -> Option<Method> {
+        let node = &self.techs[usize::from(tech)];
+        let mut methods = def.methods.iter().copied();
+        let method = methods.find(|method| method.era == node.era)?;
+        (self.trade(def) == Some(node.trade)).then_some(method)
+    }
+
     /// The node of the first method that makes `base_good`; `None` for one made from the start.
     pub fn tech_of_good(&self, base_good: i32) -> Option<TechId> {
         let (era, maker) = self.first_maker(base_good)?;

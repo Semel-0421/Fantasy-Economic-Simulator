@@ -74,7 +74,7 @@ pub(crate) enum Habit {
 }
 
 impl Habit {
-    fn of_group(world: &WorldState, services: &Services, group: i32) -> Self {
+    pub fn of_group(world: &WorldState, services: &Services, group: i32) -> Self {
         let (groups, g) = (world.get::<GroupTable>(), group as usize);
         if groups.kind[g] == KIND_STATE_ENTERPRISE {
             return Self::Calculating;
@@ -259,8 +259,7 @@ impl<'a> Look<'a> {
         let (world, db) = (self.world, &self.services.database);
         let facilities = world.get::<FacilityTable>();
         let (group, runs) = (facilities.group[self.f], facilities.method[self.f]);
-        let is_new = |method: &Method| db.tech(self.def, method.era) == Some(tech);
-        let Some(&new) = self.def.methods.iter().find(|method| is_new(method)) else {
+        let Some(new) = db.method_of(self.def, tech) else {
             return 0;
         };
         let today = self.today();
@@ -270,7 +269,10 @@ impl<'a> Look<'a> {
         };
         let others = usable(world, db, self.def, group, self.nation());
         let others = others.into_iter().map(|(method, _)| method);
-        let best = others.filter(|method| !is_new(method)).map(gain).max();
+        let best = others
+            .filter(|method| method.era != new.era)
+            .map(gain)
+            .max();
         (gain(new) - best.unwrap_or(0).max(0)).max(0)
     }
 

@@ -167,6 +167,14 @@ pub fn keep(world: &mut WorldState, h: Holder, item: i32, units: i64) {
     }
 }
 
+/// What the holder keeps, at the base prices of the data. What it has put up for sale is not in it.
+pub fn base_worth(world: &WorldState, db: &GameDatabase, h: Holder) -> i64 {
+    let t = world.get::<Treasure>();
+    let kept = t.items.iter().zip(t.stock(h));
+    kept.map(|(&item, units)| units * i64::from(db.good(GoodId(item)).base_price))
+        .sum()
+}
+
 /// The holder's market and the account that owns its lots there.
 pub(crate) fn location(world: &WorldState, h: Holder) -> (usize, Account) {
     let t = world.get::<Treasure>();

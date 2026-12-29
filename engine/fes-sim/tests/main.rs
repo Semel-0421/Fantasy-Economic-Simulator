@@ -171,6 +171,7 @@ mod share_capital;
 mod site_bill;
 mod site_orders;
 mod site_week;
+mod splendour_figure;
 mod spoilage;
 mod start_demand;
 mod start_money;

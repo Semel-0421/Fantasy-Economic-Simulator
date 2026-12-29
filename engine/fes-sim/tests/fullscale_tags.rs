@@ -1,8 +1,9 @@
 //! The rule-made node tags of the full-scale world (catalogue spec 5), written by
 //! `data/tools/tag-fullscale.mjs`.
-use fes_core::testing::fullscale_data_dir;
+use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
+use fes_data::defs::GoodTags;
 use fes_data::map::MapNodeDef;
 use fes_data::{FileDataSource, MapDef};
 use std::collections::{BTreeMap, BTreeSet};
@@ -128,5 +129,39 @@ fn no_nation_holds_all_specialties() {
     }
     for (nation, tags) in by_nation {
         assert!(tags.len() < 10, "{nation} holds all ten specialties");
+    }
+}
+
+/// What its buyer has for years (splendour plan S-d). All other fine goods are used up.
+#[test]
+fn both_sets_mark_the_same_goods_as_lasting() {
+    let lasting = BTreeSet::from([
+        "clothes",
+        "shoes",
+        "pottery",
+        "cookware",
+        "furniture",
+        "fine_clothes",
+        "books",
+        "glassware",
+        "mirrors",
+        "aether_stove",
+        "aether_lamp",
+        "rune_clock",
+        "rune_cutlery",
+        "resonance_horn",
+        "stitching_engine",
+        "gear_cycle",
+        "luneth_silk",
+        "varn_cloth",
+        "keshite",
+        "dravine",
+        "mythar",
+    ]);
+    for dir in [free_data_dir(), fullscale_data_dir()] {
+        let db = GameDatabase::load_at_era(&FileDataSource::new(dir), 4).expect("database");
+        let marked = db.goods.iter().filter(|g| g.tags.has(GoodTags::LASTING));
+        let marked: BTreeSet<&str> = marked.map(|g| g.base_key.as_str()).collect();
+        assert_eq!(marked, lasting);
     }
 }

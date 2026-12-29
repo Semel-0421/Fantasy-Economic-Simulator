@@ -154,10 +154,11 @@ impl Village {
     }
 
     /// A founding of `def` without cost, or a change of `facility` to it.
-    pub fn project(facility: i32, def: i32) -> Project {
+    pub fn project(facility: i32, def: &FacilityDef) -> Project {
         Project {
             facility,
-            def,
+            def: def.index,
+            method: Some(def.methods[0]),
             repurpose: facility >= 0,
             plot: Some(Plot::Town { price: 0 }),
             ..Project::default()
@@ -168,6 +169,7 @@ impl Village {
     pub fn found(&mut self, def: i32) -> i32 {
         let (node, group) = (self.node, self.group());
         with_investor(&mut self.sim, &self.db, |i| {
+            let def = &i.db.facilities[def as usize];
             i.found(node, group, &Self::project(-1, def));
             i.sys.facilities_at[node as usize].last().copied().unwrap()
         })
@@ -215,7 +217,8 @@ fn a_user_founded_at_the_village_moves_the_market_asked() {
     let (node, group, user) = (v.node, v.group(), v.user());
     let maker = v.db.starting_recipe(v.def.index);
     with_investor(&mut v.sim, &v.db, |i| {
-        i.found(node, group, &Village::project(-1, user));
+        let def = &i.db.facilities[user as usize];
+        i.found(node, group, &Village::project(-1, def));
         assert!(
             !i.site_at(node).wanted(maker, Fx::ONE),
             "sold at the village"

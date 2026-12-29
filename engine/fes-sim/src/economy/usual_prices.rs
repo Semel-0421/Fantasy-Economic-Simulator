@@ -83,6 +83,22 @@ pub fn at_start(db: &GameDatabase) -> Vec<i32> {
     figures
 }
 
+/// Whether every figure is one a year can leave behind.
+pub(crate) fn figures_are_sound(figures: &[i32], db: &GameDatabase) -> bool {
+    let floor = db.config.eras.figure_floor_permille;
+    let is_sound = |(base, &figure): (usize, &i32)| match is_coin_metal(db, base) {
+        true => i64::from(figure) == WHOLE,
+        false => i64::from(figure) >= floor,
+    };
+    figures.iter().enumerate().all(is_sound)
+}
+
+/// Whether the base good is a metal of coins: its price follows the coin.
+fn is_coin_metal(db: &GameDatabase, base: usize) -> bool {
+    let key = &db.goods[base * QualityGrade::COUNT].base_key;
+    METAL_KEYS.contains(&key.as_str())
+}
+
 /// The figures of the methods in use, summed by the base good made and weighted by how much.
 struct Costs<'a> {
     db: &'a GameDatabase,
@@ -119,11 +135,10 @@ impl<'a> Costs<'a> {
     }
 
     /// The figures a step after `old`. A good nobody makes keeps its own, and so do the metals of
-    /// coins: their price follows the coin.
+    /// coins.
     fn figures(&self, old: &[i32], rules: &EraRules) -> Vec<i32> {
         let next = |(base, &old): (usize, &i32)| {
-            let key = &self.db.goods[base * QualityGrade::COUNT].base_key;
-            if self.weight[base] == 0 || METAL_KEYS.contains(&key.as_str()) {
+            if self.weight[base] == 0 || is_coin_metal(self.db, base) {
                 return old;
             }
             let average = (self.sum[base] / self.weight[base]) as i64;

@@ -658,8 +658,6 @@ impl Investor<'_> {
         let facilities = self.world.get_mut::<FacilityTable>();
         facilities.change_use(f, project.def, method.era);
         facilities.method_turn[f] = method_turn(def, method, self.turn);
-        consign_unused_store(self.world, self.db, self.nodes, f);
-        withdraw_facility(self.world, self.events, self.turn, f);
         let first = project.first;
         if first.total() > 0 {
             transfer(
@@ -673,6 +671,8 @@ impl Investor<'_> {
         self.read_uses(self.world.get::<FacilityTable>().node[f]);
         // `best_project` quoted it this turn and nothing has traded since.
         let right = first.buy(self.world, (self.db, self.services), f, self.turn + 1);
+        consign_unused_store(self.world, self.db, self.nodes, f);
+        withdraw_facility(self.world, self.events, self.turn, f);
         self.events.publish(FacilityRepurposed {
             facility: project.facility,
             def_index: project.def,

@@ -506,8 +506,6 @@ impl Command for RepurposeFacility {
         let facilities = ctx.world.get_mut::<FacilityTable>();
         facilities.change_use(f, def.index, start.method.era);
         facilities.method_turn[f] = method_turn(def, start.method, turn);
-        consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
-        withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);
         let (workshop, coins) = (Account::Facility(self.facility), start.first.total());
         if coins > 0 {
             transfer(
@@ -519,6 +517,8 @@ impl Command for RepurposeFacility {
             );
         }
         start.first.build_in(&mut ctx.world, &ctx.services, f);
+        consign_unused_store(&mut ctx.world, &db, ctx.services.get::<NodeTable>(), f);
+        withdraw_facility(&mut ctx.world, &mut ctx.events, turn, f);
         ctx.events.publish(FacilityRepurposed {
             facility: self.facility,
             def_index: def.index,

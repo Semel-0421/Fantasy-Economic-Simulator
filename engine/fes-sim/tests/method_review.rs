@@ -12,11 +12,17 @@ use fes_sim::agents::groups::{
     group_start_cash, HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL, KIND_COMPANY,
     KIND_STATE_ENTERPRISE,
 };
-use fes_sim::agents::{BondTable, FacilityTable, GroupTable, PurseState};
+use fes_sim::agents::income_tax::IncomeTaxSystem;
+use fes_sim::agents::orders::RecipePlan;
+use fes_sim::agents::{
+    BondTable, DemandForecast, FacilityTable, GroupTable, IncomeTaxState, PurseState,
+};
 use fes_sim::commands::method::ChangeMethod;
-use fes_sim::economy::mining_rights::{yearly_capacity, MiningRights};
+use fes_sim::economy::mining_rights::{yearly_capacity, MiningRights, METAL_KEYS};
 use fes_sim::economy::MarketStore;
+use fes_sim::stats::Account;
 use fes_sim::testing::run_alone;
+use fes_sim::world::WorldState;
 use fes_sim::{Simulation, System};
 
 /// More than any change here costs.
@@ -188,6 +194,19 @@ fn what_does_not_repay_is_left() {
     place.look_changes_nothing(f, "bread is worth nothing");
 }
 
+/// With bread at 140 both ways of baking end below nothing, the newer one so much nearer to it
+/// that the difference would repay the change; at 180 the newer one earns.
+#[test]
+fn a_smaller_loss_is_no_gain() {
+    let mut place = Place::baking(ERAS, &["bakery"]);
+    let f = place.rows[0];
+    place.shelve("mill_gear", 26);
+    place.ask("bread", 140);
+    place.look_changes_nothing(f, "it would lose by both");
+    place.ask("bread", 180);
+    assert_eq!(place.look_at(f).0, 2);
+}
+
 #[test]
 fn a_thrifty_one_pays_from_its_own_coins() {
     let mut place = Place::baking(ERAS, &["bakery"]);
@@ -250,21 +269,84 @@ fn no_gears_no_change_but_a_bid() {
     assert_eq!(place.asked_for(cell), (26, 0), "a wish is told once");
 }
 
+/// Whether a save of the place is taken once `damage` was done to it.
+fn loads(place: &Place, damage: impl FnOnce(&mut WorldState)) -> bool {
+    let services = &place.sim.context().services;
+    let load = |save: &[u8]| {
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        Simulation::load(db, map, save)
+    };
+    let mut other = load(&place.sim.save()).expect("a sound save");
+    damage(&mut other.context_mut().world);
+    load(&other.save()).is_ok()
+}
+
 #[test]
 fn a_wish_at_no_market_is_refused() {
-    let mut place = Place::baking(ERAS, &["bakery"]);
+    let place = Place::baking(ERAS, &["bakery"]);
     let cells = place.markets().cell_count() as i32;
-    let load = |place: &mut Place, cell: i32| {
-        let trade = place.sim.context_mut().world.get_mut::<TradeState>();
-        trade.wishes = [(cell, 26)].into();
-        let services = &place.sim.context().services;
-        let (db, map) = ((*services.database).clone(), (*services.map).clone());
-        Simulation::load(db, map, &place.sim.save()).is_ok()
+    let load = |cell: i32| {
+        loads(&place, |world| {
+            world.get_mut::<TradeState>().wishes = [(cell, 26)].into();
+        })
     };
-    assert_eq!(
-        [cells - 1, cells, -1].map(|cell| load(&mut place, cell)),
-        [true, false, false]
-    );
+    assert_eq!([cells - 1, cells, -1].map(load), [true, false, false]);
+}
+
+#[test]
+fn a_figure_no_year_leaves_is_refused() {
+    let place = Place::baking(ERAS, &["bakery"]);
+    let load = |key: &str, figure: i32| {
+        let good = mid(&place.sim, key).base_index() as usize;
+        loads(&place, |world| {
+            world.get_mut::<TradeState>().figure[good] = figure;
+        })
+    };
+    let floor = db(&place.sim).config.eras.figure_floor_permille as i32;
+    assert_eq!([floor, floor - 1].map(|f| load("bread", f)), [true, false]);
+    for key in METAL_KEYS {
+        assert_eq!(
+            [1000, 999, 1001].map(|f| load(key, f)),
+            [true, false, false],
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn a_plan_of_no_recipe_or_market_is_refused() {
+    let place = Place::baking(ERAS, &["bakery"]);
+    let cells = place.markets().cell_count() as i32;
+    let recipes = db(&place.sim).recipes.len() as u32;
+    let load = |(key, plan, used)| {
+        loads(&place, |world| {
+            let forecast = world.get_mut::<DemandForecast>();
+            forecast.by_recipe = [(key, RecipePlan { plan, used })].into();
+        })
+    };
+    let last = (cells - 1, recipes - 1);
+    assert!(load((last, 0, 0)));
+    let damaged = [
+        ((cells, 0), 0, 0),
+        ((-1, 0), 0, 0),
+        ((0, recipes), 0, 0),
+        (last, -1, 0),
+        (last, 0, -1),
+    ];
+    for row in damaged {
+        assert!(!load(row), "{row:?}");
+    }
+}
+
+#[test]
+fn a_method_its_type_does_not_have_is_refused() {
+    let place = Place::baking(ERAS, &["bakery"]);
+    let load = |era: u8| {
+        loads(&place, |world| {
+            world.get_mut::<FacilityTable>().method[place.rows[0]] = era;
+        })
+    };
+    assert_eq!([0, 1, 2, 3].map(load), [false, true, true, false]);
 }
 
 /// An owner who could not pay for the machines does not ask for them.
@@ -338,6 +420,47 @@ fn a_workshop_without_group_keeps_its_working_cash() {
     hold(&mut place, keeps + total);
     assert_eq!(place.look_at(f).0, 2);
     assert_eq!(place.table().cash[f], keeps);
+}
+
+/// What a workshop pays for its own change is no loss: the year taxes the same profit and counts
+/// no year of loss, also when the change falls in the week of the tax.
+#[test]
+fn a_workshop_that_pays_for_itself_had_no_bad_year() {
+    let year = |change_in: Option<i32>| {
+        let mut place = Place::baking(ERAS, &["bakery"]);
+        let f = place.rows[0];
+        place.shelve("mill_gear", 26);
+        let total = place.quote(f, 2).expect("a change").total();
+        (place.table_mut().group[f], place.table_mut().cash[f]) = (-1, 10 * total);
+        place.settle();
+        IncomeTaxSystem
+            .execute(place.sim.context_mut())
+            .expect("the books open");
+        place.table_mut().cash[f] += 50_000;
+        place.settle();
+        let taxes = |place: &Place| {
+            let world = place.sim.world();
+            let (books, cash) = (world.get::<IncomeTaxState>(), place.table().cash[f]);
+            (books.facility_profit(f, cash), cash)
+        };
+        if let Some(turn) = change_in {
+            place.set_turn(turn);
+            let change = place.quote(f, 2).expect("a change");
+            place.carry_out(change, Account::Facility(f as i32));
+        }
+        place.set_turn(52);
+        let (profit, cash) = taxes(&place);
+        IncomeTaxSystem
+            .execute(place.sim.context_mut())
+            .expect("the tax");
+        let paid = cash - place.table().cash[f];
+        assert_conserved(&place.sim, "after the tax");
+        (profit, paid, place.table().loss_years[f])
+    };
+    let plain = year(None);
+    assert_eq!((plain.0, plain.2), (50_000, 0));
+    assert!(plain.1 > 0, "a tax");
+    assert_eq!([30, 52].map(|turn| year(Some(turn))), [plain; 2]);
 }
 
 #[test]

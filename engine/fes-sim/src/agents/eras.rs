@@ -5,6 +5,7 @@
 use super::columns::{read_col, read_list, write_col};
 use super::order_system::made_goods;
 use super::research::Research;
+use super::{DemandForecast, FacilityTable};
 use crate::context::SimContext;
 use crate::economy::{usual_prices, MarketStore};
 use crate::error::SimError;
@@ -93,6 +94,24 @@ impl Component for TradeState {
         self.wishes = cells.into_iter().zip(units).collect();
         valid.then_some(()).ok_or(IoError::InvalidLength)
     }
+}
+
+/// Refuses a save whose figures, plans or methods the definitions do not know.
+pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
+    let (world, db) = (&ctx.world, &*ctx.services.database);
+    let trade = world.try_get::<TradeState>();
+    let forecast = world.try_get::<DemandForecast>();
+    let facilities = world.try_get::<FacilityTable>();
+    let what = if trade.is_some_and(|t| !usual_prices::figures_are_sound(&t.figure, db)) {
+        "cost figure of a good"
+    } else if forecast.is_some_and(|f| !f.rows_are_sound(db.recipes.len())) {
+        "plan of a recipe"
+    } else if facilities.is_some_and(|table| !table.methods_are_sound(db)) {
+        "method of a workshop"
+    } else {
+        return Ok(());
+    };
+    Err(SimError::Invalid(format!("invalid saved {what}")))
 }
 
 /// Whether the world knows the good: it is in trade, or some nation can make it.

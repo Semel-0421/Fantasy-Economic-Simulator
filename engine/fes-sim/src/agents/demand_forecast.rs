@@ -97,6 +97,9 @@ struct Makers {
     /// Where its output cells start in the line list, then its inputs and aids.
     first_line: usize,
     planned: RecipePlan,
+    /// Raw Fx: the plan by what they sell at their cell, which is not what makers of machines run
+    /// for.
+    sells: i64,
 }
 
 /// `agents.demand_forecast`. Every field is scratch, rebuilt at each run.
@@ -399,6 +402,7 @@ impl DemandForecastSystem {
                 runs: 0,
                 first_line: self.lines.len(),
                 planned: RecipePlan::default(),
+                sells: 0,
             });
             self.add_lines(lines, f);
             self.add_fed_lines(lines, f);
@@ -433,33 +437,41 @@ impl DemandForecastSystem {
         for &(cell, units) in &self.wished {
             self.next_industry[cell] = units;
         }
-        let config = &run.db.config;
         for m in 0..self.makers.len() {
             let makers = self.makers[m];
             let recipe = &run.db.recipes[makers.recipe];
-            let first = makers.first_line;
-            let mut line = first + recipe.outputs.len();
-            let (mut target, mut capacity) = (0i64, 0i64);
             let machine = run.db.machine_output(makers.recipe);
-            let outputs = recipe.outputs.iter().enumerate();
             // A maker of machines runs for them alone.
-            for (i, output) in outputs.filter(|(i, _)| machine.is_none_or(|m| m == *i)) {
-                let cell = self.lines[first + i];
-                let share = Fx::mul_int_raw(i64::from(output.quantity), makers.runs);
-                capacity += share;
-                target += self.target_part(run, cell, share);
-            }
-            let used = Fx::from_ratio(target, capacity.max(1));
-            let plan = Fx::clamp(used, config.forecast_min_plan, Fx::ONE);
-            self.makers[m].planned = RecipePlan {
-                plan: plan.raw(),
-                used: used.raw(),
+            let own = self.plan_for(run, &makers, machine);
+            let sells = match machine {
+                Some(machine) if machine > 0 => self.plan_for(run, &makers, Some(0)).plan,
+                _ => own.plan,
             };
-            let planned = (plan * Fx::from_raw(makers.runs)).raw();
+            (self.makers[m].planned, self.makers[m].sells) = (own, sells);
+            let mut line = makers.first_line + recipe.outputs.len();
+            let planned = (Fx::from_raw(own.plan) * Fx::from_raw(makers.runs)).raw();
             line = self.add_industry(&recipe.inputs, line, planned);
             self.add_industry(&recipe.aids, line, planned);
         }
         std::mem::swap(&mut self.industry, &mut self.next_industry);
+    }
+
+    /// What these makers plan for the output `only` of their recipe, or for all of them.
+    fn plan_for(&self, run: &Run, makers: &Makers, only: Option<usize>) -> RecipePlan {
+        let outputs = run.db.recipes[makers.recipe].outputs.iter().enumerate();
+        let (mut target, mut capacity) = (0i64, 0i64);
+        for (i, output) in outputs.filter(|(i, _)| only.is_none_or(|only| only == *i)) {
+            let cell = self.lines[makers.first_line + i];
+            let share = Fx::mul_int_raw(i64::from(output.quantity), makers.runs);
+            capacity += share;
+            target += self.target_part(run, cell, share);
+        }
+        let used = Fx::from_ratio(target, capacity.max(1));
+        let plan = Fx::clamp(used, run.db.config.forecast_min_plan, Fx::ONE);
+        RecipePlan {
+            plan: plan.raw(),
+            used: used.raw(),
+        }
     }
 
     fn write_plans(&self, state: &mut DemandForecast) {
@@ -470,7 +482,7 @@ impl DemandForecastSystem {
         }
         for m in &self.makers {
             let of_cell = &mut state.plan[m.cell];
-            *of_cell = (*of_cell).max(m.planned.plan);
+            *of_cell = (*of_cell).max(m.sells);
             let key = (m.cell as i32, m.recipe as u32);
             state.by_recipe.insert(key, m.planned);
         }

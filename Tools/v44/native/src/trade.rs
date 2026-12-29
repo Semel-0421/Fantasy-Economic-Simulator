@@ -2,6 +2,7 @@
 use fes_data::{EraSpan, InMemoryDataSource};
 use fes_sim::{
     SimEventRecord, Simulation, SimulationBuilder,
+    agents::eras::is_known,
     commands::{
         Command,
         trade::{BuyGoods, SellGoods},
@@ -147,13 +148,18 @@ impl Game {
         let place = (!self.0.is_scenario()).then(|| crate::journey::tile_place(ctx));
         let on_open_road = current.purse.on_the_road && current.purse.travel_destination < 0;
         let mut goods = Vec::new();
+        let db = &ctx.services.database;
         for (good, stock) in current.stock {
+            let (def, held) = (&db.goods[good as usize], holding(&current.cargo, good));
+            if held == 0 && !is_known(&ctx.world, db, def) {
+                continue;
+            }
             let cell = market
                 .try_find_cell(node as usize, good)
                 .ok_or("Missing market cell")?;
             goods.push(json!({
-                "good": good, "name": ctx.services.database.goods[good as usize].key(),
-                "price": market.price[cell], "stock": stock, "holding": holding(&current.cargo, good)
+                "good": good, "name": def.key(),
+                "price": market.price[cell], "stock": stock, "holding": held
             }));
         }
         let private_banks = views::private_banks(ctx);
@@ -337,6 +343,8 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fes_sim::SimContext;
+    use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 
     #[test]
     fn large_free_routes_connect_only_usable_ports() -> Result<(), String> {
@@ -389,6 +397,37 @@ mod tests {
         let config = include_str!("../../../../data/free/config.csv");
         other.add("config.csv", &format!("{config}\nstart.stock_weeks,1\n"));
         assert!(Game::from_bytes(&first_era_alone(&other)?).is_err());
+        Ok(())
+    }
+
+    /// The goods the market here has a cell for, though nobody knows them yet.
+    fn unknown(ctx: &SimContext) -> Vec<i32> {
+        let (market, node) = (ctx.world.get::<MarketStore>(), views::purse(ctx).node);
+        let goods = views::goods(ctx).into_iter().filter(|good| !good.known);
+        let here = |&good: &i32| market.try_find_cell(node as usize, good).is_some();
+        goods.map(|good| good.id).filter(here).collect()
+    }
+
+    #[test]
+    fn the_trade_list_leaves_out_what_nobody_knows() -> Result<(), String> {
+        let mut game = Game::new()?;
+        let listed = |game: &Game| -> Result<Vec<i32>, String> {
+            let view = game.view()?;
+            let rows = view["goods"].as_array().unwrap().iter();
+            let ids = rows.map(|row| row["good"].as_i64().unwrap() as i32);
+            let unknown = unknown(game.0.context());
+            assert!(!unknown.is_empty() && ids.len() > 0);
+            Ok(ids.filter(|id| unknown.contains(id)).collect())
+        };
+        assert!(listed(&game)?.is_empty());
+
+        let node = views::purse(game.0.context()).node;
+        crate::region_tests::visit(&mut game, node, |ctx| {
+            let good = unknown(ctx)[0];
+            let cargo = ctx.world.get_mut::<CargoTable>();
+            cargo.add_with_basis(PLAYER_CART, good, 1, None);
+        })?;
+        assert_eq!(listed(&game)?, [unknown(game.0.context())[0]]);
         Ok(())
     }
 

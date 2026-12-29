@@ -149,7 +149,8 @@ fn a_change_of_use_moves_the_market_asked() {
     let maker = v.db.starting_recipe(v.def.index);
     with_investor(&mut v.sim, &v.db, |i| {
         assert!(i.site_at(node).wanted(maker, Fx::ONE), "sold at the town");
-        i.repurpose(group, &Village::project(f, user));
+        let def = &i.db.facilities[user as usize];
+        i.repurpose(group, &Village::project(f, def));
         assert!(
             !i.site_at(node).wanted(maker, Fx::ONE),
             "sold at the village"

@@ -206,7 +206,7 @@ pub struct MerchantTripStats {
 /// version 3); every column is per market cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DemandForecast {
-    /// Raw Fx: the share of capacity the busiest factories selling there run at.
+    /// Raw Fx: the share of capacity the busiest makers selling there run at for the good sold.
     pub plan: Vec<i64>,
     /// Units factories made this quarter.
     pub produced: Vec<i64>,
@@ -245,6 +245,17 @@ impl DemandForecast {
             None if db.machine_output(recipe).is_some() => Self::START_PLAN,
             None => self.plan[cell],
         }
+    }
+
+    /// Whether the rows by recipe are of these markets and of `recipes`, and no plan is below
+    /// nothing.
+    pub(crate) fn rows_are_sound(&self, recipes: usize) -> bool {
+        let is_row = |&(cell, recipe): &(i32, u32)| {
+            let is_cell = usize::try_from(cell).is_ok_and(|cell| cell < self.plan.len());
+            is_cell && (recipe as usize) < recipes
+        };
+        let planned = |own: &RecipePlan| own.plan >= 0 && own.used >= 0;
+        self.by_recipe.keys().all(is_row) && self.by_recipe.values().all(planned)
     }
 
     pub fn new(cells: usize) -> Self {

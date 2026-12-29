@@ -475,7 +475,7 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        6
+        7
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {

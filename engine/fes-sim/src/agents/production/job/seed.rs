@@ -2,6 +2,7 @@
 //! itself, one run at level one, bought from the sellers in reach of each line as the week's
 //! purchases buy them, into its store.
 use super::{clamp, ProductionCost, ProductionJob};
+use crate::agents::input_store::InputLot;
 use crate::agents::production::lines::{input_grades, INPUT_LINE};
 use crate::economy::markets::LotFill;
 use crate::stats::Account;
@@ -135,7 +136,12 @@ impl ProductionJob<'_> {
         ));
         let basis = cost.allocate(0, units, units, group, tax_group, 0);
         let line = self.lines.good[k];
-        let rest = self.store.add_under(f, line, good, units, basis);
+        let lot = InputLot {
+            regional: paid.is_none() || self.names.proves_origin(fill.owner, f),
+            mark: fill.mark,
+            ..InputLot::new(units, basis)
+        };
+        let rest = self.store.add_lot_under(f, (line, good), lot);
         assert_eq!(rest, 0, "one run's seed fits under the store's cap");
     }
 }

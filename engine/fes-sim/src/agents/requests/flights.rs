@@ -6,7 +6,8 @@
 //! or swept away meanwhile.
 use super::tally::FILLED;
 use super::{Poster, RequestBoard};
-use crate::economy::markets::InventoryBasis;
+use crate::agents::input_store::{read_origin, write_origin, Origin};
+use crate::economy::markets::{unseal, InventoryBasis, LotMark};
 use crate::world::{EditLog, SettlementEdits};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
@@ -26,6 +27,9 @@ pub struct Flight {
     pub paid: i64,
     pub basis: Option<InventoryBasis>,
     pub arrives: i32,
+    /// Bought from a workshop of the poster's region.
+    pub regional: bool,
+    pub mark: Option<LotMark>,
 }
 
 pub(super) type BasisLog = EditLog<usize, Option<InventoryBasis>>;
@@ -90,16 +94,16 @@ impl RequestBoard {
     /// escrow of their reward is paid out. Returns the coins paid (the caller moves them), or
     /// `None` when the request cannot give that many units.
     pub fn send_flight(&mut self, r: usize, qty: i64, source: i32, arrives: i32) -> Option<i64> {
-        self.send_flight_with_basis(r, qty, source, arrives, None)
+        self.send_flight_with_basis(r, qty, (source, arrives), None, (false, None))
     }
 
     pub(crate) fn send_flight_with_basis(
         &mut self,
         r: usize,
         qty: i64,
-        source: i32,
-        arrives: i32,
+        (source, arrives): (i32, i32),
         basis: Option<InventoryBasis>,
+        (regional, mark): Origin,
     ) -> Option<i64> {
         let q = self.requests.get_mut(r).filter(|q| !q.closed)?;
         if qty <= 0 || q.open < qty {
@@ -121,6 +125,8 @@ impl RequestBoard {
             paid: coins,
             basis,
             arrives,
+            regional,
+            mark,
         };
         self.index.update(r, Some(before), Some(*q));
         self.flights.push(flight);
@@ -164,6 +170,17 @@ impl RequestBoard {
         });
     }
 
+    /// Every seal on the road, with the good it is on.
+    pub(crate) fn seals(&self) -> impl Iterator<Item = (i32, LotMark)> + '_ {
+        let marks = self.flights.iter();
+        marks.filter_map(|flight| flight.mark.map(|mark| (flight.good, mark)))
+    }
+
+    pub(crate) fn unseal(&mut self, lost: impl Fn(u16) -> bool) {
+        let marks = self.flights.iter_mut().map(|flight| &mut flight.mark);
+        marks.for_each(|mark| unseal(mark, &lost));
+    }
+
     /// Flights follow their requests when the sweep removes entries.
     pub(super) fn remap_flights(&mut self, keep: &[bool]) {
         let mut new_index = Vec::with_capacity(keep.len());
@@ -194,6 +211,7 @@ impl RequestBoard {
             let _ = w.write_i64(f.paid);
             let _ = w.write_i32(f.arrives);
             InventoryBasis::write(f.basis, w);
+            write_origin((f.regional, f.mark), w);
         }
     }
 
@@ -216,7 +234,7 @@ impl RequestBoard {
                 1 => Poster::Town(id),
                 _ => return Err(IoError::InvalidLength),
             };
-            self.flights.push(Flight {
+            let mut flight = Flight {
                 request,
                 poster,
                 node: r.read_i32()?,
@@ -230,7 +248,13 @@ impl RequestBoard {
                 } else {
                     None
                 },
-            });
+                regional: false,
+                mark: None,
+            };
+            if version >= 7 {
+                (flight.regional, flight.mark) = read_origin(r)?;
+            }
+            self.flights.push(flight);
         }
         Ok(())
     }

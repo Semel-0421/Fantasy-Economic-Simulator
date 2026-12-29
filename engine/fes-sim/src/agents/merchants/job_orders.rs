@@ -67,14 +67,18 @@ impl DetailedJob<'_> {
         let wanted = q.open.min(i64::from(lot.units));
         let units = match q.poster {
             Poster::Facility(f) => wanted.min(self.s.input_store.room_under(u(f), q.good)),
-            Poster::Town(_) => self.consign_to_town(q.node, good, wanted),
+            Poster::Town(_) => self.town_room(q.node, good, wanted),
         };
         if units <= 0 {
             return 0;
         }
+        let part = lot.allocate(units as i32);
+        if matches!(q.poster, Poster::Town(_)) {
+            self.consign_to_town(q.node, good, &[part]);
+        }
         let coins = self.s.board.deliver_open(r, units);
         let value = self.pay_seller(q, owner, coins);
-        self.receive_lot(q, owner, (good, lot.allocate(units as i32)), (value, true));
+        self.receive_lot(q, owner, (good, part), (value, true));
         units as i32
     }
 }

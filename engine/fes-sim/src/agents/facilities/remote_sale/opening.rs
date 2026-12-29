@@ -449,6 +449,7 @@ fn projected_fill(load: CarriageLoad) -> LotFill {
         basis_currency: None,
         agency: None,
         on_order: false,
+        mark: None,
     }
 }
 

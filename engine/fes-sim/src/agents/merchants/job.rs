@@ -9,6 +9,7 @@ use crate::agents::cargo::{CargoBasis, CargoLot};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::local_rule::toll::TollsTaken;
 use crate::agents::private_banks::PrivateBanks;
+use crate::agents::regional_guilds::names::law::NameLaw;
 use crate::agents::requests::{Request, RequestBoard};
 use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::InputStore;
@@ -155,6 +156,7 @@ pub struct JobGroups<'a> {
     pub in_company_tax: &'a dyn Fn(Account, i32) -> bool,
     pub guild_of: GuildOf<'a>,
     pub order_tax: OrderTax<'a>,
+    pub names: &'a NameLaw,
     /// Each group's node, whose currency its cash is held in.
     pub group_nodes: &'a [i32],
     pub facility_nodes: &'a [i32],
@@ -620,6 +622,7 @@ impl DetailedJob<'_> {
             lot.basis,
             lot.basis_currency
         ));
+        self.s.lots.seal_last(cell, lot.mark);
         if self.carriage_currency(owner) != self.p.continent[u(node)] {
             self.s.lots.reserve_for_foreign_settlement(cell, owner);
         }

@@ -63,6 +63,7 @@ saved_enum!(TaxEntryKind {
     13 => Upkeep, 14 => Wage, 15 => Interest, 16 => Storage, 17 => ExchangeFee,
     18 => CargoLoss, 19 => CashLoss, 20 => Compensation, 21 => Penalty, 22 => Replacement,
     23 => Depreciation, 24 => Disposal, 25 => Severance, 26 => InventoryExit,
+    27 => NameRevenue,
 });
 
 impl TaxEntryKind {
@@ -78,6 +79,7 @@ impl TaxEntryKind {
                 | Self::PenaltyIncome
                 | Self::DisposalIncome
                 | Self::SeveranceIncome
+                | Self::NameRevenue
         )
     }
 }

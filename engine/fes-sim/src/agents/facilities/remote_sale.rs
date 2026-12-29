@@ -260,17 +260,13 @@ impl FacilityLot {
         facility_market_holder(self.origin)
     }
 
-    fn cargo_lot(fill: LotFill) -> CargoLot {
-        CargoLot::in_currency(fill.units, fill.basis, fill.basis_currency)
-    }
-
     /// The whole lot as `stage` would put it in the cargo table.
     fn staged_title(self) -> StagedTitle {
         StagedTitle {
             holder: self.holder(),
             good: self.good,
             owner: self.fill.owner,
-            lot: Self::cargo_lot(self.fill),
+            lot: CargoLot::of(self.fill),
         }
     }
 
@@ -280,7 +276,7 @@ impl FacilityLot {
             self.good,
             fill.owner,
             None,
-            Self::cargo_lot(fill),
+            CargoLot::of(fill),
         );
     }
 

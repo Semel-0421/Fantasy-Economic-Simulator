@@ -5,6 +5,7 @@ use super::upkeep::wages_due;
 use crate::agents::cargo::{warehouse_holder, CargoCapacity};
 use crate::agents::credit::Liens;
 use crate::agents::facilities::OWNER_PLAYER;
+use crate::agents::regional_guilds::names::law::NameWeek;
 use crate::agents::{CargoTable, InputStore};
 use crate::economy::markets::{InventoryBasis, LotFill};
 use crate::economy::metal_purchases::MetalWeek;
@@ -137,6 +138,7 @@ pub struct ProductionJob<'a> {
     pub aid_lined: &'a mut [i32],
     pub store: &'a mut InputStore,
     pub cargo: &'a mut CargoTable,
+    pub names: &'a mut NameWeek,
     pub warehouse: CargoCapacity,
     pub harvests: Harvests<'a>,
     pub journal: &'a mut Journal,
@@ -167,6 +169,7 @@ pub(crate) mod lack;
 mod output;
 mod purchase;
 mod reach;
+mod seals;
 mod seed;
 pub(crate) mod survey;
 mod unsold;
@@ -769,12 +772,14 @@ impl ProductionJob<'_> {
         if week.aided {
             self.pay_aid_grant(f, week.grant, observe);
         }
+        self.names.begin_batch();
         for k in self.range(f) {
             let quantity = self.units(k, week.output);
             let kind = self.lines.is_input[k];
             if kind == 0 || kind == AID_LINE && !week.aided {
                 continue;
             }
+            self.begin_line(f, k);
             let grade = self.use_input(
                 f,
                 k,

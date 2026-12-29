@@ -287,7 +287,7 @@ pub(super) fn with_job<R>(
     );
     let (c, p) = (&db.config, seed_params(world, db));
     // A purchase takes nothing out of a treasury, and in Finance the lords have their parts.
-    let mut taken = TakenColumns::take(world, nodes, &[]);
+    let mut taken = TakenColumns::take(world, services, &[]);
     let w = &*world;
     let facilities = w.get::<FacilityTable>();
     let mut scratch = vec![vec![0i64; f + 1]; 4];
@@ -338,6 +338,7 @@ pub(super) fn with_job<R>(
             aid_lined: &mut taken.aid_lined,
             store: &mut taken.store,
             cargo: &mut taken.cargo,
+            names: &mut taken.names,
             warehouse: warehouse_capacity(c),
             group_node: &w.get::<GroupTable>().node,
             group_cash: &mut taken.group_cash,

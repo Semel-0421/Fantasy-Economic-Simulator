@@ -59,6 +59,7 @@ mod full_run;
 mod fullscale_tags;
 mod guild_dues;
 mod guild_insurance;
+mod guild_types;
 mod history_events;
 mod household_orders;
 mod household_reach;

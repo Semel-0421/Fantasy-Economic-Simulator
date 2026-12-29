@@ -5,7 +5,7 @@
 //! Nothing here knows what a poster is: the caller names the payers and what each can add.
 use super::purse::note_spent;
 use super::{request_id, settle, tally, NewRequest, Request, RequestBoard};
-use crate::agents::regional_guilds::GuildIndex;
+use crate::agents::regional_guilds::{types::first_right, GuildIndex};
 use crate::context::{Services, SimContext};
 use crate::economy::MarketStore;
 use crate::probe::Counter;
@@ -80,7 +80,7 @@ pub fn top_up(open: i64, reward: i64, least: i64, coins: i64) -> TopUp {
 /// Makes an entry from coins its payers hold: the payments come to exactly its reward times its
 /// units and go into escrow first. None, and nothing moved, for any other sum, for a reward or
 /// units under one, for a payer who is short, or when the poster has an entry for the good.
-/// The entry names the guild that receives it.
+/// The entry names the guild that receives it, and how long its members come first.
 pub fn open_entry(
     world: &mut WorldState,
     services: &Services,
@@ -89,10 +89,15 @@ pub fn open_entry(
 ) -> Option<usize> {
     let data = (services.get(), &*services.database);
     let guild = GuildIndex::of(world.get()).receiver(data, new.node, new.good);
-    enter(world, new, guild.unwrap_or(-1), paid)
+    let guild = guild.unwrap_or(-1);
+    let r = enter(world, new, guild, paid)?;
+    let until = first_right(world, services, (guild, new.good), new.posted);
+    let board = world.get_mut::<RequestBoard>();
+    board.update_request(r, |q| q.members_until = until);
+    Some(r)
 }
 
-/// `open_entry` with the guild known.
+/// `open_entry` with the guild known, open to all.
 pub(crate) fn enter(
     world: &mut WorldState,
     new: NewRequest,

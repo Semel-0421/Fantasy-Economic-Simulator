@@ -3,6 +3,7 @@
 //! goods in the cart, the weekly step hands them over (`agents::requests::player`).
 use super::support::{fail, local_coins, nodes, player};
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
+use crate::agents::regional_guilds::GuildIndex;
 use crate::agents::requests::player::PLAYER_GROUP;
 use crate::agents::requests::{settle, Poster, Request, RequestBoard, Take};
 use crate::commands::{Command, CommandResult};
@@ -29,7 +30,8 @@ pub fn turns_away(ctx: &SimContext, node: i32) -> Option<i32> {
 /// the reward are coins of the poster's continent, so the player goes there first.
 pub fn take_here(ctx: &SimContext, r: usize) -> Take {
     let board = ctx.world.get::<RequestBoard>();
-    let (from, to) = (player(ctx).node, board.requests()[r].node);
+    let (from, q) = (player(ctx).node, board.requests()[r]);
+    let to = q.node;
     let Some(turns) = turns_away(ctx, to) else {
         return Take::NoWay;
     };
@@ -38,7 +40,21 @@ pub fn take_here(ctx: &SimContext, r: usize) -> Take {
         return Take::TooFar(turns);
     }
     let reach = ctx.services.database.config.request_reach_turns;
-    board.take_from(r, ctx.services.get(), from, ctx.turn(), reach)
+    let roads = ctx.services.get();
+    match board.take_from(r, roads, from, ctx.turn(), reach) {
+        Take::MembersFirst(_) if is_member(ctx, q.guild) => board.way_from(r, roads, from, reach),
+        take => take,
+    }
+}
+
+/// Whether the player has a workshop in the guild.
+fn is_member(ctx: &SimContext, guild: i32) -> bool {
+    let guilds = GuildIndex::of(ctx.world.get());
+    let data = (nodes(ctx), &*ctx.services.database);
+    let facilities = ctx.world.get::<FacilityTable>();
+    (0..facilities.count())
+        .filter(|&f| facilities.owner[f] == OWNER_PLAYER && facilities.level[f] > 0)
+        .any(|f| guilds.member_of(&ctx.world, data, f) == Some(guild))
 }
 
 fn sea_weeks(ctx: &SimContext) -> i32 {

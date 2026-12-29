@@ -1,6 +1,7 @@
 //! `agents.regional_guilds`: what became of the orders each guild received in this year, what its
 //! members sold and paid it, and what the statistics office published of the last year (regional
 //! guilds design 8.1, CG5; 8.3, RB8).
+use super::types::{craft_style, gives_up, CLOSED};
 use super::GuildIndex;
 use crate::agents::columns::{read_list, write_col, Elem};
 use crate::agents::facilities::closing::heir_of;
@@ -8,7 +9,7 @@ use crate::agents::facilities::FacilityTable;
 use crate::agents::groups::{GroupTable, KIND_GUILD};
 use crate::agents::production::lines_cache::shared_lines;
 use crate::agents::requests::post::{economics, spendable};
-use crate::agents::requests::tally::{GuildOrders, OrderTally};
+use crate::agents::requests::tally::{GuildOrders, OrderTally, ENDED, RAN_OUT};
 use crate::agents::requests::RequestBoard;
 use crate::context::SimContext;
 use crate::economy::{CurrencyState, MarketStore};
@@ -27,6 +28,8 @@ pub struct GuildBooks {
     pub units: Vec<[i64; 3]>,
     /// By craft guild: the coins it spent in this year.
     pub spent_year: Vec<i64>,
+    /// By guild: whether a closed one has given up its members' first right for this year.
+    pub right_off: Vec<bool>,
     /// By facility: what it sold for in this year, in the coins of its place.
     pub sales_year: Vec<i64>,
     /// By facility: the dues it paid at the end of the year before, and the guild that took them.
@@ -83,6 +86,7 @@ impl GuildBooks {
         self.entries.resize(groups, [0; 3]);
         self.units.resize(groups, [0; 3]);
         self.spent_year.resize(groups, 0);
+        self.right_off.resize(groups, false);
         let facilities = world.get::<FacilityTable>().count();
         self.sales_year.resize(facilities, 0);
         self.dues_year.resize(facilities, 0);
@@ -130,10 +134,11 @@ impl GuildBooks {
 
     /// The new year of the guilds, in this order: each gives back what it holds above its spending
     /// of the year, by the dues it took a year ago; the members pay the dues of this year; the
-    /// office publishes the orders; the counts start again.
+    /// closed guilds are judged by their orders; the office publishes these; the counts start again.
     fn close_year(&mut self, ctx: &mut SimContext) {
         self.give_back(&mut ctx.world);
         self.collect_dues(ctx);
+        self.judge(&ctx.world);
         self.published = by_region(ctx.world.get::<GroupTable>(), self.rows());
         self.entries.fill([0; 3]);
         self.units.fill([0; 3]);
@@ -188,6 +193,13 @@ impl GuildBooks {
         }
     }
 
+    fn judge(&mut self, world: &WorldState) {
+        for (guild, orders) in self.entries.iter().enumerate() {
+            let closed = craft_style(world, guild as i32) == Some(CLOSED);
+            self.right_off[guild] = closed && gives_up(orders[ENDED], orders[RAN_OUT]);
+        }
+    }
+
     fn row(&self, guild: usize) -> GuildOrders {
         GuildOrders {
             entries: self.entries[guild],
@@ -229,10 +241,12 @@ impl GuildBooks {
             |region: i32| (0..groups.count()).any(|g| is_guild(g) && groups.node[g] == region);
         let is_craft = |g: usize| g < groups.count() && groups.is_craft_guild(g);
         let mut spent = self.spent_year.iter().enumerate();
+        let mut right_off = self.right_off.iter().enumerate();
         self.entries.len() <= groups.count()
             && self.rows().all(|(guild, _)| is_guild(guild))
             && self.published.iter().all(|row| is_region(row.region))
             && spent.all(|(g, &coins)| coins == 0 || is_craft(g))
+            && right_off.all(|(g, &off)| !off || is_craft(g))
             && self.sales_year.len() <= facilities
             && self.dues_to.iter().all(|&g| g < 0 || is_craft(g as usize))
     }
@@ -245,6 +259,7 @@ impl GuildBooks {
         let guilds = self.entries.len();
         let facilities = self.sales_year.len();
         (self.units.len(), self.spent_year.len()) == (guilds, guilds)
+            && self.right_off.len() == guilds
             && (self.dues_year.len(), self.dues_to.len()) == (facilities, facilities)
             && coins.into_iter().flatten().all(|&coins| coins >= 0)
             && dues.all(|(&guild, &coins)| (guild >= 0) == (coins > 0) && guild >= -1)
@@ -289,6 +304,7 @@ impl Component for GuildBooks {
         write_col(w, &self.entries);
         write_col(w, &self.units);
         write_col(w, &self.spent_year);
+        write_col(w, &self.right_off);
         write_col(w, &self.sales_year);
         write_col(w, &self.dues_year);
         write_col(w, &self.dues_to);
@@ -299,6 +315,7 @@ impl Component for GuildBooks {
         read_list(r, &mut self.entries)?;
         read_list(r, &mut self.units)?;
         read_list(r, &mut self.spent_year)?;
+        read_list(r, &mut self.right_off)?;
         read_list(r, &mut self.sales_year)?;
         read_list(r, &mut self.dues_year)?;
         read_list(r, &mut self.dues_to)?;

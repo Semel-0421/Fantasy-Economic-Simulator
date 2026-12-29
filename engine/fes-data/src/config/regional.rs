@@ -9,6 +9,8 @@ whole_number_rules! {
     guild_merchant_start_permille: i64 = 300, 0..=1000, "guild.merchant_start_permille";
     /// What a craft guild takes of a member's sales of a year.
     guild_dues_permille: i64 = 2, 0..=1000, "guild.dues_permille";
+    /// Weeks the members of a closed craft guild come first on an order.
+    guild_first_right_weeks: i64 = 3, 0..=52, "guild.first_right_weeks";
     /// Weeks until an entry of the board is read across the sea.
     board_sea_weeks: i64 = 4, 1..=52, "board.sea_weeks";
     /// Orders a place may have open; the last one is kept for a necessity.

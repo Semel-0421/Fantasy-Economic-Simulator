@@ -18,7 +18,7 @@ Once a year the guild with the largest exports gets it. The maker's books say wh
 
 1. **The premium is part of the price.** One payment, one goods record, and tax and commissions from the whole amount; company tax deducts the luxury tax once. `name_tests.rs` holds the sum, for a seller at home and abroad and for an agency. The base is `Asked` in `economy/name_demand.rs`; there is no switch in the data.
 2. **The method a workshop really runs** is what the seal reads, not the recipe of the start era.
-3. **No coin and no good made or lost:** R16 plays a quarter and compares all coins each week, R15 compares them around the payments to a maker. The seal is a mark on units and never counts any.
+3. **No coin and no good made or lost:** R16 plays a quarter and compares all coins each week. R15 tests what a maker is paid and compares all coins over one week with sealed goods in a cart; a longer count with payments to makers in it is not tested. The seal is a mark on units and never counts any.
 4. **Saves:** the raised versions stand in the report of R15; R16 saves nothing new. A seal of a name not in force, on another good or of a workshop that does not exist is refused.
 5. **No file grew over 1,000 lines**, and none that was over grew.
 

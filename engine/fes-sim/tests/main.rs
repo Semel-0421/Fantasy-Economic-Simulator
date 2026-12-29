@@ -41,6 +41,7 @@ mod credibility_standard;
 mod credibility_state;
 mod credibility_views;
 mod deferred_settlement;
+mod discontent;
 mod dispositions_types;
 mod economy_health;
 mod era_founding;

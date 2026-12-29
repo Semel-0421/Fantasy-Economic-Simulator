@@ -85,6 +85,7 @@ fn both_files_state_every_number_of_the_dispositions() {
         "guild.open",
         "guild.closed",
         "guild.first_right",
+        "discontent.",
         "partner.",
         "bank.expander",
         "bank.prudent",

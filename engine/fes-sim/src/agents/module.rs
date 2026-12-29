@@ -1,6 +1,7 @@
 //! The agents module (C# `AgentsModule.Register`): every agents component, in C# order.
 use super::buildings::BuildingState;
 use super::cargo::CargoTable;
+use super::discontent::Discontent;
 use super::dispositions::{draw_new, Dispositions};
 use super::eras::TradeState;
 use super::facilities::FacilityTable;
@@ -127,6 +128,8 @@ fn add_books(b: &mut SimBuilder) -> Result<(), SimError> {
     let books = TradeBooks::at_start(b.world.get());
     b.world.add(books)?;
     b.world.add(GuildBooks::default())?;
+    let places = b.services.get::<NodeTable>().count();
+    b.world.add(Discontent::new(places))?;
     Ok(())
 }
 

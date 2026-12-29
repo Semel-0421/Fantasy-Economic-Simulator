@@ -433,6 +433,14 @@ guild.dues_permille,2
 guild.open_permille,500
 guild.closed_permille,500
 guild.first_right_weeks,3
+# [Draft] Discontent: how much want, burden and lack of work count, what a step of the lord's and of the nation's toll weighs and a step of relief takes off, and the part of the taxes that stays uncollected at 1,000.
+discontent.want_permille,500
+discontent.burden_permille,200
+discontent.work_permille,300
+discontent.lord_step,250
+discontent.nation_step,100
+discontent.relief_step,100
+discontent.cut_permille,500
 # [Draft] The request board: weeks until an entry is read across the sea.
 board.sea_weeks,4
 # [Draft] Orders of households: how many a place may have open (the last one is kept for a necessity), and the part of the coins beyond one week's wants that goes into them a week.

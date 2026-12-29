@@ -259,20 +259,22 @@ impl<'a> Desk<'a> {
     }
 }
 
-/// Refuses loaded orders that no site could have made: each names a row, a row fits its open site,
-/// and all that is on order has room there.
+/// Refuses loaded orders that no site could have made: each names a row and asks for a grade its
+/// site orders, a row fits its open site, and all that is on order has room there.
 pub(crate) fn check_loaded(ctx: &SimContext) -> Result<(), SimError> {
     let (world, services) = (&ctx.world, &ctx.services);
     let state = world.get::<BuildingState>();
     let board = world.get::<RequestBoard>();
+    let is_ordered = |row: &Orderer, good: i32| {
+        let base = GoodId(good).base_index();
+        row.line_of(good).is_some() && good == ordered_good(&services.database, base)
+    };
     let is_known = |poster: Poster, node: i32, good: Option<i32>| {
         let Poster::Site(site) = poster else {
             return true;
         };
         let row = state.orderer(site);
-        row.is_some_and(|row| {
-            row.place == node && good.is_none_or(|good| row.line_of(good).is_some())
-        })
+        row.is_some_and(|row| row.place == node && good.is_none_or(|good| is_ordered(row, good)))
     };
     let entries = board.requests().iter();
     let flights = board.flights().iter();

@@ -365,3 +365,26 @@ fn a_request_id_names_its_poster() {
     }
     assert_eq!(Poster::from_parts(3, 0), None);
 }
+
+/// Coins owed to a site were not in a save before version 8 either.
+#[test]
+fn an_old_save_owes_nothing_to_a_site() {
+    for poster in [Poster::Facility(2), Poster::Town(2), Poster::Site(2)] {
+        let mut board = RequestBoard::default();
+        board.owed.push(Owed {
+            to: Payee::Poster { poster, payer: -1 },
+            coins: 5,
+            node: 0,
+        });
+        let mut w = DotNetWriter::new(Vec::new());
+        board.write_lots(&mut w);
+        let bytes = w.into_inner();
+        let is_read = |version| {
+            let mut read = RequestBoard::default();
+            let r = read.read_lots(&mut DotNetReader::new(&bytes), version);
+            r.is_ok() && read == board
+        };
+        assert!(is_read(8));
+        assert_eq!(is_read(7), !matches!(poster, Poster::Site(_)));
+    }
+}

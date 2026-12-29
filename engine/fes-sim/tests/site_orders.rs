@@ -103,6 +103,23 @@ impl Yard {
         self.world_mut::<RequestBoard>()
     }
 
+    /// An entry for one unit of the grade above the one the site orders. Returns its row.
+    fn order_finer_stone(&mut self) -> usize {
+        let (good, turn) = (GoodId(self.good(STONE) + 1), self.sim.turn());
+        let new = NewRequest {
+            poster: self.poster(),
+            node: self.place,
+            good: good.0,
+            min_grade: good.grade(),
+            quantity: 1,
+            reward: STONE_REWARD,
+            posted: turn,
+            deadline: turn + 8,
+        };
+        let payer = self.account;
+        post_funded(&mut self.sim.context_mut().world, new, payer)
+    }
+
     fn row(&self, good: &str) -> Option<usize> {
         let board = self.sim.world().get::<RequestBoard>();
         board.find(self.poster(), self.good(good))
@@ -590,6 +607,19 @@ fn an_order_must_fit_its_site() {
         yard.world_mut::<DevelopmentState>().projects.clear();
     };
     assert!(is_refused(gone), "an order of no site");
+    let finer = |yard: &mut Yard| {
+        yard.order_finer_stone();
+    };
+    assert!(is_refused(finer), "an entry in a grade it does not order");
+    let finer_load = |yard: &mut Yard| {
+        let (r, turn) = (yard.order_finer_stone(), yard.sim.turn());
+        let source = yard.place;
+        yard.board().send_flight(r, 1, source, turn + 30).unwrap();
+        let ctx = yard.sim.context_mut();
+        sweep(&mut ctx.world, &mut ctx.events, turn + 8);
+        assert_eq!((yard.board().len(), yard.board().flights().len()), (0, 1));
+    };
+    assert!(is_refused(finer_load), "a load of such a grade");
 }
 
 #[test]

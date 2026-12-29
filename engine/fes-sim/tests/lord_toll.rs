@@ -4,8 +4,11 @@ use crate::common::credibility::start_emergency;
 use crate::common::fiscal::*;
 use crate::common::land::{node, LandMap, EAST, MIDDLE, VILLAGE, WEST};
 use crate::common::metals::set_turn;
+use crate::metals_purchases::{crown, slack_market, Crown};
 use crate::walk::Traveller;
-use fes_core::{DetRandom, Fx, RouteTerrain};
+use fes_core::QualityGrade::Mid;
+use fes_core::{DetRandom, Fx, RouteTerrain, WorldLevel};
+use fes_sim::agents::development::SubsidyPolicy;
 use fes_sim::agents::dispositions::{Dispositions, Ruling};
 use fes_sim::agents::groups::KIND_COMPANY;
 use fes_sim::agents::intermediation::{Debt, DebtKind};
@@ -14,7 +17,10 @@ use fes_sim::agents::local_rule::toll::{
 };
 use fes_sim::agents::local_rule::{keep, LocalRule, LocalRuleSystem};
 use fes_sim::agents::policy::PolicyState;
-use fes_sim::agents::{AgentTable, ContractTable, FacilityTable, GroupTable, NobleState};
+use fes_sim::agents::production::ProductionSystem;
+use fes_sim::agents::{
+    AgentTable, ContractTable, DevelopmentState, FacilityTable, GroupTable, NobleState,
+};
 use fes_sim::commands::travel::Travel;
 use fes_sim::commands::Command;
 use fes_sim::economy::fiscal::{week_receipts, Fiscal};
@@ -22,7 +28,7 @@ use fes_sim::economy::HouseholdState;
 use fes_sim::replay_services::service_checks;
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::testing::run_alone;
-use fes_sim::world::{node_currency, NodeTable, NodeTolls, RouteTable, Way};
+use fes_sim::world::{node_currency, NodeBanks, NodeTable, NodeTolls, RouteTable, Way};
 use fes_sim::{Component, Simulation, WorldState};
 use std::collections::BTreeSet;
 
@@ -646,4 +652,88 @@ fn one_and_eight_workers_count_the_same() {
     let (rule, hash) = books(1);
     assert!(rule.toll_year.iter().sum::<i64>() > 0);
     assert_eq!((rule, hash), books(8));
+}
+
+/// The land of a noble in the crown's nation took that toll this week; the noble.
+fn take_in_a_nobles_land(crown: &mut Crown, toll: i64) -> i32 {
+    let services = &crown.sim.context().services;
+    let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let nobles = crown.sim.world().get::<NobleState>();
+    let first = nodes.level_start(WorldLevel::Region);
+    let regions = first..first + nodes.level_count(WorldLevel::Region);
+    let own = regions.filter(|&region| banks.nation_of(nodes, region) == crown.nation as i32);
+    let mut held = own.filter_map(|region| Some((region, holder_of(nodes, nobles, region)?)));
+    let noble = held.find(|&(_, house)| nodes.level_of(house) != WorldLevel::Nation);
+    let (region, house) = noble.expect("a noble's land");
+    let town = nodes.core[region as usize] as usize;
+    let world = &mut crown.sim.context_mut().world;
+    world.get_mut::<LocalRule>().toll_week[town] = toll;
+    house
+}
+
+/// Production comes before the parts are paid: what the treasury holds over its floor is a toll of
+/// the player, and three tenths of it are the lord's.
+#[test]
+fn the_crown_takes_no_metal_for_the_lords_part() {
+    for permille in [500, 0] {
+        let mut crown = crown(&[&format!("mint.wallet_floor_permille,{permille}")]);
+        crown.set_gap(300_000);
+        crown.stage(&[(Mid, 40)]);
+        let target = crown.wallet() - crown.excess();
+        let floor = target * permille / 1_000;
+        crown.set_excess(floor - target + 100_000);
+        let house = take_in_a_nobles_land(&mut crown, 100_000);
+        crown.produce();
+        assert_eq!(crown.paid(), 8 * 8_000, "a floor of {permille}");
+        run_alone(&mut TollParts, crown.sim.context_mut()).unwrap();
+        let paid = parts(crown.sim.world().journal.records());
+        let part = (wallet(crown.nation), Account::Noble(house), 30_000);
+        assert_eq!(paid, [part], "a floor of {permille}");
+        assert_eq!(crown.wallet(), floor + 6_000);
+    }
+}
+
+#[test]
+fn the_crown_asks_its_mines_for_nothing_on_the_lords_part() {
+    let dug = [0, 300_000].map(|coins| {
+        let mut crown = slack_market(4_000_000, coins);
+        take_in_a_nobles_land(&mut crown, 1_000_000);
+        crown.produce();
+        assert_eq!(crown.paid(), 0);
+        crown.dug()
+    });
+    assert_eq!(dug[0], dug[1]);
+}
+
+/// The mint bids after the parts were paid.
+#[test]
+fn the_mint_holds_nothing_back() {
+    let paid = [0, 100_000].map(|toll| {
+        let mut crown = crown(&[]);
+        crown.set_gap(300_000);
+        crown.set_spendable(30_000);
+        take_in_a_nobles_land(&mut crown, toll);
+        let mid = crown.solith(Mid);
+        crown.offer(mid, 7_000, 50);
+        crown.bid();
+        crown.paid()
+    });
+    assert_eq!(paid, [28_000; 2]);
+}
+
+#[test]
+fn the_cap_of_the_subsidies_leaves_the_part_out() {
+    let mut land = Land::new([IMPROVER; 3]);
+    land.treasuries(1_000_000);
+    land.take(&[(MIDDLE, 1_000_000)]);
+    let policy = SubsidyPolicy {
+        nation: 0,
+        good: 0,
+        end_year: 9_999,
+    };
+    land.world().get_mut::<DevelopmentState>().subsidies = vec![policy];
+    run_alone(&mut ProductionSystem, land.sim.context_mut()).unwrap();
+    let share = land.sim.context().services.database.config.subsidy_share;
+    let left = land.world().get::<DevelopmentState>().subsidy_left[0];
+    assert_eq!(left, share.mul_int(700_000) / 52);
 }

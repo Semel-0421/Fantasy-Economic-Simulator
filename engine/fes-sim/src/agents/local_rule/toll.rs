@@ -6,8 +6,8 @@ use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
 use crate::agents::money_ledger::raw_state_excess;
 use crate::agents::policy::PolicyState;
-use crate::agents::NobleState;
-use crate::context::SimContext;
+use crate::agents::{BankState, NobleState};
+use crate::context::{Services, SimContext};
 use crate::economy::HouseholdState;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -100,7 +100,9 @@ struct Review<'a> {
     r: Refs<'a>,
     /// By region with people: how many.
     people: BTreeMap<i32, i64>,
-    /// By region, the territories at the other end of its roads.
+    /// By region, the territories at the other end of its roads. One whose roads lead only to land
+    /// that nobody rules has an entry without neighbours: an improver and an extractor still move
+    /// there, a matcher stands still.
     roads: Roads,
 }
 
@@ -169,8 +171,9 @@ pub(super) fn review(ctx: &mut SimContext) {
     refresh_tolls(ctx);
 }
 
-/// `agents.toll_parts`: before anyone of the week reads the treasuries, the lords' parts leave them.
-/// Every toll is taken in the phases before.
+/// `agents.toll_parts`: the lords' parts leave the treasuries before anyone of Finance reads them.
+/// Every toll is taken in the phases before; production, which spends in one of these, holds the
+/// parts back (`unpaid_parts`).
 pub struct TollParts;
 
 impl System for TollParts {
@@ -192,27 +195,49 @@ impl System for TollParts {
     }
 }
 
-/// G2: a noble gets a part of the week's tolls of its territory. The state's tax of the week is
-/// less by it.
-fn pay_parts(ctx: &mut SimContext) {
-    let (s, rule) = (&ctx.services, ctx.world.get::<LocalRule>());
-    let nodes = s.get::<NodeTable>();
+/// What a noble gets of the week's tolls of its territory.
+struct Part {
+    nation: i32,
+    house: i32,
+    coins: i64,
+}
+
+/// G2: the parts of the week, by territory.
+fn parts_of_week(world: &WorldState, services: &Services) -> Vec<Part> {
+    let Some(rule) = world.try_get::<LocalRule>() else {
+        return Vec::new();
+    };
+    let nodes = services.get::<NodeTable>();
     let taken = by_region(nodes, &rule.toll_week);
-    let share = s.database.config.dispositions.toll_share_permille;
-    let lands = Territory::all(nodes, s.get::<NodeBanks>(), ctx.world.get::<NobleState>());
-    for land in lands.iter().filter(|land| !land.is_royal(nodes)) {
-        let coins = taken.get(&land.region).map_or(0, |&c| permille(c, share));
-        let (treasury, house) = (
-            Account::BankReserve(land.nation),
-            Account::Noble(land.house),
-        );
-        transfer(
-            &mut ctx.world,
-            treasury,
-            house,
-            coins,
-            TransferKind::TollPart,
-        );
+    let share = services.database.config.dispositions.toll_share_permille;
+    let lands = Territory::all(nodes, services.get(), world.get::<NobleState>());
+    let nobles = lands.iter().filter(|land| !land.is_royal(nodes));
+    let parts = nobles.filter_map(|land| {
+        Some(Part {
+            nation: land.nation,
+            house: land.house,
+            coins: permille(*taken.get(&land.region)?, share),
+        })
+    });
+    parts.collect()
+}
+
+/// By nation, what of its treasury is the lords' until their parts are paid.
+pub(crate) fn unpaid_parts(world: &WorldState, services: &Services) -> Vec<i64> {
+    let mut unpaid = vec![0; world.get::<BankState>().reserve.len()];
+    for part in parts_of_week(world, services) {
+        unpaid[part.nation as usize] += part.coins;
+    }
+    unpaid
+}
+
+/// The state's tax of the week is less by the parts.
+fn pay_parts(ctx: &mut SimContext) {
+    for part in parts_of_week(&ctx.world, &ctx.services) {
+        let treasury = Account::BankReserve(part.nation);
+        let house = Account::Noble(part.house);
+        let kind = TransferKind::TollPart;
+        transfer(&mut ctx.world, treasury, house, part.coins, kind);
     }
 }
 

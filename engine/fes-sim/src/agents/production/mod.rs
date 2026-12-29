@@ -26,6 +26,7 @@ use super::dispositions::draw_new;
 use super::facilities::OWNER_PLAYER;
 use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
 use super::intermediation::tax_books::company_period;
+use super::local_rule::toll::unpaid_parts;
 use super::money_ledger::state_excess;
 use super::requests::settle;
 use super::{
@@ -186,7 +187,8 @@ fn ensure_rows(world: &mut WorldState) {
 }
 
 /// What each nation with a product or aid subsidy may pay this week (DEC-074, DEC-150): one cap
-/// per nation, shared by both; also sets `subsidy_left`.
+/// per nation, shared by both; also sets `subsidy_left`. The lords' parts of the week's tolls are
+/// no excess of the state.
 fn open_subsidies(ctx: &mut SimContext) {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
@@ -203,9 +205,10 @@ fn open_subsidies(ctx: &mut SimContext) {
     {
         budget[p.nation as usize] = 1;
     }
+    let held = unpaid_parts(&ctx.world, &ctx.services);
     for (n, b) in budget.iter_mut().enumerate() {
         if *b != 0 {
-            let excess = state_excess(&ctx.world, nodes, banks, &db.config, n as i32);
+            let excess = state_excess(&ctx.world, nodes, banks, &db.config, n as i32) - held[n];
             *b = db.config.subsidy_share.mul_int(excess.max(0)) / i64::from(WEEKS_PER_YEAR);
         }
     }

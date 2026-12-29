@@ -1,7 +1,7 @@
 //! `agents.method_review`: once a year an owner looks at the method of a workshop (era change M1,
 //! M2, M6, M7, M9).
 use super::change::{has_failed_input, has_inputs_for, EraCtx, MethodChange, NoChange};
-use super::shares::MethodShares;
+use super::shares::{usual_week, MethodShares};
 use super::TradeState;
 use crate::agents::asset_prices::Refs;
 use crate::agents::bond_desk::{allotment, offered, raise, CompanyRooms};
@@ -14,7 +14,7 @@ use crate::agents::groups::{
 use crate::agents::investment::{output_scale, repurpose_cost};
 use crate::agents::production::lines::first_source;
 use crate::agents::recipe_profit::{makes, AidUse, RecipeSite, Run, Terms, Use};
-use crate::agents::research::{terms_of, usable, Dues, Research};
+use crate::agents::research::{may_use, terms_of, usable, Dues, Offer, Research};
 use crate::agents::{BondOffers, CreditStats, FacilityTable, GroupTable, PurseState};
 use crate::clock::{SimClock, WEEKS_PER_YEAR};
 use crate::context::{Services, SimContext};
@@ -216,6 +216,17 @@ struct Working<'a> {
     run: Run,
 }
 
+/// By what right an owner would work by a method.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    /// By what it may use today, and for its present method as it is.
+    Today,
+    /// By a right of its own: it pays nobody.
+    OwnRight,
+    /// By the right of a nation abroad.
+    Right(i32),
+}
+
 /// A workshop under review.
 #[derive(Clone, Copy)]
 struct Look<'a> {
@@ -227,6 +238,7 @@ struct Look<'a> {
     aids: AidUse,
     /// Goods no market has a price for yet count at their usual one.
     is_guess: bool,
+    by: By,
 }
 
 impl<'a> Look<'a> {
@@ -240,21 +252,46 @@ impl<'a> Look<'a> {
             def: &services.database.facilities[facilities.def_index[f] as usize],
             aids: habit.aids(),
             is_guess: false,
+            by: By::Today,
         }
+    }
+
+    fn by(self, by: By) -> Self {
+        Self { by, ..self }
     }
 
     /// What it counts on when it runs the method of `era`.
     fn terms(&self, era: u8) -> Terms {
-        let group = self.world.get::<FacilityTable>().group[self.f];
-        let (db, owner) = (&self.services.database, (group, self.nation()));
+        let facilities = self.world.get::<FacilityTable>();
+        let (world, db) = (self.world, &self.services.database);
+        let owner = (facilities.group[self.f], self.nation());
+        let dues = match self.by {
+            By::OwnRight => None,
+            By::Right(nation) => db
+                .tech(self.def, era)
+                .and_then(|tech| Dues::under(world, db, (nation, tech), owner)),
+            By::Today if era == facilities.method[self.f] => {
+                Dues::of_workshop(world, self.refs(), self.f)
+            }
+            By::Today => Dues::of(world, db, (self.def, era), owner),
+        };
         Terms {
             aids: self.aids,
-            ..terms_of(Dues::of(self.world, db, (self.def, era), owner))
+            ..terms_of(dues)
         }
     }
 
-    /// What the method of `tech` brings it a week more than the best other one its owner may use:
-    /// at today's prices and by what the markets take, whether the inputs are at hand or not.
+    fn refs(&self) -> Refs<'a> {
+        Refs {
+            db: &self.services.database,
+            nodes: self.services.get(),
+            banks: self.services.get(),
+        }
+    }
+
+    /// What the method of `tech` brings it a week, by a right of its owner, more than the best it
+    /// may use without: at today's prices and by what the markets take, whether the inputs are at
+    /// hand or not. With the use bought abroad that is no more than the royalty.
     fn gain_of_node(&self, tech: TechId) -> i64 {
         let (world, db) = (self.world, &self.services.database);
         let facilities = world.get::<FacilityTable>();
@@ -262,18 +299,22 @@ impl<'a> Look<'a> {
         let Some(new) = db.method_of(self.def, tech) else {
             return 0;
         };
-        let today = self.today();
-        let gain = |method: Method| match method.era == runs {
-            true => self.gain(&today),
-            false => self.gain_by(method, &today),
+        let gain = |look: Self, method: Method| {
+            let today = look.today();
+            match method.era == runs {
+                true => look.gain(&today),
+                false => look.gain_by(method, &today),
+            }
         };
-        let others = usable(world, db, self.def, group, self.nation());
+        let nation = self.nation();
+        let is_here = world.get::<Research>().tree.finished(nation, tech);
+        let others = usable(world, db, self.def, group, nation);
         let others = others.into_iter().map(|(method, _)| method);
         let best = others
-            .filter(|method| method.era != new.era)
-            .map(gain)
+            .filter(|method| method.era != new.era || !is_here)
+            .map(|method| gain(*self, method))
             .max();
-        (gain(new) - best.unwrap_or(0).max(0)).max(0)
+        (gain(self.by(By::OwnRight), new) - best.unwrap_or(0).max(0)).max(0)
     }
 
     /// Where it stands: the nation, -1 outside of all.
@@ -283,24 +324,53 @@ impl<'a> Look<'a> {
         banks.nation_of(self.services.get(), node)
     }
 
+    /// The methods whose node its nation has not finished and whose use its owner could buy
+    /// abroad, each with the best offer.
+    fn for_sale(&self) -> Vec<(Method, Offer)> {
+        let (world, db, nation) = (self.world, &self.services.database, self.nation());
+        let (group, research) = (
+            world.get::<FacilityTable>().group[self.f],
+            world.get::<Research>(),
+        );
+        if group < 0 || research.rights.rows.is_empty() {
+            return Vec::new();
+        }
+        let offer = |method: &Method| {
+            let tech = db.tech(self.def, method.era)?;
+            let is_open = research.tree.finished(nation, tech)
+                || may_use(world, group, nation, self.def, tech).is_some();
+            if is_open {
+                return None;
+            }
+            let a_week = usual_week(world, db, self.f, *method);
+            let offer = Offer::best(world, self.services, group, tech, a_week)?;
+            Some((*method, offer))
+        };
+        self.def.methods.iter().filter_map(offer).collect()
+    }
+
     /// The other methods it could run now, the best first: what brings most, then what costs least,
     /// then the older one.
     fn choices(&self) -> Vec<Choice> {
         let (world, services, f) = (self.world, self.services, self.f);
         let (db, facilities) = (&services.database, world.get::<FacilityTable>());
         let (group, runs) = (facilities.group[f], facilities.method[f]);
-        let others = usable(world, db, self.def, group, self.nation())
-            .into_iter()
-            .map(|(method, _)| method)
-            .filter(|method| method.era != runs)
-            .filter(|method| {
+        let open = usable(world, db, self.def, group, self.nation());
+        let open = open.into_iter().map(|(method, _)| (method, None));
+        let bought = self.for_sale().into_iter();
+        let bought = bought.map(|(method, offer)| (method, Some(offer)));
+        let others = open
+            .chain(bought)
+            .filter(|(method, _)| method.era != runs)
+            .filter(|(method, _)| {
                 let recipe = &db.recipes[method.recipe];
                 has_inputs_for(world, services, (f, self.level), recipe)
             });
         let priced: Vec<_> = others
-            .filter_map(|method| {
-                self.price(method)
-                    .map(|(cost, change)| (method, cost, change))
+            .filter_map(|(method, entry)| {
+                let (cost, change) = self.price(method, entry)?;
+                let by = entry.map_or(By::Today, |offer| By::Right(offer.nation));
+                Some(((method, by), cost, change))
             })
             .collect();
         if priced.is_empty() {
@@ -309,9 +379,9 @@ impl<'a> Look<'a> {
         let today = self.today();
         // A loss counts as nothing: a method that only loses less is no gain.
         let present = self.gain_today(&today).max(0);
-        let choice = |(method, cost, change)| Choice {
+        let choice = |((method, by), cost, change)| Choice {
             method,
-            gain: self.gain_by(method, &today) - present,
+            gain: self.by(by).gain_by(method, &today) - present,
             cost,
             change,
         };
@@ -320,11 +390,16 @@ impl<'a> Look<'a> {
         choices
     }
 
-    /// What the change to `method` costs, and the change or the machines it lacks; `None` when
-    /// something else stands against it.
-    fn price(&self, method: Method) -> Option<(i64, Result<MethodChange, Wish>)> {
+    /// What the change to `method` costs, with its use if that is bought, and the change or the
+    /// machines it lacks; `None` when something else stands against it.
+    fn price(
+        &self,
+        method: Method,
+        entry: Option<Offer>,
+    ) -> Option<(i64, Result<MethodChange, Wish>)> {
+        let to = (self.f, method.era);
         let (good, units, missing) =
-            match MethodChange::quote(self.world, self.services, self.f, method.era) {
+            match MethodChange::quote_with(self.world, self.services, to, entry) {
                 Ok(change) => return Some((change.total(), Ok(change))),
                 Err(NoChange::NoMachines {
                     good,
@@ -340,7 +415,8 @@ impl<'a> Look<'a> {
             cell,
             units: missing,
         };
-        Some((works + units * price, Err(wish)))
+        let entry = entry.map_or(0, |offer| offer.cost);
+        Some((entry + works + units * price, Err(wish)))
     }
 
     fn market_of(&self, good: GoodId) -> Option<(usize, i64)> {

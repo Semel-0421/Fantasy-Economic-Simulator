@@ -167,7 +167,7 @@ impl Upkeep<'_> {
             );
             let royalty = self.royalty(f, self.output_worth[f]);
             if let Some(dues) = self.dues.get(&f) {
-                dues.pay(world, f, royalty);
+                dues.pay(world, (self.nodes, config), f, royalty);
             }
             let facilities = world.get::<FacilityTable>();
             let owner = facilities.owner[f];

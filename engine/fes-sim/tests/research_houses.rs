@@ -383,8 +383,8 @@ fn at_era_one_alone_there_is_no_research() {
     lab.week();
     let sections = lab.sim.world().sections();
     let section = sections.iter().find(|s| s.key == "agents.research");
-    // No node, no bar, no house, no right and no royalty.
-    assert_eq!(section.expect("the section").bytes, [0; 36]);
+    // No node, no bar, no house, no right, no royalty and no use from abroad.
+    assert_eq!(section.expect("the section").bytes, [0; 40]);
 }
 
 #[test]

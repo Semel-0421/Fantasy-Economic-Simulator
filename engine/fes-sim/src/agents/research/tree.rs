@@ -2,6 +2,7 @@
 //! (era change R1 to R3, R6, R9).
 use super::read_count;
 use crate::agents::columns::{read_len, Elem};
+use crate::stats::Account;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::database::GameDatabase;
 use fes_data::research::TechId;
@@ -19,6 +20,16 @@ pub enum Giver {
     Group(i32),
     #[default]
     State,
+}
+
+impl Giver {
+    /// Where the holder of a right of `nation` is paid.
+    pub(super) fn account(self, nation: i32) -> Account {
+        match self {
+            Self::Group(group) => Account::Group(group),
+            Self::State => Account::BankReserve(nation),
+        }
+    }
 }
 
 impl Elem for Giver {

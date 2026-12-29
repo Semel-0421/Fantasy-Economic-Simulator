@@ -27,7 +27,7 @@ pub struct Right {
 }
 
 impl Right {
-    fn is_free_for(&self, group: i32) -> bool {
+    pub(super) fn is_free_for(&self, group: i32) -> bool {
         self.free.contains(&Giver::Group(group))
     }
 
@@ -66,6 +66,8 @@ pub struct Rights {
     /// By node: it is free somewhere, so whoever has not finished it gets a part of it every year.
     pub gifts: Vec<bool>,
     pub books: RoyaltyBooks,
+    /// By group and node: the nation whose right it bought the use of (R14).
+    pub abroad: BTreeMap<(i32, TechId), i32>,
 }
 
 impl Rights {
@@ -74,6 +76,7 @@ impl Rights {
             rows: BTreeMap::new(),
             gifts: vec![false; techs],
             books: RoyaltyBooks::default(),
+            abroad: BTreeMap::new(),
         }
     }
 
@@ -154,8 +157,18 @@ impl Rights {
         }
     }
 
-    /// The rights of `group` go to the state until their end (R13).
+    /// The nation whose right a workshop works by that came to `group`, which has no use of its
+    /// own (R12): one it uses free of charge, else the first that sells.
+    pub(super) fn right_taken_over(&self, group: i32, tech: TechId) -> Option<i32> {
+        let rows = self.rows.iter().filter(|((_, of), _)| *of == tech);
+        let open = rows.filter(|(_, right)| !right.kept || right.is_free_for(group));
+        let first = open.min_by_key(|(&(nation, _), right)| (!right.is_free_for(group), nation));
+        first.map(|(&(nation, _), _)| nation)
+    }
+
+    /// The rights of `group` go to the state until their end (R13), and the uses it bought end.
     pub(super) fn forget_group(&mut self, group: i32) {
+        self.abroad.retain(|&(buyer, _), _| buyer != group);
         let gone = Giver::Group(group);
         for right in self.rows.values_mut() {
             right.free.retain(|&giver| giver != gone);
@@ -165,7 +178,8 @@ impl Rights {
         }
     }
 
-    /// Whether every right is one to a node that is finished, held by one of `groups`.
+    /// Whether every right, and every use bought abroad, is one to a node that is finished there,
+    /// of one of `groups`.
     pub(super) fn is_sound(&self, tree: &ResearchTree, groups: i32) -> bool {
         let nations = tree.nations();
         let is_group = |giver: &Giver| match *giver {
@@ -183,7 +197,15 @@ impl Rights {
             super::Purse::Group(group) => group < groups,
             super::Purse::Nation(nation) => nation < nations,
         };
-        self.rows.iter().all(is_right) && self.books.purses().all(is_purse)
+        let is_use = |(&(group, tech), &nation): (&(i32, TechId), &i32)| {
+            (0..groups).contains(&group)
+                && (0..nations).contains(&nation)
+                && usize::from(tech) < self.gifts.len()
+                && tree.finished(nation, tech)
+        };
+        self.rows.iter().all(is_right)
+            && self.books.purses().all(is_purse)
+            && self.abroad.iter().all(is_use)
     }
 
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -195,6 +217,12 @@ impl Rights {
         }
         write_col(w, &self.gifts);
         self.books.write(w);
+        (self.abroad.len() as i32).put(w);
+        for (&(group, tech), &nation) in &self.abroad {
+            group.put(w);
+            tech.put(w);
+            nation.put(w);
+        }
     }
 
     pub(super) fn read(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
@@ -207,6 +235,13 @@ impl Rights {
         }
         read_col(r, &mut self.gifts)?;
         self.books = RoyaltyBooks::read(r)?;
+        self.abroad.clear();
+        for _ in 0..read_count(r)? {
+            let key = (i32::get(r)?, TechId::get(r)?);
+            if self.abroad.insert(key, i32::get(r)?).is_some() {
+                return Err(IoError::InvalidLength);
+            }
+        }
         Ok(())
     }
 }

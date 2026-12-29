@@ -3,6 +3,7 @@
 mod assets;
 mod cash;
 mod forecast;
+mod ready;
 mod saved;
 mod schedule;
 
@@ -10,11 +11,11 @@ pub(crate) use saved::Relocations;
 
 use super::carriage::{hire_row_upkeep, utilisation::group_headquarters};
 use super::expected_profit::ExpectedProfit;
-use super::hiring::row_ready_for_relocation;
 use crate::agents::bank_npc::merchant_borrower;
 use crate::agents::cargo::merchant_holder;
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_NPC};
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::order_system::reserved_balances;
 use crate::agents::{AgentTable, BillRoom, CargoTable, ContractTable, GroupTable, NpcLoanTable};
 use crate::clock::WEEKS_PER_QUARTER;
@@ -25,6 +26,7 @@ use crate::{SimContext, WorldState};
 use assets::StockQuote;
 use cash::relocations_mut;
 use forecast::MoveForecast;
+use ready::row_ready_for_relocation;
 use saved::{ManifestItem, Move};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -229,7 +231,7 @@ fn quote(
         + i128::from(group_cash)
         + eligible
             .iter()
-            .map(|&row| i128::from(agents.cash[row as usize].max(0)))
+            .map(|&row| i128::from(own_coins(&ctx.world, row as usize).max(0)))
             .sum::<i128>();
     let weeks = base_weeks.max(estimate_weeks(
         limit,

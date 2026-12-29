@@ -1,8 +1,10 @@
 //! Setting off and what happens on the road (C# `DetailedMerchantJob`: `SetOff`, `HeadHome`,
 //! `EncounterChance`, `TripCharges`, `Depart`, `BuyProtection`, `RollEncounter`, `TakePremium`,
 //! `RefundFrom`; DEC-015, DEC-026, DEC-061, DEC-095, DEC-096, DEC-099, DEC-106).
+use super::coins_at_bank::Leave;
 use super::job::{u, DetailedJob};
 use super::job_coins::{job_balance, CashPreview, Limit};
+use super::job_risk::MeanChance;
 use crate::agents::intermediation::carriage::{allocate_raid_loss, load_values};
 use crate::agents::intermediation::DebtKind;
 use crate::agents::merchants::VEHICLE_PACK;
@@ -27,6 +29,10 @@ struct Load {
     total: i64,
     own: i64,
     owners: Vec<(Account, i64)>,
+    /// How likely the price of the own part falls on the way, by the value of its goods (raw).
+    fall_chance: i64,
+    /// Coins of the group that do not travel with it.
+    coins_left: i64,
 }
 
 /// Add a positive own value to its owner's sum.
@@ -48,6 +54,7 @@ impl DetailedJob<'_> {
         self.s.memory[a].learn(node);
         let memory = self.s.memory[a];
         self.collect_rows(a);
+        let coins = self.coins_for_a_fee(a);
         let (mut best, mut best_cost, mut best_new) = (-1, i64::MAX, false);
         let first = u(self.p.out_start[u(node)]);
         for k in first..first + u(self.p.out_count[u(node)]) {
@@ -58,7 +65,7 @@ impl DetailedJob<'_> {
             }
             let charges = self.trip_charges(a, r);
             let cost = charges.fee + charges.tolls;
-            if cost > self.s.cash[a] {
+            if cost > coins {
                 continue;
             }
             let is_new = !memory.knows(to);
@@ -203,22 +210,30 @@ impl DetailedJob<'_> {
         self.mark_cargo_dispatched(a);
         // Plan 3 line 290: the whole load draws encounters and prices guards; only own cargo is
         // insured or covered against a price fall.
-        let load = self.load_at(a, destination, facility);
+        let mut load = self.load_at(a, route, facility);
         let mut chance = self.encounter_chance(a, route, load.total);
+        let way = match facility {
+            None => self.plan_coins(a, (node, route), load.own > 0, chance),
+            Some(_) => Leave::Hand,
+        };
+        load.coins_left = self.coins_left(way);
         self.x.trip_stats[0] += 1;
         let insurer = self.buy_protection(a, (node, route), &load, &mut chance);
         if facility.is_none() {
-            self.buy_cover(a, destination, load.own, self.r.hedge_chance_raw);
+            self.buy_cover(a, destination, load.own, load.fall_chance);
+            self.leave_coins(a, (node, route), way);
         }
         self.roll_encounter(a, node, &load, chance, insurer);
     }
 
     /// The collected rows valued at the destination in the row's coins, whole and own, with the
     /// own part by legal owner (plan §2: the row, its owning group or its employer).
-    fn load_at(&self, a: usize, destination: i32, facility: Option<Account>) -> Load {
+    fn load_at(&self, a: usize, route: i32, facility: Option<Account>) -> Load {
+        let destination = self.p.route_to[u(route)];
         let (row, group) = (a as i32, self.group_of(Self::merchant(a)));
         let employer = self.s.intermediation_rows.get(&a).copied();
         let (mut total, mut owners) = (0i64, Vec::<(Account, i64)>::new());
+        let mut falls = MeanChance::default();
         for &r in &self.x.rows {
             let (holder, good) = (self.s.cargo_holder[u(r)], self.s.cargo_good[u(r)]);
             let cell = self.find_nearest_cell(destination, good);
@@ -241,6 +256,7 @@ impl DetailedJob<'_> {
                     .contract_id()
                     .and_then(|id| self.s.carriage_agencies.get(&id))
                     .map_or(own, |_| 0);
+                falls.add(insurable, self.fall_chance(a, route, good));
                 add_to(
                     &mut owners,
                     lot.title().unwrap_or(Self::merchant(a)),
@@ -255,6 +271,8 @@ impl DetailedJob<'_> {
             total: self.earn(a, destination, total),
             own: owners.iter().map(|&(_, value)| value).sum(),
             owners,
+            fall_chance: falls.mean(),
+            coins_left: 0,
         }
     }
 
@@ -290,7 +308,7 @@ impl DetailedJob<'_> {
         let guard_cost =
             r.guard_base_cost + Fx::mul_int_clamped(load.total, r.guard_cost_share_raw);
         // The policy covers no coins: only guards keep them safe.
-        let cash = self.s.cash[a].max(0);
+        let cash = (self.s.cash[a] - load.coins_left).max(0);
         let coins_at_risk =
             Fx::mul_int_clamped(Fx::mul_int_clamped(cash, r.cash_loss_raw), *chance) / 2;
         if !abroad

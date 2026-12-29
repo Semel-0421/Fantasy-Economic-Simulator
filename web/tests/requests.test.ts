@@ -5,7 +5,7 @@ import { catalogues } from '../src/i18n/catalogues';
 import { en } from '../src/i18n/en';
 
 const names = { good: (g: number) => `good ${g}`, place: (n: number) => `town ${n}` };
-const request: Board['requests'][number] = { id: 8200, node: 9, good: 4, min_grade: 1, open: 20, reward: 1200, deadline: 12, turns_away: 3, poster_kind: 0 };
+const request: Board['requests'][number] = { id: 8200, node: 9, good: 4, min_grade: 1, open: 20, reward: 1200, deadline: 12, turns_away: 3, poster_kind: 0, guild: -1, take: 'Now' };
 
 const actions = (preview: BoardActions['preview']): BoardActions & { queue: ReturnType<typeof vi.fn>; ordered: ReturnType<typeof vi.fn> } => ({
   preview,
@@ -16,7 +16,7 @@ const actions = (preview: BoardActions['preview']): BoardActions & { queue: Retu
 describe('request board', () => {
   it('board_lists_requests_with_names', () => {
     expect(requestLine(request, names)).toBe('20 good 4 wanted at town 9: 1,200 coins each, by week 12, 3 wk away');
-    const lot: NonNullable<Board['lot']> = { id: 8200, good: 4, quantity: 5, node: 9, reward: 1200, deadline_week: 12, bond: 600 };
+    const lot: NonNullable<Board['lot']> = { id: 8200, good: 4, quantity: 5, node: 9, reward: 1200, deadline_week: 12, bond: 600, barred: 0 };
     // The lot reads like a scenario contract: the reward is the whole lot's.
     expect(lotLine(lot, names)).toBe('5 good 4 to town 9 by week 12 - 6,000 coins');
   });

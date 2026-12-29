@@ -3,6 +3,7 @@ use super::assets::{working_cash, AssetReader};
 use super::figures::RowFigures;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{Dismissal, DismissalCause};
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::merchants::exits::credit::overdue_rows;
 use crate::agents::merchants::exits::BankruptcyCause;
 use crate::agents::merchants::steps::{RowSteps, WorldSteps};
@@ -68,11 +69,10 @@ fn waits(world: &WorldState, row: i32) -> bool {
 fn count_weeks(ctx: &mut SimContext, plan: &BTreeMap<i32, i64>) {
     let (world, config) = (&ctx.world, &ctx.services.database.config);
     let steps = WorldSteps::new(ctx);
-    let coins = &world.get::<AgentTable>().cash;
     let accounts = &world.get::<ContractTable>().partnership.accounts;
     let short = |row: i32| {
         let given = plan.get(&row).copied().unwrap_or(0);
-        coins[row as usize] + given < working_cash(world, config, row)
+        own_coins(world, row as usize) + given < working_cash(world, config, row)
     };
     let counts: Vec<_> = accounts
         .iter()

@@ -11,9 +11,11 @@ use crate::stats::bond_evidence::record_deposit;
 use crate::stats::{read_account_code, transfer, write_account_code, Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+use std::collections::BTreeMap;
 
 /// Who may claim how many coins at which private bank, and the coins in each bank's vault
 /// (`agents.custody`, version 1). The vault always holds exactly what may be claimed (rule F2).
+/// Only the methods change the first three columns: they keep the index beside them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CustodyTable {
     pub holder: Vec<Account>,
@@ -22,6 +24,8 @@ pub struct CustodyTable {
     pub amount: Vec<i64>,
     /// Per group there was at the start: the customers' coins a bank keeps, else 0.
     pub vault: Vec<i64>,
+    /// The row of each holder at each bank; not saved.
+    index: BTreeMap<(Account, i32), usize>,
 }
 
 impl CustodyTable {
@@ -32,19 +36,30 @@ impl CustodyTable {
         }
     }
 
-    fn row(&self, holder: Account, bank: i32) -> Option<usize> {
-        (0..self.holder.len()).find(|&r| self.holder[r] == holder && self.bank[r] == bank)
-    }
-
     /// What `holder` may claim at `bank`.
     pub fn claim(&self, holder: Account, bank: i32) -> i64 {
-        self.row(holder, bank).map_or(0, |r| self.amount[r])
+        let row = self.index.get(&(holder, bank));
+        row.map_or(0, |&row| self.amount[row])
+    }
+
+    /// The banks that keep coins of `holder`, with its claim at each.
+    pub fn claims_of(&self, holder: Account) -> impl Iterator<Item = (i32, i64)> + '_ {
+        let rows = self.index.range((holder, i32::MIN)..=(holder, i32::MAX));
+        rows.map(|(&(_, bank), &row)| (bank, self.amount[row]))
+    }
+
+    /// Every claim there is: its holder, the bank and the coins.
+    pub fn claims(&self) -> impl Iterator<Item = (Account, i32, i64)> + '_ {
+        let rows = self.holder.iter().zip(&self.bank).zip(&self.amount);
+        rows.map(|((&holder, &bank), &amount)| (holder, bank, amount))
     }
 
     fn change(&mut self, holder: Account, bank: i32, delta: i64) {
-        match self.row(holder, bank) {
-            Some(r) => self.amount[r] += delta,
+        match self.index.get(&(holder, bank)) {
+            Some(&row) if self.amount[row] + delta != 0 => self.amount[row] += delta,
+            Some(&row) => self.remove(row),
             None if delta != 0 => {
+                self.index.insert((holder, bank), self.holder.len());
                 self.holder.push(holder);
                 self.bank.push(bank);
                 self.amount.push(delta);
@@ -53,22 +68,29 @@ impl CustodyTable {
         }
     }
 
-    /// Every claim is of a customer's one row at a bank, held by the player's purse in that bank's
-    /// coin (`purse`), and every vault holds its customers' coins.
-    pub(super) fn is_full(&self, banks: &PrivateBanks, purse: impl Fn(i32) -> Account) -> bool {
+    fn remove(&mut self, row: usize) {
+        let gone = (self.holder.swap_remove(row), self.bank.swap_remove(row));
+        self.amount.swap_remove(row);
+        self.index.remove(&gone);
+        if let Some(&holder) = self.holder.get(row) {
+            self.index.insert((holder, self.bank[row]), row);
+        }
+    }
+
+    /// Every claim is of a customer's one row at a bank (`is_customer`), and every vault holds its
+    /// customers' coins.
+    pub(super) fn is_full(&self, is_customer: impl Fn(Account, i32) -> bool) -> bool {
         let mut owed = vec![0i64; self.vault.len()];
-        for (r, (&bank, &amount)) in self.bank.iter().zip(&self.amount).enumerate() {
-            let holder = self.holder[r];
-            let known = banks.nation_of(bank) >= 0
-                && holder == purse(bank)
-                && self.row(holder, bank) == Some(r);
-            if !known || amount < 0 {
+        for (holder, bank, amount) in self.claims() {
+            if amount < 0 || !is_customer(holder, bank) {
                 return false;
             }
-            // One holder a bank, and no second row: there is nothing to add up.
-            owed[bank as usize] = amount;
+            let Some(sum) = owed[bank as usize].checked_add(amount) else {
+                return false;
+            };
+            owed[bank as usize] = sum;
         }
-        owed == self.vault
+        owed == self.vault && self.index.len() == self.holder.len()
     }
 }
 
@@ -100,14 +122,20 @@ impl Component for CustodyTable {
         self.holder = (0..self.bank.len())
             .map(|_| read_account_code(r))
             .collect::<Result<_, _>>()?;
+        let keys = self.holder.iter().copied().zip(self.bank.iter().copied());
+        self.index = keys.zip(0..).collect();
         Ok(())
     }
 }
 
+/// Changes a claim. What merchants keep at a bank is left out of the evidence of its nation's
+/// credibility, as the savings of households are (MH4).
 fn change_claim(world: &mut WorldState, holder: Account, bank: i32, delta: i64) {
     world.get_mut::<CustodyTable>().change(holder, bank, delta);
-    let nation = world.get::<PrivateBanks>().nation_of(bank);
-    record_deposit(world, nation, delta);
+    if !matches!(holder, Account::Merchant(_)) {
+        let nation = world.get::<PrivateBanks>().nation_of(bank);
+        record_deposit(world, nation, delta);
+    }
 }
 
 /// Puts `holder`'s own coins into `bank`'s vault; returns what was paid in.

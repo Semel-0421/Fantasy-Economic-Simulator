@@ -44,10 +44,21 @@ async function test(){
     assert.equal(window.backgroundColor,'#'+paint.map(part=>Number(part).toString(16).padStart(2,'0')).join(''))
     assert.equal(await page.innerText('header'),'','the title is shown once')
     assert.equal(await entering(page),1)
-    const delays=await page.evaluate(()=>['.title43>span','.title43>span+span','.title43>small','.welcome>section',...[1,2,3,4,5,6].map(i=>'.welcome>section>:nth-child('+i+')'),'#guide']
+    const logo=page.locator('.welcome .title43 > img')
+    assert.equal(await logo.count(),1)
+    assert.equal(await page.innerText('.welcome .title43'),'')
+    assert.deepEqual(await logo.evaluate(img=>{
+      const title=img.parentElement,style=getComputedStyle(img)
+      return [img.alt,title.offsetLeft,title.offsetTop,img.offsetWidth,img.offsetHeight,
+        document.getElementById('start').closest('section').offsetLeft-title.offsetLeft-img.offsetWidth,
+        style.imageRendering,style.pointerEvents]
+    }),['Why Save the World When You Can Buy It? — A Fantasy Economic Sandbox',180,8,760,302,38,'pixelated','none'])
+    const delays=await page.evaluate(()=>['.title43>img','.welcome>section',...[1,2,3,4,5,6].map(i=>'.welcome>section>:nth-child('+i+')'),'#guide']
       .map(part=>parseFloat(getComputedStyle(document.querySelector(part)).animationDelay)))
     assert(delays[0]>0 && delays.every((delay,i)=>!i||delay>delays[i-1]),'one after another: '+delays)
     await page.waitForSelector('#load:focus')
+    assert(await page.evaluate(()=>getComputedStyle(document.querySelector('#load')).backgroundColor==='rgb(22, 95, 88)' &&
+      getComputedStyle(document.querySelector('#start')).backgroundColor!=='rgb(22, 95, 88)'),'highlight the action Enter would activate')
     await page.keyboard.press('Enter')
     assert.equal(await entering(page),0)
     assert.deepEqual(await page.evaluate(()=>calls),[],'the skipping key must not press a row')

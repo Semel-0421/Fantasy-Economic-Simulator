@@ -6,7 +6,7 @@
   gap:20px;
   padding:32px 46px;
 }
-#desk #stage .welcome section.paper {top:74px}
+#desk #stage .welcome section.paper {top:104px}
 #desk #stage .welcome section.paper>button {height:62px}
 #desk header span:first-of-type {margin-left:auto}
 #desk header span {margin-right:30px}
@@ -32,7 +32,14 @@
   box-shadow:0 3px #ad6d43;
   font:25px pixel;
 }
-#desk .goodsList button:is([aria-pressed=true],:hover) {background:#175953;color:#fff2cc}
+#desk .goodsList button[aria-pressed=true] {
+  background:#175953;color:#fff2cc;border-color:#103f3d;
+  box-shadow:inset 0 0 0 2px #75bc9f,0 3px #103f3d;filter:none
+}
+#desk .goodsList button:enabled:hover:not([aria-pressed=true]) {
+  color:#352331;background:#fff3ce;border-color:#14625d;filter:none
+}
+#desk .goodsList button:focus-visible {outline:3px solid #863215;outline-offset:1px}
 #desk .pagination, #desk form {display:flex;justify-content:space-between;align-items:center;gap:14px}
 #desk #qty {min-width:0;width:175px;height:54px;font:26px pixel;text-align:center;background:#fff6d9;color:#412137;border:3px solid #a46d44}
 #desk hr {margin:26px 0;border:1px solid #b67c4f}
@@ -138,12 +145,22 @@
   background:linear-gradient(#25162b77,#27142a99),url(art/town.png) center/cover;
   display:grid;grid-template-columns:1.52fr 1fr;gap:20px;padding:32px 46px
 }
-#desk #stage[data-view=company] .columns {grid-template-columns:1.6fr 1.8fr .5fr 1fr;font-size:22px;align-items:center}
+#desk #stage[data-view=company] .columns {grid-template-columns:1.45fr 1.4fr .5fr 1.65fr;font-size:22px;align-items:center}
 #desk #stage[data-view=company] .marketTabs button {font:25px pixel}
 #desk .firmDesk form {display:grid;gap:16px}
 #desk .firmDesk .currentMethod {margin:6px 0 12px;font:21px pixel;color:#165f58}
-#desk .firmDesk:has(#method) form {gap:10px}
-#desk .firmDesk #methodQuote {padding:8px 12px;background:#f9e7bd;border-block:2px solid #bea06c}
+#desk .firmDesk:has(#method) {
+  h2 {font-size:30px;margin-bottom:4px}
+  > p:first-of-type {font:20px/1.25 pixel}
+  .currentMethod {margin:2px 0 8px}
+  form {grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px;align-items:end}
+  label {grid-template-columns:minmax(0,1fr);font:20px/1.15 pixel;gap:3px}
+  select {font-size:21px;padding-block:4px}
+  #methodQuote,#previewBusiness {grid-column:1/-1}
+  #previewBusiness {min-height:56px;padding-block:0;font-size:22px}
+}
+/* Reserve one line for the reason so a locked method doesn't move the controls. */
+#desk .firmDesk #methodQuote {min-height:204px;padding:5px 12px;background:#f9e7bd;border-block:2px solid #bea06c}
 #desk .firmDesk #methodQuote strong {display:block;margin-bottom:5px;font:22px pixel;color:#165f58}
 #desk .firmDesk #methodQuote dl {grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font:21px/1.25 pixel}
 #desk .firmDesk #methodQuote :is(dt,dd):nth-of-type(3) {padding-top:5px;margin-top:3px;border-top:1px solid #bea06c}
@@ -185,6 +202,9 @@
 
 #desk #tradeBoard {margin:6px 0;color:#643417;font:21px/1.35 pixel;word-break:keep-all}
 #desk #tradeBoard b {color:#135950}
+#desk #tradeBoard>div:first-child {display:flex;align-items:center;justify-content:space-between;gap:10px}
+#desk #tradeBoard button {flex:none;border:2px solid #23635c;background:#fff6d9;color:#14564f;font:20px pixel;padding:4px 10px}
+#desk #tradeBoard button:is(:hover,:focus-visible) {color:#fff6d9;background:#165f58}
 #desk #stage[data-view=market] .orderDesk {align-self:end;min-height:0;max-height:412px;padding-block:8px;overflow:auto}
 #desk #stage[data-view=market] .orderDesk h2 {font-size:28px;margin-bottom:4px}
 #desk #stage[data-view=market] .orderDesk h3 {margin:4px 0}

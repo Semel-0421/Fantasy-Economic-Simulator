@@ -192,11 +192,10 @@ fn method_quotes_are_read_only_and_only_a_successful_change_advances() -> Result
             .iter()
             .any(|r| r["running"] == true && r["era"] == 1)
     );
-    assert!(
-        methods
-            .iter()
-            .any(|r| r["era"] == 2 && r["blocked"]["kind"] == "resting")
-    );
+    let blocked = &methods.iter().find(|r| r["era"] == 2).unwrap()["blocked"];
+    assert_eq!(blocked["kind"], "resting");
+    assert!(blocked["untilWeek"].is_number());
+    assert_eq!(quote["nextChangeWeek"], blocked["untilWeek"]);
     request(&mut s, "save", json!({}));
     assert_eq!(request(&mut Session::new(path), "load", json!({})), after);
     Ok(())

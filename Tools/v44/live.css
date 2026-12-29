@@ -2,6 +2,9 @@
 #stage[data-view=start]{background:url(art/town.png) center/cover}
 .title43{position:absolute;left:170px;top:190px;color:#ffe693;text-shadow:4px 5px #472034,-4px -4px #472034,6px 10px #321821;font:bold 112px pixel}
 .title43 small{display:block;font:52px pixel;color:white;text-align:center}
+/* The opening artwork at 2× leaves 38 stage pixels clear of the menu. */
+#stage[data-view=start] .welcome>.title43{left:180px;top:8px;right:auto;width:760px;pointer-events:none}
+.welcome>.title43 img{display:block;width:760px;height:302px;image-rendering:pixelated;pointer-events:none}
 #stage .welcome section.paper{top:105px}
 #stage .fol43 .items .entry{height:81px}
 #stage .fol43 .entry small{display:block;font-size:18px;color:#653e2e}

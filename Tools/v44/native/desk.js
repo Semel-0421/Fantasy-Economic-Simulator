@@ -143,7 +143,7 @@
   foot.innerHTML=''
   head.innerHTML=''
   document.body.dataset.scene = stage.dataset.view = 'start'
-  stage.innerHTML = `<div class="welcome"><div class="title43"><span>세상을 살 수 있는데</span> <span>굳이 구해야 할까?</span><small>판타지 경제 샌드박스</small></div>
+  stage.innerHTML = `<div class="welcome">${byId('titleLogo').innerHTML}
     <section class="paper"><button id="start" disabled>${icon('compass')}자유 모드<small>새 게임</small></button>
     <button id="load" disabled>${icon('save')}이어하기<small>수동 저장</small></button>
     <button id="startLarge" disabled>${icon('compass')}대형 자유 모드<small>5대륙 · 새 게임</small></button>
@@ -245,9 +245,24 @@
       const limit=side==='buy'?board.buyMax:board.saleable
       const code=side==='buy'?board.buyLimit:board.sellLimit?.code
       const bids=board.bids.map(b=>money(b.price)+' × '+number(b.units)+'개')
-      panel.innerHTML=side==='buy'?`<div><b>매입 한도 ${number(board.buyMax)}개</b></div>`:
-        `<b>매도 가능 ${number(board.saleable)}개</b><div>현지 매입 수요 · ${bids.join(' / ')||'없음'}</div>`
-      if(!limit) panel.append(reasons[code]||'현재 거래할 수 없습니다.')
+      const receipt=code==='cancel_instead' && board.cancellable?.length===1 ? board.cancellable[0].receipt : null
+      const review=side==='sell' && board.good===good && Number.isSafeInteger(receipt) &&
+        view.ledger.some(r=>!r.action && r.receipt===receipt && r.good===good && r.week===view.week && r.side==='buy')
+      if(!limit && review){
+        // The latest order may already offer this exact receipt.
+        panel.parentElement?.querySelector('#receiptRow'+receipt)?.remove()
+        panel.innerHTML=`<div><b>이번 주 매입분은 되팔 수 없습니다.</b><button type="button" id="receiptRow${receipt}">취소 조건 보기</button></div>`
+      }else{
+        const cap=(side==='buy'?'매입 한도 ':'매도 가능 ')+number(limit)+'개'
+        panel.innerHTML=`<div><b>${cap}</b>${limit?'<button type="button" id="fillLimit">최대 수량</button>':''}</div>`
+        if(side==='sell' && bids.length) panel.insertAdjacentHTML('beforeend','<div>현지 매입 수요 · '+bids.join(' / ')+'</div>')
+        if(!limit) panel.append(reasons[code]||'현재 거래할 수 없습니다.')
+        else panel.querySelector('#fillLimit').onclick=()=>{
+          byId('qty').value=String(limit)
+          byId('qty').focus()
+          byId('qty').select()
+        }
+      }
       preview.disabled=!limit
       return limit
     } catch(error){
@@ -346,7 +361,7 @@
       ${selected?`<h3>${label(selected)}</h3>
       ${!view.story && side==='buy'?'<label><input id="useDeposit" type="checkbox"> 현금 부족분은 예금으로 결제</label>':''}
       ${view.story?'':'<div id="tradeBoard" role="status">거래 조건 확인 중…</div>'}<form><label for="qty">수량</label>
-      <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="10">
+      <input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1">
       ${button('preview','미리보기',!view.story)}</form>`:'거래할 상품이 없습니다.'}
       ${latest?`<hr><small>최근 주문 · ${direction(latest)} · ${label(latest)} · ${number(latest.qty)}개 · ${money(latest.total)}</small>`:''}`
     const goods=market.html(side==='sell'?view.goods.filter(g=>g.holding>0):view.goods,side==='buy')
@@ -531,7 +546,9 @@
         if(travel) confirmAction('이동 견적',trips.fare(view,result),button('travel','출발 확정',!!result.refusal || !result.affordable),'depart')
         else confirmAction('계약 조건',trips.contract(view,result)+'<p><b>수락하면 한 주가 진행되며 임의 취소할 수 없습니다.</b></p>',button('take',trips.late(view,result)?'그래도 수락':'계약 수락'),'previewTake')
       } else if (op==='preview') {
-        const order = {good:selected.good,qty:Number(byId('qty').value)}
+        const qty=Number(byId('qty').value)
+        if(!Number.isInteger(qty)||qty<1||qty>2_147_483_647)throw Error('수량은 1부터 2,147,483,647 사이의 정수로 입력하세요.')
+        const order = {good:selected.good,qty}
         if(side==='sell') order.side='sell'
         else if(byId('useDeposit')?.checked) order.payFromDeposit=true
         const row = await port.rpc(op,order)

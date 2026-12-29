@@ -10,7 +10,8 @@ const read = file => fs.readFileSync(input(file),'utf8')
 const write = (file,value) => fs.writeFileSync(output(file),value)
 fs.rmSync(out,{recursive:true,force:true})
 fs.mkdirSync(out)
-const html = read('index.html')
+const logo = '../opening/public/title/logo-edge.png'
+const html = read('index.html').replace(logo,'film/logo-edge.png')
 // Only the disconnected title uses the older game controllers.
 const controllers = [...html.matchAll(/<script src="([\w.-]+\.js)"><\/script>/g)]
   .map(match=>match[1]).filter(file=>!['paths.js','sprites.js','translate.js','names.js','adapter.js'].includes(file))
@@ -23,6 +24,13 @@ for (const [,file] of html.matchAll(/(?:href|src)="([\w.-]+\.(?:css|js))"/g)) {
   if (['paths.js','names.js','translate.js'].includes(file)) continue
   const source = file==='adapter.js' ? path.join(__dirname,file) : input(file)
   fs.copyFileSync(source,output(file))
+}
+// The title also needs the artwork in source previews without the movie.
+if (!fs.existsSync(output('film/logo-edge.png'))) {
+  const png=fs.readFileSync(input(logo))
+  if (png.subarray(0,8).toString('hex')!=='89504e470d0a1a0a') throw Error('Missing PNG or Git LFS object: '+logo)
+  fs.mkdirSync(output('film'),{recursive:true})
+  write('film/logo-edge.png',png)
 }
 fs.cpSync(path.join(__dirname,'advisors'),output('advisors'),{recursive:true})
 fs.cpSync(path.join(__dirname,'locals'),output('locals'),{recursive:true})

@@ -20,6 +20,8 @@ const native = [
 fs.mkdirSync(workspace)
 fs.mkdirSync(dest,{recursive:true})
 const repo=path.resolve(base,'../..')
+const logo='Tools/opening/public/title/logo-edge.png'
+fs.cpSync(path.join(repo,logo),path.join(workspace,logo))
 for(const rel of ['data/free','data/fullscale','data/scenarios','engine/Cargo.toml','engine/Cargo.lock',
   'engine/fes-core','engine/fes-data','engine/fes-save','engine/fes-sim','engine/fes-golden']){
   const src=path.join(repo,rel)

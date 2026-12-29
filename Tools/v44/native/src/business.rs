@@ -4,6 +4,7 @@ use fes_sim::{CommandResult, agents::investment::repurpose_cost};
 use fes_sim::{
     PlayerCommand, SimContext, SimEventRecord, Simulation,
     agents::{FacilityTable, investment::expansion_cost},
+    clock::WEEKS_PER_YEAR,
     commands::support::local_coins,
 };
 use serde_json::{Value, json};
@@ -177,6 +178,12 @@ pub fn operate(
     row["cost"] = json!(cost.to_string());
     row["before"] = json!(before.to_string());
     row["balance"] = json!(balance.to_string());
+    if !commit && matches!(requested, PlayerCommand::ChangeMethod { .. }) {
+        let rules = &game.context().services.database.config.eras;
+        let rest_weeks = rules.change_rest_years * WEEKS_PER_YEAR;
+        // The current command spends a week even when the workshop has no rest period.
+        row["nextChangeWeek"] = json!(i64::from(game.turn()) + i64::from(rest_weeks.max(1)) + 1);
+    }
     if let PlayerCommand::BuyMiningRight { facility } = &requested {
         let rights = game.context().world.get::<fes_sim::economy::MiningRights>();
         row["renewal"] = json!(

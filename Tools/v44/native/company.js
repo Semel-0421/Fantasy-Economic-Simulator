@@ -21,7 +21,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
   function reason(block){
     switch(block?.kind){
       case 'noMachines': return label(block)+' · 필요 '+number(block.units)+'개 · 부족 '+number(block.missing)+'개'
-      case 'notOpen': return '이곳에서는 아직 이 방식을 사용할 수 없습니다.'
+      case 'notOpen': return '이 지역의 연구가 아직 완료되지 않았습니다.'
       case 'resting': return number(block.untilWeek)+'주차부터 다시 변경할 수 있습니다.'
       case 'placeFull': return '이 지역의 생산 방식 변경 한도에 도달했습니다.'
       case 'busy': return '폐업이나 압류 절차, 미결제 대금, 납품과 보관료를 확인하세요.'
@@ -202,8 +202,11 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine}){
     return names[r.kind]+(r.facility!=null?' #'+r.facility:'')+' · '+detail()+(r.closedLot!=null?' · 계약 종료 #'+r.closedLot:'')
   }
   function receipt(r,instant){
+    const wait=r.kind==='ChangeMethod' && r.nextChangeWeek!=null
     return `<h3>${summary(r)}</h3><dl><dt>현재 현금</dt><dd>${cash(r.before)}</dd>
-      <dt>예상 잔액</dt><dd>${cash(r.balance)}</dd></dl>
+      <dt>예상 잔액</dt><dd>${cash(r.balance)}</dd>
+      ${wait?'<dt>재변경 대기 종료</dt><dd>'+number(r.nextChangeWeek)+'주차</dd>':''}</dl>
+      ${wait?'<p>재료 부족으로 이전 방식에 복귀할 때는 대기 기간이 면제될 수 있습니다.</p>':''}
       <p>${instant?'이번 주에 바로 처리합니다.':'확정하면 한 주가 진행됩니다. 주간 정산으로 최종 잔액과 재고가 달라질 수 있습니다.'}</p>`
   }
   return {reset,click,render,payload,summary,receipt,after}

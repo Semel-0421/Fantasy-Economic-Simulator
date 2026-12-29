@@ -86,7 +86,7 @@ async function test(){
         }
         if(op==='previewBusiness'){
           window.draft=payload
-          if(payload.kind==='ChangeMethod')return {...payload,cost:'4020',before:'5000',balance:'980'}
+          if(payload.kind==='ChangeMethod')return {...payload,cost:'4020',before:'5000',balance:'980',nextChangeWeek:157}
           return {...payload,cost:'0',balance:'100'}
         }
         if(op==='previewTravel') return {to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
@@ -329,6 +329,7 @@ async function test(){
     }
     assert.equal(await page.locator('#operation option[value=ChangeMethod]').count(),0)
     await page.evaluate(()=>{
+      window.testView.holdings.facilities[1].cash='383710'
       window.testView.holdings.facilities[1].methods=[
         {era:1,running:true,gain:'800',royaltyPermille:0,cost:null,blocked:null},
         {era:2,running:false,gain:'4050',royaltyPermille:0,cost:null,blocked:{kind:'noMachines',name:'Mill gear',units:'26',missing:'17'}},
@@ -338,9 +339,18 @@ async function test(){
     })
     await page.click('#fac1')
     assert.match(await page.innerText('.firmDesk'),/현재 생산 방식 1시대/)
+    assert(await page.locator('#fac1 span:last-child').evaluate(cell=>{
+      const text=document.createRange()
+      text.selectNodeContents(cell)
+      return text.getBoundingClientRect().height<1.6*parseFloat(getComputedStyle(cell).fontSize)
+    }),'ordinary operating balances should fit on one line')
     await page.selectOption('#operation','ChangeMethod')
     assert.deepEqual(await page.locator('#method option').evaluateAll(all=>all.map(x=>x.value)),['2','3','4'])
     const methodTerms=page.locator('#methodQuote')
+    assert(await page.locator('#method').evaluate(select=>{
+      const action=document.getElementById('operation')
+      return Math.abs(action.getBoundingClientRect().top-select.getBoundingClientRect().top)<1
+    }),'the two production selectors must share a row')
     assert.match(await methodTerms.innerText(),/현재 방식\s+8 골드/)
     assert.match(await methodTerms.innerText(),/선택한 방식\s+-10 골드 3 실버/)
     assert.match(await methodTerms.innerText(),/2\.5%/)
@@ -353,12 +363,18 @@ async function test(){
     await checkLayout()
     await page.selectOption('#method','4')
     assert(await page.isDisabled('#previewBusiness'))
-    assert.match(await methodTerms.innerText(),/아직.*사용할 수 없습니다/)
+    assert.match(await methodTerms.innerText(),/연구.*완료되지 않았습니다/)
+    assert(await methodTerms.evaluate(box=>{
+      const desk=box.closest('.firmDesk')
+      return Boolean(desk.querySelector('table')) || desk.scrollHeight<=desk.clientHeight+1
+    }),'the reason and preview must fit without scrolling when no crop table is shown')
     await page.selectOption('#method','3')
     await page.press('#previewBusiness','Enter')
     await page.waitForSelector('#business')
     assert.deepEqual(await page.evaluate(()=>window.draft),{kind:'ChangeMethod',facility:1,method:3})
     assert.match(await page.innerText('dialog'),/3시대 · 전환 비용 40 골드 20 실버/)
+    assert.match(await page.innerText('dialog'),/재변경 대기 종료\s+157주차/)
+    assert.match(await page.innerText('dialog'),/재료 부족.*이전 방식/)
     await page.keyboard.press('Escape')
     assert(await page.isVisible('#previewBusiness:focus'))
     assert.equal(await page.inputValue('#method'),'3')
@@ -521,6 +537,11 @@ async function test(){
     assert.equal(await pager(),'20건 · 1 / 4')
     assert.equal(await page.getAttribute('#item1','aria-pressed'),'true','the selected good stays selected')
     await page.check('#inStock')
+    const currentRow=page.locator('[data-good][aria-pressed=true]')
+    const otherRow=page.locator('[data-good][aria-pressed=false]').first()
+    await otherRow.hover()
+    const color=row=>row.evaluate(el=>getComputedStyle(el).backgroundColor)
+    assert.notEqual(await color(currentRow),await color(otherRow),'hover must not look like the order selection')
     // Column heads: up, down, then today's order again. Every column, by value and not by text.
     const heads=()=>page.locator('.listings [role=columnheader]').evaluateAll(all=>all.map(x=>x.getAttribute('aria-sort')))
     for(const [column,up,down] of [[0,[1,3,5,9,11],[7,19,17,15,13]],[1,[19,17,15,13,11],[1,3,5,7,9]],[2,[1,3,5,7,9],[19,17,15,13,11]],[3,[1,5,7,9,11],[3,1,5,7,9]]]){
@@ -609,12 +630,29 @@ async function test(){
     await page.evaluate(()=>{window.limited=true})
     await page.click('[data-good="5"]')
     assert.match(await page.innerText('#tradeBoard'),/매입 한도 \d+개\n수레.*가득/)
+    assert.equal(await page.locator('#fillLimit').count(),0)
     await checkLayout()
     assert(await page.isDisabled('#preview'))
     await page.evaluate(()=>{window.limited=false})
     await page.click('[data-good="5"]')
     assert.match(await page.innerText('#tradeBoard'),/매입 한도 20개/)
     assert.doesNotMatch(await page.innerText('#tradeBoard'),/매도 가능/)
+    // A length limit silently turned an eleven-digit paste into a valid ten-digit order.
+    await page.evaluate(()=>{window.lastQuote=null})
+    for(const input of ['10000000000','2147483648']){
+      await page.fill('#qty',input)
+      assert.equal(await page.inputValue('#qty'),input)
+      await page.click('#preview')
+      await page.locator('#notice').filter({hasText:'2,147,483,647'}).waitFor()
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'qty')
+      assert.equal(await page.evaluate(()=>window.lastQuote),null)
+    }
+    assert.equal(await page.locator('#fillLimit').count(),1)
+    await page.press('#fillLimit','Enter')
+    assert.equal(await page.inputValue('#qty'),'20')
+    assert(await page.isVisible('#qty:focus'))
+    assert.equal(await page.locator('dialog').count(),0)
+    assert.deepEqual(await page.evaluate(()=>window.orders),[])
     await page.fill('#qty','2')
     await page.press('#qty','Enter')
     await page.waitForSelector('#buy')
@@ -660,16 +698,28 @@ async function test(){
     await page.keyboard.press('Escape')
     await page.click('#sellMode')
     assert.equal(await page.locator('[data-good]').count(),1)
-    await page.evaluate(()=>{window.limited=true})
+    await page.evaluate(()=>{window.limited=true;window.receiptClosed=false})
     await page.click('#sellMode')
     assert(await page.isDisabled('#preview'))
-    assert.match(await page.innerText('#tradeBoard'),/매입을 취소/)
+    assert.match(await page.innerText('#tradeBoard'),/이번 주 매입분/)
+    assert.doesNotMatch(await page.innerText('#tradeBoard'),/수요/)
+    assert.equal(await page.locator('#fillLimit').count(),0)
+    assert.equal(await page.locator('#receiptRow17').count(),1,'offer the same receipt only once')
+    await page.click('#tradeBoard #receiptRow17')
+    await page.waitForSelector('#cancelPurchase')
+    assert.match(await page.innerText('dialog'),/환불액은 21 실버/)
+    await page.keyboard.press('Escape')
+    assert(await page.isVisible('#receiptRow17:focus'))
+    assert.deepEqual(await page.evaluate(()=>window.orders),[{good:5,qty:2}])
     await checkLayout()
     assert.doesNotMatch(await page.innerText('#notice'),/미리보기/)
     await page.evaluate(()=>{window.limited=false})
     await page.click('#sellMode')
     assert.match(await page.innerText('#tradeBoard'),/매도 가능 3개.*5 실버 × 2개.*4 실버 × 1개/s)
     assert.doesNotMatch(await page.innerText('#tradeBoard'),/매입 한도/)
+    await page.click('#fillLimit')
+    assert.equal(await page.inputValue('#qty'),'3')
+    assert.equal(await page.locator('dialog').count(),0)
     await page.fill('#qty','2')
     await page.click('#preview')
     await checkLayout()

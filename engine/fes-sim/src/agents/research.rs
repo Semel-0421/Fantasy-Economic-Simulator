@@ -14,6 +14,7 @@ use fes_data::defs::{FacilityDef, Method};
 use fes_data::research::TechId;
 use std::sync::Arc;
 
+mod abroad;
 mod choice;
 mod houses;
 mod patent;
@@ -21,6 +22,7 @@ mod rights;
 mod royalties;
 mod state;
 mod tree;
+pub use abroad::Offer;
 pub(crate) use houses::{extra_permille, NewHouse, NoHouse};
 pub use houses::{Aim, House, Project, ResearchHouses};
 pub(crate) use patent::sell;
@@ -151,6 +153,7 @@ impl System for ResearchSystem {
         if ctx.clock().is_new_year() && turn > 0 {
             let research = ctx.world.get_mut::<Research>();
             research.give_gifts(&ctx.services.database);
+            research.forget_uses();
             patent::weigh_again(ctx);
         }
         let db = Arc::clone(&ctx.services.database);
@@ -209,8 +212,9 @@ pub enum Use {
 
 /// Whether an owner in `nation` may take up what `tech` opens for the type; the one question of
 /// founding, change, player and lists. `group` is -1 for an owner without one, `nation` for a
-/// place outside every nation, which may use what every nation has finished. A workshop that runs
-/// the method is not asked again: it owes by `Dues`.
+/// place outside every nation, which may use what every nation has finished. Where the nation has
+/// not finished the node, a use bought abroad counts (R14). A workshop that runs the method is not
+/// asked again: it owes by `Dues`.
 pub fn may_use(
     world: &WorldState,
     group: i32,
@@ -219,13 +223,11 @@ pub fn may_use(
     tech: TechId,
 ) -> Option<Use> {
     let research = world.get::<Research>();
-    if !research.tree.finished(nation, tech) {
-        return None;
-    }
+    let right = research.right_for(group, nation, tech)?;
     let is_states =
         || group < 0 || world.get::<GroupTable>().kind[group as usize] == KIND_STATE_ENTERPRISE;
     let asker = (group, is_mine(def) && is_states());
-    research.rights.opens(asker, nation, tech)
+    research.rights.opens(asker, right, tech)
 }
 
 fn open_methods<'a>(

@@ -8,11 +8,14 @@ use crate::agents::FacilityTable;
 use crate::clock::SimClock;
 use crate::context::Services;
 use crate::economy::metals_math::permille_of;
-use crate::stats::{transfer, Account, TransferKind};
-use crate::world::WorldState;
+use crate::economy::settlement::across::{CoinRoute, Exact};
+use crate::stats::{Account, TransferKind};
+use crate::world::{NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::database::GameDatabase;
 use fes_data::defs::FacilityDef;
+use fes_data::research::TechId;
+use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
 /// Whose books a royalty stands in.
@@ -153,6 +156,8 @@ impl RoyaltyBooks {
 /// What the method of a workshop costs its owner, and whom it pays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Dues {
+    /// Where the workshop stands, -1 outside every nation.
+    home: i32,
     /// Whose right it is.
     nation: i32,
     holder: Giver,
@@ -170,25 +175,43 @@ impl Dues {
         (group, nation): (i32, i32),
     ) -> Option<Self> {
         let tech = db.tech(def, era)?;
+        let right = world.get::<Research>().right_for(group, nation, tech)?;
+        Self::under(world, db, (right, tech), (group, nation))
+    }
+
+    /// Of a workshop that `group` owns in `home` and that uses the right of `nation` to a node.
+    pub fn under(
+        world: &WorldState,
+        db: &GameDatabase,
+        (nation, tech): (i32, TechId),
+        (group, home): (i32, i32),
+    ) -> Option<Self> {
         let rights = &world.get::<Research>().rights;
         let (nation, holder) = rights.owed_to(group, nation, tech)?;
         Some(Self {
+            home,
             nation,
             holder,
             permille: db.config.research.royalty_permille,
         })
     }
 
-    /// Of workshop `f` as it is.
+    /// Of workshop `f` as it is. One that came to an owner without the use goes on and pays (R12).
     pub fn of_workshop(world: &WorldState, r: Refs, f: usize) -> Option<Self> {
-        if world.try_get::<Research>()?.rights.rows.is_empty() {
+        let research = world.try_get::<Research>()?;
+        if research.rights.rows.is_empty() {
             return None;
         }
         let facilities = world.get::<FacilityTable>();
         let def = &r.db.facilities[facilities.def_index[f] as usize];
-        let nation = r.banks.nation_of(r.nodes, facilities.node[f]);
-        let owner = (facilities.group[f], nation);
-        Self::of(world, r.db, (def, facilities.method[f]), owner)
+        let tech = r.db.tech(def, facilities.method[f])?;
+        let (group, home) = (
+            facilities.group[f],
+            r.banks.nation_of(r.nodes, facilities.node[f]),
+        );
+        let right = research.right_for(group, home, tech);
+        let right = right.or_else(|| research.rights.right_taken_over(group, tech))?;
+        Self::under(world, r.db, (right, tech), (group, home))
     }
 
     /// By row, of every workshop that owes something.
@@ -208,21 +231,34 @@ impl Dues {
         permille_of(worth, self.permille)
     }
 
-    /// Workshop `f` pays what it still holds of `coins`; the rest is lost and never owed (R12).
-    pub fn pay(self, world: &mut WorldState, f: usize, coins: i64) {
-        let payee = match self.holder {
-            Giver::Group(group) => Account::Group(group),
-            Giver::State => Account::BankReserve(self.nation),
+    /// Workshop `f` pays what it still holds of `coins` and the exchange can change this week; the
+    /// rest is lost and never owed (R12, R14).
+    pub fn pay(
+        self,
+        world: &mut WorldState,
+        money: (&NodeTable, &SimulationConfig),
+        f: usize,
+        coins: i64,
+    ) {
+        let ends = (
+            Account::Facility(f as i32),
+            self.holder.account(self.nation),
+        );
+        let Some(route) = CoinRoute::between(world, money, ends) else {
+            return;
         };
-        let payer = Account::Facility(f as i32);
-        let paid = transfer(world, payer, payee, coins, TransferKind::Royalty);
+        let fill = route.pay(world, (coins, TransferKind::Royalty), Exact::AsFar);
         let year = world.get::<SimClock>().year();
         let books = &mut world.get_mut::<Research>().rights.books;
+        let got = RoyaltyYear::got(fill.destination);
         if let Giver::Group(group) = self.holder {
-            books.book(year, Purse::Group(group), RoyaltyYear::got(paid));
+            books.book(year, Purse::Group(group), got);
         }
-        let both = RoyaltyYear { got: paid, paid };
-        books.book(year, Purse::Nation(self.nation), both);
+        books.book(year, Purse::Nation(self.nation), got);
+        if self.home >= 0 {
+            let paid = RoyaltyYear::paid(fill.source);
+            books.book(year, Purse::Nation(self.home), paid);
+        }
     }
 }
 

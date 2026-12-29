@@ -9,7 +9,7 @@ use crate::agents::production::machines::Machines;
 use crate::agents::production::seed::{Basket, SeedTaken};
 use crate::agents::recipe_profit::enough_of;
 use crate::agents::requests::settle::withdraw_facility;
-use crate::agents::research::{usable, Research};
+use crate::agents::research::{usable, Offer, Research};
 use crate::agents::FacilityTable;
 use crate::clock::{SimClock, WEEKS_PER_YEAR};
 use crate::context::{Services, SimContext};
@@ -89,6 +89,8 @@ pub struct MethodChange {
     pub works: i64,
     /// What it builds in, and its coins with the road.
     pub machines: Option<(Machines, i64)>,
+    /// The use of the method, where it is bought abroad with the change.
+    pub entry: Option<Offer>,
 }
 
 impl MethodChange {
@@ -99,6 +101,16 @@ impl MethodChange {
         services: &Services,
         f: usize,
         to: u8,
+    ) -> Result<Self, NoChange> {
+        Self::quote_with(world, services, (f, to), None)
+    }
+
+    /// `quote` for an owner who buys the use of the method from `entry`, if any.
+    pub(crate) fn quote_with(
+        world: &WorldState,
+        services: &Services,
+        (f, to): (usize, u8),
+        entry: Option<Offer>,
     ) -> Result<Self, NoChange> {
         let (db, facilities) = (&services.database, world.get::<FacilityTable>());
         let (node, level, from) = (
@@ -113,7 +125,10 @@ impl MethodChange {
             return Err(NoChange::SameMethod);
         }
         let def = &db.facilities[facilities.def_index[f] as usize];
-        let to = open_method(world, services, f, to).map_err(NoChange::NotOpen)?;
+        let to = match entry {
+            Some(_) => def.method(to),
+            None => open_method(world, services, f, to).map_err(NoChange::NotOpen)?,
+        };
         if to.era > from || !has_failed_input(world, services, f) {
             check_time(world, &db.config.eras, f)?;
         }
@@ -134,15 +149,22 @@ impl MethodChange {
             to,
             works: repurpose_cost(def, &db.config) * i64::from(level),
             machines: machines.map(price).transpose()?,
+            entry,
         })
     }
 
     pub fn total(&self) -> i64 {
-        self.works + self.machines.map_or(0, |(_, coins)| coins)
+        let machines = self.machines.map_or(0, |(_, coins)| coins);
+        self.works + machines + self.entry_cost()
+    }
+
+    fn entry_cost(&self) -> i64 {
+        self.entry.map_or(0, |offer| offer.cost)
     }
 
     /// Pays and changes, from the coins of `payer`, which holds `total`; the coins paid. The
-    /// level, the quality and a standing crop stay.
+    /// level, the quality and a standing crop stay. The use of a method is its owner's and no part
+    /// of the building.
     pub fn carry_out(self, ctx: &mut EraCtx, payer: Account) -> i64 {
         let (f, row) = (self.facility, Account::Facility(self.facility as i32));
         let EraCtx {
@@ -150,6 +172,11 @@ impl MethodChange {
             events,
             services,
         } = ctx;
+        if let Some(offer) = self.entry {
+            let is_bought =
+                matches!(payer, Account::Group(group) if offer.buy(world, services, group));
+            assert!(is_bought, "the exchange changes what was quoted");
+        }
         let turn = world.get::<SimClock>().turn;
         let builders = Account::Households(world.get::<FacilityTable>().node[f]);
         let mut paid = transfer(
@@ -163,7 +190,8 @@ impl MethodChange {
             transfer(world, payer, row, coins, TransferKind::Seeding);
             paid += machines.buy(world, services, f);
         }
-        assert_eq!(paid, self.total(), "the payer holds what was quoted");
+        let building = self.total() - self.entry_cost();
+        assert_eq!(paid, building, "the payer holds what was quoted");
         world.facility_basis.add(f, turn, paid);
         if payer == row {
             // Its own coins became a part of the building: no loss of its year.
@@ -178,7 +206,7 @@ impl MethodChange {
             facility: f as i32,
             method: self.to.era,
         });
-        paid
+        self.total()
     }
 }
 

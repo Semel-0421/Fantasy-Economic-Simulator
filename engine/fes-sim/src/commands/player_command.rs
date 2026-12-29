@@ -19,7 +19,7 @@ use super::private_bank::{
 };
 use super::requests::{SetFacilityRequests, TakeRequest};
 use super::research::{
-    FoundResearchHouse, RaiseResearchHouse, SellRight, StartResearch, StopResearch,
+    BuyUse, FoundResearchHouse, RaiseResearchHouse, SellRight, StartResearch, StopResearch,
 };
 use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
@@ -299,6 +299,10 @@ pub enum PlayerCommand {
         nation: i32,
         tech: TechId,
     },
+    BuyUse {
+        nation: i32,
+        tech: TechId,
+    },
 }
 
 impl PlayerCommand {
@@ -547,6 +551,7 @@ impl PlayerCommand {
             P::StartResearch { slot, aim, years } => Box::new(StartResearch { slot, aim, years }),
             P::StopResearch { slot } => Box::new(StopResearch { slot }),
             P::SellRight { nation, tech } => Box::new(SellRight { nation, tech }),
+            P::BuyUse { nation, tech } => Box::new(BuyUse { nation, tech }),
             _ => unreachable!("handled by into_command"),
         }
     }
@@ -702,6 +707,7 @@ from_command! {
     StartResearch { slot, aim, years },
     StopResearch { slot },
     SellRight { nation, tech },
+    BuyUse { nation, tech },
 }
 
 impl PlayerCommand {

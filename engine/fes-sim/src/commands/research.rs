@@ -4,7 +4,7 @@ use super::support::{check, fail, fail_code};
 use super::{Command, CommandResult, RejectCode};
 use crate::agents::private_banks::postal::nation_at;
 use crate::agents::research::{
-    extra_permille, sell, Aim, House, NewHouse, NoHouse, Project, Research,
+    extra_permille, sell, Aim, House, NewHouse, NoHouse, Offer, Project, Research,
 };
 use crate::agents::GroupTable;
 use crate::context::SimContext;
@@ -38,6 +38,14 @@ pub struct StopResearch {
 /// Sells the use of a node the company holds the right to, to everybody in the nation and for good.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SellRight {
+    pub nation: i32,
+    pub tech: TechId,
+}
+
+/// Buys the use of a node from the holder of the right of `nation`, for the workshops of the
+/// company wherever the node is not finished.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuyUse {
     pub nation: i32,
     pub tech: TechId,
 }
@@ -190,5 +198,40 @@ impl Command for SellRight {
 
     fn apply(&self, ctx: &mut SimContext) {
         sell(ctx, self.nation, self.tech);
+    }
+}
+
+impl BuyUse {
+    fn offer(&self, ctx: &SimContext) -> Result<Offer, CommandResult> {
+        let (company, research) = (company(ctx), ctx.world.get::<Research>());
+        if company < 0 {
+            return Err(fail("The player has no company."));
+        }
+        if research.rights.abroad.contains_key(&(company, self.tech)) {
+            return Err(fail("The company has the use of this already."));
+        }
+        let right = (self.nation, self.tech);
+        if !research.rights.rows.contains_key(&right) || research.tree.finished(-1, self.tech) {
+            return Err(fail("There is no such use to buy."));
+        }
+        let offer = Offer::of(&ctx.world, &ctx.services, company, right, 0);
+        offer.ok_or_else(|| {
+            fail("The holder does not sell, or the exchange cannot change the fee this week.")
+        })
+    }
+}
+
+impl Command for BuyUse {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        match self.offer(ctx) {
+            Ok(offer) => can_pay(ctx, offer.cost),
+            Err(refusal) => refusal,
+        }
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let (company, offer) = (company(ctx), self.offer(ctx).expect("validated"));
+        let is_bought = offer.buy(&mut ctx.world, &ctx.services, company);
+        assert!(is_bought, "validated");
     }
 }

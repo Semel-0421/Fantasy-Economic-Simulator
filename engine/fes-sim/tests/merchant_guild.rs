@@ -10,7 +10,7 @@ use fes_sim::agents::cargo::{guild_hall_holder, PLAYER_CART};
 use fes_sim::agents::groups::KIND_GUILD;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::regional_guilds::{guild_region, halls_of, MERCHANT_TRADE};
-use fes_sim::agents::trip_insurance::{player_membership, Membership};
+use fes_sim::agents::trip_insurance::{player_memberships, Membership};
 use fes_sim::agents::{CargoTable, GroupTable, GuildMembershipTable};
 use fes_sim::commands::licenses::member_of_trade;
 use fes_sim::commands::places::{JoinGuild, MoveGuildHallCargo};
@@ -213,18 +213,18 @@ fn a_member_of_the_merchant_guild_pays_less_of_its_premium_for_a_year() {
     let mut r = Region::new(&[]);
     let membership = |r: &Region| {
         let ctx = r.sim.context();
-        player_membership(&ctx.world, &ctx.services)
+        player_memberships(&ctx.world, &ctx.services)
     };
     r.pay_fee(r.craft);
-    assert_eq!(membership(&r), None, "the merchant guild insures trips");
+    assert_eq!(membership(&r), [], "the merchant guild insures trips");
     r.pay_fee(r.merchants);
     let own = Membership {
         guild: r.merchants,
         pays_permille: 700,
     };
-    assert_eq!(membership(&r), Some(own));
+    assert_eq!(membership(&r), [own]);
     set_turn(&mut r.sim, 52);
-    assert_eq!(membership(&r), None, "the year is over");
+    assert_eq!(membership(&r), [], "the year is over");
 }
 
 #[test]

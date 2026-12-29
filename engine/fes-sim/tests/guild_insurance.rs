@@ -90,7 +90,7 @@ impl Land {
         let trip = InsuredTrip {
             from: node(&self.walk.sim, WEST),
             to: node(&self.walk.sim, to),
-            own,
+            own: own.as_slice(),
             premium: 100,
         };
         let insurer = trip_insurer(&ctx.world, &ctx.services, &trip)?;
@@ -626,6 +626,24 @@ fn a_guild_abroad_that_no_coin_reaches_is_passed_over() {
     reserves[there] = 0;
     assert_ne!(near, guild);
     assert_eq!(quote(&sim, to).insurer, Some(near));
+}
+
+#[test]
+fn a_membership_no_coin_reaches_hides_no_other() {
+    let (mut sim, to, guild) = over_the_sea();
+    let home = sim.world().get::<PlayerState>().node;
+    let there = node_currency(nodes(&sim), to) as usize;
+    let (near, turn) = (guild_at(&sim, home), sim.turn());
+    let reserves = &mut world(&mut sim).get_mut::<BankState>().international_reserve;
+    reserves[there] = 0;
+    let full = quote(&sim, to).insurance;
+    for guild in [guild, near] {
+        let memberships = world(&mut sim).get_mut::<GuildMembershipTable>();
+        memberships.extend(guild, turn);
+    }
+    let asked = quote(&sim, to);
+    let due = (Some(near), full * 700 / 1_000);
+    assert_eq!((asked.insurer, asked.insurance), due);
 }
 
 #[test]

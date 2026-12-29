@@ -42,10 +42,10 @@ pub struct Membership {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct InsuredTrip {
+pub struct InsuredTrip<'a> {
     pub from: i32,
     pub to: i32,
-    pub own: Option<Membership>,
+    pub own: &'a [Membership],
     /// The standard premium, in the coin of `from`.
     pub premium: i64,
 }
@@ -66,17 +66,17 @@ fn asked_now(world: &WorldState, rules: &DispositionRules, guild: usize) -> Opti
 }
 
 /// The guild that asks least of those at the `ends` of the trip (-1 for none) and the traveller's
-/// own, which wins a tie; else the lower row does.
+/// own, of which one wins a tie; else the lower row does.
 fn cheapest(
     asks: impl Fn(i32) -> Option<i64>,
     ends: [i32; 2],
-    own: Option<Membership>,
+    own: impl IntoIterator<Item = Membership>,
     can_be_paid: impl Fn(&Insurer) -> bool,
 ) -> Option<Insurer> {
+    let own = own.into_iter();
     let own = own.map(|own| (own.guild, own.pays_permille, false));
     let ends = ends.map(|guild| (guild, WHOLE, true));
     let offers = own
-        .into_iter()
         .chain(ends)
         .filter(|&(guild, ..)| guild >= 0)
         .filter_map(|(guild, pays, other)| {
@@ -128,7 +128,7 @@ pub(crate) fn crosses(premium: i64, (rate, fee_rate): (Fx, Fx), available: i64) 
 pub fn trip_insurer(
     world: &WorldState,
     services: &Services,
-    trip: &InsuredTrip,
+    trip: &InsuredTrip<'_>,
 ) -> Option<Insurer> {
     let nodes = services.get::<NodeTable>();
     let config = &services.database.config;
@@ -139,7 +139,7 @@ pub fn trip_insurer(
     });
     let home = node_currency(nodes, trip.from);
     let asks = |guild| asked_now(world, &config.dispositions, guild as usize);
-    cheapest(asks, ends, trip.own, |insurer| {
+    cheapest(asks, ends, trip.own.iter().copied(), |insurer| {
         let there = purse_currency(world, nodes, insurer.account).unwrap_or(home);
         let reserve = || {
             let live = Account::InternationalReserve(there).spendable(world);
@@ -164,7 +164,7 @@ pub(crate) fn player_cover(
     let trip = InsuredTrip {
         from,
         to,
-        own: player_membership(world, services),
+        own: &player_memberships(world, services),
         premium: standard,
     };
     match trip_insurer(world, services, &trip) {
@@ -173,17 +173,17 @@ pub(crate) fn player_cover(
     }
 }
 
-/// The player's own guild: of the merchant guilds paid for this year the one that asks least.
-pub fn player_membership(world: &WorldState, services: &Services) -> Option<Membership> {
-    let config = &services.database.config;
-    let turn = world.get::<SimClock>().turn;
+/// The player's own guilds: every merchant guild paid for this year.
+pub fn player_memberships(world: &WorldState, services: &Services) -> Vec<Membership> {
+    let discount = services.database.config.guild_insurance_discount;
+    let (groups, turn) = (world.get::<GroupTable>(), world.get::<SimClock>().turn);
     let paid = world.get::<GuildMembershipTable>();
-    let asks = |guild| asked_now(world, &config.dispositions, guild as usize);
     let own = paid.guild.iter().copied();
-    let own = own.filter(|&guild| paid.is_member(guild, turn));
-    let least = own.filter_map(|guild| Some((asks(guild)?, guild)));
-    least.min().map(|(_, guild)| Membership {
+    let own = own
+        .filter(|&guild| paid.is_member(guild, turn) && groups.is_merchant_guild(guild as usize));
+    let member = |guild| Membership {
         guild,
-        pays_permille: WHOLE - config.guild_insurance_discount.mul_int(WHOLE),
-    })
+        pays_permille: WHOLE - discount.mul_int(WHOLE),
+    };
+    own.map(member).collect()
 }

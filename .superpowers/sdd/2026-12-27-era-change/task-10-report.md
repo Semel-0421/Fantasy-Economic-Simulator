@@ -2,6 +2,67 @@
 
 Commit `c542d9f9`, parent `8cf42a85`. `origin/rust-port` held nothing new to merge. Model: Opus.
 
+## After the second review (commit `bfb05040`)
+
+**A loop is left that the two rules do not end; it needs a decision of the lead.** Both rules are built as ordered, no number is tuned, and the
+ordered test (each machine in glut and short) finds no loop. A wider look, thrown away again, found one between the two states: the forecast
+plans the gears below the least plan, and still their price is at or above the usual one and the shelf has room. That is a small steady demand.
+
+- Pair: `toolsmith` e1 with e2, e3 or e4. `gear_foundry` never.
+- Why: with e1 running there is no row, so a market that asks counts as one that takes all (rule 2). With e2 running its own row says how
+  little that is. The question "is it asked for" has no amount.
+- Figures: level 1, calculating owner, all goods at their usual price, both shelves empty, hand tools planned in full. Gain a week there and
+  back, against works of 250,000 (repaid from 601 a week on):
+
+| Plan of the gears | Pair | There | Back |
+|---|---|---|---|
+| 100 permille | e1, e2 | 112,351 | 29,805 |
+| 100 permille | e1, e3 | 246,951 | 16,344 |
+| 100 permille | e1, e4 | 403,902 | 648 |
+| 500 permille, 600 hand tools on the shelf | e1, e3 | 12,950 | 16,325 |
+| 700 permille, 600 hand tools on the shelf | e1, e3 | 12,950 | 4,615 |
+
+- Looked at: plans of 100, 500, 700, 850 and 1000 permille, prices of 0.5, 0.9, 1 and 2 times the usual, 0, 200, 600 and 1,000,000 on the
+  shelf, for hand tools and gears each, charcoal at the usual price and at four times it. 420 loops, every one in the state named above; in
+  416 of them both ways repay their works in eight years.
+- That it lasts in play is read from the price step, not run: with demand and supply equal the price goes to the usual one, and `is_short` takes
+  that as short. A shelf that stands empty because nobody asks at all is at the usual price too, so there e1 still pays for e2 once.
+- A way out, not built: let such a machine count for the units its market asks for a week (`weekly_demand` and the bids) over what a run makes,
+  whole from the least plan on. Both looks would then use the same amount.
+
+**What was built**
+
+1. `DemandForecast::plan_there`: the plan of the recipe's own row, else of the busiest row of the cell that makes the same machine. `plan_of`
+   asks it first. This holds for a founding and for the first quarter of work after a change too, as both read `plan_of`.
+2. `RecipeSite::is_asked_for` is the test taken out of `wanted`; `is_first_maker` says that no row stands for the machine. `Look::used_by` lets
+   such a method count whole only where it is asked for, else for the units of the machine that today's method sells.
+   My reading: "room" is measured for a workshop of the level it has, as `wanted` does for a founding or an expansion.
+3. Saves: a plan of a row or a cell, or a use, outside 0 to full capacity is refused; so are rows by recipe that repeat or are out of order,
+   and a `method_turn` after the turn of the save.
+
+**Tests**
+
+- `no_two_methods_are_each_better_than_the_other`: all pairs of the two kinds; short, just below the usual price, and with a full shelf, for
+  each of the two goods. It asks for a gain, not for a repaid cost, so it is the stricter one. It passes without rule 1 too: in these
+  states rule 2 alone ends the loop.
+- `a_new_way_to_the_same_machine_finds_its_makers_plan`, added for that: gears that are asked for but planned low, `gear_foundry` e3/e4 and
+  `toolsmith` e2/e3/e4. Without rule 1 e3 and e4 of the foundry are each better than the other (845,604 and 437,169 a week).
+- `a_smith_takes_up_gears_only_where_they_are_asked_for`, by the look itself; `methods::a_new_maker_plans_as_the_others_of_its_machine`.
+- `era_founding::gears_left_in_the_store_are_sold_and_not_built_in`: by the player and by the investor. The aid is taken out of the bakery's
+  recipe for it: in the shipped data only `transmutation` e4 does not use its machine as an aid as well, so elsewhere the store keeps them.
+- `method_review::a_method_taken_up_after_the_save_is_refused`; more cases in `a_plan_of_no_recipe_or_market_is_refused` and
+  `plans_of_recipes_come_back_from_a_save`. `methods_come_back_from_a_save` had methods of weeks 7 and 9 in a save of week 0; it is week 9 now.
+
+| Check | Result |
+|---|---|
+| The tests of these places and their neighbours: `eras`, `recipe_profit`, `investment`, `machines`, `forecast`, `method_review`, `method_change`, `methods`, `era_founding`, `eras_shut` | 208 run, 208 passed |
+| Rule 1, the save checks and the order of buying and selling the gears, taken out in one build | 23 run, 5 failed, as meant |
+| The investor's order alone and the plan of a cell alone, which the build above hid behind an earlier failure | 2 run, 2 failed, as meant |
+| Rule 2 taken out; only `is_short`; only `has_room_for` (before the test for rule 1 was added) | 14 run, 2 failed, each time |
+| Rule 1 alone; both rules | 15 run, 1 failed; 15 run, 3 failed |
+| Client, full suite | not run |
+| fmt, clippy (all targets, all features) | clean |
+
 ## After the review of package C (commit `8f488471`)
 
 1. **A loss is not a price to pay for** (finding 1): the present method counts at no less than 0. The upkeep stays whole on both sides; the

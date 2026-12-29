@@ -36,7 +36,6 @@ for(const [korean,english] of [
   ['우편환 처리 결과','Money order result'],
   ['우편환 처리 결과를 장부에 기록했습니다.','The money order result is in the ledger.'],
   ['은행 주문 처리 결과','Bank order result'],
-  ['수량은 1부터 2,147,483,647 사이의 정수로 입력하세요.','Enter a whole number from 1 to 2,147,483,647.'],
   ['목적지를 고르면 운임이 보입니다.','Pick a stop to see fares.'],
   ['현금 1,511 코인','Cash 1,511'],
   ['현금 15 골드 11 실버','Cash 15 gold 11 silver'],

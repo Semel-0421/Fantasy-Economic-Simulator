@@ -26,7 +26,7 @@ use fes_sim::testing::names::{self, Units};
 use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeBanks, NodeSpecialties, NodeTable};
 use fes_sim::{CommandResult, PlayerCommand, Simulation, WorldState};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 const YEAR: i32 = 52;
 
@@ -637,31 +637,35 @@ fn a_lost_name_turns_goods_into_ordinary_ones() {
     assert_eq!(trader.paid(), [], "nothing is due any more");
 }
 
+/// Every craft guild gets a name for all its members make: the region and the good of each name, and
+/// the seal of one of the workshops.
+pub fn name_all(sim: &mut Simulation) -> Vec<(i32, i32, LotMark)> {
+    let ctx = sim.context();
+    let table = ctx.world.get::<FacilityTable>();
+    let mut all = BTreeMap::new();
+    for f in (0..table.count()).filter(|&f| table.level[f] > 0) {
+        let Some(guild) = member_of(&ctx.world, &ctx.services, f) else {
+            continue;
+        };
+        let recipe = table.recipe_of(&ctx.services.database, f);
+        let region = guild_region(nodes(sim), table.node[f]);
+        let goods = recipe.outputs.iter().map(|line| line.good.base_index());
+        all.extend(goods.map(|good| ((region, good, guild), f as i32)));
+    }
+    let named = all.into_iter().map(|((region, good, guild), maker)| {
+        let name = names::grant(world(sim), (region, guild), good);
+        (region, good, LotMark { name, maker })
+    });
+    named.collect()
+}
+
 /// A quarter of a world in which every craft guild has a name for all it makes: its hash, and how
 /// many lots carry a seal.
 fn quarter(workers: usize) -> (u64, usize) {
     let mut sim = build_sample(&[]);
     sim.set_workers(workers);
     open_guilds(&mut sim);
-    let ctx = sim.context();
-    let table = ctx.world.get::<FacilityTable>();
-    let mut all = BTreeSet::new();
-    for f in (0..table.count()).filter(|&f| table.level[f] > 0) {
-        let Some(guild) = member_of(&ctx.world, &ctx.services, f) else {
-            continue;
-        };
-        let recipe = table.recipe_of(&ctx.services.database, f);
-        let region = guild_region(nodes(&sim), table.node[f]);
-        all.extend(
-            recipe
-                .outputs
-                .iter()
-                .map(|l| (region, l.good.base_index(), guild)),
-        );
-    }
-    for (region, good, guild) in all {
-        names::grant(world(&mut sim), (region, guild), good);
-    }
+    name_all(&mut sim);
     for _ in 0..13 {
         sim.step().unwrap();
     }

@@ -309,6 +309,7 @@ fn the_settlement_shows_the_figure_and_its_causes() {
             work: 200,
         },
         collected_permille: 795,
+        pace_permille: None,
     };
     assert_eq!(seen_from(&mut land, west), expected);
     let village = land.at(VILLAGE);

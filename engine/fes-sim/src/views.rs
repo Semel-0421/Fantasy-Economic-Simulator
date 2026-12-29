@@ -5,6 +5,7 @@ mod credibility;
 mod dispositions;
 mod eras;
 mod fiscal;
+mod guilds;
 mod metals;
 pub(crate) use coinage::current_supply;
 pub use coinage::{CoinageView, ContinentCoinage, IssuedRow, NationCoinage};
@@ -12,9 +13,12 @@ pub use credibility::{
     buy_hoard_quote, credibility, sell_hoard_quote, ContinentMoney, CredibilityView, HoardCounter,
     HoardQuote, HoardRow, MoneyRow, NationCredibility,
 };
-pub use dispositions::{dispositions, DispositionsView, GroupLine, HouseLine};
+pub use dispositions::{
+    dispositions, CarriageRecord, DispositionsView, GroupLine, HouseLine, HouseWork, NationDebt,
+};
 pub use eras::{method_view, MethodView};
 pub use fiscal::{FiscalView, NationFiscal};
+pub use guilds::GuildFacts;
 pub(crate) use metals::current_metals;
 pub use metals::{ContinentMetals, MetalsView, NationMetals, TreasureTotal, WorldMetal};
 mod journey;

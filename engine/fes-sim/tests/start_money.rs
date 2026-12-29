@@ -11,7 +11,7 @@ use fes_sim::agents::{
 };
 use fes_sim::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketStore};
 use fes_sim::stats::{transfer, Account, TransferKind};
-use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::world::NodeTable;
 use fes_sim::Simulation;
 use std::collections::BTreeMap;
 
@@ -252,7 +252,6 @@ fn noble_purses_start_funded() {
     let sim = sized(&[]);
     let mut oracle = sized(&["start.noble_purse_weeks,0"]);
     let nodes = sim.context().services.get::<NodeTable>();
-    let banks = sim.context().services.get::<NodeBanks>();
     let config = &sim.context().services.database.config;
     let hh = sim.world().get::<HouseholdState>();
     assert_eq!(config.start_noble_purse_weeks, 52);
@@ -267,15 +266,9 @@ fn noble_purses_start_funded() {
             amount,
             TransferKind::Seeding,
         );
-        collect_tax(
-            &mut oracle.context_mut().world,
-            nodes,
-            banks,
-            config,
-            n as i32,
-            payer,
-            amount,
-        );
+        let services = &sim.context().services;
+        let world = &mut oracle.context_mut().world;
+        collect_tax(world, services, n as i32, payer, amount);
     }
     let expected = oracle.world().get::<NobleState>();
     assert!(expected.cash.iter().any(|&cash| cash > 0));

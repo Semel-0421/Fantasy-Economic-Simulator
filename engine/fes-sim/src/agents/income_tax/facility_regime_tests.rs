@@ -83,6 +83,7 @@ fn settle_company_week(ctx: &mut SimContext) {
             budget: &mut budget,
             fee_rate: ctx.services.database.config.exchange_fee,
         },
+        &ctx.services.database.config.regional,
         ctx.services.fork_join,
     )
     .unwrap();

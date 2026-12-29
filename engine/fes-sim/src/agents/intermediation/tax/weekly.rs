@@ -4,7 +4,9 @@ use super::{
     assess_scaled_profit, quarterly_taxpayer, CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter,
     SettledAccruals, TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
 };
+use crate::agents::discontent::TaxPart;
 use crate::agents::intermediation::arrears::{collect_arrears, collect_claims};
+use crate::agents::intermediation::carriage::utilisation::headquarters_in;
 use crate::agents::intermediation::hiring::{pay_from_unit_with, Conversion, EmployerRows};
 use crate::agents::intermediation::partnership::call::Funding;
 use crate::agents::intermediation::tax_books;
@@ -21,6 +23,7 @@ use crate::type_map::IntMap;
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::SimError;
 use fes_core::Fx;
+use fes_data::config::RegionalRules;
 use std::collections::BTreeMap;
 
 type Totals = BTreeMap<TaxPeriodKey, i128>;
@@ -30,6 +33,7 @@ pub(crate) fn settle_weekly_company_tax(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
+    rules: &RegionalRules,
     fork: ForkJoin,
 ) -> Result<(), SimError> {
     retire_closings(world);
@@ -86,6 +90,7 @@ pub(crate) fn settle_weekly_company_tax(
         collect_arrears(world, nodes, conversion)
     });
     world.timed("company_tax/prepay", |world| {
+        fix_parts(world, nodes, rules, week, &weekly);
         prepay(world, nodes, conversion, week, weekly)
     });
     let table = world.get_mut::<ContractTable>();
@@ -389,6 +394,40 @@ fn assessment(raw: i128, rate: i32) -> i64 {
     assess_scaled_profit(raw, i128::from(Fx::ONE_RAW).pow(2), rate)
 }
 
+impl CompanyTaxLedger {
+    /// What is collected of the tax on a profit of that quarter. A quarter without a part, as in
+    /// an older save, pays whole.
+    fn collected(&self, key: TaxQuarterKey, profit: i128) -> i64 {
+        let due = assessment(profit, self.periods[&key.period].rate_permille);
+        self.parts.get(&key).map_or(due, |part| part.of(due))
+    }
+}
+
+/// A quarter pays by the city where the headquarters stand in its first week with books: neither
+/// their move nor a new figure sets its advances apart from its settlement.
+fn fix_parts(
+    world: &mut WorldState,
+    nodes: &NodeTable,
+    rules: &RegionalRules,
+    week: i32,
+    totals: &Totals,
+) {
+    let quarter = week / WEEKS_PER_QUARTER;
+    for &period in totals.keys() {
+        let key = TaxQuarterKey { quarter, period };
+        let known = &world.get::<ContractTable>().company_tax.parts;
+        let Account::Group(group) = period.taxpayer else {
+            continue;
+        };
+        let seat = headquarters_in(world, group).filter(|_| !known.contains_key(&key));
+        if let Some(seat) = seat {
+            let part = TaxPart::at(world, nodes, rules, seat);
+            let ledger = &mut world.get_mut::<ContractTable>().company_tax;
+            ledger.parts.insert(key, part);
+        }
+    }
+}
+
 fn prepay(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -399,15 +438,15 @@ fn prepay(
     // Advances are paid in cash only, so the payroll rows of every taxpayer stay as built.
     let rows = (!totals.is_empty()).then(|| EmployerRows::build(world));
     for (period, profit) in totals {
-        let record = world.get::<ContractTable>().company_tax.periods()[&period];
-        let due = assessment(profit, record.rate_permille);
-        if due == 0 {
-            continue;
-        }
         let key = TaxQuarterKey {
             quarter: week / WEEKS_PER_QUARTER,
             period,
         };
+        let ledger = &world.get::<ContractTable>().company_tax;
+        let (record, due) = (ledger.periods()[&period], ledger.collected(key, profit));
+        if due == 0 {
+            continue;
+        }
         let obligation = tax_debt(period.taxpayer, record.nation, record.currency, week, due);
         let funding = Funding::Rows {
             index: rows.as_ref(),
@@ -515,7 +554,7 @@ pub(crate) fn pending_assessment(world: &WorldState, group: i32) -> BTreeMap<(i3
         let key = TaxQuarterKey { quarter, period };
         let advanced = ledger.quarter_payments.get(&key);
         *due.entry((record.nation, record.currency)).or_default() += net_of_advances(
-            assessment(profit, record.rate_permille),
+            ledger.collected(key, profit),
             advanced.map_or(0, |payments| payments.advances_paid),
         );
     }
@@ -564,13 +603,10 @@ fn assess_pending(
     let mut profits = BTreeMap::<_, i128>::new();
     let scale = i128::from(Fx::ONE_RAW).pow(2);
     for (period, profit) in totals {
-        let record = ledger.periods()[&period];
-        let payments = ledger
-            .quarter_payments
-            .entry(TaxQuarterKey { quarter, period })
-            .or_default();
+        let key = TaxQuarterKey { quarter, period };
+        let (record, assessed) = (ledger.periods()[&period], ledger.collected(key, profit));
+        let payments = ledger.quarter_payments.entry(key).or_default();
         debug_assert!(payments.assessment.is_none());
-        let assessed = assessment(profit, record.rate_permille);
         payments.assessment = Some(assessed);
         *profits.entry(record.currency).or_default() += profit - i128::from(assessed) * scale;
         *funds.entry((record.nation, record.currency)).or_insert(0) +=
@@ -749,6 +785,8 @@ fn pay_company_refund_principal(
     paid
 }
 
+#[cfg(test)]
+mod collection_tests;
 #[cfg(test)]
 mod fx_fee_tests;
 #[cfg(test)]

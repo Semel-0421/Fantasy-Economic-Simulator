@@ -19,7 +19,9 @@ use std::collections::BTreeMap;
 pub(crate) mod finished;
 mod settlement_undo;
 
-const BOOKS_VERSION: i32 = 16;
+const BOOKS_VERSION: i32 = 17;
+/// Before the parts of the company tax that discontent cities let collect.
+const BEFORE_TAX_PARTS: i32 = 16;
 /// The oldest version read: an older section is refused, not converted (pre-release rule).
 const BEFORE_LATE_WEEKS: i32 = 15;
 
@@ -162,6 +164,7 @@ impl ContractTable {
         self.partnership.write_all(writer);
         self.exits.write_all(writer);
         self.write_late_weeks(writer);
+        self.company_tax.write_parts(writer);
     }
 
     fn write_late_weeks(&self, writer: &mut DotNetWriter<Vec<u8>>) {
@@ -450,6 +453,9 @@ impl Component for ContractTable {
         table.read_finance(reader)?;
         if version > BEFORE_LATE_WEEKS {
             table.read_late_weeks(reader)?;
+        }
+        if version > BEFORE_TAX_PARTS {
+            table.company_tax.read_parts(reader)?;
         }
         if reader.remaining() != 0
             || (!table.custody.is_empty() && !table.custody.valid(&table))

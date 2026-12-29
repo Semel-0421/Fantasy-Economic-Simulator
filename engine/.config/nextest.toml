@@ -267,34 +267,3 @@ test(=web_fixtures::write_web_fixtures)
 [[profile.long.overrides]]
 filter = "(binary_id(=fes-sim::integration) & test(/^scenario_restore::/))"
 test-group = "restore"
-
-# The join gate (`.github/workflows/engine.yml`) runs every test that is not ignored, split over
-# its jobs with `--partition`. The groups and the order of the default profile stay.
-[profile.ci]
-default-filter = "all()"
-
-# The longest test: 15 minutes on a slow runner (12-29). The engine works in several threads.
-[[profile.ci.overrides]]
-filter = "binary_id(=fes-sim::integration) & test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)"
-slow-timeout = { period = "60s", terminate-after = 30 }
-threads-required = 2
-priority = 100
-
-# No part shares the full-scale start with another, so any test may be the one that builds it.
-[[profile.ci.overrides]]
-filter = "all()"
-slow-timeout = { period = "60s", terminate-after = 20 }
-
-# The longest tests start first, or a part ends with one of them alone.
-[[profile.ci.overrides]]
-filter = '''
-binary_id(=fes-sim::integration) & (
-  test(=stock_market::far_purchase_is_refused_when_the_far_reserve_is_short)
-  | test(=stock_market::far_sale_into_a_fund_buys_units)
-  | test(=stock_market::far_share_is_bought_and_sold_at_a_unified_exchange)
-  | test(=stock_market::listed_ventures_are_what_their_orders_trade)
-  | test(=seasons_start::the_start_still_fits_the_money_supply)
-  | test(=coinage_policy::ten_years_bring_no_minting_policy_and_account_for_every_metal_unit)
-)
-'''
-priority = 100

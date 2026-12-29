@@ -13,6 +13,7 @@ use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{Fx, WorldLevel};
 use fes_data::config::RegionalRules;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The most a cause or a figure can be.
 const MOST: i64 = 1000;
@@ -203,6 +204,32 @@ fn step<T: Copy + Into<i64>>(steps: &[T], owner: i32) -> i64 {
 /// What presses on a place in the quarter so far.
 pub fn causes(world: &WorldState, services: &Services, node: i32) -> Causes {
     Survey::new(world, services).causes(node)
+}
+
+/// The lands whose cities are more discontent, on their plain mean, than an improver lets pass;
+/// `land_of` a city is negative where none is asked for.
+pub fn restless(
+    world: &WorldState,
+    nodes: &NodeTable,
+    rules: &RegionalRules,
+    land_of: impl Fn(i32) -> i32,
+) -> BTreeSet<i32> {
+    let Some(books) = world.try_get::<Discontent>() else {
+        return BTreeSet::new();
+    };
+    let mut lands = BTreeMap::<i32, (i64, i64)>::new();
+    let first = nodes.level_start(WorldLevel::City);
+    for city in first..first + nodes.level_count(WorldLevel::City) {
+        let (sum, cities) = lands.entry(land_of(city)).or_default();
+        *sum += i64::from(books.figure[city as usize]);
+        *cities += 1;
+    }
+    let over = |(sum, cities): (i64, i64)| sum > cities * rules.discontent_answer_permille;
+    let lands = lands.into_iter().filter(|&(_, mean)| over(mean));
+    lands
+        .map(|(land, _)| land)
+        .filter(|&land| land >= 0)
+        .collect()
 }
 
 /// In the last week of a quarter, after its consumption.

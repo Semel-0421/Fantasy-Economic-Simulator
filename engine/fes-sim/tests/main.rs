@@ -47,6 +47,7 @@ mod economy_health;
 mod era_start_vehicle;
 mod eras_shut;
 mod facility_closing;
+mod first_right;
 mod fiscal_math;
 mod fiscal_service;
 mod fiscal_state;

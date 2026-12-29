@@ -7,6 +7,8 @@ use crate::Simulation;
 use fes_core::QualityGrade;
 use std::sync::Arc;
 
+mod way_back;
+
 fn rules() -> EraRules {
     four_eras().context().services.database.config.eras.clone()
 }
@@ -169,6 +171,11 @@ impl Workshop {
         table.set_method(self.f, era, -1);
     }
 
+    fn stands_at(&mut self, level: i32) {
+        let table = self.sim.context_mut().world.get_mut::<FacilityTable>();
+        table.level[self.f] = level;
+    }
+
     fn method(&self, era: u8) -> Method {
         self.look().def.method(era)
     }
@@ -218,17 +225,22 @@ impl Workshop {
 
     /// Runs the method of `era` alone at its market: the forecast has its row and no other, by the
     /// markets of what it sells first and of its machine.
-    fn runs_alone(&mut self, era: u8, [first, machine]: [Market; 2]) {
+    fn runs_alone(&mut self, era: u8, states: [Market; 2]) {
         self.runs(era);
-        let (cell, recipe) = (self.cell(), self.method(era).recipe);
-        let ctx = self.sim.context_mut();
-        let row = match ctx.services.database.machine_made(recipe) {
+        let ((cell, recipe), row) = self.makers_of(era, states);
+        let forecast = self.sim.context_mut().world.get_mut::<DemandForecast>();
+        forecast.plan[cell as usize] = states[0].row().asked;
+        forecast.by_recipe = [((cell, recipe), row)].into();
+    }
+
+    /// The row of the makers by the method of `era` in the forecast.
+    fn makers_of(&self, era: u8, [first, machine]: [Market; 2]) -> ((i32, u32), RecipePlan) {
+        let recipe = self.method(era).recipe;
+        let row = match self.sim.context().services.database.machine_made(recipe) {
             Some(_) => RecipePlan::of_machine(machine.row(), first.row()),
             None => first.row(),
         };
-        let forecast = ctx.world.get_mut::<DemandForecast>();
-        forecast.plan[cell] = first.row().asked;
-        forecast.by_recipe = [((cell as i32, recipe as u32), row)].into();
+        ((self.cell() as i32, recipe as u32), row)
     }
 
     /// Of the methods of `eras` none is better than another that is better than it, while the
@@ -272,6 +284,16 @@ impl Workshop {
         let good = self.good(good);
         let then = look.by_method(self.method(era), &today);
         [today, then].map(|working| working.site.sells(working.recipe, &working.run, good))
+    }
+
+    /// The tools and gears it sells a run by the second method, in tenths, while their markets stand
+    /// like `states`.
+    fn tenths_sold(&mut self, states: [Market; 2]) -> [i64; 2] {
+        let goods = ["hand_tools", "mill_gear"];
+        let set = |(key, state)| self.set_market(key, state);
+        goods.into_iter().zip(states).for_each(set);
+        self.runs_alone(2, states);
+        goods.map(|key| self.sold(3, key)[0] * 10 / Fx::ONE_RAW)
     }
 
     /// What it earns today and what it would earn by the method of `era`.
@@ -324,7 +346,7 @@ fn a_worse_method_is_no_gain_at_any_plan() {
     let margin = |tailor: &Workshop, recipe: usize| {
         let (look, today) = (tailor.look(), tailor.look().today());
         let recipe = &look.services.database.recipes[recipe];
-        today.site.unit_margin(recipe, Terms::PLAIN)
+        today.site.unit_margin(recipe, Fx::ONE, Terms::PLAIN)
     };
     let whole = margin(&tailor, first);
     let recipes = &mut Arc::make_mut(&mut tailor.sim.context_mut().services.database).recipes;
@@ -416,6 +438,22 @@ fn a_thrifty_smith_does_not_pay_twice() {
     smith.no_way_back(&[1, 2], goods, states);
 }
 
+/// Gears that a workshop of its level has room for when it looks at them have room once it makes
+/// them.
+#[test]
+fn a_larger_smith_finds_the_same_room_after_the_change() {
+    let mut smith = Workshop::supplied("toolsmith");
+    smith.habit = Habit::Thrifty;
+    smith.stands_at(2);
+    let gears = Market {
+        stock: 200,
+        ..Market::asking(100)
+    };
+    for tools in [1000, 500].map(Market::asking) {
+        smith.no_way_back(&[1, 2], ["hand_tools", "mill_gear"], [tools, gears]);
+    }
+}
+
 /// Prices and shelves stay as they are, and the method that runs is the only one with makers: what
 /// is worth a change is not worth the way back.
 #[test]
@@ -458,7 +496,6 @@ fn a_new_way_to_the_same_machine_finds_its_makers_plan() {
 #[test]
 fn a_smith_counts_for_the_good_that_sells_more() {
     let mut smith = Workshop::supplied("toolsmith");
-    let goods = ["hand_tools", "mill_gear"].map(|key| smith.good(key));
     let (wanted, little) = (Market::asking(1000), Market::asking(100));
     let cases = [
         ([wanted, little], [120, 6]),
@@ -467,15 +504,63 @@ fn a_smith_counts_for_the_good_that_sells_more() {
         ([Market::FULL, wanted], [0, 60]),
     ];
     for (states, sold) in cases {
-        for (key, state) in ["hand_tools", "mill_gear"].into_iter().zip(states) {
-            smith.set_market(key, state);
-        }
-        smith.runs_alone(2, states);
+        assert_eq!(smith.tenths_sold(states), sold, "{states:?}");
         assert_eq!(smith.shares(3), [Fx::ONE; 2], "{states:?}");
-        let today = smith.look().today();
-        let units =
-            goods.map(|good| today.site.sells(today.recipe, &today.run, good) * 10 / Fx::ONE_RAW);
-        assert_eq!(units, sold, "{states:?}");
+    }
+}
+
+/// Runs its market wants no less for the tools are not runs for the gears, which then need room.
+#[test]
+fn a_smith_wanted_the_same_for_both_runs_for_the_tools() {
+    let mut smith = Workshop::supplied("toolsmith");
+    let full = |plan| Market {
+        plan,
+        ..Market::FULL
+    };
+    for (plan, [tools, gears]) in [(1000, [120, 60]), (100, [12, 6])] {
+        let asked = Market::asking(plan);
+        assert_eq!(smith.tenths_sold([asked; 2]), [tools, gears]);
+        assert_eq!(smith.tenths_sold([asked, full(plan)]), [tools, 0]);
+        assert_eq!(smith.tenths_sold([full(plan), asked]), [tools, gears]);
+    }
+}
+
+/// The market holds gears for 26 weeks of a smith without its aid, 4 a week, or of one with it, 6.
+#[test]
+fn a_smith_without_its_aid_finds_room_for_fewer_gears() {
+    let mut smith = Workshop::supplied("toolsmith");
+    let mut sold = |habit, stock| {
+        smith.habit = habit;
+        let gears = Market {
+            stock,
+            ..Market::asking(100)
+        };
+        smith.tenths_sold([Market::asking(1000), gears])
+    };
+    assert_eq!(
+        [104, 105].map(|n| sold(Habit::Thrifty, n)),
+        [[83, 4], [83, 0]]
+    );
+    let aided = [156, 157].map(|n| sold(Habit::Calculating, n));
+    assert_eq!(aided, [[120, 6], [120, 0]]);
+}
+
+/// A foundry makes nothing beside its machines, so what lies unsold of them counts the same before
+/// and after a change.
+#[test]
+fn a_foundry_sells_the_machines_of_today() {
+    let mut foundry = Workshop::supplied("gear_foundry");
+    let gears = Market {
+        plan: 500,
+        ..Market::FULL
+    };
+    foundry.set_market("rune_gears", gears);
+    for (from, to, made) in [(3, 4, 64), (4, 3, 40)] {
+        foundry.runs_alone(from, [gears; 2]);
+        let [today, then] = foundry.sold(to, "rune_gears");
+        assert!(today > 0, "from {from}");
+        let sold = today.min(made * Fx::ONE_RAW);
+        assert!((0..made).contains(&(sold - then)), "{from}: {sold} {then}");
     }
 }
 

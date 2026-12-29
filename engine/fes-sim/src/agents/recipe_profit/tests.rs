@@ -32,7 +32,9 @@ fn recipe(sim: &Simulation, def: &FacilityDef) -> RecipeDef {
 }
 
 fn margin(sim: &Simulation, def: &FacilityDef, terms: Terms) -> i64 {
-    at_first(sim, |site| site.unit_margin(&recipe(sim, def), terms))
+    at_first(sim, |site| {
+        site.unit_margin(&recipe(sim, def), Fx::ONE, terms)
+    })
 }
 
 #[test]
@@ -109,7 +111,7 @@ fn a_market_is_short_by_the_usual_price() {
             of_good.for_each(|(_, price)| *price = base / 100 * permille / 10);
         }
         at_first(&sim, |site| {
-            let margin = site.unit_margin(&recipe, Terms::PLAIN);
+            let margin = site.unit_margin(&recipe, Fx::ONE, Terms::PLAIN);
             (site.wanted(&recipe, Fx::ONE), margin)
         })
     };
@@ -136,7 +138,7 @@ fn a_maker_of_machines_is_asked_for_the_machine_alone() {
     };
     let asked = |sim: &Simulation| {
         at_first(sim, |site| {
-            let margin = site.unit_margin(recipe, Terms::PLAIN);
+            let margin = site.unit_margin(recipe, Fx::ONE, Terms::PLAIN);
             (site.wanted(recipe, Fx::ONE), margin)
         })
     };
@@ -155,6 +157,33 @@ fn a_maker_of_machines_is_asked_for_the_machine_alone() {
     assert_eq!(asked(&sim).1, unsold.1, "nor do they cost their wage");
     stock(&mut sim, gears, 1_000_000);
     assert!(!asked(&sim).0, "gears lie unsold");
+}
+
+/// Tools on the shelf for more than 26 weeks of a workshop of level one and fewer than of level two.
+#[test]
+fn a_larger_workshop_has_room_for_more() {
+    let mut sim = four_eras();
+    let db = sim.context().services.database.clone();
+    let smith = db.facilities.iter().find(|def| def.key == "toolsmith");
+    let smith = smith.expect("a toolsmith");
+    let recipe = &db.recipes[smith.method(2).recipe];
+    let here = node(&sim);
+    open_markets_of(&mut sim, here, recipe, 8);
+    let mut gains = |units: i32| {
+        let markets = sim.context_mut().world.get_mut::<MarketStore>();
+        let cells = markets.cell_good.iter().zip(&mut markets.stock);
+        let tools = cells.filter(|(&held, _)| held == recipe.outputs[0].good.0);
+        tools.for_each(|(_, stock)| *stock = units);
+        [1, 2].map(|level| {
+            at_first(&sim, |site| {
+                site.weekly_gain(smith, recipe, level, Terms::PLAIN)
+            })
+        })
+    };
+    let [none, some, many] = [0, 500, 100_000].map(&mut gains);
+    assert!(some[0] < none[0], "no room at level one");
+    assert_eq!(some[1], none[1], "room at level two");
+    assert!(many[1] < none[1]);
 }
 
 /// Tools wanted in full keep a smith at work; they found no new one while gears are not planned.

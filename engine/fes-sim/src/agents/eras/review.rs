@@ -348,7 +348,7 @@ impl<'a> Look<'a> {
         let site = RecipeSite::after_change((self.world, self.services), (self.f, recipe));
         let covered = right_covers(self.world, self.services, self.f, era);
         let used = |made| used(recipe, &site, made).at_most(covered);
-        let run = site.run(recipe, self.terms, used);
+        let run = site.run(recipe, self.scale(), self.terms, used);
         Working { recipe, site, run }
     }
 
@@ -373,8 +373,8 @@ impl<'a> Look<'a> {
     /// market does not take what its makers make, it sells the units of today and no more. A
     /// machine nobody makes there has no plan to go by: the market itself must ask for it.
     fn used_by(&self, recipe: &RecipeDef, site: &RecipeSite, made: Fx, today: &Working) -> Use {
-        let scale = output_scale(self.level, &self.services.database.config);
-        let is_unasked = site.is_first_maker(recipe) && !site.is_asked_for(recipe, scale);
+        let is_asked = || site.is_asked_for(recipe, self.scale() * made);
+        let is_unasked = site.is_first_maker(recipe) && !is_asked();
         let asked = |plan| if is_unasked { Fx::ZERO } else { plan };
         let used = |(plan, good): (Option<Fx>, Option<GoodId>)| {
             plan.zip(good).map_or(Fx::ZERO, |(plan, good)| {
@@ -383,12 +383,15 @@ impl<'a> Look<'a> {
                 used_at(plan, self.min_plan(), sells)
             })
         };
-        let first = recipe.outputs.first().map(|line| line.good);
         let goods = [
             (site.asked_plan(recipe).map(asked), site.asked_for(recipe)),
-            (site.rest_plan(recipe), first),
+            (site.rest_plan(recipe), site.rest_of(recipe)),
         ];
         Use::greater(goods.map(used))
+    }
+
+    fn scale(&self) -> Fx {
+        output_scale(self.level, &self.services.database.config)
     }
 
     fn min_plan(&self) -> Fx {
@@ -436,15 +439,8 @@ impl<'a> Review<'a> {
         let Some(owner) = Owner::of(world, services, f) else {
             return;
         };
-        let look = Look::new(world, services, f, owner.habit);
-        let (db, nation) = (services.database.clone(), look.nation());
-        let (def, choices) = (look.def.index as usize, look.choices());
         let mut wish = None;
-        for choice in choices {
-            let tech = db.tech(&db.facilities[def], choice.method.era);
-            if !self.would_take(&owner, &choice, (nation, tech)) {
-                continue;
-            }
+        for choice in self.choices_of(&owner, f) {
             match choice.change {
                 Ok(change) if self.pay(&owner, change.total()) => {
                     // Every look of the week sees the shares from before its first change.
@@ -461,6 +457,18 @@ impl<'a> Review<'a> {
         if let Some(wish) = wish {
             self.ask_for(wish);
         }
+    }
+
+    /// The methods the owner would have workshop `f` take up if it could pay, the best first.
+    fn choices_of(&mut self, owner: &Owner, f: usize) -> Vec<Choice> {
+        let look = Look::new(&self.ctx.world, &self.ctx.services, f, owner.habit);
+        let (nation, db) = (look.nation(), look.services.database.clone());
+        let (def, mut choices) = (look.def.index as usize, look.choices());
+        choices.retain(|choice| {
+            let tech = db.tech(&db.facilities[def], choice.method.era);
+            self.would_take(owner, choice, (nation, tech))
+        });
+        choices
     }
 
     fn would_take(

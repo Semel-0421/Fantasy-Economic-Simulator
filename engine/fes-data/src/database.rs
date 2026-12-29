@@ -121,6 +121,7 @@ impl GameDatabase {
         db.era_scales = era_scales::load(tables.eras.as_ref(), &db)?;
         db.load_tag_vocabulary(tables.specialties.as_ref())?;
         db.load_recipes_and_facilities(tables.recipes.as_ref(), tables.facilities.as_ref())?;
+        db.check_machine_makers()?;
         db.techs = research::load(tables.research.as_ref(), &db)?;
         research::check(&db)?;
         db.load_events(tables.events.as_ref())?;
@@ -710,6 +711,19 @@ impl GameDatabase {
 
     /// A Primary facility may put out an exclusive good only on exactly its tag; a works of a
     /// later tier needs no vein.
+    /// What a maker of machines makes beside them is read from its first output.
+    fn check_machine_makers(&self) -> Result<(), DataError> {
+        let is_wrong =
+            |&r: &usize| self.recipes[r].outputs.len() > 1 && self.machine_output(r) == Some(0);
+        let Some(wrong) = (0..self.recipes.len()).find(is_wrong) else {
+            return Ok(());
+        };
+        Err(bad(format!(
+            "recipes.csv: recipe '{}' makes a machine before its other goods.",
+            self.recipes[wrong].key
+        )))
+    }
+
     fn check_exclusive_goods(&self) -> Result<(), DataError> {
         for rule in self.specialties.values() {
             let bit = self.tag_bit(&rule.tag).unwrap_or(0);

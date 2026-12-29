@@ -458,16 +458,14 @@ impl Investor<'_> {
                 continue;
             }
             let at = facilities.level[f];
+            let grown = output_scale(at + 1, config);
             let recipe = facilities.recipe_of(self.db, f);
             let cost = expansion_cost(def, at, config);
-            if cost > cash
-                || !expansion_possible(def, at, config)
-                || !site.wanted(recipe, output_scale(at + 1, config))
-            {
+            if cost > cash || !expansion_possible(def, at, config) || !site.wanted(recipe, grown) {
                 continue;
             }
-            let step = output_scale(at + 1, config) - output_scale(at, config);
-            let gain = step.mul_int(site.unit_margin(recipe, Terms::PLAIN))
+            let step = grown - output_scale(at, config);
+            let gain = step.mul_int(site.unit_margin(recipe, grown, Terms::PLAIN))
                 - config.facility_upkeep[def.tier as usize];
             if self.pays(gain, cost, cash) && best.is_beaten_by(gain, cost) {
                 *best = Project {

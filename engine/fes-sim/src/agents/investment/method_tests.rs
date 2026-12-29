@@ -102,6 +102,32 @@ fn an_expansion_weighs_the_method_that_runs() {
     assert!((before[1].gain - after[1].gain - lost).abs() <= 1);
 }
 
+/// What a maker of machines sells beside them is held against the level it grows to.
+#[test]
+fn an_expansion_has_the_room_of_its_next_level() {
+    let mut b = Bakeries::new();
+    let (node, smith) = (b.node, b.rows[1]);
+    let def = b.db.facilities.iter().find(|d| d.key == "toolsmith");
+    let def = def.expect("a toolsmith").clone();
+    let recipe = b.db.recipes[def.method(2).recipe].clone();
+    b.table().change_use(smith, def.index, 2);
+    b.table().level[smith] = 1;
+    open_markets_of(&mut b.sim, node, &recipe, 100);
+    let mut gain = |tools: i32| {
+        let markets = b.sim.context_mut().world.get_mut::<MarketStore>();
+        let cells = markets.cell_good.iter().zip(&mut markets.stock);
+        let shelves = cells.filter(|(&good, _)| good == recipe.outputs[0].good.0);
+        shelves.for_each(|(_, stock)| *stock = tools);
+        let expand = |i: &Investor, node: i32, group: i32, best: &mut Project| {
+            i.weigh_expansions(node, group, i64::MAX / 4, best);
+        };
+        b.best(smith, expand).gain
+    };
+    let [none, some, many] = [0, 500, 100_000].map(&mut gain);
+    assert_eq!(some, none, "room at level two, none at level one");
+    assert!(many < none);
+}
+
 #[test]
 fn a_new_use_is_weighed_against_the_method_that_runs() {
     const DEARER: i64 = 3;

@@ -207,7 +207,7 @@ pub(crate) fn order_missing(ctx: &mut SimContext, at: usize);
 pub(crate) fn withdraw(world: &mut WorldState, site: i32);    // at the end of a site; coins back to the builder
 ```
 
-- 상품마다 의뢰 하나, 등급은 가장 낮은 것, `open_entry`로 올리고 `purse_left`에서 냅니다. 기한은 마을 의뢰와 같습니다. 보상은 마을 의뢰처럼 매주 오르되 상한을 넘지 않습니다.
+- 상품마다 의뢰 하나, 등급은 가장 낮은 것, `open_entry`로 올리고 `purse_left`에서 냅니다. 기한은 마을 의뢰와 같습니다. [Lead 12-30] 등급은 제조법이 만드는 가장 낮은 등급이며, 마을 의뢰와 같은 함수로 정합니다. 보상은 마을 의뢰처럼 매주 오르되 상한을 넘지 않습니다.
 - 배달된 것은 시장이 아니라 `got`으로 갑니다. 현장은 시장에서 `units - got - reserved`만 사고, 의뢰에서 아직 맡은 이가 없는 부분은 아직 모자란 만큼으로 줄어듭니다. 그래서 두 번 들어오는 것이 없습니다.
 - 마을이 같은 상품을 의뢰했으면 그것은 따로 있는 수요입니다. 저마다 자기가 모자란 것에서 자기 의뢰를 뺍니다.
 - 현장이 맡긴 돈은 짓는 쪽의 부문에 섭니다.

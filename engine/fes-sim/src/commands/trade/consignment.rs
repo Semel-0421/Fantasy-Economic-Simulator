@@ -1,6 +1,4 @@
-use super::{
-    load_capacity, local_continent, player, player_may_sell, refuse, trade_check, Refusal,
-};
+use super::{cart_room, local_continent, player, player_may_sell, refuse, trade_check, Refusal};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::commands::{Command, CommandResult, RejectCode};
 use crate::context::SimContext;
@@ -102,20 +100,9 @@ impl WithdrawConsignment {
         let cell = trade_check(ctx, self.good, self.quantity)?;
         let markets = ctx.world.get::<MarketStore>();
         let seller = owner(ctx);
-        let cargo = ctx.world.get::<CargoTable>();
-        let load = cargo.load_of(PLAYER_CART, &markets.good_weight, &markets.good_size);
-        let good = self.good as usize;
-        let room = load_capacity(ctx).max_additional(
-            load,
-            markets.good_weight[good],
-            markets.good_size[good],
-        );
         let available = markets.owned_by(cell, seller);
-        let units = self
-            .quantity
-            .min(available)
-            .min(room)
-            .min(cargo.quantity_room(PLAYER_CART, self.good));
+        let room = cart_room(ctx, self.good);
+        let units = self.quantity.min(available).min(room);
         if units <= 0 {
             let code = if available <= 0 {
                 RejectCode::NoStock

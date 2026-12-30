@@ -5,12 +5,14 @@ const path = require('node:path')
 const {spawn} = require('node:child_process')
 const assert = require('node:assert/strict')
 const {format:money,cash} = require('./money.js')
+const {assertMapPlacement} = require('./world-live.cjs')
 const {setTimeout:delay} = require('node:timers/promises')
 const target = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(__dirname,'target')
 const exe = path.resolve(process.argv[2] || path.join(target,'debug/fes-v44-shell.exe'))
 const profile = fs.mkdtempSync(path.join(target,'검증-'))
-async function checkWorldLayers(page){
+async function checkWorldLayers(page,atlas){
   await page.waitForSelector('#land.generated #chart[data-world-seed] canvas')
+  if(atlas)await assertMapPlacement(page,await page.evaluate(()=>window.gamePort.rpc('geography')),atlas)
   const metrics=await page.evaluate(()=>{
     const sites=[...document.querySelectorAll('#chart .site')]
     const boxes=sites.map(site=>site.getBoundingClientRect()).sort((a,b)=>a.left-b.left)
@@ -55,14 +57,17 @@ async function run(saved,mode='trade'){
     assert(/^\d+$/.test(port) && endpoint.startsWith('/devtools/browser/'))
     browser=await chromium.connectOverCDP('ws://127.0.0.1:'+port+endpoint)
     const context=browser.contexts()[0]
-    if(mode==='installed')await context.setOffline(true)
+    if(mode==='installed'||mode==='opening')await context.setOffline(true)
     const page=context.pages()[0] || await context.waitForEvent('page')
     page.setDefaultTimeout(120000)
     page.on('pageerror', e=>console.error(e.message))
     page.on('console',m=>{if(m.type()==='error') console.error(m.text().slice(0,200))})
     try {
-      await page.waitForSelector('#desk:not(.entering) #start:enabled, .help43')
+      await page.waitForSelector('#openingFilm, #desk:not(.entering) #start:enabled, .help43')
       assert.equal(new URL(page.url()).hostname,'tauri.localhost')
+      if(mode==='opening')return await require('./film.test.cjs').checkFilm(page)
+      if(await page.isVisible('#openingFilm'))await page.keyboard.press('Escape')
+      await page.waitForSelector('#desk:not(.entering) #start:enabled, .help43')
       assert(await page.locator('#start').isEnabled({timeout:2000}))
       const read=async()=>{
         await page.locator('main:not([inert])').waitFor()
@@ -87,6 +92,7 @@ async function run(saved,mode='trade'){
         await page.focus('#start')
       }
       if(mode==='installed'){
+        assert.match(await page.locator('#stage').evaluate(el=>getComputedStyle(el).backgroundImage),/film\/last\.png/)
         await page.click('#start')
         await ready()
         const opening=await read()
@@ -112,6 +118,24 @@ async function run(saved,mode='trade'){
           console.log(name,'old save refused, focus and bytes preserved')
         }
         return
+      }
+      if(mode==='eras'){
+        assert.equal(await page.inputValue('#startEra'),'1')
+        await page.press('#startEra',saved?'ArrowDown':'End')
+        assert.equal(await page.inputValue('#startEra'),saved?'2':'4')
+        if(!saved)await snapshot('era4')
+        await page.press(saved?'#load':'#start','Enter')
+        await ready()
+        const state=await read()
+        assert.equal(state.startEra,4)
+        if(saved){
+          assert.deepEqual(state,saved)
+          console.log('Restored Era 4 with Era 2 selected for new games')
+          return
+        }
+        await page.click('#save')
+        await page.locator('#notice').filter({hasText:'저장했습니다'}).waitFor()
+        return state
       }
       if(mode==='largeProfile'){
         const dir=path.join(profile,mode,'plan4-v1')
@@ -143,6 +167,16 @@ async function run(saved,mode='trade'){
       if(mode==='chapter'||mode==='world'){
         await page.click('#stories')
         assert.equal(await page.locator('[data-story]').count(),3)
+        // The buttons can be ready before the card backgrounds have decoded.
+        const scenes=await page.locator('.storyCards article').evaluateAll(cards=>Promise.all(cards.map(async card=>{
+          const src=getComputedStyle(card,'::before').backgroundImage.match(/^url\("(.+)"\)$/)?.[1]
+          if(!src)throw Error('Missing chapter illustration')
+          const image=new Image()
+          image.src=src
+          await image.decode()
+          return src
+        })))
+        assert.equal(new Set(scenes).size,3)
         await snapshot('chapters')
         await page.click(saved?'#storyResume':'[data-story="2"]')
         await page.waitForSelector('#objectives',{timeout:630000})
@@ -197,23 +231,30 @@ async function run(saved,mode='trade'){
           await page.click('#map')
           console.log('Met',mode,species,id)
         }
-        for(const species of ['human','elf','furry']){
+        for(const species of world?['human']:['human','elf','furry']){
           await page.click('#settings')
-          await page.selectOption('#species',species)
+          if(world){
+            assert.equal(await page.locator('#species').count(),0)
+            assert.match(await page.innerText('.extras .castRow'),/고정/)
+          }else{
+            await page.selectOption('#species',species)
+            assert.equal(await page.inputValue('#species'),species)
+          }
           await page.click('#dismiss')
-          assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('v44-plan4-options')).species),species)
+          assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('v44-plan4-options')).species),undefined)
+          const guide=world?'elf':species
+          const guideImage='locals/'+(guide==='human'?'':guide+'/')+'popup/056.png'
           await press('F3')
-          await checkPicture('#guideBody img','locals/'+(species==='human'?'':species+'/')+'popup/056.png',[224,280])
+          await checkPicture('#guideBody img',guideImage,[224,280])
           await page.click('#dismiss')
           await page.click('#ask')
-          await checkPicture('.advice img','locals/'+(species==='human'?'':species+'/')+'popup/056.png',[224,280])
+          await checkPicture('.advice img',guideImage,[224,280])
           await page.click('#dismiss')
           await meet(world?'001':'071',species)
           assert.deepEqual(await read(),start)
         }
         if(world){
-          await checkWorldLayers(page)
-          assert.equal(await page.locator('#chart .site').count(),start.atlas.nodes.length)
+          await checkWorldLayers(page,start.atlas)
           const village=start.atlas.nodes.find(n=>n.name==='k0n0r0c0v0')
           await page.focus('#site'+village.id)
           await page.click('#site'+village.id)
@@ -292,18 +333,18 @@ async function run(saved,mode='trade'){
             console.log('Candidates',current.week,ids)
             await close()
           }
-          // The free game starts with only local coins. Fund the onward river trip.
+          // Fund both visits and the return legs after exchange fees.
           if(current.journey.localContinent===0){
             await travel('Aurelia City 1-1')
             await page.click('#services')
             await page.selectOption('#group','1')
             await page.click('#doExchange')
-            await page.fill('#units','2 gold')
+            await page.fill('#units','100 gold')
             await page.click('#previewCounter')
             await page.click('#counter')
             await page.locator('dialog').waitFor({state:'detached'})
             current=await read()
-            assert(Number(current.journey.wallets[1])>0)
+            assert(Number(current.journey.wallets[1])>=200,'Not enough local currency for the first inland leg')
             await page.click('#map')
           }
         }
@@ -462,7 +503,7 @@ async function run(saved,mode='trade'){
           console.log('Restored consignment',JSON.stringify(start.ledger.at(-1)))
           return
         }
-        assert.equal(start.actions.length,28)
+        assert.equal(start.actions.length,30)
         await page.click('#city')
         await page.click('#market')
         await page.click('#item4')
@@ -478,8 +519,8 @@ async function run(saved,mode='trade'){
         for(let i=0;i<7;i++){
           await page.selectOption('#group',String(i))
           const buttons=await page.locator('[data-task]').evaluateAll(items=>items.map(x=>x.dataset.task))
-          assert(buttons.length<=5)
           for(const op of buttons){
+            assert(!observed.has(op),'Duplicate service '+op)
             observed.add(op)
             if(await page.isDisabled('#do'+op)){
               assert(['BankTransfer','TakeLoan','RepayLoan'].includes(op)&&purchased.holdings.company==null)
@@ -495,7 +536,7 @@ async function run(saved,mode='trade'){
             assert.deepEqual(clipped,[],op+' layout')
           }
         }
-        assert.equal(observed.size,28)
+        assert.deepEqual(observed,new Set(purchased.actions.map(action=>action.op)))
         await page.click('#accounts')
         assert(await page.locator('.assetRow').count()>0)
         await snapshot('accounts')
@@ -732,8 +773,7 @@ async function run(saved,mode='trade'){
       assert.equal(start.ledger.length,0)
       assert.equal(await page.locator('#chart [data-node]').count(),28)
       assert.equal(await page.locator('#routeBook').count(),0)
-      await checkWorldLayers(page)
-      assert.equal(await page.locator('#chart .site').count(),start.atlas.nodes.length)
+      await checkWorldLayers(page,start.atlas)
       assert(await page.locator('#chart .site.port').count()>=2)
       await snapshot('world')
       await page.click('#smaller')
@@ -746,11 +786,13 @@ async function run(saved,mode='trade'){
       await page.click('#site'+target.id)
       await page.locator('#closeRoute:focus').waitFor()
       assert.match(await page.innerText('#routeBook'),/바다 · 4주/)
-      assert(await page.locator('#chart polyline.chosen.road3').count()>0)
+      assert.equal(await page.locator('#chart polyline.chosen.road3').count(),0)
+      assert.equal(await page.locator('.mapKey .missingKey').innerText(),'타일 경로 미공개')
       assert(await page.locator('#routeBook .legs img[src$="boat.png"]').count()>0)
       await snapshot('route')
       await press('Escape')
-      await page.locator('#siteSearch:focus').waitFor()
+      await page.waitForSelector('#siteSearch')
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'site'+target.id)
       await page.click('#locate')
       await page.locator('#site'+start.node+':focus').waitFor()
       await press('Enter')
@@ -774,8 +816,13 @@ async function run(saved,mode='trade'){
       await page.click('#item'+good.good)
       await page.locator('#preview:enabled').waitFor()
       assert.match(await page.innerText('#tradeBoard'),/매입 한도 [1-9]/)
+      const terms=await page.evaluate(good=>window.gamePort.rpc('tradeBoard',{good}),good.good)
+      await page.click('#fillLimit')
+      assert.equal(await page.inputValue('#qty'),String(terms.buyMax))
+      assert(await page.isVisible('#qty:focus'))
+      assert.deepEqual(await read(),start)
       await snapshot('buy-limit')
-      await page.focus('#qty')
+      await page.fill('#qty','1')
       await press('Enter')
       await page.waitForSelector('#buy')
       await press('Escape')
@@ -799,9 +846,16 @@ async function run(saved,mode='trade'){
       await snapshot('result')
       await page.click('#sellMode')
       assert.equal(await page.locator('[data-good]').count(),1)
-      await page.locator('#tradeBoard').filter({hasText:'매입을 취소'}).waitFor({timeout:30000})
+      const review=page.locator('#tradeBoard #receiptRow'+row.receipt)
+      await review.waitFor({timeout:30000})
+      assert.equal(await page.locator('#receiptRow'+row.receipt).count(),1)
+      assert.equal(await review.innerText(),'취소 조건 보기')
       assert(await page.isDisabled('#preview'))
       assert.equal(await page.locator('#sell').count(),0)
+      await review.click()
+      await page.waitForSelector('#cancelPurchase')
+      await press('Escape')
+      await page.locator('#receiptRow'+row.receipt+':focus').waitFor()
       assert.deepEqual(await read(),result)
       await snapshot('cancel-instead')
       const board=await page.evaluate(good=>window.gamePort.rpc('tradeBoard',{good}),row.good)
@@ -827,10 +881,10 @@ async function run(saved,mode='trade'){
 }
 async function check(){
   const modes=process.env.FES_ENCOUNTERS==='1'?['encounters']:process.argv.slice(3)
-  for(const mode of modes.length?modes:['trade','route','contract','company','services','overview','chapter','safety']){
+  for(const mode of modes.length?modes:['opening','trade','route','contract','company','services','overview','chapter','safety']){
     if(path.basename(path.dirname(exe))==='release' && mode!=='installed')throw Error('Release checks must use installed mode')
     const saved=await run(null,mode)
-    if(!['installed','world','species'].includes(mode))await run(saved,mode)
+    if(!['installed','world','species','opening'].includes(mode))await run(saved,mode)
   }
 }
 let completed=false

@@ -120,7 +120,7 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
         };
         format!("{name} #{}", bank.bank)
     };
-    let mut list = |venture: bool, asset: i32, price: i64, held: i32, room: i32| {
+    let mut list = |venture: bool, asset: i32, price: i64, held: i32, room: i32, tradable: u8| {
         let name = if venture { "선단" } else { "시설" };
         let label = format!("{name} #{asset} · 주당 {price} · 보유 {held}주");
         let args = if venture {
@@ -129,11 +129,12 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
             json!({"facility":asset})
         };
         if room > 0 {
-            buy[venture as usize]
-                .push(json!({"label":format!("{label} · 매물 {room}주"),"args":args}));
+            buy[venture as usize].push(
+                json!({"label":format!("{label} · 매물 {room}주"),"args":args,"tradable":tradable}),
+            );
         }
         if held > 0 {
-            sell[venture as usize].push(json!({"label":label,"args":args}));
+            sell[venture as usize].push(json!({"label":label,"args":args,"tradable":tradable}));
         }
         let args = json!({"venture":venture,"asset":asset});
         let nation = short_households(&ctx.world, r, venture, asset);
@@ -160,7 +161,7 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
                 shorts.push(json!({
                     "label":format!("{label} · {}",bank_label(bank)),
                     "args":{"venture":venture,"asset":asset,"bank":bank.bank},
-                    "max":max,
+                    "max":max,"tradable":tradable,
                 }));
             }
         }
@@ -169,16 +170,23 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
             .find(|short| short.holding.venture == venture && short.holding.asset == asset)
         {
             covers.push(
-                json!({"label":format!("{label} · 미상환 {}주",short.holding.count),"args":args}),
+                json!({"label":format!("{label} · 미상환 {}주",short.holding.count),"args":args,"tradable":tradable}),
             );
         }
     };
     for market in markets.iter().filter(|market| market.tradable != 0) {
         for f in views::exchange_of(ctx, market.continent) {
-            list(false, f.facility, f.price, f.held, f.room);
+            list(false, f.facility, f.price, f.held, f.room, market.tradable);
         }
         for v in views::venture_exchange_of(ctx, market.continent) {
-            list(true, v.venture, v.price, v.held, v.on_offer);
+            list(
+                true,
+                v.venture,
+                v.price,
+                v.held,
+                v.on_offer,
+                market.tradable,
+            );
         }
     }
     let mut licences = Vec::new();

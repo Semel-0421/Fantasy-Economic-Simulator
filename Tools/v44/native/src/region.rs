@@ -18,7 +18,8 @@ use fes_sim::{
         licenses::license_player_price,
         places::BuildRoad,
         support::{
-            local_coins, needs_license, nodes, player, player_nation_node, port_check, refs,
+            known_good, local_coins, needs_license, nodes, player, player_nation_node, port_check,
+            refs,
         },
     },
     world::{NodeBanks, RouteTable},
@@ -46,7 +47,7 @@ fn auction_funds(ctx: &SimContext) -> i64 {
         .fold(local_coins(ctx), i64::saturating_add)
 }
 
-pub fn actions(ctx: &SimContext) -> Vec<Value> {
+pub fn actions(ctx: &SimContext, free_play: bool) -> Vec<Value> {
     let db = &ctx.services.database;
     let config = &db.config;
     let n = nodes(ctx);
@@ -106,6 +107,9 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
     }
     for base in 0..db.base_good_count() as i32 {
         let good = base * 4;
+        if free_play && !known_good(ctx, good) {
+            continue;
+        }
         let key = db.goods[good as usize].key();
         let name = key.split('@').next().unwrap_or_default();
         policy_options(2, base, &format!("면허 대상 {name}"));
@@ -178,6 +182,15 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
             disclosure.push(option(label, json!({"group":company,"method":method})));
         }
     }
+    // Keep the text in saved scenario views stable for replay.
+    let weeks = config.road_build_weeks;
+    let road_note = if free_play && routes.on_tiles() {
+        format!(
+            "인접한 육로를 포장합니다. 공사에는 최소 {weeks}주가 걸리며 자재와 인력에 따라 더 걸릴 수 있습니다."
+        )
+    } else {
+        format!("인접한 육로를 포장합니다. 공사 기간은 {weeks}주입니다.")
+    };
     vec![
         json!({"op":"BuyPlot","title":"토지 매입","note":plot,"options":single(free>0,format!("한 필지 매입 · {price} 코인"))}),
         json!({"op":"SellPlot","title":"토지 매각","note":plot,"options":single(held>0,format!("한 필지 매각 · {price} 코인"))}),
@@ -186,7 +199,7 @@ pub fn actions(ctx: &SimContext) -> Vec<Value> {
         json!({"op":"BuyShip","title":"선박 구입","note":"항구에서 한 척만 보유할 수 있습니다. 압류선은 가격이 다를 수 있습니다.","options":single(port&&!ship.owned,format!("선박 정가 · {} 코인",config.ship_price))}),
         json!({"op":"SellShip","title":"선박 매각","note":"선박이 정박한 항구에서 매각합니다.","options":single(port&&ship.available_at(here),format!("선박 매각 · {resale} 코인"))}),
         json!({"op":"Lobby","title":"정책 로비","note":"회사 설립 후 현지 정부에 정책 변경을 요청합니다. 비용을 지불해도 변경이 보장되지 않습니다.","options":lobby,"input":{"key":"amount","label":"로비 비용","min":1}}),
-        json!({"op":"BuildRoad","title":"도로 포장","note":format!("인접한 육로를 포장합니다. 공사 기간은 {}주입니다.",config.road_build_weeks),"options":roads}),
+        json!({"op":"BuildRoad","title":"도로 포장","note":road_note,"options":roads}),
         json!({"op":"Bid","title":"경매 입찰","note":"낙찰되면 입찰액과 시설의 현금 부족분을 함께 냅니다. 부족분은 마감 전까지 바뀔 수 있습니다.","options":bids,"available":available,"input":{"key":"amount","label":"입찰액","min":1}}),
         json!({"op":"SetDisclosure","title":"공시 조정","note":"회사 설립 후 공시를 조정하면 적발 위험이 있습니다. 0 실버를 입력하면 해제합니다.","options":disclosure,"input":{"key":"amount","label":"조정액","min":0}}),
     ]

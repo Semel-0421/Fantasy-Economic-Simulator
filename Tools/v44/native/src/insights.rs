@@ -64,7 +64,31 @@ pub fn view(ctx: &SimContext) -> Value {
         .into_iter()
         .map(|r| json!({"from":r.from,"to":r.to,"arrival":r.arrival_turn+1}))
         .collect();
-    json!({"reports":reports,"economy":economy,"news":news,"history":history,"routes":routes})
+    json!({"reports":reports,"economy":economy,"news":news,"history":history,
+        "routes":routes})
+}
+
+// Keep the actual next start out of the wire data until the forecast is public.
+pub(crate) fn local_harvest(ctx: &SimContext) -> Vec<Value> {
+    let here = views::purse(ctx);
+    if here.on_the_road {
+        return Vec::new();
+    }
+    let reports = views::forecast_view(ctx, here.node);
+    let goods = &ctx.services.database.goods;
+    views::calendar_view(ctx, here.node)
+        .into_iter()
+        .filter_map(|crop| {
+            let item = goods.iter().find(|g| g.id.base_index() == crop.good)?;
+            let forecast = reports.iter().find(|f| f.good == crop.good).map(
+                |f| json!({"shift":f.shift, "band":f.band, "drought":f.drought, "bumper":f.bumper}),
+            );
+            Some(json!({
+                "key":item.base_key, "startWeek":crop.start_week + 1,
+                "length":crop.length, "active":crop.in_season, "forecast":forecast
+            }))
+        })
+        .collect()
 }
 
 pub fn macro_reports(ctx: &SimContext) -> Value {

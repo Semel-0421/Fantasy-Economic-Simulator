@@ -1,13 +1,31 @@
 #desk #stage[data-view=market] {
   /* Puts the shopkeeper in the right column, above the order desk. */
-  background:linear-gradient(#2f1d3522,#30152866),url(art/shop.png) 0 -60px/2540px auto;
+  background:var(--parcel,none) 1453px 179px/140px auto no-repeat,
+    linear-gradient(#2f1d3522,#30152866),url(art/shop.png) 0 -60px/2540px auto;
   display:grid;
   grid-template-columns: 1.62fr 1fr;
   gap:20px;
   padding:32px 46px;
 }
-#desk #stage .welcome section.paper {top:74px}
-#desk #stage .welcome section.paper>button {height:62px}
+#desk #stage .welcome section.paper {top:104px}
+#desk #stage .welcome section.paper>button {height:57px}
+#desk .companySummary {overflow:auto;min-width:0;padding:0 8px 12px}
+#desk .companySummary .frontage {position:static;max-width:100%;margin:20px auto 8px;box-shadow:0 6px #8a502e55}
+#desk .companySummary .frontage>div>button {min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;font-size:21px}
+#desk .companySummary .frontage [data-step]+div>button {flex-basis:25%}
+#desk .companySummary .frontage img {width:74px;height:68px}
+#desk .companySummary h3,#desk .firmDesk h2 {color:#6c3241}
+#desk .companySummary dd {color:#14564f;font-variant-numeric:tabular-nums}
+#desk #stage:has(.companySummary) .firmDesk::before {
+  content:"";display:block;height:152px;background:url(assets/scenes/workshops.png) center 55%/cover;
+  border:3px solid #9e6137;box-shadow:0 3px #492638;margin-bottom:18px
+}
+#desk .orderDesk .pledge {word-break:keep-all;color:#6b3139;border-left:5px solid #9a4436;padding:4px 12px;font-size:20px}
+#desk #stage[data-view=board] .orderDesk .goodsMark {width:42px;height:42px;vertical-align:middle;image-rendering:pixelated;margin-right:10px}
+#desk #stage[data-view=board] .orderDesk h3 {margin-block:8px}
+#desk .bookDesk thead {position:sticky;top:0;z-index:1}
+#desk .bookDesk {scroll-padding-block:54px 14px}
+#desk .bookDesk:focus-visible {outline:4px solid #155950;outline-offset:-8px}
 #desk header span:first-of-type {margin-left:auto}
 #desk header span {margin-right:30px}
 #desk footer {padding:0 38px}
@@ -32,7 +50,14 @@
   box-shadow:0 3px #ad6d43;
   font:25px pixel;
 }
-#desk .goodsList button:is([aria-pressed=true],:hover) {background:#175953;color:#fff2cc}
+#desk .goodsList button[aria-pressed=true] {
+  background:#175953;color:#fff2cc;border-color:#103f3d;
+  box-shadow:inset 0 0 0 2px #75bc9f,0 3px #103f3d;filter:none
+}
+#desk .goodsList button:enabled:hover:not([aria-pressed=true]) {
+  color:#352331;background:#fff3ce;border-color:#14625d;filter:none
+}
+#desk .goodsList button:focus-visible {outline:3px solid #863215;outline-offset:1px}
 #desk .pagination, #desk form {display:flex;justify-content:space-between;align-items:center;gap:14px}
 #desk #qty {min-width:0;width:175px;height:54px;font:26px pixel;text-align:center;background:#fff6d9;color:#412137;border:3px solid #a46d44}
 #desk hr {margin:26px 0;border:1px solid #b67c4f}
@@ -47,11 +72,160 @@
 #desk .btn {min-height:64px;border-width:13px}
 #desk #stage > section.paper {position:static;width:auto;height:auto;min-width:0}
 #desk #stage[data-view=ledger] {display:grid;padding:35px;background:url(art/shop.png) center/cover}
-#desk #stage[data-view=city] {background:linear-gradient(90deg,#170c1c66,transparent),url(art/town.png) center/cover}
+#desk #stage[data-view=city] {
+  background:linear-gradient(90deg,#170c1c66,transparent 50%),var(--square,url(art/town.png)) center var(--square-y,34%)/cover
+}
+#desk #stage[data-setting=town] {--square:url(assets/scenes/gate-pixel.png)}
+#desk #stage[data-setting=meadow] {--square:url(assets/scenes/meadow-pixel.png)}
+#desk #stage[data-setting=forest] {--square:url(assets/scenes/forest-pixel.png)}
+#desk #stage[data-setting=highland] {--square:url(assets/scenes/highland-pixel.png)}
+#desk #stage[data-setting=coast] {--square:url(assets/scenes/coast-pixel.png)}
+#desk #stage[data-setting=town][data-ground="2"][data-scenery=aur_n1_r1_c1] {
+  --square:url(assets/scenes/bread-gate.png);--square-y:55%
+}
+#desk #stage[data-setting=town][data-ground="2"][data-scenery=aur_n1_r1_c2] {
+  --square:url(assets/scenes/wheel-shed.png);--square-y:52%
+}
+#desk #stage[data-setting=port][data-ground="5"][data-scenery=aur_n1_r2_c1][data-sea=true] {
+  --square:url(assets/scenes/stone-quay.png)
+}
+#desk #stage[data-setting=coast][data-ground="5"][data-scenery=aur_n1_r2_c2] {
+  --square:url(assets/scenes/net-mending.png)
+}
+#desk #stage[data-setting=town][data-ground="2"][data-scenery=bor_n1_r1_c1] {
+  --square:url(assets/scenes/flatbread-oven.png);--square-y:49%
+}
+#desk #stage[data-setting=port][data-ground="5"][data-scenery=bor_n1_r1_c2][data-sea=true] {
+  --square:url(assets/scenes/shaded-pier.png);--square-y:40%
+}
+#desk #stage[data-setting=port][data-ground="5"][data-scenery=bor_n1_r2_c1][data-sea=false] {
+  --square:url(assets/scenes/tidal-lane.png);--square-y:38%
+}
+#desk #stage[data-setting=town][data-ground="2"][data-scenery=bor_n1_r2_c2] {
+  --square:url(assets/scenes/tyre-trough.png);--square-y:42%
+}
+#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c1_v1][data-specialties~=saffra] {
+  --square:url(assets/scenes/saffra-beds.png);--square-y:53%
+}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c1_v2][data-specialties~=solith] {
+  --square:url(assets/scenes/solith-hills.png)
+}
+#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_v9][data-specialties~=luneth] {
+  --square:url(assets/scenes/luneth-yard.png);--parcel:url(assets/scenes/parcel.png)
+}
+#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c2_v1][data-specialties~=mirel] {
+  --square:url(assets/scenes/mirel-shed.png);--square-y:46%
+}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c2_v2][data-specialties~=clay] {
+  --square:url(assets/scenes/turning-clay.png);--square-y:53%
+}
+#desk #stage[data-setting=forest][data-ground="2"][data-scenery=aur_n1_r2_c1_v1][data-specialties~=argen] {
+  --square:url(assets/scenes/argen-yard.png)
+}
+#desk #stage[data-setting=forest][data-ground="2"][data-scenery=aur_n1_r2_c1_v2] {
+  --square:url(assets/scenes/woodland-lane.png)
+}
+#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=aur_n1_r2_v9][data-specialties~=varn] {
+  --square:url(assets/scenes/varn-pasture.png)
+}
+#desk #stage[data-setting=highland][data-ground="4"][data-scenery=aur_n1_r2_c2_v1][data-specialties~=livestock] {
+  --square:url(assets/scenes/mountain-fleece.png);--square-y:55%
+}
+#desk #stage[data-setting=highland][data-ground="4"][data-scenery=aur_n1_r2_c2_v2][data-specialties~=argen] {
+  --square:url(assets/scenes/argen-wedge.png);--square-y:50%
+}
+#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=bor_n1_r1_c1_v1][data-specialties~=argen] {
+  --square:url(assets/scenes/argen-slate.png);--square-y:50%
+}
+#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r1_c1_v2][data-specialties~=mythar] {
+  --square:url(assets/scenes/mythar-chest.png);--square-y:54%
+}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=bor_n1_r1_c2_v1][data-specialties~=clay] {
+  --square:url(assets/scenes/coil-jars.png);--square-y:55%
+}
+#desk #stage[data-setting=coast][data-ground="5"][data-scenery=bor_n1_r1_c2_v2][data-specialties~=elowen] {
+  --square:url(assets/scenes/elowen-cove.png);--square-y:47%
+}
+#desk #stage[data-setting=highland][data-ground="3"][data-scenery=bor_n1_r1_v9][data-specialties~=dravine] {
+  --square:url(assets/scenes/dravine-light.png);--square-y:55%
+}
+#desk #stage[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c1_v1][data-specialties~=solith] {
+  --square:url(assets/scenes/solith-pass.png);--square-y:76%
+}
+#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r2_c1_v2][data-specialties~=keshite] {
+  --square:url(assets/scenes/keshite-cloth.png);--square-y:50%
+}
+#desk #stage[data-setting=forest][data-ground="2"][data-scenery=bor_n1_r2_v9][data-specialties~=fish] {
+  --square:url(assets/scenes/salt-crock.png);--square-y:56%
+}
+#desk #stage[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c2_v1][data-specialties~=ore] {
+  --square:url(assets/scenes/iron-pass.png);--square-y:50%
+}
+#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r2_c2_v2][data-specialties~=fibre] {
+  --square:url(assets/scenes/pasture-loom.png);--square-y:52%
+}
+#desk .cityPanel {word-break:keep-all;overflow-wrap:anywhere;scrollbar-color:#a46d44 #eed2a0;scrollbar-width:thin}
+#desk .cityPanel:focus-visible {outline:4px solid #175953;outline-offset:-8px}
+#desk .cityPanel .localGoods {line-height:1.45;font-size:22px}
+#desk :is(.localGoods,.siteDetails) span:has(.goodsMark) {display:inline-block}
+#desk .cityPanel .tileFacts {border-top:2px solid #bb834d;margin-top:10px;font-size:20px}
+#desk .cityPanel .tileFacts :is(ul,p) {margin:8px 0 2px;line-height:1.2}
+#desk .tileFacts p span {display:inline-block;max-width:100%}
+#desk .cityPanel .tileFacts ul {padding-left:24px;font-size:21px}
+#desk .localGoods img {vertical-align:middle;width:29px;height:29px}
+#desk .townActions {margin:16px 0}
+#desk .localStops,#desk .guildDoors>div {display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+#desk .localStops {margin-bottom:16px}
+#desk .localStops :is(button,summary) {
+  display:flex;align-items:center;gap:9px;min-height:49px;padding:4px 8px;background:#ffe2ad;color:#542e33;
+  font:21px/1.1 pixel;text-align:left;border:2px solid #ab653b;box-shadow:inset 0 0 0 2px #fff4cf,0 2px #763d33
+}
+#desk .guildDoors summary {display:list-item;cursor:pointer;text-align:center;line-height:37px;color:#175953}
+#desk .guildDoors[open] {grid-column:1/-1}
+#desk .guildDoors>div {margin-top:8px}
+#desk .localStops :is(button,summary):is(:hover,:focus-visible) {background:#164f4b;color:#fff2d0;outline:3px solid #743333;outline-offset:1px}
+#desk .localStops img {width:31px;height:31px;object-fit:contain;image-rendering:pixelated}
+#desk .townSign #harvest {position:absolute;top:calc(100% + 16px);right:-3px;white-space:nowrap;min-height:52px;font:22px pixel}
+#desk #harvest img,#desk .harvestBook img {width:32px;height:32px;object-fit:contain;vertical-align:middle}
+#desk dialog:has(.harvestBook) {width:min(1080px,94vw);font:22px/1.25 pixel}
+#desk .harvestBook small {font:20px/1.25 pixel}
+#desk .harvestBook h3 {display:flex;align-items:center;gap:10px;margin:0 0 6px;font:26px pixel;color:#71343a}
+#desk .harvestBook h3 small {color:#15534e}
+#desk .harvestBook article {border-top:2px solid #b57a46;padding:10px 0}
+#desk .harvestBook article p {margin:5px 0;text-align:right;color:#6a3630}
+#desk .harvestLine {display:grid;grid-template-columns:108px 1fr 275px;align-items:center;gap:12px;min-height:36px}
+#desk .harvestLine .quarters {grid-column:2;display:grid;grid-template-columns:repeat(4,1fr);text-align:center;color:#69332e;font:20px pixel}
+#desk .harvestWeeks {display:grid;grid-template-columns:repeat(52,1fr);gap:1px;background:#c3965d}
+#desk .harvestWeeks i {height:20px;background:#f2d7a2}
+#desk .harvestWeeks i:nth-child(13n+1) {border-left:2px solid #926034}
+#desk .harvestWeeks .crop {background:#a55c2b}
+#desk .harvestLine+.harvestLine .crop {background:#175953}
+#desk .harvestWeeks .today {position:relative}
+#desk .harvestWeeks .today::after {content:"";position:absolute;inset:-4px 30%;background:#3c2438;outline:2px solid #fff5cd}
+#desk .townActions #market {color:#fff7d7;background:#175953;border-image:none;border:3px solid #754132;box-shadow:inset 0 0 0 2px #98c5a2,0 3px #462435}
+#desk .frontage {
+  position:absolute;inset:auto 46px 36px 558px;display:flex;width:fit-content;max-width:calc(100% - 604px);
+  border:3px solid #e6b570;outline:5px solid #35212b;background:#39222bee;box-shadow:0 10px 15px #2214259e
+}
+#desk .frontage>div {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+#desk .frontage [data-step] {min-width:44px;background:#643727;align-content:center;padding:0}
+#desk .frontage [data-step]::before {content:"";border:11px solid transparent;border-right:14px solid #ffe8b4;margin-right:12px}
+#desk .frontage [data-step="1"]::before {transform:rotate(180deg);margin:0 0 0 12px}
+#desk .frontage [data-step]+div>button {flex:0 0 calc(100% / 6);min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;padding-inline:4px}
+#desk .frontage button {
+  min-width:155px;max-width:250px;flex:auto;scroll-snap-align:start;display:grid;justify-items:center;align-content:end;gap:4px;
+  color:#fff4d4;background:none;font:22px pixel;padding:6px 12px 12px;border-right:2px solid #80503f;white-space:nowrap
+}
+#desk .frontage button:is(:hover,:focus-visible) {background:#11534d;outline:3px solid #ffdd75;outline-offset:-4px;filter:none}
+#desk .frontage [data-facility]:lang(en) {white-space:normal}
+#desk .frontage small {color:#ffdb89;font-size:20px}
+#desk .frontage img {width:86px;height:80px;object-fit:contain;image-rendering:pixelated}
 #desk .cityPanel,#desk #routeBook {position:absolute;inset:38px auto 38px 38px;width:485px;height:auto;color:#452435}
 #desk .cityPanel .btn {width:100%}
 #desk .cityPanel .pagination {white-space:nowrap}
-#desk .cityPanel hr {margin:16px 0}
+#desk .cityPanel .shareNotice {margin:12px 0 0;border-top:2px solid #b67c4f;padding-top:10px;font-size:21px}
+#desk :is(.shareNotice,.tileFacts) summary {font:23px pixel;color:#175953;cursor:pointer;padding:6px 0}
+#desk :is(.shareNotice,.tileFacts) summary:focus-visible {outline:3px solid #175953}
 #desk .businessList {margin-bottom:14px}
 #desk .businessList div,#desk .legs p {display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #c78955;min-height:52px;margin:0}
 #desk .businessList small {white-space:nowrap}
@@ -79,6 +253,16 @@
 #desk #routeBook .legs {height:270px;overflow:auto}
 #desk .marketTabs {display:flex;align-items:center;gap:8px;margin-bottom:12px}
 #desk .marketTabs h2 {margin:0 auto 0 0}
+#desk #marketSpecials {
+  position:absolute;top:0;right:46px;display:grid;justify-items:center;gap:2px;
+  padding:10px 12px 8px;min-width:120px;color:#fff5ce;background:#713128;
+  border:3px solid #3e2330;border-top:0;box-shadow:inset 0 0 0 3px #dfaa60,0 4px #351932;
+  font:22px pixel
+}
+#desk #marketSpecials .goodsMark {width:48px;height:48px;margin:0}
+#desk #marketSpecials[aria-pressed=true] {background:#175953}
+#desk #marketSpecials[aria-pressed=true]::after {content:"✓" / "";position:absolute;right:10px;top:8px}
+#desk #marketSpecials:hover {color:white;box-shadow:inset 0 0 0 3px #ffe8ac,0 4px #351932}
 #desk .marketTabs button {padding:10px 20px;background:#eed2a0}
 #desk .marketTabs button[aria-pressed=true] {color:white;background:#175953}
 #desk .orderDesk dd {overflow-wrap:anywhere}
@@ -102,7 +286,33 @@
 /* The panels keep the height of the scene: long names or many rows never push their ends out of it. */
 #desk #stage:has(>.listings) {grid-template-rows:minmax(0,1fr)}
 #desk #stage:has(>.listings)>section {min-height:0}
-#desk #stage[data-view=market] .columns {grid-template-columns:3.2fr repeat(3,1fr)}
+#desk #stage[data-view=market] .columns {grid-template-columns:minmax(0,2.5fr) 1.65fr .85fr .8fr}
+#desk #stage[data-view=board] .columns {grid-template-columns:minmax(0,2fr) .9fr 1.55fr 1fr}
+#desk .columns span:not(:first-child) bdi {display:inline-block;vertical-align:middle}
+#desk > header .btn {flex-shrink:0}
+#desk > header:has(#objectives) {gap:6px;padding-inline:12px}
+#desk > header:has(#objectives) .btn {padding-inline:6px;font-size:20px}
+#desk > header .currentSite,#desk #cash bdi {white-space:normal;line-height:1.08}
+#desk > header .currentSite {overflow-wrap:anywhere;min-width:94px}
+#desk > header span:has(#cargoSummary) {display:grid;grid-template-columns:auto auto;gap:0 5px}
+#desk #cargoSummary {grid-column:1/-1;font:20px pixel;color:#ffdc98;text-align:center}
+#desk .marketTabs #guide {color:#592b2a;background:none;border:2px solid #9f6038;font:21px pixel}
+#desk dialog .payment,#desk dialog .payment+dd {margin:8px 0;padding:8px 10px;font:bold 26px pixel;background:#175953;color:#fff2cc}
+#desk dialog:has(.shareCost) {width:min(820px,94vw);word-break:keep-all;overflow-wrap:anywhere}
+#desk .shareCost+dd bdi {display:inline-block}
+#desk .shareCost+dd small {display:block;margin-top:4px;font:20px/1.25 pixel}
+#desk dialog:has(:is(#buy,#sell)) p:last-of-type {border-block:2px solid #b67c4f;padding:10px 0;font-weight:bold}
+#desk .lastTrade {display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:2px solid #b67c4f;padding-top:6px;margin-top:8px;font:20px/1.18 pixel}
+#desk .lastTrade strong {display:block;color:#135950}
+#desk .lastTrade button {flex:none;font:20px pixel;background:#633129;color:#ffefbc;padding:12px}
+#desk .bookDesk :is(th,td) {padding:10px 7px;font-size:20px}
+#desk dialog :is(#buy,#sell),#desk .orderDesk #preview:enabled {
+  border:3px solid #8d4e26;border-image:none;background:#f6c257;box-shadow:inset 0 0 0 3px #ffe699,0 3px #633129;padding-inline:22px
+}
+#desk dialog #cancelPurchase {color:#8b271b}
+#desk .bookDesk tr:nth-child(even) {background:#ae713014}
+#desk .bookDesk th {white-space:nowrap}
+#desk .bookDesk .btn {padding-inline:6px;font-size:20px;min-height:54px}
 #desk #stage[data-view=market] .goodsList span:first-child {display:flex;align-items:center;min-width:0}
 #desk .goodsList bdi {overflow:hidden;line-height:1.2;text-overflow:ellipsis;white-space:nowrap}
 #desk .listings .goodsMark {width:30px;height:30px}
@@ -121,7 +331,11 @@
 #desk .tripOptions {display:flex;justify-content:space-around;margin:12px 0 18px}
 #desk .tripOptions input {width:24px;height:24px;vertical-align:middle;accent-color:#175953}
 #desk dialog dl {grid-template-columns:1fr 1.8fr}
-#desk .bookDesk td {overflow-wrap:anywhere}
+#desk .bookDesk td {word-break:keep-all;overflow-wrap:anywhere}
+#desk .bookDesk td:last-child {white-space:nowrap}
+#desk .activityBook :is(th,td):nth-child(2) {text-align:start}
+#desk .activityBook td:last-child {border-left:2px solid #b18052;padding-inline:14px;color:#14564f}
+#desk .fillPrice {display:inline-block;max-width:100%;overflow-wrap:anywhere}
 #desk #routeBook p {margin-block:14px}
 #desk #routeBook .legs p {margin:0}
 #desk #notice {min-width:0;line-height:1.25}
@@ -129,8 +343,10 @@
 #chart .site:disabled {opacity:1;filter:none;cursor:default}
 
 #desk .urgent {color:#962e32;font-weight:bold}
-#desk dialog p {margin-block:12px}
+#desk dialog p {margin-block:12px;word-break:keep-all;overflow-wrap:anywhere;text-wrap:pretty}
+#desk dialog:has(#business) h3 {word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
 #desk dialog:has(#travel) {width:min(720px,94vw)}
+html[lang=en] #desk dialog:has(#travel) {width:min(820px,94vw)}
 #desk dialog:has(#travel) dl {grid-template-columns:auto 1fr;font-size:20px;margin-bottom:8px}
 #desk #stage[data-view=board] .orderDesk {font-size:21px}
 #desk #stage[data-view=board] .orderDesk dl {grid-template-columns:1fr 1.7fr}
@@ -138,44 +354,151 @@
   background:linear-gradient(#25162b77,#27142a99),url(art/town.png) center/cover;
   display:grid;grid-template-columns:1.52fr 1fr;gap:20px;padding:32px 46px
 }
-#desk #stage[data-view=company] .columns {grid-template-columns:1.6fr 1.8fr .5fr 1fr;font-size:22px;align-items:center}
+#desk #stage[data-view=company] .columns {grid-template-columns:1.45fr 1.4fr .5fr 1.65fr;font-size:22px;align-items:center}
 #desk #stage[data-view=company] .marketTabs button {font:25px pixel}
 #desk .firmDesk form {display:grid;gap:16px}
+#desk .firmDesk .currentMethod {margin:6px 0 12px;font:21px pixel;color:#165f58}
+#desk .firmDesk:has(#method) {
+  h2 {font-size:30px;margin-bottom:4px}
+  > p:first-of-type {font:20px/1.25 pixel}
+  .currentMethod {margin:2px 0 8px}
+  form {grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px;align-items:end}
+  label {grid-template-columns:minmax(0,1fr);font:20px/1.15 pixel;gap:3px}
+  select {font-size:21px;padding-block:4px}
+  #methodQuote,#previewBusiness {grid-column:1/-1}
+  #previewBusiness {min-height:56px;padding-block:0;font-size:22px}
+}
+#desk #stage .firmDesk:has(table) {
+  > div:has(> table) {flex:none}
+  > p:first-of-type {font:19px/1.2 pixel}
+  :is(th,td) {font:18px/1.2 pixel;padding:2px 4px}
+  :is(th,td):first-child {text-align:left}
+}
+#desk .firmDesk:has(#method):has(table) {
+  display:flex;flex-direction:column;overflow:auto;padding-block:10px;
+  .workFront {flex-basis:96px;margin-bottom:6px}
+  .talkPlate {font-size:19px;padding:5px 12px;bottom:8px;left:8px;max-width:64%}
+  .tradeSign {width:50px;height:50px}
+  .currentMethod {margin:2px 0;font:19px/1.2 pixel}
+  form {margin:0;gap:6px}
+  select {padding-block:3px}
+}
+/* Reserve one line for the reason so a locked method doesn't move the controls. */
+#desk .firmDesk #methodQuote {min-height:204px;padding:5px 12px;background:#f9e7bd;border-block:2px solid #bea06c}
+#desk .firmDesk #methodQuote strong {display:block;margin-bottom:5px;font:22px pixel;color:#165f58}
+#desk .firmDesk #methodQuote dl {grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font:21px/1.25 pixel}
+#desk .firmDesk #methodQuote :is(dt,dd):nth-of-type(3) {padding-top:5px;margin-top:3px;border-top:1px solid #bea06c}
+#desk .firmDesk #methodQuote dd {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#desk .firmDesk #methodQuote small {display:block;margin-top:6px;word-break:keep-all}
+#desk .firmDesk select:focus-visible {outline:4px solid #165f58;outline-offset:1px}
 #desk .firmDesk label {display:grid;grid-template-columns:1fr 2.2fr;align-items:center;gap:6px}
 #desk .firmDesk :is(input,select) {min-width:0;width:100%;background:#fff3d6;border:2px solid #986039;padding:8px;font:23px pixel;color:#422334}
 #desk .firmDesk small {font:21px/1.3 pixel}
+#desk .firmDesk bdi {white-space:nowrap}
 #desk .firmDesk {font:24px pixel}
 #desk #stage[data-view=services] {
-  background:linear-gradient(#20153388,#25193499),url(art/consign.png) center/cover;
-  display:grid;grid-template-columns:1.18fr 1fr;gap:20px;padding:32px 46px
+  --room:url(assets/scenes/finance-pixel.png);
+  display:grid;grid-template-columns:1.18fr 1fr;gap:20px;
+  background:linear-gradient(#2311253d,#1f102457),var(--room) center 8%/cover;
+  grid-template-rows:minmax(0,1fr);padding:28px 42px
 }
+#desk #stage:is([data-department=guild],[data-department=policy]) {--room:url(assets/scenes/guild-pixel.png)}
+#desk #stage[data-department=land] {--room:url(assets/scenes/cart-pixel.png)}
+#desk #stage[data-department=auction] {
+  --room:url(assets/scenes/auction-pixel.png);
+  /* Keep the gavel and deed below the taller English list. */
+  background-position:38% top;
+  background-size:cover,124% auto
+}
+#desk #stage:is([data-department=stocks],[data-department=fleet]) {--room:url(assets/scenes/exchange-pixel.png)}
+#desk #stage:has([data-office=post][aria-pressed=true],.postOffice) {--room:url(assets/scenes/post-pixel.png)}
+#desk #stage[data-department=accounts] {--room:url(assets/scenes/ledger-pixel.png)}
+#desk #stage[data-department=town] {--room:url(assets/scenes/gate-pixel.png)}
+#desk #stage[data-view=services] :is(.counterList,.counterForm) {
+  align-self:start;max-height:100%;overflow:auto;min-height:0;padding:19px 24px;font:22px/1.22 pixel;
+  scrollbar-color:#955c39 #f3d49f;scroll-padding-block:15px;overscroll-behavior:contain
+}
+#desk #amountHelp {display:block;color:#12544c;font:20px/1.25 pixel;margin-top:6px}
+#desk #stage[data-view=services] :is(.counterList,.counterForm):focus-visible {outline:4px solid #175953;outline-offset:-17px}
 #desk .counterMenu,#desk .counterMenu label,#desk .counterList button[data-task],#desk .assetRow {
   display:flex;align-items:center;justify-content:space-between;gap:14px
 }
-#desk .counterMenu {margin-bottom:20px}
-#desk .counterList button[data-task] {width:100%;padding:10px 22px;height:85px}
-#desk .counterList :is(select,small),#desk .counterForm {font:23px/1.25 pixel}
-#desk .counterForm form {display:grid;gap:12px;margin-bottom:16px}
-#desk .counterForm label {display:grid;gap:6px;min-width:0}
+#desk .counterMenu {gap:8px;border-bottom:3px double #9a6746;padding-bottom:12px;margin-bottom:14px}
+#desk .counterMenu label {min-width:0;flex:1;justify-content:start;white-space:nowrap;gap:8px;font-size:20px}
+#desk #stage[data-view=services] #group {width:100%;max-width:222px;padding:7px 4px;font-size:20px}
+#desk .counterMenu .btn {flex:none;white-space:nowrap;min-height:48px;padding:3px 5px;font-size:20px}
+#desk .counterMenu:lang(en) {flex-wrap:wrap}
+#desk .counterMenu:lang(en) label {flex-basis:100%}
+#desk .counterMenu:lang(en) .btn {flex:auto}
+#desk #stage[data-view=services] #group:lang(en) {max-width:100%}
+#desk #localBanks:enabled,#desk #openOffice:enabled {background:#175953;color:#fff7d3;border:3px solid #683743;box-shadow:inset 0 0 0 2px #b5d5ad,0 3px #422535;padding:5px 14px}
+#desk .counterList button[data-task] {width:100%;height:auto;min-height:74px;padding:9px 16px;font:23px pixel}
+#desk .counterList button[data-task]:disabled {opacity:1;color:#715249;background:#edddbf;filter:none}
+#desk .counterList button[data-task] small {font-size:20px;text-align:right}
+#desk :is([data-department=stocks],[data-department=fleet]) .counterList .goodsList {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px
+}
+#desk :is([data-department=stocks],[data-department=fleet]) .counterList button[data-task] {
+  flex-direction:column;align-items:start;justify-content:center;gap:5px;min-height:82px;text-align:left
+}
+#desk :is(#doBuyShortLicence,#doTakeUpRight) {grid-column:1/-1}
+#desk .shareSearch {display:grid;grid-template-columns:auto 1fr auto;gap:8px 14px;align-items:center;margin-top:16px}
+#desk .shareSearch small {grid-column:1/-1;font:20px pixel;color:#703632}
+#desk #stage .shareSearch #chooseShare {min-height:50px;padding:6px 16px;font:21px pixel}
+#desk .counterForm form {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:16px}
+#desk .counterForm label,#desk #securitiesBoard label {display:grid;gap:6px;min-width:0}
 #desk #stage[data-view=services] :is(input,select) {
   min-width:0;max-width:100%;background:#fff3d6;border:2px solid #986039;padding:9px;font:23px pixel;color:#422334
 }
 #desk .counterForm :is(input,select) {width:100%}
+#desk .counterForm #choice {text-overflow:ellipsis}
 #desk .counterForm #selection {color:#135950;font-size:21px;overflow-wrap:anywhere}
-#desk .counterForm p {margin:10px 0 18px;word-break:keep-all}
-#desk .assetRow {height:74px;border-bottom:2px solid #b18052;font:22px pixel}
+#desk .counterForm p,#desk #securitiesBoard p {margin:10px 0 18px;word-break:keep-all}
+#desk .counterForm h2,#desk .counterList h2 {font:28px pixel;color:#71343a}
+#desk .counterForm [role=status] {border-left:6px solid #9a4039;padding:8px 12px;background:#a667361a}
+#desk .assetRow {border-bottom:2px solid #b18052;height:auto;min-height:82px;font:21px/1.24 pixel;overflow-wrap:anywhere}
 #desk .assetRow span {margin-right:auto}
-#desk .bankDetails {min-height:0;overflow:auto}
+#desk .assetRow b {min-width:100px}
+#desk .assetRow strong {text-align:right;min-width:26%;color:#12544c}
+#desk .officeList h2 {display:inline-block;margin:5px 0 12px}
+#desk .officeList>p:first-of-type {float:right;color:#16564c;margin:7px 0 12px}
+#desk .officeList [data-office] {
+  display:flex;align-items:center;gap:18px;text-align:left;width:100%;min-height:95px;padding:10px 20px;
+  color:#572b34;background:#f9dfac;border:3px solid #a97143;box-shadow:0 3px #734333;margin:5px 0 12px;font:26px pixel
+}
+#desk .officeList [data-office][aria-pressed=true] {color:#fff5cd;background:#175953;border-color:#573142;box-shadow:inset 0 0 0 2px #a6c8a8,0 3px #573142;filter:none}
+#desk .officeList [data-office]:focus-visible {outline:4px solid #a54d26;outline-offset:2px}
+#desk .officeList [data-office] small {display:block;font:21px pixel;margin-top:6px}
+#desk .officeList strong {margin-left:auto;font-size:21px}
+#desk :is(.officeList,.officeInfo) img {width:54px;height:54px;image-rendering:pixelated}
+#desk .officeInfo h2 {display:flex;align-items:center;gap:14px;margin:0 0 21px;font:30px pixel;border-bottom:4px double #ad794d;padding-bottom:14px}
+#desk .officeInfo dl {line-height:1.6}
+#desk .officeInfo :is(dd,dt) {border-bottom:1px solid #bc895c;padding-block:9px}
+#desk .officeInfo dd {color:#10514c;margin:0;overflow-wrap:anywhere}
+#desk .officeActions {display:flex;gap:16px;flex-wrap:wrap}
 #desk .bankDetails dd {overflow-wrap:anywhere}
 #desk #privateBank,#desk #bankOrder {max-width:100%}
-#desk .bankDetails form {min-width:0;grid-template-columns:minmax(0,1fr)}
 #desk .bankDetails #bankInput p {font-size:20px;margin-bottom:0}
 #desk .counterList .pagination {margin-top:14px}
+#desk .bankDetails p {font:20px/1.18 pixel;margin:6px 0}
+#desk .bankDetails dl {font:21px/1.2 pixel;border-block:3px double #a16a43;margin-block:14px}
+#desk .bankDetails :is(dd,dt) {padding:6px;border-bottom:1px solid #ab77484f}
+#desk .bankDetails dd {color:#134d47;margin:0}
+#desk #securitiesBoard {margin-block:12px}
+#desk .bankDetails summary,#desk #securitiesBoard summary {padding:11px 8px;background:#eac58e;color:#592838;cursor:pointer}
+#desk .bankDetails summary:focus-visible,#desk #securitiesBoard summary:focus-visible {outline:3px solid #175953;outline-offset:-3px}
+#desk .bankDetails label {font-size:21px}
+#desk .bankDetails #previewCounter:enabled {background:#f0bc63;color:#432334;border:3px solid #8b4c31;box-shadow:0 3px #713744}
+#desk .shareFill {display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:7px 0;color:#144f49;font-weight:bold}
+#desk .shareFill meter {height:21px;width:170px;max-width:100%}
 #desk header {gap:11px}
 #desk header .btn {padding-inline:9px}
 
 #desk #tradeBoard {margin:6px 0;color:#643417;font:21px/1.35 pixel;word-break:keep-all}
 #desk #tradeBoard b {color:#135950}
+#desk #tradeBoard>div:first-child {display:flex;align-items:center;justify-content:space-between;gap:10px}
+#desk #tradeBoard button {flex:none;border:2px solid #23635c;background:#fff6d9;color:#14564f;font:20px pixel;padding:4px 10px}
+#desk #tradeBoard button:is(:hover,:focus-visible) {color:#fff6d9;background:#165f58}
 #desk #stage[data-view=market] .orderDesk {align-self:end;min-height:0;max-height:412px;padding-block:8px;overflow:auto}
 #desk #stage[data-view=market] .orderDesk h2 {font-size:28px;margin-bottom:4px}
 #desk #stage[data-view=market] .orderDesk h3 {margin:4px 0}

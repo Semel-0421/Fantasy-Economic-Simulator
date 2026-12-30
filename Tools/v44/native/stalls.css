@@ -1,0 +1,144 @@
+/* The market face and the order form share a column. Only the form can scroll. */
+#desk #stage[data-view=market]:has(.shopFront) {
+  grid-template-rows:minmax(0,1fr) auto;
+  background:linear-gradient(#21122844,#2d1429aa),var(--square,url(assets/scenes/stall-pixel.png)) center/cover;
+}
+/* Office windows look onto the arrival square. Workshops keep the tools in the middle. */
+#desk #stage[data-view=services][data-setting] .workFront:not(:has(.tradeSign))::before {
+  content:"";position:absolute;left:42%;top:9%;width:22%;height:76%;
+  border-radius:48% 48% 0 0;border:4px solid #4d2a24;
+  background:linear-gradient(to right,transparent 48%,#4d2a24 48% 51%,#cc8b53 51% 52%,transparent 52%),
+    linear-gradient(#66402412 34%,#4d2a24 34% 38%,#cc8b53 38% 39%,#d788411a 39%),var(--square,url(art/town.png)) center 30%/cover;
+  box-shadow:0 0 0 2px #b87342,0 2px 0 6px #381c20,inset 4px 7px 7px #250e23a6
+}
+#desk #stage[data-view=company]:has(.workFront),
+#desk #stage[data-view=services][data-department=town]:has(.workFront) {
+  background:linear-gradient(#25162b77,#27142a66),var(--square,url(art/town.png)) center var(--square-y,34%)/cover
+}
+#desk .speaker:has(.streetFigure) {
+  background:linear-gradient(#24132b18,#1b11297a),var(--square,var(--interior)) center 80%/cover
+}
+#desk .speaker>.streetFigure {filter:drop-shadow(3px 3px 2px #200b29aa)}
+#desk #stage[data-view=market]:has(.shopFront) .listings {grid-row:1/3}
+#desk #stage[data-view=market]:has(.shopFront) .orderDesk {grid-column:2;grid-row:2}
+#desk .shopFront {
+  position:relative;grid-column:2;grid-row:1;min-height:0;margin:-32px -46px -36px -30px;
+  background:var(--parcel,none) 98% 65%/134px auto no-repeat,linear-gradient(#341b3512,#1a0a2166),var(--interior) center 40%/cover;
+  border-bottom:14px solid #4d2629;box-shadow:inset 0 -6px #c27b39,0 6px 12px #25121fb3
+}
+#desk #stage:has(.shopFront) #marketSpecials {z-index:4}
+#desk #stall {overflow:hidden;isolation:isolate}
+#desk #talkHere {position:absolute;inset:0;width:100%;height:100%}
+/* Crop the portrait inside its frame so focus cannot scroll the talk button. */
+#desk .stallFace {
+  position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;overflow:clip
+}
+/* Keep the waist behind the counter, including the transparent hem of a portrait. */
+#desk .stallFace>.staff,#desk .speaker>.staff {
+  width:94%;height:97%;translate:0 2.5%;object-fit:contain;object-position:50% 100%;image-rendering:auto;
+  filter:drop-shadow(5px 3px 5px #260f2788)
+}
+#desk .stallFace>.neighbourPortrait,#desk .speaker>.neighbourPortrait {
+  width:auto;height:92%;border:4px solid #dca15d;box-shadow:0 0 0 5px #46243a;
+  border-radius:128px 128px 0 0;object-fit:cover
+}
+#desk .talkPlate,#desk #byStall {
+  position:absolute;z-index:2;display:flex;align-items:center;gap:12px;line-height:1.2;
+  background:#432637f5;color:#fff1c3;border:3px solid #45202a;box-shadow:inset 0 0 0 2px #e4ae66,0 4px 0 #211421a1;
+  padding:10px 18px;font-size:23px;max-width:53%;word-break:keep-all
+}
+#desk .talkPlate {bottom:14px;left:14px;text-align:left}
+#desk .shopFront .talkPlate {min-width:min-content;max-width:27%;padding-inline:10px}
+#desk .talkPlate small {display:block;margin-top:4px;color:#ffcf82;font-size:19px}
+#desk #byStall {
+  z-index:6;right:14px;bottom:14px;gap:6px;padding:4px 8px 4px 6px;
+  background:#173d3e;min-width:min-content;max-width:25%;font-size:20px
+}
+#desk #byStall>.neighbourPortrait {width:44px;height:55px}
+#desk #stall #talkHere:hover {filter:none}
+#desk #talkHere:is(:hover,:focus-visible) .talkPlate {background:#155952}
+#desk .workFront {
+  height:145px;position:relative;margin:0 0 12px;border:3px solid #774032;
+  background:linear-gradient(90deg,#26112950,transparent),var(--interior) center 45%/cover;
+  box-shadow:0 3px 0 #bd8350
+}
+#desk .workFront .stallFace>.staff,#desk .workFront .stallFace>.neighbourPortrait {position:absolute;width:auto;max-width:46%;right:5%;bottom:0}
+#desk .workFront .talkPlate {font-size:21px}
+#desk .workFront .tradeSign {width:66px;height:66px}
+#desk .workFront .talkPlate small {font-size:18px}
+#desk .officeInfo:has(.workFront) dl {line-height:1.3}
+#desk .officeInfo:has(.workFront) :is(dt,dd) {padding-block:6px}
+#desk #stage[data-view=company] .firmDesk:has(.workFront) {
+  display:flex;flex-direction:column;min-height:0;overflow:auto;scroll-padding:14px
+}
+#desk .firmDesk .workFront {flex:1 0 145px;max-height:254px}
+#desk dialog:has(.stallList .shopTalk) {width:min(1010px,95vw);padding-block:10px}
+#desk dialog:has(.shopTalk) #question {font-size:26px;margin:0 0 10px}
+#desk dialog .stallList:has(.shopTalk) {max-height:calc(96vh - 168px);padding:0 2px 3px}
+#desk .shopTalk {padding:4px 6px;word-break:keep-all;overflow-wrap:anywhere}
+#desk .storyPair {display:grid;grid-template-columns:290px 1fr;gap:24px;align-items:center}
+#desk .storyPair h3 {font:bold 27px pixel;margin:0 0 10px}
+#desk .storyPair p {font:22px/1.45 pixel;margin:8px 0}
+#desk .storyPair p+p {color:#6f3934}
+#desk .storyPair p.workday {display:flex;align-items:center;gap:14px;font-size:19px;color:#18534c}
+#desk .workday::before {
+  content:"";flex:none;width:138px;height:72px;border:3px solid #875137;
+  image-rendering:auto;background:var(--square,url(art/town.png)) center 62%/cover;box-shadow:0 2px 0 #d6ab6c
+}
+#desk .speaker {
+  display:flex;align-items:flex-end;justify-content:center;height:229px;overflow:hidden;
+  background:linear-gradient(#24132b18,#1b11295c),var(--interior) center/cover;
+  border:4px solid #744028;box-shadow:0 3px #ca8b51
+}
+#desk .shopTalk button {
+  border:2px solid #ac7145;background:#ffe4ab;box-shadow:0 3px #90502f;
+  color:#412638;padding:6px 12px;font:20px/1.25 pixel
+}
+#desk .faceTitle {display:flex;align-items:center;justify-content:space-between;gap:15px;margin:15px 0 9px}
+#desk .chairs {display:flex;gap:7px;flex-wrap:wrap}
+#desk .chairs button {
+  width:66px;height:70px;padding:0;align-items:end;overflow:hidden;
+  background:#ecc98d;border:3px solid #ae7241
+}
+#desk .chairs button[aria-pressed=true] {background:#155551;border-color:#134d4a;box-shadow:0 4px #113830}
+#desk .chairs img {width:100%;height:98%;object-fit:contain;object-position:bottom;image-rendering:auto}
+#desk .chairs.roles {display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+#desk .roles button {width:auto;height:auto;min-height:82px;padding-right:8px;align-items:center;justify-content:start;text-align:left}
+#desk .roles img {flex:none;width:74px;height:80px;align-self:end;object-fit:contain;object-position:center bottom}
+#desk .roles button[aria-pressed=true] {color:#fff4cf}
+#desk .roles button:hover {color:#412638}
+#desk dialog:has(.roles) {width:min(910px,95vw)}
+#desk #chairNote {display:block;color:#703335;font-size:18px;margin:12px 0 2px}
+#desk .dropIns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,272px),1fr));gap:8px;margin-top:12px}
+#desk .dropIns button {justify-content:flex-start;text-align:left;min-height:70px;padding:4px 10px}
+#desk .dropIns .neighbourPortrait {width:48px;height:60px;flex:none}
+#desk .dropIns small {display:block;font:18px/1.2 pixel;color:#7c321f}
+#desk .shopTalk button:hover {background:#fff3d4;filter:none;border-color:#19574a}
+#desk .streetFigure {
+  display:block;aspect-ratio:4/5;height:100%;flex:none;
+  background:center bottom/contain no-repeat;image-rendering:pixelated
+}
+#desk .cameo {display:flex;justify-content:center;flex:none;width:56px;height:60px;overflow:clip;background:#e2bc82}
+#desk .cameo .streetFigure {height:220%}
+#desk .chairs:not(.roles) .cameo {width:100%;height:100%;background:transparent}
+#desk .chairs:not(.roles) .streetFigure {height:190%}
+#desk .stallFace>.streetFigure {
+  position:absolute;top:0;height:176%;filter:drop-shadow(4px 3px 4px #200b298f)
+}
+#desk .workFront .stallFace>.streetFigure {right:-1%;height:160%}
+/* Keep low tools and outstretched hands inside the counter and clear of the signs. */
+#desk .stallFace>.streetFigure.fullPose {height:100%}
+/* Give standing workers a floor in front of shelves and stock. */
+#desk .stallFace:has(>.fullPose) {
+  background:linear-gradient(0deg,#3e1c1df5,#4c2726eb 22%,#3114227d 32%,#361e321f 62%,transparent 88%)
+}
+#desk .shopTalk :is(button,#defaultChair):focus-visible,#desk #talkHere:focus-visible .talkPlate {
+  outline:3px solid #087769;outline-offset:2px;box-shadow:0 0 0 3px #fff1bf
+}
+@media(max-height:800px) {
+  #desk .storyPair {grid-template-columns:250px 1fr;gap:18px}
+  #desk .speaker {height:198px}
+  #desk .faceTitle {margin-top:9px}
+  #desk .shopTalk .storyPair p {margin-block:5px}
+  #desk .shopTalk .dropIns {margin-top:8px}
+}

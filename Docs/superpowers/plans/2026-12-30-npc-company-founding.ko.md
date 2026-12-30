@@ -98,6 +98,9 @@ A부터 D까지는 한 브랜치의 풀 리퀘스트 네 개이고, 본선에는
 | C-x | "밀린 빚이 없다"(NC5) | `overdue_weeks > 0`인 대출이 없고, `due`가 지난 상환 청구 어음이 없고, `debt_ages`가 0입니다(`agents/merchants/exits/own_debts.rs:26`). 한도까지 기다리는 `Refusals`보다 엄격합니다 |
 | C-y | 조합원의 탐색 | `weigh_new_facilities`가 직능을 선택으로 받습니다. 고장이 속한 지역의 직능 길드마다 그 길드의 합으로 한 번씩 부릅니다. 이미 넘겨 다니는 `best`가 서로 견줍니다. 유형별 예산은 필요 없습니다 |
 | C-z | 멈춘 뒤의 첫 분기 | 해고 표시는 표시한 주 다음에 오는 분기 시작에 효력이 있습니다. 상인을 다시 받는 집단이 내지 않으면 `release_row`가 퇴직금을 회사의 빚으로 적으며, 이것은 1순위입니다 |
+| C-aa | 연구와 권리(시대 묶음 D, 12-30 합류) | 이 계획은 그 합류 전에 쓰였습니다. 설계에는 이것이 없으므로 "판 돈과 재산은 채권자에게 간다"는 규칙으로 정했습니다. 멈춘 회사의 연구소는 매주 임금을 내므로 멈출 때 닫습니다. 기술에 대한 권리는 끝날 때까지 행에 남고 사용료도 계속 들어옵니다. 끝날 때는 닫는 다른 집단과 같이 `research::group_ended`로 나라에 넘어갑니다. 먼저 팔지는 않습니다. 필요하면 나중의 규칙입니다 |
+| C-ab | 권리에 대한 세금과 나누어 주는 돈 | `Taxer::collect_on_rights`는 시설이 아니라 행에 세금을 매깁니다. 행이 내지 못한 몫은 다른 세금과 같은 세금 빚이고(CF9), 남는 돈은 가구가 아니라 소유주에게 갑니다(CF8) |
+| C-ac | 소유주의 과시 소비(위엄 묶음 B) | 세운 회사도 거기서는 다른 개인 기업과 같습니다. 멈췄거나 밀린 동안에는 소유주가 과시하지 않습니다 |
 
 ## 검토에서 볼 것
 
@@ -208,6 +211,9 @@ pub(crate) fn owner_stopped(world: &WorldState, f: usize) -> Option<CompanyState
 | 나라가 주는 작업장 | `agents/subsidies.rs` `existing_producer` 428 | 장부의 회사를 모두 지나침 |
 | 전략 보조금 | `agents/strategic_subsidy.rs` `count_levels` 94 | `owner_stopped` |
 | 길드 회비 | `agents/regional_guilds/books.rs` `collect_dues` 222 | 파산한 회사의 시설을 건너뜀(C-m) |
+| 새 연구소와 연구 과제 | `agents/research/choice.rs` `looks` 218 | `keeps_out` |
+| 소유주의 과시 소비 | `agents/splendour/owners.rs` `may_show` 33 | `keeps_out`이면 거짓(C-ac) |
+| 권리에 대한 세금 | `agents/income_tax.rs` `collect_on_rights` 452 | 닫힌 회사는 건너뜀. 마지막 해의 세금은 끝날 때 매김(C-r) |
 | 고용 | `agents/intermediation/hiring/lifecycle.rs` 656, `same_owner` 920 | 종류 12를 끝난 다른 종류처럼 다룸 |
 | 조합 찾기 | `agents/merchant_membership.rs` `find` 110, `list_open_groups` 124 | 장부의 회사를 지나침(NC15) |
 | 나라 노드에서 찾는 대표 투자자 | `agents/investment.rs` `richest_at` 726 | 장부의 회사를 지나침(NC1) |
@@ -251,7 +257,7 @@ pub(crate) fn owner_stopped(world: &WorldState, f: usize) -> Option<CompanyState
 | 내는 쪽 | 허용하는 종류 |
 |---|---|
 | 회사의 행 | `MarketCommission`, `StorageFee`. `Tax`는 그 주 자기 판매에서 떼어 둔 합까지(C-h). `FxFee`는 다른 화폐로 받을 때의 것만(자기 상품을 판 값, 외국에서 받는 빚). 자기 시설에는 아무것도 못 냄 |
-| 시설 | `Purchase`, `Wage`, `WeeklyWage`, `Rent`, `Upkeep`, `StorageFee`, `StorageReimbursement`, `MarketCommission`, `FxFee`, `CarriageFreight`, `RoadToll`, `ShipperToll`, `RouteFee`, `EscortFee`, `MiningRight`, `AgencyCommission`, `AgencyPenalty`, `CarriageDamages`, `DelayPenalty`, `Premium`, `Claim`, `MakersPart`, `Interest`, `Repay`. `Tax`는 자기 판매에서 떼어 둔 합까지. 회사의 행에는 `Purchase`만 |
+| 시설 | `Purchase`, `Wage`, `WeeklyWage`, `Rent`, `Upkeep`, `StorageFee`, `StorageReimbursement`, `MarketCommission`, `FxFee`, `CarriageFreight`, `RoadToll`, `ShipperToll`, `RouteFee`, `EscortFee`, `MiningRight`, `AgencyCommission`, `AgencyPenalty`, `CarriageDamages`, `DelayPenalty`, `Premium`, `Claim`, `MakersPart`, `Royalty`, `Interest`, `Repay`. `Tax`는 자기 판매에서 떼어 둔 합까지. 회사의 행에는 `Purchase`만 |
 
 - 시설의 `FxFee`는 판매의 부대비용이거나 외국에서 산 재료의 비용이며, 둘 다 NC32가 시설에 허용합니다.
 - 회사 행의 `FxFee`는 바로 앞의 기록이 같은 `InternationalReserve`에서 그 행에 낸 `Purchase`일 때 판매의 수수료입니다(`post_fill`, `economy/settlement/exchange.rs:372-387`이 둘을 잇달아 적습니다). 외국에서 받는 빚에 붙는 수수료도 허용합니다. 이때는 받는 쪽이 수수료를 내므로(`FeePayer::Recipient`, `agents/contract_system/payment.rs:72-85`), 받는 쪽이 그 행인 `ExchangePayment`의 `FxFee`를 검사가 허용합니다. 이 두 기록이 서로 어떻게 놓이는지는 빌더가 이 둘째 경우의 테스트를 쓰기 전에 읽습니다. 행의 그 밖의 `FxFee`는 실행을 멈춥니다(답 1).
@@ -289,6 +295,7 @@ pub(crate) fn stop(ctx: &mut SimContext, group: i32, state: CompanyState);      
 - 밀림과 빚의 나이는 C-f대로입니다. 파산은 `week - accrual_turn >= company_default_weeks`이고, 회사채는 `service_bonds`가 오늘 하는 비교(508)입니다.
 - 밀림 표시를 할 때 보관소의 돈을 모두 곧바로 꺼냅니다(`take_out`). 멈출 때와 같은 호출입니다.
 - `stop`은 상태와 `since`(정리 중이었으면 그대로), 행 종류 12, 보관소에서 꺼내기, 그리고 이 행이 고용한 상인마다 행 순서로 `mark(..., DismissalCause::CompanyStopped)`를 합니다. 영업 중으로 돌아가지 않습니다.
+- `stop`은 회사의 연구소도 닫습니다. `group_ended`(`agents/research.rs` 194)에서 연구소를 지우는 부분을 `research::houses_ended(world, group)`로 떼어 쓰고, `group_ended`도 이것을 부릅니다. 권리와 점수는 끝날 때까지 남습니다(C-aa).
 - 일하는 시설은 `group`이 그 회사이고 `owner == OWNER_NPC`이고 `level > 0`인 시설입니다.
 - 계약이 없는 세계에서도 같은 처리가 돌며, 그때 빚은 비어 있습니다.
 
@@ -305,6 +312,7 @@ pub(crate) fn stop(ctx: &mut SimContext, group: i32, state: CompanyState);      
 #[test] fn a_winding_up_company_that_goes_bankrupt_keeps_its_week()
 #[test] fn the_bond_evidence_still_agrees_in_a_quarter_with_a_stop()
 #[test] fn the_pass_runs_without_contracts()
+#[test] fn research_houses_close_at_the_stop_and_the_fee_of_a_right_goes_on()
 ```
 
 - [ ] **2단계:** 실행이 실패합니다. **3단계:** 구현. **4단계:** `pipeline`, `credibility_custody`, `merchant_exits`, `company_freeze`와 함께 통과. **5단계:** 커밋 "Judge every founded company once a week".
@@ -339,17 +347,18 @@ impl CompanyView { pub fn of(ctx: &SimContext, company: i32) -> Option<Self>; pu
 
 ### 과제 CF7: 남겨 둘 돈(NC10)
 
-**파일:** 새로 만듦 `tests/company_money.rs`. 고침 `agents/companies.rs`, `agents/credit_system.rs` 620, `agents/bond_desk.rs` 72, `agents/asset_markets.rs` 672, `agents/eras/review.rs` 195, `economy/national_credibility.rs` 133.
+**파일:** 새로 만듦 `tests/company_money.rs`. 고침 `agents/companies.rs`, `agents/credit_system.rs` 620, `agents/bond_desk.rs` 72, `agents/asset_markets.rs` 672, `agents/eras/review.rs` 195, `agents/research/choice.rs` 207, `economy/national_credibility.rs` 133.
 
 **인터페이스, 만드는 것:** `pub(crate) fn reserve_of(world: &WorldState, config: &SimulationConfig, group: i32) -> i64;`
 
-장부에 있으면 `keeps_out`일 때 0, 아니면 `group_start_cash(config, KIND_PRIVATE_ENTERPRISE)`입니다. 나머지는 자기 종류의 `group_start_cash`입니다. 다섯 곳이 이 함수를 부릅니다.
+장부에 있으면 `keeps_out`일 때 0, 아니면 `group_start_cash(config, KIND_PRIVATE_ENTERPRISE)`입니다. 나머지는 자기 종류의 `group_start_cash`입니다. 다섯 곳과 `Owner::choose`(`agents/research/choice.rs` 207)가 이 함수를 부릅니다.
 
 - [ ] **1단계: 실패하는 시험:**
 
 ```rust
 #[test] fn a_founded_company_keeps_the_start_cash_of_a_family()   // each of the five places, 100,000 planted by key
 #[test] fn a_company_behind_or_stopped_keeps_nothing_back()
+#[test] fn research_leaves_the_reserve_of_a_family()
 ```
 
 - [ ] **2단계:** 실행이 실패합니다. **3단계:** 구현. **4단계:** `systems_credit`, `credibility_custody`와 함께 통과. **5단계:** 커밋 "Give a founded company the reserve of a family".
@@ -368,6 +377,7 @@ pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group
 
 - `received`는 이번 주 배당 가운데 바깥 주주의 몫을 뺀 뒤 행에 닿은 돈입니다. `pay_holders`(286)와 뺄셈(698-700)이 이미 순액을 줍니다.
 - 주는 돈은 `min(received의 payout_permille, 돈 - due_this_week)`이며 0보다 작지 않습니다. `keeps_out`이거나 행의 세금 빚이 하나라도 열려 있으면 주지 않습니다. 구성원에게는 `stake`로 `split`합니다. 구성원이 없으면 오늘처럼 자리한 고장의 가구가 받습니다. 나누어지지 않는 돈은 남습니다.
+- 갈림은 `pass_on_dividends`와 `collect_on_rights`가 함께 부르는 `upkeep::pay_out`(421)에 둡니다. 장부에 있는 집단은 `pay_owners`로 가고, 나머지는 오늘과 같습니다. 그래서 권리에서 나온 이익도 같은 규칙으로 소유주에게 가고, `keeps_out`인 동안에는 주지 않습니다.
 - `pay_owner`는 돈을 옮기고(`Dividend`, CF15에서는 `Transfer`) 적습니다. 자기 장사를 하는 상인은 `move_merchant_capital(row, +part)`, 상단의 상인은 `credit_capital`, 가문은 `earner`가 `Dividend`를 세므로 더 할 일이 없고, 가업은 받은 몫의 `payout_permille`를 자기 노드의 가구에 넘깁니다. 파산 재단(`KIND_MERCHANT_ESTATE`)은 아무것도 넘기지 않습니다.
 - 모든 시설이 낸 뒤에 번호가 작은 회사부터 봅니다.
 
@@ -380,6 +390,7 @@ pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group
 #[test] fn a_dividend_changes_no_profit_of_the_member_or_its_employer()
 #[test] fn nothing_is_paid_while_a_debt_is_behind_or_tax_is_owed()
 #[test] fn a_company_without_members_pays_the_households_of_its_place()
+#[test] fn the_gain_on_a_right_goes_to_the_owners_by_the_same_rule()
 ```
 
 - [ ] **2단계:** 실행이 실패합니다. **3단계:** 구현. **4단계:** `systems_production`, `share_capital`과 함께 통과. **5단계:** 커밋 "Pay the owners of a founded company".
@@ -393,10 +404,11 @@ pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group
 ```rust
 pub(crate) struct TaxPart { pub to: Account, pub due: i64 }
 pub(crate) fn tax_parts(world: &WorldState, services: &Services, node: i32, due: i64) -> Vec<TaxPart>;     // houses, then the state; after collected_at and share_at
-pub(crate) fn pay_company_tax(world: &mut WorldState, services: &Services, f: usize, due: i64);            // money.rs
+pub(crate) fn pay_company_tax(world: &mut WorldState, services: &Services, payer: Account, node: i32, due: i64);   // money.rs; a facility of the company, or its row
 ```
 
 - `pay`는 집단이 장부에 있는 시설이면 시설의 돈에서 자르는 곳(453) 앞에서 `pay_company_tax`를 부릅니다.
+- `pay`는 행에 대해서도 이것을 부릅니다(권리에 대한 세금, 460). 이때는 시설의 돈이 없으므로 회사의 돈에서 내고 나머지는 빚이 됩니다. 내는 쪽의 돈에서 자르는 규칙은 장부에 있는 회사에는 더 쓰지 않습니다.
 - 몫은 `collect_tax`나 `collect_allotted_tax`가 쓰는 순서로 한 번만 계산합니다. 먼저 모든 몫을 시설의 돈에서, 다음에 모자란 것을 회사의 돈에서 내고, 그래도 모자란 것은 받는 쪽마다 `Debt { kind: Tax, debtor: Group, creditor }` 하나가 됩니다. 파산한 회사는 몫 전부가 빚이 됩니다.
 - `earner`는 가문이 직접 받는 `CompanyTax`를 셉니다.
 
@@ -410,6 +422,7 @@ pub(crate) fn pay_company_tax(world: &mut WorldState, services: &Services, f: us
 #[test] fn a_yearly_tax_debt_loads_and_grows()         // no ledger entry
 #[test] fn a_company_that_starts_the_quarterly_tax_keeps_both_debts_apart()   // C-p, same nation and week
 #[test] fn luxury_tax_withheld_is_not_taxed_again()    // C-i: shop and order
+#[test] fn a_tax_on_rights_the_row_cannot_pay_becomes_a_debt()
 ```
 
 - [ ] **2단계:** 실행이 실패합니다. **3단계:** 구현. **4단계:** `tax_collection`, `order_tax`, `lord_relief`와 함께 통과. **5단계:** 커밋 "Let a founded company owe the tax its facility cannot pay".
@@ -498,6 +511,7 @@ fn finish(ctx: &mut SimContext, group: i32, end: CompanyState);        // claims
 - 순서: `assess_closing_company_tax`(C-r), 1순위는 `settle_memberless_estate`(C-q), 회사채는 액면과 밀린 이자를 더한 값으로 `split`, 자본 빚, 그다음 `open > 0`이면 구성원. 구성원의 돈도 같은 호출로 넘겨 냅니다. 남는 돈은 CF15의 방식으로 나눕니다.
 - 구성원: 첫 번째로 `base`에 따라, 각자 `answers_with`까지. 모자란 것은 돈이 남은 사람에게서 장부 순서로. 행에 `ShareIssue`로 내고 `move_merchant_capital(row, -paid)`를 합니다. 상단의 상인은 `min(K*, 돈)`이며 `agents/labor_market.rs:163`처럼 `book_move(..., Purpose::Levy)`를 합니다. 금고의 돈은 현금 다음에 `draw`로 꺼냅니다.
 - `answers_with`는 유한책임 구성원, 가문, 파산 재단에서 0입니다.
+- `assess_closing_company_tax` 다음에 올해 권리에서 나온 이익(`rights.books.gains`)의 세금을 매기며, 같은 1순위입니다. `finish`는 `research::group_ended`를 부릅니다. 권리는 나라로 가고 점수는 누구의 이름도 아니게 됩니다(C-aa).
 - 갚지 못한 것은 오늘의 부도처럼 끝납니다. 행이 없어지고, `BondDefaulted`, `record_default`, `BillRoom::note_default`, `discard_company_tax_allotment`, `CompanyBankrupt`가 이어집니다.
 
 - [ ] **1단계: 실패하는 시험:**
@@ -511,6 +525,7 @@ fn finish(ctx: &mut SimContext, group: i32, end: CompanyState);        // claims
 #[test] fn coins_in_the_vault_answer_too()
 #[test] fn every_coin_is_there_after_a_bankruptcy()
 #[test] fn a_closed_row_owes_and_owns_nothing()
+#[test] fn the_rights_of_an_ended_company_are_the_states_and_their_last_year_is_taxed()
 ```
 
 - [ ] **2단계:** 실행이 실패합니다. **3단계:** 구현. **4단계:** `systems_credit`, `merchant_exits`, `merchant_vaults`와 함께 통과. **5단계:** 커밋 "Pay the creditors of a bankrupt company, then ask its members".
@@ -533,6 +548,7 @@ fn finish(ctx: &mut SimContext, group: i32, end: CompanyState);        // claims
 | 남이 회사에 진 빚, 재단에 대한 청구, 의뢰인 상품 | 때가 되면 받음 | 그 고장의 가구로(`pass_estate_rights` 693, `inherit_client_goods` 655) |
 | 행이 가진 시설 주식, 투기 사업 주식, 펀드 몫 | `sell_holdings`의 길로 팖 | 보유자 번호로 나라의 가구에, 돈 없이 |
 | 채굴권 | 시설과 함께 감 | 남을 수 없음 |
+| 기술에 대한 권리 | 사용료가 들어옴 | 끝날 때 나라로(CF13). 아무것도 붙잡지 않음 |
 | 밀린 보관료 | 1순위 | `close_market_fee_account`(`economy/markets/storage.rs:289`) |
 
 기한에는 "기다림" 칸의 것이 없어지는 순간 `ready`가 참입니다. 그다음 지급(파산)이나 폐업(정리 중)이 옵니다. 집단이 없는 시설의 나중 값은 오늘처럼 나라의 은행으로 갑니다. 목록은 행 번호 순서로, 상품은 시장 노드와 묶음 번호 순서로 봅니다.

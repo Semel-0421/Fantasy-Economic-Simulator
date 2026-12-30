@@ -15,7 +15,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     .replace(' Region ',' 지방 ').replace(' Kingdom',' 왕국')))
   const short = name=>place(name).replace(/^(아우렐리아|보레알리스) /,'')
   let destination=null, zoom=1, directory=0
-  let query='', resultPage=0, ringPage=0
+  let query='', resultPage=0, ringPage=0, compact=false, browsing=null
   const filters={products:'',sites:'',people:''}
   let plans=[], criterion=0, guards=false, insurance=false
   // Browsing a different town must not replace an accepted itinerary.
@@ -119,14 +119,16 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   }
   const wallet=(v,i)=>area(0,i)
 
-  let listings=[], listingError=false
+  let listings=[], listingError=false, harvest=[]
   async function refresh(v,port){
     listings=[]
     listingError=false
+    harvest=[]
     if(geography && Object.hasOwn(geography,'route_tiles')){
       try{
         const state=await port.rpc('atlasState')
         playerPlace=state.player_place
+        harvest=state.harvest??[]
         geography={...geography,baseFees:state.baseFees,route_tiles:state.route_tiles}
         const stamp=JSON.stringify(state.land??null)
         if((stamp!==landStamp || !world) && typeof generateWorldMap==='function'){
@@ -178,7 +180,14 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const type=encounterType(p)
     return type==='record'?'관할 기록':type==='candidate'?'구직자':p.role==='지역 대표'?'지역 대표':'주민'
   }
-  function tileDetails(id){
+  const grounds=['평원','목초지','숲','구릉','산악','해안','수역']
+  function tileName(index){
+    const tiles=geography?.map_tiles
+    const town=geography?.nodes[tiles?.node[index]]
+    const name=town?.name?place(town.name):''
+    return name || grounds[tiles?.terrain[index]] || '위치 미확인'
+  }
+  function tileDetails(id,compact=false){
     const tiles=geography?.map_tiles
     const tile=tiles?.node.indexOf(id)
     if(tile==null || tile<0)return ''
@@ -186,21 +195,25 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const holder=geography.nodes[land?.holder[tile]]
     const grade=land?.road[tile]??0
     const paving=land?.paving?.[tile]
-    const ground=['평원','목초지','숲','구릉','산악','해안','수역'][tiles.terrain[tile]]
+    const ground=grounds[tiles.terrain[tile]]
     const features=[ground,tiles.river[tile]?'강':'',land?.shore[tile]?'외해 인접':'',
       holder?place(holder.name||holder.key):'',grade?['','도로','포장도로','간선도로'][grade]:'',
       grade>=2 && paving!=null?'포장 '+paving+'/4':''].filter(Boolean)
     const works=(land?.works??[]).filter(work=>work.tiles.includes(tile)).map(work=>{
       const name=['농지','광산','항구','도로 공사','포장 공사','간선도로 공사'][work.kind]
-      const nation=geography.nodes[work.holder?.Nation]
-      const owner=nation?place(nation.name||nation.key):work.holder==='Player'?'플레이어':'권리자 없음'
-      return '<li>'+name+' · '+(work.finished?'완공':'공사 중 · '+work.finished_by+'주차 예정')+' · '+owner+
+      const ownerNode=geography.nodes[work.holder?.Nation??work.holder?.House]
+      const owner=ownerNode?place(ownerNode.name||ownerNode.key):work.holder==='Player'?'플레이어':'권리자 없음'
+      return '<li>'+name+' · '+(work.finished?'완공':'공사 중 · 빨라도 '+(work.finished_by+1)+'주차 완공')+' · '+owner+
         (work.term==null?'':' · '+work.term+'주차까지')+(work.duty==='Upkeep'?' · 유지비 의무':'')+
         (work.lost_when==='PavingGone'?' · 포장 소실 시 권리 종료':'')+'</li>'
     })
-    return '<section class="tileFacts" data-tile="'+tile+'"><h3>지도 타일</h3><p>'+features.join(' · ')+
-      '</p>'+(works.length?'<h4>시설과 공사</h4><ul>'+works.join('')+'</ul>':'')+'</section>'
+    const list='<ul>'+works.join('')+'</ul>'
+    const projects=!works.length?'':compact?'<details><summary>시설과 공사</summary>'+list+'</details>':'<h4>시설과 공사</h4>'+list
+    const facts=(compact?features.map(term=>'<span>'+term+'</span>'):features).join(' · ')
+    return '<section class="tileFacts" data-tile="'+tile+'" aria-label="지도 타일">'+
+      (compact?'':'<h3>지도 타일</h3>')+'<p>'+facts+'</p>'+projects+'</section>'
   }
+  const specialties=node=>node?.specialties?.map(name=>'<span>'+goodsIcon({name})+label({name})+'</span>').join(' · ')
   function details(v,id){
     const site=v.atlas.nodes.find(n=>n.id===id)
     const node=geography?.nodes[id]
@@ -212,7 +225,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     }
     const terrain={coast:'해안',forest:'숲',hills:'구릉',mountain:'산악',pasture:'목초지',plains:'평원',aether_vein:'에테르 광맥'}
     const tags=(node?.tags??[site.terrain]).map(t=>terrain[t]).filter(Boolean)
-    const products=node?.specialties?.map(name=>goodsIcon({name})+label({name})).join(' · ')
+    const products=specialties(node)
     const places=publicSites(v,id,node,local)
     const listed=listings.filter(f=>f.node===id && f.price!=null)
     const exchange=listed.length?'<h3>거래 가능한 상장 시설</h3><ul>'+listed.map(f=>{
@@ -271,6 +284,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const {atlas,node}=view
     const moving=view.journey.active
     const inTown=inSettlement(view)
+    const restore=!moving && destination==null && focus==='siteSearch'?browsing:null
+    if(restore){zoom=restore.zoom;focus=restore.focus;browsing=null}
     if(moving){
       if(itinerary)resume(view)
       else select(view.journey.destination)
@@ -278,7 +293,10 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const local=view.large || !!view.story || atlas.nodes.length>100
     const all=new Map(atlas.nodes.map(n=>[n.id,n]))
     const selected=all.get(destination)
-    const legs=path(view)
+    const way=moving && view.journey.place?.way?.length?view.journey.place.way:null
+    // The active tile journey replaces its trade leg. Only later pinned stops still use the book.
+    const legs=way && !itinerary?[]:path(view)
+    const tradeLegs=way?legs.slice(1):legs
     const neighbors=[...new Set(atlas.routes.filter(r=>r.from===node && r.to!==node).map(r=>r.to))]
     if(legs.length) ringPage=Math.floor(neighbors.indexOf(legs[0].to)/6)
     const rings=Math.max(1,Math.ceil(neighbors.length/6))
@@ -297,9 +315,23 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       tiles.push('<img alt="" style="left:'+(22+col*107+Math.abs(row%2)*53)+'px;top:'+(28+row*93)+'px" src="assets/map/terrain/'+tile+'.png">')
     }
     const edges=new Set(atlas.routes.map(r=>r.from+':'+r.to))
-    const chosen=new Set(legs.map(l=>l.from+':'+l.to))
+    const chosen=new Set(tradeLegs.map(l=>l.from+':'+l.to))
     const ports=new Set([...atlas.routes.filter(r=>r.terrain===3).flatMap(r=>[r.from,r.to]),...(geography?.nodes??[]).filter(n=>n.port).map(n=>n.id)])
     const lines=[],highlight=[]
+    let pathMissing=false
+    function drawRoute(chain,terrain,active,paired){
+      const segments=chain.slice(1).flatMap((b,i)=>world?worldSegments(chain[i],b,world.period):[[chain[i],b]])
+      for(const [part,[a,b]] of segments.entries()){
+        const cls='road'+terrain+(active?' chosen':'')
+        const arrow=(paired && !active)||part!==segments.length-1?'':' marker-mid="url(#direction)"'
+        const coords=`${a.x},${a.y} ${(a.x+b.x)/2},${(a.y+b.y)/2} ${b.x},${b.y}`
+        const art=world?routeArt(a,b,terrain,active):''
+        const casing=world?`<polyline class="track ${cls}" points="${coords}"/>`:''
+        const stroke=`<polyline class="${cls}" points="${coords}"${arrow}/>`
+        const layer=active?highlight:lines
+        layer.push(casing+art+stroke)
+      }
+    }
     for(const [index,r] of atlas.routes.entries()){
       if(!points.has(r.from)||!points.has(r.to))continue
       const paired=edges.has(r.to+':'+r.from)
@@ -310,20 +342,18 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const from=points.get(r.from),to=points.get(r.to)
       const path=geography?.route_tiles?.[index]
       const route=world?.routePoint && path?.map(world.routePoint)
-      if(!path?.length && (geography?.map_tiles || path && (r.terrain===2 || r.terrain===3)))continue
-      const chain=route?.length?route:[from,to]
-      const segments=chain.slice(1).flatMap((b,i)=>world?worldSegments(chain[i],b,world.period):[[chain[i],b]])
-      for(const [part,[a,b]] of segments.entries()){
-        const cls='road'+r.terrain+(active?' chosen':'')
-        const arrow=(paired && !active)||part!==segments.length-1?'':' marker-mid="url(#direction)"'
-        const coords=`${a.x},${a.y} ${(a.x+b.x)/2},${(a.y+b.y)/2} ${b.x},${b.y}`
-        const art=world?routeArt(a,b,r.terrain,active):''
-        const casing=world?`<polyline class="track ${cls}" points="${coords}"/>`:''
-        const stroke=`<polyline class="${cls}" points="${coords}"${arrow}/>`
-        const layer=active?highlight:lines
-        layer.push(casing+art+stroke)
+      if(!path?.length && (geography?.map_tiles || path && (r.terrain===2 || r.terrain===3))){
+        if(active)pathMissing=true
+        continue
       }
+      // Two-way roads are already drawn on the tile layer.
+      if(world?.tilePoint && geography.map_tiles?.land && !active && paired && r.terrain===0)continue
+      drawRoute(route?.length?route:[from,to],r.terrain,active,paired)
     }
+    const mapped=way && way[0]===points.get(node)?.tile &&
+      way.at(-1)===points.get(view.journey.destination)?.tile && walkPoints(world,way).length>1
+    if(mapped)drawRoute(way.map(world.tilePoint),0,true,false)
+    else if(way)pathMissing=true
     lines.push(...highlight)
     const width=world?.width??1600,height=world?.height??745
     const currentTile=world?.tilePoint?.(playerPlace?.tile)
@@ -343,7 +373,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       limit==='week_spent'?'이번 주에는 이미 이동 또는 대기를 선택했습니다.':
       limit==='scenario_unsupported'?'시나리오에서는 대기할 수 없습니다.':''
     const fees=new Map()
-    const steps=legs.map(l=>{
+    const steps=tradeLegs.map(l=>{
       const fee=geography?.baseFees?.[atlas.routes.indexOf(l)]
       const currency=geography?.nodes[l.from]?.continent
       if(!moving && fee!=null)fees.set(currency,(fees.get(currency)??0n)+BigInt(fee))
@@ -354,7 +384,14 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const totals=[...fees].map(([i,sum])=>wallet(view,i)+' '+money(sum))
     const following=itinerary && destination===itinerary.stops.at(-1) &&
       legs.length===itinerary.stops.length-1 && legs.every((l,i)=>l.to===itinerary.stops[i+1])
-    const next=legs[0] && place(all.get(legs[0].to).name)
+    const stop=way?view.journey.destination:legs[0]?.to
+    const next=stop!=null && place(all.get(stop).name)
+    if(way){
+      const count=way.length-1
+      const distance=window.english?'Confirmed route · '+count+(count===1?'&nbsp;step':'&nbsp;steps'):'확정 육로 · '+count+'칸'
+      steps.unshift('<p><img alt="" src="assets/map/caravans/cart.png"><span>'+next+'<b>'+
+        (mapped?distance:'타일 경로 미공개')+'</b></span></p>')
+    }
     const selectedPlan=plans[criterion]
     const comparison=plans.map((plan,i)=>{
       if(plan.cost==null)return ''
@@ -362,35 +399,40 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const titles=plans.flatMap((p,j)=>p.cost!=null&&samePath(p.edges,plan.edges)?[['최소 구간','최단 시간','최저 비용','기존 경로'][j]]:[])
       const weeks=plan.edges.reduce((sum,index)=>sum+atlas.routes[index].turns,0)
       return `<button id="plan${i}" data-plan="${i}" aria-pressed="${samePath(plan.edges,selectedPlan?.edges??[])}">
-        <strong>${titles.join(' · ')}</strong>
+        <strong>${titles.map(t=>'<span>'+t+'</span>').join(' · ')}</strong>
         <span>${plan.edges.length}구간 · ${weeks}주 · ${money(plan.cost)}</span></button>`
     }).join('')
     const book=selected&&!inTown&&!moving?`<aside id="routeBook" class="paper">
+      <div class="routeBody" tabindex="0" role="region" aria-label="이동 경로">
       <h2>${place(selected.name)}</h2><div class="siteLinks">${infoButton(selected.id)} ${prices}</div>
-      ${button('closeRoute','장부 닫기')}</aside>`:selected?`<aside id="routeBook" class="paper">
+      </div><div class="tripControls">${button('closeRoute','장부 닫기')}</div></aside>`:selected?`<aside id="routeBook" class="paper">
+      <div class="routeBody" tabindex="0" role="region" aria-label="이동 경로">
       <h2>${icon('compass')} 이동 경로</h2>
       <p>${arrival&&following?arrival:'출발'} · ${place(view.city)}</p><h3>최종 목적지 · ${place(selected.name)}</h3>
       ${next?`<div class="nextStop" role="status" tabindex="-1" id="nextStop">${moving?'이동 중':following?'다음 구간':'첫 구간'} → ${next}
-        ${moving?'':selectedPlan?.nextCost!=null?'<br>다음 '+money(selectedPlan.nextCost)+' · 남은 전체 '+money(selectedPlan.cost):' · 예상액 미확인'}</div>`:''}
+        ${moving?'':selectedPlan?.nextCost!=null?'<br><span>다음 '+money(selectedPlan.nextCost)+'</span><span>남은 전체 '+money(selectedPlan.cost)+'</span>':' · 예상액 미확인'}</div>`:''}
       <div class="siteLinks">${infoButton(selected.id)} ${prices}</div>
+      ${!moving?`<div class="tripOptions"><label><input type="checkbox" id="guards" ${guards?'checked':''}> 호위</label><label><input type="checkbox" id="insurance" ${insurance?'checked':''}> 보험</label></div>`:''}
       ${legs.length&&!moving?`<div class="routeChoices" role="group" aria-label="경로 비교">${comparison || (following?'기존 경로 유지 · 비용 재조회 필요':'경로 비교 불가 · 최소 구간 표시 중')}</div>
         <p class="routeSummary">${comparison?wallet(view,view.journey.localContinent)+' 환산 · 현재 화물·선박·환율 기준':legs.length+'구간 · '+legs.reduce((sum,l)=>sum+l.turns,0)+'주'}
         ${totals.length?'<br>기본 운임 · '+totals.join(' / '):''}</p>`:''}
       <div class="legs" tabindex="0" role="region" aria-label="이동 구간">${steps.join('')||'경로 없음'}</div>
       ${moving?`<p>이동 중 · ${view.journey.remaining}주 남음</p>
-      <p>${view.journey.arrivalWeek}주차 처리 후 도착</p>${button('continueTrip','한 주 이동')} ${button('waitRoad','한 주 대기',limit!==null)}
-      ${waitReason?'<p>'+waitReason+'</p>':''}`:
+      <p>${view.journey.arrivalWeek}주차 처리 후 도착</p>
+      <div class="tripControls">${button('continueTrip','한 주 이동')}${button('waitRoad','한 주 대기',limit!==null)}</div>
+      ${waitReason?'<p>'+waitReason+'</p>':''}
+      ${mapped?'<canvas id="confirmedPath" width="340" height="190" aria-hidden="true"></canvas>':''}</div>`:
       `<p>${legs.length?'뱃삯·통행료·선택 비용 포함 · 한 구간씩 출발합니다.':''}</p>
-      <div class="tripOptions"><label><input type="checkbox" id="guards" ${guards?'checked':''}> 호위</label><label><input type="checkbox" id="insurance" ${insurance?'checked':''}> 보험</label></div>
+      </div>
       <div class="tripControls">
         ${following&&guards===itinerary.guards&&insurance===itinerary.insurance?
           button('reprice','비용 재계산'):button('pinRoute',itinerary?'경로 변경 적용':'경로 유지',!legs.length)}
         ${itinerary?button('endRoute','안내 종료'):''}
-        ${button('closeRoute',itinerary?'목적지 찾기':'장부 닫기')} ${button('depart','출발 견적',!legs.length||!!view.story?.ended)}
-      </div>`}</aside>`:`<aside class="paper" id="atlasIndex">
-      <h2>목적지 찾기</h2>
+        ${button('closeRoute',itinerary?'목적지 찾기':'장부 닫기')} ${button('depart','한 구간 견적',!legs.length||!!view.story?.ended)}
+      </div>`}</aside>`:`<aside class="paper${compact?' compact':''}" id="atlasIndex">
+      <h2>목적지 찾기 <button id="toggleIndex" aria-expanded="${!compact}" aria-controls="siteResults">${compact?'목록 펼치기':'접기'}</button></h2>
       ${itinerary?button('resumeRoute','경로 계속 · '+place(all.get(itinerary.stops.at(-1)).name)):''}
-      <input id="siteSearch" aria-label="목적지 검색" placeholder="지명 · 번호 · 특산품 · 시설 · 인물">
+      <input id="siteSearch" aria-label="목적지 검색" placeholder="지명 · 번호 · 특산품 · 시설">
       <div class="siteFilters">${Object.keys(filters).map((key,i)=>{
         const title=['특산품','공개 시설','담당 NPC · 직업'][i]
         return `<input id="filter-${key}" aria-label="${title}" placeholder="${title}">`
@@ -404,18 +446,20 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         ${world?`<path class="regionLine" d="${world.boundaries.region}"/><path class="nationLine" d="${world.boundaries.border}"/>`:''}
         ${lines.join('')}</svg>
       ${local||world?'':'<div class="continents"><b>아우렐리아</b><b>보레알리스</b></div>'}
-      ${markers.join('')}${currentTile?'<span id="atlasPlayer" role="img" aria-label="현 위치" data-tile="'+playerPlace.tile+
+      ${markers.join('')}${currentTile?'<span id="atlasPlayer" role="img" aria-label="'+(moving?(window.english?'Origin':'출발지'):'현 위치')+'" data-tile="'+playerPlace.tile+
         '" style="left:'+currentTile.x+'px;top:'+currentTile.y+'px"></span>':''}</div></div>${book}`
     const chart=stage.querySelector('#chart')
     if(world){
       chart.dataset.worldSeed=world.seed
       chart.querySelector('.landTiles').append(world.canvas)
+      const inset=document.getElementById('confirmedPath')
+      if(inset)drawWalkMap(inset,world,way)
       const land=chart.parentElement
       land.insertAdjacentHTML('afterend',`<div class="mapKey inset">
         <div id="siteCaption"></div><span class="borderKey">국경</span><span class="regionKey">지역 경계</span>
         <span class="roadKey"><img alt="" src="assets/map/caravans/cart.png">육로</span>
         <span class="seaKey"><img alt="" src="assets/map/caravans/boat.png">해로</span>
-        <span class="chosenKey">선택 경로</span>${world.tilePoint?'<span>이어진 선은 도로 · 점은 시설과 공사</span>':''}</div>`)
+        <span class="${pathMissing?'missingKey':'chosenKey'}">${pathMissing?'타일 경로 미공개':'선택 경로'}</span>${world.tilePoint?'<span class="worksKey">이어진 선은 도로 · 점은 시설과 공사 · 밝은 길은 포장</span>':''}</div>`)
       const caption=stage.querySelector('#siteCaption')
       const describe=p=>{
         if(!p)return
@@ -442,6 +486,13 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       if(!selected){
         const input=stage.querySelector('#siteSearch')
         input.value=query
+        const toggle=stage.querySelector('#toggleIndex')
+        toggle.onclick=()=>{
+          compact=!compact
+          stage.querySelector('#atlasIndex').classList.toggle('compact',compact)
+          toggle.setAttribute('aria-expanded',String(!compact))
+          toggle.textContent=compact?'목록 펼치기':'접기'
+        }
         const prev=stage.querySelector('#indexPrev'), next=stage.querySelector('#indexNext')
         const normalize=value=>(window.translateEnglish??String)(String(value)).normalize('NFC').toLowerCase().trim()
         const sorted=atlas.nodes.slice().sort((a,b)=>Number(targets.has(b.id))-Number(targets.has(a.id)))
@@ -469,7 +520,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
           stage.querySelector('#siteResults').innerHTML=matches.slice(resultPage*5,resultPage*5+5).map(({n,fields})=>{
             const hit=active.map(([k,v])=>fields[k].find(t=>normalize(t).includes(v)))
             const hint=hit.join(' / ')||(key&&Object.values(fields).flat().find(t=>normalize(t).includes(key)))||fields.sites[0]
-            return `<button data-node="${n.id}"><small>${view.board.lot?.node===n.id?'납품처 · ':targets.has(n.id)?'의뢰 · ':''}${kindLabel[n.kind]} #${n.id}${hint?' · '+hint:''}</small>${place(n.name)}</button>`}).join('') || '검색 결과가 없습니다.'
+            return `<button id="result${n.id}" data-node="${n.id}"><small>${view.board.lot?.node===n.id?'납품처 · ':targets.has(n.id)?'의뢰 · ':''}${kindLabel[n.kind]} #${n.id}${hint?' · '+hint:''}</small>${place(n.name)}</button>`}).join('') || '검색 결과가 없습니다.'
           prev.disabled=resultPage===0
           next.disabled=resultPage===count-1
           stage.querySelector('.indexNav span').textContent=matches.length+'곳 · '+(resultPage+1)+' / '+count
@@ -482,6 +533,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         }
         for(const field of inputs){
           const changed=()=>{
+            if(compact)toggle.click()
             if(field===input)query=field.value
             else filters[field.id.slice(7)]=field.value
             resultPage=0;results()
@@ -495,6 +547,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
             if(imeComposing || e.isComposing || e.keyCode===229)return
             if(e.key==='Enter' || e.key==='ArrowDown'){
               e.preventDefault()
+              if(compact)toggle.click()
               const first=stage.querySelector('#siteResults button')
               if(e.key==='ArrowDown')first?.focus()
               else if(!e.repeat) first?.click()
@@ -510,7 +563,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       for(const b of stage.querySelectorAll('.ringNav button')) b.onclick=()=>{ringPage+=b.id==='ringPrev'?-1:1;map(view)}
     }
     const left=446
-    const viewport=world?689:745
+    const viewport=world?745-(stage.querySelector('.mapKey')?.offsetHeight||84):745
     const fit=Math.min((1600-left)/width,viewport/height)
     const scale=world?Math.max(fit,zoom):zoom*0.72
     const draggable=world?scale>fit:zoom>1
@@ -527,9 +580,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const position=p=>pan((1600+left)/2-p.x*scale,viewport/2-p.y*scale)
     const centre=world?(!moving?points.get(destination):null)??currentTile??points.get(node):
       points.get(local?node:(moving?view.journey.destination:destination))??points.get(node)
-    position(world && camera && ['larger','smaller'].includes(focus)?camera:centre)
+    position(restore?.camera??(world && camera && ['larger','smaller'].includes(focus)?camera:centre))
     // Moving the map under a mouse press would lose the click.
-    let pressed=false
+    let pressed=Boolean(restore)
     chart.addEventListener('pointerdown',()=>{pressed=true;setTimeout(()=>{pressed=false})})
     // No onfocusin property exists: only a listener receives this event.
     chart.addEventListener('focusin',e=>{
@@ -554,32 +607,72 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(focus && stage.querySelector('#routeBook'))document.getElementById(focus)?.scrollIntoView({block:'nearest'})
     const target=document.getElementById(focus ?? (moving?'continueTrip':following?'nextStop':selected?'closeRoute':'site'+node))
     target?.focus({preventScroll:true})
-    if(!focus && selected)stage.querySelector('#routeBook').scrollTop=0
+    pressed=false
+    if(restore && target?.closest('#siteResults'))target.scrollIntoView({block:'nearest'})
+    if(!focus && selected)stage.querySelector('.routeBody').scrollTop=0
+  }
+  function scenery(view){
+    const here=view.atlas.nodes.find(n=>n.id===view.node)
+    const node=geography?.nodes[here.id]
+    const sea=view.atlas.routes.some(r=>r.terrain===3 && (r.from===here.id || r.to===here.id))
+    const port=node?.port??sea
+    // A port can lack a sea route. Only connected docks show boarding equipment.
+    stage.dataset.sea=String(sea)
+    stage.dataset.scenery=!view.large && (!sea || node?.port) ? node?.key??'' : ''
+    stage.dataset.specialties=node?.specialties?.join(' ')??''
+    // A village's terrain label can differ from the tile where the player arrived.
+    const tiles=geography?.map_tiles, tile=view.journey?.place?.tile
+    const ground=tiles?.node[tile]===here.id ? tiles.terrain[tile] : ''
+    stage.dataset.ground=ground
+    if(window.v44Places){
+      stage.dataset.setting=window.v44Places.setting(here,geography,port)
+      const file=view.large||view.story ? window.v44Places.regionalScene(here,node,ground,tiles?.river?.[tile],sea) : ''
+      stage.style.setProperty('--square',file?'url('+file+')':'')
+      stage.style.setProperty('--square-y',file?'82%':'')
+    }
+    return {here,node,sea,port}
   }
   function city(view,focus){
-    const {nodes,localListings}=view.atlas
-    const here=nodes.find(n=>n.id===view.node)
+    const {localListings}=view.atlas
+    const paging=focus==='older'||focus==='more'
+    const {here,node,sea,port}=scenery(view)
+    const products=specialties(node)
     const last=Math.max(0,Math.ceil(localListings.length/5)-1)
     directory=Math.min(directory,last)
-    const port=view.atlas.routes.some(r=>r.terrain===3 && (r.from===here.id || r.to===here.id))
     stage.innerHTML=`<div class="townSign ${port?'coast':here.kind}">
       <img alt="" src="assets/map/towns/${here.kind}.png">
-      <div><small>${kindLabel[here.kind]}${port?' · 바닷길 연결':''}${here.internationalBank?' · 국제은행':''}</small>
-      <strong>${place(view.city)}</strong></div></div>
-      <div class="cityPanel paper">
+      <div><small>${kindLabel[here.kind]}${sea?' · 바닷길 연결':port?' · 항구':''}${(node?.international??here.internationalBank)?' · 국제은행':''}</small>
+      <strong>${place(view.city)}</strong></div>${window.v44Places?.harvestLink(view,button,harvest)??''}</div>
+      <div class="cityPanel paper" tabindex="0" role="region" aria-label="정착지 정보">
       <h2>${icon('home')} ${place(view.city)}</h2>
-      <div class="siteLinks">${infoButton(here.id)} <small>${place(here.nation||'')} ${short(here.region||'')}</small></div>
-      ${tileDetails(here.id)}
+      <div class="siteLinks">${infoButton(here.id)} <small>${[place(here.nation||''),short(here.region||'')].filter(Boolean).join('<br>')}</small></div>
       <div class="townActions">${button('market',icon('market')+'시장 들어가기')}
       ${!view.story?.ended && inSettlement(view) && view.settlement ? button('locals','현지 인물') : ''}</div>
-      <hr><h3>현지 상장 시설</h3>
-      <div class="businessList">${localListings.slice(directory*5,directory*5+5).map(f=>
-        '<div>'+safe(window.names43?.facilityName(f.name)??f.name)+' <small>제'+f.facility+'호</small></div>').join('')||'상장된 시설이 없습니다.'}</div>
-      ${last?`<div class="pagination">${button('older','이전',!directory)} ${directory+1} / ${last+1} ${button('more','다음',directory===last)}</div>`:''}</div>`
-    document.getElementById(focus ?? 'market')?.focus()
+      ${window.v44Places?.stops(view)??''}
+      ${products?'<h3>특산품</h3><div class="localGoods">'+products+'</div>':''}
+      ${localListings.length?`<details class="shareNotice"${paging?' open':''}>
+        <summary>주식 상장 시설 ${localListings.length}곳</summary>
+        <div class="businessList">${localListings.slice(directory*5,directory*5+5).map(f=>
+          '<div>'+safe(window.names43?.facilityName(f.name)??f.name)+' <small>제'+f.facility+'호</small></div>').join('')}</div>
+        ${last?`<div class="pagination">${button('older','이전',!directory)} ${directory+1} / ${last+1} ${button('more','다음',directory===last)}</div>`:''}
+      </details>`:'<p class="shareNotice">주식 상장 시설 없음</p>'}
+      ${tileDetails(here.id,true)}</div>
+      ${window.v44Places?.frontage(view,safe)??''}`
+    const list=stage.querySelector('details.shareNotice')
+    for(const detail of stage.querySelectorAll('details.shareNotice,.tileFacts details')){
+      detail.ontoggle=()=>{if(detail.open)detail.scrollIntoView({block:'nearest'})}
+    }
+    const target=document.getElementById(focus)??document.getElementById('market')
+    const guilds=target?.closest('.guildDoors')
+    if(guilds)guilds.open=true
+    if(paging && target?.disabled)list.querySelector('button:enabled')?.focus()
+    else target?.focus()
   }
-  return {place,area,map,city,prepare,details,wallet,refresh,select,
-    pin,resume,follow,clearTrip,
+  return {place,area,map,city,scenery,prepare,details,wallet,refresh,select,
+    pin,resume,follow,clearTrip,tileName,
+    get harvest(){return harvest},
+    drawWalk:(canvas,tiles)=>drawWalkMap(canvas,world,tiles),
+    products:id=>geography?.nodes[id]?.specialties??[],
     isMine:key=>(geography?.mines??['solith_mine','argen_mine']).includes(key),
     itinerary:()=>itinerary,
     repriceOptions(){
@@ -600,7 +693,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     },
     choose(i){criterion=i},
     destination:()=>destination,
-    reset(){camera=null;select(null);for(const k in filters)filters[k]='';zoom=1;directory=0;query='';resultPage=ringPage=0},
+    remember(focus){if(destination==null)browsing={camera,zoom,focus}},
+    reset(){camera=null;browsing=null;select(null);for(const k in filters)filters[k]='';zoom=1;directory=0;query='';resultPage=ringPage=0},
 
 
     firstLeg(view){return path(view)[0]?.to},

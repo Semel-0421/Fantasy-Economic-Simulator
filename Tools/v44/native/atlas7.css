@@ -47,8 +47,8 @@
 #desk #routeBook .legs b {margin-left:auto;color:#125750}
 #desk .townSign {
   position:absolute;
-  bottom:48px;
-  right:52px;
+  top:36px;
+  right:46px;
   display:flex;
   gap:18px;
   align-items:center;
@@ -61,7 +61,7 @@
 }
 #desk .townSign.coast {background:linear-gradient(110deg,#14505c,#142739f5)}
 #desk .townSign.village {background:linear-gradient(110deg,#41542d,#243530f5)}
-.townSign img {width:96px;height:96px;object-fit:contain}
+.townSign img {width:72px;height:72px;object-fit:contain}
 .townSign small {font:21px pixel;color:#ffdb85}
 .townSign strong {display:block;font:36px pixel;margin-top:6px}
 #desk .cityPanel .businessList div:nth-child(odd) {background:#af773518}
@@ -71,8 +71,20 @@
   inset:38px auto 38px 38px;
   width:410px;
   height:auto;
-  color:#452435;
+  color:#452435;display:flex;flex-direction:column
 }
+#desk #atlasIndex h2 {display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:25px;margin:0 0 8px}
+#desk #toggleIndex {font:20px pixel;padding:5px 8px;color:#14564f;border:2px solid #835132;background:#fff1ca}
+#desk #atlasIndex.compact {bottom:auto;max-height:90%}
+#desk #atlasIndex.compact :is(.siteFilters,#siteResults,.indexNav,small) {display:none}
+#desk #atlasIndex > :not(#siteResults) {flex:none}
+#desk #atlasIndex #siteResults {flex:1 1 auto;min-height:100px}
+#desk #atlasIndex:not(.compact) {inset-block:21px}
+#desk #atlasIndex #siteResults button {min-height:50px;margin-block:0 3px;height:auto;padding-block:2px;line-height:1.05}
+#desk #atlasIndex #siteResults small {font-size:20px;line-height:1.05}
+#desk #atlasIndex #siteResults button:focus-visible {outline-offset:-4px;outline-color:#14564f}
+#desk #atlasIndex #siteSearch {font-size:20px}
+#desk #atlasIndex #tilesInReach,#desk .routeBody #tilesInReach {min-height:46px;font-size:20px;margin-top:6px}
 #siteSearch,#siteResults button,.indexNav button,.ringNav button {
   background:#fff1ca;
   border:2px solid #996436;
@@ -105,7 +117,6 @@
 }
 @media (prefers-reduced-motion:reduce) {#chart {scroll-behavior:auto}}
 
-#land.generated {bottom:56px}
 #atlasPlayer {position:absolute;width:22px;height:22px;border:3px solid #fff4cf;
   background:#842f32;box-shadow:0 0 0 2px #542124;border-radius:50%;
   transform:translate(-50%,-50%);pointer-events:none;z-index:5}
@@ -116,7 +127,7 @@
 #land.generated #chart .site img {width:56px;height:56px;top:1px;margin:0;image-rendering:pixelated;pointer-events:none}
 #land.generated #chart .site.village img {width:46px;height:46px;top:8px}
 #land.generated #chart .site span {
-  box-sizing:border-box;max-width:106px;min-width:0;line-height:22px;font-size:18px;
+  box-sizing:border-box;max-width:106px;min-width:0;line-height:22px;font-size:20px;
   padding:2px;text-overflow:ellipsis;overflow:hidden;pointer-events:none
 }
 #land.generated #chart .site.here::before {top:1px;left:0;width:26px;height:26px}
@@ -129,6 +140,9 @@
 #land.generated #chart .site.port[aria-pressed=true]:not(.here)::after {left:auto;top:23px;border:2px solid #ffde62}
 #land.generated #chart .site:is(:hover,:focus-visible,.here,[aria-pressed=true]) {z-index:3}
 #land.generated #chart .site:focus-visible {outline:2px solid #fff1ad;outline-offset:0}
+#land.generated #chart .site:lang(en) span {letter-spacing:-.6px}
+#land.generated #chart .site:is(:hover,:focus) {z-index:5}
+#land.generated #chart .site:is(:hover,:focus,[aria-pressed=true]) span {width:max-content;max-width:none;flex-shrink:0}
 #land.generated #chart.overview .site span {display:none}
 #land.generated #chart.overview .site img {top:12px}
 #land.generated #chart.overview .site.village img {top:20px;width:38px;height:38px}
@@ -154,28 +168,33 @@
 #land.generated #chart.overview .track.chosen {stroke-width:6}
 #desk #routeBook .legs img {width:28px;height:28px;flex:none}
 #desk .mapKey {
-  position:absolute;bottom:0;left:0;right:0;z-index:4;height:56px;box-sizing:border-box;
+  position:absolute;bottom:0;left:0;right:0;z-index:4;min-height:82px;box-sizing:border-box;
   background:#322939;color:#fff0ce;border-top:3px solid #d4a56b;
-  display:flex;align-items:center;gap:20px;padding:0 16px;font:19px pixel
+  display:flex;flex-wrap:wrap;align-items:center;gap:5px 17px;padding:7px 16px;font:19px pixel
 }
 #desk .mapKey.inset {left:446px}
-#siteCaption {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#siteCaption {flex:0 0 100%;color:#ffdb86;font:22px/1.12 pixel;overflow-wrap:anywhere}
+.mapKey .worksKey::before {display:none}
 .mapKey span {display:flex;gap:6px;align-items:center;white-space:nowrap}
 .mapKey span::before {content:"";width:29px;border-top:4px solid #e28a80}
 .mapKey .regionKey::before {border-top:3px dashed #d3adc6}
 .mapKey .roadKey::before {border-color:#f6cc91}
 .mapKey .seaKey::before {border-top:4px dotted #c9f7ff}
 .mapKey .chosenKey::before {border-color:#ffdd55}
+.mapKey .missingKey::before {display:none}
 .mapKey img {width:27px;height:27px}
 #desk .mapFallback {position:absolute;right:16px;bottom:12px;background:#26394b;color:#ffecb6;padding:6px 12px;pointer-events:none}
 
 #desk #routeBook,#desk .cityPanel {overflow:auto;overscroll-behavior:contain}
-#desk #routeBook > p {margin:8px 0;font-size:20px}
+#desk .routeBody > p {margin:8px 0;font-size:20px}
+#desk #confirmedPath {display:block;margin:14px auto 2px;width:235px;height:auto;border:2px solid #996436;image-rendering:pixelated}
 #desk #routeBook .routeSummary {color:#135950;line-height:1.25}
 #desk #routeBook .legs {height:146px}
 #desk #routeBook .legs span {min-width:0}
 #desk #routeBook .legs img {flex-shrink:0}
-#desk #routeBook .legs b {flex:none;text-align:right;font-size:18px}
+#desk #routeBook .legs b {max-width:55%;text-align:right;font-size:20px;white-space:normal}
+#desk #routeBook .legs span:has(b) {flex:1}
+#desk #routeBook .legs span b {display:block;max-width:none;text-align:left}
 #desk .siteLinks {display:flex;align-items:center;gap:8px;margin:8px 0}
 #desk .siteLinks .btn {width:auto;min-height:48px;border-width:12px;padding:0 6px;font-size:20px;white-space:nowrap}
 #desk dialog:has(.siteDetails) {width:min(790px,95vw)}
@@ -200,32 +219,67 @@
 #desk #siteResults small {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;line-height:1.15}
 #desk .routeChoices {display:grid;gap:4px;margin-top:6px}
 #desk .routeChoices button {display:grid;gap:2px;text-align:left;padding:6px 10px}
-#desk .routeChoices strong {font-size:18px}
-#desk .routeChoices button:hover {background:#ffda78}
-#desk .routeChoices [aria-pressed=true] {color:#fff5ce;background:#14564f;border-color:#093630}
+#desk .routeChoices :is(strong,span) {font-size:20px}
+#desk .routeChoices button:enabled:hover:not([aria-pressed=true]) {background:#ffda78;filter:none}
+#desk .routeChoices [aria-pressed=true] {color:#fff5ce;background:#14564f;border-color:#093630;filter:none}
 #desk .routeChoices [aria-pressed=true] strong::before {content:'✓ '}
 #desk :is(.routeChoices button,.siteFilters input,.siteFilters button):focus-visible {outline:3px solid #b74620;outline-offset:1px}
-#desk #routeBook:has(.routeChoices) .legs {height:112px}
-#desk #routeBook:has(.routeChoices) > p {font-size:18px;margin:5px 0}
+#desk #routeBook .routeBody .legs {height:auto;max-height:none;overflow:visible}
+#desk #routeBook:has(.routeChoices) .routeBody > p {margin:5px 0}
 #desk #routeBook:has(.routeChoices) :is(h2,h3) {font-size:24px;margin:3px 0}
 
 #desk #routeBook .nextStop {
-  background:#15534e;color:#fff0c7;border-left:5px solid #e6ab49;
-  padding:6px 9px;font:19px/1.18 pixel;overflow-wrap:anywhere
+  background:#15534e;color:#fff0c7;
+  padding:8px 9px;font:21px/1.18 pixel;overflow-wrap:anywhere
 }
 #desk .goodsList .noTarget:not([aria-pressed=true],:hover) {color:#75503f;background:#fdeac4}
-#desk .goodsList button:is([aria-pressed=true],:hover) .urgent {color:#ffd98f}
+#desk .goodsList button[aria-pressed=true] .urgent {color:#ffd98f}
 #desk .indexNav {font-size:19px;gap:6px;white-space:nowrap}
 #desk .indexNav button {flex:none}
-/* The panel scrolls, but its next step stays in sight. */
-#desk #routeBook {scroll-padding-bottom:126px}
-#desk #routeBook .tripControls {display:grid;grid-template-columns:1fr 1fr;gap:4px;position:sticky;bottom:0;z-index:1;background:#ffecc5;padding-top:6px;border-top:2px solid #c78955;box-shadow:0 30px #ffecc5}
+#desk #routeBook {display:flex;flex-direction:column;overflow:hidden;inset-block:21px}
+#desk .routeBody {min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:8px;padding:5px;scrollbar-width:thin;scrollbar-color:#98613c #f3d697}
+#desk #routeBook .tripOptions {margin:3px 0 8px;background:#f4dba8;padding:6px 0}
+#desk #routeBook .tripControls {display:grid;grid-template-columns:1fr 1fr;gap:5px;flex:none;padding-top:7px;border-top:2px solid #c78955}
 #desk #routeBook .tripControls .btn,#desk #resumeRoute {
   font:19px pixel;white-space:normal;overflow-wrap:anywhere;
   min-height:44px;height:auto;padding:1px 4px;border-width:10px
 }
 #desk #resumeRoute {width:100%;margin-bottom:6px}
-#desk #routeBook .tripControls #depart {grid-column:2}
+#desk #routeBook .tripControls #depart {background-color:#ffd671}
+#desk #routeBook .tripControls #endRoute {grid-column:1/-1}
+#desk #routeBook .tripControls:not(:has(#previewPlannedJourney)) #depart {grid-column:1/-1}
+#desk .nextStop span {display:inline-block;margin-right:12px}
+#desk .routeChoices strong {letter-spacing:-.45px}
+#desk .routeChoices strong span,#desk .wayQuote p span {display:inline-block;max-width:100%}
+#desk dialog.paper:has(#ways) {width:min(1160px,94vw);max-height:92vh;font-size:20px}
+#desk .wayQuote {display:grid;grid-template-columns:minmax(0,1fr) 190px;align-items:center;gap:12px;border-top:2px solid #c78955;padding-block:10px}
+#desk .wayQuote .btn {white-space:normal;height:auto;font-size:20px;padding-inline:5px}
+#desk #ways {margin-top:9px;overflow:auto;max-height:56vh;scroll-padding:7px}
+#desk #ways p {line-height:1.25;word-break:keep-all;overflow-wrap:anywhere}
+#desk .wayQuote p {margin:0}
+#desk .wayQuote:has(canvas:not([hidden])) {grid-template-columns:170px minmax(0,1fr) 190px}
+#desk .wayQuote canvas {width:100%;background:#edcf9f;image-rendering:pixelated;border:2px solid #85502e}
+#desk dialog:has(#ways) #question {font:30px pixel;margin:0 0 10px;word-break:keep-all}
+#desk dialog:has(#ways) #question small {margin-left:24px;font-size:24px}
+#desk .wayQuote strong,#desk dialog:has(#ways) #question b {color:#175953}
+#desk dialog:has(#ways) #question b:last-child {color:#ffdf75;-webkit-text-stroke:1px #492636}
+#desk #routePriority {font:inherit;color:#14564f;background:#fff4d6;padding:3px 8px}
+#desk dialog.paper:has(#walkTile) {width:min(1060px,94vw);font:21px/1.2 pixel}
+#desk .walkSelect {display:flex;align-items:center;gap:14px}
+#desk :is(#walkTile,#roadCargo,#roadQty) {max-width:100%;min-width:0;background:#fff3d6;color:#422334;border:2px solid #986039;padding:8px;font:21px pixel}
+#desk #walkTile {flex:1}
+#desk :is(#roadCargo,#roadQty) {width:100%;margin:4px 0 9px}
+#desk #walkPreview {display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:center;margin-top:16px}
+#desk #walkPreview figure {margin:0;min-width:0;text-align:center}
+#desk #walkMap {width:100%;background:#edcf9f;image-rendering:pixelated;border:3px solid #85502e}
+#desk dialog:has(#walkTile) #question {margin:0 0 12px;font:30px pixel}
+#desk #walkPreview figcaption b {color:#175953}
+#desk #walkPreview figcaption b:last-of-type {color:#ffdf75;-webkit-text-stroke:1px #492636}
+#desk #walkSteps {margin-top:6px;color:#175953;font:20px/1.18 pixel;word-spacing:-3px;text-wrap:balance;overflow-wrap:anywhere}
+#desk #walkPreview dl {margin:0;grid-template-columns:auto minmax(0,1fr);gap:12px;word-break:keep-all;overflow-wrap:anywhere}
+#desk #walkPreview dd {text-align:right}
+#desk #walkPreview :is(dt,dd):last-of-type {padding-top:10px;border-top:2px solid #b07d56;font-weight:bold;color:#175953}
+#desk #walkTiles:enabled {background:#ffda78}
 #desk #routeBook .tripControls .btn:focus-visible,#desk #resumeRoute:focus-visible {outline:3px solid #b74620}
 
 #desk #routeBook {word-break:keep-all}

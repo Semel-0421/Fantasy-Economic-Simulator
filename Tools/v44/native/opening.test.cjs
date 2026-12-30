@@ -18,9 +18,12 @@ async function test(){
     await page.evaluate(()=>{
       window.calls=[]
       window.gamePort={connect:async()=>true,rpc:async op=>{
+        if(op==='freeEras')return [1,2,3,4]
         if(op.startsWith('read'))return true
         calls.push(op)
-        await new Promise(resolve=>setTimeout(resolve,op==='load'?550:100))
+        // Hold the slow reply until the test has inspected the loading screen.
+        if(op==='load')await new Promise(resolve=>{window.finishLoad=resolve})
+        else await new Promise(resolve=>setTimeout(resolve,100))
         throw Error('열 수 없습니다.')
       }}
     })
@@ -30,23 +33,35 @@ async function test(){
     assert(!await page.isVisible('main'),'no unscaled frame before the title')
     if(slow)await page.evaluate(()=>{Image.prototype.decode=()=>new Promise(resolve=>{window.decoded=resolve})})
     if(still)await page.evaluate(()=>Object.defineProperty(window,'localStorage',{value:{getItem:()=>'{"motion":false}',setItem(){}}}))
-    for(const file of ['money.js','preferences.js','story.js','insights.js','counter.js','listing.js','company.js','journey.js','atlas.js','moments.js','world-people.js','desk.js'])await page.addScriptTag(local(file))
+    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js','company.js','journey.js','atlas.js','moments.js','world-people.js','desk.js'])await page.addScriptTag(local(file))
     return page
   }
   const entering=page=>page.locator('#desk.entering').count()
   try {
     // Before the page paints, the window shows this colour; without it Windows shows white.
     const [window]=require('./tauri.conf.json').app.windows
-    let page=await open()
+    let page=await open({},false,true)
     const paint=await page.evaluate(()=>getComputedStyle(document.body).backgroundColor.match(/\d+/g))
     assert.equal(window.visible,false)
     assert.equal(window.backgroundColor,'#'+paint.map(part=>Number(part).toString(16).padStart(2,'0')).join(''))
     assert.equal(await page.innerText('header'),'','the title is shown once')
+    assert.deepEqual(await page.locator('#newSpecies option').evaluateAll(rows=>rows.map(o=>o.value)),['random','human','elf','furry'])
     assert.equal(await entering(page),1)
-    const delays=await page.evaluate(()=>['.title43>span','.title43>span+span','.title43>small','.welcome>section',...[1,2,3,4,5,6].map(i=>'.welcome>section>:nth-child('+i+')'),'#guide']
+    const logo=page.locator('.welcome .title43 > img')
+    assert.equal(await logo.count(),1)
+    assert.equal(await page.innerText('.welcome .title43'),'')
+    assert.deepEqual(await logo.evaluate(img=>{
+      const title=img.parentElement,style=getComputedStyle(img)
+      return [img.alt,title.offsetLeft,title.offsetTop,img.offsetWidth,img.offsetHeight,
+        document.getElementById('start').closest('section').offsetLeft-title.offsetLeft-img.offsetWidth,
+        style.imageRendering,style.pointerEvents]
+    }),['Why Save the World When You Can Buy It? — A Fantasy Economic Sandbox',180,8,760,302,38,'pixelated','none'])
+    const delays=await page.evaluate(()=>['.title43>img','.welcome>section',...[1,2,3,4,5,6].map(i=>'.welcome>section>:nth-child('+i+')'),'#guide']
       .map(part=>parseFloat(getComputedStyle(document.querySelector(part)).animationDelay)))
     assert(delays[0]>0 && delays.every((delay,i)=>!i||delay>delays[i-1]),'one after another: '+delays)
     await page.waitForSelector('#load:focus')
+    assert(await page.evaluate(()=>getComputedStyle(document.querySelector('#load')).backgroundColor==='rgb(22, 95, 88)' &&
+      getComputedStyle(document.querySelector('#start')).backgroundColor!=='rgb(22, 95, 88)'),'highlight the action Enter would activate')
     await page.keyboard.press('Enter')
     assert.equal(await entering(page),0)
     assert.deepEqual(await page.evaluate(()=>calls),[],'the skipping key must not press a row')
@@ -70,6 +85,7 @@ async function test(){
     assert.doesNotMatch(await page.innerText('#loading'),/%/)
     assert.equal(await page.locator('#loading img').evaluate(el=>getComputedStyle(el).animationName),'driveCart')
     await page.keyboard.press('Enter')
+    await page.evaluate(()=>window.finishLoad())
     await page.waitForSelector('#loading',{state:'detached'})
     const spans=await page.evaluate(()=>window.spans)
     assert(spans.length===1 && spans[0]>=590,'shown for '+spans)
@@ -86,8 +102,6 @@ async function test(){
     assert.equal(await page.locator('#loading').count(),0)
     await page.close()
 
-    page=await open()
-    await page.waitForSelector('#start:enabled')
     // A picture that is slow to decode must not eat into the entrance.
     const slow=await open({},false,true)
     await slow.waitForTimeout(700)
@@ -96,6 +110,11 @@ async function test(){
     await slow.evaluate(()=>decoded())
     await slow.waitForFunction(()=>document.querySelector('#desk').getAnimations({subtree:true}).some(a=>a.currentTime>0))
     await slow.close()
+
+    // Keep the row hidden until the skip, regardless of how long the other page took.
+    page=await open({},false,true)
+    await page.waitForSelector('#start:enabled')
+    assert.equal(await entering(page),1)
     const box=await page.locator('#start').boundingBox()
     const middle=[box.x+box.width/2,box.y+box.height/2]
     await page.mouse.click(...middle)
@@ -106,7 +125,7 @@ async function test(){
     await page.close()
 
     // A press that never becomes a click must not cost the next one.
-    page=await open()
+    page=await open({},false,true)
     await page.waitForSelector('#start:enabled')
     await page.mouse.move(...middle)
     await page.mouse.down({button:'right'})
@@ -143,6 +162,7 @@ async function test(){
       const cart=page.locator('#loading img')
       assert.equal(await cart.evaluate(el=>getComputedStyle(el).animationName),'none')
       assert.match(await page.innerText('#loading'),/불러오는 중/)
+      await page.evaluate(()=>window.finishLoad())
       await page.waitForSelector('#loading',{state:'detached'})
       await page.close()
     }

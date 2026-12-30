@@ -34,6 +34,9 @@ fn player_commands_round_trip() {
         def_key: "mill".to_string(),
     });
     round_trip(&PlayerCommand::BuyPlot);
+    let (good, quantity) = (3, 5);
+    round_trip(&PlayerCommand::ShowGoods { good, quantity });
+    round_trip(&PlayerCommand::TakeBackTreasure { good, quantity });
 }
 
 /// Every command of the private banks, as its command object and back, and as JSON and back.

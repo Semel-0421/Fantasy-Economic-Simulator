@@ -2,7 +2,7 @@
 use super::{FacilityTable, GameDatabase, Research, SimContext, TradeState};
 use crate::agents::columns::Elem;
 use crate::agents::investment::output_scale;
-use crate::agents::research::Purse;
+use crate::agents::research::{Aim, Giver, Purse};
 use crate::world::{NodeBanks, NodeTable};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
@@ -63,6 +63,71 @@ impl Elem for ResearchYear {
     }
 }
 
+/// Actual settlements needed by the annual report that a year-end balance cannot identify.
+/// Only an explicitly observed week retains them. No journal, save or event schema changes.
+#[derive(Clone, Copy, Debug)]
+pub enum EraPosting {
+    Research {
+        nation: i32,
+        giver: Giver,
+        aim: Aim,
+        paid: i64,
+    },
+    Royalty {
+        home: i32,
+        nation: i32,
+        tech: u8,
+        holder: Giver,
+        paid: i64,
+        received: i64,
+        exchange_fee: i64,
+    },
+    EntryFee {
+        nation: i32,
+        tech: u8,
+        holder: Giver,
+        received: i64,
+    },
+    Machines {
+        node: i32,
+        good: i32,
+        units: i64,
+        paid: i64,
+    },
+    Necessities {
+        node: i32,
+        met: i64,
+        wanted: i64,
+    },
+    Wish {
+        cell: usize,
+        units: i64,
+    },
+}
+
+impl crate::world::WorldState {
+    pub(crate) fn note_era(&mut self, posting: EraPosting) {
+        if let Some(rows) = &mut self.era_postings {
+            rows.push(posting);
+        }
+    }
+}
+
+impl crate::Simulation {
+    /// Same pipeline as advance_week. Take the unsaved observations back on both success and error.
+    pub fn observe_era_week(&mut self) -> Result<Vec<EraPosting>, crate::SimError> {
+        self.ctx.world.era_postings = Some(Vec::new());
+        let result = self.advance_week();
+        let rows = self
+            .ctx
+            .world
+            .era_postings
+            .take()
+            .expect("installed for this week");
+        result.map(|_| rows)
+    }
+}
+
 /// One week's capacity valued at base prices (decision 17).
 pub(crate) fn base_output(db: &GameDatabase, t: &FacilityTable, f: usize) -> i64 {
     let value = t
@@ -75,17 +140,20 @@ pub(crate) fn base_output(db: &GameDatabase, t: &FacilityTable, f: usize) -> i64
 }
 
 #[derive(Clone, Copy, Default)]
-struct Totals {
-    workshops: i64,
-    output: i128,
+pub struct MethodTotal {
+    pub workshops: i64,
+    pub output: i128,
 }
 
-fn by_method(ctx: &SimContext, nations: usize, methods: usize) -> Vec<Vec<Totals>> {
+/// Active workshops and installed capacity by nation and method, before rounding to shares.
+pub fn by_method(ctx: &SimContext) -> Vec<Vec<MethodTotal>> {
     let db = &ctx.services.database;
+    let nations = ctx.world.get::<Research>().tree.nations() as usize;
+    let methods = db.last_era() as usize;
     let t = ctx.world.get::<FacilityTable>();
     let banks = ctx.services.get::<NodeBanks>();
     let nodes = ctx.services.get::<NodeTable>();
-    let mut rows = vec![vec![Totals::default(); methods]; nations];
+    let mut rows = vec![vec![MethodTotal::default(); methods]; nations];
     for f in (0..t.count()).filter(|&f| t.level[f] > 0) {
         let nation = banks.nation_of(nodes, t.node[f]);
         let Some(counts) = rows.get_mut(nation as usize) else {
@@ -114,7 +182,7 @@ pub(super) fn record(ctx: &mut SimContext) {
     }
     let research = ctx.world.get::<Research>();
     let nations = research.tree.nations();
-    let rows = by_method(ctx, nations as usize, db.last_era() as usize);
+    let rows = by_method(ctx);
     let royalties = (0..nations)
         .map(|nation| {
             let paid = research.rights.books.of(year - 1, Purse::Nation(nation));

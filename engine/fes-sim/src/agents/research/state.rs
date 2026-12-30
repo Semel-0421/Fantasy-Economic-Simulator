@@ -88,11 +88,17 @@ impl StateResearch {
         if points > 0 {
             let pay = price_of(&config.research, points);
             let treasury = Account::BankReserve(nation);
-            PublicWageMarks::pay(world, PublicWageSource::Excess, |world| {
+            let paid = PublicWageMarks::pay(world, PublicWageSource::Excess, |world| {
                 transfer(world, treasury, capital, pay, TransferKind::Wage)
             });
             let tree = &mut world.get_mut::<Research>().tree;
             tree.give(nation, tech, Giver::State, points);
+            world.note_era(crate::agents::eras::EraPosting::Research {
+                nation,
+                giver: Giver::State,
+                aim: super::Aim::Node(tech),
+                paid,
+            });
         }
     }
 

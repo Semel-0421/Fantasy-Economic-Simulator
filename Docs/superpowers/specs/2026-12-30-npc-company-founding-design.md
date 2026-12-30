@@ -2,7 +2,7 @@
 
 **Built right before the balance patch stage, and not before (lead 12-30, told to the user).**
 
-Date: 2026-12-30. Status: **draft, for the user to read and correct.** Korean copy: `2026-12-30-npc-company-founding-design.ko.md`. No plan yet. Revised the same day, and repaired four times after adversarial reviews.
+Date: 2026-12-30. Status: **approved by the user on 2026-12-30**, as it stands after the fourth review. With the approval the points marked [Draft] stand as written, among them the exception to DEC-145 item 8 (section 14, point 13 (a)). Korean copy: `2026-12-30-npc-company-founding-design.ko.md`. Plan: `Docs/superpowers/plans/2026-12-30-npc-company-founding.md`. Revised the same day, and repaired four times after adversarial reviews.
 
 It adds to three approved designs: `2026-12-23-merchant-exits-design.md` ("the exits design"), `2026-12-27-participant-dispositions-design.md` ("the dispositions design") and `2026-12-27-regional-guilds-opinion-hedge-design.md` ("the guilds design"). It is built after the plans of the last two.
 

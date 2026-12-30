@@ -107,6 +107,7 @@ mod one_board;
 mod opening_wholesaler;
 mod order_settlement;
 mod order_tax;
+mod ordered_treasure;
 mod output_market;
 mod overdue_interest;
 mod owned_lots;

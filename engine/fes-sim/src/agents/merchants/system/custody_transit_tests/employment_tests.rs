@@ -126,6 +126,10 @@ impl SentByFacility {
         Self { rig, inputs, cell }
     }
 
+    pub(super) fn cell(&self) -> usize {
+        self.cell
+    }
+
     /// The units that lie in the destination's market.
     pub(super) fn delivered(&self) -> i32 {
         let markets = self.rig.sim.world().get::<MarketStore>();

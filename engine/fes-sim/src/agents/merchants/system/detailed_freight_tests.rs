@@ -1,5 +1,24 @@
 use super::*;
 use crate::stats::Account;
+use crate::testing::requests::make_treasure;
+
+/// Households lay treasure by, so a request for it needs no room on the shelf.
+#[test]
+fn a_full_shelf_takes_ordered_treasure_and_nothing_else() {
+    let mut rig = Rig::new();
+    let (node, good) = (rig.node, rig.good);
+    let markets = rig.sim.context_mut().world.get_mut::<MarketStore>();
+    let cell = markets.try_find_cell(node as usize, good).expect("a shelf");
+    let room = markets.consign_room(cell);
+    assert!(markets.consign_owned(cell, Account::Merchant(0), room));
+    rig.with_job(PACK, 0, false, |job, _| {
+        assert_eq!(job.town_room(node, good, 7), 0);
+    });
+    make_treasure(&mut rig.sim.context_mut().world, good);
+    rig.with_job(PACK, 0, false, |job, _| {
+        assert_eq!(job.town_room(node, good, 7), 7);
+    });
+}
 
 #[test]
 fn only_dispatched_cargo_contributes_to_freight_when_unloaded() {

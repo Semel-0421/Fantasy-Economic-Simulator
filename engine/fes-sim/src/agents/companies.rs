@@ -19,8 +19,10 @@ pub use book::{Companies, Company, CompanyKind, CompanyState, Member};
 
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::groups::{group_start_cash, GroupTable, KIND_PRIVATE_ENTERPRISE, KIND_STOPPED_COMPANY};
+use super::intermediation::partnership::Liability;
 use crate::stats::Account;
 use crate::world::WorldState;
+use fes_core::Fx;
 use fes_data::SimulationConfig;
 use std::collections::BTreeSet;
 
@@ -70,6 +72,27 @@ fn entry(world: &WorldState, group: i32) -> Option<&Company> {
 
 pub(crate) fn is_founded(world: &WorldState, group: i32) -> bool {
     entry(world, group).is_some()
+}
+
+/// NC27. Only living owners who answer beyond their stake raise the bond ceiling.
+pub(crate) fn debt_share(world: &WorldState, config: &SimulationConfig, group: i32) -> Fx {
+    let Some(company) = entry(world, group) else {
+        return config.company_debt_share;
+    };
+    let (mut total, mut unlimited) = (0_i128, 0_i128);
+    for member in &company.members {
+        total += i128::from(member.base);
+        if member.liability == Liability::Unlimited && member.estate_since < 0 {
+            unlimited += i128::from(member.base);
+        }
+    }
+    if unlimited > 0
+        && unlimited * 1000 >= total * i128::from(config.company.unlimited_part_permille)
+    {
+        config.company_debt_share
+    } else {
+        config.limited_debt_share
+    }
 }
 
 pub(crate) fn is_bankrupt(world: &WorldState, group: i32) -> bool {

@@ -646,7 +646,7 @@ impl<'a> Review<'a> {
             rooms.refresh(world, db);
             rooms
         });
-        let room = rooms.room(&db.config, issuer as usize);
+        let room = rooms.room(world, &db.config, issuer as usize);
         let turn = world.get::<SimClock>().turn;
         let offers = &mut self.offers;
         let limit = room.min(offered(offers, world, &db.config, turn, nation, issuer));

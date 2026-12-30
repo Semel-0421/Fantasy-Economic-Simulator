@@ -358,3 +358,109 @@ fn a_stake_is_no_loss_and_no_living_of_a_house() {
     run_alone(&mut TreasureSystem, t.sim.context_mut()).unwrap();
     assert_eq!(t.sim.world().get::<Treasure>().last_outflow[house], 0);
 }
+
+/// Use the command desk as an independent count of the same room as the weekly desk.
+fn room(t: &Town, group: i32) -> i64 {
+    let world = t.sim.world();
+    let db = &t.sim.context().services.database;
+    let expected = fes_sim::commands::bonds::company_room_of(world, db, group);
+    let mut rooms = fes_sim::agents::bond_desk::CompanyRooms::default();
+    rooms.refresh(world, db);
+    assert_eq!(rooms.room(world, &db.config, group as usize), expected);
+    expected
+}
+
+fn borrower(t: &mut Town, kind: CompanyKind, members: Vec<(Account, i64, Liability)>) -> i32 {
+    use crate::common::companies::{plant, Plant};
+    let config = &mut Arc::make_mut(&mut t.sim.context_mut().services.database).config;
+    config.company_debt_share = Fx::from_permille(500);
+    config.limited_debt_share = Fx::from_permille(250);
+    plant(
+        &mut t.sim,
+        t.node,
+        Plant {
+            kind,
+            members,
+            facilities: 1,
+            ..Plant::default()
+        },
+    )
+}
+
+#[test]
+fn a_limited_company_gets_half_the_room_of_a_partnership() {
+    let mut t = town();
+    let [first, second] = fund(&mut t, [1, 1]);
+    let general = borrower(&mut t, General, vec![(first, 1000, Unlimited)]);
+    let limited = borrower(&mut t, LimitedCompany, vec![(second, 1000, Limited)]);
+    let empty = borrower(&mut t, General, vec![]);
+    assert!(room(&t, general) > 0);
+    assert_eq!(room(&t, general), 2 * room(&t, limited));
+    assert_eq!(room(&t, empty), room(&t, limited));
+    let old =
+        t.sim
+            .context_mut()
+            .world
+            .get_mut::<GroupTable>()
+            .add(KIND_COMPANY, t.node, -1, 0, false);
+    crate::common::companies::add_workshop(&mut t.sim, t.node, old, "mill");
+    assert_eq!(room(&t, old), room(&t, general));
+}
+
+#[test]
+fn a_house_with_950_and_a_merchant_with_50_gets_the_lower_room() {
+    use fes_sim::testing::companies::entry_mut;
+    let mut t = town();
+    let [trader] = fund(&mut t, [1]);
+    let house = Noble(t.node);
+    let mixed = borrower(
+        &mut t,
+        LimitedPartnership,
+        vec![(house, 950, Limited), (trader, 50, Unlimited)],
+    );
+    let low = room(&t, mixed);
+    assert!(low > 0);
+    // The original basis decides even after a loss has changed both stakes.
+    let change = |t: &mut Town, base| {
+        let members = &mut entry_mut(&mut t.sim.context_mut().world, mixed).members;
+        members[0].base = 1000 - base;
+        members[1].base = base;
+    };
+    change(&mut t, 249);
+    assert_eq!(room(&t, mixed), low);
+    change(&mut t, 250);
+    assert_eq!(room(&t, mixed), 2 * low);
+    entry_mut(&mut t.sim.context_mut().world, mixed).members[1].estate_since = 0;
+    assert_eq!(room(&t, mixed), low);
+}
+
+#[test]
+fn a_company_over_its_limit_sells_no_new_bond_and_repays_as_agreed() {
+    use fes_sim::agents::credit_system::CreditSystem;
+    use fes_sim::agents::BondTable;
+    use fes_sim::commands::bonds::debt_of;
+    let mut t = town();
+    let house = Noble(t.node);
+    let company = borrower(&mut t, LimitedCompany, vec![(house, 1000, Limited)]);
+    let value = fes_sim::agents::asset_prices::facility_value(
+        &t.sim.context().services.database,
+        t.table(),
+        t.table().count() - 1,
+    );
+    let face = value * 3 / 8;
+    let ctx = t.sim.context_mut();
+    ctx.world.get_mut::<GroupTable>().cash[company as usize] = face / 4;
+    ctx.world.get_mut::<BondTable>().add(company, t.node, face);
+    assert_eq!(room(&t, company), 0);
+    run_alone(&mut CreditSystem::default(), t.sim.context_mut()).unwrap();
+    let world = t.sim.world();
+    let remaining = debt_of(world.get::<BondTable>(), company);
+    assert!(remaining > 0 && remaining < face);
+    assert_eq!(room(&t, company), 0);
+    let records = world
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payer == Group(company) && r.kind == TransferKind::BondRedeem);
+    assert_eq!(records.map(|r| r.amount).sum::<i64>(), face - remaining);
+}

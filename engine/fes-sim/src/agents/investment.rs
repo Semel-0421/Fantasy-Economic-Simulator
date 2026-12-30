@@ -424,7 +424,7 @@ impl Investor<'_> {
         let nation = purses.node_float[groups.node[g] as usize];
         let mut cash = own;
         if config.company_debt_share.raw() > 0 && (nation as usize) < purses.nation_count {
-            let room = self.sys.rooms.room(config, g);
+            let room = self.sys.rooms.room(self.world, config, g);
             let offer = offered(self.offers, self.world, config, self.turn, nation, group);
             cash += room.min(offer);
         }

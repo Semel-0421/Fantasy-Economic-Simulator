@@ -6,6 +6,7 @@ use super::intermediation::agency::{self, ShelfSale};
 use super::labor::LaborState;
 use super::money_ledger::state_account;
 use super::purses::PurseState;
+use super::splendour::{count, Host};
 use crate::context::{Services, SimContext};
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::name_demand::buy_names;
@@ -117,7 +118,17 @@ pub(crate) fn settle_sales(
                 sale.good,
                 sale.quantity,
             );
-            let node = ctx.world.household_account_node(sale.buyer) as usize;
+            let node = ctx.world.household_account_node(sale.buyer);
+            let (db, place) = (&ctx.services.database, Host::Place(node));
+            count(
+                &mut ctx.world,
+                db,
+                place,
+                sale.good,
+                sale.quantity,
+                sale.named,
+            );
+            let node = node as usize;
             let withheld = apportion_tax(sale, &mut local[node], &mut tax[node]);
             if sale.exchange.is_some() {
                 domestic_tax[node] -= withheld;

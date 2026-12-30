@@ -43,11 +43,11 @@ const QUIET: [&str; 4] = [
 
 /// The one maker at work: a member of the guild that receives orders for what it makes, which sells
 /// at its own place and has all it needs.
-struct Works {
-    sim: Simulation,
+pub(crate) struct Works {
+    pub(crate) sim: Simulation,
     f: usize,
-    node: i32,
-    good: i32,
+    pub(crate) node: i32,
+    pub(crate) good: i32,
 }
 
 impl Works {
@@ -56,7 +56,7 @@ impl Works {
     }
 
     /// `is` takes the definitions and the base good.
-    fn making(is: impl Fn(&GameDatabase, i32) -> bool) -> Self {
+    pub(crate) fn making(is: impl Fn(&GameDatabase, i32) -> bool) -> Self {
         let mut sim = posting_sample(&QUIET);
         let (f, node, good) = Self::find(&sim, is);
         let world = &mut sim.context_mut().world;
@@ -151,13 +151,13 @@ impl Works {
     }
 
     /// The households of the place order `units` of the good at `reward`.
-    fn order(&mut self, units: i64, reward: i64) {
+    pub(crate) fn order(&mut self, units: i64, reward: i64) {
         let node = self.node;
         self.order_of(Poster::Town(node), Account::Households(node), units, reward);
     }
 
     /// A week of production and the board in which the maker finishes `made`.
-    fn week_of(&mut self, made: &[(i32, i64)]) {
+    pub(crate) fn week_of(&mut self, made: &[(i32, i64)]) {
         let turn = self.sim.context().turn();
         stage_output(&mut self.sim, self.f, turn, made);
         self.run();

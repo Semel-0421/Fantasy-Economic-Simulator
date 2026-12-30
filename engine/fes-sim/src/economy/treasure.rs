@@ -6,6 +6,7 @@ use super::metals_math::content_mils;
 use super::treasure_demand::{crown_purchases, noble_purchases};
 use super::{read_i64s, write_i64s, HouseholdCash};
 use crate::agents::requests::{poster_for_request_id, Poster};
+use crate::agents::splendour::Splendour;
 use crate::agents::NobleState;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -97,6 +98,11 @@ impl Treasure {
         t
     }
 
+    /// Whether who buys the good lays it by.
+    pub(crate) fn has(&self, good: i32) -> bool {
+        self.items.binary_search(&good).is_ok()
+    }
+
     fn row(&self, h: Holder) -> (&[i64], usize) {
         match h {
             Holder::Households(n) => (&self.household, n as usize),
@@ -165,6 +171,14 @@ pub fn keep(world: &mut WorldState, h: Holder, item: i32, units: i64) {
         assert!(units >= 0 && (!h.keeps_pieces_only() || t.melts[i] != 0));
         t.change(h, i, units);
     }
+}
+
+/// What the holder keeps, at the base prices of the data. What it has put up for sale is not in it.
+pub fn base_worth(world: &WorldState, db: &GameDatabase, h: Holder) -> i64 {
+    let t = world.get::<Treasure>();
+    let kept = t.items.iter().zip(t.stock(h));
+    kept.map(|(&item, units)| units * i64::from(db.good(GoodId(item)).base_price))
+        .sum()
 }
 
 /// The holder's market and the account that owns its lots there.
@@ -402,10 +416,12 @@ fn is_order_of_site(account: Account) -> bool {
     matches!(poster_for_request_id(id), Poster::Site(_))
 }
 
-/// Per house: what it spent this week, by the journal.
+/// Per house: what it spent this week, by the journal, without what a rival made it add (S-j).
 fn noble_outflow(world: &WorldState, houses: usize) -> Vec<i64> {
     let turn = world.get::<SimClock>().turn;
-    let mut out = vec![0; houses];
+    let race = &world.get::<Splendour>().race;
+    let mut out: Vec<i64> = race.iter().map(|paid| -paid).collect();
+    out.resize(houses, 0);
     let week = world.journal.week_records(turn).iter();
     for r in week.filter(|r| !is_saved(r)) {
         if let Account::Noble(n) = r.payer {

@@ -16,6 +16,7 @@ use super::regional_guilds::books::GuildBooks;
 use super::research::{Research, ResearchSystem};
 use super::seeding::{seed_column, seed_money};
 use super::ship::PlayerShip;
+use super::splendour::Splendour;
 use super::start::methods::StartMethods;
 use super::trade_books::TradeBooks;
 use super::{add_finance_and_state_tables, add_securities_tables, add_society_tables};
@@ -132,6 +133,11 @@ fn add_books(b: &mut SimBuilder) -> Result<(), SimError> {
     let swing = super::price_swing::at_start(&b.world);
     let discontent = Discontent::new(b.world.get(), swing);
     b.world.add(discontent)?;
+    let nodes = b.services.get::<NodeTable>();
+    let nations = b.services.get::<NodeBanks>().nation_count(nodes);
+    let groups = b.world.get::<GroupTable>().count();
+    let splendour = Splendour::new(nodes.count(), groups, nations as usize);
+    b.world.add(splendour)?;
     Ok(())
 }
 
@@ -176,6 +182,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::eras::MethodReviewSystem))?;
     b.add_system(Box::new(super::income_tax::IncomeTaxSystem))?;
     b.add_system(Box::new(super::nobles::NobleSystem))?;
+    b.add_system(Box::new(super::splendour::owners::OwnerSystem))?;
     b.add_system(Box::new(super::migration_system::MigrationSystem::default()))?;
     b.add_system(Box::new(
         super::state_projects::StateProjectSystem::default(),

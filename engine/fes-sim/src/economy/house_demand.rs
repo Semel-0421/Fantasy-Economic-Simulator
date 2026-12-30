@@ -1,12 +1,16 @@
-//! What a noble house buys for itself on its own market (dispositions design N1 to N4).
+//! What somebody rich buys for his table on his own market: a noble house (dispositions design N1 to
+//! N4), and whoever is in a race (splendour design SR4).
 use super::markets::{lot_owner_currency, MarketStore};
 use super::name_demand::{Asked, NameShelf};
-use super::settlement::settle_market_purchase;
+use super::settlement::settle_table_purchase;
 use super::treasure::{keep, location, Holder};
 use super::HouseholdState;
-use crate::agents::NobleState;
+use crate::agents::private_banks::fund::coins_of;
+use crate::agents::regional_guilds::names::is_named;
+use crate::agents::splendour::{count, shows_in_use, Host};
 use crate::context::Services;
-use crate::stats::{Account, GoodsRecord};
+use crate::stats::inventory::owner_group;
+use crate::stats::{Account, GoodsRecord, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::{GoodId, QualityGrade, WorldLevel};
@@ -26,35 +30,55 @@ fn class(traits: &GoodTraits) -> usize {
     }
 }
 
-/// The market a house buys on, and what it sees there.
-struct Buyer {
-    house: i32,
-    account: Account,
-    market: usize,
+/// Who has a table laid, on which market, and for how much.
+pub struct Table {
+    pub payer: Account,
+    pub kind: TransferKind,
+    pub host: Host,
+    pub market: usize,
+    pub budget: i64,
+    /// Nothing but what shows once it is used.
+    pub fine_only: bool,
+}
+
+impl Table {
+    /// The ordinary table of a house, still without a budget.
+    pub(crate) fn of_house(world: &WorldState, house: i32) -> Self {
+        let (market, payer) = location(world, Holder::Noble(house));
+        Self {
+            payer,
+            kind: TransferKind::Purchase,
+            host: Host::House(house),
+            market,
+            budget: 0,
+            fine_only: false,
+        }
+    }
+}
+
+/// The table's market, and what its buyer sees there.
+struct Buyer<'a> {
+    table: &'a Table,
     currency: i32,
     turn: i32,
     names: NameShelf,
 }
 
-impl Buyer {
-    fn new(world: &WorldState, services: &Services, house: i32) -> Self {
-        let nodes = services.get::<NodeTable>();
-        let (market, account) = location(world, Holder::Noble(house));
+impl<'a> Buyer<'a> {
+    fn new(world: &WorldState, services: &Services, table: &'a Table) -> Self {
         Self {
-            house,
-            account,
-            market,
-            currency: nodes.continent[market],
+            table,
+            currency: services.get::<NodeTable>().continent[table.market],
             turn: world.get::<SimClock>().turn,
-            names: NameShelf::of(world, services, market),
+            names: NameShelf::of(world, services, table.market),
         }
     }
 
     /// The place whose people it lives among: a king's is his capital.
     fn place(&self, nodes: &NodeTable) -> usize {
-        match nodes.level_of(self.house) {
-            WorldLevel::Village => self.house as usize,
-            _ => self.market,
+        match self.table.host {
+            Host::House(node) if nodes.level_of(node) == WorldLevel::Village => node as usize,
+            _ => self.table.market,
         }
     }
 
@@ -70,9 +94,12 @@ impl Buyer {
             if markets.good_base_demand[id as usize] <= 0 || (class == 2 && !fed) {
                 continue;
             }
-            let priced = |&cell: &usize| markets.price[cell] > 0;
-            let cells = markets.grade_cells(self.market, id).into_iter().rev();
-            let offer: Offer = cells.flatten().filter(priced).collect();
+            let fits = |&cell: &usize| {
+                let is_fine = || shows_in_use(db, markets.cell_good[cell]);
+                markets.price[cell] > 0 && (!self.table.fine_only || is_fine())
+            };
+            let cells = markets.grade_cells(self.table.market, id).into_iter().rev();
+            let offer: Offer = cells.flatten().filter(fits).collect();
             if let Some(&best) = offer.first() {
                 let grade = markets.cell_good[best] - id;
                 wants.push(((class, Reverse(grade), markets.price[best], id), offer));
@@ -84,23 +111,23 @@ impl Buyer {
 
     /// Buys the units of `cell` that `coins` pay for, as far as others offer them, those under a
     /// name first. Returns the coins left.
-    fn take(&self, world: &mut WorldState, nodes: &NodeTable, cell: usize, coins: i64) -> i64 {
+    fn take(&self, world: &mut WorldState, services: &Services, cell: usize, coins: i64) -> i64 {
         let markets = world.get::<MarketStore>();
         let price = i64::from(markets.price[cell]);
         let good = GoodId(markets.cell_good[cell]).base_index();
         let mut left = coins;
         for named in self.names.of_good(good) {
             let asked = Asked::named(price, named.premium);
-            left = self.take_lots(world, nodes, (cell, Some(named.name)), (asked, left));
+            left = self.take_lots(world, services, (cell, Some(named.name)), (asked, left));
         }
-        self.take_lots(world, nodes, (cell, None), (Asked::plain(price), left))
+        self.take_lots(world, services, (cell, None), (Asked::plain(price), left))
     }
 
     /// `take` of the lots of a cell under one name, or under none.
     fn take_lots(
         &self,
         world: &mut WorldState,
-        nodes: &NodeTable,
+        services: &Services,
         (cell, name): (usize, Option<u16>),
         (asked, coins): (Asked, i64),
     ) -> i64 {
@@ -110,9 +137,12 @@ impl Buyer {
         if units == 0 {
             return coins;
         }
-        let lots = markets.quote_open_lots(cell, self.account, units, |lot| {
+        let nodes = services.get::<NodeTable>();
+        let firm = owner_group(world, self.table.payer);
+        let lots = markets.quote_open_lots(cell, self.table.payer, units, |lot| {
             lot.mark.map(|mark| mark.name) == name
                 && lot_owner_currency(world, nodes, lot.owner) == Some(self.currency)
+                && (firm.is_none() || owner_group(world, lot.owner) != firm)
         });
         if lots.is_empty() {
             return coins;
@@ -123,30 +153,43 @@ impl Buyer {
             let qty = i64::from(lot.units);
             let goods = GoodsRecord {
                 seller: lot.owner,
-                buyer: self.account,
+                buyer: self.table.payer,
                 good,
                 qty,
                 value: asked.worth(qty),
                 turn: self.turn,
             };
-            settle_market_purchase(world, cell, goods, lot);
-            keep(world, Holder::Noble(self.house), good, qty);
+            settle_table_purchase(world, cell, self.table.kind, goods, lot);
+            if let Host::House(house) = self.table.host {
+                keep(world, Holder::Noble(house), good, qty);
+            }
+            let named = is_named(world, lot.mark);
+            count(world, &services.database, self.table.host, good, qty, named);
             left -= goods.value;
         }
         left
     }
 }
 
-/// Spends up to `budget` of what the house's purse holds, an equal part on each good it wants, and
+/// `buy_for_table` for a house's ordinary table.
+pub fn buy_for_house(world: &mut WorldState, services: &Services, house: i32, budget: i64) -> i64 {
+    let table = Table {
+        budget,
+        ..Table::of_house(world, house)
+    };
+    buy_for_table(world, services, &table)
+}
+
+/// Spends up to the budget of what the purse holds, an equal part on each good it wants, and
 /// returns the coins paid. A rest that buys no unit of the best grade goes on to the next good. One
 /// that would is unmet demand: it leaves a bid, and the coins stay in the purse.
-pub fn buy_for_house(world: &mut WorldState, services: &Services, house: i32, budget: i64) -> i64 {
-    let budget = budget.min(world.get::<NobleState>().cash[house as usize]);
+pub fn buy_for_table(world: &mut WorldState, services: &Services, table: &Table) -> i64 {
+    let budget = table.budget.min(coins_of(world, table.payer));
     if budget <= 0 {
         return 0;
     }
     let nodes = services.get::<NodeTable>();
-    let buyer = Buyer::new(world, services, house);
+    let buyer = Buyer::new(world, services, table);
     let wants = buyer.wants(world, &services.database, buyer.place(nodes));
     let Some(part) = budget.checked_div(wants.len() as i64) else {
         return 0;
@@ -157,7 +200,7 @@ pub fn buy_for_house(world: &mut WorldState, services: &Services, house: i32, bu
         let coins = part + std::mem::take(&mut carried);
         let mut left = coins;
         for &cell in &offer {
-            left = buyer.take(world, nodes, cell, left);
+            left = buyer.take(world, services, cell, left);
         }
         paid += coins - left;
         let markets = world.get_mut::<MarketStore>();

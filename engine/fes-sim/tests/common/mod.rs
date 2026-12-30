@@ -37,6 +37,7 @@ pub mod research;
 pub mod seasons;
 pub mod shared_world;
 pub mod sovereign_lots;
+pub mod splendour;
 pub mod trade_market;
 pub mod trails;
 

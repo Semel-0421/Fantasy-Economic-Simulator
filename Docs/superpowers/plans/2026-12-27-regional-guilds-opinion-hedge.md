@@ -238,7 +238,7 @@ pub fn order_coins(cash: i64, desired: i64, permille: i64) -> i64;      // (cash
 pub fn split_back(coins: i64, purse_part: i64, account: i64) -> (i64, i64); // households, lord (Q-g)
 ```
 
-- Every good with a base demand counts, in the lowest grade its market carries. [Lead 12-30] Of the grades the market carries it is the lowest that a recipe makes; where nobody makes any of them, the lowest. Test, weeks and wanted amount (four weeks of the gap less what is on order) are today's.
+- Every good with a base demand counts, in the lowest grade its market carries. [Lead 12-30] Of the grades the market carries it is the lowest that a recipe makes; where nobody makes any of them, the lowest. Test, weeks and wanted amount (four weeks of the gap less what is on order) are today's. [Lead 12-30] Of a treasure item the wanted amount is one week of the gap less what is on order, and what is delivered joins the treasure of the households (4m W2): it is not used up, so four weeks ordered again every week would buy more than they demand.
 - Order of a place's wants: necessities, then the larger gap as a share of the wish, then the lower good. Slots by Q-h. A top-up of an open entry needs no slot.
 - Payer: the purse of `household_account_node(node)` up to what is left of `order_coins` this week; for a necessity the lord adds the rest as he pays today. The same order pays rises and top-ups of R3.
 - Refunds go back in the two parts. When the house no longer holds the place, its part goes where its refund goes today.

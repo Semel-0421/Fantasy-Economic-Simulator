@@ -7,6 +7,7 @@ pub mod eras;
 pub mod merchant_exits;
 pub mod names;
 pub mod requests;
+pub mod wishes;
 
 /// Whether the merchant row rests after a bankruptcy and takes no new business.
 pub fn is_dormant(world: &WorldState, row: i32) -> bool {

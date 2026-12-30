@@ -4,6 +4,7 @@
 use super::{lots::Lot, settle, Request, RequestBoard};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::player::PlayerState;
+use crate::agents::splendour::count_homes;
 use crate::context::Services;
 use crate::stats::{record_goods, Account, GoodsRecord, TransferKind};
 use crate::world::WorldState;
@@ -76,17 +77,22 @@ pub fn deliver_player_lot(world: &mut WorldState, services: &Services, turn: i32
         back,
         TransferKind::Withdraw,
     );
+    let buyer = settle::poster_account(world, q.poster, q.payer);
     record_goods(
         world,
         GoodsRecord {
             seller: player,
-            buyer: settle::poster_account(world, q.poster, q.payer),
+            buyer,
             good: q.good,
             qty: delivery.units,
             value,
             turn,
         },
     );
+    for lot in &sold {
+        let bought = (q.good, i64::from(lot.units));
+        count_homes(world, &services.database, buyer, bought, lot.mark);
+    }
     if delivery.coins > 0 {
         world
             .journal

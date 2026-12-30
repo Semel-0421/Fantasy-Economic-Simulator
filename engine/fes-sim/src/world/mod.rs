@@ -22,8 +22,8 @@ pub mod works;
 
 use crate::agents::{
     dispositions::Dispositions, eras::TradeState, local_rule::LocalRule,
-    regional_guilds::books::books_are_sound, trade_books::TradeBooks, AgentTable, CargoTable,
-    ContractTable, FacilityTable, GroupTable, PlayerState, PurseState,
+    regional_guilds::books::books_are_sound, splendour::Splendour, trade_books::TradeBooks,
+    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState, PurseState,
 };
 use crate::economy::mining_rights::MiningRights;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
@@ -732,6 +732,14 @@ impl WorldState {
         }
         if !books_are_sound(self) {
             return Err(SimError::Invalid("invalid saved orders of a guild".into()));
+        }
+        let shows = self
+            .try_get::<Splendour>()
+            .zip(self.try_get::<GroupTable>());
+        if shows.is_some_and(|(shows, groups)| !shows.owners_are_sound(groups)) {
+            return Err(SimError::Invalid(
+                "invalid saved splendour of a group".into(),
+            ));
         }
         let types = self.try_get::<Dispositions>();
         match types.zip(self.try_get::<GroupTable>()) {

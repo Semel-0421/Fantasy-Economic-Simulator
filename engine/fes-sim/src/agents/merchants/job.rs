@@ -16,6 +16,7 @@ use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::InputStore;
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::{adjust_acquisition_tax_basis, inventory_sale_cost};
+use crate::economy::treasure::Treasure;
 use crate::probe::Counter;
 use crate::stats::Account;
 use crate::world::{Levy, RoadDistances, RouteTable};
@@ -126,6 +127,7 @@ pub struct JobPlaces<'a> {
     pub cell_count: &'a [i32],
     pub cell_good: &'a [i32],
     pub good_usual_price: &'a [i32],
+    pub treasure: &'a Treasure,
     pub good_weight: &'a [i32],
     pub good_size: &'a [i32],
     pub good_category: &'a [i32],
@@ -237,9 +239,13 @@ pub struct JobState {
     pub journal: crate::stats::Journal,
     pub tolls_taken: TollsTaken,
     pub household_deliveries: Vec<(i32, i32, i64)>,
+    /// What households bought of the rows: good and lot.
+    pub(super) home_goods: Vec<(Account, i32, CargoLot)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
     /// Cell, the household's units there before, and the units a town request brought.
     pub(super) town_deliveries: Vec<(usize, i64, i64)>,
+    /// Town, good and units of the treasure a request brought.
+    pub(super) treasure_deliveries: Vec<(i32, i32, i64)>,
     /// Site, good and units.
     pub(super) site_deliveries: Vec<(i32, i32, i64)>,
     pub(super) cargo_losses: Vec<(crate::stats::losses::CarryingLossKey, CargoLot)>,

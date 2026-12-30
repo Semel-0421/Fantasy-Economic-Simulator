@@ -18,6 +18,7 @@ use crate::agents::local_rule::toll::count_toll;
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::regional_guilds::names::law::proves_origin;
 use crate::agents::requests::{request_id, settle::poster_account, Poster, Request, RequestBoard};
+use crate::agents::splendour::record_shown_goods;
 use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState};
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
@@ -25,9 +26,7 @@ use crate::economy::settlement::{adjust_acquisition_tax_basis, note_inventory_sa
 use crate::economy::sovereign_sales::sovereign_sale_paid;
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
-use crate::stats::{
-    record_goods, transfer_from_buffer, Account, GoodsRecord, Record, TransferKind,
-};
+use crate::stats::{transfer_from_buffer, Account, GoodsRecord, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable, NodeTolls, RoadDistances, RouteTable, WorldState};
 use fes_core::{Fx, QualityGrade, SimDetail};
 use std::mem::take;
@@ -411,7 +410,7 @@ impl Fill<'_> {
             w.journal
                 .record_consignment_sale(market_node, goods, proceeds, 0);
             note_inventory_sale_cost(w, goods, continent, fill.basis);
-            record_goods(w, goods);
+            record_shown_goods(w, &self.ctx.services.database, goods, fill.mark);
             if matches!(seller, Account::Player(_)) && value > 0 {
                 w.journal
                     .note_player_sale_costs([(units, fill.sale_cost())]);

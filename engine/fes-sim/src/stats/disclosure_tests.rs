@@ -192,6 +192,15 @@ fn storage_fees_owed_lower_the_debtors_equity_and_never_add_up() {
 
 #[test]
 fn sale_to_the_crown_counts_in_the_closing_weeks_sales() {
+    closes_with_a_sale(TransferKind::MetalPurchase);
+}
+
+#[test]
+fn sale_to_an_owner_counts_in_the_closing_weeks_sales() {
+    closes_with_a_sale(TransferKind::OwnerConsumption);
+}
+
+fn closes_with_a_sale(kind: TransferKind) {
     let mut sim = fixture();
     let ctx = sim.context_mut();
     let nodes = ctx.services.get::<NodeTable>();
@@ -206,7 +215,6 @@ fn sale_to_the_crown_counts_in_the_closing_weeks_sales() {
         .fill(1000);
     world.journal.clear();
     world.get_mut::<crate::SimClock>().turn = crate::clock::WEEKS_PER_QUARTER - 1;
-    let kind = TransferKind::MetalPurchase;
     let paid = crate::stats::transfer(world, crown, Account::Group(0), 100, kind);
     assert_eq!(paid, 100);
     crate::pipeline::finish_turn(ctx).unwrap();

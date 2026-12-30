@@ -652,7 +652,7 @@ fn no_goods_come_from_nowhere() {
 }
 
 /// The selected rows are identical idle groups at `source`; every other group stands still.
-fn idle_groups(sim: &mut Simulation, idle: &[usize], source: i32) {
+pub(crate) fn idle_groups(sim: &mut Simulation, idle: &[usize], source: i32) {
     let w = &mut sim.context_mut().world;
     let agents = w.get_mut::<AgentTable>();
     let first = idle[0];

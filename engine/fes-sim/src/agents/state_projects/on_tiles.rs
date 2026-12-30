@@ -6,8 +6,8 @@ use crate::world::{SettlementLand, TileRoads, WorkHolder};
 use fes_data::{RoadGrade, TileTerrain};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The tiles of one nation without a settlement, farmland or mine, by the place whose land they
-/// are. In a place the tiles of a region come before the crown waste, the nearest first.
+/// The tiles of one nation without a settlement or a work that takes its tile, by the place whose
+/// land they are. In a place the tiles of a region come before the crown waste, the nearest first.
 pub(crate) struct FreeLand<'a> {
     ground: TileGround<'a>,
     db: &'a GameDatabase,
@@ -25,7 +25,8 @@ impl<'a> FreeLand<'a> {
         let land = services.get::<SettlementLand>();
         let holder = ground.banks.nation_node(ground.nodes, nation);
         let works = world.get::<TileWorks>().iter();
-        let works = works.filter(|w| w.kind.is_on_land()).flat_map(|w| &w.tiles);
+        let works = works.filter(|w| w.kind.takes_a_tile());
+        let works = works.flat_map(|w| &w.tiles);
         let on_land = |p: &&StateProject| matches!(p.kind, kind::FARMLAND | kind::MINE);
         let projects = &world.get::<DevelopmentState>().projects;
         let planned = projects.iter().filter(on_land);
@@ -57,6 +58,10 @@ impl<'a> FreeLand<'a> {
             db: &services.database,
             by_place,
         })
+    }
+
+    pub fn tiles(&self) -> impl Iterator<Item = u32> + '_ {
+        self.by_place.values().flatten().copied()
     }
 
     /// The tile that a facility of this type takes; `None` when none fits. Without tiles, no tile.

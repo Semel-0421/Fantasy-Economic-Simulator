@@ -2,6 +2,7 @@
 //! and whether loaded works fit the projects and the land.
 #[cfg(test)]
 pub(crate) mod samples;
+use super::buildings;
 use super::development::{DevelopmentState, StateProject};
 use super::places::project_kind;
 use super::NobleState;
@@ -81,6 +82,7 @@ impl StateProject {
             WorkKind::Harbour => project_kind::HARBOR,
             WorkKind::Highway => project_kind::HIGHWAY,
             WorkKind::Road | WorkKind::Paving => project_kind::ROAD,
+            _ => return false,
         };
         self.kind == kind
             && work.holder == WorkHolder::Nation(self.nation)
@@ -100,6 +102,7 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         && levels_fit(works, development)
         && projects_fit(works, development, ground.tiles.terrain.len())
         && houses_fit(works, ctx.world.get::<NobleState>(), ground.nodes)
+        && buildings::fit(works, &ctx.services)
         && sites_fit(works, &ctx.services, &ground);
     fits.then_some(())
         .ok_or_else(|| SimError::Invalid("Saved works do not fit the tiles.".into()))
@@ -131,7 +134,7 @@ fn levels_fit(works: &TileWorks, development: &DevelopmentState) -> bool {
     })
 }
 
-/// A house builds roads and farmland at its place, one work at a time and week by week.
+/// A house builds at its place, one work at a time and week by week.
 fn houses_fit(works: &TileWorks, nobles: &NobleState, nodes: &NodeTable) -> bool {
     let seats: BTreeMap<i32, i32> = nobles
         .houses(nodes)
@@ -142,8 +145,11 @@ fn houses_fit(works: &TileWorks, nobles: &NobleState, nodes: &NodeTable) -> bool
         let WorkHolder::House(house) = work.holder else {
             return true;
         };
+        let is_of_house = |kind: WorkKind| {
+            matches!(kind, WorkKind::Farmland | WorkKind::Paving) || kind.is_building()
+        };
         seats.get(&house) == Some(&work.from)
-            && matches!(work.kind, WorkKind::Farmland | WorkKind::Paving)
+            && is_of_house(work.kind)
             && (work.finished || work.site.is_some() && builders.insert(house))
     })
 }

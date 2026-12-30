@@ -195,5 +195,5 @@ fn a_free_village_counts_like_a_city() {
     land.close(QUARTER_END);
     let figure = land.figure(VILLAGE);
     assert_eq!(figure, 1_000 - (1_000 - 60) / 4);
-    assert_eq!(collected_there(&land), collected(1_000, figure, 500));
+    assert_eq!(collected_there(&land), collected(1_000, figure, 500, 0));
 }

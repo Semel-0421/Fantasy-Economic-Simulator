@@ -4,6 +4,7 @@
 use super::seed::SeedSite;
 use crate::agents::{DevelopmentState, FacilityTable};
 use crate::context::Services;
+use crate::economy::mining_rights::METAL_KEYS;
 use crate::economy::{MarketFlows, MarketStore};
 use crate::type_map::{IntMap, IntSet};
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
@@ -11,6 +12,11 @@ use fes_core::{Fx, GoodId, IndustryTier, QualityGrade};
 use fes_data::database::GameDatabase;
 use fes_data::defs::{AidKind, RecipeDef, RecipeLine};
 use std::borrow::Cow;
+
+/// Specialty and aid may upgrade a coin metal, but the owner's research cannot.
+pub(crate) fn quality_applies(db: &GameDatabase, good: GoodId) -> bool {
+    db.last_era() > 1 && !METAL_KEYS.contains(&db.good(good).base_key.as_str())
+}
 
 /// `Lines::is_input` of a required input.
 pub const INPUT_LINE: u8 = 1;
@@ -106,8 +112,8 @@ pub struct Lines {
     pub is_input: Vec<u8>,
     /// Raw Fx: specialty and land multiplier (outputs only; one otherwise).
     pub output_mul: Vec<i64>,
-    /// The one-grade-higher good, its cell and modifier, or -1: on a specialty node, and for
-    /// every output of a recipe with a quality aid.
+    /// The next grade, cell and modifier, or -1. Specialties and quality aids use it in
+    /// every world, and other non-metal outputs can use it where research is available.
     pub up_good: Vec<i32>,
     pub up_cell: Vec<i32>,
     pub up_modifier: Vec<i32>,
@@ -459,7 +465,8 @@ impl Builder<'_> {
             self.out.specialty.push(u8::from(specialty));
             self.out.aid_kind.push(kind);
             let quality = !is_input && kind == AID_QUALITY;
-            self.add_upgrade(node, line.good, specialty || quality);
+            let research = !is_input && quality_applies(self.db, line.good);
+            self.add_upgrade(node, line.good, specialty || quality || research);
         }
     }
 

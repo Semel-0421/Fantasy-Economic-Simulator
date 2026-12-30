@@ -181,6 +181,7 @@ mod requests_town;
 mod research_abroad;
 mod research_choice;
 mod research_houses;
+mod research_quality;
 mod research_rights;
 mod research_state;
 mod road_distance;

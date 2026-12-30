@@ -354,7 +354,8 @@ fn the_player_starts_what_the_nation_can_work_on() {
         (start(node(tools), 3), "no such term"),
         (start(node(food), 1), "open abroad alone"),
         (start(node(u8::MAX), 1), "no such node"),
-        (start(Aim::Quality(0), 1), "not before Task 18"),
+        (start(Aim::Quality(-1), 1), "negative trade"),
+        (start(Aim::Quality(i32::MAX), 1), "unknown trade"),
         (STOP, "nothing runs"),
     ] {
         assert!(lab.refuses(&command), "{why}");
@@ -379,7 +380,13 @@ fn at_era_one_alone_there_is_no_research() {
     };
     let company = lab.players_company();
     lab.fund(company, PLENTY);
-    for command in [FOUND, RAISE, start(Aim::Node(0), 1), STOP] {
+    for command in [
+        FOUND,
+        RAISE,
+        start(Aim::Node(0), 1),
+        start(Aim::Quality(0), 1),
+        STOP,
+    ] {
         assert!(lab.refuses(&command), "{command:?}");
     }
     lab.week();

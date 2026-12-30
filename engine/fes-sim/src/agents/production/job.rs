@@ -99,6 +99,8 @@ pub struct ProductionJob<'a> {
     pub facility_node: &'a [i32],
     pub facility_owner: &'a [i32],
     pub facility_group: &'a [i32],
+    /// The current owner's share of output raised one grade, in permille.
+    pub facility_quality: &'a [i64],
     pub facility_base_wage: &'a [i64],
     pub facility_level: &'a [i32],
     pub facility_efficiency: &'a [i64],

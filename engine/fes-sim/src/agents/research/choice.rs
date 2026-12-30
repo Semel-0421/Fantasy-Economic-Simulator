@@ -1,16 +1,23 @@
 //! What an owner puts a research house to work on: once a year it looks for what brings most for
 //! its coins (era change R8).
 use super::houses::TERMS;
-use super::{price_of, Aim, Giver, House, NewHouse, Project, Research};
+use super::{price_of, Aim, Giver, House, NewHouse, Project, QualityLevels, Research};
 use crate::agents::companies::{keeps_out, reserve_of};
 use crate::agents::eras::{gain_of_node, usual_week, Habit, MethodShares};
 use crate::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
+use crate::agents::investment::output_scale;
 use crate::agents::private_banks::postal::nation_at;
+use crate::agents::production::{
+    lines::{quality_applies, Lines},
+    lines_cache::shared_lines,
+};
 use crate::agents::{FacilityTable, GroupTable};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
+use crate::economy::MarketStore;
 use crate::stats::Account;
 use crate::world::{NodeBanks, WorldState};
+use fes_core::{Fx, GoodId};
 use fes_data::config::ResearchRules;
 use fes_data::defs::FacilityDef;
 use fes_data::research::TechId;
@@ -141,8 +148,8 @@ impl<'a> Owner<'a> {
         &self.services.database.facilities[def as usize]
     }
 
-    /// The nodes it may work on, can still give most for and has an eye for.
-    fn prospects(&self, shares: &MethodShares) -> Vec<Prospect> {
+    /// Nodes it can still lead and quality gains in its own trades.
+    fn prospects(&self, shares: &MethodShares, lines: &Lines) -> Vec<Prospect> {
         let db = &self.services.database;
         let own_trades = || self.workshops.iter().filter_map(|&f| db.trade(self.def(f)));
         let own: BTreeSet<i32> = own_trades().collect();
@@ -155,7 +162,61 @@ impl<'a> Owner<'a> {
         let nodes = db.techs().iter().enumerate();
         let nodes = nodes.filter(|(_, node)| looks_at(node.trade));
         let found = nodes.filter_map(|(tech, _)| self.node(shares, tech as TechId));
-        found.collect()
+        found
+            .chain(own.iter().filter_map(|&trade| self.quality(lines, trade)))
+            .collect()
+    }
+
+    fn quality(&self, lines: &Lines, trade: i32) -> Option<Prospect> {
+        let db = &self.services.database;
+        let research = self.world.get::<Research>();
+        let q = &research.quality;
+        let home = super::at_home(self.world, self.group);
+        let missing = q.missing(db, &research.tree, home, trade);
+        if missing == 0 {
+            return None;
+        }
+        let delta =
+            QualityLevels::limit(db, &research.tree, home.1, trade) - q.permille(self.group, trade);
+        let mut gain = 0i128;
+        for &f in &self.workshops {
+            if db.trade(self.def(f)) == Some(trade) {
+                gain += self.upgrade_gain(lines, f);
+            }
+        }
+        if gain <= 0 {
+            return None;
+        }
+        let a_week = self.rules().points_a_week * self.level;
+        let a_year = gain * i128::from(delta) * i128::from(YEAR) / 1000;
+        Some(Prospect {
+            aim: Aim::Quality(trade),
+            a_year: i64::try_from(a_year).unwrap_or(i64::MAX),
+            cost: price_of(self.rules(), missing).saturating_add(self.site.cost()),
+            weeks: 1 + (missing - 1) / a_week,
+        })
+    }
+
+    /// Each grade uses the same market and haul as the line that would sell it.
+    fn upgrade_gain(&self, lines: &Lines, f: usize) -> i128 {
+        let level = self.world.get::<FacilityTable>().level[f];
+        let scale = output_scale(level, &self.services.database.config);
+        let prices = &self.world.get::<MarketStore>().price;
+        let price = |cell: i32, haul: i32| i64::from(prices[cell as usize]) - i64::from(haul);
+        let outputs = lines.start[f]..lines.start[f + 1];
+        outputs
+            .filter(|&k| lines.is_input[k] == 0 && lines.cell[k] >= 0 && lines.up_cell[k] >= 0)
+            .filter(|&k| quality_applies(&self.services.database, GoodId(lines.good[k])))
+            .map(|k| {
+                let extra =
+                    price(lines.up_cell[k], lines.up_haul[k]) - price(lines.cell[k], lines.haul[k]);
+                let units = Fx::mul_int_raw(
+                    scale.mul_int(i64::from(lines.quantity[k])),
+                    lines.output_mul[k],
+                );
+                i128::from(units) * i128::from(extra.max(0))
+            })
+            .sum()
     }
 
     /// `None` where the nation cannot work on the node, or another giver stays ahead.
@@ -200,9 +261,9 @@ impl<'a> Owner<'a> {
 
     /// What brings most for a coin, if it is worth it and the owner can pay a year of it, and the
     /// house, from what it holds above its reserve.
-    fn choose(&self, shares: &MethodShares) -> Option<Project> {
+    fn choose(&self, shares: &MethodShares, lines: &Lines) -> Option<Project> {
         let better = |a: Prospect, b: Prospect| if b.better_than(&a) { b } else { a };
-        let best = self.prospects(shares).into_iter().reduce(better)?;
+        let best = self.prospects(shares, lines).into_iter().reduce(better)?;
         let held = Account::Group(self.group).spendable(self.world)?;
         let reserve = reserve_of(self.world, &self.services.database.config, self.group);
         let spare = held - reserve - self.site.cost();
@@ -234,10 +295,15 @@ pub(super) fn owners_choose(ctx: &mut SimContext) {
     let turn = ctx.turn();
     let groups = 0..ctx.world.get::<GroupTable>().count() as i32;
     let looking = groups.filter(|&group| looks(&ctx.world, group, turn));
-    for group in looking.collect::<Vec<_>>() {
+    let looking = looking.collect::<Vec<_>>();
+    if looking.is_empty() {
+        return;
+    }
+    let lines = shared_lines(ctx);
+    for group in looking {
         let shares = MethodShares::of_week(ctx);
         let found = Owner::of(&ctx.world, &ctx.services, group).and_then(|owner| {
-            let project = owner.choose(&shares)?;
+            let project = owner.choose(&shares, &lines)?;
             Some((owner.site, project))
         });
         if let Some((site, project)) = found {

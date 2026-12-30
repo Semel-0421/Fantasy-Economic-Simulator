@@ -13,6 +13,7 @@ use crate::world::{NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::IndustryTier;
 use fes_data::config::ResearchRules;
+use fes_data::database::GameDatabase;
 use fes_data::research::TechId;
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
@@ -117,6 +118,41 @@ impl House {
     }
 
     /// The owner pays the upkeep as far as it can, then the project, a week whole or not at all.
+    /// Returns the trade if this house reached the owner's limit.
+    fn research_week(
+        &mut self,
+        world: &mut WorldState,
+        db: &GameDatabase,
+        owner: i32,
+        turn: i32,
+    ) -> Option<i32> {
+        let home = super::at_home(world, owner);
+        let research = world.get::<Research>();
+        if let Some(Aim::Quality(trade)) = self.project.as_ref().map(|p| p.aim) {
+            if !research.quality.can_learn(db, &research.tree, home, trade) {
+                self.end_project(turn);
+            }
+        }
+        let (aim, points) = self.week(world, &db.config, owner, turn)?;
+        match aim {
+            Aim::Node(tech) => {
+                let nation = nation_at(world, self.node);
+                world
+                    .get_mut::<Research>()
+                    .tree
+                    .give(nation, tech, Giver::Group(owner), points);
+                None
+            }
+            Aim::Quality(trade) => {
+                let research = world.get_mut::<Research>();
+                research
+                    .quality
+                    .learn(db, &research.tree, home, trade, points)
+                    .then_some(trade)
+            }
+        }
+    }
+
     /// Gives what was worked on and its points.
     fn week(
         &mut self,
@@ -257,15 +293,23 @@ impl ResearchHouses {
         world.get_mut::<Research>().houses = houses;
     }
 
-    /// The week of every house; the points go into the bars.
-    pub(super) fn work(world: &mut WorldState, config: &SimulationConfig, turn: i32) {
+    /// An earlier house may already have brought its owner to the limit this week.
+    pub(super) fn work(world: &mut WorldState, db: &GameDatabase, turn: i32) {
+        let mut finished = Vec::new();
         Self::each(world, |world, owner, house| {
-            let nation = nation_at(world, house.node);
-            if let Some((Aim::Node(tech), points)) = house.week(world, config, owner, turn) {
-                let tree = &mut world.get_mut::<Research>().tree;
-                tree.give(nation, tech, Giver::Group(owner), points);
+            if let Some(trade) = house.research_week(world, db, owner, turn) {
+                finished.push((owner, trade));
             }
         });
+        // Earlier houses may have contributed to the same limit this week.
+        let rows = &mut world.get_mut::<Research>().houses.rows;
+        for (owner, trade) in finished {
+            let houses = rows.range_mut((owner, 0)..=(owner, u8::MAX));
+            let goal = Some(Aim::Quality(trade));
+            for (_, house) in houses.filter(|(_, h)| h.project.as_ref().map(|p| p.aim) == goal) {
+                house.end_project(turn);
+            }
+        }
     }
 
     /// Ends every project on the node in `nation`.

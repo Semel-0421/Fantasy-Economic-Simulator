@@ -4,7 +4,8 @@
 use super::change::changes_at;
 use crate::agents::production::first_costs::FirstCosts;
 use crate::agents::production::seed::SeedSite;
-use crate::agents::research::usable;
+use crate::agents::recipe_profit::Terms;
+use crate::agents::research::{terms_of, usable, Dues};
 use crate::agents::FacilityTable;
 use crate::clock::SimClock;
 use crate::context::Services;
@@ -72,12 +73,22 @@ impl<'a> NewWorkshop<'a> {
         }
     }
 
+    fn nation(&self) -> i32 {
+        let banks = self.services.get::<NodeBanks>();
+        banks.nation_of(self.services.get(), self.node)
+    }
+
     /// The methods its founder may use there, oldest first.
     pub fn methods(&self) -> Vec<Method> {
-        let banks = self.services.get::<NodeBanks>();
-        let nation = banks.nation_of(self.services.get(), self.node);
-        let open = usable(self.world, self.db, self.def, self.founder.group(), nation);
+        let (group, nation) = (self.founder.group(), self.nation());
+        let open = usable(self.world, self.db, self.def, group, nation);
         open.into_iter().map(|(method, _)| method).collect()
+    }
+
+    /// What its founder counts on by `method`.
+    pub fn terms(&self, method: Method) -> Terms {
+        let owner = (self.founder.group(), self.nation());
+        terms_of(Dues::of(self.world, self.db, (self.def, method.era), owner))
     }
 
     /// What it buys for `method` before its first week; `None` when that is not to be had.

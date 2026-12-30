@@ -527,7 +527,12 @@ fn deduction(kind: TransferKind) -> Option<TaxEntryKind> {
     use TaxEntryKind as E;
     use TransferKind as T;
     Some(match kind {
-        T::RouteFee | T::Fee | T::MarketCommission | T::AgencyCommission | T::MakersPart => E::Fee,
+        T::RouteFee
+        | T::Fee
+        | T::MarketCommission
+        | T::AgencyCommission
+        | T::MakersPart
+        | T::Royalty => E::Fee,
         T::EscortFee => E::Escort,
         T::Premium => E::InsurancePremium,
         T::Upkeep => E::Upkeep,

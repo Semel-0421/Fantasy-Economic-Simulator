@@ -200,6 +200,7 @@ fn is_running_cost(kind: TransferKind) -> bool {
             | AgencyCommission
             | FxFee
             | MakersPart
+            | Royalty
             | CarriageFreight
             | Upkeep
             | Interest

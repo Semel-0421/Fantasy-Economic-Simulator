@@ -33,6 +33,7 @@ pub mod opening_ledger;
 pub mod place;
 pub mod pressed;
 pub mod price_gap;
+pub mod research;
 pub mod seasons;
 pub mod shared_world;
 pub mod sovereign_lots;

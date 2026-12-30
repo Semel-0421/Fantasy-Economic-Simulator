@@ -11,6 +11,7 @@ use crate::agents::intermediation::partnership::rig::{Firm, OPENING};
 use crate::agents::intermediation::tax::{TaxEntryKind, TaxJurisdictionPeriod};
 use crate::agents::intermediation::TaxRegime;
 use crate::agents::{AgentTable, BankState, FacilityTable, GroupTable};
+use crate::economy::settlement::across::{CoinRoute, Exact};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::world::node_currency;
 use fes_core::WorldLevel;
@@ -136,6 +137,27 @@ fn the_fee_of_a_late_toll_is_deducted_in_the_next_week() {
 fn the_fee_of_a_late_severance_tax_is_deducted_in_the_next_week() {
     let books = Abroad::paid_and_deducted(DebtKind::SeveranceTax);
     assert_eq!(books, (vec![4], vec![(2, 4)]));
+}
+
+/// The use of a right abroad (era change R14), bought once the books of the week are read.
+#[test]
+fn the_fee_of_a_royalty_abroad_is_deducted_in_the_next_week() {
+    let mut abroad = Abroad::owes(DebtKind::Toll, 40);
+    let seller = abroad.0.table_mut().intermediation.debts.remove(0).creditor;
+    let ends = (Account::Group(abroad.0.company), seller);
+    abroad.finish_week(1);
+    let ctx = abroad.0.ctx_mut();
+    let (nodes, mut config) = (
+        ctx.services.get::<NodeTable>(),
+        ctx.services.database.config.clone(),
+    );
+    config.exchange_fee = Fx::from_permille(FEE_PERMILLE);
+    let route = CoinRoute::between(&ctx.world, (nodes, &config), ends).unwrap();
+    let fill = route.pay(&mut ctx.world, (40, TransferKind::Royalty), Exact::Whole);
+    assert_eq!((fill.source, fill.destination, fill.fee), (40, 40, 4));
+    abroad.finish_week(2);
+    abroad.finish_week(3);
+    assert_eq!(abroad.fees_deducted(), [(2, 4)]);
 }
 
 #[test]

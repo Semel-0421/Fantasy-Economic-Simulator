@@ -57,6 +57,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (OwnerConsumption, "소유주 과시 소비", Ordinary),
     (RouteFee, "운송 경로 이용료", Ordinary),
     (MakersPart, "이름난 상품의 생산자 몫", Ordinary),
+    (Royalty, "기술 사용료", Ordinary),
     (EscortFee, "호위비", Ordinary),
     (MarketCommission, "위탁 판매 수수료", Ordinary),
     (StorageFee, "보관료", Ordinary),

@@ -348,7 +348,7 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::CompanyTax
         | K::CompanyTaxDistribution => ReceiptClass::Tax,
         K::Transfer if matches!(payer, Account::CompanyTaxHold(_)) => ReceiptClass::Tax,
-        K::Dividend | K::Interest | K::CrownGrant => ReceiptClass::Crown,
+        K::Dividend | K::Interest | K::CrownGrant | K::Royalty => ReceiptClass::Crown,
         K::Purchase | K::MetalPurchase | K::SiteGoods | K::OwnerConsumption => ReceiptClass::Sale,
         K::BondIssue | K::CrownLoan => ReceiptClass::Debt,
         // `Mint`: what reaches the wallet is the metal's cost, paid earlier from it.

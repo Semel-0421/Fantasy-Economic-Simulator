@@ -423,6 +423,8 @@ pub struct NextWork { pub kind: u8, pub saved: i64, pub price: i64, pub why: Why
 
 ### Task K11: All rules together, texts
 
+**[Lead 12-30]** Built as one package with Task S9 of the splendour plan, at the very end, after building race F. No test and no text of either task is dropped; what both ask for is written once, and the report of the package lists for each step of both where it went. Until it joins, this plan counts as open.
+
 **Files:** create `tests/building_world.rs`; modify `Docs/GDD/03_Decisions.md` (numbers by the lead), the texts of section 9 of the spec, the research log.
 
 - [ ] **Step 1: tests:**

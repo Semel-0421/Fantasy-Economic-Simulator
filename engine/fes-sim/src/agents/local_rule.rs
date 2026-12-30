@@ -363,8 +363,8 @@ fn earner(record: &Record) -> Option<i32> {
 }
 
 fn is_tax(kind: TransferKind) -> bool {
-    use TransferKind::{CompanyTaxDistribution, Tax};
-    matches!(kind, Tax | CompanyTaxDistribution)
+    use TransferKind::{CompanyTax, CompanyTaxDistribution, Tax};
+    matches!(kind, Tax | CompanyTax | CompanyTaxDistribution)
 }
 
 /// The house whose purse this tax reached.
@@ -537,6 +537,14 @@ mod tests {
     fn books(ctx: &SimContext) -> (i64, i64) {
         let rule = ctx.world.get::<LocalRule>();
         (rule.income_year[0], rule.income_last[0])
+    }
+
+    #[test]
+    fn arrears_count_as_income_of_the_lord() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        week(ctx, 1, &[(Account::Group(0), 23, CompanyTax)]);
+        assert_eq!(books(ctx).0, 23);
     }
 
     #[test]

@@ -35,6 +35,7 @@ mod company_book;
 mod company_freeze;
 mod company_money;
 mod company_passes;
+mod company_tax;
 mod company_view;
 mod company_week;
 mod consignment;

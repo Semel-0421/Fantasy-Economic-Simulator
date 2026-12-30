@@ -224,6 +224,28 @@ impl WorldState {
             }
     }
 
+    /// A house can be owed a founded company's tax directly. This does not
+    /// make a house a borrower, a title owner or a creditor for other debts.
+    fn valid_creditor(
+        &self,
+        debt: &crate::agents::intermediation::Debt,
+        currencies: usize,
+    ) -> bool {
+        use crate::agents::intermediation::DebtKind;
+        let Account::Noble(house) = debt.creditor else {
+            return self.is_contract_debt_account(debt.creditor, currencies);
+        };
+        let Account::Group(group) = debt.debtor else {
+            return false;
+        };
+        debt.kind == DebtKind::Tax
+            && debt.row.is_none()
+            && crate::agents::companies::is_founded(self, group)
+            && self
+                .try_get::<crate::agents::NobleState>()
+                .is_some_and(|nobles| (house as usize) < nobles.cash.len())
+    }
+
     fn validate_contract_accounts(&self) -> Result<(), SimError> {
         let Some(table) = self.try_get::<ContractTable>() else {
             return Ok(());
@@ -280,7 +302,7 @@ impl WorldState {
                 || escrow.currency as usize >= currencies
         }) || Self::contract_debts(table).any(|debt| {
             !self.is_contract_debt_account(debt.debtor, currencies)
-                || !self.is_contract_debt_account(debt.creditor, currencies)
+                || !self.valid_creditor(debt, currencies)
                 || debt.currency as usize >= currencies
                 || debt
                     .row

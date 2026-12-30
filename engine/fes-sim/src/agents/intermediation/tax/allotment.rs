@@ -49,6 +49,12 @@ saved_record!(
     }
 );
 
+impl Payment {
+    fn principal(&self) -> i64 {
+        self.arrears.iter().map(|part| part.principal).sum()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct AllotmentLedger {
     pub periods: BTreeMap<TaxPeriodKey, AllotmentPeriod>,
@@ -144,12 +150,15 @@ impl CompanyTaxLedger {
         self.allotment.cash.entry(id).or_default()
     }
 
-    /// The interest of a late tax belongs to the period that is paid last.
-    pub(crate) fn grow_arrear(&mut self, debt: &Debt, interest: i64) {
-        let key = SettlementKey::from_debt(debt).filter(|_| debt.kind == DebtKind::Tax);
-        let payment = key.and_then(|key| self.allotment.tax_arrears.get_mut(&key));
-        if let Some(part) = payment.and_then(|payment| payment.arrears.last_mut()) {
-            part.principal += interest;
+    /// Grow each quarter's balance once. Annual debts to the same treasury
+    /// may have the same week, but their shares were already assessed.
+    pub(crate) fn grow_arrears(&mut self, grow: impl Fn(i32, i32, i64) -> i64) {
+        for (key, payment) in &mut self.allotment.tax_arrears {
+            let open = payment.principal();
+            let interest = grow(key.group, key.week, open) - open;
+            if let Some(last) = payment.arrears.last_mut() {
+                last.principal += interest;
+            }
         }
     }
 
@@ -474,12 +483,19 @@ pub(crate) fn record_company_tax_payment(
     let Some(mut payment) = ledger_mut(world).tax_arrears.remove(&key) else {
         return;
     };
+    // The same full principal match is required on load. A partial payment
+    // of an annual claim must not reduce a different quarterly balance.
+    let open = payment.principal();
+    if debt.outstanding != open {
+        ledger_mut(world).tax_arrears.insert(key, payment);
+        return;
+    }
     let mut held: BTreeMap<_, _> = payment
         .distributions
         .drain(..)
         .map(|part| (part.period, part.principal))
         .collect();
-    let mut left = paid;
+    let mut left = paid.min(open);
     for part in &mut payment.arrears {
         let coins = left.min(part.principal);
         if coins == 0 {

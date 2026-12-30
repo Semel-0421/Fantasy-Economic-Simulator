@@ -1,13 +1,20 @@
 //! The money between a founded company and its owners (founding design NC9).
-use super::{entry, keeps_out};
+use super::{entry, is_bankrupt, is_founded, keeps_out};
+use crate::agents::buildings::wall::count_tax;
 use crate::agents::credit_system::due_this_week;
+use crate::agents::discontent::collected_at;
+use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
 use crate::agents::intermediation::partnership::split::split;
-use crate::agents::intermediation::DebtKind;
+use crate::agents::intermediation::{Debt, DebtKind};
+use crate::agents::local_rule::relief::share_at;
 use crate::agents::merchants::exits::own_debts::credit_capital;
-use crate::agents::{ContractTable, GroupTable, IncomeTaxState};
+use crate::agents::money_ledger::state_account;
+use crate::agents::nobles::seat_share;
+use crate::agents::{ContractTable, FacilityTable, GroupTable, IncomeTaxState, NobleState};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::WorldState;
+use crate::world::{node_currency, NodeTable, WorldState};
+use crate::{Services, SimClock};
 use fes_data::SimulationConfig;
 
 /// Of the `received` coins that reached the company its members get a part by their stakes, as far
@@ -76,6 +83,136 @@ pub(crate) fn pay_owner(
             }
         }
         _ => {}
+    }
+}
+
+/// Keep titles separate until collection: the king may hold the city as well.
+struct TaxPart {
+    to: Account,
+    due: i64,
+    seat: bool,
+}
+
+fn tax_parts(world: &WorldState, services: &Services, node: i32, due: i64) -> Vec<TaxPart> {
+    let nodes = services.get::<NodeTable>();
+    let nobles = world.get::<NobleState>();
+    let config = &services.database.config;
+    let amount = collected_at(world, services, node, due);
+    let allotment = config.tax_state_allotment_permille;
+    let shares = match allotment {
+        Some(rate) => nobles.allotted_tax_shares(nodes, node, amount, rate),
+        None => nobles.tax_shares(nodes, config, node, amount),
+    };
+    let mut parts = Vec::with_capacity(4);
+    let mut rest = amount;
+    for (i, (house, share)) in shares.into_iter().enumerate() {
+        if house < 0 || share == 0 {
+            continue;
+        }
+        rest -= share;
+        let seat = i == seat_share(nodes, node);
+        let due = if seat && allotment.is_none() {
+            share_at(world, &config.dispositions, node, share)
+        } else {
+            share
+        };
+        parts.push(TaxPart {
+            to: Account::Noble(house),
+            due,
+            seat,
+        });
+    }
+    let state = TaxPart {
+        to: state_account(nodes, services.get(), node),
+        due: rest,
+        seat: false,
+    };
+    // collect_allotted_tax pays the state first. Ordinary tax pays it last.
+    if allotment.is_some() {
+        parts.insert(0, state);
+    } else {
+        parts.push(state);
+    }
+    parts
+}
+
+/// The annual tax is assessed once, before either purse is touched. None leaves
+/// the payer on the ordinary cash-only path. Some(0) can mean the full tax is owed.
+pub(crate) fn pay_company_tax(
+    world: &mut WorldState,
+    services: &Services,
+    payer: Account,
+    node: i32,
+    due: i64,
+) -> Option<i64> {
+    let group = match payer {
+        Account::Group(g) => g,
+        Account::Facility(f) => {
+            let facilities = world.get::<FacilityTable>();
+            if facilities.owner[f as usize] != OWNER_NPC {
+                return None;
+            }
+            facilities.group[f as usize]
+        }
+        _ => return None,
+    };
+    if !is_founded(world, group) {
+        return None;
+    }
+    let mut parts = tax_parts(world, services, node, due);
+    let row = Account::Group(group);
+    let (mut total, mut state, mut seat) = (0, 0, 0);
+    if !is_bankrupt(world, group) {
+        let workshop = (row != payer).then_some(payer);
+        for from in workshop.into_iter().chain([row]) {
+            for part in &mut parts {
+                let paid = transfer(world, from, part.to, part.due, TransferKind::Tax);
+                part.due -= paid;
+                total += paid;
+                if part.seat {
+                    seat += paid;
+                } else if !matches!(part.to, Account::Noble(_)) {
+                    state += paid;
+                }
+            }
+        }
+    }
+    count_tax(world, node, state, seat);
+    owe_tax(world, services, row, node, parts);
+    Some(total)
+}
+
+fn owe_tax(
+    world: &mut WorldState,
+    services: &Services,
+    debtor: Account,
+    node: i32,
+    parts: Vec<TaxPart>,
+) {
+    let week = world.get::<SimClock>().turn;
+    let currency = node_currency(services.get(), node);
+    let mut claims: Vec<Debt> = Vec::new();
+    for part in parts.into_iter().filter(|p| p.due > 0) {
+        if let Some(debt) = claims.iter_mut().find(|d| d.creditor == part.to) {
+            debt.outstanding += part.due;
+        } else {
+            claims.push(Debt {
+                debtor,
+                creditor: part.to,
+                currency,
+                kind: DebtKind::Tax,
+                accrual_turn: week,
+                row: None,
+                outstanding: part.due,
+            });
+        }
+    }
+    if !claims.is_empty() {
+        world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .extend(claims);
     }
 }
 

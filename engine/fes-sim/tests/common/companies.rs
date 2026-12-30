@@ -1,12 +1,12 @@
 //! A founded company in the sample world.
 use fes_core::Fx;
-use fes_sim::agents::companies::{Company, CompanyKind, CompanyState, Member};
+use fes_sim::agents::companies::{CompanyKind, CompanyState, Member};
 use fes_sim::agents::facilities::{founding::found, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use fes_sim::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
-use fes_sim::agents::intermediation::partnership::{Liability, StakeForm};
+use fes_sim::agents::intermediation::partnership::Liability;
 use fes_sim::agents::{AgentTable, FacilityTable, GroupTable};
 use fes_sim::stats::{transfer, Account, TransferKind};
-use fes_sim::testing::companies::enter;
+use fes_sim::testing::companies::{enter, open, Standing};
 use fes_sim::Simulation;
 
 /// The workshop a planted company owns.
@@ -32,6 +32,14 @@ impl Default for Plant {
     }
 }
 
+/// Open, behind, winding up and bankrupt.
+pub const STANDINGS: [Standing; 4] = [
+    (CompanyState::Open, false),
+    (CompanyState::Open, true),
+    (CompanyState::WindingUp, false),
+    (CompanyState::Bankrupt, false),
+];
+
 /// An open company at `node`, its coins those of the households there; its group.
 pub fn plant(sim: &mut Simulation, node: i32, plant: Plant) -> i32 {
     let ctx = sim.context_mut();
@@ -47,33 +55,22 @@ pub fn plant(sim: &mut Simulation, node: i32, plant: Plant) -> i32 {
         liability,
         estate_since: -1,
     };
-    let company = Company {
-        kind: plant.kind,
-        form: StakeForm::Closed,
-        state: CompanyState::Open,
-        since: -1,
-        behind: false,
-        shares: 0,
-        members: plant.members.into_iter().map(member).collect(),
-    };
-    enter(world, group, company);
+    let members = plant.members.into_iter().map(member).collect();
+    enter(world, group, open(plant.kind, members));
     let (from, to) = (Account::Households(node), Account::Group(group));
     let paid = transfer(world, from, to, plant.cash, TransferKind::Transfer);
     assert_eq!(paid, plant.cash, "the households have the coins");
     for _ in 0..plant.facilities {
-        add_workshop(sim, node, group);
+        add_workshop(sim, node, group, WORKSHOP);
     }
     group
 }
 
-/// Another workshop of `group`, without coins.
-pub fn add_workshop(sim: &mut Simulation, node: i32, group: i32) -> usize {
+/// Another workshop of `group`, of type `key` and without coins.
+pub fn add_workshop(sim: &mut Simulation, node: i32, group: i32, key: &str) -> usize {
     let ctx = sim.context_mut();
     let database = &ctx.services.database;
-    let def = database
-        .facilities
-        .iter()
-        .position(|def| def.key == WORKSHOP);
+    let def = database.facilities.iter().position(|def| def.key == key);
     let def = def.expect("the workshop");
     let new = NewFacility {
         node,

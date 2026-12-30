@@ -1,5 +1,6 @@
 //! Design 2026-12-26, 1.2 and 1.3: what is late bears the statutory rate of its kind by the week.
 use super::*;
+use crate::agents::companies::CompanyState;
 use crate::agents::intermediation::custody::ClaimCause;
 use crate::agents::intermediation::partnership::rig::{Firm, OPENING};
 use crate::agents::intermediation::partnership::CapitalDebt;
@@ -9,6 +10,7 @@ use crate::agents::merchants::exits::rig::{Solo, TURN};
 use crate::agents::seeding::continent_money;
 use crate::agents::ContractTable;
 use crate::stats::{Account, TransferKind};
+use crate::testing::companies::stand;
 use crate::SimClock;
 use fes_core::Fx;
 use fes_data::LateDebt;
@@ -172,6 +174,51 @@ fn a_capital_debt_bears_interest_from_the_week_it_was_due_to_its_debtor() {
     assert_eq!(owed, [DEBT + WEEK, DEBT, DEBT]);
 }
 
+/// NC15: neither its debts nor what it owes a partner or for goods in its keeping.
+#[test]
+fn nothing_grows_for_a_bankrupt_company() {
+    let mut firm = Firm::trading().partner(0, 0, 0, 0);
+    let debtor = Account::Group(firm.company);
+    let creditor = Account::Merchant(firm.rows[0]);
+    let currency = firm.currency();
+    let debt = Debt {
+        debtor,
+        creditor,
+        currency,
+        kind: DebtKind::Commission,
+        accrual_turn: OPENING - 1,
+        row: None,
+        outstanding: DEBT,
+    };
+    let table = firm.table_mut();
+    table.intermediation.debts = vec![debt.clone()];
+    table.custody.add_claim(0, ClaimCause::Damages, debt);
+    table.partnership.capital_debts = vec![CapitalDebt {
+        debtor,
+        creditor,
+        currency,
+        made: OPENING - 1,
+        taken_over: None,
+        before_successor: false,
+        outstanding: DEBT,
+    }];
+    let mut owed_when = |state| {
+        let company = firm.company;
+        let ctx = firm.ctx_mut();
+        stand(&mut ctx.world, company, (state, false));
+        grow_late_debts(&mut ctx.world, &ctx.services.database.config);
+        let table = firm.table();
+        [
+            table.intermediation.debts[0].outstanding,
+            table.partnership.capital_debts[0].outstanding,
+            table.custody.claims[0].remaining(),
+        ]
+    };
+    assert_eq!(owed_when(CompanyState::Bankrupt), [DEBT; 3]);
+    let growing = owed_when(CompanyState::WindingUp);
+    assert!(growing.iter().all(|&owed| owed > DEBT), "{growing:?}");
+}
+
 #[test]
 fn a_custody_claim_bears_interest_on_what_is_still_open() {
     let mut solo = Solo::new(0);
@@ -294,7 +341,7 @@ fn a_claim_and_a_capital_debt_never_grow_past_the_largest_amount() {
         outstanding: MOST_OWED,
     };
     let table = firm.table_mut();
-    table.partnership.capital_debts = vec![debt];
+    table.partnership.capital_debts = vec![debt.clone()];
     table.custody.add_claim(0, ClaimCause::Damages, claim);
     let ctx = firm.ctx_mut();
     grow_late_debts(&mut ctx.world, &ctx.services.database.config);

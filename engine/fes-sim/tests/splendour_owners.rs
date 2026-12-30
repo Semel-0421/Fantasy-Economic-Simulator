@@ -1,5 +1,6 @@
 //! The owner of a private firm spends what lies idle to be seen (splendour design SR4, SB1, SB2;
 //! plan S-k, S-l).
+use crate::common::companies::STANDINGS;
 use crate::common::metals::{move_coins, set_turn};
 use crate::common::splendour::{Show, QUARTER_END};
 use crate::common::{
@@ -22,6 +23,7 @@ use fes_sim::agents::{
 };
 use fes_sim::economy::{HouseholdState, MarketStore};
 use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::testing::companies::stand;
 use fes_sim::testing::company_tax::company;
 use fes_sim::testing::run_alone;
 use fes_sim::world::NodeTable;
@@ -144,6 +146,22 @@ fn nobody_races_in_the_first_year() {
     show.close();
     let sees = [old, young].map(|group| may_show(show.world(), group));
     assert_eq!(sees, [true, false]);
+}
+
+#[test]
+fn a_founded_company_shows_while_it_is_open_and_pays_in_time() {
+    let mut show = Show::new();
+    let node = show.at(crate::common::land::MIDDLE);
+    let groups = show.world().get_mut::<GroupTable>();
+    let company = groups.add(KIND_COMPANY, node, -1, 0, false);
+    for _ in 0..4 {
+        show.close();
+    }
+    let sees = STANDINGS.map(|standing| {
+        stand(show.world(), company, standing);
+        may_show(show.world(), company)
+    });
+    assert_eq!(sees, [true, false, false, false]);
 }
 
 /// A firm with a workshop and a merchant of its own, in a land where no system runs.

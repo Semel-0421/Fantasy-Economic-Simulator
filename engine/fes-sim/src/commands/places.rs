@@ -317,7 +317,7 @@ impl BuildRoad {
     fn begin_on_tiles(ctx: &mut SimContext, plan: RoadPlan, ends: (i32, i32), done: i32) {
         if let Some(ground) = TileGround::of(&ctx.services) {
             let work = ground.work(plan.kind, plan.tiles, WorkHolder::Player, ends, done);
-            open_site(&mut ctx.world, &ctx.services.database, work);
+            open_site(&mut ctx.world, &ctx.services, work);
         }
     }
 

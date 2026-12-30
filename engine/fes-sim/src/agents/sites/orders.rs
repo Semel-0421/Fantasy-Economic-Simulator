@@ -98,7 +98,7 @@ impl<'a> Desk<'a> {
             at,
             poster: Poster::Site(work.site.as_ref().expect("an open site").id),
             builder: (payer, work.from),
-            bill: super::bill(&ctx.services.database, work),
+            bill: super::bill(&ctx.services, work),
             unpaid,
             pledged: pledged.get(&payer).copied().unwrap_or(0),
             ctx,
@@ -322,7 +322,7 @@ fn fits_site(world: &WorldState, services: &Services, id: i32, row: &Orderer) ->
     let Some((work, site)) = open else {
         return board.live_goods(poster).next().is_none();
     };
-    let bill = super::bill(&services.database, work);
+    let bill = super::bill(services, work);
     let builder = payer(services.get(), work);
     let has_room = |(i, &(base, units)): (usize, &(i32, i32))| {
         let good = ordered_good(&services.database, base);

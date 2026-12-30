@@ -70,6 +70,11 @@ impl WorkKind {
         )
     }
 
+    /// What brings its builder nothing but splendour.
+    pub fn is_for_show(self) -> bool {
+        matches!(self, Self::Villa | Self::Castle)
+    }
+
     /// A free tile holds one of these; a road may cross it. The other buildings stand on the tile
     /// of their place.
     pub fn takes_a_tile(self) -> bool {

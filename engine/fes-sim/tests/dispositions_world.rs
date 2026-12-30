@@ -119,7 +119,7 @@ fn bring_works_forward(sim: &mut Simulation, weeks: i32) {
         works.give_up(at);
         work.finished_by -= weeks;
         if n == 0 {
-            let bill = bill(&context.services.database, &work);
+            let bill = bill(&context.services, &work);
             let site = work.site.as_mut().expect("an open site");
             site.got = bill.goods.iter().map(|&(_, units)| units).collect();
         }

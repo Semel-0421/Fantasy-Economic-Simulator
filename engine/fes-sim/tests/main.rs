@@ -17,6 +17,7 @@ mod agents_society;
 mod bank_commands;
 mod bank_types;
 mod build;
+mod building_show;
 mod buildings;
 mod bulk_carriage;
 mod carrier_record;

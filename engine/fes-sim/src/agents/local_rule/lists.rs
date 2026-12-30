@@ -3,7 +3,9 @@
 use super::works::{Builder, LocalWork, Payback};
 use super::{toll, LocalRule};
 use crate::agents::buildings::wall::kept_permille;
-use crate::agents::buildings::{best_post, may_stand, strength, upkeep_week, BuildingState};
+use crate::agents::buildings::{
+    best_post, level_price, may_stand, strength, upkeep_week, BuildingState,
+};
 use crate::agents::discontent::{collected, Discontent};
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
@@ -210,7 +212,7 @@ impl Builder<'_> {
             WorkKind::Checkpoint => self.checkpoint().map(|post| post.work.tile()),
             _ => may_stand(self.world, self.s, self.place, kind),
         }?;
-        let price = self.s.database.buildings.get(kind.key()).price;
+        let price = level_price(self.s, kind, WorkHolder::House(self.house));
         Some((LocalWork::Building { kind, tile }, price))
     }
 

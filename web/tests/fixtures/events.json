@@ -144,6 +144,15 @@
     }
   },
   {
+    "GoodsShown": {
+      "node": 4,
+      "good": 2,
+      "quantity": 7,
+      "counted": 700,
+      "turn": 5
+    }
+  },
+  {
     "GuildJoined": {
       "guild": 1,
       "expires_turn": 60,

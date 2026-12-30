@@ -25,6 +25,7 @@ use super::securities::{
     BuyShare, BuyShortLicence, BuyVentureShare, CoverShort, SellShare, SellShort, SellVentureShare,
     TakeUpRight,
 };
+use super::show::{ShowGoods, TakeBackTreasure};
 use super::trade::{
     BuyGoods, CancelPurchase, ConsignGoods, MoveCargo, SellGoods, WithdrawConsignment,
 };
@@ -206,6 +207,15 @@ pub enum PlayerCommand {
     },
     /// Leaves goods on the tile where the player stands: they are lost.
     LeaveGoods {
+        good: i32,
+        quantity: i32,
+    },
+    /// Puts goods of the cart on show where the player is: fine goods are used up, treasure stays.
+    ShowGoods {
+        good: i32,
+        quantity: i32,
+    },
+    TakeBackTreasure {
         good: i32,
         quantity: i32,
     },
@@ -489,6 +499,8 @@ impl PlayerCommand {
             P::WaitOnRoad => Box::new(WaitOnRoad),
             P::WalkTiles { tiles, guards } => Box::new(WalkTiles { tiles, guards }),
             P::LeaveGoods { good, quantity } => Box::new(LeaveGoods { good, quantity }),
+            P::ShowGoods { good, quantity } => Box::new(ShowGoods { good, quantity }),
+            P::TakeBackTreasure { good, quantity } => Box::new(TakeBackTreasure { good, quantity }),
             other => other.into_bank_or_request_command(),
         }
     }
@@ -668,6 +680,8 @@ from_command! {
     WaitOnRoad {},
     WalkTiles { tiles, guards },
     LeaveGoods { good, quantity },
+    ShowGoods { good, quantity },
+    TakeBackTreasure { good, quantity },
     BuyVentureShare { venture, count },
     SellVentureShare { venture, count },
     TakeRequest { request, quantity },

@@ -123,6 +123,8 @@ pub enum CarryingLossCause {
     SeaWreck,
     WarehouseClaimExpiry,
     StoreSpoilage,
+    /// Used up by the player who showed it.
+    Shown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

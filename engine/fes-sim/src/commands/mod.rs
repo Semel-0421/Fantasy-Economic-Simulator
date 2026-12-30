@@ -15,6 +15,7 @@ pub mod reject;
 pub mod requests;
 pub mod research;
 pub mod securities;
+pub mod show;
 pub mod support;
 pub mod trade;
 pub mod travel;

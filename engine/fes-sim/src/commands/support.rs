@@ -2,7 +2,7 @@
 //! `PlayerPort`, `PolicyRules.NeedsLicense`).
 use crate::agents::asset_prices::{short_required, Refs};
 use crate::agents::banks::BankState;
-use crate::agents::cargo::CargoCapacity;
+use crate::agents::cargo::{CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::eras::is_known;
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::groups::GroupTable;
@@ -13,6 +13,7 @@ use crate::agents::ship::PlayerShip;
 use crate::commands::facility::player_company;
 use crate::commands::CommandResult;
 use crate::context::SimContext;
+use crate::economy::MarketStore;
 use crate::stats::Account;
 use crate::world::{NodeBanks, NodePorts, NodeTable, WorldState};
 use fes_core::WorldLevel;
@@ -138,6 +139,22 @@ pub fn load_capacity(ctx: &SimContext) -> CargoCapacity {
             max_size: config.cart_max_size,
         }
     }
+}
+
+/// Units of a good that the player can still take on board.
+pub(crate) fn cart_room(ctx: &SimContext, good: i32) -> i32 {
+    let (cargo, markets) = (
+        ctx.world.get::<CargoTable>(),
+        ctx.world.get::<MarketStore>(),
+    );
+    let load = cargo.load_of(PLAYER_CART, &markets.good_weight, &markets.good_size);
+    let (weight, size) = (
+        markets.good_weight[good as usize],
+        markets.good_size[good as usize],
+    );
+    load_capacity(ctx)
+        .max_additional(load, weight, size)
+        .min(cargo.quantity_room(PLAYER_CART, good))
 }
 
 /// C# `PlayerPort.Check`.

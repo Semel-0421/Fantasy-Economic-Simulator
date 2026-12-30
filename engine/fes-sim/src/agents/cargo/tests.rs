@@ -340,3 +340,14 @@ fn a_request_takes_only_goods_bought_elsewhere() {
     assert_eq!(taken.iter().map(|lot| lot.units).sum::<i32>(), 4);
     assert_eq!(quantities(&cargo, PLAYER_CART), [3, 1]);
 }
+
+#[test]
+fn goods_in_a_hall_and_on_show_are_the_players_and_lie_at_their_place() {
+    use crate::agents::intermediation::carriage::dispatch::holder_node;
+    let world = crate::world::WorldState::new();
+    for holder in [guild_hall_holder(7), show_holder(7)] {
+        assert_eq!(holder_node(&world, holder), Some(7));
+        assert!(holder_owns(holder, crate::stats::Account::Player(0)));
+        assert!(!holder_owns(holder, crate::stats::Account::Merchant(7)));
+    }
+}

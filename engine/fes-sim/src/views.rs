@@ -31,7 +31,7 @@ mod settlement;
 mod shorts;
 pub use shorts::ShortView;
 mod splendour;
-pub use splendour::{ladder, PlaceShow, Rung};
+pub use splendour::{ladder, on_show, OnShow, PlaceShow, Rung};
 mod statistics;
 mod stock_market;
 pub(crate) use stock_market::is_listed;

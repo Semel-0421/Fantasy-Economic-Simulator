@@ -24,7 +24,7 @@ use Account::{Group, Merchant, Noble};
 use CompanyKind::{General, JointStock, LimitedCompany, LimitedPartnership};
 use Liability::{Limited, Unlimited};
 
-fn town() -> Town {
+pub(super) fn town() -> Town {
     let mut t = Town::new(&["mill"]);
     t.ready_for("bakery", 0);
     let ctx = t.sim.context_mut();
@@ -42,7 +42,7 @@ fn family(t: &Town) -> usize {
 }
 
 /// The same bakery bought by the ordinary investor, including the plot and first inputs.
-fn cost() -> i64 {
+pub(super) fn cost() -> i64 {
     let mut t = town();
     let row = family(&t);
     let budget = 1_000_000_000;
@@ -53,7 +53,7 @@ fn cost() -> i64 {
     budget - t.sim.world().get::<GroupTable>().cash[row]
 }
 
-fn fund<const N: usize>(t: &mut Town, spare: [i64; N]) -> [Account; N] {
+pub(super) fn fund<const N: usize>(t: &mut Town, spare: [i64; N]) -> [Account; N] {
     let rows: Vec<_> = merchants(&t.sim)
         .filter(|&row| crate::common::on_own_account(t.sim.world(), row as usize))
         .take(N)
@@ -70,7 +70,7 @@ fn fund<const N: usize>(t: &mut Town, spare: [i64; N]) -> [Account; N] {
     })
 }
 
-fn found(t: &mut Town) -> (usize, i32, &Company) {
+pub(super) fn found(t: &mut Town) -> (usize, i32, &Company) {
     let rows = t.run(&mut InvestmentSystem::default());
     assert_eq!(rows.len(), 1);
     let f = rows[0];

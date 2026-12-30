@@ -138,6 +138,9 @@ faster than its cash at the risk of losing what it owns.
     - A group feeds a facility short of 4 weeks of working cash, if its output is worth more than its inputs, from its
       own money above its starting cash, then from bonds up to 50% of its facilities' value: 7% a year over 10 years.
       26 weeks behind, it defaults and its holders lose what is left.
+    - The lower bond limit for a founded company is 25% of its facilities' value. The 50% limit applies if members
+      with unlimited liability hold at least 25% of the founding stake by base value. Estates do not count toward
+      that share. Above its limit, the company keeps repaying on schedule and issues no new bonds (DEC-097, NC27).
     - The player trades bonds only, at the issuer's bank, never bills; what they pay goes to the player's account (DEC-102).
     - Banks sell merchants price cover (DEC-099, SYS-MERCHANTS).
     - Bonds are bought by households, 0.5% a week of their cash beyond 26 weeks of spending, and by groups, 0.5% a week of

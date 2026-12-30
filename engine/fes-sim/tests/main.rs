@@ -50,6 +50,7 @@ mod company_rescue;
 mod company_tax;
 mod company_view;
 mod company_week;
+mod company_world;
 mod consignment;
 mod consignment_bills;
 mod credibility_custody;

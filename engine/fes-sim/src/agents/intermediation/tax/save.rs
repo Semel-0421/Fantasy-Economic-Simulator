@@ -35,9 +35,17 @@ impl CompanyTaxLedger {
         self.parts.write(writer);
     }
 
-    /// Follows the extension since version 17 of the contracts.
-    pub(crate) fn read_parts(&mut self, reader: &mut Reader) -> Result<(), IoError> {
+    /// Follows the extension since version 17 of the contracts, first `in_millionths`.
+    pub(crate) fn read_parts(
+        &mut self,
+        reader: &mut Reader,
+        in_millionths: bool,
+    ) -> Result<(), IoError> {
         self.parts = Wire::read(reader)?;
+        if in_millionths {
+            let parts = self.parts.values_mut();
+            parts.for_each(|part| *part = part.in_billionths());
+        }
         let sound = self.parts.iter().all(|(key, part)| {
             key.quarter >= 0 && self.periods.contains_key(&key.period) && part.is_sound()
         });

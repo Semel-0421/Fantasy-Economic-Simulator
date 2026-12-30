@@ -316,13 +316,16 @@ impl Request {
     /// Whether the escrow is what the units not yet paid for cost.
     fn is_paid(&self, flown: i64) -> bool {
         if self.closed {
-            return self.is_done() && (self.escrow, self.purse_part) == (0, 0);
+            return self.is_done() && (self.escrow, self.parts()) == (0, [0; 3]);
         }
         let held = self.reserved.checked_sub(flown);
         let unpaid = held.and_then(|units| units.checked_add(self.open));
         let whole = self.open >= 0 && (0..=self.reserved).contains(&flown);
         whole
-            && (0..=self.escrow).contains(&self.purse_part)
+            && self
+                .parts()
+                .iter()
+                .all(|part| (0..=self.escrow).contains(part))
             && (self.is_done() || self.reward >= 1)
             && unpaid.and_then(|units| units.checked_mul(self.reward)) == Some(self.escrow)
     }
@@ -443,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn the_part_of_the_households_is_within_the_account() {
+    fn the_parts_are_within_the_account() {
         for (part, sound) in [
             (0, true),
             (150, true),
@@ -452,24 +455,30 @@ mod tests {
             (-1, false),
         ] {
             assert_eq!(loads(&board(|q| q.purse_part = part)), sound, "{part}");
+            assert_eq!(loads(&board(|q| q.chest_part = part)), sound, "{part}");
         }
+        let both = |q: &mut Request| (q.purse_part, q.chest_part) = (150, 51);
+        assert!(!loads(&board(both)), "201 of 200");
         let ended = |q: &mut Request| (q.open, q.escrow, q.purse_part, q.closed) = (0, 0, 1, true);
         assert!(!loads(&board(ended)));
     }
 
     #[test]
-    fn a_forfeited_bond_goes_to_both_payers() {
-        let owed = |part: i64, payer: i32| {
-            let mut board = board(|q| (q.purse_part, q.payer) = (part, payer));
+    fn a_forfeited_bond_goes_to_all_payers() {
+        let owed = |[part, chest]: [i64; 2], payer: i32| {
+            let mut board = board(|q| (q.purse_part, q.chest_part, q.payer) = (part, chest, payer));
             board.forfeit_to_poster(0, 10);
+            assert!(loads(&board));
             let coins = board.owed().iter().map(|owed| (owed.to, owed.coins));
             coins.collect::<Vec<_>>()
         };
         let poster = Poster::Town(3);
         let to = |payer: i32| Payee::Poster { poster, payer };
-        assert_eq!(owed(150, 5), [(to(-1), 7), (to(5), 3)]);
-        assert_eq!(owed(200, -1), [(to(-1), 10)]);
-        assert_eq!(owed(0, 5), [(to(5), 10)]);
+        assert_eq!(owed([150, 0], 5), [(to(-1), 8), (to(5), 2)]);
+        assert_eq!(owed([200, 0], -1), [(to(-1), 10)]);
+        assert_eq!(owed([0, 0], 5), [(to(5), 10)]);
+        let three = [(to(-1), 5), (Payee::Chest, 2), (to(5), 3)];
+        assert_eq!(owed([100, 40], 5), three);
         let account = |payer| poster.account(payer, |_| unreachable!("a town"));
         assert_eq!(account(-1), Account::Households(3));
         assert_eq!(account(5), Account::Noble(5));

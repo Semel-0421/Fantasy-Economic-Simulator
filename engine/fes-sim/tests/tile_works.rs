@@ -85,7 +85,10 @@ fn bare_road(sim: &Simulation) -> (usize, usize) {
 fn assert_tables_follow_the_roads(sim: &Simulation) {
     let services = &sim.context().services;
     let roads = sim.world().get::<TileRoads>().counted();
-    let fresh = LandSource::of(services).unwrap().build(&roads).unwrap();
+    let fresh = LandSource::of(services)
+        .unwrap()
+        .build(&roads, &[])
+        .unwrap();
     let table = routes(sim);
     assert_eq!(table.cost_per_unit, fresh.routes.cost_per_unit);
     assert_eq!(

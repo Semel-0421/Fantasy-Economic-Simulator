@@ -25,6 +25,7 @@ pub struct Lot {
 /// How a save names who is owed: a group is 0; the posters by their kind.
 const OWED_PLAYER: i32 = 3;
 const OWED_POSTERS: [i32; 3] = [1, 2, 4];
+const OWED_CHEST: i32 = 5;
 
 /// Who coins held by the board are owed to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +37,8 @@ pub enum Payee {
     /// A poster: a forfeited bond. `payer` is the paying house of a town's request, -1 for its
     /// households.
     Poster { poster: Poster, payer: i32 },
+    /// The chest for the poor of the place: its part of a forfeited bond.
+    Chest,
 }
 
 /// Coins the board holds for someone, counted at `node` (the request's) by the money ledger.
@@ -78,7 +81,7 @@ impl RequestBoard {
     pub(crate) fn owed_posters(&self) -> impl Iterator<Item = (Poster, i32)> + '_ {
         self.owed.iter().filter_map(|owed| match owed.to {
             Payee::Poster { poster, .. } => Some((poster, owed.node)),
-            Payee::Group(_) | Payee::Player(_) => None,
+            Payee::Group(_) | Payee::Player(_) | Payee::Chest => None,
         })
     }
 
@@ -180,13 +183,11 @@ impl RequestBoard {
     /// pay for it by their parts of its account.
     pub fn forfeit_to_poster(&mut self, request: usize, coins: i64) {
         let q = self.requests[request];
-        let (households, house) = split_back(coins, q.purse_part, q.escrow);
-        for (payer, coins) in [(-1, households), (q.payer, house)] {
+        let poster = q.poster;
+        let to = |payer: i32| Payee::Poster { poster, payer };
+        let payees = [to(-1), Payee::Chest, to(q.payer)];
+        for (to, coins) in payees.into_iter().zip(split_back(coins, q.parts())) {
             if coins > 0 {
-                let to = Payee::Poster {
-                    poster: q.poster,
-                    payer,
-                };
                 let node = q.node;
                 self.owed.push(Owed { to, coins, node });
             }
@@ -271,6 +272,11 @@ impl RequestBoard {
                     let _ = w.write_i32(continent);
                     let _ = w.write_i32(-1);
                 }
+                Payee::Chest => {
+                    let _ = w.write_i32(OWED_CHEST);
+                    let _ = w.write_i32(-1);
+                    let _ = w.write_i32(-1);
+                }
                 Payee::Poster { poster, payer } => {
                     let (kind, id) = poster.parts();
                     let _ = w.write_i32(OWED_POSTERS[kind as usize]);
@@ -310,6 +316,7 @@ impl RequestBoard {
             let to = match kind {
                 0 => Payee::Group(id),
                 OWED_PLAYER => Payee::Player(id),
+                OWED_CHEST => Payee::Chest,
                 _ => {
                     let kind = OWED_POSTERS.iter().position(|&of| of == kind);
                     let kind = kind.ok_or(IoError::InvalidLength)? as i32;

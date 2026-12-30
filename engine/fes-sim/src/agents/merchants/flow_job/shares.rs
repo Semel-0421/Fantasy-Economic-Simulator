@@ -106,9 +106,10 @@ impl FlowJob<'_> {
         }
         let vehicle = self.vehicle_unit_raw[u(from)];
         let per_unit_raw = Fx::round_shift(self.route_cost_raw[u(route)].wrapping_mul(vehicle));
-        let toll: i64 = self
-            .tolls_by(route, good)
-            .map(|(_, toll)| self.in_origin_coin(from, to, toll))
+        let tolls = self.dues(route, good).tolls;
+        let tolls = tolls.iter();
+        let toll: i64 = tolls
+            .map(|&(_, toll)| self.in_origin_coin(from, to, toll))
             .sum();
         let margin_raw = ((sell - buy - toll) << Fx::FRACTION_BITS) - per_unit_raw;
         if margin_raw <= 0 || margin_raw < self.min_margin_raw[u(from)] * buy {

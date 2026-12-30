@@ -21,6 +21,7 @@ use fes_data::SimulationConfig;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod farm;
+pub mod lists;
 pub mod relief;
 pub mod toll;
 pub mod works;
@@ -53,7 +54,10 @@ impl System for LocalRuleSystem {
             relief::review(ctx);
             let nodes = ctx.services.get::<NodeTable>();
             let houses: Vec<i32> = ctx.world.get::<NobleState>().houses(nodes).collect();
-            houses.into_iter().for_each(|house| works::year(ctx, house));
+            let rivals = lists::rivals(&ctx.world, &ctx.services);
+            for house in houses {
+                works::year(ctx, house, rivals.get(&house).copied());
+            }
         }
         Ok(())
     }

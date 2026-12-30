@@ -1,3 +1,4 @@
+use crate::agents::buildings::BuildingState;
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::hiring::pay_weekly_wages;
@@ -12,10 +13,11 @@ use crate::economy::markets::InventoryBasis;
 use crate::economy::MarketStore;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{Account, TransferKind};
-use crate::world::{NodeTable, NodeTolls, RouteTable};
+use crate::world::{LandEntries, LandEntry, Levy, NodeTable, NodeTolls, RouteTable};
 use crate::{SimContext, Simulation, SimulationBuilder};
 use fes_core::{testing::written_roads_data_dir, Fx, RouteTerrain, SimDetail};
 use fes_data::FileDataSource;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 fn enroll_merchant(ctx: &mut SimContext, row: usize, kind: u8, node: i32) -> i32 {
@@ -508,6 +510,57 @@ fn assert_company_tax_and_payroll(
 }
 
 /// Coins a week's flow over one route pays to states and the units it sells.
+/// The one route becomes a way over the tiles that enters the region of its end on tile 7, where
+/// nobody asks for the toll.
+fn slip_in(ctx: &mut SimContext, route: usize) {
+    let routes = ctx.services.get_mut::<RouteTable>();
+    let (from, to) = (routes.from[route], routes.to[route]);
+    let levy = Levy {
+        toll: Some(to),
+        surcharge: None,
+        market: to,
+    };
+    let entry = LandEntry {
+        from,
+        to,
+        weeks: routes.travel_turns[route],
+        charge: routes.cost_per_unit[route],
+        base_fee: 0,
+        road: false,
+        arrives_by_road: false,
+        danger: Fx::ZERO,
+        tiles: vec![6, 7],
+        gates: Vec::new(),
+        untolled: vec![(7, levy)],
+    };
+    routes.land = Some(LandEntries {
+        first_route: route,
+        entries: vec![entry],
+        water_danger: vec![0; routes.from.len()],
+        levies: vec![Vec::new(); routes.from.len()],
+    });
+}
+
+#[test]
+fn a_flow_without_a_gate_counts_the_tolls_it_would_have_paid() {
+    for foreign in [false, true] {
+        let mut sim = flow_simulation();
+        let ctx = sim.context_mut();
+        let (route, from, to, source, dest) = isolate_route(ctx, foreign);
+        slip_in(ctx, route);
+        enroll_merchant(ctx, 0, KIND_TRADING_COMPANY, from as i32);
+        enroll_merchant(ctx, 1, KIND_TRADING_COMPANY, to as i32);
+        stock_markets(ctx, from, to, source, dest);
+        run_single_route(ctx, route, from, to, Fx::ONE);
+        // A tenth of the price of 30 at the core, for each unit.
+        let sold = i64::from(ctx.world.get::<MarketStore>().sold_owned[source]);
+        assert!(sold > 0);
+        let missed = &ctx.world.get::<BuildingState>().untolled_year;
+        let due = BTreeMap::from([(7, 3 * sold)]);
+        assert_eq!(missed, &due, "foreign {foreign}");
+    }
+}
+
 fn levied(foreign: bool, terrain: RouteTerrain) -> (i64, i32) {
     let mut sim = flow_simulation();
     let ctx = sim.context_mut();
@@ -539,8 +592,9 @@ fn a_flow_pays_no_tariff_for_a_trail_arrival() {
     }
 }
 
-/// What the state at a request's place takes of the reward when the goods come by this way.
-fn request_tolls(terrain: RouteTerrain) -> i64 {
+/// What the state at a request's place takes of the reward when the goods come by this way, and what
+/// the books say it missed.
+fn request_tolls(way: impl Fn(&mut SimContext, usize)) -> (i64, i64) {
     use crate::agents::requests::{NewRequest, Poster, RequestBoard};
     use crate::testing::requests::post_funded;
 
@@ -550,7 +604,7 @@ fn request_tolls(terrain: RouteTerrain) -> i64 {
     enroll_merchant(ctx, 0, KIND_CARRIER, from as i32);
     let good = stock_markets(ctx, from, to, source, dest);
     ctx.services.get_mut::<LodState>().detail[to] = SimDetail::Aggregate as u8;
-    ctx.services.get_mut::<RouteTable>().terrain[route] = terrain as u8;
+    way(ctx, route);
     let turn = ctx.turn();
     let request = NewRequest {
         poster: Poster::Town(to as i32),
@@ -566,17 +620,27 @@ fn request_tolls(terrain: RouteTerrain) -> i64 {
     run_single_route(ctx, route, from, to, Fx::ONE);
     assert_eq!(ctx.world.get::<RequestBoard>().requests()[0].reserved, 2);
     let records = ctx.world.journal.records().iter();
-    records
+    let paid = records
         .filter(|r| matches!(r.payer, Account::RequestEscrow(_)))
         .filter(|r| r.kind == TransferKind::RoadToll)
-        .map(|r| r.amount)
-        .sum()
+        .map(|r| r.amount);
+    let missed = &ctx.world.get::<BuildingState>().untolled_year;
+    (paid.sum(), missed.values().sum())
 }
 
 #[test]
 fn a_request_filled_by_flow_pays_no_tariff_for_a_trail_arrival() {
-    assert!(request_tolls(RouteTerrain::Road) > 0);
-    assert_eq!(request_tolls(RouteTerrain::Trail), 0);
+    let terrain = |terrain: RouteTerrain| {
+        move |ctx: &mut SimContext, route: usize| {
+            ctx.services.get_mut::<RouteTable>().terrain[route] = terrain as u8;
+        }
+    };
+    let (paid, missed) = request_tolls(terrain(RouteTerrain::Road));
+    assert!(paid > 0 && missed == 0);
+    assert_eq!(request_tolls(terrain(RouteTerrain::Trail)), (0, 0));
+    // Over the tiles the books say what a gate would have asked: by the price of 30 at the core,
+    // not by that of 10 at the source.
+    assert_eq!(request_tolls(slip_in), (0, 3 * paid));
 }
 
 #[cfg(test)]

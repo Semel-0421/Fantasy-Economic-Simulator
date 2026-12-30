@@ -21,8 +21,8 @@ pub(crate) fn close_week(ctx: &mut SimContext, fee_rate: Fx) {
         fee_rate,
     };
     let fork = ctx.services.fork_join;
-    let rules = &ctx.services.database.config.regional;
-    settle_weekly_company_tax(&mut ctx.world, nodes, &mut conversion, rules, fork).unwrap();
+    let config = &ctx.services.database.config;
+    settle_weekly_company_tax(&mut ctx.world, nodes, &mut conversion, config, fork).unwrap();
     budget.put_back(&mut ctx.world);
 }
 

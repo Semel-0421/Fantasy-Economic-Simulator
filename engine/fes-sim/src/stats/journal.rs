@@ -1,5 +1,6 @@
 use super::freight::FreightDelivery;
 use super::Account;
+use crate::agents::buildings::BuildingState;
 use crate::agents::private_banks::fund::FundTable;
 use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::{
@@ -948,6 +949,7 @@ fn balance_mut(world: &mut WorldState, account: Account) -> &mut i64 {
         Account::PlayerHoard(id) => {
             &mut world.get_mut::<PlayerHoards>().hoards.balance[id as usize]
         }
+        Account::PoorChest(id) => &mut world.get_mut::<BuildingState>().chest[id as usize],
         Account::BankVault(id) => &mut world.get_mut::<CustodyTable>().vault[id as usize],
         Account::BankGuarantee(id) => {
             let nation = world.get::<PrivateBanks>().nation_of(id);

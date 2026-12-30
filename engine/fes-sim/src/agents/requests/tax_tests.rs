@@ -103,6 +103,7 @@ impl Place {
             market: node as i32,
             good,
             quantity: UNITS,
+            needed: UNITS * i64::from(necessity),
             value: WORTH,
             named: false,
             exchange: None,

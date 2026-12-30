@@ -377,7 +377,7 @@ fn flood(walk: &mut Traveller, column: i32) {
     let (holders, danger) = (ctx.services.get(), ctx.services.get());
     let roads = ctx.world.get::<TileRoads>().now();
     let config = &ctx.services.database.config;
-    let costs = TileCosts::new(&map, roads, holders, danger, config);
+    let costs = TileCosts::new(&map, (roads, &[]), holders, danger, config);
     *walk.sim.context_mut().services.get_mut::<TileCosts>() = costs;
 }
 

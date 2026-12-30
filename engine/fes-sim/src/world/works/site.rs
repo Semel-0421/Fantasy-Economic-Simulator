@@ -16,10 +16,15 @@ impl WorkKind {
             Self::Road => "road",
             Self::Paving => "paving",
             Self::Highway => "highway",
+            Self::Temple => "temple",
+            Self::Wall => "wall",
+            Self::Checkpoint => "checkpoint",
+            Self::Villa => "villa",
+            Self::Castle => "castle",
         }
     }
 
-    /// What it costs on so many tiles today.
+    /// What it costs on so many tiles today; for the kinds whose price stands in `config.csv`.
     pub fn price(self, config: &SimulationConfig, tiles: usize) -> i64 {
         let each = match self {
             Self::Farmland => config.state_farmland_cost,
@@ -27,6 +32,7 @@ impl WorkKind {
             Self::Harbour => config.state_harbor_cost,
             Self::Road | Self::Paving => i64::from(config.road_build_cost_per_tile),
             Self::Highway => i64::from(config.state_highway_cost_per_tile),
+            _ => unreachable!("the price of a {} stands in its table", self.key()),
         };
         each * tiles as i64
     }

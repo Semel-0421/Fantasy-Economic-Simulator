@@ -58,7 +58,8 @@ pub struct MapLandView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MapWorkView {
-    /// `WorkKind` as its number: 0 farmland, 1 mine, 2 harbour, 3 road, 4 paving, 5 highway.
+    /// `WorkKind` as its number: 0 farmland, 1 mine, 2 harbour, 3 road, 4 paving, 5 highway,
+    /// 6 temple, 7 wall, 8 checkpoint, 9 villa, 10 castle.
     pub kind: u8,
     pub tiles: Vec<i32>,
     /// The nodes that granted it, in the order of the tiles: regions, and the nation on crown waste.

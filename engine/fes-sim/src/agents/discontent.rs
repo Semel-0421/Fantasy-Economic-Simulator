@@ -1,6 +1,7 @@
 //! `agents.discontent`: how discontent the people of each place are, by quarter (regional guilds
 //! design 8.5). It reads what they lack, what presses on them and who has work; never a treasury
 //! nor what was collected.
+use super::buildings::{strength, temple, wall};
 use super::columns::{read_col, write_col};
 use super::intermediation::state::{Reader, Wire, Writer};
 use super::investing::permille;
@@ -11,10 +12,11 @@ use super::policy::PolicyState;
 use super::price_swing;
 use crate::context::{Services, SimContext};
 use crate::economy::HouseholdState;
-use crate::world::{Component, NodeBanks, NodeTable, WorldState};
+use crate::world::{Component, NodeBanks, NodeTable, TileWorks, WorkKind, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{Fx, WorldLevel};
 use fes_data::config::RegionalRules;
+use fes_data::SimulationConfig;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most a cause or a figure can be.
@@ -26,7 +28,8 @@ const MOST: i64 = 1000;
 pub struct Causes {
     /// What they lack of their necessities in this quarter.
     pub want: i64,
-    /// The steps of the tolls above the customary ones.
+    /// The steps of the tolls above the customary ones; in a city its walls and the checkpoints
+    /// of its territory.
     pub burden: i64,
     /// How many have no work; for a village with bound people, how much better the best town pays.
     pub work: i64,
@@ -99,25 +102,34 @@ pub(crate) fn at_pace(world: &WorldState, rules: &RegionalRules, village: i32, s
     Fx::from_raw(permille(share.raw(), pace))
 }
 
-/// The part of a tax that is collected, in millionths.
+/// The part of a tax that is collected, in billionths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TaxPart(i32);
 
 impl TaxPart {
-    const WHOLE: Self = Self((MOST * 1000) as i32);
+    const WHOLE: Self = Self(1_000_000_000);
 
-    fn of_figure(figure: i32, cut_permille: i64) -> Self {
-        Self((MOST * 1000 - i64::from(figure) * cut_permille) as i32)
+    /// Walls keep `kept_permille` of what the figure would cut off.
+    fn of_figure(figure: i32, cut_permille: i64, kept_permille: i64) -> Self {
+        let lost = i64::from(figure) * cut_permille * (1000 - kept_permille);
+        Self((i64::from(Self::WHOLE.0) - lost) as i32)
+    }
+
+    /// Of a part written in millionths.
+    pub(crate) fn in_billionths(self) -> Self {
+        Self(self.0.saturating_mul(1000))
     }
 
     /// The part at a place: all of it in a village whose people were not all free when the quarter
     /// began.
-    pub(crate) fn at(world: &WorldState, rules: &RegionalRules, node: i32) -> Self {
+    pub(crate) fn at(world: &WorldState, config: &SimulationConfig, node: i32) -> Self {
         let place = node as usize;
         let books = world.try_get::<Discontent>();
         let books = books.filter(|books| books.free[place]);
         books.map_or(Self::WHOLE, |books| {
-            Self::of_figure(books.figure[place], rules.discontent_cut_permille)
+            let kept = wall::kept_at(world, &config.buildings, node);
+            let cut = config.regional.discontent_cut_permille;
+            Self::of_figure(books.figure[place], cut, kept)
         })
     }
 
@@ -140,15 +152,14 @@ impl Wire for TaxPart {
     }
 }
 
-/// What is collected of `due` at that figure.
-pub fn collected(due: i64, figure: i32, cut_permille: i64) -> i64 {
-    TaxPart::of_figure(figure, cut_permille).of(due)
+/// What is collected of `due` at that figure, where walls keep `kept_permille` of the loss.
+pub fn collected(due: i64, figure: i32, cut_permille: i64, kept_permille: i64) -> i64 {
+    TaxPart::of_figure(figure, cut_permille, kept_permille).of(due)
 }
 
 /// What is collected of `due` at a place (`TaxPart::at`).
 pub fn collected_at(world: &WorldState, services: &Services, node: i32, due: i64) -> i64 {
-    let rules = &services.database.config.regional;
-    TaxPart::at(world, rules, node).of(due)
+    TaxPart::at(world, &services.database.config, node).of(due)
 }
 
 /// Twice what is missing of a whole, in thousandths.
@@ -201,12 +212,14 @@ impl<'a> Survey<'a> {
 
     fn burden(&self, node: i32) -> i64 {
         let (nodes, banks) = (self.services.get::<NodeTable>(), self.services.get());
-        let rules = &self.services.database.config.regional;
+        let config = &self.services.database.config;
+        let rules = &config.regional;
         let region = nodes.ancestor_at(node, WorldLevel::Region);
         let nation = NodeBanks::nation_of(banks, nodes, node);
         let lord = step(&self.world.get::<LocalRule>().toll_step, region);
         let king = step(&self.world.get::<PolicyState>().toll_step, nation);
-        (lord * rules.discontent_lord_step + king * rules.discontent_nation_step).min(MOST)
+        let tolls = lord * rules.discontent_lord_step + king * rules.discontent_nation_step;
+        (tolls + wall::burden(self.world, nodes, &config.buildings, node)).min(MOST)
     }
 
     /// A place without people is content at once.
@@ -216,8 +229,12 @@ impl<'a> Survey<'a> {
             return 0;
         }
         let relief = self.world.get::<LocalRule>().relief_step[place];
-        let rules = &self.services.database.config.regional;
-        moved(figure, target(self.causes(node), i64::from(relief), rules))
+        let config = &self.services.database.config;
+        let target = target(self.causes(node), i64::from(relief), &config.regional);
+        let works = self.world.try_get::<TileWorks>();
+        let temples = works.map_or(0, |works| strength(works, node, WorkKind::Temple));
+        let calm = config.buildings.temple_calm_permille;
+        moved(figure, temple::calmed(target, temples, calm))
     }
 }
 

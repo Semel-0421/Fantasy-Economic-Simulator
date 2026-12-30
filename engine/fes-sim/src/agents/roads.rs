@@ -1,11 +1,13 @@
 //! `agents.roads` (C# `RoadSystem`, `Agents/Roads.cs`, DEC-054): finishes roads under construction
 //! and charges each paved route's upkeep to its maintainer; unpaid roads decay and are lost at zero.
 //! Where the tiles hold the roads a stretch takes the place of a route (tile territory, spec 7.3).
+//! The buildings of the places are kept after them (building race design BM5).
 use super::banks::BankState;
+use super::buildings::{upkeep_week, BuildingFinished, BuildingLost, BuildingState};
 use super::player::PlayerState;
 use super::NobleState;
 use crate::agents::banks::pay_from_deposit;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -60,6 +62,7 @@ impl System for RoadSystem {
         let mut k = Keeper {
             world: &mut ctx.world,
             events: &mut ctx.events,
+            services: &ctx.services,
             nodes: ctx.services.get::<NodeTable>(),
             banks: ctx.services.get::<NodeBanks>(),
             routes: ctx.services.get::<RouteTable>(),
@@ -78,6 +81,9 @@ impl System for RoadSystem {
                 k.keep_routes(seats);
             }
         }
+        if on_tiles {
+            k.keep_buildings();
+        }
         Ok(())
     }
 }
@@ -85,6 +91,7 @@ impl System for RoadSystem {
 struct Keeper<'a> {
     world: &'a mut WorldState,
     events: &'a mut EventBus,
+    services: &'a Services,
     nodes: &'a NodeTable,
     banks: &'a NodeBanks,
     routes: &'a RouteTable,
@@ -105,12 +112,21 @@ impl Keeper<'_> {
         let (works, roads) = self.world.get2_mut::<TileWorks, TileRoads>();
         let is_due = |work: &Work| {
             let is_private = matches!(work.holder, WorkHolder::Player | WorkHolder::House(_));
-            is_private && work.kind.is_on_road() && work.is_ready(turn)
+            let is_here = work.kind.is_on_road() || work.kind.is_building();
+            is_private && is_here && work.is_ready(turn)
         };
         while let Some(at) = works.find_begun(is_due) {
-            let (from, to) = (works.get(at).from, works.get(at).to);
+            let (kind, from, to) = {
+                let work = works.get(at);
+                (work.kind, work.from, work.to)
+            };
             works.finish(at, roads);
-            self.events.publish(RoadBuilt { from, to, turn });
+            if kind.is_building() {
+                let (kind, place) = (kind as u8, from);
+                self.events.publish(BuildingFinished { kind, place, turn });
+            } else {
+                self.events.publish(RoadBuilt { from, to, turn });
+            }
         }
     }
 
@@ -125,8 +141,8 @@ impl Keeper<'_> {
                 && self.leads_to_seat(from, work.to) == seats;
             let is_paid = |step: &mut Self| match holder {
                 WorkHolder::Nobody => false,
-                WorkHolder::House(house) => step.pay_of_house(house, from),
-                holder => step.pay_upkeep(holder.code(), from),
+                WorkHolder::House(house) => step.pay_of_house(house, from, step.upkeep),
+                holder => step.pay_upkeep(holder.code(), from, step.upkeep),
             };
             let is_kept = !is_due || is_paid(self) || !self.wears_out(at);
             // A lost stretch leaves its place to the next one.
@@ -143,6 +159,47 @@ impl Keeper<'_> {
         let (from, to, turn) = (lost.from, lost.to, self.turn);
         self.events.publish(RoadLost { from, to, turn });
         true
+    }
+
+    /// The oldest level is paid first (K-n), by the state that built it or by the house that holds
+    /// the place (BM6). A week without upkeep takes from its condition what a paid one gives back.
+    fn keep_buildings(&mut self) {
+        let works = (0..).zip(self.world.get::<TileWorks>().iter());
+        let due = works.filter(|(_, work)| work.is_standing() && work.finished_by < self.turn);
+        let mut due: Vec<(i32, usize)> = due.map(|(at, work)| (work.finished_by, at)).collect();
+        due.sort_unstable();
+        for (_, at) in due {
+            let by = if self.keep_building(at) {
+                self.decay
+            } else {
+                -self.decay
+            };
+            self.world.get_mut::<TileWorks>().weather(at, by);
+        }
+        for lost in self.world.get_mut::<TileWorks>().clear_ruins() {
+            let (kind, place, turn) = (lost.kind as u8, lost.from, self.turn);
+            self.events.publish(BuildingLost { kind, place, turn });
+        }
+    }
+
+    /// Whether the week's upkeep of a building was paid, as wages to its place.
+    fn keep_building(&mut self, at: usize) -> bool {
+        let work = self.world.get::<TileWorks>().get(at);
+        let (place, holder) = (work.from, work.holder);
+        let db = &self.services.database;
+        let price = db.buildings.get(work.kind.key()).price;
+        let coins = upkeep_week(price, db.config.buildings.building_upkeep_permille);
+        let is_paid = match holder {
+            WorkHolder::House(_) => {
+                let house = self.world.get::<NobleState>().house_at(self.nodes, place);
+                house >= 0 && self.pay_of_house(house, place, coins)
+            }
+            holder => self.pay_upkeep(holder.code(), place, coins),
+        };
+        if is_paid {
+            self.world.get_mut::<BuildingState>().wages_week[place as usize] += coins;
+        }
+        is_paid
     }
 
     fn keep_routes(&mut self, seats: bool) {
@@ -165,7 +222,7 @@ impl Keeper<'_> {
             return;
         }
         let owner = roads.owner[r];
-        if !roads.is_paved(r) || owner == NO_OWNER || self.pay_upkeep(owner, from) {
+        if !roads.is_paved(r) || owner == NO_OWNER || self.pay_upkeep(owner, from, self.upkeep) {
             return;
         }
         let roads = self.world.get_mut::<RoadState>();
@@ -179,15 +236,14 @@ impl Keeper<'_> {
     }
 
     /// G5: a duty, so the house pays it from its keep as well.
-    fn pay_of_house(&mut self, house: i32, from: i32) -> bool {
+    fn pay_of_house(&mut self, house: i32, from: i32, upkeep: i64) -> bool {
         let (payer, payee) = (Account::Noble(house), Account::Households(from));
-        let holds = self.world.get::<NobleState>().cash[house as usize] >= self.upkeep;
-        holds && transfer(self.world, payer, payee, self.upkeep, TransferKind::Wage) == self.upkeep
+        let holds = self.world.get::<NobleState>().cash[house as usize] >= upkeep;
+        holds && transfer(self.world, payer, payee, upkeep, TransferKind::Wage) == upkeep
     }
 
-    /// Upkeep is wages where the road starts (DEC-061).
-    fn pay_upkeep(&mut self, owner: i32, from: i32) -> bool {
-        let upkeep = self.upkeep;
+    /// Upkeep is wages where the road starts (DEC-061) or the building stands.
+    fn pay_upkeep(&mut self, owner: i32, from: i32, upkeep: i64) -> bool {
         let bank = self.world.get::<BankState>();
         let payee = Account::Households(from);
         if owner >= 0 {

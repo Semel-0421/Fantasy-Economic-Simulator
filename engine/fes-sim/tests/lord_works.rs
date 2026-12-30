@@ -160,11 +160,15 @@ impl Manor {
         choose(&ctx.world, &ctx.services, self.house)
     }
 
+    pub fn kind(&self) -> Option<WorkKind> {
+        self.choice().map(|(work, _)| work.kind())
+    }
+
     /// The tiles the house would pave next, and what that costs.
     pub fn next(&self) -> Option<(Vec<u32>, i64)> {
         match self.choice()? {
             (LocalWork::Road { tiles, .. }, price) => Some((tiles, price)),
-            (LocalWork::Farm { .. }, _) => panic!("a farm"),
+            (work, _) => panic!("{work:?}"),
         }
     }
 
@@ -464,10 +468,7 @@ fn a_matcher_follows_what_a_neighbour_finished_this_year() {
             let made = manor.paving(holder, from, &[tile], turn);
             manor.finished(Work { kind: work, ..made });
         }
-        manor.choice().map(|(work, _)| match work {
-            LocalWork::Road { .. } => WorkKind::Paving,
-            LocalWork::Farm { .. } => WorkKind::Farmland,
-        })
+        manor.kind()
     };
     let (road, farm) = (WorkKind::Paving, WorkKind::Farmland);
     assert_eq!(next("house", &[]), None);

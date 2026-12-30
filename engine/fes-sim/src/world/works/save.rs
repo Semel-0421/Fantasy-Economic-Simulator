@@ -141,7 +141,7 @@ impl Work {
             },
         };
         let one_tile = work.kind.is_on_road() || work.tiles.len() == 1;
-        let whole = work.is_stretch() || work.condition == MAX_CONDITION;
+        let whole = work.is_stretch() || work.is_standing() || work.condition == MAX_CONDITION;
         let fits = !work.tiles.is_empty()
             && one_tile
             && whole

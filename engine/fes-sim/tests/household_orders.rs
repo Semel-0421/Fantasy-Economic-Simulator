@@ -27,13 +27,13 @@ const AT_ONCE: [&str; 3] = [
 ];
 
 /// A large city in a world that sells plenty of everything, where nobody has a coin.
-struct Place {
-    sim: Simulation,
-    node: i32,
+pub(crate) struct Place {
+    pub sim: Simulation,
+    pub node: i32,
 }
 
 impl Place {
-    fn new(rows: &[&str]) -> Self {
+    pub(crate) fn new(rows: &[&str]) -> Self {
         Self::of(posting_sample(&[&AT_ONCE, rows].concat()))
     }
 
@@ -78,11 +78,11 @@ impl Place {
         common::set_market_offer(&mut self.sim, cell, units as i32);
     }
 
-    fn lacks(&mut self, goods: &[i32]) {
+    pub(crate) fn lacks(&mut self, goods: &[i32]) {
         goods.iter().for_each(|&good| self.offers(good, 0));
     }
 
-    fn price(&mut self, good: i32, coins: i32) {
+    pub(crate) fn price(&mut self, good: i32, coins: i32) {
         let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
         for node in 0..markets.market_count() {
             if let Some(cell) = markets.try_find_cell(node, good) {
@@ -91,18 +91,18 @@ impl Place {
         }
     }
 
-    fn purse(&mut self, cash: i64, desired: i64) {
+    pub(crate) fn purse(&mut self, cash: i64, desired: i64) {
         let n = self.node as usize;
         let homes = self.sim.context_mut().world.get_mut::<HouseholdCash>();
         (homes.cash[n], homes.desired[n]) = (cash, desired);
     }
 
-    fn cash(&self) -> i64 {
+    pub(crate) fn cash(&self) -> i64 {
         self.sim.world().get::<HouseholdCash>().cash[self.node as usize]
     }
 
     /// The house of the place holds these coins; its node.
-    fn lord(&mut self, coins: i64) -> i32 {
+    pub(crate) fn lord(&mut self, coins: i64) -> i32 {
         let nobles = self.sim.context_mut().world.get_mut::<NobleState>();
         let own = nobles.city_holder[self.node as usize];
         let house = if own >= 0 { own } else { self.node };
@@ -111,12 +111,12 @@ impl Place {
         house
     }
 
-    fn week(&mut self) {
+    pub(crate) fn week(&mut self) {
         let ctx = self.sim.context_mut();
         RequestSystem::default().execute(ctx).expect("requests");
     }
 
-    fn orders(&self) -> Vec<Request> {
+    pub(crate) fn orders(&self) -> Vec<Request> {
         let board = self.sim.world().get::<RequestBoard>().requests().iter();
         let own = |q: &&Request| q.poster == Poster::Town(self.node) && q.is_live();
         board.filter(own).copied().collect()
@@ -161,27 +161,27 @@ impl Place {
         (r.expect("a paid entry"), house)
     }
 
-    fn run_out(&mut self) {
+    pub(crate) fn run_out(&mut self) {
         let ctx = self.sim.context_mut();
         let turn = ctx.turn() + 8;
         sweep(&mut ctx.world, &mut ctx.events, turn);
     }
 
-    fn house_cash(&self, house: i32) -> i64 {
+    pub(crate) fn house_cash(&self, house: i32) -> i64 {
         self.sim.world().get::<NobleState>().cash[house as usize]
     }
 }
 
 /// What the households of the city would order when it had nothing at all: the week's wish by
 /// good, necessities and the other goods apart.
-struct Wants {
-    bread: BTreeMap<i32, i64>,
+pub(crate) struct Wants {
+    pub bread: BTreeMap<i32, i64>,
     cloth: BTreeMap<i32, i64>,
     treasure: Vec<i32>,
 }
 
 impl Wants {
-    fn of_city() -> Self {
+    pub(crate) fn of_city() -> Self {
         let mut place = Place::new(&["order.max_open,100"]);
         for cell in place.cells() {
             common::set_market_offer(&mut place.sim, cell, 0);
@@ -207,7 +207,7 @@ impl Wants {
         }
     }
 
-    fn bread(&self) -> i32 {
+    pub(crate) fn bread(&self) -> i32 {
         *self.bread.keys().next().expect("a necessity is wanted")
     }
 
@@ -215,7 +215,7 @@ impl Wants {
         *self.treasure.first().expect("treasure is wanted")
     }
 
-    fn cloths<const N: usize>(&self) -> [i32; N] {
+    pub(crate) fn cloths<const N: usize>(&self) -> [i32; N] {
         let mut goods = self.cloth.keys().copied();
         std::array::from_fn(|_| goods.next().expect("another good is wanted"))
     }
@@ -230,12 +230,15 @@ fn what_households_lay_into_orders() {
 }
 
 #[test]
-fn the_lord_gets_the_coin_that_does_not_divide() {
-    assert_eq!(split_back(800, 1_500, 2_000), (600, 200));
-    assert_eq!(split_back(7, 1, 2), (3, 4));
-    assert_eq!(split_back(7, 2, 2), (7, 0));
-    assert_eq!(split_back(7, 0, 2), (0, 7));
-    assert_eq!(split_back(0, 0, 0), (0, 0));
+fn the_households_get_the_coin_that_does_not_divide() {
+    assert_eq!(split_back(800, [1_500, 0, 500]), [600, 0, 200]);
+    assert_eq!(split_back(7, [1, 0, 1]), [4, 0, 3]);
+    assert_eq!(split_back(7, [2, 0, 0]), [7, 0, 0]);
+    assert_eq!(split_back(7, [0, 0, 2]), [0, 0, 7]);
+    assert_eq!(split_back(5, [0, 0, 0]), [0, 0, 5]);
+    // Nobody gets more than the part it has left.
+    assert_eq!(split_back(1, [0, 1, 1]), [0, 1, 0]);
+    assert_eq!(split_back(2, [1, 1, 1]), [1, 1, 0]);
 }
 
 #[test]

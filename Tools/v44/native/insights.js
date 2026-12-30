@@ -57,7 +57,10 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
   }
   const kinds={CropFailure:'흉작',WorkedOutMine:'광산 고갈',NewRoad:'도로 개통',Boom:'호황',
     StateDecision:'정부 결정',Contract:'계약',Bankruptcy:'파산',FraudDetected:'부정 적발',
-    OfficeRelease:'통계 발표',Disclosure:'기업 공시',RedFlag:'위험 신호',FraudRumour:'부정 의혹',ContractBroken:'계약 파기'}
+    OfficeRelease:'통계 발표',Disclosure:'기업 공시',RedFlag:'위험 신호',FraudRumour:'부정 의혹',ContractBroken:'계약 파기',
+    Debasement:'주화 순도 인하',RecoinageStarted:'주화 재주조 시작',RecoinageCompleted:'주화 재주조 완료',
+    StandardCoinChanged:'표준 주화 변경',EmergencyStarted:'비상사태 선포',EmergencyEnded:'비상사태 종료',
+    NodeFinished:'연구 완료',PatentKept:'특허 독점',RightSold:'특허권 매각',EraEntered:'새 시대 진입'}
   const papers={Gazette:'관보',Optimist:'낙관지',Pessimist:'비관지'}
   const tones={positive:'긍정',negative:'부정',neutral:'중립'}
   const rate=bps=>number(bps/100)+'%'

@@ -50,7 +50,7 @@ async function test(){
         const nodes=[{id:0,name:'Melfaval'},{id:1,name:'Ashford'}]
         const v={node:0,week:27,balance:500,goods:[{good:1,holding:3}],atlas:{nodes,routes:[{from:0,to:1,turns:2}]},journey:{active:false}}
         const ask=(id,more)=>({id,good:1,city:'Ashford',node:1,open:4,reward:'139',deadline:40,turnsAway:2,minGrade:0,posterKind:1,...more})
-        const requests=[ask(1),ask(2,{deadline:28,posterKind:0,minGrade:3}),ask(3,{deadline:27})]
+        const requests=[ask(1),ask(2,{deadline:28,posterKind:0,minGrade:3}),ask(3,{deadline:27,posterKind:2})]
         const lot={id:9,good:1,city:'Ashford',node:1,qty:'2',reward:'139',bond:'28',deadline:40}
         const board=async(name,more)=>{
           const state={...v,board:{requests,lot:null},...more}

@@ -292,8 +292,19 @@ fn close_public_books(ctx: &mut SimContext) {
     ctx.timed("finish:trade_books", crate::agents::trade_books::close_week);
     ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
     ctx.timed("finish:local_rule", crate::agents::local_rule::close_week);
+    ctx.timed("finish:splendour", crate::agents::splendour::close_week);
     ctx.timed("finish:guild_books", guild_books::close_week);
     ctx.timed("finish:discontent", crate::agents::discontent::close_week);
+}
+
+/// Agreements and sites that are over. The statistics have closed the quarter and its journal: no
+/// posting names a cleared id.
+fn clear_closed(ctx: &mut SimContext, contracts: bool) {
+    if contracts {
+        let clear = crate::agents::contracts::finished::clear_finished;
+        ctx.timed("finish:clear_agreements", clear);
+    }
+    crate::agents::buildings::forget_orderers(ctx);
 }
 
 /// Close period statistics after the final dispatch while the clock still names this turn.
@@ -361,10 +372,8 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     ctx.timed("finish:news", crate::stats::news::finish_week);
     if contracts {
         ctx.timed("finish:utilisation_quarter", utilisation::finish_quarter);
-        // The statistics have closed the quarter and its journal: no posting names a cleared ID.
-        let clear = crate::agents::contracts::finished::clear_finished;
-        ctx.timed("finish:clear_agreements", clear);
     }
+    clear_closed(ctx, contracts);
     // Plan 4c V0: the year-end snapshot after the last wallet movement of week 51, before the
     // new year's mint; the claim columns follow the group table for a save between turns.
     ctx.timed(

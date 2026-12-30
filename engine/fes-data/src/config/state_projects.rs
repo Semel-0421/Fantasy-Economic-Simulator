@@ -1,7 +1,7 @@
-//! C# `ApplyStateProjects`, and what works are built of.
+//! C# `ApplyStateProjects`, what works are built of, and what splendour is made of.
 
 use super::reader::{Reader, SHARE_TAKEN_OFF};
-use super::{BuildingRules, SimulationConfig};
+use super::{BuildingRules, SimulationConfig, SplendourRules};
 use crate::DataError;
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
@@ -25,5 +25,6 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     )?;
     c.state_facility_levy = r.permille("state.facility_levy_permille", c.state_facility_levy)?;
     c.buildings = BuildingRules::read(r)?;
+    c.splendour = SplendourRules::read(r)?;
     Ok(())
 }

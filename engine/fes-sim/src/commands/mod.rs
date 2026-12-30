@@ -13,6 +13,7 @@ pub mod player_command;
 pub mod private_bank;
 pub mod reject;
 pub mod requests;
+pub mod research;
 pub mod securities;
 pub mod support;
 pub mod trade;

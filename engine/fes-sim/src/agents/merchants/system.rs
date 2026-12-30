@@ -20,6 +20,7 @@ use super::needs::refresh_needs;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
+use crate::agents::cargo::CargoLot;
 use crate::agents::discontent::Discontent;
 use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::custody;
@@ -27,8 +28,10 @@ use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::local_rule::toll::refresh_tolls;
 use crate::agents::private_banks::resolution::resting;
+use crate::agents::regional_guilds::names::law::NameLaw;
 use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::agents::requests::Request;
+use crate::agents::splendour::count_homes;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::{
@@ -470,7 +473,8 @@ impl MerchantSystem {
             let guild_of = |facility: i32| guilds.member_of(&ctx.world, data, facility as usize);
             let order_tax = |q: &Request, coins| q.luxury_tax(&ctx.world, &ctx.services, coins);
             let orders = (&guild_of as _, &order_tax as _);
-            let groups = groups_of(ctx, statics, traits, &in_company_tax, orders);
+            let names = NameLaw::read(&ctx.world, &ctx.services);
+            let groups = groups_of(ctx, (statics, traits), &in_company_tax, orders, &names);
             DetailedJob {
                 r: &rules,
                 p: &places,
@@ -486,8 +490,10 @@ impl MerchantSystem {
         let mark = ctx.world.probe().timer();
         let arrivals = std::mem::take(&mut state.supply_arrivals);
         let teller = std::mem::take(&mut state.teller);
+        let home_goods = std::mem::take(&mut state.home_goods);
         state.restore(&mut ctx.world);
         teller.book(ctx);
+        show_home_goods(ctx, home_goods);
         ctx.world.probe().stop("merchants/restore_job_state", mark);
         ctx.timed("merchants/accept_supply_arrivals", |ctx| {
             crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)
@@ -517,6 +523,14 @@ impl MerchantSystem {
         go_bankrupt_all(ctx, bankrupt.map(|(row, cause)| (row as usize, cause)));
         self.record_trip_stats(ctx);
         ctx.world.probe().stop("merchants/bankruptcies", mark);
+    }
+}
+
+fn show_home_goods(ctx: &mut SimContext, goods: Vec<(Account, i32, CargoLot)>) {
+    let db = &ctx.services.database;
+    for (buyer, good, lot) in goods {
+        let bought = (good, i64::from(lot.units));
+        count_homes(&mut ctx.world, db, buyer, bought, lot.mark);
     }
 }
 
@@ -910,10 +924,10 @@ fn job_rules(ctx: &SimContext) -> JobRules {
 
 fn groups_of<'a>(
     ctx: &'a SimContext,
-    statics: &'a Statics,
-    traits: &'a MerchantTraitTable,
+    (statics, traits): (&'a Statics, &'a MerchantTraitTable),
     in_company_tax: &'a dyn Fn(Account, i32) -> bool,
     (guild_of, order_tax): (GuildOf<'a>, OrderTax<'a>),
+    names: &'a NameLaw,
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
     let facilities = ctx.world.get::<crate::agents::FacilityTable>();
@@ -922,6 +936,7 @@ fn groups_of<'a>(
         group_nodes: &groups.node,
         group_kinds: &groups.kind,
         facility_nodes: &facilities.node,
+        buildings: ctx.world.get(),
         facility_levels: &facilities.level,
         home: &agents.home,
         companies: &agents.group,
@@ -929,6 +944,7 @@ fn groups_of<'a>(
         in_company_tax,
         guild_of,
         order_tax,
+        names,
         association: &agents.association,
         mode: &agents.mode,
         scale: &agents.scale,

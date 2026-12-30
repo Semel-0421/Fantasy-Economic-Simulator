@@ -1,11 +1,12 @@
 use super::{set_facility_group, Account, FacilityTable, GroupTable, NodeTable};
+use crate::agents::buildings::{BuildingState, Orderer};
 use crate::agents::intermediation::partnership::rig::{without_house_coins, without_members};
 use crate::agents::requests::{least::open_entry, request_id, settle, NewRequest, Poster};
 use crate::agents::{AgentTable, NobleState, RequestBoard};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::stats::aggregate::{current_quarter, Scope};
-use crate::stats::TransferKind::{Deposit, Fee, Purchase, Tax, Wage, Withdraw};
-use crate::stats::{transfer_to_buffer, Record, Sector};
+use crate::stats::TransferKind::{Deposit, Fee, Purchase, Seeding, Tax, Wage, Withdraw};
+use crate::stats::{transfer, transfer_to_buffer, Record, Sector};
 use crate::SimClock;
 use fes_core::GoodId;
 use std::collections::BTreeMap;
@@ -140,4 +141,42 @@ fn facility_request_escrow_folds_at_transaction_ownership() {
         .unwrap();
     assert_eq!(period.journal.records(), raw);
     assert_eq!(world.stats_history.quarters.back(), Some(&stats));
+}
+
+/// The coins a site has laid into its orders are still its builder's.
+#[test]
+fn the_escrow_of_a_site_stands_in_the_sector_of_its_builder() {
+    let mut sim = crate::stats::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let (world, nodes) = (&mut ctx.world, ctx.services.get::<NodeTable>());
+    let turn = world.get::<SimClock>().turn;
+    let place = world.get::<FacilityTable>().node[0];
+    let continent = nodes.continent[place as usize];
+    let builders = [
+        Account::BankReserve(0),
+        Account::Noble(place),
+        Account::Player(continent),
+    ];
+    world.journal.clear();
+    for (site, builder) in (0..).zip(builders) {
+        let sector = builder.sector(world.get::<GroupTable>());
+        let laid = |world: &crate::world::WorldState| {
+            let stats = current_quarter(world, nodes);
+            let cash = &stats.by_scope[&Scope::Continent(continent)].cash;
+            cash.get(&(sector, sector, Deposit)).copied().unwrap_or(0)
+        };
+        transfer(world, Account::Genesis, builder, 60, Seeding);
+        let before = laid(world);
+        let state = world.get_mut::<BuildingState>();
+        state.note_orderer(site, || Orderer {
+            place,
+            builder,
+            goods: vec![(0, 9)],
+        });
+        let order = (Poster::Site(site), builder);
+        let (_, escrow) = fund_request((world, &ctx.services), (place, 0, turn), order, (3, 20));
+        assert_eq!(laid(world) - before, 60, "{builder:?}");
+        assert_eq!(escrow.principal(world), builder);
+        assert_eq!(escrow.node(world), place);
+    }
 }

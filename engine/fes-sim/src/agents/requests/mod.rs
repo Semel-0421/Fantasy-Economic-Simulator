@@ -27,6 +27,7 @@ mod lookup_tests;
 #[cfg(test)]
 mod tax_tests;
 
+use crate::stats::{Account, TransferKind};
 use crate::world::{Component, EditUndo, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::QualityGrade;
@@ -44,6 +45,47 @@ pub enum Poster {
     Facility(i32),
     /// A town (by node): its households pay, and for a necessity the noble house that holds it.
     Town(i32),
+    /// A building site (by its number): its builder pays (`BuildingState::orderer`).
+    Site(i32),
+}
+
+impl Poster {
+    /// Its number in a save and in a request id, and its own id.
+    pub(crate) fn parts(self) -> (i32, i32) {
+        match self {
+            Self::Facility(f) => (0, f),
+            Self::Town(node) => (1, node),
+            Self::Site(site) => (2, site),
+        }
+    }
+
+    pub(super) fn from_parts(kind: i32, id: i32) -> Option<Self> {
+        match kind {
+            0 => Some(Self::Facility(id)),
+            1 => Some(Self::Town(id)),
+            2 => Some(Self::Site(id)),
+            _ => None,
+        }
+    }
+
+    /// Who buys: the facility, the noble house that pays for a town or else the town's households,
+    /// or the `builder` of a site.
+    pub(crate) fn account(self, payer: i32, builder: impl FnOnce(i32) -> Account) -> Account {
+        match self {
+            Self::Facility(f) => Account::Facility(f),
+            Self::Town(_) if payer >= 0 => Account::Noble(payer),
+            Self::Town(node) => Account::Households(node),
+            Self::Site(site) => builder(site),
+        }
+    }
+
+    /// How its account pays for goods.
+    pub(crate) fn pays_as(self) -> TransferKind {
+        match self {
+            Self::Site(_) => TransferKind::SiteGoods,
+            Self::Facility(_) | Self::Town(_) => TransferKind::Purchase,
+        }
+    }
 }
 
 /// One request: `open` units are free to reserve, `reserved` units are held by a taker.
@@ -414,11 +456,20 @@ impl RequestBoard {
 
     /// The coins a facility has in escrow: its own money, held by the board.
     pub fn escrow_of(&self, facility: i32) -> i64 {
-        self.index
-            .rows_of(Poster::Facility(facility))
-            .iter()
-            .map(|&r| self.requests[r].escrow)
-            .sum()
+        self.held_for(Poster::Facility(facility))
+    }
+
+    /// Whether an entry, goods on the road or coins it owes name the poster.
+    pub(crate) fn knows(&self, poster: Poster) -> bool {
+        !self.index.rows_of(poster).is_empty()
+            || self.flights.iter().any(|flight| flight.poster == poster)
+            || self.owed_posters().any(|(to, _)| to == poster)
+    }
+
+    /// The coins in the accounts of a poster.
+    pub(crate) fn held_for(&self, poster: Poster) -> i64 {
+        let rows = self.index.rows_of(poster).iter();
+        rows.map(|&r| self.requests[r].escrow).sum()
     }
 
     /// Each request's node and the coins the board holds for it (escrow, bonds, coins owed), for
@@ -442,31 +493,33 @@ impl RequestBoard {
 
 /// Goods a stable request id leaves room for (good ids are far fewer).
 const ID_GOODS: i64 = 4096;
+const POSTER_KINDS: i64 = 3;
 
 /// The id the player sees for a request: it comes from the poster and the good, so it holds
 /// across sweeps (which shift entries) and saves, and no field has to be saved. A poster has at
 /// most one live request per good, so a live request's id is unique.
 pub fn request_id(poster: Poster, good: i32) -> i32 {
-    let (kind, id) = poster_parts(poster);
-    let packed = (i64::from(id) * 2 + i64::from(kind)) * ID_GOODS + i64::from(good);
+    let (kind, id) = poster.parts();
+    let packed = (i64::from(id) * POSTER_KINDS + i64::from(kind)) * ID_GOODS + i64::from(good);
     i32::try_from(packed).unwrap_or(i32::MAX)
 }
 
 pub(crate) fn poster_for_request_id(id: i32) -> Poster {
     let packed = i64::from(id) / ID_GOODS;
-    let owner = (packed / 2) as i32;
-    if packed % 2 == 0 {
-        Poster::Facility(owner)
-    } else {
-        Poster::Town(owner)
-    }
+    let (kind, owner) = (packed % POSTER_KINDS, packed / POSTER_KINDS);
+    Poster::from_parts(kind as i32, owner as i32).expect("one of the kinds")
 }
 
-pub(crate) fn poster_parts(p: Poster) -> (i32, i32) {
-    match p {
-        Poster::Facility(f) => (0, f),
-        Poster::Town(n) => (1, n),
-    }
+fn read_poster(r: &mut DotNetReader, version: i32) -> Result<Poster, IoError> {
+    let (kind, id) = (r.read_i32()?, r.read_i32()?);
+    poster_of_save(kind, id, version)
+}
+
+/// No site was a poster before version 8.
+fn poster_of_save(kind: i32, id: i32, version: i32) -> Result<Poster, IoError> {
+    let poster = Poster::from_parts(kind, id);
+    let poster = poster.filter(|poster| version >= 8 || !matches!(poster, Poster::Site(_)));
+    poster.ok_or(IoError::InvalidLength)
 }
 
 impl Component for RequestBoard {
@@ -475,13 +528,13 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        6
+        8
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
         let _ = w.write_i32(self.requests.len() as i32);
         for q in &self.requests {
-            let (kind, id) = poster_parts(q.poster);
+            let (kind, id) = q.poster.parts();
             let _ = w.write_i32(kind);
             let _ = w.write_i32(id);
             let _ = w.write_i32(q.node);
@@ -522,13 +575,7 @@ impl Component for RequestBoard {
         self.requests.clear();
         self.index = lookup::RequestIndex::default();
         for _ in 0..count {
-            let kind = r.read_i32()?;
-            let id = r.read_i32()?;
-            let poster = match kind {
-                0 => Poster::Facility(id),
-                1 => Poster::Town(id),
-                _ => return Err(IoError::InvalidLength),
-            };
+            let poster = read_poster(r, version)?;
             let node = r.read_i32()?;
             let good = r.read_i32()?;
             let grade = QualityGrade::from_u8(r.read_u8()?).ok_or(IoError::InvalidLength)?;
@@ -547,7 +594,7 @@ impl Component for RequestBoard {
                 payer: match poster {
                     _ if version >= 2 => r.read_i32()?,
                     Poster::Town(node) => node,
-                    Poster::Facility(_) => -1,
+                    Poster::Facility(_) | Poster::Site(_) => -1,
                 },
                 guild: if version >= 6 { r.read_i32()? } else { -1 },
                 purse_part: if version >= 6 { r.read_i64()? } else { 0 },
@@ -576,7 +623,7 @@ impl Component for RequestBoard {
         self.lots.clear();
         self.owed.clear();
         if version >= 3 {
-            self.read_lots(r)?;
+            self.read_lots(r, version)?;
         }
         self.flights.clear();
         if version >= 4 {

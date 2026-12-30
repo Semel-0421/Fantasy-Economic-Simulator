@@ -1,8 +1,9 @@
-//! Save format of `agents.receipts`, version 3. Version 2 has no liens: a pledged unit was not for sale.
+//! Save format of `agents.receipts`, version 4. Version 2 has no liens: a pledged unit was not for
+//! sale; 4 adds the seal of a lot.
 use super::{
     Escrow, ReceiptBook, ReceiptFill, ReceiptId, ReceiptStatus, SettlementLeg, Side, TradeReceipt,
 };
-use crate::economy::markets::{HeldLien, InventoryBasis, LotFill, ShelfCustody};
+use crate::economy::markets::{HeldLien, InventoryBasis, LotFill, LotMark, ShelfCustody};
 use crate::economy::{MarketOrder, MarketOrderQuote};
 use crate::stats::{read_account_code, read_kind_code, write_account_code, write_kind_code};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -59,9 +60,10 @@ fn write_lot(w: &mut W, f: &LotFill) {
         w.write_i32(a.contract).unwrap();
         write_account_code(a.custodian, w);
     }
+    LotMark::write_alone(f.mark, w);
 }
 
-fn read_lot(r: &mut DotNetReader) -> Result<LotFill, IoError> {
+fn read_lot(r: &mut DotNetReader, version: i32) -> Result<LotFill, IoError> {
     let sequence = r.read_u64()?;
     let owner = read_account_code(r)?;
     let units = r.read_i32()?;
@@ -73,6 +75,11 @@ fn read_lot(r: &mut DotNetReader) -> Result<LotFill, IoError> {
             contract: r.read_i32()?,
             custodian: read_account_code(r)?,
         })
+    } else {
+        None
+    };
+    let mark = if version >= 4 {
+        LotMark::read_alone(r)?
     } else {
         None
     };
@@ -88,6 +95,7 @@ fn read_lot(r: &mut DotNetReader) -> Result<LotFill, IoError> {
         basis_currency,
         agency,
         on_order: false,
+        mark,
     })
 }
 
@@ -96,8 +104,8 @@ fn write_lots(w: &mut W, lots: &[LotFill]) {
     lots.iter().for_each(|f| write_lot(w, f));
 }
 
-fn read_lots(r: &mut DotNetReader) -> Result<Vec<LotFill>, IoError> {
-    (0..read_len(r)?).map(|_| read_lot(r)).collect()
+fn read_lots(r: &mut DotNetReader, version: i32) -> Result<Vec<LotFill>, IoError> {
+    (0..read_len(r)?).map(|_| read_lot(r, version)).collect()
 }
 
 fn write_fill(w: &mut W, f: &ReceiptFill) {
@@ -111,9 +119,9 @@ fn write_fill(w: &mut W, f: &ReceiptFill) {
     w.write_i32(f.currency).unwrap();
 }
 
-fn read_fill(r: &mut DotNetReader) -> Result<ReceiptFill, IoError> {
+fn read_fill(r: &mut DotNetReader, version: i32) -> Result<ReceiptFill, IoError> {
     let source = if r.read_bool()? {
-        Some(read_lot(r)?)
+        Some(read_lot(r, version)?)
     } else {
         None
     };
@@ -184,9 +192,9 @@ fn write_quote(w: &mut W, q: &MarketOrderQuote) {
     }
 }
 
-fn read_quote(r: &mut DotNetReader) -> Result<MarketOrderQuote, IoError> {
+fn read_quote(r: &mut DotNetReader, version: i32) -> Result<MarketOrderQuote, IoError> {
     Ok(MarketOrderQuote {
-        fills: read_lots(r)?,
+        fills: read_lots(r, version)?,
         unfilled: r.read_i32()?,
         unit_price: r.read_i32()?,
         gross: r.read_i64()?,
@@ -234,7 +242,7 @@ fn read_lien(r: &mut DotNetReader) -> Result<HeldLien, IoError> {
 
 pub(super) fn read_escrow(r: &mut DotNetReader, version: i32) -> Result<Escrow, IoError> {
     let order = read_order(r)?;
-    let quote = read_quote(r)?;
+    let quote = read_quote(r, version)?;
     let coins = (0..read_len(r)?)
         .map(|_| -> Result<(i32, i64), IoError> { Ok((r.read_i32()?, r.read_i64()?)) })
         .collect::<Result<Vec<_>, IoError>>()?;
@@ -309,7 +317,7 @@ fn read_receipt(r: &mut DotNetReader, version: i32) -> Result<TradeReceipt, IoEr
     };
     let (requested, filled) = (r.read_i32()?, r.read_i32()?);
     let fills = (0..read_len(r)?)
-        .map(|_| read_fill(r))
+        .map(|_| read_fill(r, version))
         .collect::<Result<Vec<_>, _>>()?;
     let legs = (0..read_len(r)?)
         .map(|_| read_leg(r))
@@ -357,7 +365,7 @@ pub(super) fn write_book(book: &ReceiptBook, w: &mut W) {
 
 pub(super) fn read_book(r: &mut DotNetReader, version: i32) -> Result<ReceiptBook, IoError> {
     // Version 1 names a deposit's bank by its nation.
-    if !(2..=3).contains(&version) {
+    if !(2..=4).contains(&version) {
         return bad();
     }
     let next = r.read_u64()?;

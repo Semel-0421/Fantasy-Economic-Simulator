@@ -437,6 +437,15 @@ guild.dues_permille,2
 guild.open_permille,500
 guild.closed_permille,500
 guild.first_right_weeks,3
+# [Draft] Protected names: the part of a year's good output that must leave the region, the names a region holds at once, the fee of a new name, and the maker's part of the shelf price of sealed goods that leave; what strangers to the region want of a name (permille of their ordinary wish for the good), the weeks of that wish on the shelf at which the premium is gone, and the highest premium of an open and of a closed guild.
+name.export_permille,200
+name.per_region,2
+name.charter_fee,0
+name.maker_permille,100
+name.want_permille,100
+name.cover_weeks,4
+name.premium_open_permille,150
+name.premium_closed_permille,300
 # [Draft] Discontent: how much want, burden and lack of work count, what a step of the lord's and of the nation's toll weighs and a step of relief takes off, and the part of the taxes that stays uncollected at 1,000.
 discontent.want_permille,500
 discontent.burden_permille,200
@@ -460,3 +469,13 @@ policy.free_ride_permille,50
 partner.markup_bold_permille,0
 partner.markup_normal_permille,50
 partner.markup_cautious_permille,100
+# [Draft] Splendour (splendour design 8.8): fine goods that are used up fade by one part in used_weeks a week, those with the tag `lasting` by one in lasting_weeks; treasure counts for treasure_permille of its worth, a good with a protected name for named_permille of its own.
+splendour.used_weeks,52
+splendour.lasting_weeks,208
+splendour.treasure_permille,250
+splendour.named_permille,1500
+# [Draft] How far a rival speeds up spending; the weeks of its costs an owner leaves in the firm, and the part of the rest that goes into a quarter's purchases; what the holders of splendour have to say, of all other influence in the nation.
+splendour.race_permille,1000
+splendour.owner_keep_weeks,52
+splendour.owner_permille,50
+splendour.voice_permille,300

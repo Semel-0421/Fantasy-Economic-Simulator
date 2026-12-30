@@ -23,6 +23,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine,stalls}
     switch(block?.kind){
       case 'noMachines': return label(block)+' · 필요 '+number(block.units)+'개 · 부족 '+number(block.missing)+'개'
       case 'notOpen': return '이 지역의 연구가 아직 완료되지 않았습니다.'
+      case 'patentKept': return '다른 상회의 독점 특허입니다.'
       case 'resting': return number(block.untilWeek)+'주차부터 다시 변경할 수 있습니다.'
       case 'placeFull': return '이 지역의 생산 방식 변경 한도에 도달했습니다.'
       case 'busy': return '폐업이나 압류 절차, 미결제 대금, 납품과 보관료를 확인하세요.'

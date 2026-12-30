@@ -6,8 +6,10 @@ use super::intermediation::agency::{self, ShelfSale};
 use super::labor::LaborState;
 use super::money_ledger::state_account;
 use super::purses::PurseState;
+use super::splendour::{count, Host};
 use crate::context::{Services, SimContext};
 use crate::economy::household_cash::ConsumptionSale;
+use crate::economy::name_demand::buy_names;
 use crate::economy::pricing::MarketReservations;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
@@ -55,13 +57,27 @@ impl System for HouseholdSpendingSystem {
         let cash = ctx.world.get_mut::<HouseholdCash>();
         cash.reach_in.fill(0);
         cash.reach_out.fill(0);
+        buy_names(ctx);
         Ok(())
     }
 }
 
-pub(crate) fn settle_spending(
+/// What the luxury tax is taken from of the coins that the households of a place spend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Taxed {
+    BeyondNecessities,
+    Whole,
+}
+
+pub(crate) fn settle_spending(ctx: &mut SimContext, reservations: Option<&mut MarketReservations>) {
+    settle_sales(ctx, reservations, Taxed::BeyondNecessities);
+}
+
+/// Pays the sellers of all consumption sales, their charges and the tax on them.
+pub(crate) fn settle_sales(
     ctx: &mut SimContext,
     mut reservations: Option<&mut MarketReservations>,
+    taxed: Taxed,
 ) {
     let turn = ctx.turn();
     let cash = ctx.world.get::<HouseholdCash>();
@@ -70,7 +86,13 @@ pub(crate) fn settle_spending(
     }
     let bought = (0..).zip(cash.spent.iter().zip(&cash.desired_necessity));
     let dues: Vec<_> = bought
-        .map(|(node, (&all, &needed))| luxury_tax(&ctx.world, &ctx.services, node, all, needed))
+        .map(|(node, (&all, &needed))| {
+            let needed = match taxed {
+                Taxed::BeyondNecessities => needed,
+                Taxed::Whole => 0,
+            };
+            luxury_tax(&ctx.world, &ctx.services, node, all, needed)
+        })
         .collect();
     let cash = ctx.world.get_mut::<HouseholdCash>();
     let mut spent = std::mem::take(&mut cash.spent);
@@ -96,7 +118,17 @@ pub(crate) fn settle_spending(
                 sale.good,
                 sale.quantity,
             );
-            let node = ctx.world.household_account_node(sale.buyer) as usize;
+            let node = ctx.world.household_account_node(sale.buyer);
+            let (db, place) = (&ctx.services.database, Host::Place(node));
+            count(
+                &mut ctx.world,
+                db,
+                place,
+                sale.good,
+                sale.quantity,
+                sale.named,
+            );
+            let node = node as usize;
             let withheld = apportion_tax(sale, &mut local[node], &mut tax[node]);
             if sale.exchange.is_some() {
                 domestic_tax[node] -= withheld;

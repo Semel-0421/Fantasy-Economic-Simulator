@@ -205,6 +205,7 @@ impl DetailedJob<'_> {
         };
         self.x.trip_stats[10] += fee;
         self.x.trip_stats[11] += toll;
+        self.pay_makers(a, (node, destination), |_| true);
         self.s.destination[a] = destination;
         self.s.arrival_turn[a] = self.r.turn + self.p.route_turns[u(route)];
         self.mark_cargo_dispatched(a);

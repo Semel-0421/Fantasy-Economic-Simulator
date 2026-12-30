@@ -136,7 +136,7 @@ fn a_statistics_section_from_before_the_outside_equity_line_is_refused() {
         .iter_mut()
         .find(|s| s.key == fes_save::STATISTICS_SECTION_KEY)
         .expect("the section");
-    assert_eq!(section.version, 27, "the statistics series");
+    assert_eq!(section.version, 29, "the statistics series");
     section.version = 22;
     let old = write_save(&header, &sections);
     match Simulation::load(db, map, &old) {
@@ -232,7 +232,7 @@ fn a_contracts_section_before_the_books_is_refused() {
         .iter()
         .position(|s| s.key == "agents.contracts")
         .expect("the section");
-    assert_eq!(sections[at].version, 17);
+    assert_eq!(sections[at].version, 18);
     for version in 11..=14 {
         let mut old = sections.clone();
         old[at].version = version;

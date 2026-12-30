@@ -16,7 +16,9 @@ use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::intermediation::tax::quarterly_taxpayer;
 use crate::agents::local_rule::toll::count_toll;
 use crate::agents::production::lines::find_nearest_market;
+use crate::agents::regional_guilds::names::law::proves_origin;
 use crate::agents::requests::{request_id, settle::poster_account, Poster, Request, RequestBoard};
+use crate::agents::splendour::record_shown_goods;
 use crate::agents::{AgentTable, FacilityTable, InputStore, LodState, PolicyState};
 use crate::context::SimContext;
 use crate::economy::markets::InventoryBasis;
@@ -24,9 +26,7 @@ use crate::economy::settlement::{adjust_acquisition_tax_basis, note_inventory_sa
 use crate::economy::sovereign_sales::sovereign_sale_paid;
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
-use crate::stats::{
-    record_goods, transfer_from_buffer, Account, GoodsRecord, Record, TransferKind,
-};
+use crate::stats::{transfer_from_buffer, Account, GoodsRecord, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable, NodeTolls, RoadDistances, RouteTable, WorldState};
 use fes_core::{Fx, QualityGrade, SimDetail};
 use std::mem::take;
@@ -113,6 +113,7 @@ impl Fill<'_> {
             {
                 i64::MAX
             }
+            Poster::Site(_) => i64::MAX,
             _ => 0,
         }
     }
@@ -161,7 +162,7 @@ impl Fill<'_> {
         let continents = &self.ctx.services.get::<NodeTable>().continent;
         w.get::<MarketStore>().quote_open_where(
             cell,
-            poster_account(q.poster, q.payer),
+            poster_account(w, q.poster, q.payer),
             units,
             |owner| continents[owner.node(w) as usize] == continents[q.node as usize],
         )
@@ -171,7 +172,7 @@ impl Fill<'_> {
         let w = &self.ctx.world;
         let markets = w.get::<MarketStore>();
         let continents = &self.ctx.services.get::<NodeTable>().continent;
-        let units = markets.open_units_where(cell, poster_account(q.poster, q.payer), |owner| {
+        let units = markets.open_units_where(cell, poster_account(w, q.poster, q.payer), |owner| {
             continents[owner.node(w) as usize] == continents[q.node as usize]
         });
         i64::from(units)
@@ -352,7 +353,7 @@ impl Fill<'_> {
         let market = w.get_mut::<MarketStore>();
         let market_node = market.market_for_cell(cell);
         assert!(market.consume_owned(cell, &fills));
-        let buyer = poster_account(q.poster, q.payer);
+        let buyer = poster_account(w, q.poster, q.payer);
         let buyer_group = owner_group(w, buyer);
         let carrier = Account::Merchant(carrier as i32);
         let carrier_group = owner_group(w, carrier);
@@ -361,10 +362,8 @@ impl Fill<'_> {
         let internal_freight =
             buyer_group.is_some() && buyer_group == carrier_group && margin > wage;
         for fill in fills {
-            let seller = fill.owner;
-            let units = i64::from(fill.units);
-            let value = units * source.price;
-            let book = units * q.reward;
+            let (seller, units) = (fill.owner, i64::from(fill.units));
+            let (value, book) = (units * source.price, units * q.reward);
             let seller_group = owner_group(w, seller);
             let groups = (buyer_group, seller_group);
             let basis = fill_basis(fill.basis, internal_freight, groups, (book, value));
@@ -378,9 +377,11 @@ impl Fill<'_> {
             } else {
                 basis
             };
+            let nodes = self.ctx.services.get::<NodeTable>();
+            let origin = (proves_origin(w, nodes, seller, q.node), fill.mark);
             let mut proceeds_buffer = self
                 .board
-                .send_flight_with_basis(r, units, source.node, arrives, basis)
+                .send_flight_with_basis(r, units, (source.node, arrives), basis, origin)
                 .expect("funded request covers every source fill");
             assert_eq!(proceeds_buffer, book);
             let proceeds = transfer_from_buffer(
@@ -389,7 +390,7 @@ impl Fill<'_> {
                     payer: escrow,
                     payee: seller,
                     amount: value,
-                    kind: TransferKind::Purchase,
+                    kind: q.poster.pays_as(),
                     turn,
                 },
                 &mut proceeds_buffer,
@@ -409,7 +410,7 @@ impl Fill<'_> {
             w.journal
                 .record_consignment_sale(market_node, goods, proceeds, 0);
             note_inventory_sale_cost(w, goods, continent, fill.basis);
-            record_goods(w, goods);
+            record_shown_goods(w, &self.ctx.services.database, goods, fill.mark);
             if matches!(seller, Account::Player(_)) && value > 0 {
                 w.journal
                     .note_player_sale_costs([(units, fill.sale_cost())]);

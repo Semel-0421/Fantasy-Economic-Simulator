@@ -5,11 +5,17 @@ use fes_data::database::GameDatabase;
 pub mod company_tax;
 pub mod eras;
 pub mod merchant_exits;
+pub mod names;
 pub mod requests;
 
 /// Whether the merchant row rests after a bankruptcy and takes no new business.
 pub fn is_dormant(world: &WorldState, row: i32) -> bool {
     crate::agents::merchants::exits::dormancy::is_dormant(world, row)
+}
+
+/// The merchant row rests as after a bankruptcy its group cannot pay for.
+pub fn lay_to_rest(ctx: &mut crate::SimContext, row: i32) {
+    crate::agents::merchants::exits::dormancy::enter_dormancy(ctx, row);
 }
 
 /// For tests of what moves goods other than spoilage.

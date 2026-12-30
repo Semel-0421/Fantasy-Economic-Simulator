@@ -348,7 +348,7 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::CompanyTax
         | K::CompanyTaxDistribution => ReceiptClass::Tax,
         K::Transfer if matches!(payer, Account::CompanyTaxHold(_)) => ReceiptClass::Tax,
-        K::Dividend | K::Interest | K::CrownGrant => ReceiptClass::Crown,
+        K::Dividend | K::Interest | K::CrownGrant | K::Royalty => ReceiptClass::Crown,
         K::Purchase | K::MetalPurchase | K::SiteGoods => ReceiptClass::Sale,
         K::BondIssue | K::CrownLoan => ReceiptClass::Debt,
         // `Mint`: what reaches the wallet is the metal's cost, paid earlier from it.
@@ -359,6 +359,8 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::CollateralSeizure
         | K::InternalFunding
         | K::EstateRecovery => ReceiptClass::Return,
+        // What an order did not need of the coins laid into it.
+        K::Withdraw if matches!(payer, Account::RequestEscrow(_)) => ReceiptClass::Return,
         K::Seeding => ReceiptClass::Opening,
         K::Wage
         | K::Rent
@@ -387,6 +389,7 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::DelayPenalty
         | K::CompanyTaxRefund
         | K::AgencyCommission
+        | K::MakersPart
         | K::AgencyPenalty
         | K::StorageReimbursement
         | K::ProfitShare

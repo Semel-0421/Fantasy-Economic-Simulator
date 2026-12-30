@@ -4,7 +4,7 @@
 //! (legs) made while it settled. Ids are monotonic per save slot; previews never issue one.
 use crate::commands::RejectReason;
 use crate::context::SimContext;
-use crate::economy::markets::{HeldLien, LotFill};
+use crate::economy::markets::{HeldLien, LotFill, LotMark};
 use crate::economy::{MarketOrder, MarketOrderQuote};
 use crate::event_record::SimEventRecord;
 use crate::stats::{Account, TransferKind};
@@ -165,6 +165,16 @@ impl ReceiptBook {
         escrows.flat_map(|escrow| escrow.liens.iter().copied())
     }
 
+    /// Every seal on goods that an open purchase may still give back, with the good.
+    pub(crate) fn seals(&self) -> impl Iterator<Item = (i32, LotMark)> + '_ {
+        self.open().flat_map(|receipt| {
+            let sources = receipt.fills.iter().filter_map(|fill| fill.source);
+            let quoted = receipt.escrow.iter().flat_map(|own| &own.quote.fills);
+            let marks = sources.chain(quoted.copied()).filter_map(|lot| lot.mark);
+            marks.map(|mark| (receipt.good, mark))
+        })
+    }
+
     pub fn all(&self) -> impl Iterator<Item = &TradeReceipt> {
         self.receipts.values()
     }
@@ -238,7 +248,7 @@ impl Component for ReceiptBook {
     }
 
     fn version(&self) -> i32 {
-        3
+        4
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {

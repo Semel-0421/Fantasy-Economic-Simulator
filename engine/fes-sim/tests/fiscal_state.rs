@@ -210,7 +210,7 @@ fn every_kind_has_a_decided_class() {
     );
     assert_eq!(
         kinds_classed(ReceiptClass::Crown, group),
-        [Interest, Dividend, CrownGrant]
+        [Interest, Dividend, CrownGrant, Royalty]
     );
     assert_eq!(
         kinds_classed(ReceiptClass::Sale, group),
@@ -222,6 +222,12 @@ fn every_kind_has_a_decided_class() {
     );
     assert_eq!(receipt_class(Transfer, group), ReceiptClass::Return);
     assert_eq!(receipt_class(EstateRecovery, group), ReceiptClass::Return);
+    // What a state laid into the order of its site comes back to it.
+    assert_eq!(
+        receipt_class(Withdraw, Account::RequestEscrow(0)),
+        ReceiptClass::Return
+    );
+    assert_eq!(receipt_class(Withdraw, group), ReceiptClass::Unexpected);
     for kind in [ProfitShare, PartnerDistribution, TollPart] {
         assert_eq!(receipt_class(kind, group), ReceiptClass::Unexpected);
     }

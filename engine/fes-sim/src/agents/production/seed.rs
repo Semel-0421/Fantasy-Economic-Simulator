@@ -287,13 +287,11 @@ pub(super) fn with_job<R>(
     );
     let (c, p) = (&db.config, seed_params(world, db));
     // A purchase takes nothing out of a treasury, and in Finance the lords have their parts.
-    let mut taken = TakenColumns::take(world, nodes, &[]);
+    let mut taken = TakenColumns::take(world, services, &[]);
     let w = &*world;
     let facilities = w.get::<FacilityTable>();
-    let mut scratch = vec![vec![0i64; f + 1]; 4];
-    let [output_wage, capacity, handed, input_cost] = &mut scratch[..] else {
-        unreachable!("four scratch columns")
-    };
+    let [mut output_wage, mut output_worth, mut capacity, mut handed, mut input_cost] =
+        [(); 5].map(|()| vec![0i64; f + 1]);
     let mut metal = MetalWeek::default();
     let result = act(
         &mut ProductionJob {
@@ -323,11 +321,12 @@ pub(super) fn with_job<R>(
             merchant_cash: &mut taken.merchant_cash,
             player_cash: &mut taken.player_cash,
             cell_produced: &mut taken.produced,
-            facility_output_wage: output_wage,
-            facility_output_capacity: capacity,
-            facility_handed: handed,
+            facility_output_wage: &mut output_wage,
+            facility_output_worth: &mut output_worth,
+            facility_output_capacity: &mut capacity,
+            facility_handed: &mut handed,
             idle: &mut IdleWeek::new(f + 1),
-            facility_input_cost: input_cost,
+            facility_input_cost: &mut input_cost,
             facility_cash: &mut taken.cash,
             household_cash: &mut taken.household_cash,
             bank_reserve: &mut taken.bank_reserve,
@@ -338,6 +337,7 @@ pub(super) fn with_job<R>(
             aid_lined: &mut taken.aid_lined,
             store: &mut taken.store,
             cargo: &mut taken.cargo,
+            names: &mut taken.names,
             warehouse: warehouse_capacity(c),
             group_node: &w.get::<GroupTable>().node,
             group_cash: &mut taken.group_cash,

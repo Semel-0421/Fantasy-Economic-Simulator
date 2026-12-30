@@ -43,6 +43,7 @@ mod request;
 mod research;
 mod road;
 mod seasons;
+mod splendour;
 mod start;
 mod state_projects;
 mod statistics;
@@ -67,6 +68,7 @@ pub use fields::SimulationConfig;
 pub use merchant_exits::MerchantExits;
 pub use regional::RegionalRules;
 pub use research::ResearchRules;
+pub use splendour::SplendourRules;
 pub use statutory::{LateDebt, StatutoryShares};
 
 /// The name of the config file in a data source.

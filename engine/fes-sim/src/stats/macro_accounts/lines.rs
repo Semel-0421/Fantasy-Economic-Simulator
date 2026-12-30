@@ -106,6 +106,8 @@ pub fn boundary_line(record: &Record) -> Option<BoundaryLine> {
         | T::MarketCommission
         | T::FxFee
         | T::AgencyCommission
+        | T::MakersPart
+        | T::Royalty
         | T::AgencyPenalty
         | T::Premium
         | T::Claim

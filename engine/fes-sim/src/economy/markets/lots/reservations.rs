@@ -1,4 +1,4 @@
-use super::{LotBook, LotFill};
+use super::{unseal, LotBook, LotFill};
 use crate::agents::OrderTable;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -129,6 +129,14 @@ impl LotBook {
                 retain_backed_units(&mut pledge.fills, loss.sequence, &mut remaining);
             }
         }
+    }
+
+    /// Takes the seals of lost names off the copies of held lots.
+    pub(super) fn unseal_holds(&mut self, lost: impl Fn(u16) -> bool) {
+        let reserved = self.reservations.values_mut().map(|r| &mut r.fills);
+        let pledged = self.pledges.values_mut().map(|pledge| &mut pledge.fills);
+        let held = reserved.chain(pledged).flatten();
+        held.for_each(|fill| unseal(&mut fill.mark, &lost));
     }
 
     fn validate_ready_orders(&self, o: &OrderTable) -> Result<(), SimError> {

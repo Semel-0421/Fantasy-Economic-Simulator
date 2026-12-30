@@ -130,10 +130,10 @@ The `sp_solith` and `sp_argen` sites remain exclusive to their respective primar
 
 | Section | Version | Contents |
 |---|---|---|
-| `agents.contracts` | 16 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Version 16 adds, at the end, the damages and delay penalties that open carriages could not pay (first week unpaid, interest of each) (an unpaid agency commission is a debt of the consignor in the debt list). Version 15 loads too: what is unpaid then counts as late from the week of loading. A save is refused when the amount of a debt (for a custody claim the whole of it, with the part already paid) or the delay penalty of a carriage is above 140,737,488,355,327 (interest stops there too), when such a penalty is negative, when a version 16 agency holds a commission balance or a version 15 debt list a commission, or when the late damages of a carriage are of a week to come or its cargo is still aboard. |
+| `agents.contracts` | 18 | After the earlier books: the partnership book (form of each company, stakes, working accounts, capital debts) and the exit book (per row the weeks of dormancy, bankruptcy, restart, credit loss and wait; its estate with batches, liens, claims and stored goods). Dismissals carry their cause. Version 16 adds, at the end, the damages and delay penalties that open carriages could not pay (first week unpaid, interest of each) (an unpaid agency commission is a debt of the consignor in the debt list). Version 17 adds the part of the company tax that each place collects in the open quarter (DEC-159), version 18 the seals of names on loaded goods; versions 15 to 17 load too: before 16, what is unpaid counts as late from the week of loading; before 17, the open quarter pays whole. A save is refused when the amount of a debt (for a custody claim the whole of it, with the part already paid) or the delay penalty of a carriage is above 140,737,488,355,327 (interest stops there too), when such a penalty is negative, when an agency of version 16 or later holds a commission balance or a version 15 debt list a commission, or when the late damages of a carriage are of a week to come or its cargo is still aboard. |
 | `stats.merchant_exits` | 1 | Counters since the start: bankruptcies and dismissals by cause, write-offs by rank and bearer, recoveries, dormant weeks, calls, distributions, working shares |
 
-Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`, 52 `BondSale` (what a house or the crown pays another holder for a bond). Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`, 13 `Claim` (the unpaid part of an insurance claim), 14 `Commission` (an unpaid agency commission). Group kind 11 is the estate of a merchant.
+Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`, 52 `BondSale` (what a house or the crown pays another holder for a bond), 53 `CrownLoan` (what a king or a noble lends the state outside the bonds, and its principal coming back), 54 `TollPart` (the noble's part of a territory's tolls), 56 `MakersPart` (what a workshop gets when others carry its named goods out of the region). Debt kinds: 11 `OwnUpkeep`, 12 `OwnRouteFee`, 13 `Claim` (the unpaid part of an insurance claim), 14 `Commission` (an unpaid agency commission). Group kind 11 is the estate of a merchant.
 
 ## Coinage and metal save sections (DEC-146, DEC-147)
 
@@ -146,12 +146,12 @@ Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`,
 | `economy.mining_rights` | 2 | Rights by mine, with the units dug this year and last year, and quotas by nation and metal. Version 1 lacks last year's units: a save from between two years (week 0 after the first year) still holds the ended year as this year's units, which become last year's on loading; every other version 1 save is read with each mine's share in their place |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
-| `stats.history` | 27 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 27 loads. All other versions are refused without conversion. |
+| `stats.history` | 29 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 29 loads. All other versions are refused without conversion. |
 
-### The statistics series of `stats.history` (version 27)
+### The statistics series of `stats.history` (version 29)
 
 All values are integers or raw `Fx`. Version 25 added a goods position to the changes of a group's owner and
-the money totals to the regional records; version 27 the transfers of the merchant exits. The section is outside the world hash, and no rule of the game reads it.
+the money totals to the regional records; version 27 the transfers of the merchant exits; version 28 the numbers of requests, which name three kinds of poster; version 29 the royalties, a kind of transfer. The section is outside the world hash, and no rule of the game reads it.
 
 | Part, in order | Contents |
 |---|---|
@@ -446,7 +446,7 @@ A save from before these packages does not load, and no converter is written.
 | `economy.household_hoards` (version 1) | coins kept by the households of a node, by issuer and fineness, the balance of each account and the weeks left of a release |
 | `economy.player_hoards` (version 1) | the player's hoard by continent, issuer and fineness, and what each nation's trade bank sold this week |
 
-`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 27: articles and pending
+`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 29: articles and pending
 news name a nation.
 
 Accounts: `HouseholdHoard` (tag 21, by node) and `PlayerHoard` (tag 22, by continent). Their coins are conserved and
@@ -502,3 +502,59 @@ A save from before this package does not load: the three sections below changed 
 Commands: `BuyShortLicence { continent, bank }` (fee to that bank, a deposit at it required); `SellShort { venture, asset, count, bank }` (the bank of the share's nation that holds the margin); `SetMainBank` also accepts the national bank (-2) for a company and a bank's fund.
 
 Views: `exchange` and `exchange_of(continent)` give each listing's continent and nation, empty where the player cannot trade that continent's shares; `stock_markets` one row a continent (premium, leverage, credit growth, short interest, phase, licence, where it trades); `unified_exchanges` the node of each nation's unified exchange; `share_income` per nation the year's income and its tax so far; a bank's view gains `margin_terms` (K2); each holding gains its continent.
+
+## Dispositions and regional guilds (DEC-158, DEC-159)
+
+A save from before this stage does not load, and no converter is written.
+
+| section | holds |
+|---|---|
+| `agents.dispositions` (version 1, new) | the types: per place the households' and the house's way of investing and the house's way of ruling; per group its type, 255 where it has none |
+| `agents.local_rule` (version 2, new) | what rulers read and decided. Per place: the house's income and the tax in it, this year and last; what it placed with the state and gave; relief steps; the supply of last year; the sum set aside for a work and the farm it is for. Per region: toll step, last direction, tolls of the year and the last one. Per nation: weeks at the target, what was short after the king, income at the gates, the extractors' last vote. Then the loans of king and nobles |
+| `agents.trade_books` (version 1, new) | per group: a wholesaler's halvings, purchases of two quarters and unserved buyers; a merchant guild's step under the standard premium, premiums and claims; a carrier's loads and faults |
+| `agents.regional_guilds` (version 2, new) | per guild: orders made, ended and run out, units ordered, filled and left open, the year's spending, a first right given up. Per facility: sales of the year, dues paid and to whom. The orders of the last closed year by region; every name; better grades made; sealed goods aboard ventures |
+| `agents.discontent` (version 1, new) | per place: the figure, the necessities met and wanted when the quarter began, whether all are free, how much better the best town pays. Per nation and good: the mean weekly change of price |
+| `agents.requests` (version 8) | each request also keeps who tops up its reward, the guild that received it, the part paid by the noble house and the week until which it is for members; then the lots bought where the good is on order, and the tally of the week. Since version 8 a building site can post one |
+| `economy.markets` (16), `agents.cargo` (6 while a seal is aboard), `agents.receipts` (4), `agents.input_store` (3) | a lot can carry a seal (name and maker); the input store also knows which inputs are from the region |
+| `agents.policy` (version 3) | after the lobbying: each nation's whole influence and each group's own at the last review |
+
+Views: `dispositions`, `guilds`, the board of requests, `discontent`, `names`.
+
+| Key | Value ([Draft]) | Meaning |
+|---|---|---|
+| invest.household_trend/value/safe_permille | 300, 200, 500 | shares of the types among households |
+| invest.house_trend/value/safe_permille | 300, 400, 300 | the same among houses and kings |
+| invest.value_buy_permille, value_sell_permille | 1000, 1200 | premium of the share market up to which value buys, and from which it sells |
+| invest.sell_permille | 250 | part of its units a seller gives back at once |
+| invest.flow_weight_permille | 250 | how strongly the week's flow moves the premium of the market |
+| house.goods_permille | 600 | part of a house's week that is spent on goods; the rest is wages |
+| house.lend_permille | 250 | part above its keep that a noble places with the state in a quarter |
+| house.keep_weeks, house.invest_permille | 39, 500 | what a house keeps, and the part above it that it places |
+| rule.improver/extractor/matcher_permille | 400, 300, 300 | shares of the ruling types |
+| lord.toll_step_permille, toll_max_steps, toll_share_permille | 100, 2, 300 | a step of the toll, the most steps either way, the noble's part |
+| lord.relief_step_permille, relief_max_permille, relief_need_permille | 250, 500, 900 | a step of relief, the most, the supply under which an improver gives it |
+| lord.work_improver/extractor/matcher_permille | 800, 400, 500 | part above the keep set aside for a work |
+| lord.road_tiles, payback_years, farm_share_permille | 3, 8, 400 | tiles paved at once, an extractor's limit, the house's shares of its farm |
+| king.weight_permille, project_tilt_permille | 500, 200 | the king's weight against all others, the tilt of the share for state works |
+| crown.stable_weeks, repay_permille | 13, 500 | weeks at the target before a loan is repaid, part of the week's excess |
+| wholesale.thin/stock_permille | 500, 500 | shares of the wholesaler's types |
+| wholesale.margin_thin/stock_permille, weeks_thin/stock | 20, 80; 4, 12 | margin and stock target |
+| wholesale.margin_max_steps, keep_weeks | 2, 13 | halvings of the margin at most, weeks of purchases kept |
+| bank.expander/prudent/matcher_permille | 400, 300, 300 | shares of the trade bank's types |
+| bank.*_loan_offset_permille, *_term_margin_permille, *_invest_share_permille | expander -100, 150, 40; prudent 50, 250, 10; matcher (follows the postal bank's rate), 200, 20 | policy of each type |
+| bank.prudent_premium_permille | 1100 | premium of the share market from which a prudent bank's fund stops buying |
+| guild.undercut/cartel_permille, premium_step_permille, premium_max_steps | 400, 600; 100; 3 | merchant guilds: types, a step under the standard premium, the most steps |
+| guild.merchant_start_permille | 300 | part of a region's guild coins that the merchant guild starts with |
+| guild.dues_permille | 2 | a member's dues, of last year's sales |
+| guild.open/closed_permille, first_right_weeks | 500, 500; 3 | craft guilds: types, weeks an order is for members |
+| name.export_permille, per_region, charter_fee | 200, 2, 0 | exports a name needs, names a region, fee to the treasury |
+| name.maker_permille, want_permille, cover_weeks | 100, 100, 4 | the maker's part, the wish for a name, weeks of stock at which the premium is 0 |
+| name.premium_open/closed_permille | 150, 300 | highest premium |
+| discontent.want/burden/work_permille | 500, 200, 300 | weights of the causes |
+| discontent.lord_step, nation_step, relief_step | 250, 100, 100 | what a step counts |
+| discontent.cut_permille, answer_permille | 500, 300 | tax lost at a figure of 1000, figure an improver answers |
+| migration.pace_least/most_permille | 500, 2000 | pace of freeing at a figure of 0 and of 1000 |
+| board.sea_weeks | 4 | weeks until an order is seen across the sea |
+| order.max_open, order.purse_permille | 4, 500 | open orders a place, part of the spare coins they may use |
+| policy.free_ride_permille | 50 | influence from which a calculating owner pays for lobbying |
+| partner.markup_bold/normal/cautious_permille | 0, 50, 100 | what a carrier adds to its least freight |

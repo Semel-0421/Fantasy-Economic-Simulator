@@ -13,6 +13,7 @@ use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::{carriage::aggregate_commitments, tax_books};
 use crate::agents::local_rule::toll::TollsTaken;
 use crate::agents::merchants::exits::dormancy::rests;
+use crate::agents::regional_guilds::names::law::NameLaw;
 use crate::agents::{
     BankState, ContractTable, DevelopmentState, FacilityTable, GroupTable, LodState, PolicyState,
     PurseState,
@@ -241,12 +242,11 @@ pub fn run_flow(ctx: &mut SimContext, pool: &mut Pool, inputs: &FlowInputs) {
             merchant_group: &ctx.world.get::<AgentTable>().group,
             facility_group: &ctx.world.get::<FacilityTable>().group,
             sovereign: &mut balances.sovereign,
+            names: &NameLaw::read(&ctx.world, &ctx.services),
         },
     );
     let w = &mut ctx.world;
-    // The lots first: a bill paid in full releases its pledge there.
-    restore_owned_flow(w, lots, sold, deposited);
-    balances.restore(w);
+    restore_flow(w, (lots, sold, deposited), balances);
     let record = |(key, units, basis)| tax_books::record_carrying_loss(w, key, units, basis);
     losses.into_iter().for_each(record);
 }
@@ -260,16 +260,17 @@ fn take_owned_flow(w: &mut crate::world::WorldState) -> (LotBook, Vec<i32>, Vec<
     )
 }
 
-fn restore_owned_flow(
+fn restore_flow(
     w: &mut crate::world::WorldState,
-    lots: LotBook,
-    sold: Vec<i32>,
-    deposited: Vec<i32>,
+    (lots, sold, deposited): (LotBook, Vec<i32>, Vec<i32>),
+    balances: FlowAccounts,
 ) {
+    // The lots first: a bill paid in full releases its pledge there.
     let markets = w.get_mut::<MarketStore>();
     markets.lots = lots;
     markets.sold_owned = sold;
     markets.deposited_owned = deposited;
+    balances.restore(w);
 }
 
 fn is_group_taxpayer(ctx: &SimContext, buyer: Account, group: i32) -> bool {

@@ -22,6 +22,7 @@
     '로열티':'Royalty','전환 비용':'Conversion cost','전환 비용 #':'Conversion cost #',
     '필요 #개':'# units required','부족 #개':'# units short',
     '이 지역의 연구가 아직 완료되지 않았습니다.':'Required local research is incomplete.',
+    '다른 상회의 독점 특허입니다.':'Blocked by another company’s patent.',
     '재변경 대기 종료':'Wait ends',
     '최대 수량':'Use max','이번 주 매입분은 되팔 수 없습니다.':'Purchases made this week cannot be resold yet.',
     '취소 조건 보기':'Review refund',
@@ -114,7 +115,7 @@
     '공개 시설':'Public places','담당 NPC':'Person','직업':'job','초기화':'Clear','모든 조건 일치':'all filters match','상장 조회 실패':'listing unavailable','#곳 · # / #':'# places · #/#','#곳':'# places','검색 결과가 없습니다.':'No results.',
     '해안':'Coast','숲':'Forest','구릉':'Hills','산악':'Mountains','목초지':'Pasture','평원':'Plains','에테르 광맥':'Aether vein','담당 인물':'People','지정된 특산품 없음':'No specialities','{} (보유)':'{} (yours)','{} (회수 대상)':'{} (reclaimable)','{} (매물)':'{} (for sale)','상장':'listed','상장 목록 조회 실패':'Listing unavailable','시설 정보 미확인':'No places known yet','관측 상품 가격':'Seen prices','소속 미확인':'Unknown nation','지형 미확인':'Unknown terrain','특산품 미확인':'Unknown specialities','인물 배치 미확인':'Unknown people','확인한 시세가 없습니다.':'No prices seen yet.','그 밖의 시설은 현지에서 확인하세요.':'Visit to see other places.','배치된 지역 대표 없음':'No local representative','지역 대표':'Local representative','주민':'Resident','구직자':'Job seeker','관할 기록':'Records',
     // Requests
-    '잔여량':'Left','개당 보수':'Pay each','기한':'Due','기한 부족':'Too late','현재 조회할 수 있는 의뢰가 없습니다.':'There are no requests right now.','진행 중인 계약':'Current contract','의뢰 조건':'Request terms','의뢰 #':'Request #','의뢰인':'Client','정착지':'Town','거리':'Distance',
+    '잔여량':'Left','개당 보수':'Pay each','기한':'Due','기한 부족':'Too late','현재 조회할 수 있는 의뢰가 없습니다.':'There are no requests right now.','진행 중인 계약':'Current contract','의뢰 조건':'Request terms','의뢰 #':'Request #','의뢰인':'Client','정착지':'Town','건설 현장':'Building site','거리':'Distance',
     '최소 등급':'Minimum grade','미확인':'Unknown','수레 보유량':'In your cart','이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.':'Finish this contract before you take another request.','이동 중에는 수락할 수 없습니다.':'You cannot accept on the road.',
     '수락 가능한 의뢰가 없습니다.':'There is no request to accept.','납품처 지도':'Show on map','#개':'# units','보증금':'Security deposit','납품 기한':'Deliver','#주차까지':'By week #',
     '지금 수락하면 빨라도 #주차에 납품합니다. 보증금을 잃을 수 있습니다.':'if you accept now, you deliver in week # at the earliest. You may lose your security deposit.','기한 경과':'Overdue','계약 정산 대기 중':'waiting for settlement','이번 주 마감':'Due this week',
@@ -366,6 +367,9 @@
     '지도에서 공개된 이동 경로와 도착 예정일입니다.':'Caravans seen on the map, with the week they are due.','통화 미상':'Unknown currency','거래지 ##':'Town ##','통화 ##':'Currency ##','상품 ##':'Goods ##','기업 ##':'Company ##','보유 기업 ##':'Your company ##','대상 ##':'About ##',
     '대출 # 코인':'Loans # coins','발행 채권 # 코인':'Bonds issued # coins','기록 턴 #':'Turn #','#주차 예정':'due in week #','인구 가중 모형 고용률(만분율)':'Employment, weighted by population (per 10,000)','관측 임금 지급액(주화)':'Wages paid, as observed (coins)','관측 임금 미지급 발생액(주화)':'Wages left unpaid, as observed (coins)',
     '흉작':'Crop failure','광산 고갈':'Mine worked out','도로 개통':'New road','호황':'Boom','정부 결정':'Government decision','계약':'Contract','파산':'Bankruptcy','부정 적발':'Fraud exposed','통계 발표':'Statistics released','위험 신호':'Warning sign','부정 의혹':'Fraud rumour','계약 파기':'Broken contract',
+    '주화 순도 인하':'Coins struck with less metal','주화 재주조 시작':'Recoinage begins','주화 재주조 완료':'Recoinage completed',
+    '표준 주화 변경':'Standard coin changes','비상사태 선포':'State of emergency declared','비상사태 종료':'State of emergency ends',
+    '연구 완료':'Research completed','특허 독점':'Exclusive patent','특허권 매각':'Patent sold','새 시대 진입':'New era begins',
     '관보':'The Gazette','낙관지':'The Optimist','비관지':'The Pessimist','긍정':'good news','부정':'bad news','중립':'neutral',
     // Scenarios
     '첫 장사':'First Venture','주식과 채권':'Shares and Bonds','면허와 해외 무역':'Licences and Trade Abroad','마을에서 산 상품을 팔고 도구 납품 계약을 완수하세요.':'Sell goods bought in a village and deliver an order of tools.','공방의 주가와 국채 이자를 살펴 투자 수익을 올리세요.':'Watch a workshop\'s share price and the interest on state bonds, and make your money grow.',

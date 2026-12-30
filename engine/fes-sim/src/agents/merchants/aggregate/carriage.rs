@@ -1,5 +1,5 @@
 //! Contracted aggregate dispatches use a saved shipment clock and the common carriage settlement.
-use crate::agents::cargo::merchant_holder;
+use crate::agents::cargo::{merchant_holder, CargoLot};
 use crate::agents::intermediation::carriage::{expected_raid_loss, AggregateRoute};
 use crate::agents::intermediation::{LoadingState, LossCause, SettlementStatus, Shipment};
 use crate::agents::merchants::flow_job::road_loss_raw;
@@ -19,6 +19,16 @@ struct DispatchLoad {
     contract: i32,
     kind: DispatchKind,
     units: i32,
+}
+
+impl DispatchLoad {
+    /// The hold keeps the loads of other contracts, and those on their way, beside this one.
+    fn holds(&self, lot: &CargoLot) -> bool {
+        let is_replacement = matches!(self.kind, DispatchKind::Replacement);
+        self.units > 0
+            && lot.contract_id() == Some(self.contract)
+            && lot.is_replacement() == is_replacement
+    }
 }
 
 type Dispatches = BTreeMap<(usize, i32, i32), Vec<DispatchLoad>>;
@@ -330,6 +340,10 @@ impl DetailedJob<'_> {
                 self.charge_aggregate_tolls(load, &route);
             }
         }
+        self.collect_rows(row);
+        self.pay_makers(row, (origin, destination), |lot| {
+            loads.iter().any(|load| load.holds(lot))
+        });
     }
 
     fn load_aggregate_shipment(
@@ -437,7 +451,7 @@ impl DetailedJob<'_> {
         &mut self,
         id: i32,
         origin: i32,
-        lots: Vec<crate::agents::cargo::CargoLot>,
+        lots: Vec<CargoLot>,
         lost: i32,
         replacement: bool,
     ) {

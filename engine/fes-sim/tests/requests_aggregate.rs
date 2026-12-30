@@ -352,7 +352,7 @@ fn funded_request_pays_the_stock_owner_and_participating_carrier() {
     ctx.world
         .get_mut::<InputStore>()
         .set_cap(scene.f, scene.good, 0);
-    fes_sim::agents::requests::settle::land_flights(&mut ctx.world, flight.arrives);
+    fes_sim::agents::requests::settle::land_flights(ctx, flight.arrives);
     let market = ctx.world.get::<MarketStore>();
     assert_eq!(market.stock[destination], before);
     assert_eq!(market.owned_by(destination, purchaser), before_owned + 6);
@@ -559,7 +559,8 @@ fn freight_observes_only_unloaded_units_at_their_actual_destinations() {
     let request = board.find(Poster::Facility(s.f as i32), s.good).unwrap();
     assert!(board.send_flight(request, 3, s.source, turn).is_some());
 
-    land_flights(world, turn);
+    land_flights(s.sim.context_mut(), turn);
+    let world = &mut s.sim.context_mut().world;
     let freight = world.freight_evidence.quarter(year, quarter).unwrap();
     assert_eq!(freight.delivered.len(), 1);
     assert_eq!(freight.delivered[&(s.source, destination, s.good)], 2);
@@ -567,7 +568,8 @@ fn freight_observes_only_unloaded_units_at_their_actual_destinations() {
 
     let markets = world.get_mut::<MarketStore>();
     assert_eq!(markets.withdraw_owned(source_cell, owner, 1), 1);
-    land_flights(world, turn + 1);
+    land_flights(s.sim.context_mut(), turn + 1);
+    let world = s.sim.world();
     let next_turn = turn + 1;
     let year = next_turn / WEEKS_PER_YEAR + 1;
     let quarter = (next_turn % WEEKS_PER_YEAR / WEEKS_PER_QUARTER + 1) as u8;
@@ -650,7 +652,7 @@ fn no_goods_come_from_nowhere() {
 }
 
 /// The selected rows are identical idle groups at `source`; every other group stands still.
-fn idle_groups(sim: &mut Simulation, idle: &[usize], source: i32) {
+pub(crate) fn idle_groups(sim: &mut Simulation, idle: &[usize], source: i32) {
     let w = &mut sim.context_mut().world;
     let agents = w.get_mut::<AgentTable>();
     let first = idle[0];

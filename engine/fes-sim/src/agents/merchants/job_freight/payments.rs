@@ -1,8 +1,10 @@
 use super::{u, DetailedJob};
+use crate::agents::cargo::CargoLot;
 use crate::agents::intermediation::partnership::purse::{book_move, MemberPurse, Purpose};
 use crate::agents::intermediation::partnership::PartnershipBook;
 use crate::agents::intermediation::{CarriageTollArrear, Debt, DebtKind};
 use crate::agents::merchants::job_coins::Limit;
+use crate::agents::regional_guilds::names::carrying::Departure;
 use crate::economy::settlement::exchange::{
     source_to_cover, ExchangeFill, ExchangePayment, FeePayer,
 };
@@ -352,6 +354,51 @@ impl DetailedJob<'_> {
             });
         }
         paid
+    }
+
+    /// The maker's part of the sealed goods among the collected rows that leave now: from the coins
+    /// of their owner or the row, as far as these go.
+    pub(in crate::agents::merchants) fn pay_makers(
+        &mut self,
+        row: usize,
+        way: (i32, i32),
+        leaves: impl Fn(&CargoLot) -> bool,
+    ) {
+        let here = self.p.continent[u(way.0)];
+        let names = self.g.names;
+        let mut load = Departure::new(names, way, &self.s.board, row as i32);
+        for index in self.x.rows.iter().map(|&index| u(index)) {
+            let good = self.s.cargo_good[index];
+            let key = (self.s.cargo_holder[index], good);
+            let lots = self.s.cargo_basis.lots(key, self.s.cargo_quantity[index]);
+            for lot in lots.filter(&leaves) {
+                let payer = lot.title().unwrap_or(Self::merchant(row));
+                load.add((good, &lot), payer, self.bought_for(&lot, good, way.0));
+            }
+        }
+        for ((payer, payee), part) in load.due() {
+            let from = self.carriage_currency(payer);
+            self.carriage_payment_at(
+                (payer, payee),
+                (from, here),
+                (part.coins, here),
+                (TransferKind::MakersPart, FeePayer::Payer),
+                &[],
+            );
+        }
+    }
+
+    /// The price of a lot on the shelf it was bought from, in the coin of `node`; without a record
+    /// what it costs there.
+    fn bought_for(&self, lot: &CargoLot, good: i32, node: i32) -> i64 {
+        let here = self.p.continent[u(node)];
+        if let Some(book) = lot.basis.and_then(|basis| basis.book_cost()) {
+            let coin = lot.basis_currency.unwrap_or(here);
+            return self.rate(coin, here).mul_int(book);
+        }
+        let cell = self.find_nearest_cell(node, good);
+        let price = (cell >= 0).then(|| i64::from(self.p.price[u(cell)]));
+        i64::from(lot.units) * price.unwrap_or(0)
     }
 }
 

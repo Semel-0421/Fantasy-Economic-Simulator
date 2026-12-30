@@ -6,7 +6,9 @@ use crate::agents::facilities::closing::heir_of;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
 use crate::agents::money_ledger::{nation_wage_weights, state_account};
+use crate::agents::production::job::FullWeek;
 use crate::agents::requests::{request_id, Poster, Refund, RequestBoard};
+use crate::agents::research::Dues;
 use crate::agents::share_capital::{outstanding, pay_for_short, pay_share_holder, ShareIssuer};
 use crate::agents::{
     FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable, ShortTable,
@@ -35,10 +37,13 @@ pub struct Upkeep<'a> {
     pub node_wage_away: &'a [i64],
     pub input_cost: &'a [i64],
     pub output_wage: &'a [i64],
+    pub output_worth: &'a [i64],
     pub output_capacity: &'a [i64],
     pub handed: &'a [i64],
-    /// A full week's costs of a seasonal facility, else 0.
-    pub seasonal_cost: &'a [i64],
+    /// The full week of a seasonal facility, else nothing.
+    pub(crate) seasonal: &'a [FullWeek],
+    /// By facility: whom it pays for its method.
+    pub(crate) dues: &'a BTreeMap<usize, Dues>,
     /// By facility: what a mine keeps for its next right.
     pub(crate) fee_savings: &'a BTreeMap<usize, FeeSaving>,
     /// Per group: dividends received this week.
@@ -110,6 +115,11 @@ impl Upkeep<'_> {
         (recipients, *total)
     }
 
+    /// What `f` owes for goods that usually cost `worth`.
+    fn royalty(&self, f: usize, worth: i64) -> i64 {
+        self.dues.get(&f).map_or(0, |dues| dues.on(worth))
+    }
+
     fn pay_dividend(&mut self, world: &mut WorldState, f: usize, amount: i64) {
         let group = world.get::<FacilityTable>().group[f];
         let paid = pay_owner(world, f, amount);
@@ -155,12 +165,18 @@ impl Upkeep<'_> {
                 recipients,
                 total_weight,
             );
+            let royalty = self.royalty(f, self.output_worth[f]);
+            if let Some(dues) = self.dues.get(&f) {
+                dues.pay(world, (self.nodes, config), f, royalty);
+            }
             let facilities = world.get::<FacilityTable>();
             let owner = facilities.owner[f];
             let saving = self.fee_savings.get(&f).copied().unwrap_or_default();
-            let buffer = match self.seasonal_cost[f] {
-                0 => dividend_buffer(config, upkeep + self.input_cost[f]),
-                week => week * i64::from(WEEKS_PER_YEAR),
+            let buffer = match self.seasonal[f] {
+                FullWeek { cost: 0, .. } => {
+                    dividend_buffer(config, upkeep + self.input_cost[f] + royalty)
+                }
+                week => (week.cost + self.royalty(f, week.worth)) * i64::from(WEEKS_PER_YEAR),
             }
             .saturating_add(saving.part)
             .max(saving.floor);
@@ -282,6 +298,7 @@ fn holders_of(world: &WorldState, f: usize) -> Vec<(i32, i32)> {
 
 /// After them: the holders' part of each facility's week of dividends, by shares held over shares
 /// outstanding, taken from its owner; the short seller pays the part on shares sold short (K7).
+/// Returns what each group that paid holders really paid them.
 pub fn pay_holders(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -289,9 +306,10 @@ pub fn pay_holders(
     db: &GameDatabase,
     before: &[(usize, i64)],
     week_offers: (&mut BondOffers, i32),
-) {
+) -> BTreeMap<usize, i64> {
     let (offers, turn) = week_offers;
     let mut holders = None;
+    let mut by_group = BTreeMap::new();
     for &(f, was) in before {
         let week = world.get::<IncomeTaxState>().facility_dividends[f] - was;
         if week <= 0 {
@@ -304,10 +322,16 @@ pub fn pay_holders(
         #[cfg(feature = "testing")]
         assert_eq!(rows, holders_of(world, f), "stale holders of facility {f}");
         let tables = (nodes, banks, db);
-        if pay_dividend_rows(world, tables, (offers, turn), (f, week), rows) {
+        let group = world.get::<FacilityTable>().group[f];
+        let (paid, short_paid) = pay_dividend_rows(world, tables, (offers, turn), (f, week), rows);
+        if group >= 0 {
+            *by_group.entry(group as usize).or_default() += paid;
+        }
+        if short_paid {
             holders = None;
         }
     }
+    by_group
 }
 
 /// The holders' part of `week`, a dividend of `f` its owner has received.
@@ -321,15 +345,15 @@ pub(crate) fn pay_facility_holders(
     pay_dividend_rows(world, tables, offers, (f, week), rows);
 }
 
-/// `pay_facility_holders` for its holders `rows`; whether a short seller paid, which may have
-/// moved shares.
+/// `pay_facility_holders` for its holders `rows`; what the owner paid them (nothing to itself),
+/// and whether a short seller paid, which may have moved shares.
 fn pay_dividend_rows(
     world: &mut WorldState,
     (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
     (offers, turn): (&mut BondOffers, i32),
     (f, week): (usize, i64),
     rows: Vec<(i32, i32)>,
-) -> bool {
+) -> (i64, bool) {
     let nation = banks.nation_of(nodes, world.get::<FacilityTable>().node[f]);
     let payer = heir_of(world, f);
     let out = outstanding(world, &db.config, ShareIssuer::Facility(f as i32)).max(1);
@@ -349,7 +373,7 @@ fn pay_dividend_rows(
             })
             .collect()
     };
-    let mut owed = Vec::new();
+    let (mut owed, mut paid) = (Vec::new(), 0);
     for (holder, count) in rows {
         let mut count = i64::from(count);
         if holder == -1 - nation {
@@ -359,7 +383,7 @@ fn pay_dividend_rows(
                 count -= sold;
             }
         }
-        pay_share_holder(
+        paid += pay_share_holder(
             world,
             nation,
             (payer, holder),
@@ -373,11 +397,11 @@ fn pay_dividend_rows(
     for (payment, amount) in owed {
         pay_for_short(world, offers, (r, turn), payment, amount, true);
     }
-    short_paid
+    (paid, short_paid)
 }
 
-/// A group keeps part of its dividends and passes the rest on; a state enterprise's go to the state
-/// (C# `PassOnDividends`).
+/// Every group passes on its part of the week's dividends. `group_dividend`: what its outside
+/// holders left each group (C# `PassOnDividends`).
 pub fn pass_on_dividends(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -386,33 +410,32 @@ pub fn pass_on_dividends(
     group_dividend: &[i64],
 ) {
     for (g, &dividend) in group_dividend.iter().enumerate() {
-        if dividend == 0 {
-            continue;
+        if dividend != 0 {
+            pay_out(world, (nodes, banks, db), g, dividend);
         }
-        let (kind, node) = {
-            let groups = world.get::<GroupTable>();
-            (groups.kind[g], groups.node[g])
-        };
-        let state = kind == KIND_STATE_ENTERPRISE;
-        let share = if state {
-            db.config.state_facility_levy
-        } else {
-            db.config.group_payout_share
-        };
-        let payee = if state {
-            match state_account(nodes, banks, node) {
-                Account::BankReserve(nation) => Account::CrownPurse(nation),
-                other => other,
-            }
-        } else {
-            Account::Households(node)
-        };
-        transfer(
-            world,
-            Account::Group(g as i32),
-            payee,
-            share.mul_int(dividend),
-            TransferKind::Dividend,
-        );
     }
+}
+
+/// A group keeps a part of what it took in and passes the rest on; a state enterprise's goes to
+/// the state.
+pub(crate) fn pay_out(
+    world: &mut WorldState,
+    (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
+    g: usize,
+    income: i64,
+) {
+    let groups = world.get::<GroupTable>();
+    let node = groups.node[g];
+    let (share, payee) = if groups.kind[g] == KIND_STATE_ENTERPRISE {
+        let payee = match state_account(nodes, banks, node) {
+            Account::BankReserve(nation) => Account::CrownPurse(nation),
+            other => other,
+        };
+        (db.config.state_facility_levy, payee)
+    } else {
+        (db.config.group_payout_share, Account::Households(node))
+    };
+    let payer = Account::Group(g as i32);
+    let coins = share.mul_int(income);
+    transfer(world, payer, payee, coins, TransferKind::Dividend);
 }

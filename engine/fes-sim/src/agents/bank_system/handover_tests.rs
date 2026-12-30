@@ -254,7 +254,7 @@ fn a_bill_and_a_flight_hold_a_bankruptcy() {
 
         flying_request(&mut rig);
         held(&mut rig);
-        land_flights(&mut rig.sim.context_mut().world, 9);
+        land_flights(rig.sim.context_mut(), 9);
 
         go_bankrupt(rig.sim.context_mut(), f);
         let facilities = rig.sim.world().get::<FacilityTable>();

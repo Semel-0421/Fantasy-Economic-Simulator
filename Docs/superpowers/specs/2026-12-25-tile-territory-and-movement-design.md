@@ -385,7 +385,7 @@ Considered and not taken: one sum as the cost, "carriage + toll + danger x value
 - A toll is due when a road leads into the territory of a region other than the one the traveller was last in (W17). A step is "by road" when both tiles have a road. Crown waste does not change "last in". So a road from a region over waste back into the same region pays nothing. A road out through another region and back pays both.
 - An entry of the table and a planned way start from the region of their settlement. In free movement the player's last region is saved. Entering a territory off the road pays nothing and also sets the last region.
 - A port is a gate (W15). Goods landed from the sea or from a river route pay the toll of the port's region and the port's specialty surcharge on arrival, as today, and need the licence that is needed today. A voyage that touches several ports pays at each landing; the memory exempts nobody here. A landing also sets the last region.
-- The rate is that of the region node, moved by its nation's policy step as today (`world/extras.rs:74`). It goes to the account of that nation, as today.
+- The rate is that of the region node, moved by its nation's policy step as today (`world/extras.rs:74`) and, since DEC-158, by the step of the house that holds the region's core town: from two down to two up, 10% each (`lord.toll_step_permille`, `lord.toll_max_steps`). It goes to the account of that nation, as today; a noble then gets 300 permille of what its territory brought (`lord.toll_share_permille`), a king gets none. Where a toll is due is unchanged.
 - The cargo is valued at the prices of the region's core town. A good without a market there pays nothing, as today.
 - The specialty surcharge is paid where it is paid today: on arriving by road or by water at a settlement that has the specialty (W9). It protects the maker, not the border.
 - Inside a territory and on crown waste there is no toll.
@@ -441,7 +441,7 @@ A longer way becomes more dangerous than a short one. Today a road of 2 weeks an
 | term | when it ends | none | none |
 | lost when | what ends it | paving decays to nothing | the same (`RoadLost`) |
 
-M3 fills only the last two columns. No screen shows them yet, but the views carry them (7.11). Nobody is refused a right in M3; the record only names the grantor.
+M3 fills only the last two columns. **[Built, DEC-158]** A noble or royal house can be a holder too. It paves up to 3 tiles of a road that starts at its place (`lord.road_tiles`), with the upkeep of that paving as its duty, or lays out one farmland tile in the land of its place, without a duty. The office of the region or, on waste, the crown grants it. The house gets no toll for it. No screen shows them yet, but the views carry them (7.11). Nobody is refused a right in M3; the record only names the grantor.
 
 **Today's five state projects on tiles.** Choice, scores, yearly plan, money and building time stay (`agents/state_projects.rs`).
 

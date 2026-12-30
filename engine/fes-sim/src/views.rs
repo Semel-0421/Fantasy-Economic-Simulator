@@ -5,6 +5,7 @@ mod credibility;
 mod dispositions;
 mod eras;
 mod fiscal;
+mod guilds;
 mod metals;
 pub(crate) use coinage::current_supply;
 pub use coinage::{CoinageView, ContinentCoinage, IssuedRow, NationCoinage};
@@ -12,9 +13,12 @@ pub use credibility::{
     buy_hoard_quote, credibility, sell_hoard_quote, ContinentMoney, CredibilityView, HoardCounter,
     HoardQuote, HoardRow, MoneyRow, NationCredibility,
 };
-pub use dispositions::{dispositions, DispositionsView, GroupLine, HouseLine};
+pub use dispositions::{
+    dispositions, CarriageRecord, DispositionsView, GroupLine, HouseLine, HouseWork, NationDebt,
+};
 pub use eras::{method_view, MethodView};
 pub use fiscal::{FiscalView, NationFiscal};
+pub use guilds::GuildFacts;
 pub(crate) use metals::current_metals;
 pub use metals::{ContinentMetals, MetalsView, NationMetals, TreasureTotal, WorldMetal};
 mod journey;
@@ -26,6 +30,8 @@ mod seasons;
 mod settlement;
 mod shorts;
 pub use shorts::ShortView;
+mod splendour;
+pub use splendour::{ladder, PlaceShow, Rung};
 mod statistics;
 mod stock_market;
 pub(crate) use stock_market::is_listed;
@@ -45,7 +51,7 @@ pub use publications::{
 pub use receipt::{receipt, ReceiptView};
 pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
 pub use settlement::{
-    settlement, DiscontentView, PlaceAction, PlaceEntry, PlaceKind, SettlementView,
+    settlement, DiscontentView, NameView, PlaceAction, PlaceEntry, PlaceKind, SettlementView,
 };
 pub use statistics::{
     macro_calendar, macro_period, macro_release, MacroLineView, MacroPeriodView, MacroStatus,
@@ -651,7 +657,7 @@ pub struct RequestView {
     pub deadline: i32,
     /// -1 without a way.
     pub turns_away: i32,
-    /// 0 a facility, 1 a town.
+    /// 0 a facility, 1 a town, 2 a building site.
     pub poster_kind: u8,
     /// The guild that received it (a row of the groups); -1 for none.
     pub guild: i32,
@@ -695,16 +701,6 @@ pub struct BoardView {
     pub facilities: Vec<PostingView>,
 }
 
-/// A request of a facility the player owns (`TakeRequest` always refuses it).
-fn own_request(ctx: &SimContext, poster: crate::agents::requests::Poster) -> bool {
-    match poster {
-        crate::agents::requests::Poster::Facility(f) => {
-            ctx.world.get::<FacilityTable>().owner[f as usize] == OWNER_PLAYER
-        }
-        crate::agents::requests::Poster::Town(_) => false,
-    }
-}
-
 /// Units of the good in the player's cart that fill no request.
 pub fn barred_units(ctx: &SimContext, good: i32) -> i64 {
     let cargo = ctx.world.get::<CargoTable>();
@@ -713,14 +709,14 @@ pub fn barred_units(ctx: &SimContext, good: i32) -> i64 {
 
 /// What the player reads on the board: the player's own continent first, then by deadline.
 fn read_board(ctx: &SimContext) -> Vec<RequestView> {
-    use crate::agents::requests::{request_id, Poster, RequestBoard};
-    use crate::commands::requests::{read_entries, take_here, turns_away};
+    use crate::agents::requests::{request_id, RequestBoard};
+    use crate::commands::requests::{is_own, read_entries, take_here, turns_away};
     let board = ctx.world.get::<RequestBoard>();
     let continent = &ctx.services.get::<NodeTable>().continent;
     let home = continent[ctx.world.get::<PlayerState>().node as usize];
     let mut lines: Vec<RequestView> = read_entries(ctx)
         .map(|r| (r, board.requests()[r]))
-        .filter(|(_, q)| ctx.turn() < q.deadline && !own_request(ctx, q.poster))
+        .filter(|(_, q)| ctx.turn() < q.deadline && !is_own(&ctx.world, q.poster))
         .map(|(r, q)| RequestView {
             id: request_id(q.poster, q.good),
             node: q.node,
@@ -730,7 +726,7 @@ fn read_board(ctx: &SimContext) -> Vec<RequestView> {
             reward: q.reward,
             deadline: q.deadline,
             turns_away: turns_away(ctx, q.node).unwrap_or(-1),
-            poster_kind: u8::from(matches!(q.poster, Poster::Town(_))),
+            poster_kind: q.poster.parts().0 as u8,
             guild: q.guild,
             take: take_here(ctx, r),
         })

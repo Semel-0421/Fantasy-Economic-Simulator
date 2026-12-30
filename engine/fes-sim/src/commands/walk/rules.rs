@@ -8,6 +8,7 @@ use crate::agents::licenses::{
 use crate::agents::player::{PlayerState, Walk, WalkWeek};
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::purses::PurseState;
+use crate::agents::regional_guilds::names::carrying::{MakersPart, SealedCart};
 use crate::commands::{RejectCode as Code, RejectReason};
 use crate::context::SimContext;
 use crate::economy::MarketStore;
@@ -42,6 +43,8 @@ pub struct Bill {
     /// For a planned journey only, which pays it apart.
     pub insurance: i64,
     pub tolls: Vec<Toll>,
+    /// To the makers of named goods that left their region.
+    pub makers: Vec<MakersPart>,
 }
 
 /// One step over the tiles, whatever the week has left.
@@ -84,6 +87,7 @@ pub struct WalkRules<'a> {
     holders: &'a TileHolders,
     costs: &'a TileCosts,
     cart: Vec<(i32, i32)>,
+    sealed: Option<SealedCart<'a>>,
     /// The settlement whose people are paid, and its coin.
     pub payee: i32,
     pub currency: i32,
@@ -102,6 +106,7 @@ impl<'a> WalkRules<'a> {
             holders: ctx.services.try_get::<TileHolders>()?,
             costs: ctx.services.try_get::<TileCosts>()?,
             cart: ctx.world.get::<CargoTable>().collect(PLAYER_CART),
+            sealed: SealedCart::of(&ctx.world, &ctx.services),
             payee,
             currency: nodes.continent[payee as usize],
         })
@@ -193,6 +198,7 @@ impl<'a> WalkRules<'a> {
             self.check_licence(gate)?;
             self.charge(&mut walker.bill, gate.region, self.toll(gate.region));
         }
+        self.charge_makers(&mut walker.bill, (walker.place.region, stride.place.region));
         walker.bill.base_fee += stride.base_fee;
         let before = walker.week.charge();
         walker.week.way += cost;
@@ -300,6 +306,13 @@ impl<'a> WalkRules<'a> {
         own.iter().map(category).collect()
     }
 
+    /// What the named goods of the cart owe between two regions, by road or not.
+    pub fn charge_makers(&self, bill: &mut Bill, (from, to): (i32, i32)) {
+        let cart = self.sealed.as_ref().filter(|_| from != to && from >= 0);
+        let parts = cart.map(|cart| cart.leaves((from, to), self.currency));
+        bill.makers.extend(parts.into_iter().flatten());
+    }
+
     pub fn charge(&self, bill: &mut Bill, node: i32, coins: i64) {
         if coins > 0 {
             bill.tolls.push(Toll { node, coins });
@@ -380,8 +393,9 @@ impl<'a> WalkRules<'a> {
     pub fn affordable(&self, bills: &[&Bill]) -> bool {
         let mut due = vec![0; self.ctx.world.get::<PlayerState>().coins.len()];
         for bill in bills {
+            let makers: i64 = bill.makers.iter().map(|part| part.coins).sum();
             due[self.currency as usize] +=
-                bill.carriage + bill.base_fee + bill.guards + bill.insurance;
+                bill.carriage + bill.base_fee + bill.guards + bill.insurance + makers;
             for toll in &bill.tolls {
                 due[self.nodes.continent[toll.node as usize] as usize] += toll.coins;
             }

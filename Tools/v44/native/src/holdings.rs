@@ -4,7 +4,7 @@ use fes_sim::{
     agents::{
         RequestBoard,
         asset_prices::asking_price,
-        eras::NoChange,
+        eras::{NoChange, Shut},
         facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER},
         groups::GroupTable,
         research::may_found,
@@ -21,7 +21,8 @@ fn method_options(ctx: &SimContext, facility: i32) -> Vec<Value> {
         let blocked = m.blocked.map(|why| match why {
             NoChange::Closed => json!({"kind":"closed"}),
             NoChange::SameMethod => json!({"kind":"sameMethod"}),
-            NoChange::NotOpen(_) => json!({"kind":"notOpen"}),
+            NoChange::NotOpen(Shut::NotFinished) => json!({"kind":"notOpen"}),
+            NoChange::NotOpen(Shut::Kept) => json!({"kind":"patentKept"}),
             NoChange::Resting { until } => json!({"kind":"resting","untilWeek":until+1}),
             NoChange::PlaceFull => json!({"kind":"placeFull"}),
             NoChange::Busy => json!({"kind":"busy"}),

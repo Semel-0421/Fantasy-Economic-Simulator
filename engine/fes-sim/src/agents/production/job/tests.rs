@@ -127,6 +127,7 @@ fn run_recipe(
         modifier_mul: &[Fx::ONE_RAW; 2],
         cell_produced: &mut produced,
         facility_output_wage: &mut wage,
+        facility_output_worth: &mut [0],
         facility_output_capacity: &mut [0],
         facility_handed: &mut [0],
         idle: &mut IdleWeek::new(1),
@@ -151,6 +152,7 @@ fn run_recipe(
         aid_lined: &mut [],
         store: &mut store,
         cargo: &mut CargoTable::default(),
+        names: &mut Default::default(),
         warehouse: CargoCapacity::default(),
         harvests: Harvests::new(&[], &mut Default::default()),
         journal: &mut Journal::default(),
@@ -162,13 +164,8 @@ fn run_recipe(
     .execute_observed(|_| true, |_, _| false, |_, event| observed.push(event));
     assert_eq!(markets.supply, vec![0; good_count]);
     let owned = (0..good_count).map(|c| markets.owned_units(c)).collect();
-    (
-        owned,
-        cash,
-        wage,
-        observed,
-        markets.titled_lots().map(|(_, lot)| lot).collect(),
-    )
+    let lots = markets.titled_lots().map(|(_, lot)| lot).collect();
+    (owned, cash, wage, observed, lots)
 }
 
 #[test]
@@ -592,6 +589,7 @@ fn run_job_on(case: AidCase, lines: &Lines, act: impl FnOnce(&mut ProductionJob)
         modifier_mul: &[Fx::ONE_RAW; 2],
         cell_produced: &mut [0; 3],
         facility_output_wage: &mut vec![0; n],
+        facility_output_worth: &mut vec![0; n],
         facility_output_capacity: &mut vec![0; n],
         facility_handed: &mut vec![0; n],
         idle: &mut IdleWeek::new(n),
@@ -616,6 +614,7 @@ fn run_job_on(case: AidCase, lines: &Lines, act: impl FnOnce(&mut ProductionJob)
         aid_lined: &mut lined,
         store: &mut store,
         cargo: &mut CargoTable::default(),
+        names: &mut Default::default(),
         warehouse: CargoCapacity::default(),
         journal: &mut Journal::default(),
         metal_allowance: &case.allowance.map(|units| (0, units)).into_iter().collect(),

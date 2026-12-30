@@ -51,7 +51,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
       ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.holdings?.cart?v.holdings.cart.find(g=>g.good===lot.good)?.qty??0:v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>
         <p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>`:
         moving?'<p role="status">이동 중에는 수락할 수 없습니다.</p>':r?`<h3>${goodsIcon?.(r)??''}${label(r)} · 의뢰 ${r.id}</h3><dl>
-        ${line('의뢰인',r.posterKind?'정착지':'시설')}${line('납품처',atlas.place(r.city))}
+        ${line('의뢰인',['시설','정착지','건설 현장'][r.posterKind]??'미확인')}${line('납품처',atlas.place(r.city))}
         ${line('거리',r.turnsAway+'주')}${line('최소 등급',grade[r.minGrade]??'미확인')}
         ${line('개당 보수',money(r.reward))}${line('기한',r.deadline+'주차')}</dl>
         ${deadline(v,r)}<p class="pledge">수락하면 한 주가 흐릅니다. 미리보기에서 보증금을 확인하세요.</p><form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`:'수락 가능한 의뢰가 없습니다.'}

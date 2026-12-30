@@ -7,7 +7,7 @@ use super::job_coins::GroupReach;
 use super::job_search::{trip_score, TripSearch};
 use crate::agents::bank_npc::internal_sale_basis;
 use crate::agents::cargo::CargoLot;
-use crate::agents::requests::settle::poster_account;
+use crate::agents::input_store::InputLot;
 use crate::agents::requests::{Poster, Request, RequestBoard};
 use crate::economy::markets::InventoryBasis;
 use crate::stats::{Account, TransferKind};
@@ -182,6 +182,7 @@ impl DetailedJob<'_> {
                 (room > 0).then_some(room)
             }
             Poster::Town(_) => (self.find_cell(q.node, q.good) >= 0).then_some(i64::MAX),
+            Poster::Site(_) => Some(i64::MAX),
         }
     }
 
@@ -407,10 +408,14 @@ impl DetailedJob<'_> {
         let deliverable = want.min(q.outstanding());
         let units = match q.poster {
             Poster::Facility(f) => deliverable.min(self.s.input_store.room_under(u(f), q.good)),
-            Poster::Town(_) => self.consign_to_town(q.node, q.good, deliverable),
+            Poster::Town(_) => self.town_room(q.node, q.good, deliverable),
+            Poster::Site(_) => deliverable,
         };
         let coins = self.s.board.deliver(lot.request, units);
         let delivered = self.remove_cargo(a, q.good, units);
+        if matches!(q.poster, Poster::Town(_)) {
+            self.consign_to_town(q.node, q.good, &delivered);
+        }
         let merchant = Self::merchant(a);
         let paid = self.pay_seller(&q, merchant, coins);
         let mut count = 0;
@@ -431,7 +436,8 @@ impl DetailedJob<'_> {
         }
     }
 
-    /// Books a lot the poster took and `value` of the coins its seller got; a facility stores it.
+    /// Books a lot the poster took and `value` of the coins its seller got; a facility stores it,
+    /// and a site has it from the end of the job.
     pub(super) fn receive_lot(
         &mut self,
         q: &Request,
@@ -439,40 +445,58 @@ impl DetailedJob<'_> {
         (good, lot): (i32, CargoLot),
         (value, paid): (i64, bool),
     ) {
-        let buyer = poster_account(q.poster, q.payer);
+        let builder = |site| self.g.buildings.builder(site);
+        let buyer = q.poster.account(q.payer, builder);
         let units = i64::from(lot.units);
+        if let Poster::Site(site) = q.poster {
+            self.s.site_deliveries.push((site, good, units));
+        }
         if let Poster::Facility(f) = q.poster {
             let internal = self.group_of(buyer);
             let internal = internal.filter(|&group| Some(group) == self.group_of(seller));
             let basis = delivery_basis(lot.basis, internal, value, paid);
             let basis = self.acquisition_tax_basis(seller, buyer, value, basis);
+            let bought = InputLot {
+                units,
+                basis,
+                regional: self.g.names.proves_origin(seller, q.node),
+                mark: lot.mark,
+            };
             let store = &mut self.s.input_store;
-            let spill = store.add_under(u(f), q.good, good, units, basis);
+            let spill = store.add_lot_under(u(f), (q.good, good), bought);
             assert_eq!(spill, 0);
         }
         let continent = self.carriage_currency(seller);
         self.note_inventory_sale_cost(seller, buyer, continent, lot.basis);
         self.goods(seller, buyer, good, units, value);
+        self.note_home_goods(buyer, good, lot);
     }
 
-    /// Puts what a town asked for on its shelf, as far as the shelf has room.
-    pub(super) fn consign_to_town(&mut self, node: i32, good: i32, deliverable: i64) -> i64 {
+    /// How much of a delivery the shelf of a town has room for.
+    pub(super) fn town_room(&self, node: i32, good: i32, deliverable: i64) -> i64 {
         match self.find_cell(node, good) {
-            cell if cell >= 0 => {
-                let c = u(cell);
-                let units = deliverable.min(i64::from(self.s.lots.consign_room(c))) as i32;
-                if units > 0 {
-                    let owner = self.household(node);
-                    let old = self.s.lots.titled_to(c, owner);
-                    let price = self.p.price[c];
-                    assert!(self.s.lots.consign_at(c, owner, units, price));
-                    self.s.town_deliveries.push((c, old, i64::from(units)));
-                    self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units);
-                }
-                i64::from(units)
-            }
+            cell if cell >= 0 => deliverable.min(i64::from(self.s.lots.consign_room(u(cell)))),
             _ => 0,
         }
+    }
+
+    /// Puts what a town asked for on its shelf, which has room for it: a lot for each seal.
+    pub(super) fn consign_to_town(&mut self, node: i32, good: i32, lots: &[CargoLot]) {
+        let units = lots.iter().map(|lot| lot.units).sum::<i32>();
+        if units == 0 {
+            return;
+        }
+        let c = u(self.find_cell(node, good));
+        let owner = self.household(node);
+        let old = self.s.lots.titled_to(c, owner);
+        let price = self.p.price[c];
+        let bought = CargoLot::new(units, None);
+        for lot in bought.by_seal(lots.iter().map(|lot| (lot.units, lot.mark))) {
+            assert!(self.s.lots.consign_at(c, owner, lot.units, price));
+            self.s.lots.seal_last(c, lot.mark);
+        }
+        self.s.town_deliveries.push((c, old, i64::from(units)));
+        self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units);
     }
 
     /// Ends the lot with the bond back: the group could not carry it out.

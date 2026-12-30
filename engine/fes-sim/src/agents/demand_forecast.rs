@@ -13,7 +13,7 @@ use super::purses::PurseState;
 use super::requests::post::fillable_units;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::ShelfView;
-use crate::economy::pricing::demand::{cell_base, weekly, DemandParams};
+use crate::economy::pricing::demand::{cell_base, weekly, DemandParams, WeeklyWish};
 use crate::economy::pricing::fresh::FreshGroups;
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
@@ -653,15 +653,13 @@ pub(crate) fn wholesale_retail(ctx: &SimContext, node: usize, cell: usize) -> Re
     ))
 }
 
-/// This week's consumption of household-owned title and remaining market order, in units.
-fn weekly_order(
+/// What the households of a node wish of a cell's good in a week at its price, before their budget.
+pub(crate) fn weekly_wish(
     world: &WorldState,
-    shelf: &ShelfView,
     services: &Services,
     node: usize,
     cell: usize,
-    buyer: Account,
-) -> (i64, i64, i64) {
+) -> WeeklyWish {
     let markets = world.get::<MarketStore>();
     let cash = world.get::<HouseholdCash>();
     let price = markets.price[cell];
@@ -710,7 +708,21 @@ fn weekly_order(
             (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
         )
     };
-    let wish = grouped.unwrap_or_else(own);
+    grouped.unwrap_or_else(own)
+}
+
+/// This week's consumption of household-owned title and remaining market order, in units.
+fn weekly_order(
+    world: &WorldState,
+    shelf: &ShelfView,
+    services: &Services,
+    node: usize,
+    cell: usize,
+    buyer: Account,
+) -> (i64, i64, i64) {
+    let cash = world.get::<HouseholdCash>();
+    let config = &services.database.config;
+    let wish = weekly_wish(world, services, node, cell);
     let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
     let owned = i64::from(shelf.owned_by(cell, buyer))
         .min(wish.units - home)

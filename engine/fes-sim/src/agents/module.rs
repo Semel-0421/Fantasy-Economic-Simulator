@@ -13,9 +13,10 @@ use super::merchants::AgentTable;
 use super::player::PlayerState;
 use super::private_banks::types::set_type_policies;
 use super::regional_guilds::books::GuildBooks;
-use super::research::{Research, ResearchTree};
+use super::research::{Research, ResearchSystem};
 use super::seeding::{seed_column, seed_money};
 use super::ship::PlayerShip;
+use super::splendour::Splendour;
 use super::start::methods::StartMethods;
 use super::trade_books::TradeBooks;
 use super::{add_finance_and_state_tables, add_securities_tables, add_society_tables};
@@ -132,6 +133,11 @@ fn add_books(b: &mut SimBuilder) -> Result<(), SimError> {
     let swing = super::price_swing::at_start(&b.world);
     let discontent = Discontent::new(b.world.get(), swing);
     b.world.add(discontent)?;
+    let nodes = b.services.get::<NodeTable>();
+    let nations = b.services.get::<NodeBanks>().nation_count(nodes);
+    let groups = b.world.get::<GroupTable>().count();
+    let splendour = Splendour::new(nodes.count(), groups, nations as usize);
+    b.world.add(splendour)?;
     Ok(())
 }
 
@@ -140,9 +146,7 @@ fn add_eras(b: &mut SimBuilder, db: &GameDatabase) -> Result<(), SimError> {
     let nodes = b.services.get::<NodeTable>();
     let nations = b.services.get::<NodeBanks>().nation_count(nodes) as usize;
     let methods = StartMethods::new(db, nodes);
-    b.world.add(Research {
-        tree: ResearchTree::at_start(db, nations),
-    })?;
+    b.world.add(Research::at_start(db, nations))?;
     b.world.add(TradeState::at_start(db))?;
     b.services.add(methods)
 }
@@ -165,6 +169,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     if b.services.get::<crate::world::RouteTable>().on_tiles() {
         b.add_system(Box::new(super::tile_works::TileWorksSystem))?;
     }
+    b.add_system(Box::new(ResearchSystem))?;
     b.add_system(Box::new(super::state_spending::StateSpendingSystem))?;
     b.add_system(Box::new(super::labor_market::LaborMarketSystem::default()))?;
     b.add_system(Box::new(super::defense::DefenseSystem::default()))?;

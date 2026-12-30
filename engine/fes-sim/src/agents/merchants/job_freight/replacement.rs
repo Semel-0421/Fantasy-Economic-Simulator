@@ -326,7 +326,7 @@ impl DetailedJob<'_> {
             }),
             quote.node,
         );
-        let mut lot = lot.with_carriage_title(owner, id, true);
+        let mut lot = lot.with_carriage_title(owner, id, true).sealed(fill.mark);
         lot.basis_currency = Some(currency);
         self.add_cargo(row, good, lot);
     }

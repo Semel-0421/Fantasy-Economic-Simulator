@@ -8,6 +8,8 @@ use super::credit::{settle_liens, BondOffers, PaidLot};
 use super::money_ledger::transfer_to_nation_households;
 use super::private_banks::fund::{FundTable, FundVentureShares};
 use super::production::lines::find_nearest_market;
+use super::regional_guilds::books::{GuildBooks, SealedCargo};
+use super::regional_guilds::names::law::NameLaw;
 use super::securities::VentureTable;
 use super::share_capital::{outstanding, pay_for_short, Desk, ShareIssuer};
 use super::trade_books::market_margin;
@@ -15,7 +17,8 @@ use super::ShortTable;
 use crate::agents::private_banks::deposits::pay_player;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
-use crate::economy::markets::dealer_offer;
+use crate::economy::markets::{dealer_offer, LotMark};
+use crate::economy::settlement::funded_units;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -216,6 +219,7 @@ impl Voyages<'_> {
             self.world.loss_evidence.carrying.record(key, units, basis);
             crate::economy::metal_flows::destroy(self.world, key.good, units);
             self.world.get_mut::<VentureTable>().units[v] = 0;
+            self.land_sealed(v, None);
         } else if ventures.units[v] > 0 {
             self.offer_cargo(v, ventures.port[v], ventures.good[v], ventures.units[v]);
         }
@@ -244,19 +248,16 @@ impl Voyages<'_> {
         let buyer = bid.buyer;
         let seller = Account::Venture(v as i32);
         let worth = i64::from(sold) * bid.price;
-        assert!(self
-            .world
-            .get_mut::<MarketStore>()
-            .consign_owned_with_basis(
-                cell,
-                buyer,
-                sold,
-                crate::economy::markets::InventoryBasis {
-                    book: worth,
-                    group: None,
-                    tax: None
-                },
-            ));
+        for (units, mark) in self.land_sealed(v, Some((units, sold))) {
+            let basis = crate::economy::markets::InventoryBasis {
+                book: i64::from(units) * bid.price,
+                group: None,
+                tax: None,
+            };
+            let market = self.world.get_mut::<MarketStore>();
+            assert!(market.consign_owned_with_basis(cell, buyer, units, basis));
+            market.seal_last(cell, mark);
+        }
         let proceeds = transfer(self.world, buyer, seller, worth, TransferKind::Purchase);
         assert_eq!(proceeds, worth);
         record_goods(
@@ -282,6 +283,32 @@ impl Voyages<'_> {
         self.world
             .venture_freight
             .record(self.turn, source, node as i32, good, i64::from(sold));
+    }
+
+    /// The cargo that goes ashore by its seals, the units without one first, for `sold` of the
+    /// `aboard`; all of it is gone for `None`. The rest stays in the books of the voyage.
+    fn land_sealed(&mut self, v: usize, cargo: Option<(i32, i32)>) -> Vec<(i32, Option<LotMark>)> {
+        let Some(books) = self.world.try_get_mut::<GuildBooks>() else {
+            return cargo.map_or_else(Vec::new, |(_, sold)| vec![(sold, None)]);
+        };
+        let of = |goods: &SealedCargo| goods.venture == v as i32;
+        let Some((aboard, sold)) = cargo else {
+            books.aboard.retain(|goods| !of(goods));
+            return Vec::new();
+        };
+        let sealed: i32 = books.aboard.iter().filter(|g| of(g)).map(|g| g.units).sum();
+        let plain = sold.min(aboard - sealed);
+        let mut left = sold - plain;
+        let mut ashore = Vec::from([(plain, None)]);
+        for goods in books.aboard.iter_mut().filter(|goods| of(goods)) {
+            let units = goods.units.min(left);
+            goods.units -= units;
+            left -= units;
+            ashore.push((units, Some(goods.mark())));
+        }
+        books.aboard.retain(|goods| goods.units > 0);
+        ashore.retain(|&(units, _)| units > 0);
+        ashore
     }
 
     /// The voyage is over: holders expect the next to earn as the last ones did, and get this
@@ -396,7 +423,7 @@ impl Voyages<'_> {
             }
         }
         let units = low as i32;
-        let stake = cost_in_home(low);
+        let mut stake = cost_in_home(low);
         if units <= 0 || stake <= 0 {
             return;
         }
@@ -422,7 +449,7 @@ impl Voyages<'_> {
             .world
             .get_mut::<MarketStore>()
             .consume_owned(cell, &fills));
-        for fill in fills {
+        for &fill in &fills {
             self.book_fill(
                 fill,
                 (payer, buyer),
@@ -431,6 +458,11 @@ impl Voyages<'_> {
                 cell,
             );
         }
+        let sealed = fills
+            .iter()
+            .filter_map(|fill| Some((fill.units, fill.mark?)));
+        let load = (good, price, sealed.collect());
+        stake += self.load_sealed(v, load, market, (cash - stake, budget - low * price));
         if home != far_continent {
             self.world.journal.link_foreign(home, far_continent, first);
         }
@@ -444,6 +476,56 @@ impl Voyages<'_> {
         ventures.units[v] = units;
         ventures.sail_until[v] = self.turn + self.config.venture_voyage_weeks;
         ventures.lost[v] = u8::from(lost);
+    }
+
+    /// Notes the sealed goods among a voyage's cargo and pays their makers (PN6), who live by the
+    /// far port, as far as the venture's `cash` and the `reserve` there go. What it cost at home.
+    fn load_sealed(
+        &mut self,
+        v: usize,
+        (good, price, sealed): (i32, i64, Vec<(i32, LotMark)>),
+        market: i32,
+        (mut cash, mut reserve): (i64, i64),
+    ) -> i64 {
+        if sealed.is_empty() {
+            return 0;
+        }
+        let law = NameLaw::read(self.world, self.services);
+        let ventures = self.world.get::<VentureTable>();
+        let (home, port) = (ventures.continent[v], ventures.port[v]);
+        let far = self.nodes.continent[market as usize];
+        let buyer = Account::Venture(v as i32);
+        let before = cash;
+        for (units, mark) in sealed {
+            let aboard = &mut self.world.get_mut::<GuildBooks>().aboard;
+            aboard.push(SealedCargo {
+                venture: v as i32,
+                good,
+                name: mark.name,
+                maker: mark.maker,
+                units,
+            });
+            let worth = i64::from(units) * price;
+            let Some(part) = law.makers_part(Some(mark), buyer, worth, (market, port)) else {
+                continue;
+            };
+            let cost = |coins| self.outfit_cost(coins, far, home);
+            let most = part.coins.min(reserve);
+            let coins = funded_units(most, |coins| cost(coins) <= cash);
+            let cost = cost(coins);
+            let kind = TransferKind::MakersPart;
+            let mut payer = buyer;
+            if home != far {
+                let reserve = Account::InternationalReserve(home);
+                assert_eq!(transfer(self.world, buyer, reserve, cost, kind), cost);
+                payer = Account::InternationalReserve(far);
+            }
+            let paid = transfer(self.world, payer, part.payee(), coins, kind);
+            assert_eq!(paid, coins);
+            cash -= cost;
+            reserve -= coins;
+        }
+        before - cash
     }
 
     /// Pays one seller of a venture's purchase and books the sale.

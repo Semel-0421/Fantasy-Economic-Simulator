@@ -28,6 +28,16 @@ test('request status comes from the engine board while the retained node still p
   assert.match(stage.innerHTML,/수레 보유량 · 3/)
 })
 
+test('request terms keep the goods icon and distinguish building sites from towns',()=>{
+  const {trips,stage}=setup({goodsIcon:r=>`<img alt="item ${r.good}">`})
+  for(const [posterKind,poster] of ['시설','정착지','건설 현장','미확인'].entries()){
+    const request={id:5,city:'Ashford',node:0,turnsAway:0,reward:10,deadline:9,good:1,minGrade:1,posterKind}
+    trips.board({node:0,week:5,atlas:{routes:[]},board:{onTheRoad:false,requests:[request]}})
+    assert.match(stage.innerHTML,/<h3><img alt="item 1">1 · 의뢰 5<\/h3>/)
+    assert.ok(stage.innerHTML.includes(`<dt>의뢰인</dt><dd>${poster}</dd>`),poster)
+  }
+})
+
 test('an itinerary announces arrival once and keeps the destination and contract result',()=>{
   const {trips}=setup()
   const v={atlas:{nodes:[{id:1,name:'Ashford'}]}}

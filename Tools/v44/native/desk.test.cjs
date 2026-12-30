@@ -570,6 +570,7 @@ async function test(){
       window.testView.settlement.nodeKey='aur_n1_r1_c1_v1'
       window.testView.settlement.places.push({key:'facility:1',kind:'facility',actions:[]})
       window.testView.holdings.facilities[1].key='grain_farm'
+      window.testView.holdings.facilities[1].methods.find(m=>m.era===4).blocked={kind:'patentKept'}
     })
     await page.click('#fac0')
     await page.click('#fac1')
@@ -578,9 +579,11 @@ async function test(){
     assert(await gradesFit(),'the farm counter must leave both grades visible')
     await page.selectOption('#operation','ChangeMethod')
     await page.selectOption('#method','4')
+    assert.match(await methodTerms.innerText(),/다른 상회의 독점 특허/)
+    assert(await page.isDisabled('#previewBusiness'))
     assert(await gradesFit(),'both grades must remain visible when changing production methods')
     assert(await page.locator('.firmDesk').evaluate(p=>p.scrollHeight<=p.clientHeight+1),
-      'the counter, crop grades, research lock and preview must fit together')
+      'the counter, crop grades, patent notice and preview must fit together')
     await page.evaluate(()=>{
       window.testView.settlement.nodeKey='capital'
       window.testView.settlement.places.pop()

@@ -1,4 +1,4 @@
-//! Sparse structure-of-arrays market state (section `economy.markets`, versions 1–15)
+//! Sparse structure-of-arrays market state (section `economy.markets`, versions 1–16)
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::demand_forecast::{RetailPrice, RetailProjection, RetailQueue};
@@ -25,12 +25,12 @@ mod storage;
 pub(crate) use bid_pass::WholesaleBidPass;
 pub(crate) use lots::cursor::{CellTitles, ShelfOffer, ShelfWalk};
 pub(crate) use lots::{
-    admits_fill, join_deliveries, lot_owner_currency, player_consign_room, KeptOwnerCurrencies,
-    OwnerCells, ShelfView,
+    admits_fill, join_deliveries, lot_owner_currency, player_consign_room, unseal,
+    KeptOwnerCurrencies, OwnerCells, ShelfView, SEALED,
 };
 pub use lots::{
     consign_sovereign, is_sovereign, sovereign_seat, HeldLien, InventoryBasis, LotBook, LotFill,
-    LotTax, ShelfCustody, SovereignFill,
+    LotMark, LotTax, ShelfCustody, SovereignFill,
 };
 
 /// Market (= node) cells: market `m` owns cells `market_cell_start[m] .. + market_cell_count[m]`,
@@ -842,9 +842,9 @@ impl Component for MarketStore {
     }
 
     /// 12 adds agency custody, 13 the receipt tags of an open input window, 14 the queue of
-    /// sovereign fills, 15 where the quarter of arrival begins.
+    /// sovereign fills, 15 where the quarter of arrival begins, 16 the seals of names.
     fn version(&self) -> i32 {
-        15
+        16
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -870,7 +870,7 @@ impl Component for MarketStore {
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
-        if !(1..=15).contains(&version) {
+        if !(1..=16).contains(&version) {
             return Err(IoError::InvalidLength);
         }
         read_i32s(r, &mut self.price)?;

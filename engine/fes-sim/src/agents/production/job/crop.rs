@@ -8,6 +8,15 @@ use crate::seasons::crops::{SeasonNow, StandingCrops};
 use crate::stats::Account;
 use fes_core::{Fx, GoodId, QualityGrade};
 
+/// A week at full capacity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FullWeek {
+    /// Wages and inputs, what a seasonal owner's reserve is counted in.
+    pub cost: i64,
+    /// What all it makes usually costs.
+    pub worth: i64,
+}
+
 /// The crops, and per facility the harvest its place is at (`None` for a trade without seasons).
 pub struct Harvests<'a> {
     pub season: &'a [Option<SeasonNow>],
@@ -83,6 +92,7 @@ impl ProductionJob<'_> {
             return false;
         }
         self.set_store_caps(f);
+        self.names.begin_batch();
         let owner = Account::Facility(f as i32);
         let group = self.group_of(owner);
         let tax_group = group.filter(|&group| in_company_tax(owner, group));
@@ -134,31 +144,31 @@ impl ProductionJob<'_> {
         (out.units > 0).then_some(out)
     }
 
-    /// Wages and inputs of a full week, what a seasonal owner's reserve is counted in.
-    fn full_week_cost(&self, f: usize) -> i64 {
+    /// What an output of a week usually costs.
+    pub(super) fn usual_worth(&self, out: &Output) -> i64 {
+        i64::from(out.units) * i64::from(self.markets.good_usual_price[out.good as usize])
+    }
+
+    fn full_week(&self, f: usize) -> FullWeek {
         let output = self.capacity_output(f);
         let (outputs, _) = self.plan_outputs(f, output, Some(0), QualityGrade::Best, [0; 2]);
         let units = outputs.iter().map(|out| i64::from(out.units)).sum();
-        let price = |out: &Output| i64::from(self.markets.good_usual_price[out.good as usize]);
-        let worth = outputs
-            .iter()
-            .map(|out| i64::from(out.units) * price(out))
-            .sum();
+        let worth = outputs.iter().map(|out| self.usual_worth(out)).sum();
         let wage = Fx::mul_int_clamped(worth, self.p.output_wage_raw);
         let base = self.facility_base_wage.get(f).copied().unwrap_or(0);
-        self.input_cost(f, output) + wages_due(base, units, units, wage)
+        FullWeek {
+            cost: self.input_cost(f, output) + wages_due(base, units, units, wage),
+            worth,
+        }
     }
 
-    /// Opens the week's harvests; what a full week costs each seasonal facility, else 0.
-    pub(crate) fn open_harvests(&mut self) -> Vec<i64> {
+    /// Opens the week's harvests; the full week of each seasonal facility, else nothing.
+    pub(crate) fn open_harvests(&mut self) -> Vec<FullWeek> {
         self.harvests.begin_all();
         (0..self.facility_node.len())
-            .map(|f| {
-                if self.is_seasonal(f) {
-                    self.full_week_cost(f)
-                } else {
-                    0
-                }
+            .map(|f| match self.is_seasonal(f) {
+                true => self.full_week(f),
+                false => FullWeek::default(),
             })
             .collect()
     }

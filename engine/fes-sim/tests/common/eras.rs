@@ -110,11 +110,17 @@ pub fn still_in(span: (u8, u8), kinds: &[&str]) -> (Simulation, Vec<usize>) {
 
 /// `still_in` before any node is finished.
 pub fn still_unlearned(span: (u8, u8), kinds: &[&str]) -> (Simulation, Vec<usize>) {
-    let still = [
-        "production.variance_permille,0",
-        "facility.output_wage_permille,0",
-    ];
-    let mut sim = build_with(span, 42, &still);
+    still(build_with(span, 42, &STILL), kinds)
+}
+
+/// What a workshop makes and pays is the same every week.
+pub const STILL: [&str; 2] = [
+    "production.variance_permille,0",
+    "facility.output_wage_permille,0",
+];
+
+/// `still_unlearned` of a world built with `STILL`.
+pub fn still(mut sim: Simulation, kinds: &[&str]) -> (Simulation, Vec<usize>) {
     let (first, db) = (open_rows(&sim, "bakery")[0], db(&sim));
     let table = sim.context_mut().world.get_mut::<FacilityTable>();
     // Rows that stand become the others, so that no table has to learn of a new one.

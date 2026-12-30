@@ -18,6 +18,16 @@ const node={id:0,continent:'대륙'}
 const trades=[51,52,53].map((orderWeek,i)=>({orderWeek,from:0,side:i?'sell':'buy',total:i?'9007199254740993':'9007199254740995',fills:[]}))
 const v={insights:{reports:[],news:[],economy:[],history:[],routes:[]},atlas:{nodes:[node]},ledger:trades,journey:{active:false},node:0}
 const api=sandbox.createInsights({stage,button:buttons,byId,safe:String,number:x=>String(x),label:r=>r.name,trips:{site:(_,id)=> '정착지 '+id},atlas:{place:n=>n.replace('',''),area:(_,i)=>'대륙 '+i}})
+api.click({closest:()=>({id:'reportTab7'})})
+for(const [kind,title] of Object.entries({
+  NodeFinished:'연구 완료',PatentKept:'특허 독점',RightSold:'특허권 매각',EraEntered:'새 시대 진입',
+  Debasement:'주화 순도 인하',RecoinageStarted:'주화 재주조 시작',RecoinageCompleted:'주화 재주조 완료',
+  StandardCoinChanged:'표준 주화 변경',EmergencyStarted:'비상사태 선포',EmergencyEnded:'비상사태 종료'
+})){
+  const news=[{kind,week:53,paper:'Gazette',continent:0,tone:'neutral'}]
+  api.render({...v,insights:{...v.insights,news}})
+  assert(stage.innerHTML.includes(title),kind)
+}
 for(const [tab,expected] of [[0,['51주차','52주차']],[1,['1년 12월','2년 1월']],[2,['1년','2년']]]){
   api.reset(); api.click({closest:()=>({id:'reportTab'+tab})}); api.render(v)
   for(const text of expected)assert(stage.innerHTML.includes(text),`${tab}: ${text}`)

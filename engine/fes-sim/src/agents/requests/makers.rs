@@ -6,16 +6,19 @@ use super::{request_id, Request, RequestBoard};
 use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::demand_forecast::facility_plans;
 use crate::agents::facilities::FacilityTable;
+use crate::agents::input_store::InputLot;
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::Lines;
+use crate::agents::regional_guilds::names::law::proves_origin;
 use crate::agents::regional_guilds::GuildIndex;
 use crate::agents::sites;
+use crate::agents::splendour::record_shown_goods;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::{LotFill, MarketStore};
 use crate::economy::settlement::{acquisition_basis, note_inventory_sale_cost};
 use crate::error::SimError;
 use crate::pipeline::{SimPhase, System};
-use crate::stats::{record_goods, Account, GoodsRecord, TransferKind};
+use crate::stats::{Account, GoodsRecord, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::{Fx, GoodId, QualityGrade};
@@ -101,7 +104,7 @@ fn fill(world: &mut WorldState, services: &Services, r: usize, (cell, lot): (usi
     let q = world.get::<RequestBoard>().requests()[r];
     let markets = world.get::<MarketStore>();
     let good = markets.cell_good[cell];
-    let buyer = poster_account(q.poster, q.payer);
+    let buyer = poster_account(world, q.poster, q.payer);
     // Who ordered from itself may not take back what it pledged.
     let offered = i64::from(markets.units_for(cell, buyer, &lot));
     let units = offered.min(q.open).min(room(world, &q, good));
@@ -124,7 +127,13 @@ fn keep(world: &mut WorldState, r: usize, q: &Request, (cell, lot): (usize, LotF
     assert!(markets.withdraw_named_lot(cell, lot));
     let units = i64::from(lot.units);
     let coins = world.get_mut::<RequestBoard>().deliver_open(r, units);
-    hand_over(world, q, good, units, lot.basis);
+    let own = InputLot {
+        units,
+        basis: lot.basis,
+        regional: true,
+        mark: lot.mark,
+    };
+    hand_over(world, q, good, own);
     let escrow = Account::RequestEscrow(request_id(q.poster, q.good));
     pay_detached(world, escrow, lot.owner, coins, TransferKind::Withdraw);
 }
@@ -144,18 +153,25 @@ fn sell(
     let value = pay_seller(world, services, q, lot.owner, coins);
     let sale = GoodsRecord {
         seller: lot.owner,
-        buyer: poster_account(q.poster, q.payer),
+        buyer: poster_account(world, q.poster, q.payer),
         good,
         qty,
         value,
         turn: world.get::<SimClock>().turn,
     };
     let basis = acquisition_basis(world, sale, lot.basis);
-    hand_over(world, q, good, qty, basis);
+    let nodes = services.get::<NodeTable>();
+    let bought = InputLot {
+        units: qty,
+        basis,
+        regional: proves_origin(world, nodes, lot.owner, q.node),
+        mark: lot.mark,
+    };
+    hand_over(world, q, good, bought);
     settle_liens(world, lot.owner, PaidLot::whole(cell, &lot, value));
-    let continent = services.get::<NodeTable>().continent[q.node as usize];
+    let continent = nodes.continent[q.node as usize];
     note_inventory_sale_cost(world, sale, continent, lot.basis);
-    record_goods(world, sale);
+    record_shown_goods(world, &services.database, sale, lot.mark);
 }
 
 /// The plan with what an order adds: its open units over the weeks it has left, as a part of what

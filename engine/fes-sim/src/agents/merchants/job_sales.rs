@@ -218,6 +218,7 @@ impl DetailedJob<'_> {
                 lot.basis,
                 lot.basis_currency
             ));
+            self.s.lots.seal_last(c, lot.mark);
             self.observe_unload(node, good, lot);
         }
         self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
@@ -274,6 +275,7 @@ impl DetailedJob<'_> {
             }
             let units = i64::from(lot.units);
             self.goods(merchant, household, good, units, units * price);
+            self.note_home_goods(household, good, lot);
         }
         self.s.household_deliveries.push((node, good, units));
         self.x.household_need[u(cell)] -= units;
@@ -432,6 +434,7 @@ impl DetailedJob<'_> {
                 .lots
                 .consign_at(ctx.cell, ctx.buyer, lot.units, price),
         });
+        self.s.lots.seal_last(ctx.cell, lot.mark);
         self.observe_unload(ctx.node, ctx.good, lot);
         self.note_inventory_sale_cost(ctx.merchant, ctx.buyer, home, lot.basis);
         self.s.journal.record_goods_in_currency(

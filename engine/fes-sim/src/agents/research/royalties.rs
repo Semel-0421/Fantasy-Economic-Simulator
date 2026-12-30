@@ -214,6 +214,17 @@ impl Dues {
         Self::under(world, r.db, (right, tech), (group, home))
     }
 
+    /// Of workshop `f` by the method of `era`: as it is if it runs that, else as it would be.
+    pub fn by_method(world: &WorldState, r: Refs, (f, era): (usize, u8)) -> Option<Self> {
+        let facilities = world.get::<FacilityTable>();
+        if era == facilities.method[f] {
+            return Self::of_workshop(world, r, f);
+        }
+        let def = &r.db.facilities[facilities.def_index[f] as usize];
+        let nation = r.banks.nation_of(r.nodes, facilities.node[f]);
+        Self::of(world, r.db, (def, era), (facilities.group[f], nation))
+    }
+
     /// By row, of every workshop that owes something.
     pub fn of_all(world: &WorldState, services: &Services) -> BTreeMap<usize, Self> {
         let refs = Refs {

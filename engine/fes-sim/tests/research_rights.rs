@@ -373,6 +373,33 @@ fn the_royalty_is_a_twentieth_at_the_usual_price() {
 }
 
 #[test]
+fn the_player_sees_the_royalty_a_workshop_pays() {
+    let mut trade = Trade::baking(false);
+    let [holders, free, owing] = trade.place.rows[..] else {
+        panic!("three bakeries");
+    };
+    let mut seen = |f: usize| {
+        trade.place.hand_over(f, 0);
+        let [old, new] = trade.place.view(f)[..] else {
+            panic!("two methods");
+        };
+        assert_eq!((old.royalty_permille, new.running), (0, true));
+        (new.royalty_permille, new.gain)
+    };
+    let (nothing, gain) = seen(holders);
+    assert_eq!((nothing, seen(free)), (0, (0, gain)));
+    let (permille, less) = seen(owing);
+    assert_eq!(permille, 50);
+    let paid = royalties(&trade.work()[2]);
+    assert_eq!(gain - less, 52 * paid[0].1, "what it pays in a week");
+    // It would owe the same if it were to change yet.
+    trade.place.table_mut().set_method(owing, 1, -1);
+    let rows = trade.place.view(owing);
+    let told = rows.iter().map(|m| (m.running, m.royalty_permille));
+    assert_eq!(told.collect::<Vec<_>>(), [(true, 0), (false, 50)]);
+}
+
+#[test]
 fn an_unpaid_royalty_leaves_no_debt() {
     let due = {
         let mut trade = Trade::baking(false);

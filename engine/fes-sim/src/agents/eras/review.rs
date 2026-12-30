@@ -270,10 +270,7 @@ impl<'a> Look<'a> {
             By::Right(nation) => db
                 .tech(self.def, era)
                 .and_then(|tech| Dues::under(world, db, (nation, tech), owner)),
-            By::Today if era == facilities.method[self.f] => {
-                Dues::of_workshop(world, self.refs(), self.f)
-            }
-            By::Today => Dues::of(world, db, (self.def, era), owner),
+            By::Today => Dues::by_method(world, self.refs(), (self.f, era)),
         };
         Terms {
             aids: self.aids,

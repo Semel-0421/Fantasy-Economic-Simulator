@@ -7,7 +7,7 @@ use crate::requests_aggregate as flows;
 use crate::requests_merchants as groups;
 use crate::requests_player as player;
 
-use fes_core::Fx;
+use fes_core::{Fx, GoodId};
 use fes_sim::agents::discontent::Discontent;
 use fes_sim::agents::requests::least::open_entry;
 use fes_sim::agents::requests::settle::withdraw_facility;
@@ -21,8 +21,8 @@ use fes_sim::world::NodeTolls;
 use fes_sim::{PlayerCommand, Simulation, System};
 
 /// The households of a place in the stead of its workshop: they order the same at the same reward.
-struct Town {
-    sim: Simulation,
+pub(crate) struct Town {
+    pub(crate) sim: Simulation,
     poster: Poster,
     good: i32,
     /// All that is laid in.
@@ -36,7 +36,17 @@ impl Town {
         Self::ordering(sim, f, (q.open, q.reward))
     }
 
-    fn ordering(mut sim: Simulation, f: usize, (quantity, reward): (i64, i64)) -> Self {
+    fn ordering(sim: Simulation, f: usize, terms: (i64, i64)) -> Self {
+        let good = sim.world().get::<RequestBoard>().requests()[0].good;
+        Self::ordering_good(sim, f, good, terms)
+    }
+
+    pub(crate) fn ordering_good(
+        mut sim: Simulation,
+        f: usize,
+        good: i32,
+        (quantity, reward): (i64, i64),
+    ) -> Self {
         let (turn, q) = (sim.turn(), sim.world().get::<RequestBoard>().requests()[0]);
         let coins = quantity * reward;
         let ctx = sim.context_mut();
@@ -49,21 +59,21 @@ impl Town {
         let new = NewRequest {
             poster,
             node: q.node,
-            good: q.good,
-            min_grade: q.min_grade,
+            good,
+            min_grade: GoodId(good).grade(),
             quantity,
             reward,
             posted: q.posted,
             deadline: q.deadline,
         };
         let paid = [(payer, coins)];
-        make_semi(&mut ctx.services, q.good);
+        make_semi(&mut ctx.services, good);
         open_entry(&mut ctx.world, &ctx.services, new, &paid).expect("a paid entry");
         let gap = coin_gap(&sim);
         Self {
             sim,
             poster,
-            good: q.good,
+            good,
             coins,
             gap,
         }
@@ -74,7 +84,7 @@ impl Town {
     }
 
     /// Weeks until the order has paid; the payments of that week.
-    fn payments(&mut self) -> Vec<Record> {
+    pub(crate) fn payments(&mut self) -> Vec<Record> {
         let own = self.escrow();
         for _ in 0..12 {
             self.sim.step().expect("step");

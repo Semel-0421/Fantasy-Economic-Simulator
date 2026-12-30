@@ -4,6 +4,8 @@ use super::name_demand::{Asked, NameShelf};
 use super::settlement::settle_market_purchase;
 use super::treasure::{keep, location, Holder};
 use super::HouseholdState;
+use crate::agents::regional_guilds::names::is_named;
+use crate::agents::splendour::{count, Host};
 use crate::agents::NobleState;
 use crate::context::Services;
 use crate::stats::{Account, GoodsRecord};
@@ -84,23 +86,23 @@ impl Buyer {
 
     /// Buys the units of `cell` that `coins` pay for, as far as others offer them, those under a
     /// name first. Returns the coins left.
-    fn take(&self, world: &mut WorldState, nodes: &NodeTable, cell: usize, coins: i64) -> i64 {
+    fn take(&self, world: &mut WorldState, services: &Services, cell: usize, coins: i64) -> i64 {
         let markets = world.get::<MarketStore>();
         let price = i64::from(markets.price[cell]);
         let good = GoodId(markets.cell_good[cell]).base_index();
         let mut left = coins;
         for named in self.names.of_good(good) {
             let asked = Asked::named(price, named.premium);
-            left = self.take_lots(world, nodes, (cell, Some(named.name)), (asked, left));
+            left = self.take_lots(world, services, (cell, Some(named.name)), (asked, left));
         }
-        self.take_lots(world, nodes, (cell, None), (Asked::plain(price), left))
+        self.take_lots(world, services, (cell, None), (Asked::plain(price), left))
     }
 
     /// `take` of the lots of a cell under one name, or under none.
     fn take_lots(
         &self,
         world: &mut WorldState,
-        nodes: &NodeTable,
+        services: &Services,
         (cell, name): (usize, Option<u16>),
         (asked, coins): (Asked, i64),
     ) -> i64 {
@@ -110,6 +112,7 @@ impl Buyer {
         if units == 0 {
             return coins;
         }
+        let nodes = services.get::<NodeTable>();
         let lots = markets.quote_open_lots(cell, self.account, units, |lot| {
             lot.mark.map(|mark| mark.name) == name
                 && lot_owner_currency(world, nodes, lot.owner) == Some(self.currency)
@@ -131,6 +134,9 @@ impl Buyer {
             };
             settle_market_purchase(world, cell, goods, lot);
             keep(world, Holder::Noble(self.house), good, qty);
+            let named = is_named(world, lot.mark);
+            let house = Host::House(self.house);
+            count(world, &services.database, house, good, qty, named);
             left -= goods.value;
         }
         left
@@ -157,7 +163,7 @@ pub fn buy_for_house(world: &mut WorldState, services: &Services, house: i32, bu
         let coins = part + std::mem::take(&mut carried);
         let mut left = coins;
         for &cell in &offer {
-            left = buyer.take(world, nodes, cell, left);
+            left = buyer.take(world, services, cell, left);
         }
         paid += coins - left;
         let markets = world.get_mut::<MarketStore>();

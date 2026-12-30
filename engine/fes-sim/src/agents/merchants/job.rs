@@ -237,6 +237,8 @@ pub struct JobState {
     pub journal: crate::stats::Journal,
     pub tolls_taken: TollsTaken,
     pub household_deliveries: Vec<(i32, i32, i64)>,
+    /// What households bought of the rows: good and lot.
+    pub(super) home_goods: Vec<(Account, i32, CargoLot)>,
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
     /// Cell, the household's units there before, and the units a town request brought.
     pub(super) town_deliveries: Vec<(usize, i64, i64)>,

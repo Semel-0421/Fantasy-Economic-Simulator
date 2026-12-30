@@ -1,6 +1,7 @@
 //! Coins, ranges and what traders can pay (C# `DetailedMerchantJob`: `Abroad`, `CoinsIn`, `Earn`,
 //! `Spend`, `PayThere`, `MayGo`, `TradersPay`, `OfferAt`).
 use super::job::{u, DetailedJob, JobState};
+use crate::agents::cargo::CargoLot;
 use crate::agents::intermediation::{Debt, DebtKind};
 use crate::economy::settlement::exchange::{
     principal_within, source_to_cover, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
@@ -271,6 +272,13 @@ impl DetailedJob<'_> {
             value,
             turn: self.r.turn,
         });
+    }
+
+    /// Households show what is fine of the goods they buy, which is counted after the job.
+    pub(super) fn note_home_goods(&mut self, buyer: Account, good: i32, lot: CargoLot) {
+        if matches!(buyer, Account::Households(_)) {
+            self.s.home_goods.push((buyer, good, lot));
+        }
     }
 
     /// Pay in the group's currency or convert through the shared budget. Returns the row's debit,

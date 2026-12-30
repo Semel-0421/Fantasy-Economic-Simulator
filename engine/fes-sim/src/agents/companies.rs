@@ -3,15 +3,17 @@
 //! A company without an entry has no owner and is older than the world in play, or the state's gift.
 mod book;
 pub(crate) mod freeze;
+pub(crate) mod money;
 pub(crate) mod week;
 
 pub(crate) use book::companies_are_sound;
 pub use book::{Companies, Company, CompanyKind, CompanyState, Member};
 
 use super::facilities::{FacilityTable, OWNER_NPC};
-use super::groups::{GroupTable, KIND_STOPPED_COMPANY};
+use super::groups::{group_start_cash, GroupTable, KIND_PRIVATE_ENTERPRISE, KIND_STOPPED_COMPANY};
 use crate::stats::Account;
 use crate::world::WorldState;
+use fes_data::SimulationConfig;
 use std::collections::BTreeSet;
 
 /// A company was founded; its owners with their stakes or shares.
@@ -85,6 +87,20 @@ pub(crate) fn bankrupt_companies(world: &WorldState) -> BTreeSet<i32> {
 pub(crate) fn keeps_out(world: &WorldState, group: i32) -> bool {
     let is_out = |company: &Company| company.behind || company.state != CompanyState::Open;
     entry(world, group).is_some_and(is_out)
+}
+
+/// What `group` keeps back of its coins, once: a founded company as much as a family, and nothing
+/// while it is behind on a debt or stopped (NC10).
+pub(crate) fn reserve_of(world: &WorldState, config: &SimulationConfig, group: i32) -> i64 {
+    if keeps_out(world, group) {
+        return 0;
+    }
+    let kind = if is_founded(world, group) {
+        KIND_PRIVATE_ENTERPRISE
+    } else {
+        world.get::<GroupTable>().kind[group as usize]
+    };
+    group_start_cash(config, kind)
 }
 
 /// The state of the stopped company that runs workshop `f`.

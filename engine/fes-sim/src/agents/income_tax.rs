@@ -2,7 +2,7 @@
 //! on what they measurably received and facilities and merchant groups on their profit; the
 //! money is split between the nobles and the state (DEC-076, DEC-107).
 use super::asset_prices::Refs;
-use super::companies::is_frozen;
+use super::companies::money::pay_company_tax;
 use super::credit::BondOffers;
 use super::facilities::closing::{
     can_close, close_after_harvest, close_facility, close_harvested, is_closing, wait_for_years_end,
@@ -477,11 +477,16 @@ impl Taxer<'_> {
     /// C# `Pay`: as far as the payer's coins go; a merchant's bank pays for it from its claim. A
     /// bankrupt company and its workshops pay no tax before its end.
     fn pay(&mut self, payer: Account, node: i32, profit: i64, npc: bool) -> i64 {
-        if is_frozen(self.world, payer) {
-            return 0;
-        }
         let config = &self.db.config;
         let due = config.tax_company.mul_int(profit.max(0));
+        if due <= 0 {
+            return 0;
+        }
+        let continent = self.nodes.continent[node as usize] as usize;
+        if let Some(paid) = pay_company_tax(self.world, self.services, payer, node, due) {
+            self.world.get_mut::<IncomeTaxState>().last_companies[continent] += paid;
+            return paid;
+        }
         if let Account::Merchant(row) = payer {
             draw(self.world, row, due);
         }
@@ -495,7 +500,6 @@ impl Taxer<'_> {
             }
             None => collect_tax(self.world, self.services, node, payer, paid),
         };
-        let continent = self.nodes.continent[node as usize] as usize;
         self.world.get_mut::<IncomeTaxState>().last_companies[continent] += paid;
         paid
     }

@@ -2,10 +2,10 @@
 use crate::common::companies::{add_workshop, families, plant, Plant, STANDINGS};
 use crate::common::eras::{fund, mid, shelve};
 use crate::common::{assert_conserved, build_sample};
-use fes_sim::agents::companies::CompanyState::Bankrupt;
+use fes_sim::agents::companies::CompanyState::{Bankrupt, Open};
 use fes_sim::agents::{FacilityTable, GroupTable};
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
-use fes_sim::testing::companies::{check_freeze, pay_by_job, stand, Standing};
+use fes_sim::testing::companies::{check_freeze, pay_by_job, stand, withhold, Looked, Standing};
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, WorldState};
 
@@ -64,8 +64,12 @@ impl Case {
         assert_eq!(transfer(self.world(), payer, payee, 10, kind), 10);
     }
 
-    fn check(&self) -> usize {
-        check_freeze(self.sim.world(), 0)
+    fn check(&self) -> Looked {
+        self.check_from(Looked::default())
+    }
+
+    fn check_from(&self, from: Looked) -> Looked {
+        check_freeze(self.sim.world(), from)
     }
 }
 
@@ -148,7 +152,7 @@ fn wage_inputs_and_loan_of_a_waiting_facility_pass() {
     for kind in [Interest, Repay] {
         case.pay(shop, state, kind);
     }
-    assert_eq!(case.check(), case.sim.world().journal.records().len());
+    assert_eq!(case.check(), Looked::at(&case.sim.world().journal));
 }
 
 /// The bank posts its fee right after what it pays out, for a sale and for any other payment.
@@ -212,8 +216,36 @@ fn a_look_begins_where_the_last_one_ended() {
     let mut case = Case::bankrupt();
     let (row, homes) = (case.row, case.homes());
     case.pay(row, homes, TransferKind::Upkeep);
-    let next = case.sim.world().journal.records().len();
-    assert_eq!(check_freeze(case.sim.world(), next), next);
+    let next = Looked::at(&case.sim.world().journal);
+    assert_eq!(case.check_from(next), next);
+}
+
+/// What it paid while it was open takes nothing from what a later sale withholds.
+#[test]
+fn an_earlier_tax_leaves_what_the_next_look_finds_withheld() {
+    let mut case = Case::of((Open, false));
+    let (shop, homes, state) = (case.shop, case.homes(), case.state());
+    case.pay(shop, state, TransferKind::Tax);
+    let looked = case.check();
+    let Account::Group(company) = case.row else {
+        unreachable!("a company");
+    };
+    stand(case.world(), company, (Bankrupt, false));
+    withhold(case.world(), shop, homes, 10);
+    case.pay(shop, state, TransferKind::Tax);
+    case.check_from(looked);
+}
+
+#[test]
+#[should_panic(expected = "frozen")]
+fn a_withheld_tax_is_not_paid_again_after_a_look() {
+    let mut case = Case::bankrupt();
+    let (shop, homes, state) = (case.shop, case.homes(), case.state());
+    withhold(case.world(), shop, homes, 10);
+    case.pay(shop, state, TransferKind::Tax);
+    let looked = case.check();
+    case.pay(shop, state, TransferKind::Tax);
+    case.check_from(looked);
 }
 
 /// Every pass of a year meets it, the yearly ones too, with a workshop at work, goods to buy and a

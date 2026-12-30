@@ -58,7 +58,7 @@ impl NobleState {
         opening
     }
 
-    fn tax_shares(
+    pub(crate) fn tax_shares(
         &self,
         nodes: &NodeTable,
         config: &SimulationConfig,
@@ -254,7 +254,7 @@ pub fn collect_tax(
 }
 
 /// Which of the shares of a tax goes to the house of the place itself.
-fn seat_share(nodes: &NodeTable, node: i32) -> usize {
+pub(crate) fn seat_share(nodes: &NodeTable, node: i32) -> usize {
     1 + usize::from(nodes.level_of(node) == WorldLevel::Village)
 }
 

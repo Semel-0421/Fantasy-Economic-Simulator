@@ -95,7 +95,9 @@ pub(crate) fn rank_of(kind: DebtKind) -> PayRank {
         DebtKind::Shipper | DebtKind::Consignor | DebtKind::AdvanceRefund | DebtKind::Claim => {
             PayRank::Client
         }
-        DebtKind::Tax | DebtKind::SeveranceTax | DebtKind::TaxRefund => PayRank::Tax,
+        DebtKind::Tax | DebtKind::AnnualTax | DebtKind::SeveranceTax | DebtKind::TaxRefund => {
+            PayRank::Tax
+        }
         DebtKind::EmployerUpkeep
         | DebtKind::EmployerRouteFee
         | DebtKind::Toll

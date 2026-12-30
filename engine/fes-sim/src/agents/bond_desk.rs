@@ -3,13 +3,11 @@
 //! of a turn rebuilds them, later askers draw down what is left (see `plan4-audit.md`).
 use super::asset_prices::facility_value;
 use super::bond_buyer::{fund_buyers, purse_buyers, Buyer};
-use super::companies::keeps_out;
+use super::companies::{keeps_out, reserve_of};
 use super::credit::{BondOffers, BondTable};
 use super::credit_system::BOND_PLAYER_HOLDER;
 use super::facilities::{FacilityTable, OWNER_NPC};
-use super::groups::{
-    group_start_cash, is_bank, GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER,
-};
+use super::groups::{is_bank, GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER};
 use super::investing::holder_purse;
 use super::private_banks::fund::fund_bank;
 use super::private_banks::{invest, PrivateBanks};
@@ -52,7 +50,7 @@ pub fn offers_of(
         offers.groups[g] = if is_bank(groups.kind[g]) {
             invest::weekly_offer(world, config, g as i32)
         } else if group_buys(world, g) {
-            group_spare(config, groups, g)
+            group_spare(world, config, g)
         } else {
             0
         };
@@ -72,11 +70,10 @@ pub(crate) fn group_buys(world: &WorldState, g: usize) -> bool {
         && !keeps_out(world, g as i32)
 }
 
-fn group_spare(config: &SimulationConfig, groups: &GroupTable, g: usize) -> i64 {
-    let keep = i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[g]);
-    config
-        .bond_buy_share
-        .mul_int((groups.cash[g] - keep).max(0))
+fn group_spare(world: &WorldState, config: &SimulationConfig, g: usize) -> i64 {
+    let keep = i64::from(config.bond_group_keep_times) * reserve_of(world, config, g as i32);
+    let cash = world.get::<GroupTable>().cash[g];
+    config.bond_buy_share.mul_int((cash - keep).max(0))
 }
 
 /// Who puts money into time deposits this week, with their nation and how much (Plan 4a T8): the
@@ -101,7 +98,7 @@ pub(crate) fn depositors(
     }
     for g in (0..groups.count()).filter(|&g| group_buys(world, g)) {
         let nation = purses.node_float[groups.node[g] as usize];
-        let amount = group_spare(config, groups, g);
+        let amount = group_spare(world, config, g);
         if amount >= LEAST_DEPOSIT && (nation as usize) < purses.nation_count {
             out.push((Account::Group(g as i32), nation, amount));
         }
@@ -950,8 +947,9 @@ mod tests {
 
     /// A company with `coins` over what the desk leaves it.
     fn saver(world: &mut WorldState, config: &SimulationConfig, coins: i64) -> usize {
-        let kind = super::super::groups::KIND_COMPANY;
-        let kept = i64::from(config.bond_group_keep_times) * group_start_cash(config, kind);
+        use super::super::groups::{group_start_cash as start_cash, KIND_COMPANY};
+        let kind = KIND_COMPANY;
+        let kept = i64::from(config.bond_group_keep_times) * start_cash(config, kind);
         let groups = world.get_mut::<GroupTable>();
         let seat = groups.node[0];
         groups.add(kind, seat, -1, kept + coins, false) as usize

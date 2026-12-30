@@ -1,12 +1,12 @@
 //! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
 use super::bond_desk::{allotment, offered, raise, state_buyers, CompanyRooms};
-use super::companies::{is_bankrupt, is_founded, keeps_out};
+use super::companies::{is_bankrupt, is_founded, keeps_out, reserve_of};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
 use super::finance::{FinanceState, IncomeTaxState};
-use super::groups::{group_start_cash, GroupTable};
+use super::groups::GroupTable;
 use super::investing::holder_purse;
 use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
@@ -340,6 +340,29 @@ pub fn weekly_accrual(
     BondRate::of(world, config, issuer).weekly(face)
 }
 
+/// What bond row `r` asks for this week: the new interest and the instalment.
+fn weekly_dues(world: &WorldState, config: &SimulationConfig, r: usize) -> (i64, i64) {
+    let bonds = world.get::<BondTable>();
+    let face = bonds.face[r];
+    // Unpaid interest bears interest, as with state bonds.
+    let accrued = weekly_accrual(world, config, bonds.issuer[r], face + bonds.interest[r]);
+    let principal = (face / i64::from(config.company_bond_weeks))
+        .max(fes_data::money::LEAST_COMPANY_PRINCIPAL)
+        .min(face.max(0));
+    (accrued, principal)
+}
+
+/// What the bonds of company `group` need this week, with interest it has not paid yet.
+pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group: i32) -> i64 {
+    let bonds = world.get::<BondTable>();
+    let own = (0..bonds.count()).filter(|&r| bonds.issuer[r] == group);
+    own.map(|r| {
+        let (accrued, principal) = weekly_dues(world, config, r);
+        bonds.interest[r] + accrued + principal
+    })
+    .sum()
+}
+
 /// `agents.credit`. The scratch fields are refreshed at the start of the step that uses them.
 #[derive(Default)]
 pub struct CreditSystem {
@@ -515,17 +538,10 @@ impl Credit<'_> {
     }
 
     fn service_bond(&mut self, r: usize) {
-        let config = &self.db.config;
-        let bonds = self.world.get::<BondTable>();
-        let issuer = bonds.issuer[r];
-        let face = bonds.face[r];
-        // Unpaid interest bears interest, as with state bonds.
-        let accrued = weekly_accrual(self.world, config, issuer, face + bonds.interest[r]);
+        let issuer = self.world.get::<BondTable>().issuer[r];
+        let (accrued, principal) = weekly_dues(self.world, &self.db.config, r);
         let bonds = self.world.get_mut::<BondTable>();
         bonds.interest[r] += accrued;
-        let principal = (face / i64::from(config.company_bond_weeks))
-            .max(fes_data::money::LEAST_COMPANY_PRINCIPAL)
-            .min(face.max(0));
         let due = bonds.interest[r] + principal;
         let funds = self.world.get::<GroupTable>().cash[issuer as usize].max(0);
         let want = due.min(funds);
@@ -619,9 +635,9 @@ impl Credit<'_> {
     /// C# `TopUp`.
     fn top_up(&mut self, f: usize, group: usize, mut gap: i64) {
         let config = &self.db.config;
-        let groups = self.world.get::<GroupTable>();
-        let keep = group_start_cash(config, groups.kind[group]);
-        let want = gap.min((groups.cash[group] - keep).max(0));
+        let keep = reserve_of(self.world, config, group as i32);
+        let cash = self.world.get::<GroupTable>().cash[group];
+        let want = gap.min((cash - keep).max(0));
         let own = transfer(
             self.world,
             Account::Group(group as i32),

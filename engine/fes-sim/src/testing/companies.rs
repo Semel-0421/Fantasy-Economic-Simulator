@@ -5,9 +5,11 @@ use crate::agents::companies::{
 use crate::agents::groups::{KIND_COMPANY, KIND_STOPPED_COMPANY};
 use crate::agents::intermediation::partnership::StakeForm;
 use crate::agents::GroupTable;
-use crate::stats::{Journal, Record};
+use crate::stats::{record_goods, Account, GoodsRecord, Journal, Record};
 use crate::world::WorldState;
 use crate::SimContext;
+
+pub use crate::agents::companies::freeze::Looked;
 
 pub fn enter(world: &mut WorldState, group: i32, company: Company) {
     world.get_mut::<Companies>().insert(group, company);
@@ -27,7 +29,8 @@ pub fn stand(world: &mut WorldState, group: i32, (state, behind): Standing) {
     if world.get::<Companies>().get(group).is_none() {
         enter(world, group, open(CompanyKind::General, Vec::new()));
     }
-    set_state(world, group, state, 0);
+    let since = if state == CompanyState::Open { -1 } else { 0 };
+    set_state(world, group, state, since);
     entry_mut(world, group).behind = behind;
 }
 
@@ -64,8 +67,23 @@ pub fn bond_evidence_agrees(world: &WorldState) -> bool {
 }
 
 /// Looks for payments of this turn that a bankrupt company may not make; panics at one.
-pub fn check_freeze(world: &WorldState, from: usize) -> usize {
+pub fn check_freeze(world: &WorldState, from: Looked) -> Looked {
     freeze::check(world, from)
+}
+
+/// Notes a sale of this turn from which the shop withholds `tax`; no coin moves.
+pub fn withhold(world: &mut WorldState, seller: Account, buyer: Account, tax: i64) {
+    let sale = GoodsRecord {
+        seller,
+        buyer,
+        good: 0,
+        qty: 1,
+        value: tax,
+        turn: 0,
+    };
+    record_goods(world, sale);
+    let sale = world.journal.goods().len() - 1;
+    world.journal.note_withheld_tax(sale, tax);
 }
 
 /// Pays by the buffer of a job that has no world, as production and trade do.

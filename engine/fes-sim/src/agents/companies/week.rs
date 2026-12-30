@@ -1,6 +1,7 @@
 //! The weekly look at every founded company, after the week's debts were collected: a company that
 //! could pay has paid (founding design NC30, NC31).
-use super::{freeze, Companies, CompanyState};
+use super::freeze::{self, Looked};
+use super::{Companies, CompanyState};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::KIND_STOPPED_COMPANY;
 use crate::agents::intermediation::partnership::marks::mark;
@@ -95,14 +96,14 @@ impl Standings {
     }
 }
 
-/// Returns up to which record of the journal the freeze was looked after.
-pub(crate) fn close_week(ctx: &mut SimContext) -> usize {
-    freeze::check(&ctx.world, 0);
+/// Returns how far the freeze was looked after.
+pub(crate) fn close_week(ctx: &mut SimContext) -> Looked {
+    freeze::check(&ctx.world, Looked::default());
     let turn = ctx.turn();
     for (group, standing) in Standings::of(&ctx.world, turn).0 {
         judge(ctx, group, standing);
     }
-    ctx.world.journal.records().len()
+    Looked::at(&ctx.world.journal)
 }
 
 fn judge(ctx: &mut SimContext, group: i32, standing: Standing) {

@@ -215,6 +215,132 @@ fn r80_arrears_distribute_only_on_actual_collection_including_rank_four() {
         .valid_allotment_accounts(&world, &table.intermediation.debts));
 }
 
+#[test]
+fn no_receiver_gets_more_than_its_part_when_the_debt_is_collected_later() {
+    let (mut world, nodes) = fixture(90);
+    world.add(crate::agents::NobleState::new(&nodes)).unwrap();
+    let house = nodes.level_start(WorldLevel::Nation);
+    let creditors = [Account::Noble(house), Account::BankReserve(0)];
+    for (creditor, amount) in creditors.into_iter().zip([30, 60]) {
+        let mut debt = tax_debt(Account::Group(0), 0, 0, 1, amount);
+        debt.kind = DebtKind::AnnualTax;
+        debt.creditor = creditor;
+        world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .push(debt);
+    }
+    for turn in [2, 3] {
+        world.get_mut::<SimClock>().turn = turn;
+        settle(&mut world, &nodes);
+        assert_eq!(creditors.map(|c| c.spendable(&world).unwrap()), [30, 60]);
+        assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+    }
+}
+
+#[test]
+fn a_company_that_starts_the_quarterly_tax_keeps_both_debts_apart() {
+    pay_annual_then_quarterly(53, &[53]);
+}
+
+#[test]
+fn equal_tax_debts_do_not_share_an_allotment() {
+    pay_annual_then_quarterly(20, &[20]);
+}
+
+#[test]
+fn converging_tax_debts_do_not_share_an_allotment() {
+    pay_annual_then_quarterly(50, &[30, 10, 10]);
+}
+
+fn pay_annual_then_quarterly(amount: i64, payments: &[i64]) {
+    let (mut world, nodes) = fixture(0);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    enter(&mut world, period, 12, 100);
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
+    // The annual tax was already divided between the houses and the treasury.
+    let table = world.get::<ContractTable>();
+    let mut annual = table.intermediation.debts[0].clone();
+    assert_eq!(annual.outstanding, 20);
+    annual.kind = DebtKind::AnnualTax;
+    assert!(!table
+        .company_tax
+        .valid_allotment_accounts(&world, std::slice::from_ref(&annual)));
+    annual.outstanding = amount;
+    world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .insert(0, annual);
+    let mut paid = 0;
+    for &payment in payments {
+        world.get_mut::<SimClock>().turn += 1;
+        transfer(
+            &mut world,
+            Account::Genesis,
+            Account::Group(0),
+            payment,
+            TransferKind::Seeding,
+        );
+        settle(&mut world, &nodes);
+        paid += payment;
+        assert_eq!(Account::Noble(home).spendable(&world), Some(0));
+        assert_eq!(Account::BankReserve(0).spendable(&world), Some(paid));
+        reload_contract_table(&mut world);
+    }
+    world.get_mut::<SimClock>().turn += 1;
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::Group(0),
+        20,
+        TransferKind::Seeding,
+    );
+    settle(&mut world, &nodes);
+    assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+    assert_eq!(Account::Noble(home).spendable(&world), Some(16));
+    assert_eq!(Account::BankReserve(0).spendable(&world), Some(amount + 4));
+}
+
+#[test]
+fn a_partial_annual_payment_and_its_interest_do_not_change_quarterly_shares() {
+    let (mut world, nodes) = fixture(0);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    enter(&mut world, period, 12, 100_000);
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
+    let debts = &mut world.get_mut::<ContractTable>().intermediation.debts;
+    let mut annual = debts[0].clone();
+    annual.kind = DebtKind::AnnualTax;
+    annual.outstanding = 50_000;
+    debts.insert(0, annual);
+    world.get_mut::<SimClock>().turn = 14;
+    crate::agents::intermediation::interest::grow_late_debts(
+        &mut world,
+        &SimulationConfig::defaults(),
+    );
+    reload_contract_table(&mut world);
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::Group(0),
+        10_000,
+        TransferKind::Seeding,
+    );
+    settle(&mut world, &nodes);
+    reload_contract_table(&mut world);
+    assert_eq!(Account::Noble(home).spendable(&world), Some(0));
+    assert_eq!(Account::BankReserve(0).spendable(&world), Some(10_000));
+}
+
 /// The interest of a late tax is shared out with the tax, and the ledger still names the debt.
 #[test]
 fn r80_shares_out_the_interest_of_a_late_tax() {

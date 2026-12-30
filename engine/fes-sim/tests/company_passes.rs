@@ -4,7 +4,8 @@ use crate::common::companies::{add_workshop, families, merchants, plant, Plant, 
 use crate::common::credibility::{add_player_bond, give_claim, records_since};
 use crate::common::eras::{fund, mid, shelve};
 use crate::common::metals::set_turn;
-use crate::common::{bank_kit, build_sample, on_own_account};
+use crate::common::{bank_kit, build_sample, coin_gap, on_own_account};
+use crate::consignment_bills::{scene_with, Scene as Goods};
 use crate::era_founding::Town;
 use crate::facility_closing::Scene;
 use fes_core::WorldLevel;
@@ -26,11 +27,12 @@ use fes_sim::agents::production::bankruptcy::go_bankrupt;
 use fes_sim::agents::strategic_subsidy::StrategicSubsidySystem;
 use fes_sim::agents::subsidies::SubsidySystem;
 use fes_sim::agents::{
-    AgentTable, BankState, BondTable, ContractTable, FacilityTable, GroupTable, NpcLoanTable,
-    PolicyState, ShareTable,
+    AgentTable, BankState, BillRoom, BondTable, ContractTable, FacilityTable, GroupTable,
+    NpcLoanTable, PolicyState, ShareTable,
 };
 use fes_sim::economy::credibility::Credibility;
 use fes_sim::economy::national_credibility::entrusts_at;
+use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::testing::companies::stand;
 use fes_sim::testing::run_alone;
@@ -589,4 +591,74 @@ fn a_workshop_of_a_stopped_company_works_on() {
     }
     let owner = &four.table::<FacilityTable>().owner;
     assert!(four.shops.iter().all(|&shop| owner[shop] == OWNER_NPC));
+}
+
+/// Neither its workshop nor a merchant in its pay takes a new loan on goods once it stops.
+#[test]
+fn only_an_open_company_draws_bills_on_its_goods() {
+    for is_merchant in [false, true] {
+        let draws = STANDINGS.map(|standing| {
+            let Goods {
+                mut sim,
+                borrower: Account::Facility(shop),
+                buyer,
+                cell,
+                ..
+            } = scene_with(&["credit.bill_producers,1"], 20)
+            else {
+                unreachable!("a workshop's goods");
+            };
+            let seat = sim.world().get::<GroupTable>().node[buyer as usize];
+            let company = plant(&mut sim, seat, Plant::default());
+            let row = merchants(&sim).next().expect("a merchant");
+            let world = &mut sim.context_mut().world;
+            stand(world, company, standing);
+            world.get_mut::<HouseholdCash>().desired.fill(100);
+            let borrower = if is_merchant {
+                let agents = world.get_mut::<AgentTable>();
+                let own = (&mut agents.group, &mut agents.home, &mut agents.cash);
+                (
+                    own.0[row as usize],
+                    own.1[row as usize],
+                    own.2[row as usize],
+                ) = (company, seat, -5);
+                let goods = world.get_mut::<MarketStore>();
+                assert!(goods.consign_owned(cell, Account::Merchant(row), 10));
+                Account::Merchant(row)
+            } else {
+                let shops = world.get_mut::<FacilityTable>();
+                (shops.group[shop as usize], shops.cash[shop as usize]) = (company, -5);
+                Account::Facility(shop)
+            };
+            let coins = coin_gap(&sim);
+            run_alone(&mut CreditSystem::default(), sim.context_mut()).expect("a run");
+            assert_eq!(coin_gap(&sim), coins);
+            let bills = &sim.world().get::<BillRoom>().secured;
+            bills.iter().any(|bill| bill.borrower == borrower)
+        });
+        assert_eq!(draws, [true, true, false, false], "merchant: {is_merchant}");
+    }
+}
+
+/// The workshop of a company that winds up is sold though there are coins; one of a bankrupt
+/// company waits as it is.
+#[test]
+fn only_an_open_company_helps_its_workshop() {
+    let mut four = Four::with(RICH);
+    let coins = coin_gap(&four.sim);
+    let before = (four.cash(), four.shop_cash());
+    for shop in four.shops {
+        go_bankrupt(four.sim.context_mut(), shop);
+    }
+    assert_eq!(coin_gap(&four.sim), coins);
+    assert_eq!(four.seized(), [false, false, true, false]);
+    let after = (four.cash(), four.shop_cash());
+    for at in [0, 1] {
+        let given = before.0[at] - after.0[at];
+        assert!(given > 0);
+        assert_eq!(after.1[at] - before.1[at], given);
+    }
+    for at in [2, 3] {
+        assert_eq!((after.0[at], after.1[at]), (before.0[at], before.1[at]));
+    }
 }

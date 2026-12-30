@@ -6,11 +6,11 @@ use super::asset_prices::{
     holder_nation, households_holder, list_shares, share_fundamental, share_price, Refs,
 };
 use super::bond_desk::{take_from_households, take_from_node};
-use super::companies::keeps_out;
+use super::companies::{keeps_out, reserve_of};
 use super::credit::BondOffers;
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
-use super::groups::{group_start_cash, GroupTable};
+use super::groups::GroupTable;
 use super::land::LandState;
 use super::money_ledger::transfer_to_nation_households;
 use super::purses::PurseState;
@@ -671,7 +671,7 @@ impl Run<'_> {
             return;
         }
         let keep =
-            i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[group]);
+            i64::from(config.bond_group_keep_times) * reserve_of(self.world, config, group as i32);
         let spare = groups.cash[group] - keep;
         if held <= 0 || spare <= 0 {
             return;

@@ -256,8 +256,19 @@ saved_enum!(DebtKind {
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
     8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
     11 => OwnUpkeep, 12 => OwnRouteFee, 13 => Claim,
-    14 => Commission,
+    14 => Commission, 15 => AnnualTax,
 });
+
+impl DebtKind {
+    /// Annual shares are already split. Only quarterly Tax has an allotment ledger.
+    pub(crate) fn collection_kind(self) -> Self {
+        match self {
+            Self::AnnualTax => Self::Tax,
+            other => other,
+        }
+    }
+}
+
 saved_record!(Debt {
     debtor: Account,
     creditor: Account,

@@ -191,7 +191,9 @@ fn pay_own_debt(
         DebtKind::SeveranceTax => {
             return pay_severance_tax_arrears(world, nodes, conversion, debt);
         }
-        DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, Funding::ROWS),
+        DebtKind::Tax | DebtKind::AnnualTax => {
+            return pay_company_tax(world, nodes, conversion, debt, Funding::ROWS)
+        }
         DebtKind::Wage => TransferKind::WeeklyWage,
         DebtKind::OwnUpkeep => TransferKind::Wage,
         DebtKind::EmployerUpkeep => TransferKind::Upkeep,

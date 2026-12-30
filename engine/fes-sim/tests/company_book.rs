@@ -4,7 +4,8 @@ use crate::common::{assert_saved_and_loaded, build_sample, saved_and_loaded};
 use fes_save::{read_save, write_save};
 use fes_sim::agents::companies::{Companies, Company, CompanyKind, CompanyState};
 use fes_sim::agents::groups::{
-    KIND_COMPANY, KIND_MERCHANT_ESTATE, KIND_STOPPED_COMPANY, KIND_TRADING_COMPANY,
+    KIND_CLOSED_COMPANY, KIND_COMPANY, KIND_COMPANY_ESTATE, KIND_GUILD, KIND_MERCHANT_ESTATE,
+    KIND_POSTAL_BANK, KIND_STOPPED_COMPANY, KIND_TRADING_COMPANY,
 };
 use fes_sim::agents::intermediation::partnership::{Liability, StakeForm};
 use fes_sim::agents::{AgentTable, GroupTable};
@@ -66,7 +67,10 @@ fn a_book_comes_back_from_a_save_as_it_was() {
 type Fault = (&'static str, fn(&mut Company));
 
 const FAULTS: &[Fault] = &[
-    ("stopped in the book only", |c| c.state = WindingUp),
+    ("stopped in the book only", |c| {
+        (c.state, c.since) = (WindingUp, 0)
+    }),
+    ("open, but stopped in a week", |c| c.since = 0),
     ("nobody there", |c| {
         c.members[0].holder = Account::Group(i32::MAX)
     }),
@@ -102,19 +106,99 @@ const FAULTS: &[Fault] = &[
     }),
 ];
 
+fn refused(sim: &Simulation, what: &str) {
+    match load(sim) {
+        Err(SimError::Invalid(message)) => {
+            assert!(message.contains("book of a founded"), "{message}")
+        }
+        Err(other) => panic!("{what}: refused for another reason: {other:?}"),
+        Ok(_) => panic!("{what}: loaded"),
+    }
+}
+
+#[test]
+fn a_stopped_company_without_its_week_is_refused() {
+    for state in [WindingUp, Bankrupt] {
+        let mut sim = build_sample(&[]);
+        let group = plant(&mut sim, 0, Plant::default());
+        set_state(&mut sim.context_mut().world, group, state, 0);
+        assert!(load(&sim).is_ok());
+        set_state(&mut sim.context_mut().world, group, state, -1);
+        refused(&sim, "stopped in no week");
+    }
+}
+
+/// Of the groups only a family of an NPC and an estate hold a stake.
+#[test]
+fn a_member_that_founds_nothing_is_refused() {
+    let mut sim = build_sample(&[]);
+    let group = of_four(&mut sim);
+    let book = sim.world().get::<Companies>().get(group).unwrap();
+    let Account::Group(family) = book.members[3].holder else {
+        panic!("a family last");
+    };
+    let row = family as usize;
+    let groups = sim.context_mut().world.get_mut::<GroupTable>();
+    let kind = groups.kind[row];
+    for other in [
+        KIND_COMPANY,
+        KIND_GUILD,
+        KIND_CLOSED_COMPANY,
+        KIND_COMPANY_ESTATE,
+        KIND_POSTAL_BANK,
+        KIND_TRADING_COMPANY,
+    ] {
+        sim.context_mut().world.get_mut::<GroupTable>().kind[row] = other;
+        refused(&sim, &format!("a group of kind {other}"));
+    }
+    let groups = sim.context_mut().world.get_mut::<GroupTable>();
+    (groups.kind[row], groups.is_player[row]) = (kind, 1);
+    refused(&sim, "the family of the player");
+    let groups = sim.context_mut().world.get_mut::<GroupTable>();
+    (groups.kind[row], groups.is_player[row]) = (KIND_MERCHANT_ESTATE, 0);
+    assert!(load(&sim).is_ok(), "an estate");
+}
+
+/// An estate may have two: the merchant founds again after its bankruptcy and can fail again.
+#[test]
+fn a_purse_in_two_companies_is_refused_but_not_an_estate() {
+    let mut sim = build_sample(&[]);
+    let first = of_four(&mut sim);
+    let holders = sim.world().get::<Companies>().get(first).unwrap();
+    let holders = holders.members.clone().into_iter().map(|own| own.holder);
+    for holder in holders.collect::<Vec<_>>() {
+        let members = vec![(holder, 100, Limited)];
+        let company = Plant {
+            members,
+            ..Plant::default()
+        };
+        let second = plant(&mut sim, 0, company);
+        refused(&sim, &format!("{holder:?} in two"));
+        entry_mut(&mut sim.context_mut().world, second)
+            .members
+            .clear();
+        assert!(load(&sim).is_ok());
+    }
+    let world = &mut sim.context_mut().world;
+    let groups = world.get_mut::<GroupTable>();
+    let estate = groups.add(KIND_MERCHANT_ESTATE, 0, -1, 0, false);
+    for _ in 0..2 {
+        let members = vec![(Account::Group(estate), 100, Limited)];
+        let company = Plant {
+            members,
+            ..Plant::default()
+        };
+        plant(&mut sim, 0, company);
+    }
+    assert!(load(&sim).is_ok());
+}
+
 #[test]
 fn a_bad_book_is_refused() {
     let mut sim = build_sample(&[]);
     let group = of_four(&mut sim);
     let sound = sim.world().get::<Companies>().get(group).unwrap().clone();
     assert!(load(&sim).is_ok());
-    let refused = |sim: &Simulation, what: &str| match load(sim) {
-        Err(SimError::Invalid(message)) => {
-            assert!(message.contains("book of a founded"), "{message}")
-        }
-        Err(other) => panic!("{what}: refused for another reason: {other:?}"),
-        Ok(_) => panic!("{what}: loaded"),
-    };
     for (what, fault) in FAULTS {
         fault(entry_mut(&mut sim.context_mut().world, group));
         refused(&sim, what);

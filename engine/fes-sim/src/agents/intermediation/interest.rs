@@ -30,7 +30,7 @@ impl DebtKind {
         Some(match self {
             Self::Wage => LateDebt::Wage,
             Self::Toll => LateDebt::Toll,
-            Self::Tax => LateDebt::CompanyTax,
+            Self::Tax | Self::AnnualTax => LateDebt::CompanyTax,
             Self::TaxRefund => LateDebt::CompanyTaxRefund,
             Self::SeveranceTax => LateDebt::SeveranceTax,
             Self::EmployerUpkeep | Self::OwnUpkeep => LateDebt::Upkeep,
@@ -105,14 +105,18 @@ pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig)
         .debts
         .iter_mut()
         .filter(|debt| grows(debt.debtor))
-        .partition(|debt| debt.kind == DebtKind::Tax);
+        .partition(|debt| debt.kind.collection_kind() == DebtKind::Tax);
+    let tax_balance = |turn, owed| grown(owed, late.interest(LateDebt::CompanyTax, turn, owed));
     for debt in taxes {
-        let interest = late.interest(LateDebt::CompanyTax, debt.accrual_turn, debt.outstanding);
-        let owed = grown(debt.outstanding, interest);
-        let interest = owed - debt.outstanding;
-        table.company_tax.grow_arrear(debt, interest);
-        debt.outstanding = owed;
+        debt.outstanding = tax_balance(debt.accrual_turn, debt.outstanding);
     }
+    table.company_tax.grow_arrears(|group, turn, owed| {
+        if bankrupt.contains(&group) {
+            owed
+        } else {
+            tax_balance(turn, owed)
+        }
+    });
     let tolls = table.carriage_progress.values_mut();
     let tolls = tolls.flat_map(|progress| &mut progress.toll_arrears);
     let tolls = tolls.map(|arrear| (Some(arrear.dispatch), &mut arrear.debt));

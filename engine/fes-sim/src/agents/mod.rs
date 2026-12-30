@@ -12,6 +12,7 @@ pub mod bond_desk;
 pub mod buildings;
 pub mod cargo;
 pub mod columns;
+pub mod companies;
 pub mod contract_system;
 pub mod contracts;
 pub mod credit;

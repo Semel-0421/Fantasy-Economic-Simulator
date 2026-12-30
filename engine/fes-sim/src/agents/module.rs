@@ -1,6 +1,7 @@
 //! The agents module (C# `AgentsModule.Register`): every agents component, in C# order.
 use super::buildings::BuildingState;
 use super::cargo::CargoTable;
+use super::companies::Companies;
 use super::discontent::Discontent;
 use super::dispositions::{draw_new, Dispositions};
 use super::eras::TradeState;
@@ -94,6 +95,7 @@ impl Module for AgentsModule {
         seed_column(&mut b.world, Account::Facility, facility_cash);
         seed_column(&mut b.world, Account::Merchant, merchant_cash);
         seed_column(&mut b.world, Account::Group, group_cash);
+        b.world.add(Companies::default())?;
         b.world.add(Dispositions::default())?;
         let nodes = b.services.get::<NodeTable>().count();
         b.world.add(BuildingState::new(nodes))?;

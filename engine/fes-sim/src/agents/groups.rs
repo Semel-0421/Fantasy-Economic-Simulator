@@ -31,6 +31,8 @@ pub const KIND_POSTAL_BANK: u8 = 9;
 pub const KIND_TRADE_BANK: u8 = 10;
 /// What a bankrupt merchant left: it sells its goods and pays its creditors, nothing else.
 pub const KIND_MERCHANT_ESTATE: u8 = 11;
+/// A founded company that winds up or is bankrupt; the book of companies says which.
+pub const KIND_STOPPED_COMPANY: u8 = 12;
 
 pub fn is_bank(kind: u8) -> bool {
     matches!(kind, KIND_POSTAL_BANK | KIND_TRADE_BANK)

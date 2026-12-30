@@ -10,13 +10,13 @@
 - `Docs/superpowers/research/2026-12-23-decisions-and-patch-log.md`: every decision, join and balancing note of this stage. Where a plan is older than a log entry, the log entry holds.
 - The plan of the package you build and its design under `Docs/superpowers/specs/`.
 
-## 2. State (`rust-port` at `5e0ada9b`)
+## 2. State (`rust-port` at `4b604c75`)
 
 | Plan (`Docs/superpowers/plans/`) | Joined | In flight | Left |
 |---|---|---|---|
 | `2026-12-27-participant-dispositions.md` | all (last: package H, `c6f9971d`) | none | none |
 | `2026-12-27-regional-guilds-opinion-hedge.md` | all (G `6826eeb0`, H `c6f9971d`) | none | none |
-| `2026-12-27-splendour-and-voice.md` | packages A to C, S1 to S7 (last: `5e0ada9b`) | package D, S8: built, in review on pull request 151 (`claude/splendour-d-moved`, `review/splendour-d-head`) | S9 last |
+| `2026-12-27-splendour-and-voice.md` | packages A to D, S1 to S8 (last: `4b604c75`) | none | S9 last |
 | `2026-12-27-building-race.md` | up to package B, K3 (`9aee091f`) | package C (K4 to K7): being built on `claude/upbeat-brown-1057qd`, one commit a task (K4 is there: `0de1a638`) | packages D (K8, K9), E (K10); K11 last |
 | `2026-12-27-era-change.md` | packages A to D (D: Tasks 13 to 17, `4b0fc0af`) | none | packages E to H |
 | `2026-12-30-npc-company-founding.md` | documents only (`fad3e8b8`); the plan text is reviewed once and corrected (12-30) | none | CF1 to CF27, packages A to F |
@@ -62,6 +62,7 @@ What the user reserved: publication, new or changed rules and values, long runs,
 
 Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
 
+- 12-30, Claude coordinator: splendour D joined (`4b604c75`). Of the splendour plan only S9 is left.
 - 12-30, Claude coordinator: splendour D (S8) is built and in review. K8 of the building race shares no file with K5 to K7 and may start as soon as splendour D and K4 are in its base; it is not ordered, so that what is left of the limit goes into K5 to K7. If those stop half-way, go on from the last task commit on the branch.
 - 12-30, Claude coordinator: splendour C joined (`5e0ada9b`).
 - 12-30, Claude coordinator: splendour B joined (`c2b794fd`). The client line had joined on its own shortly before (`69d39c00`, pull request 144: also the opening coin supply by starting era in `engine/fes-data`), so the joined tree is not the reviewed one in those files; they do not touch. The engine check of `rust-port` on `c2b794fd` runs both together: look at it once.

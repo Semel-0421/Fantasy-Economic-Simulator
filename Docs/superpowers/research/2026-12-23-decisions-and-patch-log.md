@@ -826,6 +826,13 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Decision 12-30, builder]** A firm with splendour in a nation where it holds nothing abstains: its part only makes the whole larger. The player speaks in each nation where he showed, by what his company holds there. What a group weighs at home (`last_group_influence`) now includes its part.
 - **[Balancing] Notes.** Where anybody shines a policy needs 1.3 times the net push of before. A king with all the splendour of the nation stops at step 4. A nation with one splendid house hands it the whole pot, however little it showed. How far the steps move in a large world is not measured.
 
+#### Splendour, package D: goods and treasure on show
+
+- **[Join 12-30] Splendour package D (S8) is in `rust-port` as `4b604c75`.** The player can put goods on show where he stands. Fine goods are used up and count for his splendour in that nation; treasure stays his, counts every week it stands, and can be taken back there. What is on show counts as a security of his loans and can be seized. Reviewed on pull request 151 by Gemini: one small finding (an order of 0 units passed where a show was full to the end of the number range), repaired, passed in the second round. Engine check: 4621 tests green, slowest part 9 minutes 24 seconds.
+- **[Decision 12-30, builder]** An order takes what is there: the smaller of what is asked and what the cart holds or can take. Goods bought in the same turn are refused with the advice to cancel the purchase. A damaged save with anything but treasure on show, or a show at no city or village, is refused at loading. Goods used up are written off as a loss of the cause "shown".
+- **[Balancing] Notes.** A show costs nothing, has no limit and asks for no guild, so it is also a free store for treasure in any city or village. How far a player's show moves the vote in a running world is not measured.
+- **[Finding, not repaired]** The samples of the web client are older than the engine (short selling, travel and 13 of 34 views differ); only the new entries were added by hand. For the client's builder: screens for the two orders `ShowGoods` and `TakeBackTreasure`, a text for `GoodsShown`, the list `views::on_show`.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

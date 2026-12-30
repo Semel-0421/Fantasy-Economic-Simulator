@@ -18,7 +18,7 @@ player meets rivals and allies instead of an anonymous market.
   forces that influence policy such as tariffs and licenses (DEC-055).
 - [Confirmed] Company: a large business with facilities and merchant groups across regions; the player's
   company is one (DEC-055).
-- [Confirmed] Guild: an association per city and trade, with membership; it runs the insurance, guild
+- [Confirmed] Guild: an association per region and trade, with membership; it runs the insurance, guild
   hall warehouses and license recommendations (DEC-055).
 - [Confirmed] State enterprise: owned by a nation; the state banks and monopolies on strategic goods such
   as mines (DEC-055, DEC-041).
@@ -30,11 +30,18 @@ player meets rivals and allies instead of an anonymous market.
 - [Confirmed] A founded company has owners (DEC-160): merchants, the noble house of its place and family
   businesses, each with a stake or shares. It is a legal person of one of four kinds, which differ in who
   answers for its debts and in whether the shares are traded. An owner has a stake in one such company at
-  a time. Until the founding is built none arises in play.
+  a time. At the turn of the year, local founders may pay for one new company and its first workshop.
+- [Confirmed] When the local founders cannot pay, families with workshops in a regional craft guild
+  can found a limited company of that trade together (NC28). At least two families of the same nation
+  put in their own money. The guild has no stake and pays nothing. Selling the family workshop later
+  leaves its stake in the new company intact.
+- [Confirmed] For each craft guild the view shows what part of its member workshops companies own
+  and what part the largest owner holds, both in permille (NC29). The player's workshops count as one
+  owner during paid membership. Both figures are zero with no members.
 - [Confirmed] A founded company without a working workshop winds up, and one that stays behind on a debt is
   bankrupt. Either way it begins no new business and has no voice in policy, and the merchants it hired go
   home; the workshops of a bankrupt one work on until they are sold (DEC-160).
-- [Confirmed] The player founds a company; the existing founding command creates it (DEC-056).
+- [Confirmed] The player can found a company through the existing command (DEC-056).
 - [Confirmed] The player can join guilds for a fee (DEC-056).
 - [Confirmed] Companies act as intermediaries in group-to-group trade (DEC-087). Money moves from the buyer, through the intermediary, to the seller. A company runs this trade in one of two ways:
   - in-house, with merchants it employs

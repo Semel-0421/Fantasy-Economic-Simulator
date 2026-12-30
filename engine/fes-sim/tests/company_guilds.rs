@@ -216,3 +216,89 @@ fn an_early_guild_founding_takes_the_families_out_of_the_later_search() {
         );
     }
 }
+
+fn guild_facts(t: &Town, guild: i32) -> fes_sim::views::GuildFacts {
+    fes_sim::views::dispositions(t.sim.context())
+        .groups
+        .into_iter()
+        .find(|line| line.group == guild)
+        .unwrap()
+        .guild
+        .unwrap()
+}
+
+fn four_mills() -> (Town, i32, [(i32, usize); 4]) {
+    let (mut t, mills) = millers([0; 4]);
+    let g = guild(&t, mills[0].1);
+    // Leave only these four shops on the craft roll.
+    let facilities = t.sim.context_mut().world.get_mut::<FacilityTable>();
+    for f in 0..mills[0].1 {
+        facilities.owner[f] = OWNER_BANK;
+    }
+    (t, g, mills)
+}
+
+#[test]
+fn the_view_shows_the_part_of_companies_and_of_the_largest_owner() {
+    use fes_sim::agents::groups::KIND_STOPPED_COMPANY;
+    let (mut t, g, [(one, _), (_, second), (stopped, _), _]) = four_mills();
+    let world = &mut t.sim.context_mut().world;
+    let groups = world.get_mut::<GroupTable>();
+    groups.kind[one as usize] = KIND_COMPANY;
+    groups.kind[stopped as usize] = KIND_STOPPED_COMPANY;
+    world.get_mut::<FacilityTable>().group[second] = one;
+    let facts = guild_facts(&t, g);
+    assert_eq!(
+        (
+            facts.members,
+            facts.companies_permille,
+            facts.largest_owner_permille
+        ),
+        (4, 750, 500)
+    );
+}
+
+#[test]
+fn a_guild_without_a_member_shows_zero() {
+    let (mut t, g, mills) = four_mills();
+    let facilities = t.sim.context_mut().world.get_mut::<FacilityTable>();
+    for (_, f) in mills {
+        facilities.owner[f] = OWNER_BANK;
+    }
+    let facts = guild_facts(&t, g);
+    assert_eq!(
+        (
+            facts.members,
+            facts.companies_permille,
+            facts.largest_owner_permille
+        ),
+        (0, 0, 0)
+    );
+}
+
+#[test]
+fn the_players_workshops_count_as_one_owner_only_while_the_fee_is_paid() {
+    use fes_sim::agents::{facilities::OWNER_PLAYER, GuildMembershipTable};
+    let (mut t, g, mills) = four_mills();
+    let turn = t.sim.turn();
+    let facilities = t.sim.context_mut().world.get_mut::<FacilityTable>();
+    for &(_, f) in &mills[..3] {
+        facilities.owner[f] = OWNER_PLAYER;
+    }
+    let facts = guild_facts(&t, g);
+    assert_eq!((facts.members, facts.largest_owner_permille), (1, 1000));
+    t.sim
+        .context_mut()
+        .world
+        .get_mut::<GuildMembershipTable>()
+        .extend(g, turn);
+    let facts = guild_facts(&t, g);
+    assert_eq!(
+        (
+            facts.members,
+            facts.companies_permille,
+            facts.largest_owner_permille
+        ),
+        (4, 0, 750)
+    );
+}

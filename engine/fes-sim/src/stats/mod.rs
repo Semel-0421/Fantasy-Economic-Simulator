@@ -21,6 +21,44 @@ pub mod news;
 pub mod news_access;
 pub mod office;
 pub mod prices;
+
+/// Closing year (one based) of the first national entry plus the configured delay.
+/// The middle completion, including the lower middle for an even count, is R3.
+pub(crate) fn link_year(ctx: &crate::SimContext, year: i32) -> bool {
+    let db = &ctx.services.database;
+    let Some(research) = ctx.world.try_get::<crate::agents::research::Research>() else {
+        return false;
+    };
+    if year <= 2 || db.era() >= db.last_era() {
+        return false;
+    }
+    let tree = &research.tree;
+    (db.era() + 1..=db.last_era()).any(|era| {
+        let techs: Vec<_> = db
+            .techs()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| (t.era == era).then_some(i as u8))
+            .collect();
+        let Some(middle) = techs.len().checked_sub(1).map(|n| n / 2) else {
+            return false;
+        };
+        let first = (0..tree.nations())
+            .filter_map(|nation| {
+                let mut turns: Vec<_> = techs
+                    .iter()
+                    .map(|&id| tree.bar(nation, id).finished)
+                    .filter(|&turn| turn >= 0)
+                    .collect();
+                turns.sort_unstable();
+                turns.get(middle).copied()
+            })
+            .min();
+        first.is_some_and(|turn| {
+            turn / crate::clock::WEEKS_PER_YEAR + 1 + db.config.eras.basket_years == year
+        })
+    })
+}
 pub mod production_accounts;
 #[cfg(test)]
 mod rates_tests;

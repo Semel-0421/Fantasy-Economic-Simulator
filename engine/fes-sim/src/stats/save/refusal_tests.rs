@@ -426,12 +426,24 @@ fn shares_and_reference_prices() {
             w.stats_series.shares.index[0].values[0] = -1
         }),
         ("prices without rates", |w| {
-            w.stats_series.reference.good_q16.insert(0, 1);
+            w.stats_series
+                .references
+                .push(crate::stats::macro_accounts::real::ReferencePrices {
+                    year: 2,
+                    good_q16: [(0, 1)].into(),
+                    ..Default::default()
+                });
         }),
         ("a reference price of zero", |w| {
             let continents = w.stats_series.shares.index.len();
-            w.stats_series.reference.rate = vec![1; continents];
-            w.stats_series.reference.good_q16.insert(0, 0);
+            w.stats_series
+                .references
+                .push(crate::stats::macro_accounts::real::ReferencePrices {
+                    year: 2,
+                    rate: vec![1; continents],
+                    good_q16: [(0, 0)].into(),
+                    link: Default::default(),
+                });
         }),
     ]);
 }

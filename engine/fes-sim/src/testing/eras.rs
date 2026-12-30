@@ -3,7 +3,7 @@ use crate::agents::eras::TradeState;
 use crate::agents::research::{Purse, Research, RoyaltyYear};
 use crate::agents::{FacilityTable, PurseState};
 use crate::economy::MarketStore;
-use crate::stats::prices::PricePeriod;
+use crate::stats::prices::{BasketYear, PricePeriod};
 use crate::world::{NodeTable, WorldState};
 use crate::{Simulation, SimulationBuilder};
 use fes_core::GoodId;
@@ -89,7 +89,11 @@ pub fn book_royalties(world: &mut WorldState, year: i32, group: i32, entry: Roya
 pub fn price_index(sim: &mut Simulation, [base, year]: [PricePeriod; 2]) -> Option<i128> {
     let period = (year.year, year.quarter);
     let ctx = sim.context_mut();
-    ctx.world.price_evidence.second_year = Some(base);
+    ctx.world.price_evidence.baskets = vec![BasketYear {
+        year: base.year,
+        period: base,
+        link: Default::default(),
+    }];
     ctx.world.price_evidence.yearly = [year].into();
     let nodes = ctx.services.get::<NodeTable>();
     crate::stats::office::world_price_index(ctx, nodes, period)

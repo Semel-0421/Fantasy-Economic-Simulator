@@ -113,8 +113,10 @@ wire_struct!(BoundaryTotals {
 });
 wire_struct!(PublicWageMarks { ranges: Vec<(u8, u32, u32)> });
 wire_struct!(ReferencePrices {
+    year: i32,
     good_q16: BTreeMap<i32, i64>,
     rate: Vec<i64>,
+    link: BTreeMap<Scope, (i64, i64)>,
 });
 
 wire_struct!(Production {
@@ -208,7 +210,7 @@ wire_struct!(OkunMoments {
 wire_struct!(StatsSeries {
     boundary: BoundaryFlows,
     public_wages: PublicWageMarks,
-    reference: ReferencePrices,
+    references: Vec<ReferencePrices>,
     figures: MacroStore,
     okun: OkunBook,
     rates: RateHistory,

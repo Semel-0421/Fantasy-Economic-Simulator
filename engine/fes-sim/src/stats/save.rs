@@ -35,7 +35,7 @@ const FREIGHT_SERVICES_VERSION: i32 = 20;
 const MERCHANT_OWNERSHIP_VERSION: i32 = 21;
 const RELOCATION_VERSION: i32 = 22;
 /// The royalties among the transfers.
-const STATS_VERSION: i32 = 29;
+const STATS_VERSION: i32 = 30;
 pub(super) type Reader<'a> = DotNetReader<'a>;
 pub(super) type Writer = DotNetWriter<Vec<u8>>;
 
@@ -423,7 +423,13 @@ impl SectionParts {
     }
 
     fn validate_evidence(&self, world: &WorldState, mid_turn: bool) -> Result<(), SimError> {
-        if !self.prices.valid_for(world.try_get::<MarketStore>()) {
+        let continents = world
+            .try_get::<CurrencyState>()
+            .map_or(0, CurrencyState::continent_count);
+        if !self
+            .prices
+            .valid_for(world.try_get::<MarketStore>(), continents)
+        {
             return Err(invalid("invalid price observations"));
         }
         let losses = &self.losses;

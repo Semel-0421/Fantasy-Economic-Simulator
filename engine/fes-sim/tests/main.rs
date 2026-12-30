@@ -77,6 +77,7 @@ mod economy_health;
 mod era_founding;
 mod era_start;
 mod era_start_vehicle;
+mod era_statistics;
 mod eras_shut;
 mod facility_closing;
 mod first_right;

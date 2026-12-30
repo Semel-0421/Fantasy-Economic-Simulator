@@ -99,7 +99,7 @@ fn fullscale_price_windows_and_loss_classes() {
     let world = sim.world();
     let prices = &world.price_evidence;
     let q1 = prices.first_quarter.as_ref().expect("complete Q1 basket");
-    let y2 = prices.second_year.as_ref().expect("complete Y2 basket");
+    let y2 = &prices.baskets.first().expect("complete Y2 basket").period;
     assert_eq!((q1.weeks, y2.weeks), (13, 52));
     let delivered: i128 = q1.deliveries.values().copied().map(i128::from).sum();
     let demand: i128 = y2

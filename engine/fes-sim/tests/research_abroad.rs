@@ -319,6 +319,11 @@ fn then_it_owes_the_royalty_abroad() {
     assert_eq!(abroad.books(purses[1]), RoyaltyYear::got(FEE + due));
     let books = [NEAR, HOME].map(|nation| abroad.books(Purse::Nation(nation)));
     assert_eq!(books, [RoyaltyYear::got(due), RoyaltyYear::paid(due)]);
+    let year = crate::era_statistics::next_year(&mut abroad.place.sim);
+    let entries = &year.royalties;
+    let got: i64 = entries.iter().map(|r| r.royalties_got).sum();
+    let paid: i64 = entries.iter().map(|r| r.royalties_paid).sum();
+    assert_eq!((got, paid), (due, due));
 }
 
 /// The highest price of a gear at which the owner still changes; 26 go into a bakery.
@@ -788,4 +793,30 @@ fn whole_weeks_across_two_coins() {
         abroad.place.sim.save()
     };
     assert!(run(1) == run(8));
+}
+
+#[test]
+fn royalties_got_equal_royalties_paid_after_exchange() {
+    let mut abroad = Abroad::new(&[HOME]);
+    abroad.set_rate(2);
+    abroad.sells(ISLE);
+    abroad.works_by(ISLE);
+    let first = abroad.place.sim.world().journal.records().len();
+    let legs = abroad.work();
+    let f = bakery(abroad.place.rows[0]);
+    let payments = &abroad.place.sim.world().journal.records()[first..];
+    let spent = |kind| {
+        payments
+            .iter()
+            .filter(|r| r.payer == f && r.kind == kind)
+            .map(|r| r.amount)
+            .sum::<i64>()
+    };
+    let (principal, fee) = (spent(TransferKind::Royalty), spent(TransferKind::FxFee));
+    assert!(fee > 0 && legs.len() == 2);
+    let table = crate::era_statistics::next_year(&mut abroad.place.sim);
+    let got: i64 = table.royalties.iter().map(|r| r.royalties_got).sum();
+    let sent: i64 = table.royalties.iter().map(|r| r.royalties_paid).sum();
+    assert_eq!(sent, principal);
+    assert_eq!(got, 2 * sent);
 }

@@ -23,8 +23,8 @@ pub struct StatsSeries {
     /// The boundary lines of the macro accounts by region.
     pub boundary: BoundaryFlows,
     pub public_wages: PublicWageMarks,
-    /// Year 2's prices, which real GDP is counted at.
-    pub reference: ReferencePrices,
+    /// Prices for real GDP, starting in year 2 and linked at each later change of base.
+    pub references: Vec<ReferencePrices>,
     pub(crate) figures: MacroStore,
     /// H9: unemployment against the output gap.
     pub okun: okun::OkunBook,
@@ -41,6 +41,14 @@ pub struct StatsSeries {
 }
 
 impl StatsSeries {
+    /// Year 2 opens the series. At later joins the old prices cover the entire link year.
+    pub(crate) fn reference_for(&self, year: i32) -> Option<&ReferencePrices> {
+        self.references
+            .iter()
+            .rev()
+            .find(|base| base.year < year || (year == REFERENCE_YEAR && base.year == year))
+    }
+
     pub(crate) fn valid_for(&self, world: &WorldState, mid_turn: bool) -> bool {
         let facilities = world
             .try_get::<crate::agents::FacilityTable>()
@@ -64,7 +72,18 @@ impl StatsSeries {
             && self.shares.valid_for(world, facilities, continents)
             && idle::valid_for(&self.idle, nodes, mid_turn)
             && record::valid_flows(&self.boundary, nodes)
-            && self.reference.valid_for(goods, continents)
+            && self
+                .references
+                .first()
+                .is_none_or(|base| base.year == REFERENCE_YEAR && base.link.is_empty())
+            && self
+                .references
+                .windows(2)
+                .all(|pair| pair[0].year < pair[1].year)
+            && self
+                .references
+                .iter()
+                .all(|base| base.valid_for(goods, nodes, continents))
             && self.figures.valid_for(nodes, continents)
             && self
                 .okun
@@ -136,12 +155,36 @@ impl StatsSeries {
         }
         ctx.world.probe().stop("stats/series/demand", mark);
         let year = ctx.world.production_evidence.yearly.back();
-        if let Some(year) = year.filter(|year| year.year == REFERENCE_YEAR && year.complete()) {
-            if !series.reference.is_set() {
-                let nodes = ctx.services.get::<NodeTable>();
-                series.reference = ReferencePrices::from_reference_year(year, nodes);
-            }
+        if let Some(year) =
+            year.filter(|year| year.year == ctx.clock().year() + 1 && year.complete())
+        {
+            series.record_reference(ctx, year);
         }
         ctx.world.stats_series = series;
+    }
+
+    fn record_reference(
+        &mut self,
+        ctx: &crate::SimContext,
+        year: &crate::stats::production_accounts::ProductionPeriod,
+    ) {
+        let nodes = ctx.services.get::<NodeTable>();
+        let prices = match self.references.last() {
+            None if year.year == REFERENCE_YEAR => {
+                ReferencePrices::from_reference_year(year, nodes)
+            }
+            Some(old) if old.year < year.year && crate::stats::link_year(ctx, year.year) => {
+                let Some(paid) = self
+                    .boundary
+                    .period(year.year, 0)
+                    .filter(|p| p.weeks == year.weeks)
+                else {
+                    return;
+                };
+                ReferencePrices::linked(year, paid, nodes, old)
+            }
+            _ => return,
+        };
+        self.references.push(prices);
     }
 }

@@ -10,6 +10,21 @@ const QUARTERS: i32 = WEEKS_PER_YEAR / WEEKS_PER_QUARTER;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct EraStatistics {
+    pub curve: Vec<crate::agents::eras::EraYear>,
+    pub royalties: Vec<crate::agents::eras::ResearchYear>,
+}
+
+pub fn era_statistics(ctx: &SimContext) -> EraStatistics {
+    let state = ctx.world.get::<crate::agents::eras::TradeState>();
+    EraStatistics {
+        curve: state.curve.clone(),
+        royalties: state.royalties.clone(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MacroView {
     pub year: i32,
     /// 0 for the year.

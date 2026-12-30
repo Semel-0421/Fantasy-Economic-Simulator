@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 mod abroad;
 mod choice;
+pub(crate) use choice::prospects;
 mod houses;
 mod patent;
 mod quality;

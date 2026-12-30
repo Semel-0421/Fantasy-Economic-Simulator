@@ -59,7 +59,7 @@ pub(crate) fn scenario_definitions() -> InMemoryDataSource {
 }
 
 /// The last era a free game holds; a scenario holds the first alone.
-const FREE_LAST: u8 = 4;
+pub(crate) const FREE_LAST: u8 = 4;
 
 fn free_data(large: bool) -> InMemoryDataSource {
     if large {
@@ -80,7 +80,7 @@ fn free_world(large: bool, start: u8) -> Result<Simulation, String> {
         .map_err(|e| e.to_string())
 }
 
-fn cash(purse: &PurseView) -> Result<i64, String> {
+pub(crate) fn cash(purse: &PurseView) -> Result<i64, String> {
     purse
         .coins
         .get(purse.local_continent as usize)
@@ -115,12 +115,13 @@ pub enum Side {
 pub struct Game(pub(crate) Simulation);
 
 impl Game {
+    #[cfg(test)]
     pub fn new() -> Result<Self, String> {
-        free_world(false, 1).map(Self)
+        Self::free(false, 1)
     }
 
-    pub fn large() -> Result<Self, String> {
-        free_world(true, 1).map(Self)
+    pub fn free(large: bool, start: u8) -> Result<Self, String> {
+        free_world(large, start).map(Self)
     }
 
     #[cfg(test)]
@@ -167,7 +168,7 @@ impl Game {
         let mut actions = if at_settlement {
             crate::services::actions(ctx)
                 .into_iter()
-                .chain(crate::region::actions(ctx))
+                .chain(crate::region::actions(ctx, !self.0.is_scenario()))
                 .chain(crate::invest::actions(ctx, &private_banks.banks))
                 .collect::<Vec<_>>()
         } else {
@@ -203,6 +204,7 @@ impl Game {
             "dataHash": self.0.data_hash().to_string()
         });
         if !self.0.is_scenario() {
+            view["startEra"] = json!(db.era());
             view["onTheRoad"] = json!(current.purse.on_the_road);
             view["shortBook"] = crate::invest::short_book(ctx);
             view["bankHere"] = crate::counter::bank_here(&private_banks.here);

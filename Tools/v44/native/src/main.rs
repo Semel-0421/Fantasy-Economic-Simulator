@@ -7,6 +7,7 @@ mod business;
 #[cfg(test)]
 mod campaigns;
 mod counter;
+mod crops;
 mod holdings;
 mod immediate;
 mod insights;

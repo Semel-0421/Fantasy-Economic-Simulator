@@ -419,7 +419,7 @@ body[data-scene=start] #stage{bottom:0;height:820px}
 .welcome{position:absolute;inset:0;z-index:2;background:linear-gradient(0deg,#2e183c99,transparent 46%)}
 .welcome section.paper{position:absolute;right:104px;top:90px;width:518px;display:grid;gap:9px;padding:25px 24px;border-image:var(--folio) 10 fill stretch;border-width:24px}
 .welcome section>button{font:25px pixel;height:70px;color:#44283a;padding:0 12px;display:flex;gap:16px;align-items:center;background:#f8dfa9;border:2px solid #d39b5b;box-shadow:0 3px #b37644}
-.welcome section>button:first-child,.welcome section>button:hover{background:#165f58;color:#fff3c8;border-color:#e6a24a;box-shadow:0 3px #2e3d45}
+.welcome section>button:enabled:hover,.welcome section:not(:has(>button:enabled:hover))>button:focus{background:#165f58;color:#fff3c8;border-color:#e6a24a;box-shadow:0 3px #2e3d45}
 .welcome section>button img{width:43px;height:43px}
 .welcome section>button small{margin-left:auto;font-size:18px}
 .welcome section>div{display:flex;gap:9px;margin-top:12px}
@@ -464,7 +464,6 @@ body:has(dialog[open]) .ambLayer *{animation-play-state:paused!important}
 #guideBox article>div:first-child{font-weight:bold;color:#105851}
 #guideBox article .readingRow{display:flex;justify-content:space-between;gap:14px;border-top:2px solid #c582493f}
 #guideBox article .readingKey{padding:9px;background:#145d58;color:#fff2bc}
-.welcome section>button:first-child img{filter:brightness(5)}
 .advice,.tripHint{margin-top:10px;padding:10px 14px;background:#f9d995;color:#753523;border-left:6px solid #b55238;font-size:20px;line-height:1.24}
 .advice small{color:#5b3527;font-size:18px}
 .tripHint,.advice.ok{color:#14584e;background:#cae9cc;border-color:#247c69}

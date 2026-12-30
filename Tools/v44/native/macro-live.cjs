@@ -9,6 +9,31 @@ async function check(desk){
   await desk.begin('start')
   // The free profile publishes with a two-week lag after the 52nd completed week.
   let state = await desk.view()
+  assert(!Object.hasOwn(state.insights,'harvest'),'presentation must not change the saved replay view')
+  const crops=(await rpc('atlasState')).harvest
+  assert.deepEqual(crops.map(row=>row.key).sort(),['grain','produce'])
+  for(const row of crops){
+    assert.deepEqual(Object.keys(row).sort(),['active','forecast','key','length','startWeek'])
+    assert(row.startWeek>0 && row.startWeek<=52 && row.length>0 && row.length<=52)
+    if(row.forecast)assert.deepEqual(Object.keys(row.forecast).sort(),['band','bumper','drought','shift'])
+  }
+  await desk.click('#city')
+  await desk.click('#harvest')
+  const rows=page.locator('.harvestBook article')
+  assert.equal(await rows.count(),crops.length)
+  for(const [i,row] of crops.entries()){
+    assert((await rows.nth(i).innerText()).includes(row.startWeek+'주차 · '+row.length+'주간'))
+    assert.equal(await rows.nth(i).locator('.harvestWeeks').count(),row.forecast?2:1)
+  }
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#harvest:focus')
+  await desk.click('#insights')
+  await desk.click('#reportTab7')
+  await desk.click('#harvest')
+  assert.equal(await rows.count(),crops.length)
+  await desk.click('#cancel')
+  await desk.world()
+  assert.deepEqual(await desk.view(),state)
   while(state.week<54) state=await rpc('advance')
   assert.equal(state.week,54)
   const before = await rpc('macroReports')
@@ -33,6 +58,18 @@ async function check(desk){
   assert(annual>=0 && lastQuarter>=0)
   assert.deepEqual(await desk.view(),state)
 
+  await desk.click('#statistics')
+  await page.selectOption('#macroPeriod',String(lastQuarter))
+  const scale=page.locator('.statPlot .scale small')
+  assert.equal(await scale.count(),2)
+  assert(await scale.evaluateAll(labels=>labels.every(el=>{
+    const range=document.createRange()
+    range.selectNodeContents(el)
+    return range.getClientRects().length===1
+  })),'The GDP axis split the amount or its unit')
+  await desk.click('#macroSource')
+  assert.equal(await page.inputValue('#macroPeriod'),String(lastQuarter))
+
   const cells=()=>page.locator('.reportRows > div').allTextContents()
   const next=page.locator('#reportNext')
   for(const index of [lastQuarter,annual]){
@@ -53,8 +90,11 @@ async function check(desk){
   const nation = published.findIndex(scope=>scope.kind==='nation')
   assert(nation>=0)
   await page.selectOption('#macroScope',String(nation))
-  assert.equal(await page.inputValue('#macroPeriod'),'0')
-  assert((await cells()).length>0)
+  const localYear=published[nation].releases.findIndex(r=>r.year===1 && r.quarter===0)
+  assert(localYear>=0)
+  assert.equal(await page.inputValue('#macroPeriod'),String(localYear))
+  const localRows=await cells()
+  assert(localRows.length>0 && localRows.every(row=>row.includes('1년 연간')))
   assert.equal(desk.errors.length,0,desk.errors.join('\n'))
   console.log('macro reports: embargo, annual and quarterly publication, rendered engine GDP and M1, local scope, and read-only view passed')
 }

@@ -3,14 +3,14 @@ const test=require('node:test')
 const vm=require('node:vm')
 const fs=require('node:fs')
 const counterSource=['journey.js','counter.js','atlas.js'].map(name=>fs.readFileSync(__dirname+'/'+name,'utf8')).join('\n')+'\n({createCounter,createAtlas})'
-function setup(company,english=false,rpc,useAtlas=false){
+function setup(company,english=false,rpc,useAtlas=false,stalls){
   const {createCounter,createAtlas}=vm.runInNewContext(counterSource,{
     window:{english,v44Money:require('./money.js'),gamePort:{rpc,reasonText:code=>'사유 '+code}}
   })
   const stage={},fields={privateBank:{focus(){}},group:{focus(){}},place:{value:'0',focus(){}},placeActions:{}}
-  const counter=createCounter({stage,button:()=>'',byId:id=>fields[id],safe:String,number:String,
+  const counter=createCounter({stage,stalls,button:()=>'',byId:id=>fields[id],safe:String,number:String,
     atlas:useAtlas?createAtlas({stage,safe:String}):
-      {place:n=>n.replace('Aurelia City','아우렐리아 도시'),area:(level,i)=>english?'Continent '+i:(level==null?'노드':['대륙','나라'][level])+'명'+i}})
+      {scenery:v=>v.scene,place:n=>n.replace('Aurelia City','아우렐리아 도시'),area:(level,i)=>english?'Continent '+i:(level==null?'노드':['대륙','나라'][level])+'명'+i}})
   const view={journey:{active:false},balance:'1',holdings:{company,facilities:[]},
     settlement:{market:true,bankBranch:0,places:[{kind:'bank',key:'bank:0',actions:[
       {action:'deposit',code:'needs_company'},{action:'withdraw',code:null}]}]},
@@ -20,6 +20,63 @@ function setup(company,english=false,rpc,useAtlas=false){
   const open=id=>{counter.click({id,dataset:{}});counter.render(view);return stage.innerHTML}
   return {counter,view,fields,open,stage}
 }
+test('direct service forms keep the same local counter and follow the exact guild',()=>{
+  const stalls={render:(v,office,id)=>'<span>'+office+(id==null?'':id)+'</span>'}
+  const {counter,view,stage,fields}=setup(0,false,null,false,stalls)
+  const at=task=>{
+    if(!view.actions.some(a=>a.op===task))view.actions.push({op:task,title:task,note:'',options:[]})
+    counter.click({dataset:{task}})
+    counter.render(view)
+    return stage.innerHTML
+  }
+  assert.match(at('BankTransfer'),/<span>national<\/span>/)
+  assert.match(at('Exchange'),/<span>international<\/span>/)
+  assert.match(at('BuyPlot'),/<span>land<\/span>/)
+  assert.match(at('SellShip'),/<span>shipbroker<\/span>/)
+  for(const task of ['BuyBond','SellBond','BuyShare','SellShare','BuyVentureShare','SellVentureShare','BuyShortLicence','SellShort','CoverShort']){
+    assert.match(at(task),/<span>national<\/span>/,task)
+  }
+  view.atlas={}
+  view.scene={node:{unifiedExchange:true}}
+  assert.match(at('SellBond'),/<span>national<\/span>/)
+  assert.match(at('BuyShare'),/<span>exchange<\/span>/)
+  assert.doesNotMatch(at('BuyHoard'),/<span>trade<\/span>/)
+  view.bankHere={trade:7}
+  view.money={hoardCounter:{bank:7,nation:0,saleLimit:'0',sold:'0',left:'0'},feePermille:0,riskPermille:0}
+  assert.match(at('BuyHoard'),/<span>trade<\/span>/)
+  view.actions.push({op:'JoinGuild',title:'Guild',options:[3,9].map(guild=>({label:'Join',args:{guild}}))})
+  fields.choice={value:'0'}
+  fields.selection={}
+  fields.guildDesk={}
+  at('JoinGuild')
+  assert.equal(fields.guildDesk.innerHTML,'<span>guild3</span>')
+  fields.choice.value='1'
+  fields.choice.onchange()
+  assert.equal(fields.guildDesk.innerHTML,'<span>guild9</span>')
+})
+test('listing changes use the published venue without making a second request',()=>{
+  const requests=[]
+  const {counter,view,fields}=setup(0,false,method=>{requests.push(method);return Promise.resolve({markets:[]})},false,
+    {render:(_v,where)=>where})
+  view.atlas={}
+  view.scene={node:{unifiedExchange:true}}
+  fields.choice={value:'0'}
+  fields.stockDesk={isConnected:true}
+  fields.selection={}
+  const options=[1,2,0].map((tradable,venture)=>({label:'Fleet',args:{venture},tradable}))
+  view.actions.push({op:'BuyVentureShare',title:'Ships',note:'',options})
+  counter.click({dataset:{task:'BuyVentureShare'}})
+  counter.render(view)
+  assert.deepEqual(requests,[])
+  assert.equal(fields.stockDesk.innerHTML,'national')
+  fields.choice.value='1'
+  fields.choice.onchange()
+  assert.equal(fields.stockDesk.innerHTML,'exchange')
+  fields.choice.value='2'
+  fields.choice.onchange()
+  assert.equal(fields.stockDesk.innerHTML,'')
+  assert.deepEqual(requests,[])
+})
 test('company rights submit only the snapshot choice and decimal count',()=>{
   const {counter,view,fields,stage}=setup(null)
   view.actions.push({op:'BuyBond',title:'채권',note:'',options:[]},
@@ -153,13 +210,16 @@ for(const [name,funds] of [['null',{available:null}],['missing',{}],['numeric',{
   })
 }
 
-test('auction counts missing or malformed arrears as zero and keeps signed funds',()=>{
+test('auction distinguishes unknown arrears from zero and totals only known amounts',()=>{
   for(const lot of [{},{arrears:null},{arrears:'0x10'}]){
     const {counter,fields}=bidForm({available:'-25'},lot)
-    assert.match(fields.selection.innerHTML,/현재 현금 부족분 0 실버/)
-    assert.match(fields.bidTotal.textContent,/^마감 시 필요액 5 골드 1 실버 · .*자금이 부족/)
+    assert.match(fields.selection.innerHTML,/현재 현금 부족분 —/)
+    assert.match(fields.bidTotal.textContent,/^마감 시 필요액 5 골드 1 실버 · 부족분 미포함 · .*자금이 부족/)
     assert.equal(counter.payload().value,'501')
   }
+  const {fields}=bidForm({},{arrears:'0'})
+  assert.match(fields.selection.innerHTML,/현재 현금 부족분 0 실버/)
+  assert.equal(fields.bidTotal.textContent,'마감 시 필요액 5 골드 1 실버')
 })
 
 test('auction coverage updates in silver without blocking bids above available funds',()=>{
@@ -334,6 +394,38 @@ test('hoard receipt shows the quoted price, fee and exact total',()=>{
   assert.match(receipt,/지불 합계 90,071,992,547,409 골드 93 실버/)
   assert.match(counter.receipt({...row,kind:'SellHoard',price:'100',fee:'3',total:'97'},false),/수령 합계 97 실버/)
   assert.match(counter.summary({...row,target:'국가 0 · 순도 999‰ · 비축 5030 코인'}),/나라명0 · 순도 999‰ · 비축 50 골드 30 실버/)
+})
+
+test('a share receipt names both currencies and uses the projected debit, including exchange costs',()=>{
+  const {counter}=setup(0)
+  for(const kind of ['BuyShare','BuyVentureShare']){
+    const row={kind,title:'매수',target:'주당 2638 · 보유 0주',field:'수량(주)',value:'4',before:'20000',
+      priceContinent:1,paymentContinent:0,total:'10653',cashAfterOrder:'9347'}
+    const html=counter.receipt(row,false)
+    assert.match(html,/단가 통화.*대륙명1.*지불 합계.*대륙명0.*<bdi>106 골드<\/bdi> <bdi>53 실버<\/bdi>.*주문 직후 예상 현금.*93골드 47실버/s)
+    assert.match(html,/환전 비용 포함/)
+    assert.doesNotMatch(html,/105 골드 52 실버/)
+    assert.doesNotMatch(counter.receipt({...row,priceContinent:0},false),/환전 비용 포함/)
+    assert.doesNotMatch(counter.receipt({kind,before:'20000'},false),/지불 합계|예상 현금/)
+    assert.match(counter.summary(row),/주문 전.*보유 0주/)
+  }
+})
+
+test('the ledger labels prior holdings and distinguishes weekly settlement from an order fill',()=>{
+  const {counter}=setup(0)
+  assert.match(counter.summary({kind:'SellShare',target:'시설 #0 · 보유 3주'}),/주문 전.*시설 #0 · 보유 3주/)
+  for(const kind of ['SellShort','CoverShort','SellVentureShare']){
+    const row={kind,value:'1',field:'수량(주)',filled:7,target:'시설 #0 · 보유 7주',detail:'미상환 수량 7주 → 0주'}
+    assert.match(counter.summary(row),/주문 전.*보유 7주.*수량\(주\) 1.*주간 정산 전후.*7주 → 0주/)
+  }
+})
+
+test('the sale notice identifies the order and retained shares without repeating the listing',()=>{
+  const {counter}=setup(0)
+  const sale={facility:0,requested:8,filled:5,remaining:3,coins:'5030',continent:0}
+  assert.equal(counter.saleNotice(sale),'#0 · 8주 중 5주 매도 · 미체결 3주 보유 유지 · 대륙명0 수령액 50 골드 30 실버')
+  assert.equal(counter.saleNotice({...sale,requested:5,remaining:0}),'#0 · 5주 중 5주 매도 · 대륙명0 수령액 50 골드 30 실버')
+  assert.equal(setup(0,true).counter.saleNotice(sale),'#0 · Sold 5 of 8 shares · Kept 3 shares unsold · Continent 0 proceeds 50 gold 30 silver')
 })
 
 test('share sale preview and ledger distinguish buyers and leave the unfilled shares held',()=>{

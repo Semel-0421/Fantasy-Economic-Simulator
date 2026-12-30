@@ -42,7 +42,16 @@ async function generateWorldMap(view,source){
   ctx.scale(canvas.width/width,canvas.height/height)
   const sprites=new Map()
   const terrain=new Set([...layout.hexes.values()].map(h=>h.terrain))
+  const channels=new Set()
+  if(tiles?.land){
+    if(terrain.has('coast'))terrain.add('plains')
+    for(const tile of layout.hexes.values()){
+      tile.edges=terrainEdges(tile,layout,tiles)
+      if(tile.terrain!=='water' && tile.edges.river)for(const name of riverArt(tile.edges.river))channels.add('overlays/'+name)
+    }
+  }
   const files=[...terrain].flatMap(t=>['terrain/'+t,'variants/'+t+'1','variants/'+t+'2'])
+  files.push(...channels)
   for(const [dir] of hexSides){
     for(const type of ['shore','border','region'])files.push('overlays/'+type+'_'+dir)
   }
@@ -59,9 +68,11 @@ async function generateWorldMap(view,source){
   ctx.imageSmoothingEnabled=false
   for(const tile of layout.hexes.values()){
     const {x,y}=pixel(tile)
-    const variant=((tile.q*31+tile.r*17)>>>0)%7
-    const base=sprites.get('terrain/'+tile.terrain)
-    const img=variant<2?sprites.get('variants/'+tile.terrain+(variant+1)):base
+    // The old coast sprite always had water on its south side.
+    const ground=tile.edges && tile.terrain==='coast'?'plains':tile.terrain
+    const variant=((tile.q*31+tile.r*17+tile.q*tile.r*13)>>>0)%5
+    const base=sprites.get('terrain/'+ground)
+    const img=variant<2?sprites.get('variants/'+ground+(variant+1)):base
     ctx.drawImage(img??base,x-55,y-64,110,128)
     if(tile.water>=0){
       ctx.fillStyle=waterTints[tile.water%waterTints.length]
@@ -77,7 +88,8 @@ async function generateWorldMap(view,source){
   ctx.lineWidth=6
   ctx.lineCap='round'
   ctx.beginPath()
-  for(const river of layout.rivers){
+  const connected=channels.size && [...channels].every(name=>sprites.has(name))
+  for(const river of connected?[]:layout.rivers){
     const a=pixel(river.from),b=pixel(river.to)
     for(const [from,to] of worldSegments(a,b,period)){
       ctx.moveTo(from.x,from.y)
@@ -95,9 +107,13 @@ async function generateWorldMap(view,source){
       const q=tile.q+dq
       const col=q+Math.floor(r/2)
       const wrapped=period?q-Math.floor(col/layout.cols)*layout.cols:q
-      const other=layout.hexes.get(wrapped+','+r)
+      const other=tile.edges?tile.edges.neighbors[i]:layout.hexes.get(wrapped+','+r)
       const edge=mapBoundary(tile,other)
-      if(tiles?.land && edge==='shore' && !tile.shore)continue
+      if(tile.edges){
+        const shore=tile.edges.shore & (1<<i)
+        if(edge==='shore' && !shore)continue
+        paintFringe(ctx,tile,other,i,x,y,shore)
+      }
       if(!edge)continue
       // Keep a single vector edge at overview scale, plus the copy at a wrapped seam.
       if(edge!=='shore' && (i<3 || q!==wrapped)){
@@ -108,7 +124,14 @@ async function generateWorldMap(view,source){
       if(img)ctx.drawImage(img,x-54,y-62,108,124)
     }
   }
-  if(tiles?.land)paintWorks(ctx,tiles,pixel)
+  if(connected)for(const tile of layout.hexes.values()){
+    if(!tile.edges.river)continue
+    const {x,y}=pixel(tile)
+    paintRiver(ctx,tile,sprites,x,y)
+  }
+  if(tiles?.land){
+    paintWorks(ctx,tiles,pixel,layout)
+  }
   return {width,height,period,points,canvas,boundaries,seed:layout.worldSeed,
     tilePoint:tiles?index=>Number.isInteger(index) && index>=0 && index<tiles.node.length
       ?pixel(axialTile(index,tiles.cols)):null:null,
@@ -149,12 +172,14 @@ function engineLayout(tiles,nodes){
   return {cols,rows,hexes,nodeHexes,rivers,worldSeed:'engine'}
 }
 
-function paintWorks(ctx,tiles,pixel){
+function paintWorks(ctx,tiles,pixel,layout){
   const {road,road_joins,paving,works}=tiles.land
   const at=index=>pixel(axialTile(index,tiles.cols))
-  for(const [tile,grade] of road.entries()){
+  if(layout)paintRoads(ctx,layout,tiles.land,pixel)
+  else for(const [tile,grade] of road.entries()){
     const {x,y}=at(tile)
-    const wear=grade>=2?(4-paving[tile])/4:0
+    const quarters=paving?.[tile]
+    const wear=grade>=2 && quarters!=null?(4-quarters)/4:0
     if(road_joins){
       const mask=road_joins[tile]
       if(!mask)continue

@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const {Bridge,Desk} = require('./live-desk.cjs')
-const {format:money} = require('./money.js')
+const {format:money,cash} = require('./money.js')
 
 const BAD = ['','0','-1','1e3','1.5','가']
 const HUGE = '9999999999999999999'
@@ -69,9 +69,18 @@ class Trial {
       row.result = (await desk.dialog().count() ? await desk.dialog().innerText() : await desk.notice()).replace(/\s+/g,' ')
       if(await desk.dialog().count()) await desk.click('#cancel')
       if(await page.locator('#ledger').count()) await desk.click('#ledger')
-      const shown = await page.locator('.bookDesk tbody tr').allInnerTexts()
-      row.ledger = shown.find(line=>line.includes(String(entry.side ? '#'+entry.receipt : entry.orderWeek)))?.replace(/\s+/g,' ')
-      assert(row.ledger,'no ledger row on screen')
+      // Both tables put the newest entry first. Many actions can share one order week.
+      const table=entry.action?'.activityBook':'.bookDesk > table:first-of-type'
+      const cells=await page.locator(table+' tbody tr').first().locator('td').allInnerTexts()
+      row.ledger=cells.join(' ').replace(/\s+/g,' ')
+      assert.equal(cells[0],String(entry.orderWeek??entry.week),'ledger order week')
+      assert.equal(cells[entry.action?2:10],cash(entry.balance,false),'ledger cash after settlement')
+      if(!entry.action){
+        assert.equal(cells[5],String(entry.qty))
+        assert.equal(cells.at(-1),'#'+entry.receipt)
+      }else if(entry.action==='cancelPurchase')assert(cells[1].startsWith('매입 취소 #'+entry.cancelledReceipt+' ·'))
+      else if(entry.action==='travel')assert.match(cells[1],/^(출발|도착) · /)
+      row.checks.push('ledger row')
       await desk.click('#back')
       row.outcome = 'executed'
       return after
@@ -317,7 +326,7 @@ async function refuseAll(t,unmet){
   const npc = before.holdings.facilities.find(f=>!f.owned)?.id ?? 0
   const site = kind=>({kind,facility:npc})
   for(const p of [{...site('BuyFacility'),price:'1',axis:0},{...site('MoveFacilityCash'),amount:'1'},{...site('SetFacilityControl'),mode:1},
-    {...site('SetFacilityRequests'),on:true},site('ExpandFacility'),{...site('RepurposeFacility'),def_key:'mill'},site('BuyMiningRight'),
+    {...site('SetFacilityRequests'),on:true},site('ExpandFacility'),{...site('ChangeMethod'),method:2},{...site('RepurposeFacility'),def_key:'mill'},site('BuyMiningRight'),
     {...site('MoveCargo'),good:0,quantity:'1',to_warehouse:true},{kind:'FoundCompany',headquarters:before.node,focus:0,cost:'9000000000000000000'}])
     for(const op of ['previewBusiness','business']) await refuse(p.kind,op,p,'not allowed here')
   await refuse('Travel','travel',{destination:before.node,guards:false,insurance:false},'already there')
@@ -373,6 +382,15 @@ const staged = {
         effect:(_,after,row)=>({week:after.week,detail:row.detail})
       })
       assert.equal(t.rows.at(-1).outcome,'executed',JSON.stringify(t.rows.at(-1)))
+      const result=t.rows.at(-1)
+      assert.match(result.ledger,/주문 전/)
+      if(side==='Buy'){
+        assert.match(result.quote,/단가 통화.*지불 합계.*주문 직후 예상 현금/)
+        assert(!result.quote.includes('환전 비용 포함'))
+      }else if(fleet){
+        assert.match(result.ledger,/주간 정산 전후/)
+        assert.doesNotMatch(result.ledger,/실제 체결/)
+      }
       const current=await held()
       assert(side==='Buy'?current>previous:current<previous,op+' did not change holding')
     }
@@ -440,6 +458,26 @@ const staged = {
     await t.company('ExpandFacility',{id,effect:changed(v=>facility(v,id).level)})
   },
 
+  async methods(t){
+    await t.page.selectOption('#startEra','2')
+    await t.desk.begin('start')
+    await t.desk.keep()
+    await t.desk.load([{do:'at',needs:['improvable']},{do:'fund'},{do:'own'}],{from:'slot'})
+    const site=(await t.desk.view()).holdings.facilities.find(f=>f.owned)
+    const next=site.methods.find(m=>m.cost!=null)
+    const locked=site.methods.find(m=>m.blocked?.kind==='notOpen')
+    assert(next && locked,'expected a choice and a later method')
+    await t.company('ChangeMethod',{id:site.id,fill:async p=>{
+      await p.selectOption('#method',String(locked.era))
+      assert(await p.isDisabled('#previewBusiness'))
+      await p.selectOption('#method',String(next.era))
+    },effect:(before,after,entry)=>{
+      assert.equal(entry.cost,next.cost)
+      assert.equal(facility(after,site.id).method,next.era)
+      return [site.method,next.era]
+    }})
+  },
+
   async repurpose(t){
     await t.desk.load([{do:'at',needs:['improvable']},{do:'fund'},{do:'own',what:'improvable'}])
     const v = await t.desk.view()
@@ -474,8 +512,10 @@ const staged = {
     assert(shareIncome.some(row=>row.nation===bankHere.nation))
     await t.desk.counter()
     await t.page.selectOption('#group',{label:'민간은행'})
-    assert.match(await t.page.innerText('.counterList'),/공시 정기예금 금리/)
-    assert.match(await t.page.innerText('.counterList'),/증거금 조건/)
+    await t.page.locator('.counterList summary').filter({hasText:'대출 · 증거금 조건'}).press('Enter')
+    const terms=await t.page.innerText('.counterList details[open] dl')
+    assert.match(terms,/공시 정기예금 금리/)
+    assert.match(terms,/증거금 조건/)
     if(actions.find(a=>a.op==='TakeLoan').options.length){
       await t.counter('TakeLoan',{value:1000,effect:changed(bankDebt)})
       await t.counter('RepayLoan',{value:300,effect:changed(bankDebt)})
@@ -549,6 +589,8 @@ const staged = {
     const effect = id=>(a,b,row)=>{
       const pair = [a,b].map(v=>facility(v,id).rightThrough??null)
       assert.notDeepEqual(pair[0],pair[1])
+      assert.equal(pair[1],row.validThrough)
+      assert.equal(BigInt(a.balance)-BigInt(b.balance),BigInt(row.cost))
       return {right:pair,fee:row.cost,validThrough:row.validThrough,renewal:row.renewal,balance:[a.balance,b.balance]}
     }
     let site = await owned(null)
@@ -564,8 +606,16 @@ const staged = {
       site = await owned(left)
       await t.company('BuyMiningRight',{id:site.id,effect:(a,b,row)=>({left,...effect(site.id)(a,b,row)})})
     }
-    await owned(10,[{do:'fund',coins:0}])
-    site = (await t.desk.view()).holdings.facilities.find(f=>f.owned)
+    for(const {effect,quote,result,ledger} of t.rows){
+      const {fee,left,renewal}=effect
+      // This mine has no output in the preceding year. Only the first right has a fee.
+      if(left==null)assert(BigInt(fee)>0n)
+      else assert.equal(fee,'0')
+      assert.equal(renewal,left!=null && left>=0)
+      const line=(renewal?'갱신':'취득')+' · 수수료 '+money(fee,false)
+      for(const text of [quote,result,ledger])assert(text.includes(line),text)
+    }
+    site = await owned(null,[{do:'fund',coins:0}])
     const poor = await t.desk.refusal('previewBusiness',mine(site.id))
     assert.match(poor,/부족/)
     t.rows.at(-1).checks.push('no funds: '+poor)

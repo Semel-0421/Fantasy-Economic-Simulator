@@ -63,7 +63,9 @@ async function exercise(page,app,other,resume){
   await page.waitForSelector('#ledger')
   const view = ()=>page.evaluate(()=>window.gamePort.rpc('view'))
   if(resume){
-    assert.equal(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).species,app.key),app.species)
+    await page.click('#settings')
+    assert.equal(await page.inputValue('#species'),app.species)
+    await page.click('#dismiss')
     assert.equal(await page.evaluate(k=>localStorage.getItem(k),other.key),null)
     assert.deepEqual(await view(),app.saved)
     return
@@ -72,7 +74,7 @@ async function exercise(page,app,other,resume){
   await page.selectOption('#species',app.species)
   await page.click('#dismiss')
   const options = key=>page.evaluate(k=>localStorage.getItem(k),key)
-  assert.equal(JSON.parse(await options(app.key)).species,app.species)
+  assert.equal(JSON.parse(await options(app.key)).species,app===old?app.species:undefined)
   assert.equal(await options(other.key),null)
   if(app===old){
     await page.click('#nextWeek')

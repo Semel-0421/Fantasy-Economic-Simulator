@@ -12,15 +12,19 @@ function createPreferences({stage,button,byId}){
     chloe:['클로에','길드 접수원','의뢰를 수락하면 한 주가 흘러요. 마감 주와 이동 시간을 확인하고 보증금을 준비하세요.']
   }
   const advisorIds={beatrice:'090',jena:'093',rina:'026',monica:'084',betty:'080',bonnie:'052',greta:'105',noah:'056',karin:'081',chloe:'075'}
-  const state={species:'human',music:0,effects:20,language:'ko',motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
+  const cast=createPortraits()
+  const priorities=['cost,time,safety','cost,safety,time','time,cost,safety',
+    'time,safety,cost','safety,cost,time','safety,time,cost']
+  const state={music:0,effects:20,language:'ko',routePriority:priorities[0],motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
   try{
     const saved=JSON.parse(localStorage.getItem('v44-plan4-options')||'{}')
     for(const key of ['effects','music']){
       if(Number.isFinite(saved[key]))state[key]=Math.max(0,Math.min(100,saved[key]))
     }
-    if(['human','elf','furry'].includes(saved.species))state.species=saved.species
     if(saved.language==='en')state.language='en'
+    if(priorities.includes(saved.routePriority))state.routePriority=saved.routePriority
     if(typeof saved.motion==='boolean')state.motion=saved.motion
+    cast.migrate(saved.species)
   }catch{}
   function persist(){
     document.body.classList.toggle('still',!state.motion)
@@ -71,6 +75,7 @@ function createPreferences({stage,button,byId}){
       d.close()
       d.remove()
       if(origin?.isConnected)origin.focus()
+      else if(origin?.id)byId(origin.id)?.focus()
     }
     d.oncancel=event=>{event.preventDefault();dismiss()}
     stage.append(d)
@@ -78,25 +83,25 @@ function createPreferences({stage,button,byId}){
     d.showModal()
     return d
   }
-  function portrait(size,id){
-    return 'locals/'+(state.species==='human'?'':state.species+'/')+size+'/'+id+'.png'
-  }
+  const portrait=cast.portrait
   function advice(screen,v){
-    const section=byId('group')?.value
+    const section=stage.dataset.department==='bank'||stage.dataset.department==='private'?'1':byId('group')?.value
     const who=screen==='company'?(byId('overview')?.getAttribute('aria-pressed')==='true'?'beatrice':byId('operation')?.value==='MoveCargo'?'bonnie':'greta'):
-      screen==='services'?['chloe','betty','greta','jena','monica','karin','karin','rina'][Number(section)]:
+      screen==='services'?['chloe','betty','greta','jena','monica','karin','karin','rina','noah','betty'][Number(section)]:
       screen==='board'?'chloe':screen==='map'||screen==='city'?'noah':'rina'
     const [name,role,hint]=people[who]??people.rina
     const extra=screen==='story'?(
       v.story.ended?'마지막 결산에서 비용과 수익을 대조해 보세요.':
       v.story.contracts.some(c=>c.accepted&&!c.delivered&&!c.expired)?'수락한 계약의 목적지와 마감 주를 먼저 확인하세요.':'목표에 표시된 기간은 세계 주차와 별도로 계산해요.'
     ):screen==='map'&&v.journey.active?'이동이 끝날 때까지 '+v.journey.remaining+'회 남았어요.':
+      screen==='insights'&&byId('statMetric')?'표에서 기준 기간을 확인하세요. 공표 주차는 그 수치를 처음 읽을 수 있는 때예요.':
+      screen==='services'&&(stage.querySelector('.postOffice')||byId('office-post')?.getAttribute('aria-pressed')==='true')?'우편환은 수수료까지 확인하세요. 다음 주부터 목적지 우체국에서 받을 수 있어요.':
       screen==='insights'?'거래 요약에서 매입 지출과 판매 수령액을 따로 볼 수 있어요.':hint
     popup(`<div class="advice"><img alt="${name}" src="${portrait('popup',advisorIds[who]??advisorIds.rina)}"><div>
       <small>${role}</small><h2 id="extraTitle">${name}</h2><p>${extra}</p>
       <small>${v.week}주차 · 현지 현금 ${window.v44Money.cash(v.balance)}</small></div></div>`)
   }
-  function guide(){
+  function guide(market){
     const pages=[
       ['noah','첫 거래를 준비하려면','월드맵에서 현재지 들어가기를 누르고 시장을 여세요. 상품을 골라 한 개부터 가격과 수수료를 확인해 보세요.','견적만 확인하고 취소하면 자금은 그대로예요.'],
       ['rina','이익을 확인하려면','매입한 상품은 매입 수요가 있는 시장에서 팔 수 있어요. 가격표에 적힌 시세와 실제 주문 견적을 비교해 보세요.','거래 장부에서 매입비와 운송비를 함께 확인하세요. 판매 수령액 전체가 이익은 아니에요.'],
@@ -104,6 +109,13 @@ function createPreferences({stage,button,byId}){
       ['betty','상회와 자금을 관리하려면','개인 지갑, 은행 예금, 상회 자금은 따로 관리해요. 업무·금융의 자산·부채에서 내역을 확인하세요.','대상 목록이 비었다면 해당 업무의 이용 조건을 확인하세요. 공매도에는 거래 이력과 증거금이 필요해요.'],
       ['karin','기록을 남기려면','일반 자유·대형 자유·시나리오에 한 칸씩 있어요. 모든 장이 한 칸을 공유해요.','F1 상담 · F2 자료실 · F3 길잡이 · F10 설정 · Esc 복귀']
     ]
+    if(market){
+      const cancelled=new Set(market.ledger.filter(r=>r.action==='cancelPurchase').map(r=>r.cancelledReceipt))
+      const bought=market.ledger.some(r=>!r.action && r.side!=='sell' && r.qty>0 && !cancelled.has(r.receipt))
+      pages[0]=['noah',bought?'매입한 상품을 팔려면':'첫 거래를 준비하려면',
+        bought?'수요가 있는 곳에서 매도 · 보유품을 누르세요. 수량을 적고 미리보기에서 받을 금액을 확인하세요.':'재고가 있는 상품을 고르고 수량을 적으세요. 미리보기에서 체결 수량과 수수료, 지불액을 확인하세요.',
+        market.story?'주문을 확정하면 한 주가 지나갑니다. 미리보기만 닫으면 시간이 흐르지 않아요.':'확정 즉시 거래됩니다. 이번 주에 산 상품은 영수증에서 전체 취소가 가능한지 확인하세요.']
+    }
     let index=0
     const d=popup('<div class="advice" id="guideBody" aria-live="polite"></div><div class="pagination">'+button('guidePrev','이전')+'<span id="guideCount"></span>'+button('guideNext','다음')+'</div>')
     function draw(){
@@ -119,11 +131,22 @@ function createPreferences({stage,button,byId}){
     draw()
     byId('guideNext').focus()
   }
+  function priorityField(){
+    const names={cost:'비용',time:'시간',safety:'안전'}
+    return '<label>육로 추천 순서 <select id="routePriority">'+priorities.map(order=>
+      '<option value="'+order+'"'+(order===state.routePriority?' selected':'')+'>'+
+      order.split(',').map(key=>names[key]).join(' → ')+'</option>').join('')+'</select></label>'
+  }
+  function setPriority(value){
+    if(!priorities.includes(value))return
+    state.routePriority=value
+    persist()
+  }
   function settings(){
     const slider=(key,title)=>`<label>${title}<input type="range" min="0" max="100" value="${Number(state[key])}" id="${key}"><output>${Number(state[key])}%</output></label>`
     const d=popup(`<h2 id="extraTitle">환경 설정</h2>${slider('music','배경 음악')}${slider('effects','효과음')}
       <label>화면 전환 효과<input id="animation" type="checkbox" ${state.motion?'checked':''}></label>
-      <label>인물 외형<select id="species"><option value="human">인간</option><option value="elf">엘프</option><option value="furry">퍼리</option></select></label>
+      ${cast.field('species')}${priorityField()}
       <label>언어<select id="language"><option value="ko">한국어</option><option value="en">English</option></select></label>
       <label>화면 크기<select id="display"><option value="">선택하세요</option><option value="1280">1280 × 720</option>
       <option value="1600">1600 × 900</option><option value="1920">1920 × 1080</option><option value="0">전체 화면</option></select></label>
@@ -135,8 +158,8 @@ function createPreferences({stage,button,byId}){
       if(key==='music')music()
       else tone(440,.14,state.effects)
     }
-    byId('species').value=state.species
-    byId('species').onchange=e=>{state.species=e.target.value;persist()}
+    cast.bind(stage,'species')
+    byId('routePriority').onchange=e=>setPriority(e.target.value)
     byId('language').value=state.language
     byId('language').onchange=e=>{
       state.language=e.target.value
@@ -154,7 +177,7 @@ function createPreferences({stage,button,byId}){
       }catch{d.querySelector('small').textContent='화면 크기를 적용하지 못했습니다.'}
     }
   }
-  return {settings,advice,guide,portrait,
+  return {settings,advice,guide,portrait,cast,priorityField,setPriority,routeOrder:()=>state.routePriority.split(','),
     // [pitch, length, wait] in Hz and seconds; follows the sound effects setting.
     chime(notes){for(const [hz,length,wait] of notes)tone(hz,length,state.effects,wait)}}
 }

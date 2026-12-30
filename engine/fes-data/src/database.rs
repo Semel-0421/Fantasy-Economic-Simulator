@@ -98,7 +98,7 @@ impl GameDatabase {
     /// Loads the goods, methods and research nodes up to the last era of `span`.
     pub fn load_eras(source: &dyn DataSource, span: EraSpan) -> Result<GameDatabase, DataError> {
         let span = span.check()?;
-        let tables = Tables::read(source)?;
+        let tables = Tables::read(source, span.start)?;
         let mut db = GameDatabase {
             config: tables.config,
             categories: Vec::new(),
@@ -121,7 +121,7 @@ impl GameDatabase {
             later_goods: HashSet::new(),
             category_by_key: HashMap::new(),
             base_good_by_key: HashMap::new(),
-            content_hash: span.hash(tables.hash),
+            content_hash: span.hash(tables.hashes),
         };
         db.load_goods(&tables.goods)?;
         db.era_scales = era_scales::load(tables.eras.as_ref(), &db)?;

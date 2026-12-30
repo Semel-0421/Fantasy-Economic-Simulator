@@ -6,6 +6,7 @@ use crate::database::{
     SPECIALTIES_FILE,
 };
 use crate::era_scales::ERAS_FILE;
+use crate::era_span::ERAS;
 use crate::food_groups::FOOD_GROUPS_FILE;
 use crate::harvest::HARVEST_FILE;
 use crate::history_events::HISTORY_EVENTS_FILE;
@@ -27,16 +28,27 @@ pub(crate) struct Tables {
     pub buildings: Option<CsvTable>,
     pub food_groups: Option<CsvTable>,
     pub research: Option<CsvTable>,
-    /// Of the config's effective values and the text of every file.
-    pub hash: u64,
+    /// One per starting era, sharing a single read of the definition files.
+    pub hashes: [u64; ERAS as usize],
 }
 
 impl Tables {
     /// Config first: it is hashed by its effective values, not its text.
-    pub fn read(source: &dyn DataSource) -> Result<Self, DataError> {
-        let mut reader = Reader { source, hash: 0 };
-        let config = SimulationConfig::load(reader.text_free(CONFIG_FILE)?.as_ref())?;
-        reader.hash = combine(reader.hash, config.compute_hash());
+    pub fn read(source: &dyn DataSource, start: u8) -> Result<Self, DataError> {
+        let mut reader = Reader {
+            source,
+            hashes: [0; ERAS as usize],
+        };
+        let (mut config, supplies) =
+            SimulationConfig::load_with_supplies(reader.text_free(CONFIG_FILE)?.as_ref())?;
+        reader.hashes.fill(combine(0, config.compute_hash()));
+        for (i, &coins) in supplies.iter().enumerate() {
+            if coins != supplies[0] {
+                config.set_start_supply(coins);
+                reader.hashes[i] = combine(0, config.compute_hash());
+            }
+        }
+        config.set_start_supply(supplies[start as usize - 1]);
         let has_history = config.world_prehistory_weeks > 0;
         Ok(Self {
             config,
@@ -56,7 +68,7 @@ impl Tables {
             buildings: reader.optional(BUILDINGS_FILE)?,
             food_groups: reader.optional(FOOD_GROUPS_FILE)?,
             research: reader.optional(RESEARCH_FILE)?,
-            hash: reader.hash,
+            hashes: reader.hashes,
         })
     }
 }
@@ -67,7 +79,7 @@ pub(crate) fn missing(file: &str) -> DataError {
 
 struct Reader<'a> {
     source: &'a dyn DataSource,
-    hash: u64,
+    hashes: [u64; ERAS as usize],
 }
 
 impl Reader<'_> {
@@ -86,7 +98,8 @@ impl Reader<'_> {
         let Some(text) = self.text(file)? else {
             return Ok(None);
         };
-        self.hash = combine(self.hash, hash_text(file, &text));
+        let part = hash_text(file, &text);
+        self.hashes = self.hashes.map(|hash| combine(hash, part));
         CsvTable::parse(file, &text).map(Some)
     }
 

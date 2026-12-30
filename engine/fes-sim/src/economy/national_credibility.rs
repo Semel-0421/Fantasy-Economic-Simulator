@@ -8,9 +8,8 @@ use super::credibility_math::{
 };
 use crate::agents::banks::change_group_claim;
 use crate::agents::bond_desk::group_buys;
-use crate::agents::groups::{
-    group_start_cash, GroupTable, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK,
-};
+use crate::agents::companies::reserve_of;
+use crate::agents::groups::{GroupTable, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK};
 use crate::agents::private_banks::lender::LenderId;
 use crate::agents::private_banks::term::{advertised_rate, best_bank, TermBuckets, TermDeposits};
 use crate::agents::{AgentTable, BankState, FacilityTable, LoanTable, NpcLoanTable};
@@ -127,10 +126,9 @@ impl GroupDeposits {
     }
 }
 
-/// The keep level of 4a T8: `bond_group_keep_times` × the group's start cash.
+/// The keep level of 4a T8: `bond_group_keep_times` × the group's reserve.
 pub fn keep_level(world: &WorldState, config: &SimulationConfig, group: usize) -> i64 {
-    let kind = world.get::<GroupTable>().kind[group];
-    i64::from(config.bond_group_keep_times) * group_start_cash(config, kind)
+    i64::from(config.bond_group_keep_times) * reserve_of(world, config, group as i32)
 }
 
 /// The group's cash over (spare) and under (short) its keep level.

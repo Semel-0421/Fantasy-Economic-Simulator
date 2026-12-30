@@ -1,12 +1,12 @@
 //! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
 use super::bond_desk::{allotment, offered, raise, state_buyers, CompanyRooms};
-use super::companies::{is_bankrupt, is_founded, keeps_out};
+use super::companies::{is_bankrupt, is_founded, keeps_out, reserve_of};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
 use super::finance::{FinanceState, IncomeTaxState};
-use super::groups::{group_start_cash, GroupTable};
+use super::groups::GroupTable;
 use super::investing::holder_purse;
 use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
@@ -619,9 +619,9 @@ impl Credit<'_> {
     /// C# `TopUp`.
     fn top_up(&mut self, f: usize, group: usize, mut gap: i64) {
         let config = &self.db.config;
-        let groups = self.world.get::<GroupTable>();
-        let keep = group_start_cash(config, groups.kind[group]);
-        let want = gap.min((groups.cash[group] - keep).max(0));
+        let keep = reserve_of(self.world, config, group as i32);
+        let cash = self.world.get::<GroupTable>().cash[group];
+        let want = gap.min((cash - keep).max(0));
         let own = transfer(
             self.world,
             Account::Group(group as i32),

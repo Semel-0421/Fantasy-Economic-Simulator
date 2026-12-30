@@ -21,6 +21,7 @@ pub use market_offer::{
 pub mod bank_kit;
 pub mod banks;
 pub mod coinage;
+pub mod companies;
 pub mod credibility;
 pub mod crisis;
 pub mod eras;

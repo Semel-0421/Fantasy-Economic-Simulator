@@ -18,7 +18,7 @@ use fes_sim::agents::{BankState, NobleState};
 use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeTable, TileRoads, TileWorks, WorkHolder, WorkKind};
 use fes_sim::Simulation;
-use WorkKind::{Castle, Temple, Villa, Wall};
+use WorkKind::{Castle, Farmland, Temple, Villa, Wall};
 
 const MIDDLE_VILLAGE: &str = "x_n1_r2_c1_v1";
 const VILLA: i64 = 300_000;
@@ -26,7 +26,7 @@ const VILLA: i64 = 300_000;
 impl Manor {
     /// Its rival, the other village of its nation, stands so much above it that it lacks `coins`. It
     /// built what pays last.
-    fn behind(coins: i64) -> Self {
+    pub(crate) fn behind(coins: i64) -> Self {
         let mut manor = Self::of(&LandMap::new(&[]), VILLAGE, EXTRACTOR);
         let (house, rival) = (manor.house, node(&manor.sim, MIDDLE_VILLAGE));
         let books = manor.world_mut::<Splendour>();
@@ -154,12 +154,17 @@ fn an_improver_never_builds_one() {
     }
 }
 
-/// A king builds what shows and leaves the rest to his state; one who copies builds what he copies.
+/// A king who extracts leaves what pays to his state.
 #[test]
 fn a_king_only_shows() {
-    let mut king = Manor::of(&LandMap::new(&[]), WEST, EXTRACTOR);
-    king.figure(410);
-    king.taxed(30_000_000);
+    let mut king = Manor::of(&LandMap::new(&[]).fertile(), MIDDLE, EXTRACTOR);
+    king.stock_of("grain");
+    assert_eq!(king.kind(), Some(Farmland), "the field of a lord");
+    let (royal, place) = (node(&king.sim, "x_n1"), king.place as usize);
+    let holders = &mut king.world_mut::<NobleState>().city_holder;
+    holders.fill(-1);
+    holders[place] = royal;
+    king.house = royal;
     for week in 1..=2 {
         assert_eq!(king.kind(), Some(Villa));
         king.stands(Villa, 1, week);

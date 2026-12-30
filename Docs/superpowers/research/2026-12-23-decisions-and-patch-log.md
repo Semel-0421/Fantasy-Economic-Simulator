@@ -803,6 +803,13 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Decision 12-30, user]** Work goes on in a token-saving way as far as the weekly limit allows; this replaces the stop at 95 %. Where Claude has to stop, Codex takes the work over from a hand-over note: `Docs/superpowers/plans/2026-12-30-build-stage-handoff-to-codex.md`. Codex starts on the user's word.
 - **[Decision 12-30, lead]** The token-saving way: no interim reports, a short report at a join or a block only; a join rests on the reviewer's PASS and the green engine check, and the coordinator reads for itself only money, saves and conflicts; the next package is ordered in plan order without asking. NPC company founding is placed after splendour C and D and building race C to E, never beside era package F (same files).
 
+#### The plan of NPC company founding after its review (12-30)
+
+- **[Finding, review]** Gemini read the plan text against the code (review pull request 149) and held it back: it was written before era package D and knew nothing of research houses, rights and their fee. A bankrupt company would have gone on paying scholars, the gain on a right would have gone to the households in place of the owners, and the check of the freeze did not know the fee. All three were checked in the code and are true.
+- **[Decision 12-30, coordinator]** Put into the plan (C-aa to C-ac, CF3 to CF9, CF13, CF14): the research houses of a stopped company close at the stop; its rights stay with it and bring in their fee until its end, because proceeds go to the creditors, and pass to the state at the end as for every closed group; they are not sold first. The tax on rights that a founded company cannot pay is a tax debt; what is left goes to its owners by the rule of the payout.
+- **[Decision 12-30, coordinator]** Splendour B came after the review: a founded company counts there as every private firm, and its owners show nothing while it is stopped or behind.
+- No second round: the changes follow the reviewer's own proposals, except that the rights stay until the end. The code of each package is reviewed anyway. Not covered by the review: the numbers of the row kinds and holders; 12 is free as a row kind (looked up).
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

@@ -98,6 +98,9 @@ The spec left these to the builder, or they came up while reading the code. Wher
 | C-x | "Owes nothing overdue" (NC5) | no loan with `overdue_weeks > 0`, no recourse bill past `due`, `debt_ages` 0 (`agents/merchants/exits/own_debts.rs:26`). Stricter than `Refusals`, which waits for the limits |
 | C-y | Search for guild members | `weigh_new_facilities` gets an optional trade. It is called once per craft guild of the region with that guild's sum; the `best` it already carries compares them. No budget per type is needed |
 | C-z | First quarter after the stop | the release mark works at the next quarter opening after the week it was set. When the group that takes a merchant back does not pay, `release_row` books severance as a debt of the company, which is rank 1 |
+| C-aa | Research and rights (era package D, joined 12-30) | the plan was written before that join. The design does not name them, so its rule "proceeds and assets go to the creditors" decides: the research houses of a stopped company close at the stop, because they pay wages every week; its rights to a technology stay on the row until the end and their fee goes on coming in; at the end `research::group_ended` gives them to the state, as for every closed group. They are not sold first: a later rule, if wanted |
+| C-ab | Tax and payout on rights | `Taxer::collect_on_rights` taxes the row, not a facility. What the row cannot pay is a tax debt like any other (CF9); what is left goes to the owners, not to the households (CF8) |
+| C-ac | Show of the owners (splendour package B) | a founded company counts as every private firm there. While it is stopped or behind its owners show nothing |
 
 ## Review focus
 
@@ -208,6 +211,9 @@ pub(crate) fn owner_stopped(world: &WorldState, f: usize) -> Option<CompanyState
 | State workshop | `agents/subsidies.rs` `existing_producer` 428 | every company in the book passed over |
 | Strategic subsidy | `agents/strategic_subsidy.rs` `count_levels` 94 | `owner_stopped` |
 | Guild dues | `agents/regional_guilds/books.rs` `collect_dues` 222 | facility of a bankrupt company skipped (C-m) |
+| New research houses and projects | `agents/research/choice.rs` `looks` 218 | `keeps_out` |
+| Show of the owners | `agents/splendour/owners.rs` `may_show` 33 | false when `keeps_out` (C-ac) |
+| Tax on rights | `agents/income_tax.rs` `collect_on_rights` 452 | a closed company passed over: its last year is assessed at its end (C-r) |
 | Hiring | `agents/intermediation/hiring/lifecycle.rs` 656, `same_owner` 920 | kind 12 like the other ended kinds |
 | Association | `agents/merchant_membership.rs` `find` 110, `list_open_groups` 124 | companies in the book passed over (NC15) |
 | Town's investor from the nation's node | `agents/investment.rs` `richest_at` 726 | companies in the book passed over (NC1) |
@@ -251,7 +257,7 @@ pub(crate) fn owner_stopped(world: &WorldState, f: usize) -> Option<CompanyState
 | Payer | Kinds allowed |
 |---|---|
 | The row | `MarketCommission`, `StorageFee`; `Tax` up to the sum withheld from its own sales of the week (C-h); `FxFee` on what it receives in another currency (a sale of its own goods, a payment owed to it from abroad). To one of its own facilities: nothing |
-| A facility | `Purchase`, `Wage`, `WeeklyWage`, `Rent`, `Upkeep`, `StorageFee`, `StorageReimbursement`, `MarketCommission`, `FxFee`, `CarriageFreight`, `RoadToll`, `ShipperToll`, `RouteFee`, `EscortFee`, `MiningRight`, `AgencyCommission`, `AgencyPenalty`, `CarriageDamages`, `DelayPenalty`, `Premium`, `Claim`, `MakersPart`, `Interest`, `Repay`; `Tax` up to the sum withheld from its sales. To the row: only `Purchase` |
+| A facility | `Purchase`, `Wage`, `WeeklyWage`, `Rent`, `Upkeep`, `StorageFee`, `StorageReimbursement`, `MarketCommission`, `FxFee`, `CarriageFreight`, `RoadToll`, `ShipperToll`, `RouteFee`, `EscortFee`, `MiningRight`, `AgencyCommission`, `AgencyPenalty`, `CarriageDamages`, `DelayPenalty`, `Premium`, `Claim`, `MakersPart`, `Royalty`, `Interest`, `Repay`; `Tax` up to the sum withheld from its sales. To the row: only `Purchase` |
 
 - `FxFee` of a facility is a charge of a sale or of an input bought abroad, both of which NC32 allows it.
 - `FxFee` of the row belongs to a sale when the record directly before it is a `Purchase` paid to the row out of the same `InternationalReserve` (`post_fill`, `economy/settlement/exchange.rs:372-387`, posts them back to back). The fee on a payment owed to it from abroad is allowed too: there the recipient pays it (`FeePayer::Recipient`, `agents/contract_system/payment.rs:72-85`), so the check allows the `FxFee` of an `ExchangePayment` whose payee is the row; the builder reads how those two records stand to each other before writing the test of this second case. Any other `FxFee` of the row stops the run (answer 1).
@@ -289,6 +295,7 @@ pub(crate) fn stop(ctx: &mut SimContext, group: i32, state: CompanyState);      
 - Behind and the age of a debt: C-f. Bankrupt: `week - accrual_turn >= company_default_weeks`, for a bond the comparison `service_bonds` makes today (508).
 - When the mark is set, all custody comes out at once (`take_out`), by the same call as at a stop.
 - `stop`: sets state and `since` (kept when it was winding up), row kind 12, custody out, and `mark(..., DismissalCause::CompanyStopped)` on every merchant the row employs, ascending row. Never back to open.
+- `stop` also closes the company's research houses: `research::houses_ended(world, group)`, the part of `group_ended` (`agents/research.rs` 194) that removes them. `group_ended` calls it too. Rights and points stay until the end (C-aa).
 - A working facility: `group` is the company, `owner == OWNER_NPC`, `level > 0`.
 - A world without contracts runs the same pass; debts are then empty.
 
@@ -305,6 +312,7 @@ pub(crate) fn stop(ctx: &mut SimContext, group: i32, state: CompanyState);      
 #[test] fn a_winding_up_company_that_goes_bankrupt_keeps_its_week()
 #[test] fn the_bond_evidence_still_agrees_in_a_quarter_with_a_stop()
 #[test] fn the_pass_runs_without_contracts()
+#[test] fn research_houses_close_at_the_stop_and_the_fee_of_a_right_goes_on()
 ```
 
 - [ ] **Step 2:** the run fails. **Step 3:** implement. **Step 4:** passes, with `pipeline`, `credibility_custody`, `merchant_exits`, `company_freeze`. **Step 5:** commit "Judge every founded company once a week".
@@ -339,17 +347,18 @@ The aid habit is not in the view. `price` is `None` until F, and after F for a s
 
 ### Task CF7: The reserve (NC10)
 
-**Files:** create `tests/company_money.rs`; modify `agents/companies.rs`, `agents/credit_system.rs` 620, `agents/bond_desk.rs` 72, `agents/asset_markets.rs` 672, `agents/eras/review.rs` 195, `economy/national_credibility.rs` 133.
+**Files:** create `tests/company_money.rs`; modify `agents/companies.rs`, `agents/credit_system.rs` 620, `agents/bond_desk.rs` 72, `agents/asset_markets.rs` 672, `agents/eras/review.rs` 195, `agents/research/choice.rs` 207, `economy/national_credibility.rs` 133.
 
 **Interfaces, produced:** `pub(crate) fn reserve_of(world: &WorldState, config: &SimulationConfig, group: i32) -> i64;`
 
-In the book: 0 when `keeps_out`, else `group_start_cash(config, KIND_PRIVATE_ENTERPRISE)`. All others: `group_start_cash` of their kind. The five places call it.
+In the book: 0 when `keeps_out`, else `group_start_cash(config, KIND_PRIVATE_ENTERPRISE)`. All others: `group_start_cash` of their kind. The five places and `Owner::choose` (`agents/research/choice.rs` 207) call it.
 
 - [ ] **Step 1: failing tests:**
 
 ```rust
 #[test] fn a_founded_company_keeps_the_start_cash_of_a_family()   // each of the five places, 100,000 planted by key
 #[test] fn a_company_behind_or_stopped_keeps_nothing_back()
+#[test] fn research_leaves_the_reserve_of_a_family()
 ```
 
 - [ ] **Step 2:** the run fails. **Step 3:** implement. **Step 4:** passes, with `systems_credit`, `credibility_custody`. **Step 5:** commit "Give a founded company the reserve of a family".
@@ -368,6 +377,7 @@ pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group
 
 - `received` is what reached the row in this week's dividends after outside holders; `pay_holders` (286) and the subtraction (698-700) already give it net.
 - Paid: `min(payout_permille of received, coins - due_this_week)`, at least 0. Nothing when `keeps_out`, or while any tax debt of the row is open. Members by `stake` with `split`; no member: households of the seat, as today. What does not divide stays.
+- The fork stands in `upkeep::pay_out` (421), which both `pass_on_dividends` and `collect_on_rights` call: a group in the book goes to `pay_owners`, every other group as today. So the gain on rights reaches the owners by the same rule, and nothing is paid while `keeps_out`.
 - `pay_owner` moves the coins (`Dividend`; `Transfer` in CF15) and books them: merchant on its own account `move_merchant_capital(row, +part)`; merchant of a trading company `credit_capital`; house nothing more, `earner` counts `Dividend`; family passes `payout_permille` of its part to the households of its node. An estate (`KIND_MERCHANT_ESTATE`) passes on nothing.
 - Companies are visited by ascending id after all facilities have paid.
 
@@ -380,6 +390,7 @@ pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group
 #[test] fn a_dividend_changes_no_profit_of_the_member_or_its_employer()
 #[test] fn nothing_is_paid_while_a_debt_is_behind_or_tax_is_owed()
 #[test] fn a_company_without_members_pays_the_households_of_its_place()
+#[test] fn the_gain_on_a_right_goes_to_the_owners_by_the_same_rule()
 ```
 
 - [ ] **Step 2:** the run fails. **Step 3:** implement. **Step 4:** passes, with `systems_production`, `share_capital`. **Step 5:** commit "Pay the owners of a founded company".
@@ -393,10 +404,11 @@ pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group
 ```rust
 pub(crate) struct TaxPart { pub to: Account, pub due: i64 }
 pub(crate) fn tax_parts(world: &WorldState, services: &Services, node: i32, due: i64) -> Vec<TaxPart>;     // houses, then the state; after collected_at and share_at
-pub(crate) fn pay_company_tax(world: &mut WorldState, services: &Services, f: usize, due: i64);            // money.rs
+pub(crate) fn pay_company_tax(world: &mut WorldState, services: &Services, payer: Account, node: i32, due: i64);   // money.rs; a facility of the company, or its row
 ```
 
 - `pay` calls `pay_company_tax` for a facility whose group is in the book, before the cut at its coins (453).
+- `pay` calls it for the row too (tax on rights, 460): there is no facility's purse, so the parts come from the company's coins and the rest is a debt. The cut at the payer's coins no longer applies to a company in the book.
 - The parts are worked out once, in the order `collect_tax` or `collect_allotted_tax` uses. First every part from the facility's coins, then every rest from the company's coins, then one `Debt { kind: Tax, debtor: Group, creditor }` per receiver for what is missing. Bankrupt: all of each part is a debt.
 - `earner` counts `CompanyTax` when a house is the direct payee.
 
@@ -410,6 +422,7 @@ pub(crate) fn pay_company_tax(world: &mut WorldState, services: &Services, f: us
 #[test] fn a_yearly_tax_debt_loads_and_grows()         // no ledger entry
 #[test] fn a_company_that_starts_the_quarterly_tax_keeps_both_debts_apart()   // C-p, same nation and week
 #[test] fn luxury_tax_withheld_is_not_taxed_again()    // C-i: shop and order
+#[test] fn a_tax_on_rights_the_row_cannot_pay_becomes_a_debt()
 ```
 
 - [ ] **Step 2:** the run fails. **Step 3:** implement. **Step 4:** passes, with `tax_collection`, `order_tax`, `lord_relief`. **Step 5:** commit "Let a founded company owe the tax its facility cannot pay".
@@ -498,6 +511,7 @@ fn finish(ctx: &mut SimContext, group: i32, end: CompanyState);        // claims
 - Order: `assess_closing_company_tax` (C-r); rank 1 by `settle_memberless_estate` (C-q); bonds by `split` over face plus unpaid interest; capital debts; then members, if `open > 0`; the members' coins are paid on by the same calls; a surplus by CF15's division.
 - Members: first round by `base`, each at most `answers_with`; what is missing from those with coins left, in book order. `ShareIssue` to the row; `move_merchant_capital(row, -paid)`; for a merchant of a trading company `min(K*, coins)` and `book_move(..., Purpose::Levy)`, as `agents/labor_market.rs:163`. Vault coins by `draw` after cash.
 - `answers_with` is 0 for limited members, houses and estates.
+- `assess_closing_company_tax` is followed by the tax on the running year's gain on rights (`rights.books.gains`), rank 1 like it. `finish` calls `research::group_ended`: rights to the state, points in nobody's name (C-aa).
 - What is unpaid ends as today's default: rows gone, `BondDefaulted`, `record_default`, `BillRoom::note_default`, `discard_company_tax_allotment`; `CompanyBankrupt`.
 
 - [ ] **Step 1: failing tests:**
@@ -511,6 +525,7 @@ fn finish(ctx: &mut SimContext, group: i32, end: CompanyState);        // claims
 #[test] fn coins_in_the_vault_answer_too()
 #[test] fn every_coin_is_there_after_a_bankruptcy()
 #[test] fn a_closed_row_owes_and_owns_nothing()
+#[test] fn the_rights_of_an_ended_company_are_the_states_and_their_last_year_is_taxed()
 ```
 
 - [ ] **Step 2:** the run fails. **Step 3:** implement. **Step 4:** passes, with `systems_credit`, `merchant_exits`, `merchant_vaults`. **Step 5:** commit "Pay the creditors of a bankrupt company, then ask its members".
@@ -533,6 +548,7 @@ At `week - since >= sale_years * 52`, for both states, in this order:
 | Debts others owe it, claims on an estate, client goods | collected as they fall due | to the households of the place (`pass_estate_rights` 693, `inherit_client_goods` 655) |
 | Facility shares held by the row, venture shares, fund units | sold by the paths of `sell_holdings` | to the nation's households by the holder id, no coins |
 | Mining rights | go with the facility | none can be left |
+| Rights to a technology | their fee comes in | to the state at the end (CF13); they hold up nothing |
 | Storage owed | rank 1 | `close_market_fee_account` (`economy/markets/storage.rs:289`) |
 
 `ready` is true at the limit as soon as nothing in a "waits" cell is left. Then payment (bankrupt) or closing (winding up). A later price of a facility without a group goes to the nation's bank, as today. The lists go by ascending row; goods by market node, then lot id.

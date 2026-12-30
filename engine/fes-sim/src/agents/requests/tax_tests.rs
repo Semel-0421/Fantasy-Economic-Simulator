@@ -104,6 +104,7 @@ impl Place {
             good,
             quantity: UNITS,
             value: WORTH,
+            named: false,
             exchange: None,
         }];
         settle_spending(self.sim.context_mut(), None);

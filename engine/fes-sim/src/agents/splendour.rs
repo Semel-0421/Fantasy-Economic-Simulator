@@ -3,14 +3,17 @@
 //! weeks.
 use super::columns::{read_col, read_list, write_col, Elem};
 use super::groups::GroupTable;
+use super::regional_guilds::names::is_named;
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::context::{Services, SimContext};
+use crate::economy::markets::LotMark;
 use crate::economy::pricing::luxury_share;
 use crate::economy::treasure::{base_worth, Holder};
 use crate::economy::HouseholdState;
-use crate::world::{Component, WorldState};
+use crate::stats::{record_goods, Account, GoodsRecord};
+use crate::world::{Component, NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
-use fes_core::{Fx, GoodId, QualityGrade};
+use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::config::SplendourRules;
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTags;
@@ -222,12 +225,40 @@ pub fn count(
     };
     let share = luxury_share(&db.config, def);
     let shown = worth(units, i64::from(def.base_price), share, weight);
-    let row = world.get_mut::<Splendour>().row_mut(host);
+    let Some(books) = world.try_get_mut::<Splendour>() else {
+        return;
+    };
+    let row = books.row_mut(host);
     if def.tags.has(GoodTags::LASTING) {
         row.lasting += shown;
     } else {
         row.used += shown;
     }
+}
+
+/// What households bought, with the seal on it, shows at their place. No other buyer counts here.
+pub(crate) fn count_homes(
+    world: &mut WorldState,
+    db: &GameDatabase,
+    buyer: Account,
+    (good, units): (i32, i64),
+    mark: Option<LotMark>,
+) {
+    if let Account::Households(node) = buyer.canonical(world) {
+        let named = is_named(world, mark);
+        count(world, db, Host::Place(node), good, units, named);
+    }
+}
+
+/// Books a sale of units under one seal, or under none.
+pub(crate) fn record_shown_goods(
+    world: &mut WorldState,
+    db: &GameDatabase,
+    goods: GoodsRecord,
+    mark: Option<LotMark>,
+) {
+    record_goods(world, goods);
+    count_homes(world, db, goods.buyer, (goods.good, goods.qty), mark);
 }
 
 /// What the host shows now; of a place, all its households together.
@@ -237,14 +268,27 @@ pub fn figure(world: &WorldState, services: &Services, host: Host) -> i64 {
 }
 
 fn treasure_part(world: &WorldState, services: &Services, host: Host) -> i64 {
-    let holder = match host {
-        Host::House(node) => Holder::Noble(node),
-        Host::Place(node) => Holder::Households(node),
+    let db = &services.database;
+    let kept = |holder| i128::from(base_worth(world, db, holder));
+    let worth = match host {
+        Host::House(node) => {
+            let crown = crown_of(services, node).map_or(0, kept);
+            kept(Holder::Noble(node)) + crown
+        }
+        Host::Place(node) => kept(Holder::Households(node)),
         Host::Owner(_) | Host::Player(_) => return 0,
     };
-    let db = &services.database;
-    let part = i128::from(db.config.splendour.treasure_permille);
-    nearest(i128::from(base_worth(world, db, holder)) * part, 1000)
+    nearest(
+        worth * i128::from(db.config.splendour.treasure_permille),
+        1000,
+    )
+}
+
+/// The crown of the king whose house is at the node of a nation.
+fn crown_of(services: &Services, node: i32) -> Option<Holder> {
+    let nodes = services.get::<NodeTable>();
+    let is_king = nodes.level_of(node) == WorldLevel::Nation;
+    is_king.then(|| Holder::Crown(services.get::<NodeBanks>().nation_index(nodes, node)))
 }
 
 /// After the week's last sale.

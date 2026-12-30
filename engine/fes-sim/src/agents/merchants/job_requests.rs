@@ -469,6 +469,7 @@ impl DetailedJob<'_> {
         let continent = self.carriage_currency(seller);
         self.note_inventory_sale_cost(seller, buyer, continent, lot.basis);
         self.goods(seller, buyer, good, units, value);
+        self.note_home_goods(buyer, good, lot);
     }
 
     /// How much of a delivery the shelf of a town has room for.

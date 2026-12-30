@@ -20,6 +20,7 @@ use super::needs::refresh_needs;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
+use crate::agents::cargo::CargoLot;
 use crate::agents::discontent::Discontent;
 use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::custody;
@@ -30,6 +31,7 @@ use crate::agents::private_banks::resolution::resting;
 use crate::agents::regional_guilds::names::law::NameLaw;
 use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::agents::requests::Request;
+use crate::agents::splendour::count_homes;
 use crate::agents::travel_costs::TravelCosts;
 use crate::agents::trip_insurance::GuildOffers;
 use crate::agents::{
@@ -488,8 +490,10 @@ impl MerchantSystem {
         let mark = ctx.world.probe().timer();
         let arrivals = std::mem::take(&mut state.supply_arrivals);
         let teller = std::mem::take(&mut state.teller);
+        let home_goods = std::mem::take(&mut state.home_goods);
         state.restore(&mut ctx.world);
         teller.book(ctx);
+        show_home_goods(ctx, home_goods);
         ctx.world.probe().stop("merchants/restore_job_state", mark);
         ctx.timed("merchants/accept_supply_arrivals", |ctx| {
             crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)
@@ -519,6 +523,14 @@ impl MerchantSystem {
         go_bankrupt_all(ctx, bankrupt.map(|(row, cause)| (row as usize, cause)));
         self.record_trip_stats(ctx);
         ctx.world.probe().stop("merchants/bankruptcies", mark);
+    }
+}
+
+fn show_home_goods(ctx: &mut SimContext, goods: Vec<(Account, i32, CargoLot)>) {
+    let db = &ctx.services.database;
+    for (buyer, good, lot) in goods {
+        let bought = (good, i64::from(lot.units));
+        count_homes(&mut ctx.world, db, buyer, bought, lot.mark);
     }
 }
 

@@ -10,6 +10,7 @@ use crate::agents::intermediation::agency;
 use crate::agents::purses_systems::{settle_sales, Taxed};
 use crate::agents::regional_guilds::books::GuildBooks;
 use crate::agents::regional_guilds::guild_region;
+use crate::agents::regional_guilds::names::is_named;
 use crate::agents::regional_guilds::types::{craft_style, CLOSED};
 use crate::context::{Services, SimContext};
 use crate::stats::Account;
@@ -260,7 +261,9 @@ impl Shoppers {
         let markets = world.get_mut::<MarketStore>();
         let lot = markets.clip_fill(cell, lot, units as i32);
         assert!(markets.consume_owned(cell, &[lot]));
+        let good = markets.cell_good[cell];
         let value = asked.worth(units);
+        let named = is_named(world, lot.mark);
         let sale = ConsumptionSale {
             sequence: lot.sequence,
             agency: lot.agency,
@@ -269,9 +272,10 @@ impl Shoppers {
             buyer: market as i32,
             seller: lot.owner,
             market: market as i32,
-            good: markets.cell_good[cell],
+            good,
             quantity: units,
             value,
+            named,
             exchange,
         };
         let cash = world.get_mut::<HouseholdCash>();

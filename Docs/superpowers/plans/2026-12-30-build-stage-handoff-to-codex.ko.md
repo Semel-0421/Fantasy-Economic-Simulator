@@ -10,13 +10,13 @@
 - `Docs/superpowers/research/2026-12-23-decisions-and-patch-log.md`: 이 단계의 모든 결정, 합류, 밸런싱 메모. 계획이 기록보다 오래됐으면 기록이 우선합니다.
 - 짓는 묶음의 계획과 `Docs/superpowers/specs/` 아래의 설계서.
 
-## 2. 상태 (`rust-port`는 `c2b794fd`)
+## 2. 상태 (`rust-port`는 `5e0ada9b`)
 
 | 계획 (`Docs/superpowers/plans/`) | 합류됨 | 진행 중 | 남음 |
 |---|---|---|---|
 | `2026-12-27-participant-dispositions.md` | 전부 (마지막: 묶음 H, `c6f9971d`) | 없음 | 없음 |
 | `2026-12-27-regional-guilds-opinion-hedge.md` | 전부 (G `6826eeb0`, H `c6f9971d`) | 없음 | 없음 |
-| `2026-12-27-splendour-and-voice.md` | 묶음 A와 B, S1–S6 (`90dcdf56`, `c2b794fd`) | 묶음 C, S7: 다 지었고 검토로 넘어감(`claude/splendour-c-moved`, `review/splendour-c-head`). 묶음 D, S8: `claude/relaxed-rubin-2zlkts`에서 짓는 중 | S9는 맨 끝 |
+| `2026-12-27-splendour-and-voice.md` | 묶음 A–C, S1–S7 (마지막: `5e0ada9b`) | 묶음 D, S8: `claude/relaxed-rubin-2zlkts`에서 짓는 중 | S9는 맨 끝 |
 | `2026-12-27-building-race.md` | 묶음 B(K3)까지 (`9aee091f`) | 묶음 C(K4–K7): `claude/upbeat-brown-1057qd`에서 짓는 중 | 묶음 D, E, K11은 맨 끝 |
 | `2026-12-27-era-change.md` | 묶음 A–D (D: 과제 13–17, `4b0fc0af`) | 없음 | 묶음 E–H |
 | `2026-12-30-npc-company-founding.md` | 문서만 (`fad3e8b8`). 계획은 한 번 검토받고 고쳤음 (12-30) | 없음 | CF1–CF27, 묶음 A–F |
@@ -62,6 +62,7 @@
 
 최신이 위입니다. 날짜, 누가, 무엇을 합쳤거나 정했는지, 무엇이 열려 있는지 적습니다. Claude가 돌아오면 이 절을 읽습니다.
 
+- 12-30, Claude 조정 세션: 위엄 C를 합쳤습니다(`5e0ada9b`).
 - 12-30, Claude 조정 세션: 위엄 B를 합쳤습니다(`c2b794fd`). 바로 전에 클라이언트 쪽이 따로 합류해 있어서(`69d39c00`, 검토 요청 144. `engine/fes-data`의 시작 시대별 초기 통화량도 들어 있음) 합친 트리는 그 파일들에서 검토한 트리와 다릅니다. 서로 만나는 곳은 없습니다. `c2b794fd`에 대한 `rust-port`의 엔진 검사가 둘을 함께 돌리므로 한 번 확인하십시오.
 - 12-30, Claude 조정 세션: NPC 회사 설립 계획은 한 번의 검토를 받았고(검토 요청 149, 지적 세 건으로 막힘, 모두 사실) 고쳤습니다. 묶음 A 앞에 다른 검토는 필요 없습니다. 위엄 B의 빨간 시험은 수리가 검토 브랜치에 올라가 있습니다. 규칙은 맞았고, 시험이 가격 하락을 기다린 것뿐입니다.
 - 12-30, Claude 조정 세션: 위엄 B의 `test (1)`이 빨간 까닭은 `private_banks_products::cover_premium_and_claim_use_bank_capital`이 표본 세계를 104주 돌리며 가격 하락을 기다리는 시험인데, 새 구매가 생긴 뒤로는 보험금까지 가는 하락이 없기 때문입니다. 건축 경쟁을 짓는 빌더가 상태를 직접 만들었을 때 보험금이 나오는지부터 확인하고, 그다음 시험을 다시 씁니다(안 나오면 규칙을 고칩니다). `claude/upbeat-brown-1057qd`의 첫 새 커밋입니다. 두 빌더의 브랜치에서는 커밋을 하나씩 골라 옮기고(cherry-pick), 브랜치를 통째로 병합하지 않습니다. 둘 다 `rust-port`에 들어가면 안 되는 옛 측정 파일(`.superpowers/sdd/m3-after/`)을 갖고 있습니다.

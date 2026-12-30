@@ -820,6 +820,12 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Decision 12-30, sub-session] A royalty counts among a year's costs of a firm,** since it is a fee. The two packages were built side by side, so neither plan says it.
 - **[Balancing] Notes.** In the first week after a faster pace a place may spend more than that week's spare part, but never coins it does not hold. At a faster pace a rich town buys up to twice as many fine goods, a town without spare coins none more.
 
+#### Splendour, package C: the voice
+
+- **[Join 12-30] Splendour package C (S7) is in `rust-port` as `5e0ada9b`.** In the yearly review of the policies a pot worth 30 percent of all influence counted so far is shared out among those who showed splendour in the last four quarters, each by what it showed. Houses and the king speak by their type of rule, the owner of a firm and the player by their trade; the king's own weight is taken after it. Where nobody shines nothing changes. Reviewed on pull request 150 by Gemini: passed in one round without a finding. Engine check: 4601 tests green, slowest part 10 minutes 2 seconds.
+- **[Decision 12-30, builder]** A firm with splendour in a nation where it holds nothing abstains: its part only makes the whole larger. The player speaks in each nation where he showed, by what his company holds there. What a group weighs at home (`last_group_influence`) now includes its part.
+- **[Balancing] Notes.** Where anybody shines a policy needs 1.3 times the net push of before. A king with all the splendour of the nation stops at step 4. A nation with one splendid house hands it the whole pot, however little it showed. How far the steps move in a large world is not measured.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

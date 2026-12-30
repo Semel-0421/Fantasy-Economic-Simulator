@@ -75,7 +75,7 @@ impl DetailedJob<'_> {
         }
         let part = lot.allocate(units as i32);
         if matches!(q.poster, Poster::Town(_)) {
-            self.consign_to_town(q.node, good, &[part]);
+            self.hand_to_town(q.node, good, &[part]);
         }
         let coins = self.s.board.deliver_open(r, units);
         let value = self.pay_seller(q, owner, coins);

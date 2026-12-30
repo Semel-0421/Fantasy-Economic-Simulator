@@ -1,5 +1,6 @@
 use super::saved::{ManifestItem, Move, Relocations};
 use crate::agents::intermediation::partnership::week::convert_accounts;
+use crate::agents::splendour::owners::convert_costs;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::settlement::exchange::{
     ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
@@ -241,6 +242,7 @@ pub(super) fn complete(ctx: &mut SimContext, group: i32, movement: &Move) -> boo
             .collect();
         let rate = (settlement.rate, settlement.pair.1);
         convert_accounts(&mut ctx.world, group, rate, &fees);
+        convert_costs(&mut ctx.world, group, settlement.rate);
     }
     true
 }

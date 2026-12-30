@@ -2,9 +2,13 @@
 //! not change during the pass worked out once. Nothing here outlives the pass or is shared with
 //! another stage.
 use super::{wholesale_retail, RetailPrice, RetailProjection, RetailQueue};
+use crate::agents::splendour::{place_pace, shows};
 use crate::context::{Services, SimContext};
-use crate::economy::pricing::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
+use crate::economy::pricing::demand::{
+    cell_base, weekly_memo, CurveMemo, DemandParams, WeeklyWish,
+};
 use crate::economy::pricing::fresh::FreshGroups;
+use crate::economy::pricing::luxury::{luxury_weights, LuxuryWeights};
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::probe::Counter;
@@ -555,6 +559,15 @@ impl<'a> RetailScratch<'a> {
     }
 }
 
+#[cfg(feature = "testing")]
+impl RetailScratch<'_> {
+    pub(crate) fn wish(&mut self, ctx: &SimContext, node: usize, cell: usize) -> WeeklyWish {
+        let cols = OrderCols::of(&ctx.world, &ctx.services);
+        self.demand
+            .wish(&ctx.world, &ctx.services, cols, node, cell)
+    }
+}
+
 #[cfg(test)]
 impl RetailScratch<'_> {
     /// Orders answered from the pass instead of being worked out again.
@@ -587,7 +600,7 @@ struct NodeDemand {
     level_weight: i64,
     price_index: i64,
     necessity_weight: i64,
-    luxury_weight: i64,
+    luxury_weight: LuxuryWeights,
     necessity_budget: i64,
     luxury_budget: i64,
 }
@@ -599,23 +612,13 @@ impl NodeDemand {
         let nodes = services.get::<NodeTable>();
         let level = usize::from(nodes.level[node]);
         let population = world.get::<HouseholdState>();
-        let weekly_income = Fx::mul_int_clamped(
-            population.population[node],
-            population.income_per_head[node],
-        );
-        let wealth = cash.luxury_wealth_mul(
-            node,
-            weekly_income,
-            config.luxury_wealth_per_year.raw(),
-            config.luxury_wealth_cap.raw(),
-        );
+        let pace = place_pace(world, node);
         Self {
             level_weight: config.level_demand_weight[level].raw(),
             price_index: world.get::<CurrencyState>().price_index[nodes.continent[node] as usize]
                 .raw(),
             necessity_weight: population.necessity_weight(node, level, config).raw(),
-            luxury_weight: (population.luxury_weight(node, level, config) * Fx::from_raw(wealth))
-                .raw(),
+            luxury_weight: luxury_weights(cash, population, node, level, pace, config),
             necessity_budget: cash.necessity_budget_factor(
                 node,
                 config.household_budget_weeks,
@@ -691,22 +694,20 @@ impl NodeDemands<'_> {
         order
     }
 
-    /// `weekly_order` with the node's part taken from the pass.
-    fn work_out(
+    /// `weekly_wish` with the node's part taken from the pass.
+    fn wish(
         &mut self,
         world: &WorldState,
         services: &Services,
         cols: OrderCols<'_>,
         node: usize,
         cell: usize,
-        buyer: Account,
-    ) -> (i64, i64, i64) {
+    ) -> WeeklyWish {
         let terms = *self.terms[node].get_or_insert_with(|| NodeDemand::of(world, services, node));
-        self.worked += u64::from(cfg!(feature = "probe"));
         let OrderCols {
             markets,
-            cash,
             flows: modifiers,
+            ..
         } = cols;
         let config = &services.database.config;
         let good = markets.cell_good[cell] as usize;
@@ -726,7 +727,7 @@ impl NodeDemands<'_> {
         );
         let groups = world.get::<FreshGroups>();
         let grouped = groups.wish(cell, &self.params, Some(self.curve), markets.price[cell]);
-        let wish = grouped.unwrap_or_else(|| {
+        grouped.unwrap_or_else(|| {
             weekly_memo(
                 &self.params,
                 self.curve,
@@ -735,9 +736,27 @@ impl NodeDemands<'_> {
                 anchor,
                 luxury_share(config, &services.database.goods[good]).raw(),
                 terms.necessity_weight,
-                terms.luxury_weight,
+                terms
+                    .luxury_weight
+                    .of(shows(&services.database, good as i32)),
             )
-        });
+        })
+    }
+
+    /// `weekly_order` with the node's part taken from the pass.
+    fn work_out(
+        &mut self,
+        world: &WorldState,
+        services: &Services,
+        cols: OrderCols<'_>,
+        node: usize,
+        cell: usize,
+        buyer: Account,
+    ) -> (i64, i64, i64) {
+        let wish = self.wish(world, services, cols, node, cell);
+        let terms = *self.terms[node].get_or_insert_with(|| NodeDemand::of(world, services, node));
+        self.worked += u64::from(cfg!(feature = "probe"));
+        let OrderCols { markets, cash, .. } = cols;
         let home = i64::from(cash.home_grown[cell]).min(wish.met).max(0);
         let owned = i64::from(markets.owned_by(cell, buyer))
             .min(wish.units - home)

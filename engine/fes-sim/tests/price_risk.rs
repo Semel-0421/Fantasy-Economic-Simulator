@@ -23,7 +23,7 @@ pub(crate) const PRICE: i32 = 300;
 const THERE: i32 = 320;
 const REWARD: i64 = 317;
 /// A wild market: with the weeks of any trip the chance is the most there is.
-const WILD: i64 = 500;
+pub(crate) const WILD: i64 = 500;
 
 const FREE_ROADS: [&str; 15] = [
     "merchants.judge_hops,1",
@@ -178,6 +178,26 @@ impl Road {
         let done = MerchantSystem::default().execute(self.sim.context_mut());
         done.expect("a week of the merchants");
         assert_eq!(coin_gap(&self.sim), self.gap, "coins stay");
+    }
+
+    /// The good is worth `price` in every market from now on. What `account` holds before the
+    /// week in which the merchant sells its load.
+    pub(crate) fn weeks_to_the_sale(&mut self, price: i32, account: Account) -> i64 {
+        let good = self.good;
+        for _ in 0..12 {
+            let markets = self.world().get_mut::<MarketStore>();
+            let cells = markets.cell_good.iter().zip(&mut markets.price);
+            for (_, at) in cells.filter(|(of, _)| **of == good) {
+                *at = price;
+            }
+            let before = account.spendable(self.sim.world()).expect("an account");
+            self.sim.context_mut().clock_mut().turn += 1;
+            self.go();
+            if self.sim.world().get::<AgentTable>().load_cost[self.merchant] == 0 {
+                return before;
+            }
+        }
+        panic!("the merchant does not sell");
     }
 
     /// Whether the merchant leaves with the order; else it buys the free load.

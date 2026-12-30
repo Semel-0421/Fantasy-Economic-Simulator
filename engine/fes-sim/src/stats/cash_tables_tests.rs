@@ -171,6 +171,7 @@ fn the_merchant_exit_kinds_survive_a_save() {
         (55, SiteGoods),
         (56, MakersPart),
         (57, Royalty),
+        (58, OwnerConsumption),
     ] {
         let mut writer = fes_core::io::DotNetWriter::new(Vec::new());
         crate::stats::write_kind_code(kind, &mut writer);

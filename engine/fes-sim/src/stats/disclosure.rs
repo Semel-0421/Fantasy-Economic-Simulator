@@ -502,9 +502,16 @@ fn add_credit_balances(
     }
 }
 
+/// How goods are paid for.
+pub(super) const SALES: [TransferKind; 4] = [
+    TransferKind::Purchase,
+    TransferKind::MetalPurchase,
+    TransferKind::SiteGoods,
+    TransferKind::OwnerConsumption,
+];
+
 fn sales(income: &NodeFlows) -> i64 {
-    use TransferKind::{MetalPurchase, Purchase, SiteGoods};
-    [Purchase, MetalPurchase, SiteGoods]
+    SALES
         .iter()
         .filter_map(|kind| income.cash_received.get(kind))
         .sum::<i64>()

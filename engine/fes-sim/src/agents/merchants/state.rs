@@ -9,10 +9,29 @@ use crate::agents::requests::RequestBoard;
 use crate::agents::sites::orders::receive;
 use crate::agents::{BankState, CargoTable, DevelopmentState, GroupTable, InputStore};
 use crate::economy::settlement::exchange::ExchangeBudget;
+use crate::economy::treasure::{keep, Holder};
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::stats::{Account, Record};
 use crate::world::WorldState;
 use std::mem::take;
+
+/// What requests brought during the job, for all who take it after the job.
+fn end_deliveries(
+    world: &mut WorldState,
+    shelves: Vec<(usize, i64, i64)>,
+    treasure: Vec<(i32, i32, i64)>,
+    sites: Vec<(i32, i32, i64)>,
+) {
+    for (cell, old, put) in shelves {
+        world.loss_evidence.consign_bought(cell, old, put);
+    }
+    for (node, good, units) in treasure {
+        keep(world, Holder::Households(node), good, units);
+    }
+    for (site, good, units) in sites {
+        assert_eq!(receive(world, site, good, units), units);
+    }
+}
 
 /// R-43: carriage contracts listed in a supply row's dispatch schedule.
 fn supply_legs(world: &WorldState) -> std::collections::BTreeMap<i32, bool> {
@@ -207,12 +226,12 @@ impl JobState {
                 .merchant_freight
                 .record(turn, source, destination, good, units);
         }
-        for (cell, old, put) in s.town_deliveries {
-            world.loss_evidence.consign_bought(cell, old, put);
-        }
-        for (site, good, units) in s.site_deliveries {
-            assert_eq!(receive(world, site, good, units), units);
-        }
+        end_deliveries(
+            world,
+            s.town_deliveries,
+            s.treasure_deliveries,
+            s.site_deliveries,
+        );
         for (key, lot) in s.cargo_losses {
             // V37, V48: a stolen lot releases its company-tax cost in the week of loss.
             crate::agents::intermediation::tax_books::record_carrying_loss(

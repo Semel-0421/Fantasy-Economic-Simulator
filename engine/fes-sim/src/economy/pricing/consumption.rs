@@ -3,6 +3,7 @@
 //! order).
 use super::demand::{cell_base, weekly_memo, CurveMemo, DemandParams};
 use super::foreign::{MarketExchange, SupplyDraft};
+use super::luxury::LuxuryWeights;
 use crate::economy::markets::{CellTitles, MODIFIER_TARGETS};
 use crate::economy::treasure::metal_content;
 use crate::economy::{HouseholdCash, MarketStore};
@@ -25,11 +26,13 @@ pub struct Scratch<'a> {
     /// Per node: currency price index of its continent (raw Q16).
     pub anchor_mul: Vec<i64>,
     pub necessity_weight: Vec<i64>,
-    pub luxury_weight: Vec<i64>,
+    pub luxury_weight: Vec<LuxuryWeights>,
     pub budget: Vec<i64>,
     pub luxury_budget: Vec<i64>,
     /// Per good: how far it is bought like a luxury (raw Q16).
     pub good_luxury_share: Vec<i64>,
+    /// Per good: whether it shows.
+    pub good_shows: Vec<bool>,
     /// Per level demand weight (raw Q16).
     pub level_weight: Vec<i64>,
     /// `MarketFlows::multipliers`.
@@ -304,7 +307,7 @@ impl Scratch<'_> {
     }
 
     /// Demand of a good on its own, whatever group it is in.
-    pub(super) fn own_wish(
+    pub(crate) fn own_wish(
         &self,
         market: usize,
         good: usize,
@@ -330,7 +333,7 @@ impl Scratch<'_> {
             anchor,
             self.good_luxury_share[good],
             self.necessity_weight[market],
-            self.luxury_weight[market],
+            self.luxury_weight[market].of(self.good_shows[good]),
         )
     }
 

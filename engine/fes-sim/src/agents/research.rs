@@ -1,12 +1,13 @@
 //! Section `agents.research`: what each nation has found out, who works on the rest, and who may
 //! use it (era change R1 to R13). In code a node of the tree is a `tech`, since a node is a place.
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
+use crate::agents::private_banks::postal::nation_at;
 use crate::agents::state_projects::is_mine;
 use crate::agents::GroupTable;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
-use crate::world::{Component, NodeTable, WorldState};
+use crate::world::{Component, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::config::ResearchRules;
 use fes_data::database::GameDatabase;
@@ -90,12 +91,13 @@ impl Component for Research {
     }
 }
 
-/// Refuses a loaded section that names a group, a place or a node the world does not have.
+/// Refuses a loaded section that names a group or a node the world does not have, or a house outside
+/// every nation.
 pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let Some(research) = ctx.world.try_get::<Research>() else {
         return Ok(());
     };
-    let (db, nodes) = (&ctx.services.database, ctx.services.get::<NodeTable>());
+    let db = &ctx.services.database;
     let groups = ctx.world.get::<GroupTable>().count() as i32;
     let is_sound = |(&(owner, _), house): (&(i32, u8), &House)| {
         let aim = house.project.as_ref().map(|project| project.aim);
@@ -103,7 +105,7 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
             Some(Aim::Node(tech)) => usize::from(tech) < db.techs().len(),
             _ => true,
         };
-        known && owner < groups && (house.node as usize) < nodes.count()
+        known && owner < groups && nation_at(&ctx.world, house.node) >= 0
     };
     let is_sound = research.tree.last_group() < groups
         && research.houses.rows.iter().all(is_sound)

@@ -10,6 +10,7 @@ use crate::agents::sites::orders::receive;
 use crate::agents::FacilityTable;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::{consign_sovereign, is_sovereign, InventoryBasis, LotMark};
+use crate::economy::treasure::{keep, Holder, Treasure};
 use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::stats::{transfer_from_buffer, Account, Record, TransferKind};
@@ -183,8 +184,8 @@ pub struct Delivery {
 }
 
 /// Delivers `qty` units of request `r`: the goods go to the poster (a facility's input store, a
-/// site; a town's goods go to its market's stock) and the escrow pays
-/// out. The caller pays `coins` on by `pay_seller`. Units a full store refuses are not
+/// site; a town's goods go to its market's stock, treasure to what its households keep) and the
+/// escrow pays out. The caller pays `coins` on by `pay_seller`. Units a full store refuses are not
 /// taken from the request: they stay open and `overflow` tells the caller to keep them.
 pub fn deliver_to_poster(world: &mut WorldState, r: usize, qty: i64) -> Delivery {
     deliver_lots(world, r, qty, |_, units| vec![(units, None)])
@@ -237,6 +238,7 @@ pub(super) fn deliver_lots(
 pub(super) fn room(world: &WorldState, q: &Request, good: i32) -> i64 {
     match q.poster {
         Poster::Facility(f) => world.get::<InputStore>().room_under(f as usize, q.good),
+        Poster::Town(_) if world.get::<Treasure>().has(good) => q.outstanding(),
         Poster::Town(node) => {
             let markets = world.get::<MarketStore>();
             let cell = markets.try_find_cell(node as usize, good);
@@ -258,6 +260,9 @@ pub(super) fn hand_over(world: &mut WorldState, q: &Request, good: i32, lot: Inp
             let store = world.get_mut::<InputStore>();
             let spill = store.add_lot_under(f as usize, (q.good, good), lot);
             assert_eq!(spill, 0);
+        }
+        Poster::Town(node) if world.get::<Treasure>().has(good) => {
+            keep(world, Holder::Households(node), good, units);
         }
         Poster::Town(node) => {
             let owner = Account::Households(world.household_account_node(node));
@@ -309,9 +314,36 @@ fn consign_landed(
     flight.unload(i64::from(units));
 }
 
+/// Puts a landed flight where its poster keeps it, if that is no shelf: the node and the units.
+fn take_in(world: &mut WorldState, flight: &Flight) -> (i32, i64) {
+    let (node, good, qty) = (flight.node, flight.good, flight.qty);
+    match flight.poster {
+        Poster::Facility(f) if (f as usize) < world.get::<FacilityTable>().count() => {
+            let node = world.get::<FacilityTable>().node[f as usize];
+            let lot = InputLot {
+                units: qty,
+                basis: flight.basis,
+                regional: flight.regional,
+                mark: flight.mark,
+            };
+            let store = world.get_mut::<InputStore>();
+            (
+                node,
+                qty - store.add_lot_under(f as usize, (good, good), lot),
+            )
+        }
+        Poster::Site(site) => (node, receive(world, site, good, qty)),
+        Poster::Town(town) if world.get::<Treasure>().has(good) => {
+            keep(world, Holder::Households(town), good, qty);
+            (node, qty)
+        }
+        Poster::Facility(_) | Poster::Town(_) => (node, 0),
+    }
+}
+
 /// Lands the flights due by `turn` (aggregate fills, spec 6.5). The escrow paid for the units when
 /// they set off, so nothing is paid here. The goods go to the poster as a delivery would: a
-/// facility's input store, a site or a town's market stock, also when the request was closed on the
+/// facility's input store, a site, the treasure or the market stock of a town, also when the request was closed on the
 /// way (the poster paid for them). What the poster cannot take, and all of it when the site is gone,
 /// goes into the market of its node, or back into the source market when the node has no cell for
 /// the good: no goods vanish.
@@ -320,31 +352,11 @@ pub fn land_flights(ctx: &mut SimContext, turn: i32) {
     world.freight_evidence.observe_week(turn);
     for mut flight in world.get_mut::<RequestBoard>().take_arrived(turn) {
         let world = &mut ctx.world;
-        if let Poster::Facility(f) = flight.poster {
-            if (f as usize) < world.get::<FacilityTable>().count() {
-                let node = world.get::<FacilityTable>().node[f as usize];
-                let lot = InputLot {
-                    units: flight.qty,
-                    basis: flight.basis,
-                    regional: flight.regional,
-                    mark: flight.mark,
-                };
-                let store = world.get_mut::<InputStore>();
-                let left = store.add_lot_under(f as usize, (flight.good, flight.good), lot);
-                let units = flight.qty - left;
-                world
-                    .freight_evidence
-                    .record(turn, flight.source, node, flight.good, units);
-                flight.unload(units);
-            }
-        }
-        if let Poster::Site(site) = flight.poster {
-            let units = receive(world, site, flight.good, flight.qty);
-            world
-                .freight_evidence
-                .record(turn, flight.source, flight.node, flight.good, units);
-            flight.unload(units);
-        }
+        let (node, units) = take_in(world, &flight);
+        world
+            .freight_evidence
+            .record(turn, flight.source, node, flight.good, units);
+        flight.unload(units);
         let owner = match flight.poster {
             Poster::Town(n) => Account::Households(world.household_account_node(n)),
             _ => poster_account(world, flight.poster, -1),

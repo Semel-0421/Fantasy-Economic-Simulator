@@ -1,4 +1,5 @@
 //! Joint-stock companies. A share names its issuer and its owner (NC22).
+pub(crate) mod trade;
 use super::{ends, entry, money, Companies, CompanyKind, CompanyState};
 use crate::agents::asset_prices::{self, holder_nation, Refs, PLAYER_HOLDER};
 use crate::agents::bond_desk::group_holder;
@@ -9,11 +10,11 @@ use crate::agents::investing::holder_purse;
 use crate::agents::private_banks::fund::{fund_bank, worth_of, FundTable, FundUnits};
 use crate::agents::private_banks::term::TermDeposits;
 use crate::agents::share_capital::{facility_debt, pay_share_holder};
+use crate::agents::share_income::{close, Holding};
 use crate::agents::{
     AgentTable, AssetMarkets, BankState, BondTable, FacilityTable, GroupTable, NobleState,
     PurseState, ShareTable,
 };
-use crate::context::Services;
 use crate::economy::fiscal::Fiscal;
 use crate::stats::{Account, TransferKind};
 use crate::world::WorldState;
@@ -29,12 +30,45 @@ crate::agents::columns::native_table! {
         holder:i32,
         count:i64,
         since:i32,
+        inherited:u8,
     }
 }
 
 impl CompanyShareTable {
     fn row(&self, company: i32, holder: i32) -> Option<usize> {
         (0..self.count()).find(|&r| self.company[r] == company && self.holder[r] == holder)
+    }
+
+    /// Only a founder is barred from a second company (NC3, NC14).
+    pub(crate) fn founders(&self) -> impl Iterator<Item = (i32, Account)> + '_ {
+        (0..self.count())
+            .filter(|&r| self.inherited[r] == 0 && self.since[r] < 0)
+            .filter_map(|r| Some((self.company[r], founder(self.holder[r])?)))
+    }
+    pub(crate) fn founded_by(&self, purse: Account) -> Option<i32> {
+        self.founders().find(|&(_, p)| p == purse).map(|(g, _)| g)
+    }
+
+    pub(crate) fn holdings(&self, holder: i32) -> impl Iterator<Item = (i32, i64)> + '_ {
+        (0..self.count())
+            .filter(move |&r| self.holder[r] == holder)
+            .map(|r| (self.company[r], self.count[r]))
+    }
+
+    pub(crate) fn move_to(&mut self, group: i32, from: i32, to: i32, n: i64) {
+        self.add(group, from, -n);
+        self.add(group, to, n);
+    }
+
+    pub(super) fn inherit(&mut self, group: i32, from: i32, to: i32, turn: i32) {
+        let n = self.held(group, from);
+        let fresh = self.held(group, to) == 0;
+        self.move_to(group, from, to, n);
+        if fresh {
+            let row = self.row(group, to).expect("inherited shares");
+            self.since[row] = turn;
+            self.inherited[row] = u8::from(turn < 0 && to >= 0);
+        }
     }
 
     pub fn held(&self, company: i32, holder: i32) -> i64 {
@@ -52,6 +86,7 @@ impl CompanyShareTable {
             self.holder.push(holder);
             self.count.push(count);
             self.since.push(-1);
+            self.inherited.push(0);
         }
     }
 
@@ -122,32 +157,28 @@ pub(super) fn valid(world: &WorldState, book: &Companies) -> bool {
         if n < 1 || !seen.insert((group, holder)) || !valid_holder(world, holder, table.since[r]) {
             return false;
         }
-        if let Some(purse) = founder(holder) {
-            if table.since[r] < 0 && !owners.insert(purse) {
-                return false;
-            }
+        if table.inherited[r] != 0 && (table.inherited[r] != 1 || holder < 0 || table.since[r] >= 0)
+        {
+            return false;
         }
         let Some(next) = sum.checked_add(n) else {
             return false;
         };
         *sum = next;
     }
-    totals
-        .into_iter()
-        .all(|(group, n)| book.get(group).is_some_and(|c| n == c.shares))
+    table.founders().all(|(_, owner)| owners.insert(owner))
+        && totals
+            .into_iter()
+            .all(|(group, n)| book.get(group).is_some_and(|c| n == c.shares))
 }
 
 pub(crate) fn joint(world: &WorldState, group: i32) -> bool {
     entry(world, group).is_some_and(|c| c.kind == CompanyKind::JointStock)
 }
 
-pub(crate) fn net_worth(world: &WorldState, services: &Services, group: i32) -> i64 {
+pub(crate) fn net_worth<'a>(world: &WorldState, services: impl Into<Refs<'a>>, group: i32) -> i64 {
     let g = group as usize;
-    let refs = Refs {
-        db: &services.database,
-        nodes: services.get(),
-        banks: services.get(),
-    };
+    let refs = services.into();
     let mut worth = world.get::<GroupTable>().cash[g];
     let works = world.get::<FacilityTable>();
     for f in 0..works.count() {
@@ -187,29 +218,52 @@ pub(crate) fn net_worth(world: &WorldState, services: &Services, group: i32) -> 
             }
         }
     }
-    worth - ends::owed(world, services, group)
+    worth - ends::owed(world, refs, group)
 }
 
-pub(crate) fn share_value(world: &WorldState, services: &Services, group: i32) -> i64 {
+pub(crate) fn share_value<'a>(
+    world: &WorldState,
+    services: impl Into<Refs<'a>>,
+    group: i32,
+) -> i64 {
     let Some(company) = entry(world, group).filter(|c| c.shares > 0) else {
         return 0;
     };
     net_worth(world, services, group).max(0) / company.shares
 }
 
-pub(crate) fn share_price(world: &WorldState, services: &Services, group: i32) -> Option<i64> {
+pub(crate) fn share_price<'a>(
+    world: &WorldState,
+    services: impl Into<Refs<'a>>,
+    group: i32,
+) -> Option<i64> {
     let company = entry(world, group)?;
     if company.kind != CompanyKind::JointStock || company.state != CompanyState::Open {
         return None;
     }
-    let seat = world.get::<GroupTable>().node[group as usize];
-    let nation = world.get::<PurseState>().node_float[seat as usize];
+    let nation = nation(world, group);
     let premium = world.get::<AssetMarkets>().nation_premium(nation);
     Some(
         premium
             .mul_int(share_value(world, services, group))
             .max(fes_data::money::LEAST_SHARE_PRICE),
     )
+}
+
+pub(crate) fn holdings(world: &WorldState, holder: i32) -> impl Iterator<Item = (i32, i64)> + '_ {
+    world
+        .try_get::<CompanyShareTable>()
+        .into_iter()
+        .flat_map(move |table| table.holdings(holder))
+}
+
+pub(crate) fn nation(world: &WorldState, group: i32) -> i32 {
+    let node = world.get::<GroupTable>().node[group as usize];
+    world.get::<PurseState>().node_float[node as usize]
+}
+
+pub(crate) fn book_price(world: &WorldState, r: Refs, group: i32) -> i64 {
+    share_price(world, r, group).unwrap_or_else(|| share_value(world, r, group))
 }
 
 pub(super) fn distribute(
@@ -221,8 +275,7 @@ pub(super) fn distribute(
 ) {
     let (holders, counts): (Vec<_>, Vec<_>) =
         world.get::<CompanyShareTable>().holders(group).unzip();
-    let node = world.get::<GroupTable>().node[group as usize];
-    let nation = world.get::<PurseState>().node_float[node as usize];
+    let nation = nation(world, group);
     let parts = if kind == TransferKind::Dividend {
         let total = entry(world, group).expect("issuer").shares;
         counts
@@ -238,11 +291,14 @@ pub(super) fn distribute(
         }
         split(coins, &counts)
     };
-    for (holder, part) in holders.into_iter().zip(parts) {
+    for ((holder, count), part) in holders.into_iter().zip(counts).zip(parts) {
         if let Some(purse) = founder(holder) {
             money::pay_owner(world, config, group, purse, part, kind);
         } else {
-            pay_share_holder(world, nation, (Account::Group(group), holder), part, kind);
+            let paid = pay_share_holder(world, nation, (Account::Group(group), holder), part, kind);
+            if holder == PLAYER_HOLDER && kind != TransferKind::Dividend {
+                close(world, Holding::Company(group), (count, count), paid, nation);
+            }
         }
     }
 }

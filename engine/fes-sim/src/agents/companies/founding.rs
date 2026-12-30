@@ -99,12 +99,8 @@ impl Candidates {
             );
         }
         if let Some(table) = world.try_get::<super::shares::CompanyShareTable>() {
-            all.occupied.extend(
-                table
-                    .holder
-                    .iter()
-                    .filter_map(|&h| super::shares::founder(h)),
-            );
+            all.occupied
+                .extend(table.founders().map(|(_, owner)| owner));
         }
         let houses = world.get::<NobleState>().houses(nodes);
         all.houses
@@ -290,8 +286,11 @@ pub(crate) fn stake_company(
     world
         .get_mut::<Companies>()
         .insert(group, Company::open(kind, members));
-    world
-        .group_statements
-        .record_founding(group as usize, cost, TransferKind::ShareIssue);
+    world.group_statements.record_founding(
+        group as usize,
+        cost,
+        TransferKind::ShareIssue,
+        kind == CompanyKind::JointStock,
+    );
     group
 }

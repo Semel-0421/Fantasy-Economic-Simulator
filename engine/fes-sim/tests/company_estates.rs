@@ -330,3 +330,125 @@ fn each_stake_expires_in_its_own_week_and_a_family_in_another_company_is_skipped
     assert_eq!(c.members(first), [inherited(c.owner)]);
     assert_saved_and_loaded(&c.sim);
 }
+
+use fes_sim::agents::asset_prices::households_holder;
+use fes_sim::agents::companies::shares::{merchant_holder as stock_holder, CompanyShareTable};
+use fes_sim::agents::credit::BondOffers;
+use fes_sim::agents::intermediation::partnership::StakeForm;
+use fes_sim::agents::PurseState;
+
+impl Case {
+    fn stock(&mut self) -> i32 {
+        let company = plant(
+            &mut self.sim,
+            self.home,
+            Plant {
+                kind: CompanyKind::JointStock,
+                cash: 20_000,
+                ..Plant::default()
+            },
+        );
+        let world = &mut self.sim.context_mut().world;
+        let entry = entry_mut(world, company);
+        entry.form = StakeForm::Traded;
+        entry.shares = 200;
+        world
+            .get_mut::<CompanyShareTable>()
+            .add(company, stock_holder(self.row), 200);
+        company
+    }
+
+    fn no_bids(&mut self, turn: i32) {
+        let ctx = self.sim.context_mut();
+        let conf = &ctx.services.database.config.clone();
+        let offers = ctx.services.get_mut::<BondOffers>();
+        fes_sim::agents::bond_desk::offers_of(offers, &ctx.world, conf, turn);
+        offers.houses.fill(0);
+        self.week(turn);
+    }
+}
+
+#[test]
+fn an_estate_with_200_shares_and_no_buyer_lives_on_and_passes_on_the_dividend() {
+    let mut c = Case::new(KIND_PRIVATE_ENTERPRISE);
+    let upkeep = c.group(KIND_COMPANY);
+    let company = c.stock();
+    c.owes(DebtKind::OwnUpkeep, upkeep, 30);
+    c.settle();
+    let table = c.sim.world().get::<CompanyShareTable>();
+    let estate = table.holder[0];
+    assert_eq!(table.since, [WEEK]);
+    assert_eq!(
+        c.sim.world().get::<GroupTable>().kind[estate as usize],
+        KIND_MERCHANT_ESTATE
+    );
+    c.no_bids(WEEK + 1);
+    c.sim = saved_and_loaded(&c.sim);
+    c.dividend(company, 60, Account::Group(estate));
+    c.no_bids(WEEK + 2);
+    assert_eq!(Account::Group(upkeep).spendable(c.sim.world()), Some(30));
+    assert_eq!(
+        c.sim
+            .world()
+            .get::<CompanyShareTable>()
+            .held(company, c.owner),
+        200
+    );
+    assert_saved_and_loaded(&c.sim);
+}
+
+#[test]
+fn unsold_shares_of_an_estate_go_to_the_family_or_the_households() {
+    for kind in [KIND_PRIVATE_ENTERPRISE, KIND_COMPANY] {
+        let mut c = Case::new(kind);
+        let group = c.stock();
+        let nation = c.sim.world().get::<PurseState>().node_float[c.home as usize];
+        let heir = if kind == KIND_PRIVATE_ENTERPRISE {
+            plant(
+                &mut c.sim,
+                c.home,
+                Plant {
+                    members: vec![(Account::Group(c.owner), 50, Limited)],
+                    ..Plant::default()
+                },
+            );
+            c.owner
+        } else {
+            households_holder(nation)
+        };
+        c.settle();
+        assert_eq!(
+            c.sim.world().get::<CompanyShareTable>().held(group, heir),
+            200
+        );
+        assert_saved_and_loaded(&c.sim);
+    }
+}
+
+#[test]
+fn an_estate_sells_only_what_the_households_can_pay_for() {
+    let mut c = Case::new(KIND_PRIVATE_ENTERPRISE);
+    let upkeep = c.group(KIND_COMPANY);
+    let group = c.stock();
+    c.owes(DebtKind::OwnUpkeep, upkeep, 50_000);
+    c.settle();
+    let price = fes_sim::testing::companies::share_values(c.sim.context(), group)
+        .1
+        .unwrap();
+    let estate = c.sim.world().get::<CompanyShareTable>().holder[0];
+    let ctx = c.sim.context_mut();
+    let conf = &ctx.services.database.config.clone();
+    let offers = ctx.services.get_mut::<BondOffers>();
+    fes_sim::agents::bond_desk::offers_of(offers, &ctx.world, conf, WEEK + 1);
+    offers.houses.fill(0);
+    offers.houses[c.home as usize] = price * 3 + 1;
+    c.week(WEEK + 1);
+    assert_eq!(
+        c.sim.world().get::<CompanyShareTable>().held(group, estate),
+        197
+    );
+    assert_eq!(
+        Account::Group(upkeep).spendable(c.sim.world()),
+        Some(3 * price)
+    );
+}

@@ -82,6 +82,21 @@ pub(crate) fn sell_holdings(
         let holder = (seller.share_holder, seller.account);
         raised += sell_shares_of(world, offers, r, turn, f as usize, holder, wanted, 1).coins();
     }
+    if raised < need {
+        use crate::agents::companies::shares;
+        let held: Vec<_> = shares::holdings(world, seller.share_holder).collect();
+        for (group, n) in held {
+            if raised >= need {
+                break;
+            }
+            let Some(price) = shares::share_price(world, r, group) else {
+                continue;
+            };
+            let count = n.min(1 + (need - raised - 1) / price);
+            let payer = (seller.share_holder, seller.account);
+            raised += shares::trade::sell(world, offers, (r, turn), group, payer, count, 1);
+        }
+    }
     raised
 }
 

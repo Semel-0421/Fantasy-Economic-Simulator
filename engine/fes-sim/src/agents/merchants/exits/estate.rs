@@ -767,8 +767,11 @@ pub(crate) fn pay_estates(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
         return;
     }
     // What each has left that no exchange waits for: too little to be paid out.
+    let years = ctx.services.database.config.company.estate_years;
+    let through = i64::from(ctx.turn()) - years * i64::from(crate::clock::WEEKS_PER_YEAR);
     let mut idle = BTreeMap::new();
     for row in open {
+        crate::agents::companies::estates::sell_stock(ctx, row, through);
         let mut estate = take_estate(&mut ctx.world, row);
         let coins_wait = Payout::new(ctx, budget, (row, &mut estate)).run();
         shelve(ctx, &mut estate);
@@ -778,8 +781,6 @@ pub(crate) fn pay_estates(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
         }
         put_estate(&mut ctx.world, row, estate);
     }
-    let years = ctx.services.database.config.company.estate_years;
-    let through = i64::from(ctx.turn()) - years * i64::from(crate::clock::WEEKS_PER_YEAR);
     let kept = crate::agents::companies::estates::pass_on(&mut ctx.world, through);
     end_idle(&mut ctx.world, &idle, kept);
 }

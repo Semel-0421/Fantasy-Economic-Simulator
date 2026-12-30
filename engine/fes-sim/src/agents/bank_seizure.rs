@@ -99,6 +99,7 @@ impl Bank<'_> {
         let continent = nation_continent(self.r, self.lender_nation(l));
         self.sell_shares(l, margin, continent);
         self.sell_venture_shares(l, margin, continent);
+        self.sell_company_shares(l, margin, continent);
         self.sell_land(l, margin, continent);
     }
 
@@ -162,6 +163,45 @@ impl Bank<'_> {
                 self.turn,
                 v,
                 count,
+                minimum,
+            );
+            if raised > 0 {
+                self.settle(l, CollateralKind::Shares, -1, from, raised, margin);
+            }
+        }
+    }
+
+    fn sell_company_shares(&mut self, l: usize, margin: bool, continent: i32) {
+        use super::companies::shares;
+        let held: Vec<_> = shares::holdings(self.world, PLAYER_HOLDER).collect();
+        for (group, n) in held {
+            let need = self.need(l, margin, continent);
+            if need <= 0 {
+                return;
+            }
+            let Some(price) = shares::share_price(self.world, self.r, group) else {
+                continue;
+            };
+            let from = nation_continent(self.r, shares::nation(self.world, group));
+            let count = self.funded_units(
+                need,
+                from,
+                continent,
+                price,
+                i32::try_from(n).unwrap_or(i32::MAX),
+            );
+            if count == 0 {
+                continue;
+            }
+            let minimum = self.to_cover(1, from, continent);
+            let seller = (PLAYER_HOLDER, Account::Player(from));
+            let raised = shares::trade::sell(
+                self.world,
+                self.offers,
+                (self.r, self.turn),
+                group,
+                seller,
+                i64::from(count),
                 minimum,
             );
             if raised > 0 {

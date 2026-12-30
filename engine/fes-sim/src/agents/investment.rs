@@ -945,7 +945,7 @@ fn stake_family(world: &mut WorldState, config: &SimulationConfig, node: i32, pa
     );
     world
         .group_statements
-        .record_founding(family as usize, stake, TransferKind::Seeding);
+        .record_founding(family as usize, stake, TransferKind::Seeding, false);
 }
 
 #[cfg(test)]

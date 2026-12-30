@@ -369,3 +369,258 @@ fn a_dividend_leaves_the_undivided_coin_on_the_row() {
     );
     assert_conserved(&f.sim, "dividend remainder");
 }
+
+use crate::common::bank_kit::refs;
+use crate::common::banks::player_at_branch;
+use crate::common::credibility::add_supply;
+use fes_sim::agents::private_banks::fund::{fund_holder, fund_value};
+use fes_sim::agents::share_income::ShareIncome;
+use fes_sim::agents::PlayerState;
+use fes_sim::commands::private_bank::{BuyCompanyShare, SellCompanyShare};
+use fes_sim::stats::disclosure::must_disclose;
+use fes_sim::views::CompanyView;
+use fes_sim::{Command, CommandResult};
+
+impl Firm {
+    fn held(&self, holder: i32) -> i64 {
+        self.sim
+            .world()
+            .get::<CompanyShareTable>()
+            .held(self.company, holder)
+    }
+
+    fn banks(&self) -> [i32; 2] {
+        let mut banks = self
+            .sim
+            .world()
+            .get::<PrivateBanks>()
+            .of_nation(self.nation);
+        banks.sort();
+        banks
+    }
+
+    fn at_branch(&mut self) {
+        player_at_branch(&mut self.sim, self.nation as usize);
+        let world = &mut self.sim.context_mut().world;
+        let c = world.get::<AssetMarkets>().nation_continent[self.nation as usize] as usize;
+        world.get_mut::<PlayerState>().coins[c] += 1_000_000;
+        add_supply(world, c, 1_000_000);
+    }
+}
+
+#[test]
+fn an_order_larger_than_the_households_hold_takes_the_rest_from_the_funds() {
+    let mut f = Firm::new(100_000);
+    let company = f.company;
+    f.at_branch();
+    let [first, other] = f.banks();
+    let homes = households_holder(f.nation);
+    f.put(homes, 5);
+    f.put(fund_holder(other), 25);
+    f.put(fund_holder(first), 15);
+    let price = f.values().1.unwrap();
+    let view = CompanyView::of(f.sim.context(), company).unwrap();
+    assert_eq!(view.price, Some(price));
+    assert_eq!(view.owners.iter().map(|o| o.amount).sum::<i64>(), 1000);
+    assert_eq!(view.owners.iter().map(|o| o.permille).sum::<i64>(), 1000);
+    let coins = |f: &Firm, b| Account::BankFund(b).spendable(f.sim.world()).unwrap();
+    let before = coins(&f, other);
+    for count in [0, -1, 46, i64::MAX] {
+        assert!(BuyCompanyShare { company, count }
+            .validate(f.sim.context())
+            .reject()
+            .is_some());
+    }
+    let purchase = BuyCompanyShare { company, count: 20 };
+    assert_eq!(purchase.validate(f.sim.context()), CommandResult::Ok);
+    purchase.apply(f.sim.context_mut());
+    assert_eq!(f.held(PLAYER_HOLDER), 20);
+    assert_eq!(f.held(homes), 0);
+    assert_eq!(f.held(fund_holder(other)), 10);
+    assert_eq!(f.held(fund_holder(first)), 15);
+    assert_eq!(coins(&f, other) - before, 15 * price);
+    assert_saved_and_loaded(&f.sim);
+    assert_conserved(&f.sim, "mixed supply");
+}
+
+#[test]
+fn on_a_tie_the_lower_bank_row_sells_first_and_the_player_can_sell_back() {
+    let mut f = Firm::new(100_000);
+    f.at_branch();
+    let company = f.company;
+    let [a, b] = f.banks();
+    f.put(fund_holder(b), 20);
+    f.put(fund_holder(a), 20);
+    let order = BuyCompanyShare { company, count: 10 };
+    assert_eq!(order.validate(f.sim.context()), CommandResult::Ok);
+    let buy = f.values().1.unwrap();
+    order.apply(f.sim.context_mut());
+    assert_eq!(f.held(fund_holder(a)), 10);
+    assert_eq!(f.held(fund_holder(b)), 20);
+    let sell = SellCompanyShare { company, count: 2 };
+    crate::common::eras::fund(&mut f.sim, company as usize, 100_000);
+    let quote = f.values().1.unwrap();
+    assert!(quote > buy);
+    assert_eq!(sell.validate(f.sim.context()), CommandResult::Ok);
+    sell.apply(f.sim.context_mut());
+    assert_eq!(f.held(PLAYER_HOLDER), 8);
+    assert_eq!(f.held(households_holder(f.nation)), 2);
+    assert_eq!(
+        f.sim.world().get::<ShareIncome>().year_income[f.nation as usize],
+        2 * (quote - buy)
+    );
+    assert_conserved(&f.sim, "sale to households");
+}
+
+#[test]
+fn after_the_stop_nobody_trades() {
+    let mut f = Firm::new(100_000);
+    f.at_branch();
+    let company = f.company;
+    let bank = f.banks()[0];
+    let fund = fund_holder(bank);
+    f.put(households_holder(f.nation), 30);
+    f.put(fund, 200);
+    f.put(PLAYER_HOLDER, 10);
+    stand(&mut f.sim.context_mut().world, company, (WindingUp, false));
+    let before = f.sim.world().get::<CompanyShareTable>().clone();
+    let buy = BuyCompanyShare { company, count: 1 };
+    let sell = SellCompanyShare { company, count: 1 };
+    assert!(buy.validate(f.sim.context()).reject().is_some());
+    assert!(sell.validate(f.sim.context()).reject().is_some());
+    assert_eq!(
+        CompanyView::of(f.sim.context(), company).unwrap().price,
+        None
+    );
+    assert_eq!(
+        fes_sim::testing::companies::fund_sale(f.sim.context_mut(), bank, 1),
+        0
+    );
+    assert_eq!(*f.sim.world().get::<CompanyShareTable>(), before);
+}
+
+#[test]
+fn a_stopped_share_counts_at_its_value_in_a_funds_books() {
+    let mut f = Firm::new(100_000);
+    let bank = f.banks()[0];
+    let fund = f.sim.world().get::<FundTable>().of_bank(bank).unwrap();
+    let markets = f.sim.context_mut().world.get_mut::<AssetMarkets>();
+    let exchange = markets.stock(markets.nation_continent[f.nation as usize]);
+    markets.premium[exchange] = Fx::from_int(2).raw();
+    let value = |f: &Firm| {
+        let v = fund_value(f.sim.world(), refs(&f.sim), fund);
+        assert_eq!(
+            v,
+            fes_sim::testing::companies::fund_values(f.sim.context())[fund]
+        );
+        v
+    };
+    let before = value(&f);
+    f.put(fund_holder(bank), 100);
+    assert_eq!(value(&f) - before, 20_000);
+    stand(&mut f.sim.context_mut().world, f.company, (Bankrupt, false));
+    assert_eq!(value(&f) - before, 10_000);
+}
+
+#[test]
+fn a_joint_stock_company_is_public_from_the_first_day() {
+    let f = Firm::new(100_000);
+    assert!(must_disclose(f.sim.world(), f.company as usize));
+    assert_eq!(
+        CompanyView::company_of(f.sim.context(), Group(f.family)),
+        Some(f.company)
+    );
+}
+
+#[test]
+fn the_exchange_and_quarter_count_the_issuer_once() {
+    let mut f = Firm::new(100_000);
+    f.at_branch();
+    let shop = f.shop() as i32;
+    set_turn(&mut f.sim, fes_sim::clock::WEEKS_PER_QUARTER - 1);
+    let quote = f.values().1.unwrap();
+    let ctx = f.sim.context_mut();
+    let listed = fes_sim::views::exchange(ctx);
+    assert!(!listed.is_empty());
+    assert!(!listed.iter().any(|row| row.facility == shop));
+    fes_sim::testing::companies::quarter_shares(ctx);
+    let book = &ctx.world.stats_series().shares;
+    assert!(!book.price.contains_key(&shop));
+    assert_eq!(book.price[&!f.company].last(), Some(quote));
+    assert_eq!(book.shares[&!f.company], 1000);
+    assert_saved_and_loaded(&f.sim);
+}
+
+#[test]
+fn collateral_follows_the_quote_then_the_stopped_value() {
+    let mut f = Firm::new(100_000);
+    let markets = f.sim.context_mut().world.get_mut::<AssetMarkets>();
+    let c = markets.nation_continent[f.nation as usize];
+    let stock = markets.stock(c);
+    markets.premium[stock] = Fx::from_int(2).raw();
+    let value =
+        |f: &Firm| fes_sim::agents::balance_sheet::collateral_value(f.sim.world(), refs(&f.sim), c);
+    let before = value(&f);
+    f.put(PLAYER_HOLDER, 100);
+    assert_eq!(value(&f) - before, 20_000);
+    stand(
+        &mut f.sim.context_mut().world,
+        f.company,
+        (WindingUp, false),
+    );
+    assert_eq!(value(&f) - before, 10_000);
+}
+
+#[test]
+fn a_fund_raises_only_the_whole_shares_needed() {
+    let mut f = Firm::new(100_000);
+    let bank = f.banks()[0];
+    f.put(fund_holder(bank), 100);
+    let price = f.values().1.unwrap();
+    assert_eq!(
+        fes_sim::testing::companies::fund_sale(f.sim.context_mut(), bank, price + 1),
+        2 * price
+    );
+    assert_eq!(f.held(fund_holder(bank)), 98);
+    assert_eq!(f.held(households_holder(f.nation)), 2);
+    assert_conserved(&f.sim, "fund sale");
+}
+
+#[test]
+fn a_players_dividend_is_taxable_once_and_cancellation_closes_the_cost() {
+    let mut f = Firm::new(100_000);
+    f.at_branch();
+    let company = f.company;
+    f.put(households_holder(f.nation), 100);
+    let order = BuyCompanyShare {
+        company,
+        count: 100,
+    };
+    let cost = 100 * f.values().1.unwrap();
+    assert_eq!(order.validate(f.sim.context()), CommandResult::Ok);
+    order.apply(f.sim.context_mut());
+    let ctx = f.sim.context_mut();
+    let mut income = vec![0; ctx.world.get::<GroupTable>().count()];
+    income[company as usize] = 8000;
+    pass_on_dividends(
+        &mut ctx.world,
+        ctx.services.get(),
+        ctx.services.get(),
+        &ctx.services.database,
+        &income,
+    );
+    let n = f.nation as usize;
+    assert_eq!(ctx.world.get::<ShareIncome>().year_income[n], 400);
+    // The freeze check starts at the first payment of the bankrupt week.
+    set_turn(&mut f.sim, 5);
+    let ctx = f.sim.context_mut();
+    ctx.world
+        .get_mut::<BondTable>()
+        .add(company, f.node, 200_000);
+    stop(ctx, company, Bankrupt);
+    TurnPipeline::new(Vec::new()).advance(ctx).unwrap();
+    let books = ctx.world.get::<ShareIncome>();
+    assert_eq!(books.year_income[n], 400 - cost);
+    assert!(!books.kind.contains(&5));
+    assert_conserved(&f.sim, "shareholder income");
+}

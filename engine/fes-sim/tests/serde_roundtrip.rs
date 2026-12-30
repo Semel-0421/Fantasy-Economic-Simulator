@@ -69,6 +69,14 @@ fn private_bank_commands_round_trip() {
             coins: amount,
         },
         P::BuyBankShare { bank, count: 5 },
+        P::BuyCompanyShare {
+            company: 9,
+            count: 7,
+        },
+        P::SellCompanyShare {
+            company: 9,
+            count: 3,
+        },
         P::SellBankShare { bank, count: 5 },
         P::SetBankPolicy {
             bank,

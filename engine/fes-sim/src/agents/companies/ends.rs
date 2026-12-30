@@ -3,6 +3,7 @@ use super::{
     bonds, claims, entry, goods, holdings, liability, money, week, Companies, CompanyBankrupt,
     CompanyClosed, CompanyState, Member,
 };
+use crate::agents::asset_prices::Refs;
 use crate::agents::bank_npc::pay_npc_loan;
 use crate::agents::facilities::closing::has_open_contract;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
@@ -29,7 +30,7 @@ use crate::economy::MarketStore;
 use crate::stats::bond_evidence::NpcRepaid;
 use crate::stats::{set_facility_title, transfer, Account, TransferKind};
 use crate::world::{node_currency, NodeTable};
-use crate::{Services, SimContext, WorldState};
+use crate::{SimContext, WorldState};
 
 pub(super) fn step(ctx: &mut SimContext, group: i32, workshops: &[usize]) {
     let company = entry(&ctx.world, group).expect("an entry of the book");
@@ -170,10 +171,9 @@ fn coins(ctx: &SimContext, group: i32) -> i64 {
 /// The market's fee is in the market's currency. The owner may be abroad.
 fn storage(
     world: &WorldState,
-    services: &Services,
+    nodes: &NodeTable,
     group: i32,
 ) -> Vec<(StorageKey, CreditorPayment)> {
-    let nodes = services.get::<NodeTable>();
     let markets = world.get::<MarketStore>();
     markets
         .storage_dues()
@@ -188,11 +188,11 @@ fn storage(
         .collect()
 }
 
-pub(super) fn owed(world: &WorldState, services: &Services, group: i32) -> i64 {
+pub(super) fn owed(world: &WorldState, r: Refs, group: i32) -> i64 {
     let home = world.get::<GroupTable>().node[group as usize];
-    let from = node_currency(services.get(), home);
-    let fee = services.database.config.exchange_fee;
-    let fees = storage(world, services, group)
+    let from = node_currency(r.nodes, home);
+    let fee = r.db.config.exchange_fee;
+    let fees = storage(world, r.nodes, group)
         .iter()
         .map(|(_, p)| p.cost(world, fee, from))
         .sum::<i64>();
@@ -200,7 +200,7 @@ pub(super) fn owed(world: &WorldState, services: &Services, group: i32) -> i64 {
     if world.try_get::<ContractTable>().is_none() {
         return total;
     }
-    let assets = AssetReader::without_goods(world, services.get());
+    let assets = AssetReader::without_goods(world, r.nodes);
     assets.senior(group).debts + total + assets.capital_owed(group)
 }
 
@@ -222,7 +222,7 @@ fn pay_all(ctx: &mut SimContext, group: i32) -> Paid {
         fee_rate: ctx.services.database.config.exchange_fee,
     };
     let payer = (Account::Group(group), TransferKind::StorageFee);
-    for (key, due) in storage(&ctx.world, &ctx.services, group) {
+    for (key, due) in storage(&ctx.world, ctx.services.get(), group) {
         let paid = due.pay(
             &mut ctx.world,
             ctx.services.get(),
@@ -237,7 +237,7 @@ fn pay_all(ctx: &mut SimContext, group: i32) -> Paid {
         }
     }
     // Home coins may remain even when a foreign creditor of a higher rank is still waiting.
-    let senior = !storage(&ctx.world, &ctx.services, group).is_empty()
+    let senior = !storage(&ctx.world, ctx.services.get(), group).is_empty()
         || contracts
             && AssetReader::without_goods(&ctx.world, ctx.services.get()).owes_senior(group);
     let bonds = if senior { 0 } else { bonds::pay(ctx, group) };
@@ -253,7 +253,7 @@ fn pay_all(ctx: &mut SimContext, group: i32) -> Paid {
     Paid {
         ranks: before - coins(ctx, group) - bonds,
         bonds,
-        open: owed(&ctx.world, &ctx.services, group),
+        open: owed(&ctx.world, (&ctx.services).into(), group),
     }
 }
 
@@ -355,7 +355,7 @@ fn finish(ctx: &mut SimContext, group: i32, state: CompanyState) {
     }
     let proceeds = coins(ctx, group);
     let mut bankrupt = state == CompanyState::Bankrupt;
-    if !bankrupt && proceeds < owed(&ctx.world, &ctx.services, group) {
+    if !bankrupt && proceeds < owed(&ctx.world, (&ctx.services).into(), group) {
         week::stop(ctx, group, CompanyState::Bankrupt);
         bankrupt = true;
     }

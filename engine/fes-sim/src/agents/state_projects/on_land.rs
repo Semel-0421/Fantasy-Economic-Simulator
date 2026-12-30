@@ -156,7 +156,7 @@ impl Opening {
         let family = groups.add(KIND_PRIVATE_ENTERPRISE, self.node, -1, 0, false);
         let stake = transfer(world, self.payer, Account::Group(family), coins, self.kind);
         let statements = &mut world.group_statements;
-        statements.record_founding(family as usize, stake, self.kind);
+        statements.record_founding(family as usize, stake, self.kind, false);
         family
     }
 }

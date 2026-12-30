@@ -810,6 +810,16 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Decision 12-30, coordinator]** Splendour B came after the review: a founded company counts there as every private firm, and its owners show nothing while it is stopped or behind.
 - No second round: the changes follow the reviewer's own proposals, except that the rights stay until the end. The code of each package is reviewed anyway. Not covered by the review: the numbers of the row kinds and holders; 12 is free as a row kind (looked up).
 
+#### Splendour, package B: the race
+
+- **[Join 12-30] Splendour package B (S4 to S6) is in `rust-port` as `c2b794fd`.** Those who are seen now spend by the pace of the race. A house adds up to as much again to its week's table, for fine goods alone, and only from coins beyond its keep and what its works still take; the king adds nothing while the treasury is under its target. The owner of a private firm spends 5 percent of the coins beyond a year of the firm's costs once a quarter, times the pace, but not in the first year and not while a debt is behind. The rich of a place want up to twice as many fine goods; bread and plain goods do not feel it. With both switches at 0 the sample world is the same as before for 30 weeks. Reviewed on pull request 148 by Gemini: passed in one round without a finding; one older test was red on GitHub because it waited 104 weeks for a price fall in the sample world, and it now sets that state itself (second round passed). Engine check: 4,587 tests green, slowest part 9 minutes 23 seconds.
+- **[Join 12-30] Treasure that a place orders joins the treasure of its households when it arrives** (the lead's rule, see the entry of package A). It counts for splendour from then on and is not for sale. A place asks for one week of what it lacks, less what is on order. No running save is changed: what lies on a shelf there stays for sale.
+- **[Join 12-30] The small finding of era package D is repaired:** a damaged save with a research house outside every nation is refused at loading.
+- **[Decision 12-30, builder] Where the plan named what the code does not have:** a bond is behind when `behind_weeks` is over 0, since `overdue` is never set for a firm. A firm cannot promise coins to a building site, so only houses keep such coins aside. "The treasury is at its target" is read from `raw_state_excess`.
+- **[Decision 12-30, builder] In the books:** what an owner uses up is a kind of its own, `OwnerConsumption`: a sale for the seller, no cost of the firm for its tax. Goods from the firm's own shelf do not count, since the coins would come back to it. A branch abroad counts in the coins of the firm's seat.
+- **[Decision 12-30, sub-session] A royalty counts among a year's costs of a firm,** since it is a fee. The two packages were built side by side, so neither plan says it.
+- **[Balancing] Notes.** In the first week after a faster pace a place may spend more than that week's spare part, but never coins it does not hold. At a faster pace a rich town buys up to twice as many fine goods, a town without spare coins none more.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

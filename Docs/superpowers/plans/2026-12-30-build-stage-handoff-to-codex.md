@@ -10,13 +10,13 @@
 - `Docs/superpowers/research/2026-12-23-decisions-and-patch-log.md`: every decision, join and balancing note of this stage. Where a plan is older than a log entry, the log entry holds.
 - The plan of the package you build and its design under `Docs/superpowers/specs/`.
 
-## 2. State (`rust-port` at `7d73a48b` when written)
+## 2. State (`rust-port` at `c2b794fd`)
 
 | Plan (`Docs/superpowers/plans/`) | Joined | In flight | Left |
 |---|---|---|---|
 | `2026-12-27-participant-dispositions.md` | all (last: package H, `c6f9971d`) | none | none |
 | `2026-12-27-regional-guilds-opinion-hedge.md` | all (G `6826eeb0`, H `c6f9971d`) | none | none |
-| `2026-12-27-splendour-and-voice.md` | package A, S1 to S3 (`90dcdf56`) | package B, S4 to S6: review pull request 148 (branch `claude/splendour-b-moved`), reviewer PASS, one older test red, its repair ordered. Packages C and D (S7, S8): being built on `claude/relaxed-rubin-2zlkts` | S9 last |
+| `2026-12-27-splendour-and-voice.md` | packages A and B, S1 to S6 (`90dcdf56`, `c2b794fd`) | package C, S7: built, goes into review (`claude/splendour-c-moved`, `review/splendour-c-head`). Package D, S8: being built on `claude/relaxed-rubin-2zlkts` | S9 last |
 | `2026-12-27-building-race.md` | up to package B, K3 (`9aee091f`) | package C (K4 to K7): being built on `claude/upbeat-brown-1057qd` | packages D, E; K11 last |
 | `2026-12-27-era-change.md` | packages A to D (D: Tasks 13 to 17, `4b0fc0af`) | none | packages E to H |
 | `2026-12-30-npc-company-founding.md` | documents only (`fad3e8b8`); the plan text is reviewed once and corrected (12-30) | none | CF1 to CF27, packages A to F |
@@ -25,7 +25,7 @@ Which tasks a package holds: the table "Packages" of each plan. Work in flight l
 
 ## 3. Order
 
-1. Splendour B: put the repair of the red test on the review branch, have the changed code reviewed again, join.
+1. Splendour B: done (joined 12-30).
 2. Splendour C and D, building race C, D and E, in plan order. Two builders work side by side only on disjoint files.
 3. NPC company founding: packages A to D as one join, then E, then F. The plan text has had its one review (12-30) and is corrected. Never beside era package F: both change the code of investment, lending, closing and income tax.
 4. Era change E to H (E shares no file with the NPC company plan, F does).
@@ -62,6 +62,7 @@ What the user reserved: publication, new or changed rules and values, long runs,
 
 Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
 
+- 12-30, Claude coordinator: splendour B joined (`c2b794fd`). The client line had joined on its own shortly before (`69d39c00`, pull request 144: also the opening coin supply by starting era in `engine/fes-data`), so the joined tree is not the reviewed one in those files; they do not touch. The engine check of `rust-port` on `c2b794fd` runs both together: look at it once.
 - 12-30, Claude coordinator: the plan of NPC company founding had its one review (pull request 149, held back with three findings, all true) and is corrected; it needs no other review before package A. The repair of the red test of splendour B is on the review branch: the rule was right, only the test waited for a price fall.
 - 12-30, Claude coordinator: `test (1)` of splendour B is red because `private_banks_products::cover_premium_and_claim_use_bank_capital` waits 104 weeks for a price fall in the sample world, and with the new purchases none leads to a claim. The builder of the building race finds out first whether a claim is still paid when the state is set directly, and then rewrites the test (or repairs the rule). It is the first new commit on `claude/upbeat-brown-1057qd`. Take commits off the two builders' branches one by one (cherry-pick); never merge a branch whole, for both carry old measurement files under `.superpowers/sdd/m3-after/` that do not belong in `rust-port`.
 - 12-30, Claude lead: note written. Splendour B is red in `test (1)`; the coordinator is told to find the cause.

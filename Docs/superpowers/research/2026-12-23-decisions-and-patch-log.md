@@ -902,6 +902,13 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - Paving now sets the facility before completion so a road index cannot be used to look up a workshop. Tests use the current works version and retain fund identifiers when rows move.
 - At balancing, check the timing of the first mine and the supply of closed plots. No thresholds were adjusted here.
 
+#### Era change G (2026-12-31 KST)
+
+- Joined Tasks 23 and 24 at `6a7d3e36` after Gemini review #162, engine CI and the web checks.
+- The annual series counts active workshops by method and values their installed output at base prices. Royalty payments and receipts stay in the reporting nation's coins. Consumer baskets and real output link through the last common year. The statistics section is now version 30. Earlier layouts are refused.
+- In free play the research screen shows the tree, the work left to do, contributors, returns, rights and costs. A workshop shows its method, the machines it needs and the end of any exclusive right. Orders use the company's available money, while the personal ledger shows the player's local cash. One research-house image was added with the user's approval.
+- The CI repair keeps the statistics version assertion in the save test. Removed ten copies from unrelated checks. Damaged-save examples account for both annual columns. Balance values were left in place. The next task measures how quickly workshops adopt a method and how much of the research cost a right recovers.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

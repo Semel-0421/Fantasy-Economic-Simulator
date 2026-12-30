@@ -1,5 +1,6 @@
 //! The settlement the player stands in (V44 Plan A Task 9): its bank branch, facilities, guilds
 //! and land, and for each offered action the code its command's `validate` gives now.
+use super::splendour::{place_show, PlaceShow};
 use crate::agents::asset_prices::asking_price;
 use crate::agents::discontent::{causes, collected_at, pace, Causes, Discontent};
 use crate::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
@@ -90,6 +91,8 @@ pub struct SettlementView {
     pub discontent: DiscontentView,
     /// In the order the names were given.
     pub names: Vec<NameView>,
+    /// How its people stand among those of its peers.
+    pub splendour: PlaceShow,
     pub places: Vec<PlaceEntry>,
 }
 
@@ -217,6 +220,7 @@ pub fn settlement(sim: &Simulation) -> Result<SettlementView, RejectReason> {
         bank_branch: branch(ctx).ok().map(|n| n as i32),
         discontent: discontent(ctx, node),
         names: names(ctx, node),
+        splendour: place_show(&ctx.world, &ctx.services, node),
         places,
     })
 }

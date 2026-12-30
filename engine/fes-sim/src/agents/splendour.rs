@@ -18,6 +18,8 @@ use fes_data::config::SplendourRules;
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTags;
 
+pub mod ladder;
+
 /// The pace of a host who follows nobody.
 pub const CALM: i32 = 1000;
 /// No host spends faster than at twice the ordinary pace (SR2).
@@ -27,6 +29,7 @@ const MOST: i64 = 1 << 56;
 
 /// Who shows: the house or the people of a node, a group, the player in a nation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Host {
     House(i32),
     Owner(i32),
@@ -73,6 +76,7 @@ impl Row {
         self.quarters.rotate_right(1);
         self.quarters[0] = nearest(i128::from(self.sum) * times, weeks);
         self.sum = 0;
+        self.pace = CALM;
     }
 
     fn is_sound(&self) -> bool {
@@ -141,6 +145,11 @@ impl Splendour {
     pub fn row(&self, host: Host) -> Row {
         let (rows, row) = self.column(host);
         rows.get(row).copied().unwrap_or_default()
+    }
+
+    /// The figure of the last closed quarter.
+    pub fn last(&self, host: Host) -> i64 {
+        self.row(host).quarters[0]
     }
 
     pub fn row_mut(&mut self, host: Host) -> &mut Row {
@@ -318,6 +327,9 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
                 _ => None,
             });
         }
+    }
+    if is_quarter_end {
+        ladder::set_paces(ctx);
     }
 }
 

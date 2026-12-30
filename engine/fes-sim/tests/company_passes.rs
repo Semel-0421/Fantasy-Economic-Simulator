@@ -11,6 +11,7 @@ use fes_core::WorldLevel;
 use fes_sim::agents::asset_prices::{
     households_holder, quote_shares_for_player, share_price, PLAYER_HOLDER,
 };
+use fes_sim::agents::bank_npc::merchant_borrower;
 use fes_sim::agents::bond_desk::offers_of;
 use fes_sim::agents::companies::CompanyState::{Bankrupt, Open};
 use fes_sim::agents::credit::BondOffers;
@@ -360,6 +361,33 @@ fn a_lender_takes_neither_workshop_nor_claim_of_a_bankrupt_company() {
         assert!(loans.find(four.shops[3] as i32).is_some());
         assert_eq!(four.cash()[3], claim, "its custody comes home whole");
     }
+}
+
+#[test]
+fn the_loan_of_a_hired_merchant_takes_no_claim_of_a_bankrupt_company() {
+    const CLAIM: i64 = 500;
+    let mut four = Four::with(CLAIM);
+    let nation = four.nation();
+    let grace = four.sim.context().services.database.config.loan_grace_weeks;
+    let shares = &mut four.world().get_mut::<Credibility>().custody_share;
+    shares.fill(1_000);
+    let hired = four.hire();
+    for (group, row) in four.groups.into_iter().zip(hired) {
+        give_claim(&mut four.sim, group as usize, nation as usize, CLAIM);
+        let loans = four.world().get_mut::<NpcLoanTable>();
+        loans.add(merchant_borrower(row), nation, 300, 300);
+        let loan = loans.count() - 1;
+        loans.overdue_weeks[loan] = grace + 5;
+    }
+    // The claims are of a week before the bankruptcy.
+    set_turn(&mut four.sim, 1);
+    four.step();
+    let records = records_since(&four.sim, 0);
+    let set_off = |r: &&(Account, Account, i64, TransferKind)| {
+        r.0 == Account::NationalCustody(nation) && r.3 == TransferKind::CollateralSeizure
+    };
+    assert_eq!(records.iter().filter(set_off).count(), 3);
+    assert_eq!(four.cash()[3], CLAIM, "its custody comes home whole");
 }
 
 #[test]

@@ -194,10 +194,10 @@ fn the_choice_of_the_holder_takes_the_shares_of_the_week() {
 const PRICE: i64 = 40;
 
 /// Workshops at one place, each of another owner, with coins and all they eat.
-struct Trade {
-    place: Place,
+pub(crate) struct Trade {
+    pub(crate) place: Place,
     nation: i32,
-    groups: Vec<i32>,
+    pub(crate) groups: Vec<i32>,
 }
 
 impl Trade {
@@ -231,7 +231,7 @@ impl Trade {
 
     /// Three bakeries on the method of era 2, whose node is the right of the first owner's; the
     /// second one gave a tenth.
-    fn baking(kept: bool) -> Self {
+    pub(crate) fn baking(kept: bool) -> Self {
         let mut trade = Self::new(&["bakery"; 3]);
         for f in trade.place.rows.clone() {
             trade.place.table_mut().set_method(f, 2, -1);
@@ -253,7 +253,7 @@ impl Trade {
     }
 
     /// The production of a week: what each workshop paid, in order.
-    fn work(&mut self) -> Vec<Vec<Record>> {
+    pub(crate) fn work(&mut self) -> Vec<Vec<Record>> {
         let sim = &mut self.place.sim;
         let first = sim.world().journal.records().len();
         run_alone(&mut ProductionSystem, sim.context_mut()).expect("production");
@@ -277,7 +277,7 @@ impl Trade {
     }
 }
 
-fn royalties(paid: &[Record]) -> Vec<(Account, i64)> {
+pub(crate) fn royalties(paid: &[Record]) -> Vec<(Account, i64)> {
     let of_kind = paid.iter().filter(|r| r.kind == TransferKind::Royalty);
     of_kind.map(|r| (r.payee, r.amount)).collect()
 }

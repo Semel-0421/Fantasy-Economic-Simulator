@@ -14,6 +14,7 @@ saved_enum!(
 );
 saved_enum!(
     /// It goes one way only.
+    #[derive(PartialOrd)]
     CompanyState { 0 => Open, 1 => WindingUp, 2 => Bankrupt }
 );
 
@@ -55,7 +56,6 @@ impl Companies {
         self.entries.get(&group)
     }
 
-    #[cfg(feature = "testing")]
     pub(crate) fn get_mut(&mut self, group: i32) -> Option<&mut Company> {
         self.entries.get_mut(&group)
     }

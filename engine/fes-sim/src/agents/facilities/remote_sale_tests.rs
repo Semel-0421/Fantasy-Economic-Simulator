@@ -29,8 +29,8 @@ use fes_core::testing::{fullscale_data_dir, written_roads_data_dir};
 use fes_core::{Fx, SimDetail};
 use fes_data::{database::GameDatabase, FileDataSource, MapDef};
 
-#[path = "remote_sale_tests/carriers.rs"]
 mod carriers;
+mod stopped;
 
 fn facility_sim(mode: i32) -> Simulation {
     sale_sim(mode, FileDataSource::new(written_roads_data_dir()))

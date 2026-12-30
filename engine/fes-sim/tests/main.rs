@@ -34,6 +34,7 @@ mod coinage_views;
 mod company_book;
 mod company_freeze;
 mod company_passes;
+mod company_week;
 mod consignment;
 mod consignment_bills;
 mod credibility_custody;

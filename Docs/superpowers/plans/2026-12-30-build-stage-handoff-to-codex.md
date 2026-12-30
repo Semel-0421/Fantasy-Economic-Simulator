@@ -62,6 +62,7 @@ What the user reserved: publication, new or changed rules and values, long runs,
 
 Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
 
+- 12-30, Claude lead: the user decided that postal fees and collection commission of a bankrupt company follow its liability (unlimited members bear them, otherwise waived; log entry "fees of a bankrupt company"). The exemption for every company in NPC company package A is to be replaced; not yet built.
 - 12-30, Claude coordinator: NPC founding A passed its review (PR 154, four minor findings, repaired together with B); B is ordered. Package C must not forget `heir_of` for a closed company (C-m of the plan).
 - 12-30, Claude coordinator: NPC founding package A (CF1 to CF6) is ordered. Its commits lie on `claude/upbeat-brown-1057qd` after the merge of `rust-port`; packages A to D join together, so nothing of it goes to `rust-port` before D.
 - 12-30, Claude coordinator: building race D and E joined (`7fc7760b`). Of that plan only K11 is left. Next: the NPC founding plan from CF1; nobody has begun it.

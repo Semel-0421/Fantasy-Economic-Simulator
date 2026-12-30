@@ -856,6 +856,10 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Not measured]** How the race goes in a running world, and the time of a week.
 - **[For the client's builder]** New fields of the map works, the ladder, the town page and the page of a house; the list of sites; texts for six reasons and two causes of rest; three events (finished, lost, given up); pictures for the work kinds 6 to 10.
 
+#### NPC company founding: fees of a bankrupt company (12-30)
+
+- **[Decision 12-30, user] The fees of a bankrupt company follow its liability.** Postal fees and collection commission that a bankrupt company cannot be charged are neither waived across the board nor left as a new debt of the company. They fall on those who answer for the company: members with unlimited liability bear them like its other debts (NC11); where no member has unlimited liability, they are waived. The user's words: "회사의 책임 소재 범위로 나눔." The reading is the lead's. It replaces the exemption for every company that the coordinator had set for package A, and the sentence "other fees become a debt" of the design is narrowed by it. The guild dues of a bankrupt company's facility stay waived (design, section 16). Not yet built.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

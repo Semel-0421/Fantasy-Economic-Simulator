@@ -124,6 +124,8 @@ pub enum TransferKind {
     SiteGoods,
     /// What the workshop gets when others carry its named goods out of the region.
     MakersPart,
+    /// What a workshop pays for its method to the holder of the right.
+    Royalty,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

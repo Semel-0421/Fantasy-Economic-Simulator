@@ -146,12 +146,12 @@ Transfer kinds: 49 `ProfitShare`, 50 `PartnerDistribution`, 51 `EstateRecovery`,
 | `economy.mining_rights` | 2 | Rights by mine, with the units dug this year and last year, and quotas by nation and metal. Version 1 lacks last year's units: a save from between two years (week 0 after the first year) still holds the ended year as this year's units, which become last year's on loading; every other version 1 save is read with each mine's share in their place |
 | `economy.treasure` | 1 | Treasure holdings by owner |
 | `economy.metal_flows` | 1 | World physical balance counters by metal |
-| `stats.history` | 28 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 28 loads. All other versions are refused without conversion. |
+| `stats.history` | 29 | Filings include outside equity. Annual metal accounts (in-year pre-emption, closing counters and the latest coinage and metals publication) always follow the journal. After them come the statistics series (table below). Only version 29 loads. All other versions are refused without conversion. |
 
-### The statistics series of `stats.history` (version 28)
+### The statistics series of `stats.history` (version 29)
 
 All values are integers or raw `Fx`. Version 25 added a goods position to the changes of a group's owner and
-the money totals to the regional records; version 27 the transfers of the merchant exits; version 28 the numbers of requests, which name three kinds of poster. The section is outside the world hash, and no rule of the game reads it.
+the money totals to the regional records; version 27 the transfers of the merchant exits; version 28 the numbers of requests, which name three kinds of poster; version 29 the royalties, a kind of transfer. The section is outside the world hash, and no rule of the game reads it.
 
 | Part, in order | Contents |
 |---|---|
@@ -446,7 +446,7 @@ A save from before these packages does not load, and no converter is written.
 | `economy.household_hoards` (version 1) | coins kept by the households of a node, by issuer and fineness, the balance of each account and the weeks left of a release |
 | `economy.player_hoards` (version 1) | the player's hoard by continent, issuer and fineness, and what each nation's trade bank sold this week |
 
-`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 28: articles and pending
+`economy.coinage` counts the hoarded coins of each row and is version 4 once there are any. `stats.history` is version 29: articles and pending
 news name a nation.
 
 Accounts: `HouseholdHoard` (tag 21, by node) and `PlayerHoard` (tag 22, by continent). Their coins are conserved and

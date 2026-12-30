@@ -1,18 +1,20 @@
 //! A place of a few still workshops, whose owners take up other methods (era change M3 to M9).
 use super::credibility::add_supply;
 use super::eras::{db, fund, mid, still_in, ERAS};
-use super::{coin_gap, set_market_offer};
+use super::{assert_conserved, coin_gap, set_market_offer};
 use fes_core::{GoodId, QualityGrade};
 use fes_data::defs::RecipeDef;
-use fes_sim::agents::eras::{EraCtx, MethodChange, MethodChanged, NoChange};
+use fes_sim::agents::eras::{EraCtx, MethodChange, MethodChanged, MethodReviewSystem, NoChange};
 use fes_sim::agents::facilities::OWNER_PLAYER;
+use fes_sim::agents::groups::{group_start_cash, KIND_COMPANY};
 use fes_sim::agents::investment::repurpose_cost;
 use fes_sim::agents::production::lines::input_sources;
 use fes_sim::agents::requests::{least::open_entry, NewRequest, Poster};
-use fes_sim::agents::{FacilityTable, PlayerState};
+use fes_sim::agents::{BondTable, FacilityTable, GroupTable, PlayerState, PurseState};
 use fes_sim::economy::MarketStore;
 use fes_sim::seasons::crops::{CropLine, StandingCrops};
 use fes_sim::stats::Account;
+use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeTable, RoadDistances};
 use fes_sim::{views, Simulation};
 
@@ -64,16 +66,25 @@ impl Place {
 
     /// Where the place buys a good, nearest first: `(good, cell, haul)`.
     pub fn sources(&self, key: &str) -> Vec<(i32, usize, i32)> {
+        self.sources_of(self.rows[0], key)
+    }
+
+    fn sources_of(&self, f: usize, key: &str) -> Vec<(i32, usize, i32)> {
         let services = &self.sim.context().services;
         let (nodes, roads) = (services.get(), services.get::<RoadDistances>());
-        let (node, good) = (self.table().node[self.rows[0]], mid(&self.sim, key));
+        let (node, good) = (self.table().node[f], mid(&self.sim, key));
         input_sources(nodes, self.markets(), roads, node, good)
     }
 
     /// Sets what a dealer offers of a good in mid grade at the nearest market; its cell.
     pub fn shelve(&mut self, key: &str, units: i32) -> usize {
+        self.shelve_for(self.rows[0], key, units)
+    }
+
+    /// `shelve` at the market nearest to workshop `f`.
+    pub fn shelve_for(&mut self, f: usize, key: &str, units: i32) -> usize {
         let good = mid(&self.sim, key).0;
-        let sources = self.sources(key);
+        let sources = self.sources_of(f, key);
         let (_, cell, _) = *sources.iter().find(|s| s.0 == good).expect("a market");
         set_market_offer(&mut self.sim, cell, units);
         cell
@@ -206,5 +217,96 @@ impl Place {
         let changed = MethodChanged { facility, method };
         let mut log = ctx.events.turn_log().iter();
         log.any(|e| (**e).as_any().downcast_ref() == Some(&changed))
+    }
+}
+
+/// What the tests of the yearly look do to an owner.
+impl Place {
+    /// Sets what every market asks for a good in any grade.
+    pub fn ask(&mut self, key: &str, price: i32) {
+        let base = mid(&self.sim, key).base_index();
+        let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
+        let cells = markets.cell_good.iter().zip(&mut markets.price);
+        let of_good = cells.filter(|(&good, _)| fes_core::GoodId(good).base_index() == base);
+        of_good.for_each(|(_, asked)| *asked = price);
+    }
+
+    pub fn group(&self, f: usize) -> usize {
+        usize::try_from(self.table().group[f]).expect("a group")
+    }
+
+    /// What the owner of a workshop holds above its reserve.
+    pub fn purse(&self, f: usize) -> i64 {
+        let (groups, g) = (self.sim.world().get::<GroupTable>(), self.group(f));
+        let config = &db(&self.sim).config;
+        groups.cash[g] - group_start_cash(config, groups.kind[g])
+    }
+
+    /// Gives a workshop's owner a habit and exactly `coins` above its reserve.
+    pub fn set_owner(&mut self, f: usize, habit: u8, coins: i64) {
+        let g = self.group(f);
+        self.sim
+            .context_mut()
+            .world
+            .get_mut::<GroupTable>()
+            .aid_habit[g] = habit;
+        let more = coins - self.purse(f);
+        fund(&mut self.sim, g, more);
+    }
+
+    /// Goes on to the next week in which workshop `f` is due.
+    pub fn wait_for(&mut self, f: usize) {
+        let turn = self.sim.turn() + 1;
+        let wait = (-(turn + f as i32)).rem_euclid(52);
+        self.set_turn(turn + wait);
+    }
+
+    /// The looks of this week.
+    pub fn look(&mut self) {
+        run_alone(&mut MethodReviewSystem, self.sim.context_mut()).expect("the looks");
+    }
+
+    /// `look` in the next week workshop `f` is due, and nothing in the world moves.
+    pub fn look_changes_nothing(&mut self, f: usize, why: &str) {
+        self.wait_for(f);
+        let before = self.sim.save();
+        self.look();
+        assert!(self.sim.save() == before, "{why}");
+    }
+
+    /// `look` in the next week workshop `f` is due; its method and since when.
+    pub fn look_at(&mut self, f: usize) -> (u8, i32) {
+        self.wait_for(f);
+        self.look();
+        assert_conserved(&self.sim, "after the look");
+        self.method(f)
+    }
+
+    /// Another owner of the nation of the owner of `f`: a company.
+    pub fn other_company(&self, f: usize) -> usize {
+        let world = self.sim.world();
+        let (groups, float) = (
+            world.get::<GroupTable>(),
+            &world.get::<PurseState>().node_float,
+        );
+        let nation = |g: usize| float[groups.node[g] as usize];
+        let own = self.group(f);
+        let mut others = (0..groups.count()).filter(|&g| g != own);
+        let company = others.find(|&g| groups.kind[g] == KIND_COMPANY && nation(g) == nation(own));
+        company.expect("a company")
+    }
+
+    /// Lets that company put many coins into bonds.
+    pub fn add_saver(&mut self, f: usize) {
+        let saver = self.other_company(f);
+        fund(&mut self.sim, saver, 10_000_000_000);
+    }
+
+    pub fn debt(&self, f: usize) -> i64 {
+        let (bonds, issuer) = (self.sim.world().get::<BondTable>(), self.group(f) as i32);
+        let rows = bonds.issuer.iter().zip(&bonds.face);
+        rows.filter(|(&by, _)| by == issuer)
+            .map(|(_, face)| face)
+            .sum()
     }
 }

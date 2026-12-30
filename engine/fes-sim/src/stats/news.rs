@@ -35,11 +35,15 @@ pub enum ArticleKind {
     StandardCoinChanged,
     EmergencyStarted,
     EmergencyEnded,
+    NodeFinished,
+    PatentKept,
+    RightSold,
+    EraEntered,
 }
 
 impl ArticleKind {
-    /// N2: news of a nation's money, which names the nation.
-    pub(crate) fn of_money(self) -> bool {
+    /// N2: news of a nation's money or research, which names the nation.
+    pub(crate) fn of_nation(self) -> bool {
         self >= Self::Debasement
     }
 }
@@ -59,7 +63,7 @@ pub struct Article {
     pub subject: Option<i32>,
     pub kind: ArticleKind,
     pub sentiment: i32,
-    /// The nation of an article about money: the issuer where a standard coin changed.
+    /// The nation of an article about money or research: the issuer where a standard coin changed.
     pub nation: Option<i32>,
 }
 
@@ -190,7 +194,7 @@ fn edition_articles(
     let mut rng = ctx.random_for("news.editorial", continent, paper as u32);
     for signal in signals.iter().filter(|s| s.continent == continent) {
         use ArticleKind::*;
-        let official = signal.kind.of_money()
+        let official = signal.kind.of_nation()
             || matches!(
                 signal.kind,
                 StateDecision | FraudDetected | OfficeRelease | Disclosure

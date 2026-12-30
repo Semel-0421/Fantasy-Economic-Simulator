@@ -49,6 +49,7 @@ impl Built {
             finished: false,
             condition: MAX_CONDITION,
             site: None,
+            facility: -1,
         }
     }
 }
@@ -60,7 +61,7 @@ fn bytes(works: &TileWorks) -> Vec<u8> {
 }
 
 fn read(size: usize, bytes: &[u8]) -> Result<TileWorks, IoError> {
-    read_as(2, size, bytes)
+    read_as(3, size, bytes)
 }
 
 fn read_as(version: i32, size: usize, bytes: &[u8]) -> Result<TileWorks, IoError> {
@@ -233,7 +234,7 @@ fn works_are_read_as_written_and_a_wrong_section_is_refused() {
     assert!(read(size + 1, &good).is_err());
     assert!(read(size, &good[..good.len() - 1]).is_err());
     assert!(read(size, &[&good[..], &[0]].concat()).is_err());
-    assert!(!works.reads_version(0) && !works.reads_version(3));
+    assert!(!works.reads_version(0) && !works.reads_version(4));
     let faults: [fn(&mut Work); 7] = [
         |w| w.tiles.clear(),
         |w| w.tiles = vec![1, 1],
@@ -302,12 +303,14 @@ fn sites_are_read_as_written_and_a_wrong_one_is_refused() {
     wrong.works.last_mut().unwrap().finished = true;
     assert!(read(size, &bytes(&wrong)).is_err(), "a finished work");
     // Version 1 ends each work where version 2 says whether it has a site.
-    let last = paid_whole.len() - 1;
+    let last = paid_whole.len() - 5;
     assert_eq!(paid_whole[last], 0);
     let farm = built.work(WorkKind::Farmland, &land[..1]);
     let mut old = TileWorks::new(size);
     old.begin(farm);
     let old_bytes = bytes(&old);
+    let old_bytes = &old_bytes[..old_bytes.len() - 4];
+    assert_eq!(read_as(2, size, old_bytes), Ok(old.clone()));
     let old_bytes = &old_bytes[..old_bytes.len() - 1];
     assert_eq!(read_as(1, size, old_bytes), Ok(old.clone()));
     assert!(read(size, old_bytes).is_err());

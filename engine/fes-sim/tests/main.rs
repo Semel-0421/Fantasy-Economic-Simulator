@@ -13,6 +13,7 @@ static ALLOCATOR: preview_fullscale::allocations::Counting =
 #[cfg(feature = "scenario")]
 mod preview_fullscale;
 
+mod aether_start;
 mod agents_society;
 mod bank_commands;
 mod bank_types;
@@ -104,6 +105,7 @@ mod investment_cap;
 mod journey;
 mod js_safe_integers;
 mod known_quotes;
+mod left_behind;
 mod lien_sales;
 mod living_start;
 mod lord_farm;
@@ -144,6 +146,7 @@ mod pipeline;
 mod player_commands;
 mod player_commands_b;
 mod player_resale;
+mod plots;
 mod policy_commands;
 mod poor_chest;
 mod prehistory;
@@ -185,6 +188,7 @@ mod research_quality;
 mod research_rights;
 mod research_state;
 mod road_distance;
+mod rows_again;
 mod royal_vote;
 mod rulers_answer;
 mod save_continuation;

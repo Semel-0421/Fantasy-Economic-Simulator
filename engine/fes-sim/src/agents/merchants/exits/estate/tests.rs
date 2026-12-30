@@ -78,7 +78,7 @@ pub(crate) fn pledged_price(world: &WorldState, row: i32, lender: Account) -> (i
         let there = world.get::<MarketStore>();
         let there = there.lot_units(lien.cell as usize, lien.sequence);
         let mut sold = (lien.units - there).max(0);
-        let of_lot = |sale: &&Receipt| (sale.cell, sale.sequence) == (lien.cell, lien.sequence);
+        let of_lot = |sale: &&Receipt| sale.lot() == Some((lien.cell, lien.sequence));
         for sale in own.receipts.iter().rev().filter(of_lot) {
             let units = sale.units.min(sold);
             if units > 0 {
@@ -894,8 +894,7 @@ fn a_damaged_estate_is_refused() {
     let bearer = Account::Group(add_group(&mut s.solo));
     s.batch(0).claims[0].bearers = vec![(creditor, 60), (bearer, 40)];
     let of = |(cell, sequence): LotKey| Receipt {
-        cell,
-        sequence,
+        sold: Sold::Lot { cell, sequence },
         units: 1,
         value: 5,
         net: 5,
@@ -992,4 +991,82 @@ fn a_lien_that_waits_holds_back_no_more_than_its_claim() {
     assert_eq!(s.open(senior), 0);
     let left = s.cash(s.group);
     assert!(left <= 2, "{left}");
+}
+
+use crate::agents::land::LandState;
+use crate::agents::merchants::exits::liquidation::settle_bankruptcy;
+use crate::agents::plots::{plot_closed, plot_for, take_plot};
+
+#[test]
+fn a_bankrupt_merchants_estate_waits_for_its_plot() {
+    let mut solo = Solo::new(0);
+    let (row, node, owner) = (solo.row, solo.home, solo.debtor());
+    let n = node as usize;
+    let world = solo.world_mut();
+    let land = world.get_mut::<LandState>();
+    land.used[n] = land.used[n].max(1);
+    land.plots[n] = land.used[n] + land.player_plots[n];
+    plot_closed(world, node, owner, -1);
+
+    settle_bankruptcy(solo.ctx(), row, false);
+    let own = estate(solo.world(), row).expect("the plot alone opens an estate");
+    let group = own.group;
+    assert!(own.batches[0].lots.is_empty());
+    assert_eq!(own.batches[0].plots, [-1]);
+    assert_eq!(
+        solo.world().get::<LandState>().closed[0].owner,
+        Account::Group(group)
+    );
+
+    pay(&mut solo.sim);
+    assert!(estate(solo.world(), row).unwrap().exists());
+
+    let buyer = add_group(&mut solo);
+    solo.world_mut().get_mut::<GroupTable>().cash[buyer as usize] = 1_000_000_000;
+    let buyer = Account::Group(buyer);
+    let config = &solo.sim.context().services.database.config;
+    let plot = plot_for(solo.world(), (solo.nodes(), config), node, buyer)
+        .expect("the estate's plot is offered");
+    let price = plot.cost();
+    assert!(price > 5);
+
+    let junior = Account::Group(add_group(&mut solo));
+    let senior = Account::Group(add_group(&mut solo));
+    let later = Account::Group(add_group(&mut solo));
+    let currency = solo.currency();
+    let batch = &mut estate_mut(solo.world_mut(), row).batches[0];
+    batch.claims.extend([
+        EstateClaim::new(PayRank::Credit, junior, (price, currency)),
+        EstateClaim::new(PayRank::Wage, senior, (5, currency)),
+    ]);
+    solo.world_mut().get_mut::<SimClock>().turn += 1;
+    assert_eq!(open_batch(solo.ctx(), row), group);
+    let later_batch = estate_mut(solo.world_mut(), row)
+        .batches
+        .last_mut()
+        .unwrap();
+    later_batch
+        .claims
+        .push(EstateClaim::new(PayRank::Wage, later, (price, currency)));
+
+    let ctx = solo.ctx();
+    let place = (ctx.services.get(), &ctx.services.database.config);
+    assert_eq!(
+        take_plot(
+            &mut ctx.world,
+            place,
+            plot,
+            node,
+            buyer,
+            TransferKind::Construction
+        ),
+        Some(price)
+    );
+    pay(&mut solo.sim);
+    assert_eq!(
+        [senior, junior, later].map(|creditor| recovered(solo.world(), creditor)),
+        [5, price - 5, 0]
+    );
+    assert!(!estate(solo.world(), row).unwrap().exists());
+    assert!(solo.world().get::<LandState>().closed.is_empty());
 }

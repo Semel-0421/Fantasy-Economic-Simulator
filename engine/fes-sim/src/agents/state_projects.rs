@@ -13,9 +13,10 @@ use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, is_land, project_kind as kind, state_enterprise_of};
+use super::plots;
 use super::production::first_costs::FirstCosts;
 use super::purses::PurseState;
-use super::research::may_found;
+use super::research::{may_found, Research};
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::road_works::RoadPlan;
 use crate::context::{Services, SimContext};
@@ -180,7 +181,25 @@ impl Planner<'_> {
             let project = self.development().projects[next].clone();
             let cost = self.cost_of(&project);
             let bank = self.world.get::<BankState>();
-            if bank.spendable(n) < cost {
+            let first = project.kind == kind::MINE
+                && self
+                    .db
+                    .facilities
+                    .get(project.def_index as usize)
+                    .is_some_and(|d| d.key == "aether_mine")
+                && !self.has_mine(project.nation, project.def_index);
+            let funds = if first {
+                state_excess(
+                    self.world,
+                    self.nodes,
+                    self.banks,
+                    &self.db.config,
+                    project.nation,
+                )
+            } else {
+                bank.spendable(n)
+            };
+            if funds < cost {
                 continue;
             }
             // K-k: without tiles it is paid whole, on them week by week.
@@ -232,6 +251,18 @@ impl Planner<'_> {
         let (given_up, kept): (Vec<_>, Vec<_>) = projects.into_iter().partition(gives_up);
         self.world.get_mut::<DevelopmentState>().projects = kept;
         given_up.iter().for_each(|p| self.give_up_work(p));
+        self.count_facilities();
+        if let Some(mine) = self.first_aether(nation) {
+            // Reserve the vein before choosing a farm so the two cannot take the same tile.
+            let slot = self.development().projects.len();
+            self.world.get_mut::<DevelopmentState>().projects.push(mine);
+            let farm = (self.necessity_gap_permille(nation) > 0)
+                .then(|| self.site(kind::FARMLAND, nation));
+            if let Some(farm) = farm.filter(|p| p.node >= 0) {
+                self.reserve(slot, farm);
+            }
+            return;
+        }
         let excess = state_excess(self.world, self.nodes, self.banks, config, nation);
         let king = self.banks.nation_node(self.nodes, nation);
         let king = self.world.get::<Dispositions>().ruler(king);
@@ -248,7 +279,6 @@ impl Planner<'_> {
         if let Some((project, score)) = &building {
             scores[project.kind as usize] = *score;
         }
-        self.count_facilities();
         for _ in 0..config.state_projects_per_year {
             let Some(best) = best_score(&scores) else {
                 return;
@@ -266,11 +296,41 @@ impl Planner<'_> {
             budget -= cost;
             project.nation = nation;
             project.done_turn = -1;
-            self.world
-                .get_mut::<DevelopmentState>()
-                .projects
-                .push(project);
+            self.reserve(self.development().projects.len(), project);
         }
+    }
+
+    fn has_mine(&self, nation: i32, mine: i32) -> bool {
+        let table = self.world.get::<FacilityTable>();
+        (0..table.count()).any(|f| {
+            table.level[f] > 0
+                && table.def_index[f] == mine
+                && self.banks.nation_of(self.nodes, table.node[f]) == nation
+        })
+    }
+
+    /// The first source of stone cannot wait for the stone to fetch a high price (A2).
+    fn first_aether(&self, nation: i32) -> Option<StateProject> {
+        if self.db.last_era() < 3 {
+            return None;
+        }
+        let mine = self
+            .db
+            .facilities
+            .iter()
+            .find(|def| def.key == "aether_mine")?;
+        let power = self.db.tech(mine, 3)?;
+        let underway = |p: &StateProject| {
+            p.nation == nation && p.kind == kind::MINE && p.def_index == mine.index
+        };
+        if !self.world.get::<Research>().tree.finished(nation, power)
+            || self.has_mine(nation, mine.index)
+            || self.development().projects.iter().any(underway)
+        {
+            return None;
+        }
+        let project = self.site_for(kind::MINE, nation, Some(mine.index));
+        (project.node >= 0).then_some(project)
     }
 
     fn count_facilities(&mut self) {
@@ -303,8 +363,8 @@ impl Planner<'_> {
         let (mut price, mut anchor) = (0i64, 0i64);
         let mines = self.known_types(nation).filter(|def| is_mine(def));
         for def in mines {
-            for line in &self.db.recipes[def.method(self.db.era()).recipe].outputs {
-                add_prices(markets, nodes, line.good.0, &mut price, &mut anchor);
+            for good in self.traded_outputs(def) {
+                add_prices(markets, nodes, good, &mut price, &mut anchor);
             }
         }
         if anchor > 0 && price > anchor {
@@ -324,19 +384,33 @@ impl Planner<'_> {
         self.development().imports[nation as usize] * 1000 / spent.max(1)
     }
 
+    fn reserve(&mut self, at: usize, project: StateProject) {
+        if project.kind == kind::FARMLAND {
+            plots::hold_farm(self.world, project.node, &project.tiles, true);
+        }
+        self.world
+            .get_mut::<DevelopmentState>()
+            .projects
+            .insert(at, project);
+    }
+
     fn site(&self, kind: u8, nation: i32) -> StateProject {
+        self.site_for(kind, nation, None)
+    }
+
+    fn site_for(&self, kind: u8, nation: i32, only: Option<i32>) -> StateProject {
         let mut project = StateProject {
             kind,
-            nation: 0,
+            nation,
             node: -1,
             to: -1,
             tiles: Vec::new(),
             paves: false,
             def_index: -1,
-            done_turn: 0,
+            done_turn: -1,
         };
         match kind {
-            kind::FARMLAND | kind::MINE => self.site_on_land(&mut project, nation),
+            kind::FARMLAND | kind::MINE => self.site_on_land(&mut project, nation, only),
             kind::HARBOR => {
                 let development = self.development();
                 project.node = self
@@ -362,19 +436,14 @@ impl Planner<'_> {
     /// The undeveloped node whose households went shortest of necessities, for a type whose
     /// output is dearest there, preferring land with a specialty in it. A type whose seed or right
     /// cannot be bought at the node drops out.
-    fn site_on_land(&self, project: &mut StateProject, nation: i32) {
+    fn site_on_land(&self, project: &mut StateProject, nation: i32, only: Option<i32>) {
         let free = self.free_land(nation);
-        project.node = self.neediest_land(project.kind, nation, free.as_ref());
+        project.node = self.neediest_land(project.kind, nation, free.as_ref(), only);
         if project.node < 0 {
             return;
         }
         let fits = |def: &&FacilityDef| {
-            let is_kind = if project.kind == kind::FARMLAND {
-                is_farm(def)
-            } else {
-                is_mine(def)
-            };
-            is_kind && allowed(def, self.nodes, project.node)
+            self.land_type(def, project.kind, only) && allowed(def, self.nodes, project.node)
         };
         let types = self.known_types(nation).filter(fits);
         let starts = |def: &FacilityDef| {
@@ -406,24 +475,48 @@ impl Planner<'_> {
         self.db.facilities.iter().filter(known)
     }
 
+    fn land_type(&self, def: &FacilityDef, kind: u8, only: Option<i32>) -> bool {
+        if let Some(index) = only {
+            return def.index == index;
+        }
+        if kind == kind::FARMLAND {
+            return is_farm(def);
+        }
+        is_mine(def) && self.traded_outputs(def).next().is_some()
+    }
+
+    fn traded_outputs(&self, def: &FacilityDef) -> impl Iterator<Item = i32> + '_ {
+        let markets = self.world.get::<MarketStore>();
+        let recipe = &self.db.recipes[def.method(self.db.era()).recipe];
+        recipe
+            .outputs
+            .iter()
+            .map(|line| line.good.0)
+            .filter(|&good| markets.good_in_trade[good as usize] != 0)
+    }
+
     /// Whether a facility type of the project's kind may stand at the node of the nation.
     fn some_type_fits(
         &self,
         project_kind: u8,
         (nation, node): (i32, i32),
         free: Option<&FreeLand>,
+        only: Option<i32>,
     ) -> bool {
         self.known_types(nation).any(|def| {
-            let fits = if project_kind == kind::FARMLAND {
-                is_farm(def)
-            } else {
-                is_mine(def)
-            };
-            fits && allowed(def, self.nodes, node) && FreeLand::tiles_for(free, node, def).is_some()
+            self.land_type(def, project_kind, only)
+                && allowed(def, self.nodes, node)
+                && FreeLand::tiles_for(free, node, def).is_some()
         })
     }
 
-    fn neediest_land(&self, kind: u8, nation: i32, free: Option<&FreeLand>) -> i32 {
+    fn neediest_land(
+        &self,
+        kind: u8,
+        nation: i32,
+        free: Option<&FreeLand>,
+        only: Option<i32>,
+    ) -> i32 {
         let population = self.world.get::<HouseholdState>();
         let mut neediest = -1;
         let mut lowest = i64::MAX;
@@ -432,11 +525,11 @@ impl Planner<'_> {
             if self.nodes.level[n] <= WorldLevel::Nation as u8
                 || !is_land(self.nodes, node)
                 || self.underway(kind, node, -1)
-                || !self.new_land().has_room(node, self.count[n])
+                || (free.is_none() && !self.new_land().has_room(node, self.count[n], false))
             {
                 continue;
             }
-            if !self.some_type_fits(kind, (nation, node), free) {
+            if !self.some_type_fits(kind, (nation, node), free, only) {
                 continue; // no terrain of the node suits a farm or a mine
             }
             if !self.can_supply(node, land_work(kind)) {
@@ -591,18 +684,13 @@ impl Planner<'_> {
                 i += 1;
                 continue;
             }
-            let opening = opens_facility.then(|| self.opening(&p));
-            // One whose seed or right cannot be bought or paid for waits and tries again next week.
-            if matches!(opening, Some(None)) {
+            let facility = opens_facility.then(|| self.open_facility(&p)).flatten();
+            if opens_facility && facility.is_none() {
                 i += 1;
                 continue;
             }
             self.world.get_mut::<DevelopmentState>().projects.remove(i);
-            self.finish_work(&p);
-            // It was quoted this turn and nothing has traded since.
-            if let Some(opening) = opening.flatten() {
-                opening.open((self.world, self.events), self.services, self.turn);
-            }
+            self.finish_work(&p, facility);
             match p.kind {
                 kind::FARMLAND | kind::MINE => {}
                 kind::HARBOR => {
@@ -620,6 +708,22 @@ impl Planner<'_> {
         }
     }
 
+    /// Leave the site waiting if any part of the quote can no longer be paid.
+    fn open_facility(&mut self, p: &StateProject) -> Option<usize> {
+        let opening = self.opening(p)?;
+        if let Some(plot) = opening.plot {
+            plots::take_plot(
+                self.world,
+                (self.nodes, &self.db.config),
+                plot,
+                p.node,
+                opening.payer,
+                opening.kind,
+            )?;
+        }
+        Some(opening.open((self.world, self.events), self.services, self.turn))
+    }
+
     /// How the project's facility opens; `None` while its seed or its right cannot be bought or the
     /// reserve cannot pay them with the start cash and the family's stake (user rules 2026-12-22 and
     /// 2026-12-26; waiting decided by the lead, rework 1). A method later than the type's first is
@@ -628,7 +732,17 @@ impl Planner<'_> {
         let groups = self.world.get::<GroupTable>();
         let state = state_enterprise_of(groups, self.banks.nation_node(self.nodes, p.nation));
         let def = &self.db.facilities[p.def_index as usize];
+        let plot = match plots::farm_plot(self.world, p.node, &p.tiles) {
+            Some(at) => Some(self.world.get::<LandState>().at_plot(
+                self.world,
+                (self.nodes, &self.db.config),
+                at,
+                Account::BankReserve(p.nation),
+            )?),
+            None => None,
+        };
         let opening = |(method, first)| Opening {
+            plot,
             node: p.node,
             def: p.def_index,
             method,
@@ -644,7 +758,7 @@ impl Planner<'_> {
                 state_excess(self.world, self.nodes, self.banks, config, p.nation) >= coins
             } else {
                 let reserve = self.world.get::<BankState>().reserve[p.nation as usize];
-                first.total() == 0 || reserve >= coins
+                (plot.is_none() && first.total() == 0) || reserve >= coins
             }
         });
         start.map(opening)

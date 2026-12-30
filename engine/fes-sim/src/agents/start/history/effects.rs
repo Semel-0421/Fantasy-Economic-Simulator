@@ -9,9 +9,9 @@ use crate::agents::{
     facilities::closing::{can_close, close_facility},
     groups::*,
     investment,
-    plots::plot_for,
+    plots::{plot_for, Plot},
     share_capital::with_desk,
-    AssetMarkets, FacilityTable, LandState,
+    FacilityTable, LandState,
 };
 use crate::context::SimContext;
 use crate::economy::mining_rights::first_fee;
@@ -105,14 +105,21 @@ fn boom(ctx: &SimContext, region: &Region, count: i32, seed: bool) -> Option<(i3
         })
         .collect();
     investors.sort_by_key(|&g| (std::cmp::Reverse(groups.cash[g]), g));
-    // A type's places and cost are the same for every investor: priced once, when first asked.
-    let mut sites: Vec<Option<BoomSites>> = vec![None; db.facilities.len()];
+    // Only investors with a former plot of their own need a separate quote.
+    let mut sites = std::collections::BTreeMap::new();
+    let closed = &ctx.world.get::<LandState>().closed;
     for g in investors {
-        for (def, site) in db.facilities.iter().zip(&mut sites) {
+        let owns = closed
+            .iter()
+            .any(|p| p.owner == Account::Group(g as i32) && region.nodes.contains(&p.node));
+        let buyer = if owns { g as i32 } else { -1 };
+        for def in &db.facilities {
             if def.state_owned || !may_found(&ctx.world, db, def, g as i32, nation) {
                 continue;
             }
-            let site = site.get_or_insert_with(|| boom_sites(ctx, region, def, count, seed));
+            let site = sites
+                .entry((buyer, def.index))
+                .or_insert_with(|| boom_sites(ctx, region, def, count, seed, buyer));
             if let Some((_, places)) = site.as_ref().filter(|(cost, _)| *cost <= groups.cash[g]) {
                 return Some((g as i32, def.index, places.clone()));
             }
@@ -130,12 +137,12 @@ fn boom_sites(
     def: &fes_data::defs::FacilityDef,
     count: i32,
     seed: bool,
+    buyer: i32,
 ) -> BoomSites {
     let db = &ctx.services.database;
     let nodes = ctx.services.get::<NodeTable>();
     let groups = ctx.world.get::<GroupTable>();
     let land = ctx.world.get::<LandState>();
-    let households = ctx.world.get::<crate::economy::HouseholdState>();
     let mut places = Vec::new();
     let mut cost = 0;
     let mut projected_land = land.clone();
@@ -151,7 +158,7 @@ fn boom_sites(
         let Some(fee) = first_fee(&ctx.world, &ctx.services, site) else {
             continue; // no right for sale
         };
-        let mut slots = land.free(node as usize).min(count - places.len() as i32);
+        let mut slots = land.offered(node as usize).min(count - places.len() as i32);
         if seeded {
             // As many as the lots in reach left by the batch's earlier places can seed.
             let quotes = (0..slots)
@@ -166,16 +173,22 @@ fn boom_sites(
         let tier = def.tier as usize;
         // Price each successive plot at its new scarcity, as investment does.
         for _ in 0..slots {
-            let premium = ctx
-                .world
-                .get::<AssetMarkets>()
-                .property_premium(nodes, node);
-            let plot = premium
-                .mul_int(projected_land.fundamental(nodes, households, &db.config, node as usize))
-                .max(fes_data::money::LEAST_LAND_PRICE);
-            cost +=
-                db.config.facility_value[tier] + db.config.facility_start_cash[tier] + plot + fee;
-            projected_land.used[node as usize] += 1;
+            let plot = projected_land.quote_plot(
+                &ctx.world,
+                (nodes, &db.config),
+                node,
+                Account::Group(buyer),
+            )?;
+            cost += db.config.facility_value[tier]
+                + db.config.facility_start_cash[tier]
+                + plot.cost()
+                + fee;
+            match plot {
+                Plot::Town { .. } => projected_land.used[node as usize] += 1,
+                Plot::Own { at } | Plot::Former { at, .. } => {
+                    projected_land.closed.remove(at);
+                }
+            }
         }
         if !groups
             .node
@@ -331,9 +344,16 @@ fn found_places(
         if facilities.len() < target && facilities.len() > before {
             let rest = (target - facilities.len()) as i32;
             let cash = ctx.world.get::<GroupTable>().cash[group as usize];
-            plan = boom_sites(ctx, region, &db.facilities[def_index as usize], rest, true)
-                .filter(|&(cost, _)| cost <= cash)
-                .map(|(_, places)| places);
+            plan = boom_sites(
+                ctx,
+                region,
+                &db.facilities[def_index as usize],
+                rest,
+                true,
+                group,
+            )
+            .filter(|&(cost, _)| cost <= cash)
+            .map(|(_, places)| places);
         }
     }
     facilities

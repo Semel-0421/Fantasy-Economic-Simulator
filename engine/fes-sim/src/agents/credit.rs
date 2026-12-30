@@ -221,3 +221,32 @@ impl Default for BondOffers {
         }
     }
 }
+
+impl BillRoom {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self {
+            secured,
+            next_id: _,
+            room: _,
+            reserve: _,
+            defaults: _,
+            paid_by_sales: _,
+        } = self;
+        for SecuredBill {
+            id: _,
+            borrower,
+            lender: _,
+            cell: _,
+            face: _,
+            advance: _,
+            balance: _,
+            due: _,
+            recourse: _,
+            guarantor: _,
+            payable_at: _,
+        } in secured
+        {
+            crate::agents::facilities::rows::mark_account(used, *borrower);
+        }
+    }
+}

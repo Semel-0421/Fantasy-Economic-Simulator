@@ -25,6 +25,7 @@ pub(super) fn step(ctx: &mut SimContext, group: i32, expired: bool) {
         chosen
             .sort_unstable_by_key(|&(cell, sequence, _)| (markets.market_for_cell(cell), sequence));
         MarketStore::move_titled(ctx, owner, heirs, &chosen);
+        crate::agents::plots::pass_on(&mut ctx.world, owner, heirs);
     } else {
         let nodes = ctx.services.get::<NodeTable>();
         let abroad: BTreeSet<_> = lots

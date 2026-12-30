@@ -796,6 +796,7 @@ fn group_controls(ctx: &SimContext, group: i32, account: Account) -> bool {
                 .group
                 .get(id as usize)
                 == Some(&group)
+                && !crate::agents::facilities::closing::is_leaving(&ctx.world, id as usize)
         }
         _ => false,
     }

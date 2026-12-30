@@ -40,6 +40,11 @@ pub fn is_bank(kind: u8) -> bool {
 }
 
 pub(crate) fn business_blocked(world: &WorldState, actor: Account) -> bool {
+    matches!(actor, Account::Facility(f) if crate::agents::facilities::closing::is_leaving(world,f as usize))
+        || owner_blocked(world, actor)
+}
+
+fn owner_blocked(world: &WorldState, actor: Account) -> bool {
     let non_company_actor = match actor {
         Account::Facility(row) => world
             .try_get::<FacilityTable>()
@@ -64,7 +69,7 @@ pub(crate) fn business_blocked(world: &WorldState, actor: Account) -> bool {
 pub(crate) fn work_blocked(world: &WorldState, actor: Account) -> bool {
     let works_on = matches!(actor, Account::Facility(_))
         && owner_group(world, actor).is_some_and(|group| !company_is_open(world, group));
-    !works_on && business_blocked(world, actor)
+    !works_on && owner_blocked(world, actor)
 }
 
 /// Configured opening cash for established groups; unfunded kinds start at zero.

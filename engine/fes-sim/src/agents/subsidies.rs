@@ -357,6 +357,15 @@ impl Opener<'_> {
             first,
         } = self.site(policy.nation, def, facility_cash + most_group_cash)?;
         let nation_node = self.banks.nation_node(self.nodes, policy.nation);
+        let payer = Account::BankReserve(policy.nation);
+        take_plot(
+            self.world,
+            (self.nodes, config),
+            plot,
+            site,
+            payer,
+            TransferKind::Purchase,
+        )?;
         let existing = self.existing_producer(policy.nation, def.index);
         let new_family = family_at_node(self.world, site) < 0;
         let groups = self.world.get_mut::<GroupTable>();
@@ -382,11 +391,9 @@ impl Opener<'_> {
             method: method.era,
             method_turn: method_turn(def, method, turn),
         };
-        let id = founding::found(self.world, self.services, new);
-        self.world.get_mut::<FacilityTable>().group[id] = group;
+        let id = founding::found(self.world, self.services, new, group);
         // The state stakes each group that is new with it, the guild of its trade too.
         let end = self.world.get::<GroupTable>().count();
-        let payer = Account::BankReserve(policy.nation);
         for id in before..end {
             let kind = self.world.get::<GroupTable>().kind[id] as usize;
             transfer(
@@ -397,7 +404,6 @@ impl Opener<'_> {
                 TransferKind::Subsidy,
             );
         }
-        take_plot(self.world, plot, site, payer, TransferKind::Purchase);
         transfer(
             self.world,
             payer,
@@ -407,7 +413,7 @@ impl Opener<'_> {
         );
         self.count[site as usize] += 1;
         // `site` quoted them this turn and nothing has traded since.
-        first.buy(self.world, (db, self.services), id, turn + 1)
+        first.buy_at_founding(self.world, (db, self.services), id, turn + 1)
     }
 
     fn count_facilities(&mut self) {
@@ -432,6 +438,7 @@ impl Opener<'_> {
         (0..facilities.count())
             .find(|&f| {
                 facilities.def_index[f] == def_index
+                    && facilities.level[f] > 0
                     && facilities.group[f] >= 0
                     && float[facilities.node[f] as usize] == nation
                     && facilities.owner[f] == OWNER_NPC

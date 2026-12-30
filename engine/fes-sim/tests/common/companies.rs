@@ -4,7 +4,7 @@ use fes_sim::agents::companies::{CompanyKind, CompanyState, Member};
 use fes_sim::agents::facilities::{founding::found, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use fes_sim::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use fes_sim::agents::intermediation::partnership::Liability;
-use fes_sim::agents::{AgentTable, FacilityTable, GroupTable};
+use fes_sim::agents::{AgentTable, GroupTable};
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::testing::companies::{enter, open, Standing};
 use fes_sim::Simulation;
@@ -83,9 +83,7 @@ pub fn add_workshop(sim: &mut Simulation, node: i32, group: i32, key: &str) -> u
         method: database.facilities[def].method(database.era()).era,
         method_turn: -1,
     };
-    let row = found(&mut ctx.world, &ctx.services, new);
-    ctx.world.get_mut::<FacilityTable>().group[row] = group;
-    row
+    found(&mut ctx.world, &ctx.services, new, group)
 }
 
 /// The first families of the world, by group.

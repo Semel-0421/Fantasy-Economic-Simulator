@@ -39,8 +39,8 @@ fn a_farm_boom_prices_the_seed_of_its_place() {
     let region = only(ctx, &[node]);
     let price = i64::from(ctx.world.get::<crate::economy::MarketStore>().price[cell]);
     let def_row = &ctx.services.database.facilities[def as usize];
-    let (cost, places) = boom_sites(ctx, &region, def_row, 1, true).expect("one place");
-    let (unseeded, plain) = boom_sites(ctx, &region, def_row, 1, false).unwrap();
+    let (cost, places) = boom_sites(ctx, &region, def_row, 1, true, -1).expect("one place");
+    let (unseeded, plain) = boom_sites(ctx, &region, def_row, 1, false, -1).unwrap();
     assert_eq!((places.clone(), plain), (vec![node], vec![node]));
     assert_eq!(
         cost,
@@ -63,10 +63,14 @@ fn without_seed_a_boom_takes_no_farm() {
     let region = region_of(ctx, node);
     let def_row = &ctx.services.database.facilities[def as usize];
     assert!(
-        boom_sites(ctx, &region, def_row, 1, false).is_some(),
+        boom_sites(ctx, &region, def_row, 1, false, -1).is_some(),
         "it fits"
     );
-    assert_eq!(boom_sites(ctx, &region, def_row, 1, true), None, "no seed");
+    assert_eq!(
+        boom_sites(ctx, &region, def_row, 1, true, -1),
+        None,
+        "no seed"
+    );
     let db = std::sync::Arc::clone(&ctx.services.database);
     for count in 1..=3 {
         if let Some((_, def, _)) = boom(ctx, &region, count, true) {
@@ -89,8 +93,8 @@ fn a_boom_quotes_shared_lots_once() {
         offer(ctx, a, cell, (runs * seed_need(&db, def)) as i32);
         let def_row = &db.facilities[def as usize];
         let region = only(ctx, &[a, b]);
-        assert!(boom_sites(ctx, &region, def_row, 1, true).is_some());
-        let two = boom_sites(ctx, &region, def_row, 2, true);
+        assert!(boom_sites(ctx, &region, def_row, 1, true, -1).is_some());
+        let two = boom_sites(ctx, &region, def_row, 2, true, -1);
         assert_eq!(two.is_some(), runs == 2, "{runs} run(s) on sale");
     }
 }
@@ -151,7 +155,7 @@ fn a_failed_founding_never_mixes_types() {
         .add(KIND_PRIVATE_ENTERPRISE, a, -1, 0, false);
     let region = only(ctx, &[a, b]);
     let def_row = &db.facilities[def as usize];
-    let (one, _) = boom_sites(ctx, &only(ctx, &[a]), def_row, 1, true).expect("one farm at a");
+    let (one, _) = boom_sites(ctx, &only(ctx, &[a]), def_row, 1, true, -1).expect("one farm at a");
     ctx.world.get_mut::<GroupTable>().cash[group as usize] = one;
     let founded = found_places(ctx, &region, (group, def), vec![a, b]);
     assert_eq!(
@@ -175,7 +179,7 @@ fn a_boom_of_mines_pays_for_their_rights() {
         let ctx = site.sim.context_mut();
         let region = only(ctx, &[node]);
         let def_row = ctx.services.database.facilities[def as usize].clone();
-        let (cost, places) = boom_sites(ctx, &region, &def_row, 1, true).expect("one place");
+        let (cost, places) = boom_sites(ctx, &region, &def_row, 1, true, -1).expect("one place");
         assert_eq!(cost, site.building() + fee, "the fee is part of the cost");
         for (cash, mines) in [(cost - 1, 0), (cost, 1)] {
             let groups = site.sim.context_mut().world.get_mut::<GroupTable>();
@@ -194,4 +198,34 @@ fn a_boom_of_mines_pays_for_their_rights() {
             }
         }
     }
+}
+
+#[test]
+fn a_boom_in_a_full_village_finds_the_closed_plot() {
+    let Stage {
+        mut sim, def, node, ..
+    } = stage(1000);
+    let ctx = sim.context_mut();
+    let region = only(ctx, &[node]);
+    let n = node as usize;
+    let owner = ctx
+        .world
+        .get_mut::<GroupTable>()
+        .add(KIND_PRIVATE_ENTERPRISE, node, -1, 0, false);
+    let land = ctx.world.get_mut::<LandState>();
+    land.used[n] += 1;
+    land.plots[n] = land.used[n] + land.player_plots[n];
+    crate::agents::plots::plot_closed(&mut ctx.world, node, Account::Group(owner), -1);
+    let def_row = &ctx.services.database.facilities[def as usize];
+    assert!(boom_sites(ctx, &region, def_row, 1, true, -1).is_some());
+    let full = boom_sites(ctx, &region, def_row, 1, true, -1).unwrap().0;
+    let own = boom_sites(ctx, &region, def_row, 1, true, owner).unwrap().0;
+    let price = crate::agents::asset_prices::land_price(
+        &ctx.world,
+        ctx.services.get(),
+        &ctx.services.database.config,
+        n,
+    );
+    assert_eq!(full - own, price);
+    assert!(boom_sites(ctx, &region, def_row, 2, true, -1).is_none());
 }

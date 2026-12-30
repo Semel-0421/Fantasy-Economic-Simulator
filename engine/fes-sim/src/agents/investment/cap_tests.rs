@@ -373,3 +373,19 @@ fn node_cap_cases() {
     use_change_cannot_pass_the_cap(c);
     full_node_still_founds_primaries_only(c);
 }
+
+#[test]
+fn a_closed_row_is_not_listed_twice_when_it_reopens() {
+    let mut sim = crate::stats::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let t = ctx.world.get_mut::<FacilityTable>();
+    t.level[0] = 0;
+    t.closed[0] = 0;
+    let mut system = InvestmentSystem::default();
+    system.list_by_node(
+        &ctx.world,
+        &ctx.services.database,
+        ctx.services.get::<NodeTable>().count(),
+    );
+    assert!(!system.facilities_at.iter().flatten().any(|&f| f == 0));
+}

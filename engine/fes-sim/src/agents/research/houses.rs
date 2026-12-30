@@ -322,17 +322,29 @@ impl ResearchHouses {
         });
     }
 
+    pub(super) fn close_where(
+        world: &mut WorldState,
+        close: impl Fn(&WorldState, i32, &House) -> bool,
+    ) {
+        let mut houses = std::mem::take(&mut world.get_mut::<Research>().houses);
+        houses.rows.retain(|&(owner, _), house| {
+            let closes = close(world, owner, house);
+            if closes {
+                crate::agents::plots::plot_closed(world, house.node, Account::Group(owner), -1);
+            }
+            !closes
+        });
+        world.get_mut::<Research>().houses = houses;
+    }
+
     /// Every owner but the player gives up a house that stood idle for `idle_years`.
     pub(super) fn close_idle(world: &mut WorldState, rules: &ResearchRules, turn: i32) {
         let rest = rules.idle_years * WEEKS_PER_YEAR;
-        let mut houses = std::mem::take(&mut world.get_mut::<Research>().houses);
-        let is_player = &world.get::<GroupTable>().is_player;
-        houses.rows.retain(|&(owner, _), house| {
-            is_player[owner as usize] != 0
-                || house.project.is_some()
-                || turn - house.idle_since < rest
+        Self::close_where(world, |w, owner, house| {
+            w.get::<GroupTable>().is_player[owner as usize] == 0
+                && house.project.is_none()
+                && turn - house.idle_since >= rest
         });
-        world.get_mut::<Research>().houses = houses;
     }
 
     pub(super) fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -410,17 +422,23 @@ impl NewHouse {
     }
 
     /// The owner, who holds `cost`, pays the place for the plot and the building.
-    pub fn build(self, world: &mut WorldState, turn: i32) -> u8 {
+    pub fn build(self, ctx: &mut crate::SimContext) -> Option<u8> {
+        let turn = ctx.turn();
+        let world = &mut ctx.world;
+        let place = (
+            ctx.services.get::<NodeTable>(),
+            &ctx.services.database.config,
+        );
         let (payer, node, kind) = (
             Account::Group(self.owner),
             self.node,
             TransferKind::Construction,
         );
-        take_plot(world, self.plot, node, payer, kind);
+        take_plot(world, place, self.plot, node, payer, kind)?;
         transfer(world, payer, Account::Households(node), self.building, kind);
         let rows = &mut world.get_mut::<Research>().houses.rows;
         rows.insert((self.owner, self.slot), House::new(node, turn));
-        self.slot
+        Some(self.slot)
     }
 }
 

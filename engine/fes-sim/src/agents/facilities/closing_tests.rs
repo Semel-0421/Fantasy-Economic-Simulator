@@ -417,3 +417,17 @@ fn what_an_estate_owes_a_closing_facility_goes_to_its_heir() {
         assert_eq!(sim.world().get::<FacilityTable>().cash[f], 0);
     }
 }
+
+#[test]
+fn a_new_kind_of_owner_clears_the_state_too() {
+    let (mut sim, f) = scene(0);
+    let w = &mut sim.context_mut().world;
+    crate::stats::set_facility_title(w, f, OWNER_NPC, -1);
+    w.get_mut::<FacilityTable>().due[f] = 3;
+    w.get_mut::<StandingCrops>()
+        .set_closing(f, Closing::WhenFree);
+    crate::stats::set_facility_title(w, f, crate::agents::facilities::OWNER_PLAYER, -1);
+    assert!(!is_leaving(w, f));
+    assert_eq!(w.get::<FacilityTable>().due[f], 3);
+    assert_eq!(w.get::<FacilityTable>().closed[f], -1);
+}

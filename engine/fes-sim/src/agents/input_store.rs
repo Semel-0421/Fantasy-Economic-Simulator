@@ -545,6 +545,52 @@ pub(crate) fn consign_store(
     }
 }
 
+impl Slot {
+    fn mark_facilities(&self, f: usize, used: &mut [bool]) {
+        let Self {
+            good: _,
+            qty,
+            cap: _,
+            lots,
+        } = self;
+
+        if *qty > 0 {
+            crate::agents::facilities::rows::mark(used, f as i32);
+        }
+        for InputLot {
+            units: _,
+            basis: _,
+            regional: _,
+            mark,
+        } in lots
+        {
+            if let Some(seal) = mark {
+                crate::agents::facilities::rows::mark(used, seal.maker);
+            }
+        }
+    }
+}
+
+impl InputStore {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self { rows, basis_log: _ } = self;
+        for (f, slots) in rows.iter().enumerate() {
+            for slot in slots {
+                slot.mark_facilities(f, used);
+            }
+        }
+    }
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        if let Some(slots) = self.rows.get_mut(f) {
+            slots.clear();
+        }
+    }
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        format!("{:?}", self.rows.get(f).map_or(&[][..], Vec::as_slice))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

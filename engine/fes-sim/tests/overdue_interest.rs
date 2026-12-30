@@ -239,7 +239,11 @@ fn a_loan_of_a_facility_paid_on_time_keeps_its_schedule() {
 
 #[test]
 fn what_is_late_grows_at_the_auction_and_ends_with_the_write_off() {
+    use fes_sim::seasons::crops::{Closing, StandingCrops};
     let (mut sim, f) = npc_loan(26_000);
+    let w = &mut sim.context_mut().world;
+    w.get_mut::<FacilityTable>().due[f] = 0;
+    fes_sim::testing::eras::set_closing(w, f, Closing::WhenFree);
     let config = sim.context().services.database.config.clone();
     for _ in 0..=config.loan_grace_weeks {
         set_facility_cash(&mut sim, f, 0);
@@ -247,6 +251,10 @@ fn what_is_late_grows_at_the_auction_and_ends_with_the_write_off() {
     }
     let facilities = sim.world().get::<FacilityTable>();
     assert_eq!(facilities.owner[f], OWNER_BANK, "seized");
+    assert_eq!(
+        sim.world().get::<StandingCrops>().closing(f),
+        Closing::NotDue
+    );
     // The sale brings a tenth of what is lent.
     sim.context_mut()
         .world
@@ -273,6 +281,9 @@ fn what_is_late_grows_at_the_auction_and_ends_with_the_write_off() {
     let world = sim.world();
     assert_eq!(world.get::<NpcLoanTable>().find(f as i32), None);
     assert_eq!(world.get::<AuctionTable>().count(), 0);
+    let t = world.get::<FacilityTable>();
+    assert_eq!((t.owner[f], t.due[f], t.closed[f]), (OWNER_NPC, 0, -1));
+    assert_eq!(world.get::<StandingCrops>().closing(f), Closing::NotDue);
     let lost = world.journal.accruals().iter();
     let lost = lost.filter(|entry| entry.kind == TransferKind::WriteOff);
     let lost: i64 = lost.map(|entry| entry.amount).sum();

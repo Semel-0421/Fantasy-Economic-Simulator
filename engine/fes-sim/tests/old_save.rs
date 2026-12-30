@@ -232,7 +232,7 @@ fn a_contracts_section_before_the_books_is_refused() {
         .iter()
         .position(|s| s.key == "agents.contracts")
         .expect("the section");
-    assert_eq!(sections[at].version, 19);
+    assert_eq!(sections[at].version, 20);
     for version in 11..=14 {
         let mut old = sections.clone();
         old[at].version = version;

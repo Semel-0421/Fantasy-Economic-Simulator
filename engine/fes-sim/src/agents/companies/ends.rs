@@ -134,6 +134,7 @@ fn ready(ctx: &SimContext, group: i32) -> bool {
             && shops.level[f] > 0
             && matches!(shops.owner[f], OWNER_NPC | OWNER_BANK)
     }) || holdings::pending(world, group)
+        || crate::agents::plots::holds_plot(world, row)
         || claims::pending(ctx, group)
         || world
             .try_get::<BankState>()
@@ -383,6 +384,10 @@ fn finish(ctx: &mut SimContext, group: i32, state: CompanyState) {
     let paid_out = coins(ctx, group);
     divide(ctx, group, paid_out);
     research::group_ended(&mut ctx.world, group);
+    debug_assert!(!crate::agents::plots::holds_plot(
+        &ctx.world,
+        Account::Group(group)
+    ));
     if let Some(table) = ctx.world.try_get_mut::<ContractTable>() {
         table.intermediation.groups.remove(&group);
         table.intermediation.company_estates.remove(&group);

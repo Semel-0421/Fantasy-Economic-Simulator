@@ -102,9 +102,8 @@ impl Command for FoundResearchHouse {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let turn = ctx.turn();
         let house = Self::quote(ctx).expect("validated");
-        house.build(&mut ctx.world, turn);
+        house.build(ctx);
     }
 }
 

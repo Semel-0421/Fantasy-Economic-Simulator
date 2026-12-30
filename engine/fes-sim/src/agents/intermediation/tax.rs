@@ -8,6 +8,119 @@ mod retiring;
 mod save;
 mod scope;
 mod severance;
+
+use crate::agents::contracts::FacilityRefs;
+
+fn accrual_refs(entry: &TaxAccrual, refs: &mut FacilityRefs<'_>) {
+    let TaxAccrual {
+        actor,
+        week: _,
+        period: TaxPeriodKey {
+            taxpayer,
+            start_turn: _,
+        },
+        currency: _,
+        to_jurisdiction_raw: _,
+        kind: _,
+        amount: _,
+        links: _,
+    } = entry;
+    refs.account(*actor, "company_tax.accruals.actor");
+    refs.account(*taxpayer, "company_tax.accruals.period");
+}
+
+fn pending_refs(pending: &PendingTaxQuarter, refs: &mut FacilityRefs<'_>) {
+    let PendingTaxQuarter {
+        closing_week: _,
+        profits,
+    } = pending;
+    for &TaxPeriodKey {
+        taxpayer,
+        start_turn: _,
+    } in profits.keys()
+    {
+        refs.account(taxpayer, "company_tax.pending_quarter.profits");
+    }
+}
+
+impl CompanyTaxLedger {
+    pub(crate) fn visit_facility_refs(&self, refs: &mut FacilityRefs<'_>) {
+        let Self {
+            rates: _, // National policy.
+            periods,
+            accruals,
+            vehicle_books,
+            quarter_payments,
+            parts,
+            capitalized: _, // Transient journal positions, not accounts.
+            settled_week: _,
+            pending_fx_fees,
+            pending_quarter,
+            allotment,
+            retiring,
+        } = self;
+        for (
+            &TaxPeriodKey {
+                taxpayer,
+                start_turn: _,
+            },
+            period,
+        ) in periods
+        {
+            let TaxJurisdictionPeriod {
+                nation: _,
+                currency: _,
+                rate_permille: _,
+                end_turn,
+            } = period;
+            // A closed period survives while evidence or an unsettled portion names it.
+            if end_turn.is_none() {
+                refs.account(taxpayer, "company_tax.periods.taxpayer");
+            }
+        }
+        for entry in retiring::kept(accruals, retiring) {
+            accrual_refs(entry, refs);
+        }
+        for book in vehicle_books.values() {
+            let TaxVehicleBook {
+                taxpayer,
+                currency: _,
+                purchase_turn: _,
+                life_weeks: _,
+                basis: _,
+                depreciated: _,
+            } = book;
+            refs.account(*taxpayer, "company_tax.vehicle_books.taxpayer");
+        }
+        for (&TaxQuarterKey { quarter: _, period }, payments) in quarter_payments {
+            let TaxQuarterPayments {
+                advances_paid: _,
+                assessment,
+            } = payments;
+            if assessment.is_none() {
+                refs.account(period.taxpayer, "company_tax.quarter_payments.period");
+            }
+        }
+        for &TaxQuarterKey { quarter: _, period } in parts.keys() {
+            refs.account(period.taxpayer, "company_tax.parts.period");
+        }
+        for fee in pending_fx_fees {
+            let PendingTaxFxFee {
+                payer,
+                week: _,
+                currency: _,
+                amount: _,
+                reference_rates: _,
+            } = fee;
+            refs.account(*payer, "company_tax.pending_fx_fees.payer");
+        }
+        if let Some(pending) = pending_quarter {
+            pending_refs(pending, refs);
+        }
+        allotment.visit_facility_refs(refs);
+    }
+}
+
 #[cfg(test)]
 mod tests;
 mod undo;

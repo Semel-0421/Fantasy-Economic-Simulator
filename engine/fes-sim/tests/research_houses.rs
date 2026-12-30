@@ -229,7 +229,12 @@ fn an_idle_house_closes_after_two_years_and_the_players_stays() {
     lab.week();
     let stands = houses.map(|house| lab.house(house).is_some());
     assert_eq!(stands, [true, false, true]);
-    assert_eq!(lab.sim.world().get::<LandState>().used, used);
+    let land = lab.sim.world().get::<LandState>();
+    assert_eq!(land.used, used);
+    assert!(land
+        .closed
+        .iter()
+        .any(|p| p.owner == Account::Group(owner) && p.facility == -1));
 }
 
 #[test]

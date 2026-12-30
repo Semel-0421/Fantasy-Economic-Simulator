@@ -38,6 +38,7 @@ impl MarketFixture {
             finished: true,
             condition: 1_000,
             site: None,
+            facility: -1,
         });
     }
 

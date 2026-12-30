@@ -153,12 +153,16 @@ pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
     MarketStore::inherit_facility_title(desk.world, nodes, f as i32, heir);
     pass_estate_rights(desk.world, Account::Facility(f as i32), heir);
     settle_cash(desk, f);
-    desk.world.get_mut::<FacilityTable>().level[f] = 0;
+    let facilities = desk.world.get_mut::<FacilityTable>();
+    facilities.level[f] = 0;
+    facilities.closed[f] = desk.turn;
     if let Some(crops) = desk.world.try_get_mut::<StandingCrops>() {
         crops.set_closing(f, Closing::NotDue);
     }
     // The cash is paid out: nothing is left for the write-off to share.
     desk.write_off_facility(f, heir, (0, 0), heir);
+    let node = desk.world.get::<FacilityTable>().node[f];
+    crate::agents::plots::plot_closed(desk.world, node, heir, f as i32);
     desk.events.publish(FacilityClosed {
         facility: f as i32,
         turn: desk.turn,
@@ -176,6 +180,13 @@ pub(crate) fn close_after_harvest(
     world
         .get_mut::<StandingCrops>()
         .set_closing(f, Closing::AfterHarvest);
+}
+
+/// A workshop waiting for its last commitment may produce but takes no new business.
+pub(crate) fn is_leaving(world: &WorldState, f: usize) -> bool {
+    world
+        .try_get::<StandingCrops>()
+        .is_some_and(|crops| crops.closing(f) != Closing::NotDue)
 }
 
 pub(crate) fn is_closing(world: &WorldState, f: usize) -> bool {
@@ -198,17 +209,23 @@ pub(crate) fn close_harvested(ctx: &mut SimContext) {
         return;
     };
     for f in crops.harvested() {
-        let free = can_close(&ctx.world, ctx.services.get::<NodeTable>(), f);
-        if free {
-            let row = Account::Facility(f as i32);
-            if quarterly_taxpayer(&ctx.world, row, ctx.turn()).is_none() {
-                close_annual_tax_window(ctx, row);
-            }
-            with_desk(ctx, |desk| close_facility(desk, f));
-        } else {
+        if !close_if_free(ctx, f) {
             wait_for_years_end(&mut ctx.world, f);
         }
     }
+}
+
+/// A closure between annual assessments settles its last window before distributing cash.
+pub(crate) fn close_if_free(ctx: &mut SimContext, f: usize) -> bool {
+    if !can_close(&ctx.world, ctx.services.get::<NodeTable>(), f) {
+        return false;
+    }
+    let row = Account::Facility(f as i32);
+    if quarterly_taxpayer(&ctx.world, row, ctx.turn()).is_none() {
+        close_annual_tax_window(ctx, row);
+    }
+    with_desk(ctx, |desk| close_facility(desk, f));
+    true
 }
 
 /// The cash goes out as a last dividend, split as every week's.

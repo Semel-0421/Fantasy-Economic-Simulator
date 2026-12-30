@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 mod change;
 mod doors;
 pub(crate) mod founding;
+pub(crate) mod left_behind;
 mod review;
 mod shares;
 pub use super::production::machines::Machines;
@@ -146,6 +147,9 @@ impl System for EraSystem {
             usual_prices::close_year(&mut ctx.world, db);
         }
         open_doors(&mut ctx.world, db);
+        if db.last_era() > 1 {
+            left_behind::close_due(ctx);
+        }
         Ok(())
     }
 }

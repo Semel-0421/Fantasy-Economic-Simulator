@@ -568,3 +568,56 @@ fn the_player_hears_that_the_machines_are_missing() {
     let refused = CommandResult::Error("The machines for that use are not to be had here.".into());
     assert_eq!(order.validate(town.sim.context()), refused);
 }
+
+#[test]
+fn a_full_town_can_be_built_on_again() {
+    use fes_sim::agents::{asset_prices::land_price, land::ClosedPlot};
+    use fes_sim::stats::Account;
+    for state in [false, true] {
+        let mut town = Town::new(&["mill"]);
+        town.ready_for("bakery", GEARS);
+        if state {
+            town.subsidise_bread();
+        }
+        let n = town.node as usize;
+        let ctx = town.sim.context_mut();
+        let seller =
+            ctx.world
+                .get_mut::<GroupTable>()
+                .add(KIND_PRIVATE_ENTERPRISE, town.node, -1, 0, false);
+        let land = ctx.world.get_mut::<LandState>();
+        land.used[n] += 1;
+        land.plots[n] = land.used[n] + land.player_plots[n];
+        let used = land.used[n];
+        land.closed.push(ClosedPlot {
+            node: town.node,
+            since: 0,
+            owner: Account::Group(seller),
+            facility: -1,
+            reserved: false,
+            estate_week: -1,
+        });
+        assert_eq!((land.free(n), land.offered(n)), (0, 1));
+        let price = land_price(
+            &ctx.world,
+            ctx.services.get(),
+            &ctx.services.database.config,
+            n,
+        );
+        let f = if state {
+            town.run(&mut SubsidySystem::default())[0]
+        } else {
+            town.found()
+        };
+        assert_eq!(town.table().node[f], town.node);
+        assert_eq!(town.way(f).0, "bakery");
+        let world = town.sim.world();
+        let land = world.get::<LandState>();
+        assert_eq!(
+            world.get::<GroupTable>().cash[seller as usize],
+            price,
+            "state {state}"
+        );
+        assert_eq!((land.used[n], land.offered(n)), (used, 0));
+    }
+}

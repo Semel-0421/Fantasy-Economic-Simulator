@@ -69,6 +69,12 @@ impl CargoIndex {
     }
 }
 
+// These maps are derived from the indexed physical rows.
+const _: fn(&CargoIndex) = |CargoIndex {
+                                rows: _,
+                                by_holder: _,
+                            }| {};
+
 #[cfg(test)]
 mod tests {
     use super::super::CargoTable;

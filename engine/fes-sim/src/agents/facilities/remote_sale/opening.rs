@@ -534,6 +534,7 @@ fn opening_production(
                 && facilities.mode[f] == MODE_AUTOMATED
                 && facilities.level[f] > 0
                 && facilities.group[f] >= 0
+                && !crate::agents::facilities::closing::is_leaving(&ctx.world, f)
         })
         .map(|f| {
             let output = capacity_output(

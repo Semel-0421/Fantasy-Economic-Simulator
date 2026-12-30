@@ -130,6 +130,8 @@ pub(in crate::agents::intermediation) fn transfer_company_title(
         cells.as_ref(),
     );
     CargoTable::transfer_company_stock(ctx, group, row, implicit_currency);
+    crate::agents::research::houses_ended(&mut ctx.world, group);
+    crate::agents::plots::pass_on(&mut ctx.world, seller, recipient);
     ctx.timed("valuation/transfer_title/refresh_sale_currencies", |ctx| {
         MarketStore::refresh_retitled_sale_currencies(ctx, seller, recipient, cells)
     });

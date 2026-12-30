@@ -219,6 +219,90 @@ impl Component for ShareIncome {
     }
 }
 
+impl Holding {
+    fn is_facility_kind(kind: u8) -> bool {
+        kind == Self::Facility(0).code().0 || kind == Self::ShortFacility(0).code().0
+    }
+}
+
+impl ShareIncome {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self {
+            kind,
+            asset,
+            cost: _,
+            year_income: _,
+        } = self;
+        for (&kind, &asset) in kind.iter().zip(asset) {
+            if Holding::is_facility_kind(kind) {
+                crate::agents::facilities::rows::mark(used, asset);
+            }
+        }
+    }
+
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        let Self {
+            kind,
+            asset,
+            cost: _,
+            year_income: _,
+        } = self;
+        debug_assert!(
+            !kind
+                .iter()
+                .zip(asset.iter())
+                .any(|(&kind, &asset)| { asset == f as i32 && Holding::is_facility_kind(kind) }),
+            "facility still has share income basis",
+        );
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        let Self {
+            kind,
+            asset,
+            cost,
+            year_income: _,
+        } = self;
+        let rows: Vec<_> = asset
+            .iter()
+            .enumerate()
+            .filter_map(|(row, &id)| {
+                (id == f as i32 && Holding::is_facility_kind(kind[row]))
+                    .then_some(("f", kind[row], cost[row]))
+            })
+            .collect();
+        format!("{rows:?}")
+    }
+}
+
+#[cfg(test)]
+mod facility_reuse_tests {
+    use super::{Holding, ShareIncome};
+
+    #[test]
+    fn facility_basis_blocks_even_when_its_cost_is_zero() {
+        for holding in [Holding::Facility(1), Holding::ShortFacility(1)] {
+            let mut income = ShareIncome::new(1);
+            income.opened(holding, 0);
+            income.opened(Holding::Bank(1), 100);
+            income.add_income(0, 17);
+            let mut used = [false; 3];
+            income.referred_facilities(&mut used);
+            assert_eq!(used, [false, true, false]);
+
+            income.closed(holding, 1, 1, 0, 0);
+            used.fill(false);
+            income.referred_facilities(&mut used);
+            assert_eq!(used, [false; 3]);
+            income.clear_facility(1);
+            assert_eq!(income.facility_dump(1), income.facility_dump(2));
+            assert_eq!(income.cost, [100]);
+            assert_eq!(income.year_income, [17]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

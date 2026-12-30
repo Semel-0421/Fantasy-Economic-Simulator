@@ -1,4 +1,4 @@
-//! The wire of the statistics series (section version 29).
+//! The wire of the statistics series. See STATS_VERSION in the parent module.
 use super::{
     invalid, io, read_count, BTreeMap, Fx, Reader, Scope, SimError, VecDeque, Wire, Writer,
 };

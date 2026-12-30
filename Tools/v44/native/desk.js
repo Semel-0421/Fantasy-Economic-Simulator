@@ -121,6 +121,7 @@
   const atlas=createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,
     portrait:id=>extras.portrait('button',id)})
   const trips=createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId})
+  const research=createResearch({stage,button,byId,safe,number,atlas})
   const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine,stalls})
   const counter=createCounter({stage,button,byId,safe,number,label,atlas,stalls})
   const bankOrder=row=>row.kind==='SendMoneyOrder'?'우편환':'은행 주문'
@@ -322,6 +323,7 @@
     if(!moving&&screen==='company')atlas.scenery(view)
     if(screen==='services') return counter.render(view,focus)
     if(screen==='company') return firm.render(view,focus)
+    if(screen==='research') return research.render(focus)
     if(screen==='board') return trips.board(view,focus)
     if(screen==='map'){
       const drawn=atlas.map(view,focus)
@@ -363,7 +365,7 @@
           Number.isSafeInteger(r.receipt)?button('receiptRow'+r.receipt,cancelled.has(r.receipt)?'취소됨':'#'+r.receipt):'—'].join('</td><td>')+'</td></tr>').join('')}</tbody></table>
         ${trades.length?'':'<p>거래 내역이 없습니다.</p>'}
         ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table class="activityBook"><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현지 현금</th></tr></thead>
-        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?(window.v44Banking?.fill(r,false)??'')+counter.summary(r):r.action==='business'?firm.summary(r):trips.summary(view,r)}</td><td>${cash(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
+        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?(window.v44Banking?.fill(r,false)??'')+counter.summary(r):r.action==='business'?(r.companyFunds?research:firm).summary(r):trips.summary(view,r)}</td><td>${cash(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
       byId('back').focus()
       return
     }
@@ -487,7 +489,12 @@
     notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':'처리 중…')
     try {
       await quiet
-      if(op==='macroReports'){
+      if(op==='research'){
+        research.show(await port.rpc(op))
+        screen='research'
+        root.inert=false
+        render()
+      } else if(op==='macroReports'){
         reports.showMacro(await port.rpc(op),args?.charts)
         root.inert=false
         render()
@@ -563,13 +570,13 @@
         const instant=!view.story && ['ConsignGoods','WithdrawConsignment'].includes(payload.op)
         confirmAction(payload.bank!=null?bankOrder(result)+' 확인':'업무 확인',counter.receipt(result,instant),button('counter',instant?'즉시 처리':'확정 후 다음 주로'),'previewCounter')
       } else if(op==='previewBusiness'){
-        const payload=firm.payload(view)
+        const payload=screen==='research'?research.payload():firm.payload(view)
         const result=await port.rpc(op,payload)
         quote=payload
         notice('')
         root.inert=false
         const instant=!view.story && payload.kind==='MoveCargo'
-        confirmAction('상회 업무 확인',firm.receipt(result,instant),button('business',instant?'즉시 이동':'확정 후 다음 주로'),'previewBusiness')
+        confirmAction('상회 업무 확인',screen==='research'?research.receipt(result):firm.receipt(result,instant),button('business',instant?'즉시 이동':'확정 후 다음 주로'),'previewBusiness')
       } else if(op==='previewTravel'||op==='previewTake'){
         const travel=op==='previewTravel'
         const payload=travel?{destination:atlas.firstLeg(view),guards:byId('guards').checked,insurance:byId('insurance').checked}:trips.payload()
@@ -618,8 +625,11 @@
           arrival=await atlas.follow(view,port,loading)
         }
         const last=view.ledger.at(-1)
-        if(op==='business') firm.after(view,last)
-        const status=op==='walkTiles'?'이동을 장부에 기록했습니다.':op==='leaveGoods'?'버린 화물을 장부에 기록했습니다.':op==='counter'&&last.shareSale?counter.saleNotice(last.shareSale):op==='counter'&&last.bank!=null?bankOrder(last)+' 처리 결과를 장부에 기록했습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?firm.summary(last):last && (['take','travel','plannedJourney','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last,Boolean(arrival)):''
+        if(op==='business' && last.companyFunds){
+          screen='company'
+          firm.reset()
+        } else if(op==='business')firm.after(view,last)
+        const status=op==='walkTiles'?'이동을 장부에 기록했습니다.':op==='leaveGoods'?'버린 화물을 장부에 기록했습니다.':op==='counter'&&last.shareSale?counter.saleNotice(last.shareSale):op==='counter'&&last.bank!=null?bankOrder(last)+' 처리 결과를 장부에 기록했습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?(last.companyFunds?research:firm).summary(last):last && (['take','travel','plannedJourney','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last,Boolean(arrival)):''
         if(op==='save'){
           if(view.story)hasStory=true
           else if(view.large)hasLarge=true
@@ -671,7 +681,7 @@
       root.inert = false
     }
   }
-  root.onsubmit = event=>{event.preventDefault();request(screen==='services'?'previewCounter':screen==='company'?'previewBusiness':screen==='board'?'previewTake':'preview')}
+  root.onsubmit = event=>{event.preventDefault();request(screen==='services'?'previewCounter':['company','research'].includes(screen)?'previewBusiness':screen==='board'?'previewTake':'preview')}
   document.onkeydown = event=>{
     if(event.defaultPrevented||event.isComposing||event.keyCode===229||busy||stage.querySelector('dialog[open]'))return
     if(event.repeat && ['Enter','Escape','F1','F2','F10'].includes(event.key)){event.preventDefault();return}
@@ -686,6 +696,7 @@
     else if(screen==='services' && counter.back?.(!!serviceOrigin))render('','localBanks')
     else if(screen==='services' && serviceOrigin){screen='city';render('',serviceOrigin)}
     else if(screen==='ledger') {screen=returnTo;render('','ledger')}
+    else if(screen==='research') {screen='company';render('','research')}
     else if(screen==='company' && doorOrigin) {screen=doorOrigin.screen;render('',doorOrigin.id)}
     else if(screen==='map' && atlas.destination()!=null && !view.journey.active){atlas.select(null);render('','siteSearch')}
     else if(screen==='map') {atlas.reset();render()}
@@ -800,6 +811,7 @@
       render()
       return
     }
+    if(id==='research' && screen==='company' && !view.story){request('research');return}
     if(id==='insights'){if(screen!=='insights'){reportOrigin=screen;reportFocus=id}screen='insights';reports.reset();render();return}
     if(screen==='insights'&&reports.click(target)){render();return}
     if(screen==='insights'&&(id==='macroReports'||id==='statistics')){request('macroReports',{charts:id==='statistics'});return}

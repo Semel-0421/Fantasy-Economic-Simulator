@@ -108,6 +108,53 @@ pub(crate) fn parse(p: &Value) -> Result<PlayerCommand, &'static str> {
             },
             5,
         ),
+        "FoundResearchHouse" => (FoundResearchHouse, 1),
+        "RaiseResearchHouse" => (
+            RaiseResearchHouse {
+                slot: code("slot")?,
+            },
+            2,
+        ),
+        "StartResearch" => {
+            use fes_sim::agents::research::Aim;
+            let years = code("years")?;
+            if !fes_sim::agents::research::TERMS.contains(&years) {
+                return Err(INVALID);
+            }
+            let aim = if p.get("tech").is_some() {
+                Aim::Node(code("tech")?)
+            } else {
+                Aim::Quality(number("trade")?)
+            };
+            (
+                StartResearch {
+                    slot: code("slot")?,
+                    aim,
+                    years,
+                },
+                4,
+            )
+        }
+        "StopResearch" => (
+            StopResearch {
+                slot: code("slot")?,
+            },
+            2,
+        ),
+        "SellRight" => (
+            SellRight {
+                nation: number("nation")?,
+                tech: code("tech")?,
+            },
+            3,
+        ),
+        "BuyUse" => (
+            BuyUse {
+                nation: number("nation")?,
+                tech: code("tech")?,
+            },
+            3,
+        ),
         _ => return Err(INVALID),
     };
     // All required keys were read. Reject extra fields before copying into the journal.
@@ -157,7 +204,11 @@ pub fn operate(
     if let Some(reason) = game.preview(cmd.as_ref()).reject() {
         return Err(reason.into());
     }
-    let before = local_coins(game.context());
+    let research = fes_sim::commands::research::quote(game.context(), &requested);
+    if game.is_scenario() && research.is_some() {
+        return Err(INVALID.into());
+    }
+    let before = research.map_or_else(|| local_coins(game.context()), |(cash, _)| cash);
     // The engine chooses and buys machines as part of a change of use or method.
     let cost = match requested {
         PlayerCommand::ChangeMethod { .. } | PlayerCommand::RepurposeFacility { .. } => {
@@ -168,12 +219,18 @@ pub fn operate(
             let after = crate::trade::cash(&preview.purse)?;
             before.checked_sub(after).ok_or(INVALID)?
         }
-        _ => debit(game.context(), &requested)?,
+        _ => match research {
+            Some((_, cost)) => cost,
+            None => debit(game.context(), &requested)?,
+        },
     };
     let balance = before.checked_sub(cost).ok_or(INVALID)?;
     // This is the requested quantity for cargo. The engine may move a partial load.
     let mut row = p.clone();
     row["action"] = json!("business");
+    if research.is_some() {
+        row["companyFunds"] = json!(true);
+    }
     row["committed"] = json!(commit);
     row["cost"] = json!(cost.to_string());
     row["before"] = json!(before.to_string());

@@ -130,6 +130,53 @@ window.v44Statistics=(()=>{
       '<div class="trendGrid" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none">'+lines.join('')+'</svg>'+dots.join('')+dates.join('')+'</div></div>'
   }
 
+  function eraPlot(rows){
+    if(!rows.length)return ''
+    const start=rows[0].year,end=rows.at(-1).year
+    const x=year=>end===start?50:100*(year-start)/(end-start)
+    const y=n=>100-n/10
+    const step=Math.max(1,Math.ceil((end-start)/5))
+    const lines=[],dots=[],dates=[]
+    rows.forEach((r,i)=>{
+      const left=x(r.year),prev=rows[i-1]
+      if(r.year===start || r.year===end || ((r.year-start)%step===0 && end-r.year>=step)){
+        dates.push(`<small style="left:${left}%">${language(r.year+'년','Y'+r.year)}</small>`)
+      }
+      for(const key of ['workshops_permille','output_permille']){
+        const series=key==='workshops_permille'?'workshops':'output'
+        if(prev && prev.year+1===r.year){
+          lines.push(`<line class="${series}" x1="${x(prev.year)}" y1="${y(prev[key])}" x2="${left}" y2="${y(r[key])}"/>`)
+        }
+        dots.push(`<i class="${series}" style="left:${left}%;top:${y(r[key])}%"></i>`)
+      }
+    })
+    return `<div class="statPlot eraPlot" aria-hidden="true">
+      <div class="scale"><small>100%</small><small>50%</small><small>0%</small></div>
+      <div class="trendGrid"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines.join('')}</svg>${dots.join('')}${dates.join('')}</div></div>`
+  }
+
+  function eraFigures(eras,nation,method,date,currency){
+    const curve=eras.curve.filter(r=>r.nation===nation && r.method===method).sort((a,b)=>a.year-b.year)
+    const royalties=eras.royalties.filter(r=>r.nation===nation).sort((a,b)=>b.year-a.year)
+    const title=language('생산 방식별 비중','Shares by production method')
+    const workshops=language('작업장 비중','Workshop share'),output=language('산출 비중','Output share')
+    const income=language('로열티','Royalties')
+    const empty='<p role="status">'+language('첫해가 끝나면 매년 집계한 수치를 볼 수 있습니다.','Annual figures appear after the first year ends.')+'</p>'
+    const table=(name,headers,rows)=>rows.length?`<div class="statHistory" tabindex="0" role="region" aria-label="${name}">
+      <table><thead><tr>${[language('연도','Year'),...headers].map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead>
+      <tbody>${rows.join('')}</tbody></table></div>`:empty
+    const row=(r,a,b)=>`<tr><th scope="row">${date(r)}</th><td>${a}</td><td>${b}</td></tr>`
+    const share=n=>(n/10).toFixed(1)+'%'
+    const coins=window.v44Money.columns
+    return `<div class="statSpread eraStats"><section><h3>${title}</h3>
+      <div class="eraLegend"><span>${workshops}</span><span>${output}</span></div>
+      ${eraPlot(curve)}${table(title,[workshops,output],curve.map(r=>row(r,share(r.workshops_permille),share(r.output_permille))).reverse())}
+      </section><section><h3>${income}</h3>
+      <small>${language('전 생산 방식 합계 · ','All methods · ')+currency+language(' 통화',' currency')}</small>
+      ${table(income,[language('수입','Received'),language('지급','Paid')],royalties.map(r=>row(r,coins(r.royalties_got),coins(r.royalties_paid))))}
+      </section></div>`
+  }
+
   function accounts(report,split){
     const input=lineAt(report,'intermediate')
     const gdp=lineAt(report,'gdp')
@@ -275,5 +322,5 @@ window.v44Statistics=(()=>{
         'Select a published period to view its figures.')+'</small></section>'
   }
 
-  return {composition,trend,change,tradeBars,figures,basis,calendar}
+  return {composition,trend,change,tradeBars,figures,basis,calendar,eraFigures}
 })()

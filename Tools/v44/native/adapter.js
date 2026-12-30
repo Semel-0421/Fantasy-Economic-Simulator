@@ -83,6 +83,7 @@ function desktopAdapter(invoke, timeout = 600000) {
     if (code !== 'other') {
       if (!Object.hasOwn(notices, code)) return notice
       // The engine reports missing units and shares as missing funds.
+      if (code === 'no_funds' && text === 'The company has not enough cash.') return '상회 자금이 부족합니다.'
       if (code === 'no_funds' && text === 'The bank cannot pay that.') return '은행이 매도 대금을 지급할 수 없습니다.'
       if (code === 'no_funds' && text === 'You do not hold that many shares.') return '보유한 은행주 수량을 초과했습니다.'
       if (code === 'no_funds' && text === 'You do not hold that many units.') return '보유한 펀드 좌수를 초과했습니다.'
@@ -125,6 +126,21 @@ function desktopAdapter(invoke, timeout = 600000) {
         if(silver!=null)return `발행인은 ${window.v44Money.format(silver,false)}까지만 더 빚질 수 있습니다.`
       }
       const messages = new Map([
+        ['The company has no such research house.', '해당 연구소를 소유하고 있지 않습니다.'],
+        ['The player has no company.', '먼저 상회를 설립하세요.'],
+        ['There is no research in this world.', '연구가 없는 세계입니다.'],
+        ['The company is at home in no nation.', '상회 본사가 속한 나라가 없습니다.'],
+        ['The company has all the research houses it may have.', '상회가 보유할 수 있는 연구소 수에 도달했습니다.'],
+        ['There is no free plot where the company is at home.', '본사 소재지에 빈 부지가 없습니다.'],
+        ['The research house has its last level.', '이미 최고 단계인 연구소입니다.'],
+        ['The research house is at work.', '이미 과제를 진행 중인 연구소입니다.'],
+        ['A project runs for 1, 2, 4 or 8 years.', '연구 기간은 1년, 2년, 4년, 8년 중에서 선택하세요.'],
+        ['The nation cannot work on this now.', '현재 이 나라에서는 해당 과제를 연구할 수 없습니다.'],
+        ['The research house has no project.', '진행 중인 연구가 없습니다.'],
+        ['The company keeps no such right.', '상회가 독점한 특허가 아닙니다.'],
+        ['The company has the use of this already.', '상회가 이미 사용권을 보유하고 있습니다.'],
+        ['There is no such use to buy.', '매입할 수 있는 사용권이 없습니다.'],
+        ['The holder does not sell, or the exchange cannot change the fee this week.', '특허가 개방되지 않았거나 이번 주에 환전할 수 없습니다.'],
         ['Not enough cash.', '보유 현금이 부족합니다.'],
         ['Not enough coins.', '보유 현금이 부족합니다.'],
         ['The amount must be positive.', '금액은 0보다 커야 합니다.'],

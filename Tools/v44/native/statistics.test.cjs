@@ -250,6 +250,37 @@ assert.match(show(),/class="scale"><small>0 실버<.*-100 실버.*y1="100".*y2="
 endLevel.value='90'
 assert.doesNotMatch(show(),/id="statZero"/)
 assert.match(show(),/class="zero"/)
+assert.doesNotMatch(show(),/id="eraStatistics"/,'the one-era campaign has no era statistics')
+click('closeMacroReports')
+show()
+const eras={local:1,last:2,nations:[{name:'Aurelia',currency:0},{name:'Borealis',currency:3}],curve:[],royalties:[]}
+api.showMacro([{kind:'world',releases:[],calendar:[],eras}],true)
+assert.match(show(),/id="eraStatistics"/)
+assert(click('eraStatistics'))
+assert.match(show(),/Borealis<\/option>.*role="status".*첫해/s)
+assert.doesNotMatch(show(),/<svg|NaN/)
+eras.curve.push(
+  {nation:1,year:1,method:1,workshops_permille:1000,output_permille:951},
+  {nation:1,year:1,method:2,workshops_permille:0,output_permille:49},
+  {nation:1,year:2,method:2,workshops_permille:750,output_permille:827},
+  {nation:1,year:4,method:2,workshops_permille:900,output_permille:875},
+  {nation:0,year:1,method:2,workshops_permille:123,output_permille:456})
+eras.royalties.push(
+  {nation:1,year:2,royalties_got:'9007199254740993',royalties_paid:'102'},
+  {nation:0,year:1,royalties_got:'10',royalties_paid:'0'})
+assert.match(show(),/100\.0%.*95\.1%/s)
+const curve=field('eraMethod',2)
+assert.match(curve,/작업장 비중.*산출 비중.*<svg.*2년 연간.*75\.0%.*82\.7%.*1년 연간.*0\.0%.*4\.9%/s)
+assert.equal((curve.match(/<line /g)||[]).length,2,'both lines stop at a missing year')
+assert.match(curve,/로열티.*수입.*지급.*2년 연간.*90,071,992,547,409 골드.*93 실버.*1 골드.*2 실버/s)
+assert.doesNotMatch(curve,/<td>(?:12\.3|45\.6|95\.1)%<\/td>/)
+window.english=true
+const otherNation=field('eraNation',0)
+assert.match(otherNation,/Workshop share.*Output share.*Year 1 annual.*12\.3%.*45\.6%.*Royalties.*Received.*Paid.*10 silver.*0 silver/s)
+assert.doesNotMatch(otherNation,/90,071,992|75\.0%|NaN|Infinity|[가-힣]/)
+window.english=false
+assert(click('eraStatistics'))
+assert.doesNotMatch(show(),/id="eraMethod"/)
 click('closeMacroReports')
 show()
 console.log('PASS statistics UI, publication states, scope, gap, source view and cancelled receipts')

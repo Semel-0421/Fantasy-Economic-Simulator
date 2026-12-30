@@ -49,13 +49,9 @@ pub fn ladder(world: &WorldState, services: &Services, nation: i32) -> Vec<Rung>
     if is_silent {
         hosts.push(player);
     }
-    let year = |host| -> i128 {
-        let shown = books.row(host).quarters.into_iter().map(i128::from);
-        if is_silent && host == player {
-            0
-        } else {
-            shown.sum()
-        }
+    let year = |host| match is_silent && host == player {
+        true => 0,
+        false => i128::from(books.row(host).year()),
     };
     let said: i128 = hosts.iter().map(|&host| year(host)).sum();
     hosts.sort_by_key(|&host| standing(books, host));

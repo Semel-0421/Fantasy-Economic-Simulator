@@ -14,6 +14,7 @@ use fes_sim::agents::investing::{self, house_holder};
 use fes_sim::agents::local_rule::{keep, LocalRule};
 use fes_sim::agents::policy::{LobbyEntry, PolicyState};
 use fes_sim::agents::policy_system::{stance, PolicySystem, Stance, VoteFacts, POLICY_TOLLS};
+use fes_sim::agents::splendour::{Host, Splendour};
 use fes_sim::agents::state_projects::{project_share, StateProjectSystem};
 use fes_sim::agents::{AssetMarkets, DevelopmentState, NobleState};
 use fes_sim::economy::fiscal::Fiscal;
@@ -26,12 +27,12 @@ use fes_sim::{Simulation, WorldState};
 
 const NATION_ID: i32 = NATION as i32;
 const STATE: i32 = !NATION_ID;
-const IMPROVER: u8 = 0;
+pub(crate) const IMPROVER: u8 = 0;
 const EXTRACTOR: u8 = 1;
-const MATCHER: u8 = 2;
+pub(crate) const MATCHER: u8 = 2;
 const ALL: [u8; 3] = [IMPROVER, EXTRACTOR, MATCHER];
 /// Groups have no say: only what is lobbied, houses and kings count.
-const QUIET: [&str; 4] = [
+pub(crate) const QUIET: [&str; 4] = [
     "policy.asset_weight_permille,0",
     "policy.influence_per_job,0",
     "policy.npc_lobby_share_permille,0",
@@ -55,7 +56,7 @@ impl Realm {
         Self::of(build_sample(&QUIET), kind)
     }
 
-    fn of(mut sim: Simulation, kind: u8) -> Self {
+    pub(crate) fn of(mut sim: Simulation, kind: u8) -> Self {
         let r = refs(&sim);
         let king = r.banks.nation_node(r.nodes, NATION_ID);
         let nobles = sim.world().get::<NobleState>();
@@ -100,7 +101,7 @@ impl Realm {
         self.world().get_mut::<LocalRule>()
     }
 
-    fn ruled(&mut self, house: i32, kind: u8) {
+    pub(crate) fn ruled(&mut self, house: i32, kind: u8) {
         self.world().get_mut::<Dispositions>().ruling[house as usize] = kind;
     }
 
@@ -285,20 +286,26 @@ fn the_matcher_reads_last_years_steps_only() {
 }
 
 #[test]
-fn a_house_that_placed_nothing_has_no_voice() {
+fn a_house_that_placed_and_showed_nothing_has_no_voice() {
     // The king, a matcher without neighbours, counts in the whole and pushes nowhere.
-    let voiced = |place: fn(&mut LocalRule, usize, usize)| {
+    let voiced_after = |place: fn(&mut LocalRule, usize, usize), shown| {
         let mut realm = Realm::new(MATCHER);
         let (house, king) = (realm.nobles[0], realm.king);
         realm.ruled(house, IMPROVER);
         set_short(&mut realm.sim, NATION, 1_000);
         place(realm.rule_mut(), house as usize, king as usize);
+        let books = realm.world().get_mut::<Splendour>();
+        books.row_mut(Host::House(house)).quarters = [shown, 0, 0, 0];
         let step = realm.review(1, &[(1_000, 0)]);
         (step, realm.policy().last_influence[NATION])
     };
+    let voiced = |place| voiced_after(place, 0);
     assert_eq!(voiced(|_, _, _| ()), (0, 1_500));
+    assert_eq!(voiced_after(|_, _, _| (), 1), (1, 1_950), "it shone alone");
     let year = voiced(|rule, house, _| rule.placed_sum[house] = 52 * 1_000);
     assert_eq!(year, (1, 3_000), "the average of its year");
+    let both = voiced_after(|rule, house, _| rule.placed_sum[house] = 52 * 1_000, 1);
+    assert_eq!(both, (1, 3_900), "the pot grows with what was placed");
     let gift = voiced(|rule, house, _| rule.gifts_year[house] = 1_000);
     assert_eq!(gift, (1, 3_000));
     let royal = voiced(|rule, _, king| rule.placed_sum[king] = 52 * 1_000);

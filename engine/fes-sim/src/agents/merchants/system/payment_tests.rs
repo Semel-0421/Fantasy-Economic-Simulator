@@ -2,12 +2,14 @@
 //! an unpaid toll becomes the shipper's debt, and the weekly collector settles it after a reload.
 use super::*;
 use crate::agents::cargo::CargoLot;
+use crate::agents::companies::CompanyState;
 use crate::agents::intermediation::arrears::collect_toll_arrears;
 use crate::agents::intermediation::hiring::Conversion;
 use crate::agents::intermediation::{Debt, DebtKind, Employment};
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::stats::{Account, TransferKind};
+use crate::testing::companies::stand;
 use std::sync::Arc;
 
 fn set_fee(ctx: &mut SimContext, fee: Fx) {
@@ -365,6 +367,30 @@ fn employer_funds_detailed_working_cash_and_owes_foreign_upkeep_and_home_route_f
         &restored.world().get::<ContractTable>().intermediation.debts,
         debts
     );
+}
+
+/// NC30: the week's upkeep and the fee of the road are debts in full.
+#[test]
+fn a_bankrupt_employer_puts_no_coin_into_the_row() {
+    let mut rig = Rig::new();
+    let trip = prepare_toll_trip(&mut rig);
+    let (home, group) = employ_the_row(&mut rig, &trip);
+    let world = &mut rig.sim.context_mut().world;
+    stand(world, group, (CompanyState::Bankrupt, false));
+    rig.with_job(CART, None, false, |job, a| {
+        job.s.node[a] = trip.destination;
+        job.pay_upkeep(a);
+        job.s.node[a] = home;
+        job.depart(a, home, trip.route);
+        assert_eq!((job.s.cash[a], job.s.group_cash[group as usize]), (0, 3));
+    });
+    let world = rig.sim.world();
+    let payer = Account::Group(group);
+    assert!(world.journal.records().iter().all(|r| r.payer != payer));
+    let debts = &world.get::<ContractTable>().intermediation.debts;
+    let owed: Vec<_> = debts.iter().map(|debt| (debt.kind, debt.debtor)).collect();
+    let kinds = [DebtKind::EmployerUpkeep, DebtKind::EmployerRouteFee];
+    assert_eq!(owed, kinds.map(|kind| (kind, payer)));
 }
 
 #[test]

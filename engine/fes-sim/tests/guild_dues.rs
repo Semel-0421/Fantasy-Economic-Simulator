@@ -2,6 +2,7 @@
 use crate::common::fiscal::{net_flow, turn_records, world_of_systems};
 use crate::common::metals::{move_coins, set_turn};
 use crate::common::{assert_saved_and_loaded, build_sample, coin_gap};
+use fes_sim::agents::companies::CompanyState;
 use fes_sim::agents::facilities::OWNER_PLAYER;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
 use fes_sim::agents::production::lines_of;
@@ -11,6 +12,7 @@ use fes_sim::agents::requests::post::{economics, spendable};
 use fes_sim::agents::{FacilityTable, GroupTable, GuildMembershipTable};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
+use fes_sim::testing::companies::stand;
 use fes_sim::Simulation;
 
 const YEAR_END: i32 = 51;
@@ -122,6 +124,22 @@ fn a_member_pays_two_permille_of_its_sales() {
     let books = guild.books();
     assert_eq!((books.dues_year[f], books.dues_to[f]), (1_000, id));
     assert!(books.sales_year.iter().all(|&sales| sales == 0));
+}
+
+#[test]
+fn a_member_of_a_bankrupt_company_pays_no_dues() {
+    for (state, dues) in [
+        (CompanyState::WindingUp, -1_000),
+        (CompanyState::Bankrupt, 0),
+    ] {
+        let mut guild = Guild::new();
+        let f = guild.members[0];
+        let owner = guild.sim.world().get::<FacilityTable>().group[f];
+        guild.sold(0, 500_000, 5_000);
+        stand(&mut guild.sim.context_mut().world, owner, (state, false));
+        let records = guild.close();
+        assert_eq!(guild.flows(&records, 0), (dues, 0));
+    }
 }
 
 #[test]

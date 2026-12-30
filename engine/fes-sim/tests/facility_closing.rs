@@ -33,15 +33,15 @@ const COST: InventoryBasis = InventoryBasis {
 };
 
 /// A world at a new year whose books close facility `f`, which has unsold goods.
-struct Scene {
-    sim: Simulation,
+pub(crate) struct Scene {
+    pub(crate) sim: Simulation,
     f: usize,
-    group: i32,
+    pub(crate) group: i32,
 }
 
 impl Scene {
     /// The scene with a facility that has no crop, and goods in its store.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::of(|sim, f| {
             let inputs = sim.world().get::<InputStore>().slots(f);
             !sim.world().get::<StandingCrops>().is_standing(f) && inputs.iter().any(|s| s.qty > 1)
@@ -159,11 +159,11 @@ impl Scene {
         panic!("it never closed");
     }
 
-    fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         IncomeTaxSystem.execute(self.sim.context_mut()).unwrap();
     }
 
-    fn level(&self) -> i32 {
+    pub(crate) fn level(&self) -> i32 {
         self.sim.world().get::<FacilityTable>().level[self.f]
     }
 

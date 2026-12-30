@@ -48,6 +48,7 @@ mod company_limit_holdings;
 mod company_money;
 mod company_passes;
 mod company_rescue;
+mod company_shares;
 mod company_tax;
 mod company_view;
 mod company_week;

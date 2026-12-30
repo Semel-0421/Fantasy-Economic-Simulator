@@ -124,3 +124,12 @@ pub fn capital_debts(
         .partnership
         .capital_debts
 }
+
+pub fn share_values(ctx: &SimContext, group: i32) -> (i64, Option<i64>, i64) {
+    use crate::agents::companies::shares;
+    (
+        shares::net_worth(&ctx.world, &ctx.services, group),
+        shares::share_price(&ctx.world, &ctx.services, group),
+        shares::share_value(&ctx.world, &ctx.services, group),
+    )
+}

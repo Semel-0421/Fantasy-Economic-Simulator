@@ -289,6 +289,10 @@ impl HoldingView {
                 r.nodes.continent[world.get::<FacilityTable>().node[f as usize] as usize]
             }
             ShareIssuer::Venture(v) => world.get::<VentureTable>().continent[v as usize],
+            ShareIssuer::Company(group) => {
+                r.nodes.continent
+                    [world.get::<crate::agents::GroupTable>().node[group as usize] as usize]
+            }
             ShareIssuer::Bank(b) => {
                 let nation = world.get::<PrivateBanks>().nation_of(b);
                 world.get::<AssetMarkets>().nation_continent[nation as usize]
@@ -298,6 +302,7 @@ impl HoldingView {
         let capital = world.try_get::<ShareCapital>();
         let (row, list) = match issuer {
             ShareIssuer::Venture(v) => (v, capital.map(|c| &c.venture_change)),
+            ShareIssuer::Company(group) => (group, None),
             ShareIssuer::Facility(f) | ShareIssuer::Bank(f) => {
                 (f, capital.map(|c| &c.facility_change))
             }

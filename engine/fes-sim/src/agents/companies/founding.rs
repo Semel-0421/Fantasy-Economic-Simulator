@@ -98,6 +98,14 @@ impl Candidates {
                     .flat_map(|(_, c)| c.members.iter().map(|m| m.holder)),
             );
         }
+        if let Some(table) = world.try_get::<super::shares::CompanyShareTable>() {
+            all.occupied.extend(
+                table
+                    .holder
+                    .iter()
+                    .filter_map(|&h| super::shares::founder(h)),
+            );
+        }
         let houses = world.get::<NobleState>().houses(nodes);
         all.houses
             .extend(houses.filter(|&house| nodes.level_of(house) != WorldLevel::Nation));

@@ -39,6 +39,9 @@ pub(crate) fn pay_owners(
     if coins <= 0 {
         return;
     }
+    if super::shares::joint(world, group) {
+        return super::shares::distribute(world, config, group, coins, TransferKind::Dividend);
+    }
     let members = entry(world, group).map_or(&[][..], |company| &company.members);
     let (owners, stakes): (Vec<_>, Vec<_>) =
         members.iter().map(|own| (own.holder, own.stake)).unzip();

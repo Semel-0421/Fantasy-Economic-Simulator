@@ -133,9 +133,13 @@ impl Company {
         is_dated && groups.kind.get(row) == Some(&kind) && groups.is_player[row] == 0
     }
 
-    /// Shares are not traded yet, so a joint-stock company is refused.
+    /// A traded company records owners only in the share register.
     fn has_known_form(&self) -> bool {
-        self.kind != CompanyKind::JointStock && self.form == StakeForm::Closed && self.shares == 0
+        if self.kind == CompanyKind::JointStock {
+            self.form == StakeForm::Traded && self.shares > 0 && self.members.is_empty()
+        } else {
+            self.form == StakeForm::Closed && self.shares == 0
+        }
     }
 }
 
@@ -183,6 +187,7 @@ pub(crate) fn companies_are_sound(world: &WorldState) -> bool {
     rows.all(|(group, &kind)| kind != KIND_STOPPED_COMPANY || book.get(group).is_some())
         && book.iter().all(is_sound)
         && book.keeps_purses_apart(groups)
+        && super::shares::valid(world, book)
 }
 
 impl Component for Companies {

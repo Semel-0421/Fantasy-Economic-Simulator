@@ -96,6 +96,8 @@ impl Module for AgentsModule {
         seed_column(&mut b.world, Account::Merchant, merchant_cash);
         seed_column(&mut b.world, Account::Group, group_cash);
         b.world.add(Companies::default())?;
+        b.world
+            .add(super::companies::shares::CompanyShareTable::default())?;
         b.world.add(Dispositions::default())?;
         let nodes = b.services.get::<NodeTable>().count();
         b.world.add(BuildingState::new(nodes))?;

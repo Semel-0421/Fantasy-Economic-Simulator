@@ -372,3 +372,43 @@ mod output {
         }
     }
 }
+
+#[test]
+fn specialty_does_not_make_coin_metal_quality_pay() {
+    use crate::common::eras::mid;
+    use fes_sim::agents::production::lines_of;
+    use fes_sim::world::NodeSpecialties;
+
+    let (mut sim, rows) = still_unlearned((1, 4), &["solith_mine", "argen_mine"]);
+    price_by_grade(&mut sim);
+    let mut lab = Lab { sim };
+    let g = lab.owners(0)[0];
+    for (f, metal) in rows.into_iter().zip(["solith", "argen"]) {
+        let base = mid(&lab.sim, metal).base_index();
+        let places = lab.sim.context().services.get::<NodeSpecialties>();
+        let here = (0..places.count.len() as i32)
+            .find(|&node| places.is_specialty(node, base))
+            .unwrap();
+        let table = lab.sim.context_mut().world.get_mut::<FacilityTable>();
+        table.node[f] = here;
+        table.group[f] = g;
+        let lines = lines_of(lab.sim.context());
+        let k = lines.start[f + 1] - 1;
+        assert!(lines.specialty[k] != 0 && lines.up_cell[k] >= 0);
+    }
+    let ctx = lab.sim.context_mut();
+    let rules = &mut std::sync::Arc::make_mut(&mut ctx.services.database)
+        .config
+        .research;
+    rules.points_a_week = 25_000;
+    rules.pay_a_week = 1;
+    ctx.world.get_mut::<GroupTable>().aid_habit[g as usize] = HABIT_FRUGAL;
+    let house = lab.put_up(g, 0, 1);
+    lab.fund(g, PLENTY);
+    lab.set_turn(51 - g.rem_euclid(52));
+    lab.week();
+    assert!(
+        lab.runs(house).is_none(),
+        "a specialty can improve metal, quality research cannot"
+    );
+}

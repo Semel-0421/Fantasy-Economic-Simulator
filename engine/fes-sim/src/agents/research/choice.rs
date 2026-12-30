@@ -7,14 +7,17 @@ use crate::agents::eras::{gain_of_node, usual_week, Habit, MethodShares};
 use crate::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use crate::agents::investment::output_scale;
 use crate::agents::private_banks::postal::nation_at;
-use crate::agents::production::{lines::Lines, lines_cache::shared_lines};
+use crate::agents::production::{
+    lines::{quality_applies, Lines},
+    lines_cache::shared_lines,
+};
 use crate::agents::{FacilityTable, GroupTable};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
 use crate::economy::MarketStore;
 use crate::stats::Account;
 use crate::world::{NodeBanks, WorldState};
-use fes_core::Fx;
+use fes_core::{Fx, GoodId};
 use fes_data::config::ResearchRules;
 use fes_data::defs::FacilityDef;
 use fes_data::research::TechId;
@@ -203,6 +206,7 @@ impl<'a> Owner<'a> {
         let outputs = lines.start[f]..lines.start[f + 1];
         outputs
             .filter(|&k| lines.is_input[k] == 0 && lines.cell[k] >= 0 && lines.up_cell[k] >= 0)
+            .filter(|&k| quality_applies(&self.services.database, GoodId(lines.good[k])))
             .map(|k| {
                 let extra =
                     price(lines.up_cell[k], lines.up_haul[k]) - price(lines.cell[k], lines.haul[k]);

@@ -14,13 +14,12 @@ use crate::agents::intermediation::tax::TaxAmount;
 use crate::agents::intermediation::{CarriageIntake, DatedHireLoad, HireRequest};
 use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::{
-    input_grades, AidTerms, Lines, AID_LINE, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
+    input_grades, quality_applies, AidTerms, Lines, AID_LINE, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
 };
 use crate::agents::production::{facility_quality, lines_of};
 use crate::agents::{AgentTable, FacilityTable, GroupTable, InputStore};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::{lot_owner_currency, LotFill};
-use crate::economy::mining_rights::METAL_KEYS;
 use crate::economy::{CurrencyState, MarketFlows, MarketStore};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeBanks, NodeTable, RoadDistances};
@@ -609,9 +608,7 @@ fn forecast_output(
         let aided = !unaided && kind == AID_QUALITY;
         let share = |on: bool, share: Fx| if on { share.mul_int(units) } else { 0 };
         let specialty = share(specialty, config.specialty_grade_up_chance);
-        let quality = if level > 0
-            && !METAL_KEYS.contains(&db.good(GoodId(lines.good[line])).base_key.as_str())
-        {
+        let quality = if level > 0 && quality_applies(db, GoodId(lines.good[line])) {
             crate::economy::metals_math::permille_of(units, level)
         } else {
             0

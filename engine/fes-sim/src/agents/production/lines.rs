@@ -13,6 +13,11 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::{AidKind, RecipeDef, RecipeLine};
 use std::borrow::Cow;
 
+/// Specialty and aid may upgrade a coin metal, but the owner's research cannot.
+pub(crate) fn quality_applies(db: &GameDatabase, good: GoodId) -> bool {
+    db.last_era() > 1 && !METAL_KEYS.contains(&db.good(good).base_key.as_str())
+}
+
 /// `Lines::is_input` of a required input.
 pub const INPUT_LINE: u8 = 1;
 /// `Lines::is_input` of a tool or seed line (C# `ProductionJob.AidLine`).
@@ -460,9 +465,7 @@ impl Builder<'_> {
             self.out.specialty.push(u8::from(specialty));
             self.out.aid_kind.push(kind);
             let quality = !is_input && kind == AID_QUALITY;
-            let research = !is_input
-                && self.db.last_era() > 1
-                && !METAL_KEYS.contains(&self.db.good(line.good).base_key.as_str());
+            let research = !is_input && quality_applies(self.db, line.good);
             self.add_upgrade(node, line.good, specialty || quality || research);
         }
     }

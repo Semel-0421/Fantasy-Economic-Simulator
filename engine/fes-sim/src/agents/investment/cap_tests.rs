@@ -44,6 +44,7 @@ pub(super) fn with_investor<T>(
     let nodes = ctx.services.get::<NodeTable>();
     sys.list_by_node(&ctx.world, &ctx.services.database, nodes.count());
     let mut investor = Investor {
+        founders: Default::default(),
         sys: &mut sys,
         world: &mut ctx.world,
         events: &mut ctx.events,

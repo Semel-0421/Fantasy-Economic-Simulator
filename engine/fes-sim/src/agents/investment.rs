@@ -2,13 +2,13 @@
 //! `FacilityInvestment.cs`, DEC-080, DEC-097, DEC-125, DEC-128, DEC-135): once a year the richest
 //! group that may act at each node takes the projects paying back fastest, an expansion, a change of
 //! use or a new facility, raising corporate bonds for what its own money lacks. Founded companies
-//! take any turns left in their own town, then the families
+//! take any turns left in their own town, then local purses can found one new company. Families
 //! that hold facilities there, seated in the town or elsewhere, extend or change their own.
 mod companies;
 
 use super::asset_prices::Refs;
 use super::bond_desk::{offered, raise, CompanyRooms};
-use super::companies::{is_founded, keeps_out, reserve_of};
+use super::companies::{founding::Candidates, is_founded, keeps_out, reserve_of};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::eras::founding::{best_start, method_turn, NewWorkshop, Start};
@@ -129,6 +129,20 @@ struct Project {
 }
 
 impl Project {
+    fn founding(&self, node: i32, group: i32, turn: i32) -> Founding {
+        let plot = self.plot.expect("a new facility has its plot");
+        Founding {
+            node,
+            group,
+            def_index: self.def,
+            method: self.method.expect("a new facility has its method"),
+            equipped: false,
+            plot,
+            cost: self.works() - plot.cost(),
+            opens: turn + 1,
+        }
+    }
+
     /// `cost` without what the facility buys itself.
     fn works(&self) -> i64 {
         self.cost - self.first.total()
@@ -179,6 +193,7 @@ impl System for InvestmentSystem {
         let banks = s.get::<NodeBanks>();
         self.list_by_node(&ctx.world, &s.database, nodes.count());
         let mut i = Investor {
+            founders: Candidates::of(&ctx.world, s),
             sys: self,
             world: &mut ctx.world,
             events: &mut ctx.events,
@@ -279,6 +294,7 @@ enum Scope {
 }
 
 struct Investor<'a> {
+    founders: Candidates,
     sys: &'a mut InvestmentSystem,
     world: &'a mut WorldState,
     events: &'a mut EventBus,
@@ -322,7 +338,10 @@ impl Investor<'_> {
         let investors: Vec<i32> = (0..limit)
             .map_while(|_| self.invest(node, nation_node))
             .collect();
-        self.invest_companies(node, &companies, limit - investors.len() as i32);
+        let left = self.invest_companies(node, &companies, limit - investors.len() as i32);
+        if left > 0 {
+            self.found_companies(node);
+        }
         for family in self.families_at(node) {
             let done = investors.iter().filter(|&&g| g == family).count() as i32;
             self.improve_own(family, node, limit - done);
@@ -497,11 +516,8 @@ impl Investor<'_> {
         count
     }
 
-    /// DEC-125: a facility the group took over after a bankruptcy may become a type that earns
-    /// more, for what it gains over what it earns now.
-    fn weigh_new_uses(&self, node: i32, group: i32, cash: i64, best: &mut Project) {
+    fn node_full(&self, node: i32) -> bool {
         let facilities = self.world.get::<FacilityTable>();
-        // A use change into a counted type adds to the node's total, so it waits for room (DEC-139).
         let counted = self.sys.facilities_at[node as usize]
             .iter()
             .filter(|&&f| {
@@ -513,7 +529,14 @@ impl Investor<'_> {
             })
             .count() as i32;
         let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
-        let full = counted + planned >= self.db.config.investment_max_per_node;
+        counted + planned >= self.db.config.investment_max_per_node
+    }
+
+    /// DEC-125: a facility the group took over after a bankruptcy may become a type that earns
+    /// more, for what it gains over what it earns now.
+    fn weigh_new_uses(&self, node: i32, group: i32, cash: i64, best: &mut Project) {
+        let facilities = self.world.get::<FacilityTable>();
+        let full = self.node_full(node);
         let site = self.site_at(node);
         for &f in &self.sys.facilities_at[node as usize] {
             let f = f as usize;
@@ -655,6 +678,12 @@ impl Investor<'_> {
                 && allowed(def, self.nodes, node)
         };
         let types = self.db.facilities.iter().filter(fits);
+        // A prospective private mine has no state exemption for kept methods.
+        let group = if group == -1 {
+            self.world.get::<GroupTable>().count() as i32
+        } else {
+            group
+        };
         types.map(move |def| NewWorkshop::founded(self.reads(), def, node, Founder::Group(group)))
     }
 
@@ -719,21 +748,11 @@ impl Investor<'_> {
         });
     }
 
-    fn found(&mut self, node: i32, group: i32, project: &Project) {
-        let plot = project.plot.expect("a new facility has its plot");
+    fn found(&mut self, node: i32, group: i32, project: &Project) -> Option<usize> {
         let id = found_facility(
             (self.world, self.events),
             (self.db, self.services),
-            Founding {
-                node,
-                group,
-                def_index: project.def,
-                method: project.method.expect("a new facility has its method"),
-                equipped: false,
-                plot,
-                cost: project.works() - plot.cost(),
-                opens: self.turn + 1,
-            },
+            project.founding(node, group, self.turn),
         );
         // `best_project` and the raised money stand behind this founding.
         debug_assert!(id.is_some(), "a weighed founding stands");
@@ -741,6 +760,7 @@ impl Investor<'_> {
             self.sys.facilities_at[node as usize].push(id as i32);
             self.read_uses(node);
         }
+        id
     }
 
     /// A founded or changed facility brings its own inputs to the node.

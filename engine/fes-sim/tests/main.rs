@@ -38,6 +38,7 @@ mod company_closing;
 mod company_estates;
 mod company_founding;
 mod company_freeze;
+mod company_kinds;
 mod company_liability;
 mod company_limit;
 mod company_limit_claims;

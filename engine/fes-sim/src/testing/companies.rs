@@ -1,9 +1,9 @@
-//! Founded companies for tests: nothing in play founds one yet.
+//! Founded companies for tests.
+use crate::agents::companies::founding::{self, Founder};
 use crate::agents::companies::{
     freeze, week, Companies, Company, CompanyKind, CompanyState, Member,
 };
 use crate::agents::groups::{KIND_COMPANY, KIND_STOPPED_COMPANY};
-use crate::agents::intermediation::partnership::StakeForm;
 use crate::agents::GroupTable;
 use crate::stats::{record_goods, Account, GoodsRecord, Journal, Record};
 use crate::world::WorldState;
@@ -13,6 +13,21 @@ pub use crate::agents::companies::freeze::Looked;
 
 pub fn year_of_works(ctx: &mut SimContext) {
     crate::agents::local_rule::year_of_works(ctx);
+}
+
+pub fn kind_for(
+    world: &WorldState,
+    holders: &[Account],
+    guild: bool,
+) -> (
+    CompanyKind,
+    Vec<crate::agents::intermediation::partnership::Liability>,
+) {
+    let founders: Vec<_> = holders
+        .iter()
+        .map(|&purse| Founder { purse, spare: 0 })
+        .collect();
+    founding::kind_for(world, &founders, guild)
 }
 
 pub fn candidates(ctx: &SimContext, node: i32) -> Vec<(Account, i64)> {
@@ -48,15 +63,7 @@ pub fn stand(world: &mut WorldState, group: i32, (state, behind): Standing) {
 }
 
 pub fn open(kind: CompanyKind, members: Vec<Member>) -> Company {
-    Company {
-        kind,
-        form: StakeForm::Closed,
-        state: CompanyState::Open,
-        since: -1,
-        behind: false,
-        shares: 0,
-        members,
-    }
+    Company::open(kind, members)
 }
 
 /// The book and the row say the same; nothing else happens as at a true stop.

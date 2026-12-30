@@ -233,8 +233,10 @@ pub fn may_use(
 ) -> Option<Use> {
     let research = world.get::<Research>();
     let right = research.right_for(group, nation, tech)?;
-    let is_states =
-        || group < 0 || world.get::<GroupTable>().kind[group as usize] == KIND_STATE_ENTERPRISE;
+    let is_states = || {
+        group < 0
+            || world.get::<GroupTable>().kind.get(group as usize) == Some(&KIND_STATE_ENTERPRISE)
+    };
     let asker = (group, is_mine(def) && is_states());
     research.rights.opens(asker, right, tech)
 }

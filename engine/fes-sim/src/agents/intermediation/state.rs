@@ -85,6 +85,7 @@ impl Wire for Account {
             Self::PlayerHoard(id) => (22, id),
             Self::DebtFund(id) => (23, id),
             Self::CrownPurse(id) => (24, id),
+            Self::PoorChest(id) => (25, id),
         };
         tag.write(writer);
         id.write(writer);
@@ -119,6 +120,7 @@ impl Wire for Account {
             22 => Self::PlayerHoard(id),
             23 => Self::DebtFund(id),
             24 => Self::CrownPurse(id),
+            25 => Self::PoorChest(id),
             _ => return Err(IoError::InvalidLength),
         })
     }

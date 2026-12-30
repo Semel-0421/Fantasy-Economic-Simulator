@@ -14,9 +14,9 @@
 //! A place has at most `order.max_open` requests at a time, the last of them for a necessity.
 //! Necessities go first, then the larger shortfall as a share of the wish.
 //!
-//! The households pay from what they can spare (`purse::OrderPurses`); for a necessity the noble
-//! house that holds the node (`fief_purse`) adds what is missing. Nothing is borrowed: the
-//! quantity is what the purses cover, and a refund goes back to both by their parts.
+//! The households pay from what they can spare (`purse::OrderPurses`); for a necessity the chest for
+//! the poor and then the noble house that holds the node (`fief_purse`) add what is missing. Nothing
+//! is borrowed: the quantity is what the purses cover, and a refund goes back to all by their parts.
 //!
 //! The reward starts at the least reward (`least`) and rises each week it stays unfilled, up to the
 //! good's anchor price times `request.town_cap_permille` / 1000. Delivered goods go into the
@@ -291,7 +291,7 @@ fn post_for_cell(
             (house, least.expect("the place trades the good"))
         }
     };
-    let payers = purses.payers(ctx, node, house);
+    let payers = purses.payers(ctx, (node, short.necessity), house);
     let coins = payers.iter().map(|(_, most)| most).sum::<i64>();
     let quantity = want.min(coins / reward.max(1));
     if quantity <= 0 {
@@ -360,7 +360,11 @@ pub(super) fn raise_reward(
     let offer = Offer {
         least: least.expect("the place trades the good"),
         ceiling: reward_cap(db, markets, currency, ctx.services.get(), at),
-        payers: &purses.payers(ctx, q.node, paying_house(ctx, db, &q)),
+        payers: &purses.payers(
+            ctx,
+            (q.node, is_necessity(db, q.good)),
+            paying_house(ctx, db, &q),
+        ),
     };
     let paid = least::reprice(ctx, r, &offer);
     purses.laid_in(&ctx.world, q.node, paid);

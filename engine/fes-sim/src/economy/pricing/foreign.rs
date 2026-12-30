@@ -1,6 +1,7 @@
 //! Household purchases of stock titled in another currency area.
 use super::exchange_setup::{self, Readers};
 use super::titles::PassTitles;
+use crate::agents::buildings::temple::purse_with_chest;
 use crate::agents::intermediation::{
     agency::{self, ShelfSale},
     tax::{TaxAmount, TaxEntryKind},
@@ -397,7 +398,8 @@ impl<'a> MarketExchange<'a> {
         price: i64,
         units: i64,
     ) -> i64 {
-        let funds = (cash.cash[purse as usize], cash.cash.as_slice());
+        let funds = purse_with_chest(self.world, cash, purse);
+        let funds = (funds, cash.cash.as_slice());
         let fill = ForeignFill {
             purse,
             seller,

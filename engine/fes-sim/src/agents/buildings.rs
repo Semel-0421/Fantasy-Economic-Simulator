@@ -211,6 +211,12 @@ impl Wire for Orderer {
 pub struct BuildingState {
     /// By node: the wages that work on its sites and the upkeep of its buildings paid this week.
     pub wages_week: Vec<i64>,
+    /// By the node of a purse: the coins in its chest for the poor.
+    pub chest: Vec<i64>,
+    /// What came into the chest since the year began.
+    pub chest_given: Vec<i64>,
+    /// What it paid for bread since the year began, less what orders gave back.
+    pub chest_paid: Vec<i64>,
     /// By the number of the site. A row outlives its site until the books of the quarter close.
     orderers: BTreeMap<i32, Orderer>,
 }
@@ -219,8 +225,16 @@ impl BuildingState {
     pub fn new(nodes: usize) -> Self {
         Self {
             wages_week: vec![0; nodes],
+            chest: vec![0; nodes],
+            chest_given: vec![0; nodes],
+            chest_paid: vec![0; nodes],
             orderers: BTreeMap::new(),
         }
+    }
+
+    pub(crate) fn start_year(&mut self) {
+        self.chest_given.fill(0);
+        self.chest_paid.fill(0);
     }
 
     pub fn orderer(&self, site: i32) -> Option<&Orderer> {
@@ -268,14 +282,29 @@ impl Component for BuildingState {
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
-        write_col(w, &self.wages_week);
+        for column in [
+            &self.wages_week,
+            &self.chest,
+            &self.chest_given,
+            &self.chest_paid,
+        ] {
+            write_col(w, column);
+        }
         self.orderers.write(w);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
-        read_col(r, &mut self.wages_week)?;
+        for column in [
+            &mut self.wages_week,
+            &mut self.chest,
+            &mut self.chest_given,
+            &mut self.chest_paid,
+        ] {
+            read_col(r, column)?;
+        }
         self.orderers = Wire::read(r)?;
-        let is_sound = self.wages_week.iter().all(|&coins| coins >= 0);
+        let mut held = self.wages_week.iter().chain(&self.chest);
+        let is_sound = held.all(|&coins| coins >= 0);
         is_sound.then_some(()).ok_or(IoError::InvalidLength)
     }
 }
@@ -286,9 +315,12 @@ mod tests {
 
     #[test]
     fn wages_and_orderers_are_read_as_written() {
-        let read = |wages_week: Vec<i64>| {
+        let read = |wages_week: Vec<i64>, chest: Vec<i64>| {
             let mut written = BuildingState {
                 wages_week,
+                chest,
+                chest_given: vec![8, 0],
+                chest_paid: vec![-3, 0],
                 ..BuildingState::new(2)
             };
             let orderer = |place, builder| Orderer {
@@ -306,8 +338,9 @@ mod tests {
             let done = read.read(&mut DotNetReader::new(&bytes), 1);
             done.map(|()| read == written)
         };
-        assert_eq!(read(vec![5, 0]), Ok(true));
-        assert!(read(vec![5, -1]).is_err());
-        assert!(read(vec![5]).is_err());
+        assert_eq!(read(vec![5, 0], vec![0, 9]), Ok(true));
+        assert!(read(vec![5, -1], vec![0, 9]).is_err());
+        assert!(read(vec![5, 0], vec![0, -9]).is_err());
+        assert!(read(vec![5], vec![0, 9]).is_err());
     }
 }

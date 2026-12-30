@@ -93,6 +93,10 @@ impl StateProject {
 
 /// Loaded works must fit the map, the loaded roads, the levels of the land and the projects.
 pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
+    if !buildings::temple::chests_fit(&ctx.world) {
+        let what = "A chest for the poor stands at no purse.";
+        return Err(SimError::Invalid(what.into()));
+    }
     let Some(ground) = TileGround::of(&ctx.services) else {
         return Ok(());
     };

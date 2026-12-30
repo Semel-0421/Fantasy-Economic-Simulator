@@ -117,6 +117,7 @@ mod player_commands;
 mod player_commands_b;
 mod player_resale;
 mod policy_commands;
+mod poor_chest;
 mod prehistory;
 mod preview_equals_applied;
 mod price_gap_band;

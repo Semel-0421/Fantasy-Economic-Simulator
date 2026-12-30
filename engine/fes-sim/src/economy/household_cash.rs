@@ -1,4 +1,4 @@
-//! Households' money (C# `HouseholdCash`, section `economy.household_cash`, version 8; DEC-061, P13b).
+//! Households' money (C# `HouseholdCash`, section `economy.household_cash`, version 9; DEC-061, P13b).
 //! The settlement and budget maths serve `economy.pricing`.
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::clock::WEEKS_PER_YEAR;
@@ -42,6 +42,8 @@ pub struct HouseholdCash {
     pub desired: Vec<i64>,
     /// Per node: the part of `desired` that is necessities, bought first (DEC-083).
     pub desired_necessity: Vec<i64>,
+    /// Per node: last turn's wished necessities at base prices, whatever the markets had of them.
+    pub necessity_at_base: Vec<i64>,
     /// Per cell: household demand accumulated since the market last repriced.
     pub pending_units: Vec<i32>,
     /// Pending units that will satisfy a measured necessity when physically delivered.
@@ -81,6 +83,7 @@ impl HouseholdCash {
             spent: vec![0; node_count],
             desired: vec![0; node_count],
             desired_necessity: vec![0; node_count],
+            necessity_at_base: vec![0; node_count],
             pending_units: vec![0; cell_count],
             pending_necessity: vec![0; cell_count],
             last_offered: vec![NEVER_OFFERED; cell_count],
@@ -136,7 +139,7 @@ impl Component for HouseholdCash {
     }
 
     fn version(&self) -> i32 {
-        8
+        9
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -153,6 +156,7 @@ impl Component for HouseholdCash {
         write_i64s(w, &self.spent_settled);
         write_i32s(w, &self.home_grown);
         write_i32s(w, &self.pending_necessity);
+        write_i64s(w, &self.necessity_at_base);
     }
 
     fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
@@ -181,6 +185,11 @@ impl Component for HouseholdCash {
         } else {
             // Earlier versions counted these wishes toward fulfilment when they were placed.
             self.pending_necessity.fill(0);
+        }
+        if version >= 9 {
+            read_i64s(r, &mut self.necessity_at_base)?;
+        } else {
+            self.necessity_at_base.fill(0);
         }
         Ok(())
     }
@@ -223,30 +232,94 @@ fn share(budget: i64, desired: i64) -> i64 {
     (budget << Fx::FRACTION_BITS) / desired
 }
 
+/// How a node's necessities of a week are paid for: by each fifth's own coins, then by the alms of
+/// the top fifth, then by the chest for the poor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BreadMoney {
+    /// What the five fifths wish.
+    pub wished: i64,
+    /// What they can pay themselves.
+    pub own: i64,
+    /// What the four lower fifths cannot.
+    pub short: i64,
+    /// The most the top fifth gives as alms.
+    pub alms_limit: i64,
+}
+
+impl BreadMoney {
+    /// What the alms and what the `chest` add to necessities for `bought` coins.
+    pub fn added(&self, bought: i64, chest: i64) -> (i64, i64) {
+        let short = (bought - self.own).clamp(0, self.short);
+        let alms = short.min(self.alms_limit);
+        (alms, (short - alms).min(chest.max(0)))
+    }
+}
+
 impl HouseholdCash {
+    pub fn bread_money(&self, node: usize, budget_weeks: i32, alms_raw: i64) -> BreadMoney {
+        let start = node * QUINTILES;
+        let top = start + QUINTILES - 1;
+        let fifth = self.desired_necessity[node] / QUINTILES as i64;
+        let (mut own, mut short) = (0i64, 0i64);
+        for row in start..=top {
+            let paid = self.week_budget(row, budget_weeks).min(fifth);
+            own += paid;
+            if row != top {
+                short += fifth - paid;
+            }
+        }
+        BreadMoney {
+            wished: fifth * QUINTILES as i64,
+            own,
+            short,
+            alms_limit: Fx::mul_int_clamped(self.quintile_cash[top].max(0), alms_raw),
+        }
+    }
+
+    /// The top fifth alone gives `coins` away.
+    pub fn take_from_top(&mut self, node: usize, coins: i64) {
+        self.quintile_cash[node * QUINTILES + QUINTILES - 1] -= coins;
+    }
+
+    /// The lower fifths that cannot pay their week's necessities get `coins`, each by what it lacks,
+    /// or all four in equal parts when none is short. The poorest get what does not divide.
+    pub fn give_to_short(&mut self, node: usize, coins: i64, budget_weeks: i32) {
+        const LOWER: usize = QUINTILES - 1;
+        let start = node * QUINTILES;
+        let fifth = self.desired_necessity[node] / QUINTILES as i64;
+        let mut lacks: [i64; LOWER] =
+            std::array::from_fn(|q| (fifth - self.week_budget(start + q, budget_weeks)).max(0));
+        if lacks == [0; LOWER] {
+            lacks = [1; LOWER];
+        }
+        let total: i64 = lacks.iter().sum();
+        let mut left = coins;
+        for (q, lack) in lacks.iter().enumerate() {
+            let part = (i128::from(coins) * i128::from(*lack) / i128::from(total)) as i64;
+            self.quintile_cash[start + q] += part;
+            left -= part;
+        }
+        let poorest = lacks.iter().position(|&lack| lack > 0);
+        self.quintile_cash[start + poorest.expect("one of them is short")] += left;
+    }
+
     fn week_budget(&self, row: usize, budget_weeks: i32) -> i64 {
         self.quintile_cash[row].max(0) / i64::from(budget_weeks.max(1))
     }
 
-    /// C# `NecessityBudgetFactor` with alms (DEC-083, DEC-115, DEC-127): the share (raw Q16, at most
-    /// 1) of their wished necessities a node's households can pay for this week.
-    pub fn necessity_budget_factor(&self, node: usize, budget_weeks: i32, alms_raw: i64) -> i64 {
-        let start = node * QUINTILES;
-        let top = start + QUINTILES - 1;
-        let fifth = self.desired_necessity[node] / QUINTILES as i64;
-        let (mut paid, mut shortfall) = (0i64, 0i64);
-        for row in start..start + QUINTILES {
-            let own = self.week_budget(row, budget_weeks).min(fifth);
-            paid += own;
-            if row != top {
-                shortfall += fifth - own;
-            }
-        }
-        paid += shortfall.min(Fx::mul_int_clamped(
-            self.quintile_cash[top].max(0),
-            alms_raw,
-        ));
-        share(paid, fifth * QUINTILES as i64)
+    /// C# `NecessityBudgetFactor` with alms (DEC-083, DEC-115, DEC-127) and the coins of the `chest`
+    /// for the poor: the share (raw Q16, at most 1) of their wished necessities a node's households
+    /// can pay for this week.
+    pub fn necessity_budget_factor(
+        &self,
+        node: usize,
+        budget_weeks: i32,
+        alms_raw: i64,
+        chest: i64,
+    ) -> i64 {
+        let money = self.bread_money(node, budget_weeks, alms_raw);
+        let (alms, helped) = money.added(money.wished, chest);
+        share(money.own + alms + helped, money.wished)
     }
 
     /// C# `LuxuryWealthMul` (DEC-127): luxury demand grows with what the top quintile holds.
@@ -343,16 +416,23 @@ mod tests {
         let mut cash = HouseholdCash::new(1, 1);
         cash.pending_units[0] = 5;
         cash.pending_necessity[0] = 2;
+        cash.necessity_at_base[0] = 7;
         let mut writer = DotNetWriter::new(Vec::new());
         cash.write(&mut writer);
         let bytes = writer.into_inner();
         let mut restored = HouseholdCash::new(1, 1);
-        restored.read(&mut DotNetReader::new(&bytes), 8).unwrap();
+        restored.read(&mut DotNetReader::new(&bytes), 9).unwrap();
         assert_eq!(restored, cash);
-        // v7 ends before the appended length and one i32 element.
-        restored
-            .read(&mut DotNetReader::new(&bytes[..bytes.len() - 8]), 7)
-            .unwrap();
+        // v8 ends before the appended length and one i64 element, v7 before one i32 element more.
+        let older = |version: i32, restored: &mut HouseholdCash| {
+            let end = bytes.len() - if version == 8 { 12 } else { 20 };
+            let read = restored.read(&mut DotNetReader::new(&bytes[..end]), version);
+            read.unwrap();
+        };
+        older(8, &mut restored);
+        assert_eq!(restored.necessity_at_base, [0]);
+        assert_eq!(restored.pending_necessity, [2]);
+        older(7, &mut restored);
         assert_eq!(restored.pending_units, [5]);
         assert_eq!(restored.pending_necessity, [0]);
     }

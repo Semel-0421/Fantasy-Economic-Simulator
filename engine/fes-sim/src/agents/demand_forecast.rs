@@ -2,6 +2,7 @@
 //! `production.forecast_enabled`, the share of capacity makers selling at each market plan to run
 //! at. Households' wants are carried up the chain through the inputs and aids of the makers they
 //! set running; makers serve their own market first, then what the nation's other markets lack.
+use super::buildings::temple::chest_of;
 use super::eras::TradeState;
 use super::facilities::closing::is_closing;
 use super::facilities::{FacilityTable, OWNER_PLAYER};
@@ -729,6 +730,7 @@ fn weekly_order(
             node,
             config.household_budget_weeks,
             config.household_alms_share.raw(),
+            chest_of(world, node as i32),
         ),
     );
     let luxuries = Fx::mul_int_raw(

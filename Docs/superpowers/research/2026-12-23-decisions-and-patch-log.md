@@ -845,6 +845,17 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Not measured]** How often lords and kings build in a running world, and the time of a week: the tests set their state directly.
 - **[For the client's builder]** Work kinds 6 to 10, state project kinds 5 to 7, the loss "building gone", the events of a building finished and lost, the account of the poor chest, the missed tolls of a planned way, gates that stand off the roads.
 
+#### Building race, packages D and E: the show and the views
+
+- **[Join 12-30] Building race packages D and E (K8 to K10) are in `rust-port` as `7fc7760b`.** Buildings count for the splendour of the house that holds the place, by price, weight and condition; what a state paid for shows for nobody. Lords and kings who take from their people build villas and castles against a rival, in turns with works that pay. The views name the open sites and why they rest, the next work of each house and its reason, the chest for the poor, the part of buildings on the ladder, and level and condition of every work on the map. Reviewed in one round for both packages on pull request 153 by Gemini: three findings (a king short of treasury kept counting coins as set aside that he had spent; a site named a wrong reason for resting when shelves were sold out; three tests missing), all right, repaired by the coordinator, passed in the second round. Engine check: 4720 tests green, slowest part 11 minutes 21 seconds.
+- **[Decision 12-30, coordinator]** D and E went into one review, since K10 was built before the review of D began and the weekly limit was nearly used up.
+- **[Decision 12-30, builder] The show.** A castle or villa keeps the size it was built in when its place changes hands. If a castle may not stand, the villa is built although it is not enough. A lord without a work that pays builds for show, and one without a show builds what pays. Such a king only shows, as his state builds what pays; while his treasury is short he saves nothing and begins nothing for a show.
+- **[Decision 12-30, builder] Help for the state comes first.** A house that saves for a show leaves in its purse what the state can still ask of it in the quarter, and takes its share of the rest. For this the loans of the nobles to the state were changed too, which the plan does not name.
+- **[Decision 12-30, builder] Views.** Why a site rests is worked out from the coins and shelves of now, not stored. The ladder shows what buildings are worth today beside the figure of the closed quarter.
+- **[Balancing] Notes.** Such a lord now always has a goal, so less is left in purses for other uses. The view of the dispositions runs the choice of every house each time it is asked for; its time is not measured.
+- **[Not measured]** How the race goes in a running world, and the time of a week.
+- **[For the client's builder]** New fields of the map works, the ladder, the town page and the page of a house; the list of sites; texts for six reasons and two causes of rest; three events (finished, lost, given up); pictures for the work kinds 6 to 10.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

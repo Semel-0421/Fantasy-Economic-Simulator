@@ -83,12 +83,13 @@ function createMoments({root,byId,number,safe,chime}){
     if(!rolling)requestAnimationFrame(frame)
   }
   // A scene over the whole window. Any key or press ends it as soon as the engine has answered.
-  function scene(id,html){
+  function scene(id,html,prepare){
     const box=document.createElement('div'),began=performance.now()
     let wake
     box.id=id
     box.setAttribute('role','status')
     box.innerHTML=html
+    prepare?.(box)
     root.append(box)
     // Hides the dialog that was just confirmed; it would lie above the scene.
     root.classList.add('waiting')
@@ -119,16 +120,19 @@ function createMoments({root,byId,number,safe,chime}){
       }}
     return view
   }
-  // from and to: how much of the way lies behind, 0 to 1.
-  function trip({name,kind,sea,week,first,from,to}){
+  const wagon=(paused=false)=>`<span class="wagon${paused||still()?'':' rolling'}"><img alt="" src="assets/scenes/covered-cart.png"></span>`
+  // Move inside one illustration. The edges of these paintings never need to tile.
+  function trip({name,terrain,ownShip,week,first,from,to}){
     const length=first?feel.firstTrip:feel.trip
-    const view=scene('trip',`<i class="far"></i><i class="ground"></i><img class="goal" alt="" src="assets/map/towns/${kind==='city'||kind==='region'?kind:'village'}.png">
-      <i class="way"></i><div class="ride"><img alt="" src="assets/map/caravans/${sea?'boat':'cart'}.png"><i></i></div>
-      <p><b>목적지 · ${safe(name)}</b><small>${number(week)}주차</small></p>`)
-    view.box.classList.toggle('sea',!!sea)
-    const at=part=>-Math.round(part*120)*4
-    const steps=Math.max(1,(at(from)-at(to))/4)
-    view.box.querySelector('.goal').animate([{translate:at(from)+'px'},{translate:at(to)+'px'}],{duration:length,easing:'steps('+steps+')',fill:'forwards'})
+    const waiting=from===to
+    const boat=terrain===2?'river-barge':terrain===3?(ownShip?'merchant-sail':'coastal-sail'):''
+    const view=scene('trip',`<i class="far"></i>
+      <div class="ride">${boat?`<img alt="" src="assets/scenes/${boat}.png">`:wagon(waiting)+'<span class="draft"></span>'}<i></i></div>
+      <p><b>${waiting?'한 주 대기':'목적지'} · ${safe(name)}</b><small>${number(week)}주차</small></p>`)
+    view.box.classList.add(terrain===2?'river':terrain===3?'sea':terrain===4?'trail':'land')
+    view.box.classList.toggle('paused',waiting)
+    view.box.style.setProperty('--leg',from)
+    if(!waiting)view.box.animate([{'--leg':from},{'--leg':to}],{duration:length,fill:'forwards'})
     chime([[392,.12,0],[523,.18,.12]])
     // Without a line the request failed: leave at once.
     view.settle=async line=>{
@@ -140,12 +144,12 @@ function createMoments({root,byId,number,safe,chime}){
     }
     return view
   }
-  async function arrive({name,week,first}){
+  async function arrive({name,week,first,backdrop}){
     chime([[523,.12,0],[659,.12,.12],[784,.3,.24]])
     if(still())return
-    const view=scene('arrival',`<b>${safe(name)}</b><small>${week}주차 · 도착</small>`)
+    const view=scene('arrival',`<b>${safe(name)}</b><small>${week}주차 · 도착</small>`,backdrop)
     await view.until(first?feel.firstArrival:feel.arrival)
     view.clear()
   }
-  return {still,stop,trade,trip,arrive,refuse:()=>chime([[196,.16,0],[147,.24,.14]])}
+  return {still,stop,trade,wagon,trip,arrive,refuse:()=>chime([[196,.16,0],[147,.24,.14]])}
 }

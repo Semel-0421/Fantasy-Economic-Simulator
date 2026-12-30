@@ -75,93 +75,93 @@
 #desk #stage[data-view=city] {
   background:linear-gradient(90deg,#170c1c66,transparent 50%),var(--square,url(art/town.png)) center var(--square-y,34%)/cover
 }
-#desk #stage[data-setting=town] {--square:url(assets/scenes/gate-pixel.png)}
-#desk #stage[data-setting=meadow] {--square:url(assets/scenes/meadow-pixel.png)}
-#desk #stage[data-setting=forest] {--square:url(assets/scenes/forest-pixel.png)}
-#desk #stage[data-setting=highland] {--square:url(assets/scenes/highland-pixel.png)}
-#desk #stage[data-setting=coast] {--square:url(assets/scenes/coast-pixel.png)}
-#desk #stage[data-setting=town][data-ground="2"][data-scenery=aur_n1_r1_c1] {
+#desk :is(#stage,#arrival)[data-setting=town] {--square:url(assets/scenes/gate-pixel.png)}
+#desk :is(#stage,#arrival)[data-setting=meadow] {--square:url(assets/scenes/meadow-pixel.png)}
+#desk :is(#stage,#arrival)[data-setting=forest] {--square:url(assets/scenes/forest-pixel.png)}
+#desk :is(#stage,#arrival)[data-setting=highland] {--square:url(assets/scenes/highland-pixel.png)}
+#desk :is(#stage,#arrival)[data-setting=coast] {--square:url(assets/scenes/coast-pixel.png)}
+#desk :is(#stage,#arrival)[data-setting=town][data-ground="2"][data-scenery=aur_n1_r1_c1] {
   --square:url(assets/scenes/bread-gate.png);--square-y:55%
 }
-#desk #stage[data-setting=town][data-ground="2"][data-scenery=aur_n1_r1_c2] {
+#desk :is(#stage,#arrival)[data-setting=town][data-ground="2"][data-scenery=aur_n1_r1_c2] {
   --square:url(assets/scenes/wheel-shed.png);--square-y:52%
 }
-#desk #stage[data-setting=port][data-ground="5"][data-scenery=aur_n1_r2_c1][data-sea=true] {
+#desk :is(#stage,#arrival)[data-setting=port][data-ground="5"][data-scenery=aur_n1_r2_c1][data-sea=true] {
   --square:url(assets/scenes/stone-quay.png)
 }
-#desk #stage[data-setting=coast][data-ground="5"][data-scenery=aur_n1_r2_c2] {
+#desk :is(#stage,#arrival)[data-setting=coast][data-ground="5"][data-scenery=aur_n1_r2_c2] {
   --square:url(assets/scenes/net-mending.png)
 }
-#desk #stage[data-setting=town][data-ground="2"][data-scenery=bor_n1_r1_c1] {
+#desk :is(#stage,#arrival)[data-setting=town][data-ground="2"][data-scenery=bor_n1_r1_c1] {
   --square:url(assets/scenes/flatbread-oven.png);--square-y:49%
 }
-#desk #stage[data-setting=port][data-ground="5"][data-scenery=bor_n1_r1_c2][data-sea=true] {
+#desk :is(#stage,#arrival)[data-setting=port][data-ground="5"][data-scenery=bor_n1_r1_c2][data-sea=true] {
   --square:url(assets/scenes/shaded-pier.png);--square-y:40%
 }
-#desk #stage[data-setting=port][data-ground="5"][data-scenery=bor_n1_r2_c1][data-sea=false] {
+#desk :is(#stage,#arrival)[data-setting=port][data-ground="5"][data-scenery=bor_n1_r2_c1][data-sea=false] {
   --square:url(assets/scenes/tidal-lane.png);--square-y:38%
 }
-#desk #stage[data-setting=town][data-ground="2"][data-scenery=bor_n1_r2_c2] {
+#desk :is(#stage,#arrival)[data-setting=town][data-ground="2"][data-scenery=bor_n1_r2_c2] {
   --square:url(assets/scenes/tyre-trough.png);--square-y:42%
 }
-#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c1_v1][data-specialties~=saffra] {
-  --square:url(assets/scenes/saffra-beds.png);--square-y:53%
+#desk :is(#stage,#arrival)[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c1_v1][data-specialties~=saffra] {
+  --square:url(assets/scenes/saffra-beds.png);--square-y:53%;--parcel:url(assets/scenes/saffra-tray.png);--shelf:""
 }
-#desk #stage[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c1_v2][data-specialties~=solith] {
-  --square:url(assets/scenes/solith-hills.png)
+#desk :is(#stage,#arrival)[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c1_v2][data-specialties~=solith] {
+  --square:url(assets/scenes/solith-hills.png);--parcel:url(assets/scenes/solith-case.png);--shelf:""
 }
-#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_v9][data-specialties~=luneth] {
+#desk :is(#stage,#arrival)[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_v9][data-specialties~=luneth] {
   --square:url(assets/scenes/luneth-yard.png);--parcel:url(assets/scenes/parcel.png)
 }
-#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c2_v1][data-specialties~=mirel] {
+#desk :is(#stage,#arrival)[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c2_v1][data-specialties~=mirel] {
   --square:url(assets/scenes/mirel-shed.png);--square-y:46%
 }
-#desk #stage[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c2_v2][data-specialties~=clay] {
+#desk :is(#stage,#arrival)[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c2_v2][data-specialties~=clay] {
   --square:url(assets/scenes/turning-clay.png);--square-y:53%
 }
-#desk #stage[data-setting=forest][data-ground="2"][data-scenery=aur_n1_r2_c1_v1][data-specialties~=argen] {
+#desk :is(#stage,#arrival)[data-setting=forest][data-ground="2"][data-scenery=aur_n1_r2_c1_v1][data-specialties~=argen] {
   --square:url(assets/scenes/argen-yard.png)
 }
-#desk #stage[data-setting=forest][data-ground="2"][data-scenery=aur_n1_r2_c1_v2] {
+#desk :is(#stage,#arrival)[data-setting=forest][data-ground="2"][data-scenery=aur_n1_r2_c1_v2] {
   --square:url(assets/scenes/woodland-lane.png)
 }
-#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=aur_n1_r2_v9][data-specialties~=varn] {
+#desk :is(#stage,#arrival)[data-setting=meadow][data-ground="1"][data-scenery=aur_n1_r2_v9][data-specialties~=varn] {
   --square:url(assets/scenes/varn-pasture.png)
 }
-#desk #stage[data-setting=highland][data-ground="4"][data-scenery=aur_n1_r2_c2_v1][data-specialties~=livestock] {
+#desk :is(#stage,#arrival)[data-setting=highland][data-ground="4"][data-scenery=aur_n1_r2_c2_v1][data-specialties~=livestock] {
   --square:url(assets/scenes/mountain-fleece.png);--square-y:55%
 }
-#desk #stage[data-setting=highland][data-ground="4"][data-scenery=aur_n1_r2_c2_v2][data-specialties~=argen] {
+#desk :is(#stage,#arrival)[data-setting=highland][data-ground="4"][data-scenery=aur_n1_r2_c2_v2][data-specialties~=argen] {
   --square:url(assets/scenes/argen-wedge.png);--square-y:50%
 }
-#desk #stage[data-setting=meadow][data-ground="0"][data-scenery=bor_n1_r1_c1_v1][data-specialties~=argen] {
+#desk :is(#stage,#arrival)[data-setting=meadow][data-ground="0"][data-scenery=bor_n1_r1_c1_v1][data-specialties~=argen] {
   --square:url(assets/scenes/argen-slate.png);--square-y:50%
 }
-#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r1_c1_v2][data-specialties~=mythar] {
+#desk :is(#stage,#arrival)[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r1_c1_v2][data-specialties~=mythar] {
   --square:url(assets/scenes/mythar-chest.png);--square-y:54%
 }
-#desk #stage[data-setting=highland][data-ground="3"][data-scenery=bor_n1_r1_c2_v1][data-specialties~=clay] {
+#desk :is(#stage,#arrival)[data-setting=highland][data-ground="3"][data-scenery=bor_n1_r1_c2_v1][data-specialties~=clay] {
   --square:url(assets/scenes/coil-jars.png);--square-y:55%
 }
-#desk #stage[data-setting=coast][data-ground="5"][data-scenery=bor_n1_r1_c2_v2][data-specialties~=elowen] {
+#desk :is(#stage,#arrival)[data-setting=coast][data-ground="5"][data-scenery=bor_n1_r1_c2_v2][data-specialties~=elowen] {
   --square:url(assets/scenes/elowen-cove.png);--square-y:47%
 }
-#desk #stage[data-setting=highland][data-ground="3"][data-scenery=bor_n1_r1_v9][data-specialties~=dravine] {
+#desk :is(#stage,#arrival)[data-setting=highland][data-ground="3"][data-scenery=bor_n1_r1_v9][data-specialties~=dravine] {
   --square:url(assets/scenes/dravine-light.png);--square-y:55%
 }
-#desk #stage[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c1_v1][data-specialties~=solith] {
+#desk :is(#stage,#arrival)[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c1_v1][data-specialties~=solith] {
   --square:url(assets/scenes/solith-pass.png);--square-y:76%
 }
-#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r2_c1_v2][data-specialties~=keshite] {
+#desk :is(#stage,#arrival)[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r2_c1_v2][data-specialties~=keshite] {
   --square:url(assets/scenes/keshite-cloth.png);--square-y:50%
 }
-#desk #stage[data-setting=forest][data-ground="2"][data-scenery=bor_n1_r2_v9][data-specialties~=fish] {
+#desk :is(#stage,#arrival)[data-setting=forest][data-ground="2"][data-scenery=bor_n1_r2_v9][data-specialties~=fish] {
   --square:url(assets/scenes/salt-crock.png);--square-y:56%
 }
-#desk #stage[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c2_v1][data-specialties~=ore] {
+#desk :is(#stage,#arrival)[data-setting=highland][data-ground="4"][data-scenery=bor_n1_r2_c2_v1][data-specialties~=ore] {
   --square:url(assets/scenes/iron-pass.png);--square-y:50%
 }
-#desk #stage[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r2_c2_v2][data-specialties~=fibre] {
+#desk :is(#stage,#arrival)[data-setting=meadow][data-ground="1"][data-scenery=bor_n1_r2_c2_v2][data-specialties~=fibre] {
   --square:url(assets/scenes/pasture-loom.png);--square-y:52%
 }
 #desk .cityPanel {word-break:keep-all;overflow-wrap:anywhere;scrollbar-color:#a46d44 #eed2a0;scrollbar-width:thin}

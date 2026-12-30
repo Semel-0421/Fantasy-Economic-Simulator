@@ -2,6 +2,7 @@
 use crate::trade::amount;
 use fes_sim::{
     SimEventRecord, Simulation, TurnReport,
+    agents::ship::PlayerShip,
     commands::{
         Command,
         journey::PlannedJourney,
@@ -17,6 +18,8 @@ use serde_json::{Value, json};
 pub fn view(ctx: &SimContext) -> Value {
     let p = views::purse(ctx);
     let active = p.travel_destination >= 0;
+    // The engine assigns a ship in use to the receiving port at departure.
+    let port = if active { p.travel_destination } else { p.node };
     // Arrival runs after commands on the due turn. Count that step as well.
     let remaining = if active {
         (p.arrival_turn - ctx.turn()).max(0) + 1
@@ -25,6 +28,7 @@ pub fn view(ctx: &SimContext) -> Value {
     };
     json!({
         "active":active,"automatic":true,
+        "shipAtPort":ctx.world.get::<PlayerShip>().available_at(port),
         "waitLimit":WaitOnRoad.validate(ctx).reject().map(|reason|reason.code.as_str()),
         "destination":active.then_some(p.travel_destination),
         "arrivalWeek":active.then_some(p.arrival_turn+1),"remaining":remaining,
@@ -466,6 +470,28 @@ mod tests {
     use crate::trade::Game;
 
     #[test]
+    fn ship_tracks_the_crossing_after_save_and_restore() -> Result<(), String> {
+        let mut game = Game::new()?;
+        let sea = views::map(game.0.context())
+            .routes
+            .into_iter()
+            .find(|route| route.terrain as u8 == 3)
+            .expect("sea crossing");
+        crate::region_tests::visit(&mut game, sea.from, |ctx| {
+            let node = views::purse(ctx).node;
+            let ship = ctx.world.get_mut::<PlayerShip>();
+            ship.owned = true;
+            ship.docked_at = node;
+        })?;
+        let order = json!({"destination":sea.to,"guards":false,"insurance":false});
+        assert_eq!(view(game.0.context())["shipAtPort"], true);
+        assert_eq!(travel(&mut game.0, &order, true)?["passage"], 0);
+        let resumed = Game::from_bytes(&game.bytes()?)?;
+        assert_eq!(view(resumed.0.context())["shipAtPort"], true);
+        Ok(())
+    }
+
+    #[test]
     fn quote_is_read_only_and_arrival_requires_processing_the_due_turn() -> Result<(), String> {
         let mut game = Game::new()?;
         let sim = &mut game.0;
@@ -477,6 +503,7 @@ mod tests {
         assert!(travel(sim, &payload, true).is_err());
         payload["destination"] = json!(route.to);
         let before = view(sim.context());
+        assert_eq!(before["shipAtPort"], false);
         let quote = travel(sim, &payload, false)?;
         assert_eq!(view(sim.context()), before);
         assert_eq!(sim.turn(), start);

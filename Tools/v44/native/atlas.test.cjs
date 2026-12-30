@@ -92,6 +92,33 @@ async function refreshesRoutes(withLand, failOnce=false){
   assert.deepEqual(calls,failOnce?['geography','atlasState','atlasState']:['geography','atlasState'])
 }
 
+async function transport(){
+  const {atlas,stage}=atlasFixture(true)
+  const nodes=[{id:0,name:'Start',kind:'city'},{id:1,name:'Ferry',kind:'village'},{id:2,name:'Port',kind:'city'}]
+  const routes=[{from:0,to:1,turns:3,terrain:2},{from:0,to:2,turns:2,terrain:3},{from:0,to:2,turns:1,terrain:0}]
+  const view={node:0,city:'Start',board:{},journey:{active:false,localContinent:0},atlas:{nodes,routes}}
+  const port={rpc:async()=>({nodes,nonDefaultRoutes:[1],route_tiles:routes.map(()=>[[100,100],[120,100]])})}
+  await atlas.prepare(view,port)
+  atlas.select(1)
+  atlas.map(view)
+  assert.match(stage.innerHTML,/caravans\/boat\.png">\s*<span>Ferry/, 'a river crossing uses a boat')
+  atlas.select(2,[{edges:[2]}])
+  atlas.map(view)
+  assert.match(stage.innerHTML,/road0 chosen/)
+  assert.doesNotMatch(stage.innerHTML,/road3 chosen/,'same ports do not select both edges')
+  assert.equal(atlas.travelLeg(view),routes[2])
+  view.journey={active:true,destination:2,remaining:1}
+  view.itinerary={stops:[0,2]}
+  await atlas.follow(view,port,true)
+  atlas.map(view)
+  assert.equal(atlas.travelLeg(view),routes[2],'restore the executable leg even if the sea edge is listed first')
+  assert.match(stage.innerHTML,/caravans\/cart\.png">\s*<span>Port/)
+  atlas.clearTrip()
+  view.journey={active:true,destination:1,remaining:2}
+  atlas.map(view)
+  assert.equal(atlas.travelLeg(view),routes[0])
+}
+
 async function settlementWorks(){
   const {atlas,stage}=atlasFixture(true)
   const nodes=[{id:0,name:'Mill',kind:'village'}]
@@ -256,6 +283,7 @@ function roadMasks(){
   try{await pavingDetails()}catch(error){failed++;console.error(error.stack)}
   try{await marksCurrentSettlement()}catch(error){failed++;console.error(error.stack)}
   try{
+    await transport()
     await refreshesRoutes(true)
     await refreshesRoutes(false)
     await refreshesRoutes(false,true)

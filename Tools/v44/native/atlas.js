@@ -43,10 +43,19 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   function matching(choices,edges){
     return choices.findIndex(p=>samePath(p.edges,edges))
   }
-  const routeAllowed=(edge,story)=>!story || (edge.terrain!==2 && edge.terrain!==3)
+  const water=edge=>edge.terrain===2 || edge.terrain===3
+  // Restore the same connection the engine quotes for each pair of saved stops.
+  const routeAllowed=(edge,story,index)=>!(story && water(edge)) && !geography?.nonDefaultRoutes?.includes(index)
+  const directEdge=(v,from,to)=>v.atlas.routes.findIndex((r,i)=>r.from===from && r.to===to && routeAllowed(r,v.story,i))
+  function travelLeg(v){
+    if(!v.journey.active)return path(v)[0]
+    const {place,destination}=v.journey
+    if(place?.way?.length)return {terrain:0,turns:place.weeks}
+    return v.atlas.routes[directEdge(v,v.node,destination)]
+  }
   function savedEdges(v){
     const stops=itinerary.stops
-    return stops.slice(1).map((to,i)=>v.atlas.routes.findIndex(r=>r.from===stops[i]&&r.to===to&&routeAllowed(r,v.story)))
+    return stops.slice(1).map((to,i)=>directEdge(v,stops[i],to))
   }
   function resume(v){
     if(!itinerary)return
@@ -266,8 +275,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(destination==null) return []
     if(plans[criterion])return plans[criterion].edges.map(i=>atlas.routes[i])
     const outgoing=new Map()
-    for(const edge of atlas.routes){
-      if(!routeAllowed(edge,story))continue
+    for(const [i,edge] of atlas.routes.entries()){
+      if(!routeAllowed(edge,story,i))continue
       if(!outgoing.has(edge.from)) outgoing.set(edge.from,[])
       outgoing.get(edge.from).push(edge)
     }
@@ -314,8 +323,10 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const tile=here?.terrain ?? (here?'plains':sea?'water':['pasture','forest','hills','plains'][(col*3+row)%4])
       tiles.push('<img alt="" style="left:'+(22+col*107+Math.abs(row%2)*53)+'px;top:'+(28+row*93)+'px" src="assets/map/terrain/'+tile+'.png">')
     }
-    const edges=new Set(atlas.routes.map(r=>r.from+':'+r.to))
-    const chosen=new Set(tradeLegs.map(l=>l.from+':'+l.to))
+    const link=(from,to,terrain)=>from+':'+to+':'+terrain
+    const edges=new Set(atlas.routes.map(r=>link(r.from,r.to,r.terrain)))
+    const chosen=new Set(tradeLegs)
+    const reverse=new Set(tradeLegs.map(r=>link(r.to,r.from,r.terrain)))
     const ports=new Set([...atlas.routes.filter(r=>r.terrain===3).flatMap(r=>[r.from,r.to]),...(geography?.nodes??[]).filter(n=>n.port).map(n=>n.id)])
     const lines=[],highlight=[]
     let pathMissing=false
@@ -334,11 +345,11 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     }
     for(const [index,r] of atlas.routes.entries()){
       if(!points.has(r.from)||!points.has(r.to))continue
-      const paired=edges.has(r.to+':'+r.from)
-      const active=chosen.has(r.from+':'+r.to)
+      const paired=edges.has(link(r.to,r.from,r.terrain))
+      const active=chosen.has(r)
       if(!world && local){
         if(r.from!==node)continue
-      }else if(paired && !active && (r.from>=r.to || chosen.has(r.to+':'+r.from)))continue
+      }else if(paired && !active && (r.from>=r.to || reverse.has(link(r.from,r.to,r.terrain))))continue
       const from=points.get(r.from),to=points.get(r.to)
       const path=geography?.route_tiles?.[index]
       const route=world?.routePoint && path?.map(world.routePoint)
@@ -377,7 +388,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const fee=geography?.baseFees?.[atlas.routes.indexOf(l)]
       const currency=geography?.nodes[l.from]?.continent
       if(!moving && fee!=null)fees.set(currency,(fees.get(currency)??0n)+BigInt(fee))
-      return `<p><img alt="" src="assets/map/caravans/${l.terrain===3?'boat':'cart'}.png">
+      return `<p><img alt="" src="assets/map/caravans/${water(l)?'boat':'cart'}.png">
         <span>${place(all.get(l.to).name)}</span><b>${['도로','산길','강','바다',window.english?'Trail':'오솔길'][l.terrain]} · ${l.turns}주
         ${moving||fee==null?'':'<br>기본 '+money(fee)}</b></p>`
     })
@@ -611,24 +622,26 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(restore && target?.closest('#siteResults'))target.scrollIntoView({block:'nearest'})
     if(!focus && selected)stage.querySelector('.routeBody').scrollTop=0
   }
-  function scenery(view){
+  function scenery(view,backdrop=stage){
     const here=view.atlas.nodes.find(n=>n.id===view.node)
     const node=geography?.nodes[here.id]
     const sea=view.atlas.routes.some(r=>r.terrain===3 && (r.from===here.id || r.to===here.id))
     const port=node?.port??sea
     // A port can lack a sea route. Only connected docks show boarding equipment.
-    stage.dataset.sea=String(sea)
-    stage.dataset.scenery=!view.large && (!sea || node?.port) ? node?.key??'' : ''
-    stage.dataset.specialties=node?.specialties?.join(' ')??''
+    backdrop.dataset.sea=String(sea)
+    backdrop.dataset.scenery=!view.large && (!sea || node?.port) ? node?.key??'' : ''
+    backdrop.dataset.specialties=node?.specialties?.join(' ')??''
     // A village's terrain label can differ from the tile where the player arrived.
-    const tiles=geography?.map_tiles, tile=view.journey?.place?.tile
+    const tiles=geography?.map_tiles
+    const storyTile=view.story && playerPlace?.node===here.id && !playerPlace.on_the_road ? playerPlace.tile : undefined
+    const tile=view.journey?.place?.tile??storyTile
     const ground=tiles?.node[tile]===here.id ? tiles.terrain[tile] : ''
-    stage.dataset.ground=ground
+    backdrop.dataset.ground=ground
     if(window.v44Places){
-      stage.dataset.setting=window.v44Places.setting(here,geography,port)
+      backdrop.dataset.setting=window.v44Places.setting(here,geography,port)
       const file=view.large||view.story ? window.v44Places.regionalScene(here,node,ground,tiles?.river?.[tile],sea) : ''
-      stage.style.setProperty('--square',file?'url('+file+')':'')
-      stage.style.setProperty('--square-y',file?'82%':'')
+      backdrop.style.setProperty('--square',file?'url('+file+')':'')
+      backdrop.style.setProperty('--square-y',file?'82%':'')
     }
     return {here,node,sea,port}
   }
@@ -697,6 +710,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     reset(){camera=null;browsing=null;select(null);for(const k in filters)filters[k]='';zoom=1;directory=0;query='';resultPage=ringPage=0},
 
 
+    travelLeg,
     firstLeg(view){return path(view)[0]?.to},
     scale(delta){zoom=Math.max(world?0:1,Math.min(2,zoom+delta))},
     page(delta){directory+=delta}

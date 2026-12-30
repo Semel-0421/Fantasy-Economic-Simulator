@@ -51,8 +51,17 @@
       box=document.createElement('div')
       box.id='loading'
       box.setAttribute('role','status')
-      box.innerHTML='<div class="road"><img alt="" src="assets/map/caravans/cart.png"></div><b>'+(load?'불러오는 중…':op==='save'?'저장하는 중…':'한 주가 지나갑니다…')+'</b>'+(load?'<small id="loadingDetail"></small>':'')
-      if(load)box.lastChild.textContent=byId('notice').textContent
+      box.innerHTML='<b>'+(load?'불러오는 중…':op==='save'?'저장하는 중…':'한 주가 지나갑니다…')+'</b>'
+      if(load){
+        const resume=['load','loadLarge','storyResume'].includes(op)
+        box.className=resume?'returning':'harbor'
+        if(resume)box.insertAdjacentHTML('afterbegin',moments.wagon(true))
+        const detail=document.createElement('small')
+        detail.id='loadingDetail'
+        detail.textContent=byId('notice').textContent
+        box.append(detail)
+      }
+      if(!moments.still())box.classList.add('moving')
       root.append(box)
       root.classList.add('waiting')
       shown=performance.now()
@@ -75,11 +84,13 @@
     const {active,remaining}=view?.journey??{}
     if(moments.still() || !(op==='travel' || active && ['advance','wait'].includes(op)))return null
     const to=op==='travel'?quote.destination:view.journey.destination
-    const road=view.atlas.routes.find(r=>r.from===view.node && r.to===to)
+    const road=atlas.travelLeg(view)
     // Setting out takes one step more than the road has weeks.
     const total=Math.max((road?.turns??1)+1,remaining??0)
     const left=op==='travel'?total:remaining
-    return moments.trip({name:trips.site(view,to),kind:view.atlas.nodes.find(n=>n.id===to)?.kind,sea:road?.terrain===3,
+    // A ship can already be waiting at the far port even when we paid for passage.
+    const ownShip=view.journey.shipAtPort && (!active || view.ledger.findLast(r=>r.action==='travel')?.passage===0)
+    return moments.trip({name:trips.site(view,to),terrain:road?.terrain,ownShip,
       week:view.week,first:op==='travel' && !visited(to),from:1-left/total,to:1-(left-(op==='wait'?0:1))/total})
   }
   let entered=false
@@ -484,7 +495,7 @@
     busy = true
     root.inert = true
     const loadingView=travelScene(op)??loadingScreen(op)
-    notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':'처리 중…')
+    notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':loadOps.includes(op)?'':'처리 중…')
     try {
       await quiet
       if(op==='macroReports'){
@@ -631,7 +642,10 @@
         const landed=!loading && view.ledger.length>before.rows && last.events?.find(e=>e.kind==='arrival')
         await loadingView.settle([number(view.week)+'주차',view.journey.active?view.journey.remaining+'주 남음':'',
           ['travel','plannedJourney'].includes(op)?'출발 비용 '+money(last.departureCost)+' · 통행증 '+money(last.toll):''].filter(Boolean).join(' · '))
-        if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(landed.week),first:!known})
+        if(landed && !loadingView.skipped)await moments.arrive({
+          name:trips.site(view,landed.destination),week:number(landed.week),first:!known,
+          backdrop:landed.destination===view.node && inSettlement(view)?box=>atlas.scenery(view,box):null
+        })
         loadingView.clear()
         const origin=trade && stage.querySelector('.orderDesk')?.getBoundingClientRect()
         root.inert = false

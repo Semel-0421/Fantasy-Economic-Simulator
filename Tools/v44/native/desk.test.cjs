@@ -133,6 +133,13 @@ async function test(){
         atlas.city(view)
         const image=()=>getComputedStyle(stage).backgroundImage
         const scene=image().match(/([\w-]+\.(?:png|webp))/)?.[1]
+        const arrival=document.createElement('div')
+        arrival.id='arrival'
+        stage.parentElement.append(arrival)
+        atlas.scenery(view,arrival)
+        const backdrop=getComputedStyle(arrival).backgroundImage
+        if(!backdrop.includes(scene) || backdrop.match(/url\(/g)?.length!==1)throw Error('Arrival must show only '+scene)
+        arrival.remove()
         if(scene==='k0n0r0-v2-river-timber.webp'){
           // Company and town desks can open without entering the town screen first.
           stage.style.removeProperty('--square')
@@ -152,7 +159,13 @@ async function test(){
         stage.firstElementChild.innerHTML='<img class="tradeSign" alt="">'
         if(outside()!=='none')throw Error('An office window hides the workbench')
         stage.dataset.view='market'
-        return [scene,image().includes('parcel.png')]
+        const sample=image().match(/(saffra-tray|solith-case)\.png/)?.[1]
+        if(sample!==({'saffra-beds.png':'saffra-tray','solith-hills.png':'solith-case'})[scene])throw Error('Wrong sample in '+scene)
+        const parcel=image().includes('parcel.png')
+        stage.innerHTML='<div class="shopFront"></div>'
+        const ledge=getComputedStyle(stage.firstElementChild,'::before').content!=='none'
+        if(ledge!==Boolean(sample))throw Error('Wrong display shelf in '+scene)
+        return [scene,parcel]
       }
       const paths=window.files
       const grove='assets/scenes/regions/k0n0r0-v2-river-timber.webp'
@@ -327,6 +340,8 @@ async function test(){
     await page.selectOption('#startEra','4')
     await page.press('#start','Enter')
     await page.waitForSelector('#loading')
+    assert.match(await page.locator('#loading').evaluate(el=>getComputedStyle(el).backgroundImage),/cart-pixel\.png/)
+    assert.equal(await page.locator('#loading img').count(),0,'the painted harbor already has a wagon')
     assert.deepEqual(await page.evaluate(()=>window.startArgs),{op:'start',payload:{startEra:4}})
     await page.waitForSelector('#loading',{state:'detached'})
     assert(await page.evaluate(()=>!document.querySelector('#desk').inert && !document.querySelector('#desk.waiting')))

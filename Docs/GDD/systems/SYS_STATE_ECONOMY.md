@@ -39,8 +39,16 @@ flowchart LR
 - [Confirmed] Every node's households and every facility and merchant group pay 10% of the year's income, once a year, to
   the bank reserve of their nation (DEC-071). Outside a nation it goes to the international bank.
 - [Draft] Households' income is the measured income the income-per-head rule uses, so that rule sees income after tax. A
-  company's profit is its change in cash plus dividends paid. Losses carry no relief, nobody pays beyond the cash held, and
-  a new operator starts new books. Bank-held facilities, interest groups and the player's own purse pay nothing.
+  company's profit is its change in cash plus dividends paid. Losses carry no relief. Except for founded companies, tax
+  is capped at the payer's cash. A new operator starts new books. Bank-held facilities, interest groups and the player's
+  own purse pay nothing.
+- [Draft] A founded company owes its facilities' yearly tax. Work out each recipient's share once, with local collection,
+  relief and any state allotment applied. Pay from the facility, then from the company, in the same order each time.
+  The state comes after the houses unless state allotment gives it priority. Tax on rights draws directly on the
+  company's cash. Each unpaid share becomes a tax debt to its recipient. A bankrupt company owes every share in full
+  and pays nothing at assessment.
+  Arrears are collected weekly with the usual interest, and payments made directly to a house count as its income
+  (DEC-160, NC24).
 - [Draft] Loans and their repayment, interest included, and what an owner or association puts in or takes out are no profit
   or loss. The player cannot withdraw the tax on a facility's profit so far. Savings migrants carry are no household income
   (DEC-107).
@@ -84,7 +92,9 @@ flowchart LR
 
 ## Investment
 - [Confirmed] Factories expand for money, and NPCs found facilities on every node and keep their income (DEC-080). Primary producers buy tools and seed (DEC-081).
-- [Confirmed] After the town's own investor every family expands its facilities in the town or changes their use, seated there or elsewhere; only the town's investor founds new ones (DEC-080, amended 2026-12-27).
+- [Confirmed] Families expand their facilities in the town or change their use, seated there or elsewhere (DEC-080, amended 2026-12-27).
+- [Draft] After the town's investor and before the families, open founded companies seated there invest in group ID order
+  within the same town project limit as its investor. Families keep their own limits (DEC-080, DEC-160).
 - [Draft] Rules and numbers are in DEC-080 and DEC-081. `InvestmentSystem` and `FacilityExpansion` hold them; off unless `investment.payback_years` is set.
 
 ## Implementation

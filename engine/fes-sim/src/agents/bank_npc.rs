@@ -4,7 +4,7 @@ use super::asset_prices::{facility_upkeep, facility_value, Refs};
 use super::balance_sheet::cargo_value;
 use super::bank_system::{interest, Bank};
 use super::cargo::{merchant_holder, CargoLot, CargoTable};
-use super::companies::{is_bankrupt, owner_is_bankrupt};
+use super::companies::{is_bankrupt, money::rescue, owner_is_bankrupt};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::IncomeTaxState;
 use super::loans::NpcLoanTable;
@@ -15,6 +15,7 @@ use super::private_banks::lender::{
     LenderId,
 };
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
+use super::share_capital::Desk;
 use crate::agents::merchants::coins_at_bank::{own_coins, top_up};
 use crate::agents::merchants::exits::credit::{note_credit_loss, Refusals};
 use crate::agents::merchants::exits::dealer_sale::DealerSale;
@@ -195,6 +196,28 @@ struct SeizedLot {
     destination: i32,
 }
 
+/// The same loan, tax and evidence entries whether paid from earnings or a rescue.
+pub(crate) fn pay_instalment(
+    world: &mut WorldState,
+    config: &SimulationConfig,
+    l: usize,
+    repaid: &mut NpcRepaid,
+) -> i64 {
+    let loans = world.get::<NpcLoanTable>();
+    let (borrower, due, owed) = (loans.borrower[l], loans.due[l], loans.owed(l));
+    let payment = take_repayment(world, owed, borrower_account(borrower), due);
+    let paid = payment.balance;
+    repaid.add(world, owed.lender.nation(world), paid);
+    let books = world.get_mut::<IncomeTaxState>();
+    if let Some(a) = merchant_of(borrower) {
+        books.move_merchant_capital(a as usize, -paid);
+    } else {
+        books.move_facility_capital(borrower as usize, -paid);
+    }
+    reduce_loan::<NpcLoanTable>(world, config, l, payment);
+    paid
+}
+
 impl Bank<'_> {
     /// Instalments come out of the borrower's cash; after the grace period the bank takes the
     /// facility, or a merchant group's cargo, and writes off what that does not cover.
@@ -224,23 +247,12 @@ impl Bank<'_> {
         let a = (borrower.wrapping_sub(MERCHANT_BASE)) as usize;
         let loans = self.world.get_mut::<NpcLoanTable>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
-        let (due, owed) = (loans.due[l], loans.owed(l));
+        let due = loans.due[l];
         top_up(self.world, borrower_account(borrower), due);
-        let payment = take_repayment(self.world, owed, borrower_account(borrower), due);
-        let paid = payment.balance;
-        repaid.add(self.world, nation, paid);
+        let paid = pay_instalment(self.world, &self.r.db.config, l, repaid);
         if merchant {
-            self.world
-                .get_mut::<IncomeTaxState>()
-                .move_merchant_capital(a, -paid);
             self.spent_loans += paid;
-        } else {
-            let f = borrower as usize;
-            self.world
-                .get_mut::<IncomeTaxState>()
-                .move_facility_capital(f, -paid);
         }
-        reduce_loan::<NpcLoanTable>(self.world, &self.r.db.config, l, payment);
         let loans = self.world.get_mut::<NpcLoanTable>();
         if loans.balance[l] == 0 {
             loans.remove_row_swap_back(l);
@@ -254,8 +266,24 @@ impl Bank<'_> {
         if loans.overdue_weeks[l] <= self.r.db.config.loan_grace_weeks {
             return;
         }
-        if !merchant && owner_is_bankrupt(self.world, borrower as usize) {
-            return;
+        if !merchant {
+            let f = borrower as usize;
+            if owner_is_bankrupt(self.world, f) {
+                return;
+            }
+            let shortfall = self.world.get::<FacilityTable>().cash[f]
+                .saturating_neg()
+                .max(0);
+            let mut desk = Desk {
+                world: self.world,
+                events: self.events,
+                offers: self.offers,
+                r: self.r,
+                turn: self.turn,
+            };
+            if rescue(&mut desk, f, shortfall, Some(l), repaid) {
+                return;
+            }
         }
         if lender.group().is_none() && self.set_off_claim(l, borrower, nation, repaid) {
             return;

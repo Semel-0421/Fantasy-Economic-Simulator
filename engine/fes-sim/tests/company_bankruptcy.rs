@@ -836,3 +836,137 @@ fn capital_comes_after_bonds_and_the_members_make_up_only_the_shortfall() {
         .any(|d| d.debtor == row && d.outstanding == 10));
     assert!(fes_sim::testing::companies::capital_debts(&mut sim.context_mut().world).is_empty());
 }
+
+/// The home purse, terms of payment and blocked foreign claim belong to different ranks.
+fn add_unsettled_claims(
+    sim: &mut Simulation,
+    group: i32,
+    seat: i32,
+    away: usize,
+    reserve: i64,
+    storage: bool,
+) {
+    use fes_sim::agents::intermediation::partnership::CapitalDebt;
+    use fes_sim::agents::{BankState, BondTable};
+    let row = Account::Group(group);
+    let nodes = sim.context().services.get();
+    let home = node_currency(nodes, seat);
+    let foreign = node_currency(nodes, away as i32);
+    let creditor = market_seller(sim, away);
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<BankState>().international_reserve[foreign as usize] = reserve;
+    let debt = |creditor, currency, outstanding| Debt {
+        debtor: row,
+        creditor,
+        currency,
+        outstanding,
+        kind: DebtKind::Commission,
+        accrual_turn: 2,
+        row: None,
+    };
+    if storage {
+        let markets = world.get_mut::<MarketStore>();
+        let cell = markets.market_cell_start[away] as usize;
+        clear_market_cell(markets, cell);
+        markets.price[cell] = 100;
+        assert!(markets.consign_owned(cell, row, 10));
+    } else {
+        world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .push(debt(creditor, foreign, 100));
+    }
+    // A payable senior claim must still be met when another of its rank lacks foreign coins.
+    world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .push(debt(Account::Households(seat), home, 20));
+    world.get_mut::<BondTable>().add(group, seat, 40);
+    fes_sim::testing::companies::capital_debts(world).push(CapitalDebt {
+        debtor: row,
+        creditor: Account::Households(seat),
+        currency: home,
+        made: 1,
+        outstanding: 10,
+        taken_over: None,
+        before_successor: false,
+    });
+}
+
+fn close_short_of_exchange(cash: i64, reserve: i64, storage: bool) {
+    use fes_sim::agents::intermediation::partnership::Liability::{Limited, Unlimited};
+    let mut sim = build_sample(&[
+        "company.sale_years,1",
+        "market.storage_permille_per_week,100",
+    ]);
+    let family = families(&sim).next().unwrap();
+    let seat = sim.world().get::<GroupTable>().node[family as usize];
+    let nodes = sim.context().services.get();
+    let home = node_currency(nodes, seat);
+    let markets = sim.world().get::<MarketStore>();
+    let away = (0..markets.market_count())
+        .find(|&m| markets.market_cell_count[m] > 0 && node_currency(nodes, m as i32) != home)
+        .unwrap();
+    let payer = Account::Group(family);
+    let house = Account::Noble(seat);
+    let group = plant(
+        &mut sim,
+        seat,
+        Plant {
+            kind: fes_sim::agents::companies::CompanyKind::LimitedPartnership,
+            cash,
+            members: vec![(payer, 1, Unlimited), (house, 99, Limited)],
+            ..Plant::default()
+        },
+    );
+    let row = Account::Group(group);
+    set_turn(&mut sim, 60);
+    stand(&mut sim.context_mut().world, group, (Bankrupt, false));
+    sim.context_mut().world.get_mut::<GroupTable>().cash[family as usize] = 1_000;
+    add_unsettled_claims(&mut sim, group, seat, away, reserve, storage);
+    let before = house.spendable(sim.world());
+    let end = pay_at_end(&mut sim, group);
+    let world = sim.world();
+    let payments = records_since(&sim, 0);
+    assert!(
+        !payments.iter().any(|r| r.0 == row
+            && matches!(
+                r.3,
+                TransferKind::BondRedeem | TransferKind::InternalFunding
+            )),
+        "a junior claim jumped the queue"
+    );
+    assert!(end.lost >= 50);
+    assert_eq!(end.by_members, (end.paid - cash).max(0));
+    if reserve == 0 {
+        assert_eq!(end.paid, 20);
+    } else {
+        assert!(end.paid > 20);
+    }
+    if cash == 0 {
+        assert_eq!(
+            house.spendable(world),
+            before,
+            "a limited member kept part of the call"
+        );
+        assert_eq!(payer.spendable(world), Some(1_000 - end.by_members));
+    }
+}
+
+#[test]
+fn an_unpaid_foreign_claim_blocks_bonds_and_capital_debts() {
+    close_short_of_exchange(90, 0, false);
+}
+
+#[test]
+fn only_the_used_part_of_a_call_stays_with_creditors() {
+    close_short_of_exchange(0, 0, false);
+    close_short_of_exchange(0, 7, false);
+}
+
+#[test]
+fn unpaid_foreign_storage_also_precedes_bonds() {
+    close_short_of_exchange(90, 0, true);
+}

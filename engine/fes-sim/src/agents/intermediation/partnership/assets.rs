@@ -467,6 +467,13 @@ impl<'a> AssetReader<'a> {
             .collect()
     }
 
+    /// A foreign balance can round to zero when valued in the home currency.
+    pub(crate) fn owes_senior(&self, company: i32) -> bool {
+        let row = Account::Group(company);
+        self.debts_of(row).iter().any(|d| d.outstanding > 0)
+            || self.claims_on(row, None).any(|(coins, _)| coins > 0)
+    }
+
     /// What the company's coins must cover before a member gets any for good.
     pub(crate) fn senior(&self, company: i32) -> Senior {
         let table = self.world.get::<ContractTable>();

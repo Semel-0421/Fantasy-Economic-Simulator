@@ -232,8 +232,12 @@ fn pay_all(ctx: &mut SimContext, group: i32) -> Paid {
                 .pay_storage_balance(key, paid.discharged);
         }
     }
-    let bonds = bonds::pay(ctx, group);
-    if contracts {
+    // Home coins may remain even when a foreign creditor of a higher rank is still waiting.
+    let senior = !storage(ctx, group).is_empty()
+        || contracts
+            && AssetReader::without_goods(&ctx.world, ctx.services.get()).owes_senior(group);
+    let bonds = if senior { 0 } else { bonds::pay(ctx, group) };
+    if contracts && !senior && bonds::owed(&ctx.world, group) == 0 {
         pay_capital_debts(
             &mut ctx.world,
             ctx.services.get(),
@@ -350,11 +354,14 @@ fn finish(ctx: &mut SimContext, group: i32, state: CompanyState) {
     }
     let mut paid = first.ranks + first.bonds;
     let mut lost = first.open;
-    let by_members = liability::collect(ctx, group, lost);
-    if by_members > 0 {
+    let gap = lost - coins(ctx, group).max(0);
+    let calls = liability::collect(ctx, group, gap);
+    let mut by_members = 0;
+    if !calls.is_empty() {
         let second = pay_all(ctx, group);
         paid += second.ranks + second.bonds;
         lost = second.open;
+        by_members = liability::return_unused(&mut ctx.world, group, &calls);
     }
     write_off(ctx, group);
     if ctx.world.try_get::<ContractTable>().is_some() {

@@ -4,6 +4,7 @@ use crate::common::{self, build_sample};
 use crate::requests_post::posting_sample;
 
 use fes_core::{GoodId, QualityGrade, WorldLevel};
+use fes_data::defs::GoodTags;
 use fes_save::{read_save, write_save};
 use fes_sim::agents::nobles::{fief_purse, NobleState};
 use fes_sim::agents::requests::least::open_entry;
@@ -176,6 +177,7 @@ impl Place {
 struct Wants {
     bread: BTreeMap<i32, i64>,
     cloth: BTreeMap<i32, i64>,
+    treasure: Vec<i32>,
 }
 
 impl Wants {
@@ -191,18 +193,26 @@ impl Wants {
             let traits = &db.goods[q.good as usize].traits;
             !traits.is_luxury && !traits.is_semi
         };
-        let orders = place.orders();
+        let (kept, orders): (Vec<_>, Vec<_>) = place.orders().into_iter().partition(|q| {
+            let tags = db.goods[q.good as usize].tags;
+            tags.has(GoodTags::TREASURE)
+        });
         let big = orders.iter().filter(|q| q.open >= 40);
         let (bread, cloth): (Vec<_>, Vec<_>) = big.partition(|q| is_bread(q));
         let wish = |orders: Vec<&Request>| orders.iter().map(|q| (q.good, q.open / 4)).collect();
         Self {
             bread: wish(bread),
             cloth: wish(cloth),
+            treasure: kept.iter().map(|q| q.good).collect(),
         }
     }
 
     fn bread(&self) -> i32 {
         *self.bread.keys().next().expect("a necessity is wanted")
+    }
+
+    fn treasure(&self) -> i32 {
+        *self.treasure.first().expect("treasure is wanted")
     }
 
     fn cloths<const N: usize>(&self) -> [i32; N] {
@@ -285,6 +295,48 @@ fn cloth_is_ordered_too() {
         place.week();
         assert_eq!(place.ordered(), [good]);
         assert_eq!(place.orders()[0].open, 4 * wants.cloth[&good]);
+    }
+}
+
+/// Units a rich city orders of the good when so many are on offer.
+fn ordered_beside(good: i32, offer: i64) -> i64 {
+    let mut place = Place::new(&[]);
+    place.purse(RICH, 0);
+    place.offers(good, offer);
+    place.week();
+    place.orders()[0].open
+}
+
+/// What is laid by never fills the shelf, so four weeks of it would come every week.
+#[test]
+fn a_place_orders_a_week_of_treasure_and_four_of_anything_else() {
+    let wants = Wants::of_city();
+    let [cloth] = wants.cloths();
+    for (good, weeks) in [(wants.treasure(), 1), (cloth, 4)] {
+        let less = ordered_beside(good, 0) - ordered_beside(good, 2);
+        assert_eq!(less, 2 * weeks, "{good}");
+    }
+}
+
+#[test]
+fn an_unmet_wish_for_treasure_does_not_pile_up() {
+    let good = Wants::of_city().treasure();
+    let mut place = Place::new(&[]);
+    place.purse(RICH, 0);
+    place.lacks(&[good]);
+    place.week();
+    let wish = place.orders()[0].open;
+    for brought in [0, 0, wish / 2, 0, wish, 0] {
+        let board = place.sim.world().get::<RequestBoard>();
+        let own = |q: &Request| q.poster == Poster::Town(place.node) && q.is_live();
+        let r = board.requests().iter().position(own).expect("an order");
+        let world = &mut place.sim.context_mut().world;
+        let done = deliver_to_poster(world, r, brought);
+        assert_eq!(done.units, brought);
+        place.purse(RICH, 0);
+        place.week();
+        let open = place.orders().iter().map(|q| q.open).sum::<i64>();
+        assert_eq!(open, wish, "{brought} units are asked for again");
     }
 }
 

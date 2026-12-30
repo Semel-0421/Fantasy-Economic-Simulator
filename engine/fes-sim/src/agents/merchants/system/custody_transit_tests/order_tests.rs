@@ -8,9 +8,10 @@ use crate::agents::regional_guilds::{guild_region, member_of, trade_of};
 use crate::agents::requests::least::enter;
 use crate::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
 use crate::agents::FacilityTable;
+use crate::economy::treasure::Treasure;
 use crate::stats::transfer;
 use crate::testing::company_tax::{put_under_company, revenue_and_fees};
-use crate::testing::requests::make_semi;
+use crate::testing::requests::{bought_on_shelf, make_semi, make_treasure};
 use fes_core::GoodId;
 
 const MAKER: Account = SentByFacility::OWNER;
@@ -80,6 +81,32 @@ fn a_makers_own_load_fills_the_entry_where_it_arrives() {
             assert_eq!(sent.delivered(), shelf, "{detail:?} {is_its_guild}");
         }
     }
+}
+
+/// The other unit of the load is for the shelf.
+#[test]
+fn treasure_of_a_load_that_fills_the_entry_is_laid_by() {
+    let mut sent = SentByFacility::new(SimDetail::Detailed);
+    let ((node, good), cell) = (sent.rig.destinations[0], sent.cell());
+    let ctx = sent.rig.sim.context_mut();
+    make_treasure(&mut ctx.world, good);
+    let guild = guild_of_maker(ctx);
+    order(ctx, (node, good), guild);
+    let homes = Account::Households(ctx.world.household_account_node(node));
+    let markets = ctx.world.get_mut::<MarketStore>();
+    let (held, put) = (markets.owned_by(cell, homes), markets.deposited_owned[cell]);
+    for turn in 1..=3 {
+        sent.rig.run(turn);
+    }
+    assert_eq!(answer(&sent.rig), ANSWERED);
+    assert_eq!(sent.delivered(), 1);
+    let world = sent.rig.sim.world();
+    let (markets, treasure) = (world.get::<MarketStore>(), world.get::<Treasure>());
+    let i = treasure.items.binary_search(&good).unwrap();
+    let laid_by = treasure.household[node as usize * treasure.items.len() + i];
+    assert_eq!((laid_by, markets.owned_by(cell, homes)), (1, held));
+    assert_eq!(markets.deposited_owned[cell], put + 1, "the maker's");
+    assert_eq!(bought_on_shelf(world, cell), None);
 }
 
 /// The order books what is left after the luxury tax, so company tax deducts nothing more for it.

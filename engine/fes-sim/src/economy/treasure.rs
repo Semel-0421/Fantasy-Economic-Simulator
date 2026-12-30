@@ -98,6 +98,11 @@ impl Treasure {
         t
     }
 
+    /// Whether who buys the good lays it by.
+    pub(crate) fn has(&self, good: i32) -> bool {
+        self.items.binary_search(&good).is_ok()
+    }
+
     fn row(&self, h: Holder) -> (&[i64], usize) {
         match h {
             Holder::Households(n) => (&self.household, n as usize),

@@ -6,8 +6,9 @@
 //! week (stock, supply and what the households grew at home) with what the households wish to buy at
 //! the current price.
 //! A cell whose offer stays under `request.town_short_permille` of that wish for
-//! `request.town_short_weeks` weeks in a row posts a request for four times the week's shortfall,
-//! one request per town and good (a new shortfall raises its quantity). Places that share the
+//! `request.town_short_weeks` weeks in a row posts a request for four times the week's shortfall
+//! (once for treasure, which is laid by and fills no shelf), one request per town and good (a new
+//! shortfall raises its quantity). Places that share the
 //! purse of a core town order there.
 //!
 //! A place has at most `order.max_open` requests at a time, the last of them for a necessity.
@@ -19,7 +20,7 @@
 //!
 //! The reward starts at the least reward (`least`) and rises each week it stays unfilled, up to the
 //! good's anchor price times `request.town_cap_permille` / 1000. Delivered goods go into the
-//! market's stock (`settle::deliver_to_poster`).
+//! market's stock, treasure to what the households keep (`settle::deliver_to_poster`).
 use super::least::{self, least_reward, open_entry, Offer};
 use super::post::{fillable_units, start_reward};
 use super::purse::OrderPurses;
@@ -28,9 +29,10 @@ use crate::agents::merchants::needs::{household_wish, WishPart};
 use crate::agents::nobles::{fief_purse, NobleState};
 use crate::context::SimContext;
 use crate::economy::pricing::demand::CurveMemo;
+use crate::economy::treasure::Treasure;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
 use crate::stats::Account;
-use crate::world::NodeTable;
+use crate::world::{NodeTable, WorldState};
 use fes_core::{Fx, GoodId};
 use fes_data::database::GameDatabase;
 use std::cmp::Reverse;
@@ -250,6 +252,15 @@ fn has_slot(ctx: &SimContext, db: &GameDatabase, poster: Poster, necessity: bool
     goods.len() < most && (necessity || others.count() + 1 < most)
 }
 
+/// The weeks of its shortfall a place asks for.
+fn weeks_ordered(world: &WorldState, good: i32) -> i64 {
+    if world.get::<Treasure>().has(good) {
+        1
+    } else {
+        4
+    }
+}
+
 /// Posts for the cell's good, or raises the quantity of the town's open request for it.
 fn post_for_cell(
     ctx: &mut SimContext,
@@ -264,7 +275,7 @@ fn post_for_cell(
     let board = ctx.world.get::<RequestBoard>();
     let existing = board.find(poster, good);
     let asked = existing.map_or(0, |r| board.requests()[r].outstanding());
-    let want = 4 * short.lacks - asked;
+    let want = weeks_ordered(&ctx.world, good) * short.lacks - asked;
     if want <= 0 || existing.is_none() && !has_slot(ctx, db, poster, short.necessity) {
         return;
     }

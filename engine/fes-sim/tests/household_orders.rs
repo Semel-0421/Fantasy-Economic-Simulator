@@ -14,7 +14,7 @@ use fes_sim::economy::{HouseholdCash, HouseholdState, MarketStore};
 use fes_sim::stats::{transfer, Account, Record, TransferKind};
 use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, System};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PLENTY: i32 = 1_000_000;
 const RICH: i64 = 1_000_000_000_000;
@@ -286,6 +286,33 @@ fn cloth_is_ordered_too() {
         assert_eq!(place.ordered(), [good]);
         assert_eq!(place.orders()[0].open, 4 * wants.cloth[&good]);
     }
+}
+
+/// [Lead 12-30]: a grade nobody makes would wait for a better one of a guild member alone.
+#[test]
+fn an_order_asks_for_the_lowest_grade_a_recipe_makes() {
+    let wants = Wants::of_city();
+    let place = Place::new(&[]);
+    let markets = place.sim.world().get::<MarketStore>();
+    let recipes = &place.sim.context().services.database.recipes;
+    let made: BTreeSet<i32> = recipes
+        .iter()
+        .flat_map(|recipe| recipe.outputs.iter().map(|line| line.good.0))
+        .collect();
+    let mut grades = BTreeSet::new();
+    for &good in wants.bread.keys().chain(wants.cloth.keys()) {
+        assert!(made.contains(&good), "somebody makes {good}");
+        let cheaper = QualityGrade::ALL
+            .iter()
+            .map(|&grade| GoodId::from(GoodId(good).base_index(), grade))
+            .filter(|&other| other < GoodId(good));
+        for other in cheaper {
+            let carried = markets.try_find_cell(place.node as usize, other.0);
+            assert!(carried.is_none() || !made.contains(&other.0), "{other:?}");
+        }
+        grades.insert(GoodId(good).grade());
+    }
+    assert_eq!(grades, [QualityGrade::Low, QualityGrade::Mid].into());
 }
 
 #[test]

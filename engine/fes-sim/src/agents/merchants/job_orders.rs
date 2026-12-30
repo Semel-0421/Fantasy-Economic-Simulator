@@ -47,7 +47,7 @@ impl DetailedJob<'_> {
         let rest = coins - tax;
         for (payee, amount, kind) in [
             (state, tax, TransferKind::Tax),
-            (seller, rest, TransferKind::Purchase),
+            (seller, rest, q.poster.pays_as()),
         ] {
             let entry = self.entry(escrow, payee, amount, kind);
             self.s.transfer_from_detached(entry, &mut coins);
@@ -68,6 +68,7 @@ impl DetailedJob<'_> {
         let units = match q.poster {
             Poster::Facility(f) => wanted.min(self.s.input_store.room_under(u(f), q.good)),
             Poster::Town(_) => self.town_room(q.node, good, wanted),
+            Poster::Site(_) => wanted,
         };
         if units <= 0 {
             return 0;

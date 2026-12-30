@@ -49,6 +49,7 @@ fn post(sim: &mut Simulation, poster: Poster, node: i32, good: i32, deadline: i3
     let payer = match poster {
         Poster::Facility(f) => Account::Facility(f),
         Poster::Town(_) => Account::Noble(node),
+        Poster::Site(_) => unreachable!("no site orders here"),
     };
     let ctx = sim.context_mut();
     let (coins, kind) = (REWARD * 10, TransferKind::Seeding);

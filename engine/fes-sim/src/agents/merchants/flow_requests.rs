@@ -114,6 +114,7 @@ impl Fill<'_> {
             {
                 i64::MAX
             }
+            Poster::Site(_) => i64::MAX,
             _ => 0,
         }
     }
@@ -162,7 +163,7 @@ impl Fill<'_> {
         let continents = &self.ctx.services.get::<NodeTable>().continent;
         w.get::<MarketStore>().quote_open_where(
             cell,
-            poster_account(q.poster, q.payer),
+            poster_account(w, q.poster, q.payer),
             units,
             |owner| continents[owner.node(w) as usize] == continents[q.node as usize],
         )
@@ -172,7 +173,7 @@ impl Fill<'_> {
         let w = &self.ctx.world;
         let markets = w.get::<MarketStore>();
         let continents = &self.ctx.services.get::<NodeTable>().continent;
-        let units = markets.open_units_where(cell, poster_account(q.poster, q.payer), |owner| {
+        let units = markets.open_units_where(cell, poster_account(w, q.poster, q.payer), |owner| {
             continents[owner.node(w) as usize] == continents[q.node as usize]
         });
         i64::from(units)
@@ -353,7 +354,7 @@ impl Fill<'_> {
         let market = w.get_mut::<MarketStore>();
         let market_node = market.market_for_cell(cell);
         assert!(market.consume_owned(cell, &fills));
-        let buyer = poster_account(q.poster, q.payer);
+        let buyer = poster_account(w, q.poster, q.payer);
         let buyer_group = owner_group(w, buyer);
         let carrier = Account::Merchant(carrier as i32);
         let carrier_group = owner_group(w, carrier);
@@ -390,7 +391,7 @@ impl Fill<'_> {
                     payer: escrow,
                     payee: seller,
                     amount: value,
-                    kind: TransferKind::Purchase,
+                    kind: q.poster.pays_as(),
                     turn,
                 },
                 &mut proceeds_buffer,

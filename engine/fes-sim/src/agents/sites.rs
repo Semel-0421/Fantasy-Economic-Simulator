@@ -1,5 +1,6 @@
 //! `agents.sites`: each work under way buys the material of its next week of work, hauls it in and
 //! pays its hands (building race design, BM2 to BM4).
+pub mod orders;
 use super::banks::{pay_from_deposit, BankState};
 use super::buildings::BuildingState;
 use super::development::DevelopmentState;
@@ -7,8 +8,9 @@ use super::local_rule::toll::unpaid_parts;
 use super::local_rule::{above_keep, LocalRule};
 use super::player::PlayerState;
 use super::production::lines::input_sources;
+use super::requests::{Poster, RequestBoard};
 use crate::context::{Services, SimContext};
-use crate::economy::markets::lot_owner_currency;
+use crate::economy::markets::{lot_owner_currency, LotFill};
 use crate::economy::settlement::settle_site_purchase;
 use crate::economy::{HouseholdState, MarketStore};
 use crate::error::SimError;
@@ -20,6 +22,7 @@ use crate::world::{
 };
 use fes_core::{Fx, GoodId, QualityGrade};
 use fes_data::database::GameDatabase;
+use orders::Desk;
 use std::collections::BTreeMap;
 
 /// After production, before `RequestSystem`: the harvest is on the shelves, and the bids the sites
@@ -55,22 +58,28 @@ pub fn bill(db: &GameDatabase, work: &Work) -> Bill {
 /// Begins a work that is paid week by week.
 pub fn open_site(world: &mut WorldState, db: &GameDatabase, mut work: Work) {
     let bill = bill(db, &work);
-    let works = world.get_mut::<TileWorks>();
+    let orderers = world.get::<BuildingState>();
+    let is_kept = |id: i32| orderers.orderer(id).is_some();
     work.site = Some(Site {
-        id: works.free_site(),
+        id: world.get::<TileWorks>().free_site(is_kept),
         price: bill.price,
         weeks: bill.weeks,
         steps: 0,
         got: vec![0; bill.goods.len()],
         idle: 0,
     });
-    works.begin(work);
+    world.get_mut::<TileWorks>().begin(work);
 }
 
 /// What the open sites of a holder still need; nothing in a set whose tiles hold no roads.
 pub fn promised(world: &WorldState, holder: WorkHolder) -> i64 {
-    let works = world.try_get::<TileWorks>();
-    works.map_or(0, |works| works.promised(|work| work.holder == holder))
+    orders::promised(world, |work| work.holder == holder)
+}
+
+/// The most a site pays for a unit, haul included.
+fn price_cap(db: &GameDatabase, base: i32) -> i64 {
+    let price = db.good(GoodId::from(base, QualityGrade::Mid)).base_price;
+    i64::from(price) * db.config.buildings.site_price_cap_permille / 1000
 }
 
 /// K-j: whether every good of the kind's bill has a market in reach of the place.
@@ -145,20 +154,31 @@ impl System for SiteSystem {
         // No toll comes in while the sites buy.
         let unpaid = unpaid_parts(&ctx.world, &ctx.services);
         let mut lacks = Vec::new();
-        for (_, id) in order {
-            let works = ctx.world.get::<TileWorks>();
-            let is_it = |work: &Work| work.site.as_ref().is_some_and(|site| site.id == id);
-            let at = works.find_begun(is_it).expect("an open site");
+        order.retain(|&(_, id)| {
+            let at = site_at(&ctx.world, id);
             let (idle, lacking) = SiteWeek::new(ctx, at, &unpaid).pass();
-            if idle >= ctx.services.database.config.buildings.site_idle_weeks {
-                give_up(ctx, at);
-            } else {
+            let goes_on = idle < ctx.services.database.config.buildings.site_idle_weeks;
+            if goes_on {
                 lacks.extend(lacking);
+            } else {
+                give_up(ctx, at);
             }
+            goes_on
+        });
+        let pledged = leave_bids(ctx, &unpaid, lacks);
+        for (_, id) in order {
+            let at = site_at(&ctx.world, id);
+            Desk::new(ctx, at, &unpaid, &pledged).pass();
         }
-        leave_bids(ctx, &unpaid, lacks);
         Ok(())
     }
+}
+
+/// Where in `TileWorks` the site with this number is.
+fn site_at(world: &WorldState, id: i32) -> usize {
+    let is_it = |work: &Work| work.site.as_ref().is_some_and(|site| site.id == id);
+    let at = world.get::<TileWorks>().find_begun(is_it);
+    at.expect("an open site")
 }
 
 /// What the next week of work of a site still lacks of a good, and where it would buy it.
@@ -171,8 +191,8 @@ struct Lack {
 }
 
 /// Once every site has bought and built, a builder bids with what its purse still holds, and with
-/// each coin once: the first site first.
-fn leave_bids(ctx: &mut SimContext, unpaid: &[i64], lacks: Vec<Lack>) {
+/// each coin once: the first site first. Returns what each has pledged.
+fn leave_bids(ctx: &mut SimContext, unpaid: &[i64], lacks: Vec<Lack>) -> BTreeMap<Account, i64> {
     let mut pledged = BTreeMap::<Account, i64>::new();
     for lack in lacks {
         let builder = (lack.payer, lack.place);
@@ -184,6 +204,7 @@ fn leave_bids(ctx: &mut SimContext, unpaid: &[i64], lacks: Vec<Lack>) {
         let bid = &mut ctx.world.get_mut::<MarketStore>().input_bid[lack.cell];
         *bid = MarketStore::clamp_to_non_negative_int(i64::from(*bid) + units);
     }
+    pledged
 }
 
 /// The coins a builder can pay at a place this week: the treasury's (K-f) without the lords' parts,
@@ -208,11 +229,39 @@ fn purse_left(
     }
 }
 
-/// The work goes, and so does what was to stand there: the project of the state or a house's farm.
+/// Whether the purse holds so many coins, which are paid next: the player's deposit goes first,
+/// and what a house has set aside falls by them.
+fn fund(
+    world: &mut WorldState,
+    services: &Services,
+    unpaid: &[i64],
+    (payer, place): (Account, i32),
+    coins: i64,
+) -> bool {
+    if purse_left(world, services, unpaid, (payer, place)) < coins {
+        return false;
+    }
+    if let Account::Noble(house) = payer {
+        let aside = &mut world.get_mut::<LocalRule>().set_aside[house as usize];
+        *aside = (*aside - coins).max(0);
+    }
+    let Account::Player(continent) = payer else {
+        return true;
+    };
+    if let Some((nation, saved)) = deposit(world, services, place) {
+        let (coins, kind) = (saved.min(coins), TransferKind::Withdraw);
+        pay_from_deposit(world, nation, payer, coins, kind);
+    }
+    world.get::<PlayerState>().coins[continent as usize] >= coins
+}
+
+/// The work goes with its orders, and so does what was to stand there: the project of the state or
+/// a house's farm.
 fn give_up(ctx: &mut SimContext, at: usize) {
     let works = ctx.world.get_mut::<TileWorks>();
     let work = works.get(at).clone();
     works.give_up(at);
+    orders::withdraw(ctx, work.site.as_ref().expect("an open site").id);
     let projects = &mut ctx.world.get_mut::<DevelopmentState>().projects;
     projects.retain(|project| project.done_turn < 0 || !project.is_of(&work));
     if let WorkHolder::House(house) = work.holder {
@@ -309,11 +358,11 @@ impl<'a> SiteWeek<'a> {
         (i64::from(site.idle), lacks)
     }
 
-    /// Buys what the next week of work lacks of a good, the cheapest first. Returns the units bought
-    /// and the rest.
+    /// Buys what the next week of work lacks of a good, the cheapest first, but none that is on its
+    /// way. Returns the units bought and the rest.
     fn supply(&mut self, i: usize) -> (i32, Option<Lack>) {
         let needed = self.bill.needed(i, self.site().steps + 1);
-        let lacking = needed - self.site().got[i];
+        let lacking = (needed - self.site().got[i]).min(self.not_coming(i));
         let mut sources = self.sources(self.bill.goods[i].0);
         let Some((cell, cost)) = sources.first().map(|s| (s.cell, s.cost())) else {
             return (0, None);
@@ -335,11 +384,19 @@ impl<'a> SiteWeek<'a> {
         (bought, (missing > 0).then_some(lack))
     }
 
+    /// The units of a good the bill lacks beyond those takers hold or have on the road.
+    fn not_coming(&self, i: usize) -> i32 {
+        let (base, units) = self.bill.goods[i];
+        let (site, board) = (self.site(), self.world.get::<RequestBoard>());
+        let good = orders::ordered_good(&self.services.database, base);
+        let coming = board.coming_to(Poster::Site(site.id), good);
+        units - site.got[i] - coming.min(i64::from(units)) as i32
+    }
+
     /// The cells a workshop of the place buys from, as far as price and haul stay under the cap.
     fn sources(&self, good: i32) -> Vec<Source> {
+        let cap = price_cap(&self.services.database, good);
         let good = GoodId::from(good, QualityGrade::Mid);
-        let db = &self.services.database;
-        let cap = i64::from(db.good(good).base_price) * db.config.buildings.site_price_cap_permille;
         let markets = self.world.get::<MarketStore>();
         let roads = self.services.get::<RoadDistances>();
         let source = |(_, cell, _): (i32, usize, i32)| {
@@ -354,9 +411,25 @@ impl<'a> SiteWeek<'a> {
         };
         let sources = input_sources(self.nodes, markets, roads, self.place, good);
         let sources = sources.into_iter().map(source);
-        sources
-            .filter(|s| s.price > 0 && s.cost() * 1000 <= cap)
-            .collect()
+        sources.filter(|s| s.price > 0 && s.cost() <= cap).collect()
+    }
+
+    /// Up to `wanted` units that others offer there.
+    fn lots(&self, source: &Source, wanted: i32) -> Vec<LotFill> {
+        let currency = self.nodes.continent[source.market as usize];
+        let markets = self.world.get::<MarketStore>();
+        markets.quote_open_where(source.cell, self.payer, wanted, |owner| {
+            lot_owner_currency(self.world, self.nodes, owner) == Some(currency)
+        })
+    }
+
+    /// How many of the `wanted` units of a good lie on the shelves it buys from.
+    fn offered(&self, i: usize, wanted: i64) -> i64 {
+        let sources = self.sources(self.bill.goods[i].0);
+        sources.iter().fold(0, |found, source| {
+            let lots = self.lots(source, (wanted - found) as i32);
+            found + lots.iter().map(|lot| i64::from(lot.units)).sum::<i64>()
+        })
     }
 
     /// Buys up to `wanted` units that others offer there and has them hauled in.
@@ -366,11 +439,7 @@ impl<'a> SiteWeek<'a> {
         if units <= 0 {
             return 0;
         }
-        let currency = self.nodes.continent[source.market as usize];
-        let markets = self.world.get::<MarketStore>();
-        let lots = markets.quote_open_where(source.cell, self.payer, units, |owner| {
-            lot_owner_currency(self.world, self.nodes, owner) == Some(currency)
-        });
+        let lots = self.lots(source, units);
         let units: i32 = lots.iter().map(|lot| lot.units).sum();
         if units == 0 || !self.fund(i64::from(units) * source.cost()) {
             return 0;
@@ -413,24 +482,9 @@ impl<'a> SiteWeek<'a> {
         true
     }
 
-    /// Whether the purse holds so many coins, which are paid next: the player's deposit goes first,
-    /// and what a house has set aside falls by them.
     fn fund(&mut self, coins: i64) -> bool {
-        if self.purse_left() < coins {
-            return false;
-        }
-        if let Account::Noble(house) = self.payer {
-            let aside = &mut self.world.get_mut::<LocalRule>().set_aside[house as usize];
-            *aside = (*aside - coins).max(0);
-        }
-        let Account::Player(continent) = self.payer else {
-            return true;
-        };
-        if let Some((nation, saved)) = deposit(self.world, self.services, self.place) {
-            let (coins, kind) = (saved.min(coins), TransferKind::Withdraw);
-            pay_from_deposit(self.world, nation, self.payer, coins, kind);
-        }
-        self.world.get::<PlayerState>().coins[continent as usize] >= coins
+        let builder = (self.payer, self.place);
+        fund(self.world, self.services, self.unpaid, builder, coins)
     }
 
     fn pay(&mut self, payee: Account, coins: i64, kind: TransferKind) {

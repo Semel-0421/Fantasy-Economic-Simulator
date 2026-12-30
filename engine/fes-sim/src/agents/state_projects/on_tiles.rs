@@ -179,10 +179,12 @@ impl Planner<'_> {
         }
     }
 
+    /// A site under way is only given up by `agents.sites`, with its orders.
     pub(super) fn give_up_work(&mut self, p: &StateProject) {
         if self.ground.is_some() {
+            let turn = self.turn;
             let works = self.world.get_mut::<TileWorks>();
-            if let Some(at) = works.find_begun(|work| p.is_of(work)) {
+            if let Some(at) = works.find_begun(|work| p.is_of(work) && work.is_ready(turn)) {
                 works.give_up(at);
             }
         }

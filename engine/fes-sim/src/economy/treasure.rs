@@ -5,6 +5,7 @@ use super::metal_purchases::{metal_goods, MetalGood};
 use super::metals_math::content_mils;
 use super::treasure_demand::{crown_purchases, noble_purchases};
 use super::{read_i64s, write_i64s, HouseholdCash};
+use crate::agents::requests::{poster_for_request_id, Poster};
 use crate::agents::NobleState;
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -382,15 +383,23 @@ impl System for TreasureSystem {
 }
 
 /// Whether the coins are not spent on living (P-m): fund units, bonds, what goes to the state as a
-/// loan or gift, and the price of a work: its material, haul and hands, and what a farm opens with.
+/// loan or gift, and the price of a work: its material, on order too, haul and hands, and what a
+/// farm opens with.
 fn is_saved(paid: &Record) -> bool {
     use TransferKind::*;
     match paid.kind {
-        Deposit => matches!(paid.payee, Account::BankFund(_)),
+        Deposit => matches!(paid.payee, Account::BankFund(_)) || is_order_of_site(paid.payee),
         BondIssue | BondSale | CrownLoan | CrownGrant => true,
         SiteGoods | Fee | Construction | Seeding => true,
         _ => false,
     }
+}
+
+fn is_order_of_site(account: Account) -> bool {
+    let Account::RequestEscrow(id @ 0..) = account else {
+        return false;
+    };
+    matches!(poster_for_request_id(id), Poster::Site(_))
 }
 
 /// Per house: what it spent this week, by the journal.
@@ -409,7 +418,8 @@ fn noble_outflow(world: &WorldState, houses: usize) -> Vec<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stats::transfer;
+    use crate::agents::requests::request_id;
+    use crate::stats::{transfer, transfer_to_buffer};
 
     /// The reader before it read from the journal's end.
     fn over_the_whole_quarter(world: &WorldState, houses: usize) -> Vec<i64> {
@@ -454,6 +464,20 @@ mod tests {
                 assert_eq!(transfer(world, from, to, 100, kind), 100);
             }
             assert_eq!(noble_outflow(world, houses), outflow, "built with");
+            let turn = world.get::<SimClock>().turn;
+            let mut order = |poster| {
+                let ordered = Record {
+                    payer: Account::Noble(0),
+                    payee: Account::RequestEscrow(request_id(poster, 0)),
+                    amount: 100,
+                    kind: TransferKind::Deposit,
+                    turn,
+                };
+                transfer_to_buffer(world, ordered, &mut 0);
+                noble_outflow(world, houses)[0] - outflow[0]
+            };
+            assert_eq!(order(Poster::Site(0)), 0, "ordered for a work");
+            assert_eq!(order(Poster::Town(0)), 100);
             let turns: Vec<i32> = world.journal.records().iter().map(|r| r.turn).collect();
             assert!(turns.first() < turns.last(), "earlier weeks stand before");
         }

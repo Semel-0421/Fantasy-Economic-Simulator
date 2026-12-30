@@ -1,4 +1,5 @@
 use super::*;
+use crate::agents::buildings::BuildingState;
 use crate::agents::requests::{poster_for_request_id, request_id, Poster};
 use crate::agents::{AgentTable, BankState, ContractTable, PrivateBanks, PurseState, VentureTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
@@ -63,6 +64,9 @@ pub(super) fn validate(
             let valid_poster = match poster {
                 Poster::Town(node) => in_range(node, nodes),
                 Poster::Facility(facility) => in_range(facility, facilities),
+                Poster::Site(site) => world
+                    .try_get::<BuildingState>()
+                    .is_some_and(|state| state.orderer(site).is_some()),
             };
             valid_poster && in_range(id - request_id(poster, 0), goods)
         }

@@ -177,6 +177,7 @@ mod splendour_hosts;
 mod splendour_houses;
 mod splendour_ladder;
 mod splendour_owners;
+mod splendour_places;
 mod spoilage;
 mod start_demand;
 mod start_money;

@@ -318,6 +318,12 @@ fn crown_of(services: &Services, node: i32) -> Option<Holder> {
     is_king.then(|| Holder::Crown(services.get::<NodeBanks>().nation_index(nodes, node)))
 }
 
+/// The pace of the households of a node, as the last close set it.
+pub(crate) fn place_pace(world: &WorldState, node: usize) -> i32 {
+    let books = world.try_get::<Splendour>();
+    books.map_or(CALM, |books| books.row(Host::Place(node as i32)).pace)
+}
+
 /// After the week's last sale.
 pub(crate) fn close_week(ctx: &mut SimContext) {
     let groups = ctx

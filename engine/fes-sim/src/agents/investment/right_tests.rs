@@ -282,7 +282,7 @@ fn a_mine_is_ranked_by_its_cost_with_the_fee() {
                 gain,
                 ..Project::default()
             };
-            i.weigh_new_facilities(node, -1, i64::MAX / 4, true, &mut best);
+            i.weigh_new_facilities(node, -1, i64::MAX / 4, true, None, &mut best);
             assert_eq!(best.def == def, chosen, "a rival at {rival_cost}");
         }
     });

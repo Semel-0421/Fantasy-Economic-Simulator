@@ -399,7 +399,7 @@ impl Investor<'_> {
             let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
             // Planned land projects hold their places (DEC-135); at the cap only primaries (DEC-139) may still be founded.
             let full = count + planned >= self.db.config.investment_max_per_node;
-            self.weigh_new_facilities(node, group, cash, full, &mut best);
+            self.weigh_new_facilities(node, group, cash, full, None, &mut best);
         }
         best
     }
@@ -574,6 +574,7 @@ impl Investor<'_> {
         group: i32,
         cash: i64,
         full: bool,
+        trade: Option<i32>,
         best: &mut Project,
     ) {
         let config = &self.db.config;
@@ -582,6 +583,11 @@ impl Investor<'_> {
             return; // DEC-128: no plot to build on
         };
         for new in self.new_types(node, group, full) {
+            if trade.is_some_and(|trade| {
+                super::regional_guilds::trade_of(self.db, new.def.index) != trade
+            }) {
+                continue;
+            }
             let tier = new.def.tier as usize;
             let works =
                 config.facility_value[tier] + config.facility_start_cash[tier] + plot.cost();

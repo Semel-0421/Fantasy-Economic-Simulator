@@ -193,6 +193,7 @@ fn see_the_craft(sim: &mut Simulation, (region, guild): (i32, i32), named: i32) 
         units_filled: 7,
         names: vec![named],
         first_right_off: false,
+        ..facts(sim, guild)
     };
     assert_eq!(facts(sim, guild), seen);
     assert_eq!(line(sim, guild).style, Some(CLOSED));
@@ -211,6 +212,10 @@ fn see_the_merchants(sim: &mut Simulation, region: i32) {
     agents.association[..3].fill(merchants);
     let seen = facts(sim, merchants);
     assert_eq!((seen.region, seen.trade), (region, MERCHANT_TRADE));
+    assert_eq!(
+        (seen.companies_permille, seen.largest_owner_permille),
+        (0, 0)
+    );
     assert_eq!((seen.members, seen.orders_open), (3, 0));
     assert!(seen.names.is_empty(), "the names are the craft's");
     let turn = sim.turn();

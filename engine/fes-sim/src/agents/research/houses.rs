@@ -178,7 +178,16 @@ impl House {
             }
             return None;
         }
-        pay_scholars(world, owner, scholars, pay);
+        let paid = pay_scholars(world, owner, scholars, pay);
+        if world.era_postings.is_some() {
+            let nation = nation_at(world, self.node);
+            world.note_era(crate::agents::eras::EraPosting::Research {
+                nation,
+                giver: Giver::Group(owner),
+                aim: project.aim,
+                paid,
+            });
+        }
         let work = (
             project.aim,
             project.work(rules, rules.points_a_week * level),
@@ -247,12 +256,13 @@ impl House {
 }
 
 /// `owner` pays for its research, which lowers what it is taxed for its rights.
-fn pay_scholars(world: &mut WorldState, owner: i32, scholars: Account, coins: i64) {
+fn pay_scholars(world: &mut WorldState, owner: i32, scholars: Account, coins: i64) -> i64 {
     let payer = Account::Group(owner);
     let paid = transfer(world, payer, scholars, coins, TransferKind::Wage);
     let year = world.get::<SimClock>().year();
     let books = &mut world.get_mut::<Research>().rights.books;
     books.book(year, Purse::Group(owner), RoyaltyYear::paid(paid));
+    paid
 }
 
 /// By owner and number: 0 is its first house, 1 its second.

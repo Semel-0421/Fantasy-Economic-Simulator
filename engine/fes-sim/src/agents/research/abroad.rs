@@ -99,6 +99,12 @@ impl Offer {
             if fill.destination < self.fee {
                 return false;
             }
+            world.note_era(crate::agents::eras::EraPosting::EntryFee {
+                nation: self.nation,
+                tech: self.tech,
+                holder,
+                received: fill.destination,
+            });
             let year = world.get::<SimClock>().year();
             let books = &mut world.get_mut::<Research>().rights.books;
             let paid = RoyaltyYear::paid(fill.source + fill.fee);

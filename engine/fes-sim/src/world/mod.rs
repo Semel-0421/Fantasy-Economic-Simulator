@@ -93,6 +93,7 @@ pub struct WorldState {
     rollback: rollback::RollbackPoints,
     /// Active-quarter evidence lives in the save-only statistics section.
     pub journal: Journal,
+    pub(crate) era_postings: Option<Vec<crate::agents::eras::EraPosting>>,
     pub journal_archive: crate::stats::JournalArchive,
     pub(crate) exchange_budget: Option<(i32, crate::economy::settlement::exchange::ExchangeBudget)>,
     pub(crate) inventory_notes: crate::stats::inventory::InventoryNotes,

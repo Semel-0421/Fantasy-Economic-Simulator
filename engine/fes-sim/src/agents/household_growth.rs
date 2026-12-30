@@ -43,6 +43,18 @@ impl System for HouseholdGrowthSystem {
         let config = &db.config;
         let nodes = ctx.services.get::<NodeTable>();
         let cash = ctx.world.get::<HouseholdCash>().clone();
+        // Markets already added the opening week. Preserve these two counters before the reset.
+        if let Some(mut postings) = ctx.world.era_postings.take() {
+            let h = ctx.world.get::<HouseholdState>();
+            postings.extend(
+                (0..h.node_count()).map(|n| super::eras::EraPosting::Necessities {
+                    node: n as i32,
+                    met: h.necessity_met[n],
+                    wanted: h.necessity_wanted[n],
+                }),
+            );
+            ctx.world.era_postings = Some(postings);
+        }
         let h = ctx.world.get_mut::<HouseholdState>();
         for node in 0..h.node_count() {
             h.income_per_head[node] = income(config, h, &cash, node).raw();

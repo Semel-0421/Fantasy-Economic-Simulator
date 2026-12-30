@@ -158,6 +158,7 @@ impl RoyaltyBooks {
 pub(crate) struct Dues {
     /// Where the workshop stands, -1 outside every nation.
     home: i32,
+    tech: TechId,
     /// Whose right it is.
     nation: i32,
     holder: Giver,
@@ -191,6 +192,7 @@ impl Dues {
         Some(Self {
             home,
             nation,
+            tech,
             holder,
             permille: db.config.research.royalty_permille,
         })
@@ -259,6 +261,15 @@ impl Dues {
             return;
         };
         let fill = route.pay(world, (coins, TransferKind::Royalty), Exact::AsFar);
+        world.note_era(crate::agents::eras::EraPosting::Royalty {
+            home: self.home,
+            nation: self.nation,
+            tech: self.tech,
+            holder: self.holder,
+            paid: fill.source,
+            received: fill.destination,
+            exchange_fee: fill.fee,
+        });
         let year = world.get::<SimClock>().year();
         let books = &mut world.get_mut::<Research>().rights.books;
         let got = RoyaltyYear::got(fill.destination);

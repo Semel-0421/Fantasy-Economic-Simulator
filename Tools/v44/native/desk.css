@@ -1,7 +1,6 @@
 #desk #stage[data-view=market] {
   /* Puts the shopkeeper in the right column, above the order desk. */
-  background:var(--parcel,none) 1453px 179px/140px auto no-repeat,
-    linear-gradient(#2f1d3522,#30152866),url(art/shop.png) 0 -60px/2540px auto;
+  background:linear-gradient(#2f1d3522,#30152866),url(art/shop.png) 0 -60px/2540px auto;
   display:grid;
   grid-template-columns: 1.62fr 1fr;
   gap:20px;
@@ -105,13 +104,13 @@
   --square:url(assets/scenes/tyre-trough.png);--square-y:42%
 }
 #desk :is(#stage,#arrival)[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c1_v1][data-specialties~=saffra] {
-  --square:url(assets/scenes/saffra-beds.png);--square-y:53%;--parcel:url(assets/scenes/saffra-tray.png);--shelf:""
+  --square:url(assets/scenes/saffra-beds.png);--square-y:53%
 }
 #desk :is(#stage,#arrival)[data-setting=highland][data-ground="3"][data-scenery=aur_n1_r1_c1_v2][data-specialties~=solith] {
-  --square:url(assets/scenes/solith-hills.png);--parcel:url(assets/scenes/solith-case.png);--shelf:""
+  --square:url(assets/scenes/solith-hills.png)
 }
 #desk :is(#stage,#arrival)[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_v9][data-specialties~=luneth] {
-  --square:url(assets/scenes/luneth-yard.png);--parcel:url(assets/scenes/parcel.png)
+  --square:url(assets/scenes/luneth-yard.png)
 }
 #desk :is(#stage,#arrival)[data-setting=meadow][data-ground="0"][data-scenery=aur_n1_r1_c2_v1][data-specialties~=mirel] {
   --square:url(assets/scenes/mirel-shed.png);--square-y:46%

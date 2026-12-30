@@ -23,14 +23,8 @@
 #desk #stage[data-view=market]:has(.shopFront) .orderDesk {grid-column:2;grid-row:2}
 #desk .shopFront {
   position:relative;grid-column:2;grid-row:1;min-height:0;margin:-32px -46px -36px -30px;
-  background:var(--parcel,none) 98% 65%/134px auto no-repeat,linear-gradient(#341b3512,#1a0a2166),var(--interior) center 40%/cover;
+  background:linear-gradient(#341b3512,#1a0a2166),var(--interior) center 40%/cover;
   border-bottom:14px solid #4d2629;box-shadow:inset 0 -6px #c27b39,0 6px 12px #25121fb3
-}
-/* Use a strip of the counter's front edge below the two village samples. */
-#desk .shopFront::before {
-  content:var(--shelf,none);pointer-events:none;position:absolute;right:0;top:calc(65% + 17px);width:154px;height:30px;
-  background:radial-gradient(ellipse 64px 7px at 50% 0,#30132ac9,transparent),url(assets/counters/village-01.webp) -234px -450px/720px 540px no-repeat;
-  border-left:3px solid #56282b;border-bottom:3px solid #371c25;box-shadow:0 5px #21142177
 }
 #desk #stage:has(.shopFront) #marketSpecials {z-index:4}
 #desk #stall {overflow:hidden;isolation:isolate}

@@ -159,13 +159,13 @@ async function test(){
         stage.firstElementChild.innerHTML='<img class="tradeSign" alt="">'
         if(outside()!=='none')throw Error('An office window hides the workbench')
         stage.dataset.view='market'
-        const sample=image().match(/(saffra-tray|solith-case)\.png/)?.[1]
-        if(sample!==({'saffra-beds.png':'saffra-tray','solith-hills.png':'solith-case'})[scene])throw Error('Wrong sample in '+scene)
-        const parcel=image().includes('parcel.png')
-        stage.innerHTML='<div class="shopFront"></div>'
-        const ledge=getComputedStyle(stage.firstElementChild,'::before').content!=='none'
-        if(ledge!==Boolean(sample))throw Error('Wrong display shelf in '+scene)
-        return [scene,parcel]
+        stage.innerHTML='<div class="shopFront" style="--interior:url(art/shop.png)"></div>'
+        const front=stage.firstElementChild
+        for(const background of [image(),getComputedStyle(front).backgroundImage]){
+          if(background.match(/url\(/g)?.length!==1)throw Error('Keep just the shop interior in '+scene)
+        }
+        if(getComputedStyle(front,'::before').content!=='none')throw Error('Unexpected sample shelf in '+scene)
+        return scene
       }
       const paths=window.files
       const grove='assets/scenes/regions/k0n0r0-v2-river-timber.webp'
@@ -211,21 +211,21 @@ async function test(){
       stage.replaceChildren()
       return results
     }),[
-      ['luneth-yard.png',true],['varn-pasture.png',false],['net-mending.png',false],
-      ['stone-quay.png',false],['shaded-pier.png',false],['town.png',false],
-      ['argen-yard.png',false],['woodland-lane.png',false],['forest-pixel.png',false],
-      ['meadow-pixel.png',false],['meadow-pixel.png',false],['forest-pixel.png',false],
-      ['coast-pixel.png',false],['meadow-pixel.png',false],
-      ['solith-hills.png',false],['solith-pass.png',false],
-      ['highland-pixel.png',false],['highland-pixel.png',false],
-      ['highland-pixel.png',false],['highland-pixel.png',false],
-      ['bread-gate.png',false],['flatbread-oven.png',false],
-      ['tidal-lane.png',false],['town.png',false],
-      ['saffra-beds.png',false],['meadow-pixel.png',false],['meadow-pixel.png',false],
-      ['argen-wedge.png',false],['argen-slate.png',false],
-      ['elowen-cove.png',false],['coast-pixel.png',false],
-      ['k0n0r0-v2-river-timber.webp',false],['forest-pixel.png',false],['forest-pixel.png',false],
-      ['forest-pixel.png',false],['k0n0r0-v2-river-timber.webp',false],['bread-gate.png',false]
+      'luneth-yard.png','varn-pasture.png','net-mending.png',
+      'stone-quay.png','shaded-pier.png','town.png',
+      'argen-yard.png','woodland-lane.png','forest-pixel.png',
+      'meadow-pixel.png','meadow-pixel.png','forest-pixel.png',
+      'coast-pixel.png','meadow-pixel.png',
+      'solith-hills.png','solith-pass.png',
+      'highland-pixel.png','highland-pixel.png',
+      'highland-pixel.png','highland-pixel.png',
+      'bread-gate.png','flatbread-oven.png',
+      'tidal-lane.png','town.png',
+      'saffra-beds.png','meadow-pixel.png','meadow-pixel.png',
+      'argen-wedge.png','argen-slate.png',
+      'elowen-cove.png','coast-pixel.png',
+      'k0n0r0-v2-river-timber.webp','forest-pixel.png','forest-pixel.png',
+      'forest-pixel.png','k0n0r0-v2-river-timber.webp','bread-gate.png'
     ])
     // Keep the exact suffix when today's three recommendations all bypass it.
     assert.deepEqual(await page.evaluate(async()=>{

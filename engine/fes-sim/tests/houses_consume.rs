@@ -27,7 +27,7 @@ const NECESSITY: &str = "bread";
 /// A house and its market, where it wants the goods laid down there and nothing else.
 pub struct House {
     pub sim: Simulation,
-    node: i32,
+    pub node: i32,
     pub market: usize,
 }
 
@@ -69,7 +69,7 @@ impl House {
     }
 
     /// Lays down `(price, units)` of the good by grade, the lowest first.
-    fn offer(&mut self, good: &str, grades: [(i32, i32); 4]) {
+    pub fn offer(&mut self, good: &str, grades: [(i32, i32); 4]) {
         for (grade, terms) in [Low, Mid, High, Best].into_iter().zip(grades) {
             self.lay(good, grade, terms);
         }

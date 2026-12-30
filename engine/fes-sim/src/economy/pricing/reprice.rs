@@ -2,6 +2,7 @@
 //! `PriceUpdateJob`, ported as a plain loop over markets in order.
 use super::consumption::{Books, Scratch, Tally};
 use super::foreign::SupplyDraft;
+use crate::agents::regional_guilds::names::is_named;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
 use crate::probe::Counter;
@@ -175,6 +176,7 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
             good: b.markets.cell_good[cell],
             quantity: units,
             value,
+            named: is_named(b.fx.world, lot.mark),
             exchange,
         });
         let reach = if buyer_node == market { 0 } else { value };

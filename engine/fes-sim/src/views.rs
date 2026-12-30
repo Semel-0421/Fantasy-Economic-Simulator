@@ -30,6 +30,8 @@ mod seasons;
 mod settlement;
 mod shorts;
 pub use shorts::ShortView;
+mod splendour;
+pub use splendour::{ladder, PlaceShow, Rung};
 mod statistics;
 mod stock_market;
 pub(crate) use stock_market::is_listed;

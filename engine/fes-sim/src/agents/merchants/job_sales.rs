@@ -275,6 +275,7 @@ impl DetailedJob<'_> {
             }
             let units = i64::from(lot.units);
             self.goods(merchant, household, good, units, units * price);
+            self.note_home_goods(household, good, lot);
         }
         self.s.household_deliveries.push((node, good, units));
         self.x.household_need[u(cell)] -= units;

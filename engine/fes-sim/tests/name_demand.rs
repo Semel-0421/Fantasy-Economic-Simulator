@@ -19,8 +19,8 @@ use fes_sim::world::NodeTable;
 use fes_sim::{Simulation, WorldState};
 use QualityGrade::{Best, High, Low, Mid};
 
-const HOME: &str = "aur_n1_r1_c1";
-const TOWN: &str = "aur_n1_r2_c1";
+pub(crate) const HOME: &str = "aur_n1_r1_c1";
+pub(crate) const TOWN: &str = "aur_n1_r2_c1";
 const ALE: &str = "ale";
 
 fn world(sim: &mut Simulation) -> &mut WorldState {
@@ -32,7 +32,7 @@ fn region(sim: &Simulation, place: &str) -> i32 {
 }
 
 /// An open and a closed craft guild of the region of `HOME`.
-fn guilds(sim: &mut Simulation) -> [i32; 2] {
+pub(crate) fn guilds(sim: &mut Simulation) -> [i32; 2] {
     let home = region(sim, HOME);
     let groups = sim.world().get::<GroupTable>();
     let own = (0..groups.count()).filter(|&g| groups.is_craft_guild(g) && groups.node[g] == home);
@@ -52,7 +52,7 @@ fn ales(sim: &Simulation) -> std::ops::Range<usize> {
 }
 
 /// Gives a guild of `HOME` a name for ale; the seal of a workshop of its.
-fn seal(sim: &mut Simulation, guild: i32) -> LotMark {
+pub(crate) fn seal(sim: &mut Simulation, guild: i32) -> LotMark {
     let (home, ale) = (region(sim, HOME), mid(sim, ALE).base_index());
     let name = names::grant(world(sim), (home, guild), ale);
     LotMark { name, maker: 0 }
@@ -60,16 +60,19 @@ fn seal(sim: &mut Simulation, guild: i32) -> LotMark {
 
 /// A town whose shelves are empty and whose households alone have coins, with an open and a closed
 /// guild of the region of `HOME`.
-struct Shop {
-    sim: Simulation,
-    market: usize,
+pub(crate) struct Shop {
+    pub(crate) sim: Simulation,
+    pub(crate) market: usize,
     guilds: [i32; 2],
 }
 
 impl Shop {
     /// Ale costs `price` in every grade.
-    fn at(place: &str, price: i32, lines: &[&str]) -> Self {
-        let mut sim = build_sample(lines);
+    pub(crate) fn at(place: &str, price: i32, lines: &[&str]) -> Self {
+        Self::of(build_sample(lines), place, price)
+    }
+
+    pub(crate) fn of(mut sim: Simulation, place: &str, price: i32) -> Self {
         let guilds = guilds(&mut sim);
         let market = node(&sim, place) as usize;
         let ale = ales(&sim);
@@ -100,7 +103,7 @@ impl Shop {
     }
 
     /// The households have so many coins, and want ordinary goods for so many a week.
-    fn fill(&mut self, coins: i64, desired: i64) {
+    pub(crate) fn fill(&mut self, coins: i64, desired: i64) {
         let purse = self.purse();
         let cash = world(&mut self.sim).get_mut::<HouseholdCash>();
         cash.desired.fill(0);
@@ -112,7 +115,7 @@ impl Shop {
     }
 
     /// A dealer offers good ale under a new name of the guild.
-    fn lay(&mut self, guild: usize, units: i64) {
+    pub(crate) fn lay(&mut self, guild: usize, units: i64) {
         let mark = seal(&mut self.sim, self.guilds[guild]);
         let (cell, dealer) = (self.cell(High), market_seller(&mut self.sim, self.market));
         let goods = (units as i32, Some(mark));
@@ -126,7 +129,7 @@ impl Shop {
     }
 
     /// The ale the households of the town bought so far.
-    fn bought(&self) -> Vec<GoodsRecord> {
+    pub(crate) fn bought(&self) -> Vec<GoodsRecord> {
         let homes = Account::Households(self.market as i32);
         let ale = mid(&self.sim, ALE).base_index();
         let goods = self.sim.world().journal.goods().iter();
@@ -137,7 +140,7 @@ impl Shop {
     }
 
     /// What the households buy from what is left: units and coins of each sale.
-    fn buy(&mut self) -> Vec<(i64, i64)> {
+    pub(crate) fn buy(&mut self) -> Vec<(i64, i64)> {
         let (before, gap) = (self.bought().len(), coin_gap(&self.sim));
         run_alone(&mut HouseholdSpendingSystem, self.sim.context_mut()).unwrap();
         assert_eq!(coin_gap(&self.sim), gap, "no coin made or lost");

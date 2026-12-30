@@ -26,30 +26,54 @@ pub enum WorkKind {
     Road = 3,
     Paving = 4,
     Highway = 5,
+    Temple = 6,
+    Wall = 7,
+    Checkpoint = 8,
+    Villa = 9,
+    Castle = 10,
 }
 
 impl WorkKind {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 11] = [
         Self::Farmland,
         Self::Mine,
         Self::Harbour,
         Self::Road,
         Self::Paving,
         Self::Highway,
+        Self::Temple,
+        Self::Wall,
+        Self::Checkpoint,
+        Self::Villa,
+        Self::Castle,
     ];
 
-    /// Farmland or a mine; a tile holds one of them.
+    /// Farmland or a mine.
     pub fn is_on_land(self) -> bool {
         matches!(self, Self::Farmland | Self::Mine)
     }
 
     pub fn is_on_road(self) -> bool {
-        self >= Self::Road
+        matches!(self, Self::Road | Self::Paving | Self::Highway)
     }
 
     /// Paving and highway wear and need upkeep; an unpaved road does not (W7).
     pub fn is_paved(self) -> bool {
-        self >= Self::Paving
+        matches!(self, Self::Paving | Self::Highway)
+    }
+
+    /// What a place builds level by level, and what is kept up from week to week.
+    pub fn is_building(self) -> bool {
+        matches!(
+            self,
+            Self::Temple | Self::Wall | Self::Checkpoint | Self::Villa | Self::Castle
+        )
+    }
+
+    /// A free tile holds one of these; a road may cross it. The other buildings stand on the tile
+    /// of their place.
+    pub fn takes_a_tile(self) -> bool {
+        self.is_on_land() || matches!(self, Self::Checkpoint | Self::Villa)
     }
 }
 
@@ -69,7 +93,7 @@ pub enum WorkHolder {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum WorkDuty {
     None,
-    /// `road.upkeep` each week.
+    /// `road.upkeep` each week; for a building its part of `building.upkeep_permille`.
     Upkeep,
 }
 
@@ -79,6 +103,8 @@ pub enum WorkDuty {
 pub enum WorkLoss {
     Never,
     PavingGone,
+    /// Nobody kept the building until nothing of it stood.
+    BuildingGone,
 }
 
 /// `Work::finished_by` of a work the world starts with.
@@ -99,7 +125,7 @@ pub struct Work {
     /// The week it is due at the earliest, or was; `BEFORE_START` for a work of the map file.
     pub finished_by: i32,
     pub finished: bool,
-    /// Permille; it falls on paving nobody keeps.
+    /// Permille; it falls on paving and buildings nobody keeps.
     pub condition: i32,
     /// `None` for a finished work and for one that was paid whole when it began (K-m).
     pub site: Option<Site>,
@@ -121,7 +147,7 @@ impl Work {
     }
 
     pub fn duty(&self) -> WorkDuty {
-        if self.kind.is_paved() {
+        if self.kind.is_paved() || self.kind.is_building() {
             WorkDuty::Upkeep
         } else {
             WorkDuty::None
@@ -131,6 +157,8 @@ impl Work {
     pub fn lost_when(&self) -> WorkLoss {
         if self.kind.is_paved() {
             WorkLoss::PavingGone
+        } else if self.kind.is_building() {
+            WorkLoss::BuildingGone
         } else {
             WorkLoss::Never
         }
@@ -143,6 +171,10 @@ impl Work {
 
     pub fn is_stretch(&self) -> bool {
         self.finished && self.kind.is_paved()
+    }
+
+    pub fn is_standing(&self) -> bool {
+        self.finished && self.kind.is_building()
     }
 
     fn covers(&self, tile: u32) -> bool {
@@ -265,7 +297,7 @@ impl TileWorks {
                     roads.set_grade(tile, RoadGrade::Highway);
                 });
             }
-            WorkKind::Farmland | WorkKind::Mine | WorkKind::Harbour => {}
+            _ => {}
         }
         if work.kind.is_paved() {
             self.leave_old_stretches(at);
@@ -299,6 +331,18 @@ impl TileWorks {
             }
         });
         (quarters == 0).then(|| self.works.remove(at))
+    }
+
+    /// A week changes the condition of a building.
+    pub(crate) fn weather(&mut self, at: usize, by: i32) {
+        let condition = &mut self.works[at].condition;
+        *condition = (*condition + by).clamp(0, MAX_CONDITION);
+    }
+
+    /// The buildings of which nothing stands any more go, and the rights to them.
+    pub(crate) fn clear_ruins(&mut self) -> Vec<Work> {
+        let is_ruin = |work: &mut Work| work.is_standing() && work.condition == 0;
+        self.works.extract_if(.., is_ruin).collect()
     }
 }
 
@@ -362,13 +406,13 @@ impl<'a> TileGround<'a> {
 }
 
 impl TileWorks {
-    /// Whether loaded works fit the loaded roads and the places of the map: a tile has one work on
-    /// land and one stretch, and its paving is that of its stretch.
+    /// Whether loaded works fit the loaded roads and the places of the map: a tile has one work that
+    /// takes it and one stretch, and its paving is that of its stretch.
     pub fn fits(&self, ground: TileGround, roads: &TileRoads) -> bool {
         let nodes = ground.nodes.count() as i32;
         let nations = ground.banks.nation_count(ground.nodes);
         let place = |node: i32| (0..nodes).contains(&node);
-        let mut on_land = BTreeSet::new();
+        let mut taken = BTreeSet::new();
         let mut paving = vec![0; self.size];
         let mut fits = |work: &Work| {
             let held = match work.holder {
@@ -380,7 +424,7 @@ impl TileWorks {
             let granted = grantors.all(|g| g >= 0 && work.granted_by.contains(&g));
             let alone = work.tiles.iter().all(|&tile| {
                 let paved = &mut paving[tile as usize];
-                (!work.kind.is_on_land() || on_land.insert(tile))
+                (!work.kind.takes_a_tile() || taken.insert(tile))
                     && (!work.is_stretch() || std::mem::replace(paved, work.quarters()) == 0)
             });
             held && place(work.from) && place(work.to) && granted && alone

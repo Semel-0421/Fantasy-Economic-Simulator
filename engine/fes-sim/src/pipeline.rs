@@ -340,9 +340,9 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
             fee_rate: ctx.services.database.config.exchange_fee,
         };
         let fork = ctx.services.fork_join;
-        let rules = &ctx.services.database.config.regional;
+        let config = &ctx.services.database.config;
         let tax = ctx.world.timed("finish:company_tax", |world| {
-            settle_weekly_company_tax(world, nodes, &mut conversion, rules, fork)
+            settle_weekly_company_tax(world, nodes, &mut conversion, config, fork)
         });
         if tax.is_ok() {
             ctx.world.timed("finish:operating_arrears", |world| {

@@ -3,12 +3,174 @@
 use super::columns::{read_col, write_col};
 use super::intermediation::state::Wire;
 use super::requests::{Poster, RequestBoard};
-use crate::context::SimContext;
+use super::sites::can_supply;
+use super::state_projects::on_tiles::FreeLand;
+use crate::context::{Services, SimContext};
 use crate::stats::Account;
-use crate::world::{Component, TileWorks};
+use crate::world::{
+    Component, SettlementLand, TileGround, TileWorks, Work, WorkHolder, WorkKind, WorldState,
+};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
-use fes_core::GoodId;
+use fes_core::{GoodId, WorldLevel};
 use std::collections::BTreeMap;
+
+pub mod temple;
+pub mod wall;
+
+/// A level of a building was finished; `kind` is its `WorkKind` as a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BuildingFinished {
+    pub kind: u8,
+    pub place: i32,
+    pub turn: i32,
+}
+
+/// A level nobody kept is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BuildingLost {
+    pub kind: u8,
+    pub place: i32,
+    pub turn: i32,
+}
+
+/// The conditions of the finished levels of a kind at a place, together: 1,000 for each whole one,
+/// whoever built it.
+pub fn strength(works: &TileWorks, place: i32, kind: WorkKind) -> i64 {
+    let here = |work: &&Work| work.finished && work.kind == kind && work.from == place;
+    let levels = works.iter().filter(here);
+    levels.map(|work| i64::from(work.condition)).sum()
+}
+
+/// What a level costs its holder each week: a 52nd part of the year's upkeep, to the nearest coin.
+pub fn upkeep_week(price: i64, permille: i64) -> i64 {
+    const WEEKS: i64 = 52 * 1000;
+    (price * permille + WEEKS / 2) / WEEKS
+}
+
+/// Where buildings may stand.
+#[derive(Clone, Copy)]
+struct Grounds<'a> {
+    services: &'a Services,
+    ground: TileGround<'a>,
+    land: &'a SettlementLand,
+}
+
+impl<'a> Grounds<'a> {
+    /// `None` in a set whose tiles hold no roads.
+    fn of(services: &'a Services) -> Option<Self> {
+        Some(Self {
+            services,
+            ground: TileGround::of(services)?,
+            land: services.try_get()?,
+        })
+    }
+
+    fn territory(&self, place: i32) -> i32 {
+        self.ground.nodes.ancestor_at(place, WorldLevel::Region)
+    }
+
+    /// How many more levels a place may begin, those under way counted: of checkpoints as many as
+    /// its territory may, of walls none outside a city. Below 0 where there are too many.
+    fn room(&self, works: &TileWorks, place: i32, kind: WorkKind) -> i64 {
+        let db = &self.services.database;
+        let levels = match db.buildings.get(kind.key()).levels {
+            0 => i64::MAX,
+            levels => i64::from(levels),
+        };
+        let of_kind = works.iter().filter(|work| work.kind == kind);
+        if kind == WorkKind::Checkpoint {
+            let own = self.territory(place);
+            let near = of_kind.filter(|work| self.territory(work.from) == own);
+            return db.config.buildings.checkpoint_max - near.count() as i64;
+        }
+        let is_city = self.ground.nodes.level_of(place) == WorldLevel::City;
+        let most = if kind == WorkKind::Wall && !is_city {
+            0
+        } else {
+            levels
+        };
+        most - of_kind.filter(|work| work.from == place).count() as i64
+    }
+
+    /// Whether a tile of a territory lies beside other land.
+    fn is_edge(&self, tile: u32) -> bool {
+        let own = self.ground.holders.region(tile as usize);
+        let mut around = self.ground.tiles.neighbours(tile as usize);
+        around.any(|beside| {
+            self.ground.holders.of(beside) >= 0 && self.ground.holders.region(beside) != own
+        })
+    }
+
+    /// The free tiles a checkpoint or a villa of a place may take, those of one place after
+    /// another, the nearest to it first; none of them is crown waste.
+    fn free(&self, world: &WorldState, place: i32, kind: WorkKind) -> Vec<u32> {
+        let own = self.territory(place);
+        let nation = (self.ground.banks).nation_of(self.ground.nodes, place);
+        let is_near = |other: i32| match kind {
+            WorkKind::Checkpoint => self.territory(other) == own,
+            _ => other == place,
+        };
+        let land = FreeLand::of((world, self.services), nation, is_near);
+        let tiles = land.iter().flat_map(FreeLand::tiles);
+        tiles
+            .filter(|&tile| self.suits(kind, place, tile))
+            .collect()
+    }
+
+    /// Whether the ground of a tile, free or not, is right for a building of a place.
+    fn suits(&self, kind: WorkKind, place: i32, tile: u32) -> bool {
+        let region = self.ground.holders.region(tile as usize);
+        let is_open = self.ground.tiles.node_key[tile as usize].is_none();
+        let is_own = is_open && region >= 0 && region == self.territory(place);
+        match kind {
+            WorkKind::Checkpoint => is_own && self.is_edge(tile),
+            WorkKind::Villa => is_own && self.land.of(tile as usize) == place,
+            _ => self.land.tile_of(place) == Some(tile as usize),
+        }
+    }
+}
+
+/// The tile on which a place may begin one more level of a building. `None` where it has all the
+/// levels it may have, no ground is free, or a good of the bill has no market in reach (K-j).
+pub fn may_stand(
+    world: &WorldState,
+    services: &Services,
+    place: i32,
+    kind: WorkKind,
+) -> Option<u32> {
+    let grounds = Grounds::of(services)?;
+    let own = grounds.land.tile_of(place)?;
+    let is_open =
+        grounds.room(world.get(), place, kind) > 0 && can_supply(world, services, place, kind);
+    if !is_open {
+        return None;
+    }
+    if kind.takes_a_tile() {
+        grounds.free(world, place, kind).first().copied()
+    } else {
+        Some(own as u32)
+    }
+}
+
+/// Whether loaded buildings stand where their kinds may, none above its levels. States and houses
+/// have them, nobody else.
+pub(crate) fn fit(works: &TileWorks, services: &Services) -> bool {
+    let Some(grounds) = Grounds::of(services) else {
+        return true;
+    };
+    works.iter().filter(|w| w.kind.is_building()).all(|work| {
+        matches!(work.holder, WorkHolder::Nation(_) | WorkHolder::House(_))
+            && work.from == work.to
+            && grounds.land.tile_of(work.from).is_some()
+            && work
+                .tiles
+                .iter()
+                .all(|&t| grounds.suits(work.kind, work.from, t))
+            && grounds.room(works, work.from, work.kind) >= 0
+    })
+}
 
 /// A site that has ordered material.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +209,7 @@ impl Wire for Orderer {
 /// Section `agents.buildings`, version 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildingState {
-    /// By node: the wages that work on its sites paid this week.
+    /// By node: the wages that work on its sites and the upkeep of its buildings paid this week.
     pub wages_week: Vec<i64>,
     /// By the number of the site. A row outlives its site until the books of the quarter close.
     orderers: BTreeMap<i32, Orderer>,

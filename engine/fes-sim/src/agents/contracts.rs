@@ -19,7 +19,9 @@ use std::collections::BTreeMap;
 pub(crate) mod finished;
 mod settlement_undo;
 
-const BOOKS_VERSION: i32 = 18;
+const BOOKS_VERSION: i32 = 19;
+/// The parts of the company tax were kept in millionths.
+const BEFORE_WALLS: i32 = 18;
 /// Before the parts of the company tax that discontent cities let collect.
 const BEFORE_TAX_PARTS: i32 = 16;
 /// The oldest version read: an older section is refused, not converted (pre-release rule).
@@ -455,7 +457,8 @@ impl Component for ContractTable {
             table.read_late_weeks(reader)?;
         }
         if version > BEFORE_TAX_PARTS {
-            table.company_tax.read_parts(reader)?;
+            let in_millionths = version <= BEFORE_WALLS;
+            table.company_tax.read_parts(reader, in_millionths)?;
         }
         if reader.remaining() != 0
             || (!table.custody.is_empty() && !table.custody.valid(&table))

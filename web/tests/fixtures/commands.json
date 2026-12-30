@@ -91,6 +91,18 @@
       "to_hall": true
     }
   },
+  {
+    "ShowGoods": {
+      "good": 2,
+      "quantity": 7
+    }
+  },
+  {
+    "TakeBackTreasure": {
+      "good": 2,
+      "quantity": 7
+    }
+  },
   "BuyPlot",
   "SellPlot",
   {

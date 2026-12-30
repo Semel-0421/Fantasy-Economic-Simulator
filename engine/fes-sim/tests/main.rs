@@ -183,6 +183,7 @@ mod splendour_houses;
 mod splendour_ladder;
 mod splendour_owners;
 mod splendour_places;
+mod splendour_voice;
 mod spoilage;
 mod start_demand;
 mod start_money;

@@ -68,7 +68,7 @@ pub fn stance(kind: Ruling, facts: VoteFacts) -> Stance {
 }
 
 impl Votes {
-    fn count_ruler(&mut self, nation: usize, weight: i64, stance: Stance) {
+    pub(super) fn count_ruler(&mut self, nation: usize, weight: i64, stance: Stance) {
         self.total[nation] += weight;
         self.tolls[nation] += stance.tolls * weight;
         self.prices[nation] += stance.licences * weight;
@@ -77,9 +77,9 @@ impl Votes {
 }
 
 impl Review<'_> {
-    /// Every noble by what it placed with the state, then each king by a part of all the others
-    /// together. All look at the steps the last review left.
-    pub(super) fn count_rulers(&mut self, votes: &mut Votes) {
+    /// Every noble by what it placed with the state, then the splendid (`count_pot`), then each king
+    /// by a part of all the others together. All look at the steps the last review left.
+    pub(super) fn count_rulers(&mut self, votes: &mut Votes, home: &mut [i64]) {
         let nations = votes.total.len();
         let nation_of = |city| self.nation_of(city);
         let rules = &self.config.regional;
@@ -97,6 +97,7 @@ impl Review<'_> {
         }
         let weight = self.config.dispositions.weight_permille;
         for (n, &facts) in facts.iter().enumerate() {
+            self.count_pot(n, facts, votes, home);
             let kind = types.ruler(self.king_of(n));
             votes.count_ruler(n, permille(votes.total[n], weight), stance(kind, facts));
         }

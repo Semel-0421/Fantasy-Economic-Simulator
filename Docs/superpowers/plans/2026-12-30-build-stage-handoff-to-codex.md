@@ -10,7 +10,7 @@
 - `Docs/superpowers/research/2026-12-23-decisions-and-patch-log.md`: every decision, join and balancing note of this stage. Where a plan is older than a log entry, the log entry holds.
 - The plan of the package you build and its design under `Docs/superpowers/specs/`.
 
-## 2. State (`rust-port` at `6a7d3e36`)
+## 2. State (`rust-port` at `d719c9b5`)
 
 | Plan (`Docs/superpowers/plans/`) | Joined | In flight | Left |
 |---|---|---|---|
@@ -18,7 +18,7 @@
 | `2026-12-27-regional-guilds-opinion-hedge.md` | all (G `6826eeb0`, H `c6f9971d`) | none | none |
 | `2026-12-27-splendour-and-voice.md` | packages A to D, S1 to S8 (last: `4b604c75`) | none | S9 last |
 | `2026-12-27-building-race.md` | packages A to E, K1 to K10 (last: `7fc7760b`) | none | K11 last |
-| `2026-12-27-era-change.md` | packages A to F, G (Tasks 23–24 `6a7d3e36`) | none | package H (Task 25) |
+| `2026-12-27-era-change.md` | A to H built (Task 25 `d719c9b5`) | none | balancing with the user after the stage |
 | `2026-12-30-npc-company-founding.md` | A to D (`e0faad37`), E (`a8272ba8`), F (`ae07f6f9`), CF1 to CF27 | none | none |
 
 Which tasks a package holds: the table "Packages" of each plan. Work in flight lies on pushed branches (a work branch is pushed after every commit): `git branch -r --sort=-committerdate` and the open draft pull requests show them.
@@ -62,6 +62,7 @@ What the user reserved: publication, new or changed rules and values, long runs,
 
 Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
 
+- 12-31, Codex — Joined the build of era change H in `d719c9b5` after Gemini review #163 and checks. In three 40-year runs only one node finished, in year 39. No adoptions. Keep later-era experiments and balance values for the user. S9 and K11 are the last package. The user authorized one full-map comparison before and after.
 - 12-31, Codex — Joined era change G in `6a7d3e36` after Gemini review #162 and engine and web checks. H has approval for one two-year output check, one small five-year run without research and the three forty-year seeds. One repeat of just the five- and forty-year runs was authorized for physical stock. Record findings before balancing.
 - 12-31, Codex — Joined era change F in `22a0d48d` after Gemini review #161 and engine checks. Task 23 starts G with the era curve, research and linked indices. The first mine and closed plots await later balancing.
 - 12-31, Codex — Joined era change E in `50288b64` after Gemini review #160 and engine checks. Task 19 starts package F with the first aether mine. The NPC company changes are already joined. A later balancing review can measure how often owners prefer quality to nodes.

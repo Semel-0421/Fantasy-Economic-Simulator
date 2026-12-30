@@ -909,6 +909,13 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - In free play the research screen shows the tree, the work left to do, contributors, returns, rights and costs. A workshop shows its method, the machines it needs and the end of any exclusive right. Orders use the company's available money, while the personal ledger shows the player's local cash. One research-house image was added with the user's approval.
 - The CI repair keeps the statistics version assertion in the save test. Removed ten copies from unrelated checks. Damaged-save examples account for both annual columns. Balance values were left in place. The next task measures how quickly workshops adopt a method and how much of the research cost a right recovers.
 
+#### Era change H (2026-12-31 KST)
+
+- Joined the build work in Task 25 at `d719c9b5` after Gemini review #163 and engine and web checks. DEC-161 supersedes the era 1 loading limit of DEC-137 for free mode and amends DEC-128 for closed plots. DEC-055, DEC-120 and DEC-125 stand.
+- `era_report era` observes the same week as the game. Each calendar year includes 52 weeks, starting with prehistory. Linked prices, physical stock, direct research costs, rights, fees and royalties have distinct measures. The observation buffer is transient. In the short check, recording left the saved bytes unchanged.
+- Small free map, two-year output checked once. Five years with research off in (1,4), and forty years each for seeds 1–3 in (1,2). The user authorized one corrected set of these four measurements after the legacy stock column missed named lots. All 250 annual records agreed outside stock. Observed coin gaps were zero.
+- [Findings in Korean](2026-12-31-era-change-runs.ko.md). No nation finished a node by year 25. The only completion was the state in Borealis, seed 3, year 39. No workshop changed to era 2. Private research spending on quality preceded node spending. Review the incentives and the cost of reaching the first node before testing machine prices. No lever changed. Later eras by play, further long runs and balancing remain open to the user.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

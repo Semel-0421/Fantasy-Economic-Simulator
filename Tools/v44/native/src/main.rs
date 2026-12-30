@@ -18,6 +18,7 @@ mod orders;
 mod region;
 #[cfg(test)]
 mod region_tests;
+mod research;
 mod services;
 mod session;
 #[cfg(test)]

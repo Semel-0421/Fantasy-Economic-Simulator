@@ -128,6 +128,60 @@ fn twice_the_quantities_double_real_gdp() {
 }
 
 #[test]
+fn real_output_joins_too() {
+    let table = Table::new();
+    let nodes = table.nodes();
+    let year = |year, rows: &[Row]| ProductionPeriod {
+        year,
+        ..table.period([1, 1], rows)
+    };
+    let base = year(2, &[(0, FacilityOutput, 0, 10, 100)]);
+    let first = ReferencePrices::from_reference_year(&base, nodes);
+    let join = year(
+        4,
+        &[
+            (0, FacilityOutput, 0, 10, 200),
+            (0, FacilityOutput, 1, 10, 100),
+            (1, FacilityOutput, 1, 10, 100),
+        ],
+    );
+    let linked = ReferencePrices::linked(&join, &Boundary::default(), nodes, &first);
+    let gdp = |period: &ProductionPeriod, prices: &ReferencePrices| {
+        table.real(period, prices, HOME).unwrap().gdp
+    };
+    assert_eq!(gdp(&join, &first), 150 << 16);
+    assert_eq!(gdp(&join, &linked), gdp(&join, &first));
+    assert!(!linked.link.contains_key(&ABROAD));
+    assert_eq!(table.real(&join, &linked, ABROAD).unwrap().gdp, 100 << 16);
+
+    // Twice as much of the new good at half the price, then another change of base.
+    let output = |number, factor: i64, a: i64, b: i64| {
+        let goods = [
+            (0, FacilityOutput, 0, 10 * factor, a * factor),
+            (0, FacilityOutput, 1, 20 * factor, b * factor),
+        ];
+        year(number, &goods)
+    };
+    let later = output(5, 1, 200, 100);
+    let next = output(6, 1, 300, 300);
+    let last = ReferencePrices::linked(&next, &Boundary::default(), nodes, &linked);
+    let series = crate::stats::series::StatsSeries {
+        references: vec![first, linked, last],
+        ..Default::default()
+    };
+    let prices = |year| series.reference_for(year).unwrap();
+    assert_eq!([4, 5, 6, 7].map(|y| prices(y).year), [2, 4, 4, 6]);
+    assert_eq!(gdp(&later, prices(5)), 200 << 16);
+    assert_eq!(gdp(&next, prices(6)), gdp(&next, prices(7)));
+    for factor in 1..=4 {
+        let more = output(7, factor, 300, 300);
+        let real = table.real(&more, prices(7), HOME).unwrap();
+        assert_eq!(real.gdp, i128::from(factor) * (200 << 16));
+        assert_eq!(real.deflator, Fx::from_int(3));
+    }
+}
+
+#[test]
 fn an_exchange_rate_moves_no_real_line_below_the_world() {
     let table = Table::new();
     let goods = (0, FacilityOutput, 0, 10, 50);
@@ -240,7 +294,7 @@ fn newest(sim: &Simulation, annual: bool) -> Option<Real> {
     };
     let nodes = sim.context().services.get::<NodeTable>();
     let nominal: Production = production(period, boundary, nodes, Scope::World);
-    let base = &world.stats_series.reference;
+    let base = world.stats_series.reference_for(period.year)?;
     real(period, &nominal, base, nodes, Scope::World)
 }
 
@@ -268,7 +322,7 @@ fn the_reference_year_revalues_to_itself() {
     let world = sim.world();
     let nodes = sim.context().services.get::<NodeTable>();
     let year = world.production_evidence.yearly.back().unwrap();
-    let base = &world.stats_series.reference;
+    let base = world.stats_series.reference_for(year.year).unwrap();
     let (nominal, real) = real_goods_output(year, base, nodes, Scope::World).unwrap();
     let outputs = [FacilityOutput, ProductionClass::HomeOutput];
     let rows = year.rows_in(nodes, Scope::World);
@@ -293,7 +347,7 @@ fn an_incomplete_reference_year_sets_no_prices() {
     let world = sim.world();
     let year = world.production_evidence.yearly.back().unwrap();
     assert_eq!((year.year, year.weeks), (2, 13));
-    assert!(!world.stats_series.reference.is_set());
+    assert!(world.stats_series.references.is_empty());
 }
 
 /// Values that only a changed save holds: a sum past `i128`, then a figure past the bound.
@@ -305,6 +359,7 @@ fn real_gdp_past_the_bound_is_absent() {
         let base = ReferencePrices {
             good_q16: [(0, price)].into(),
             rate: vec![1; table.nodes().continent_count() as usize],
+            ..Default::default()
         };
         let mut period = table.period([1, 1], &[(0, FacilityOutput, 0, quantity, 1)]);
         let mut rows = period.totals.values_mut();

@@ -4,10 +4,10 @@ use fes_sim::{
     agents::{
         RequestBoard,
         asset_prices::asking_price,
-        eras::{NoChange, Shut},
+        eras::{Machines, NoChange, Shut},
         facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER},
         groups::GroupTable,
-        research::may_found,
+        research::{Research, may_found},
     },
     commands::{facility::player_company, support::refs},
     economy::MiningRights,
@@ -16,23 +16,38 @@ use fes_sim::{
 };
 use serde_json::{Value, json};
 
-fn method_options(ctx: &SimContext, facility: i32) -> Vec<Value> {
-    views::method_view(ctx, facility).into_iter().map(|m| {
+fn method_options(ctx: &SimContext, f: usize) -> Vec<Value> {
+    let db = &ctx.services.database;
+    let sites = ctx.world.get::<FacilityTable>();
+    let def = &db.facilities[sites.def_index[f] as usize];
+    views::method_view(ctx, f as i32).into_iter().map(|m| {
+        let machines = m.cost.and_then(|_| {
+            Machines::needed(db, def, def.method(m.era), Some(sites.method[f]), sites.level[f])
+        }).map(|need| json!({
+            "name":db.goods[need.good.0 as usize].base_key, "units":need.units.to_string()
+        }));
         let blocked = m.blocked.map(|why| match why {
             NoChange::Closed => json!({"kind":"closed"}),
             NoChange::SameMethod => json!({"kind":"sameMethod"}),
             NoChange::NotOpen(Shut::NotFinished) => json!({"kind":"notOpen"}),
-            NoChange::NotOpen(Shut::Kept) => json!({"kind":"patentKept"}),
+            NoChange::NotOpen(Shut::Kept) => {
+                let nation = ctx.services.get::<NodeBanks>().nation_of(ctx.services.get(), sites.node[f]);
+                let rights = &ctx.world.get::<Research>().rights.rows;
+                let weeks = db.tech(def, m.era)
+                    .and_then(|tech| rights.get(&(nation, tech)))
+                    .map(|right| (right.until - ctx.turn()).max(0));
+                json!({"kind":"patentKept", "weeksLeft":weeks})
+            }
             NoChange::Resting { until } => json!({"kind":"resting","untilWeek":until+1}),
             NoChange::PlaceFull => json!({"kind":"placeFull"}),
             NoChange::Busy => json!({"kind":"busy"}),
             NoChange::NoMachines { good, units, missing } => json!({
-                "kind":"noMachines", "name":ctx.services.database.goods[good.0 as usize].base_key,
-                "units":units.to_string(), "missing":missing.to_string()
+                "kind":"noMachines", "name":db.goods[good.0 as usize].base_key,
+                "units":units.to_string(), "missing":missing.to_string(), "available":(units - missing).to_string()
             }),
         });
         json!({
-            "era":m.era, "running":m.running, "gain":m.gain.to_string(),
+            "era":m.era, "running":m.running, "gain":m.gain.to_string(), "machines":machines,
             "royaltyPermille":m.royalty_permille, "cost":m.cost.map(|cost| cost.to_string()), "blocked":blocked
         })
     }).collect()
@@ -83,7 +98,7 @@ pub fn holdings(ctx: &SimContext, here: Option<i32>, show_details: bool) -> Valu
         if show_details && owned && sites.level[f] > 0 {
             site["method"] = json!(sites.method[f]);
             if Some(sites.node[f]) == here {
-                site["methods"] = Value::Array(method_options(ctx, f as i32));
+                site["methods"] = Value::Array(method_options(ctx, f));
             }
         }
         // The expiry is exclusive and turns start at zero, so it is the last displayed week.

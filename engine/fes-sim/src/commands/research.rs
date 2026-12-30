@@ -67,6 +67,22 @@ fn house_mut(ctx: &mut SimContext, slot: u8) -> &mut House {
     houses.rows.get_mut(&key).expect("validated")
 }
 
+/// Immediate company funds and charge for a validated research command.
+/// Ongoing work and royalties settle during the week, outside this transaction.
+pub fn quote(ctx: &SimContext, command: &crate::PlayerCommand) -> Option<(i64, i64)> {
+    use crate::PlayerCommand as P;
+    let cost = match *command {
+        P::FoundResearchHouse => FoundResearchHouse::quote(ctx).ok()?.cost(),
+        P::RaiseResearchHouse { slot } => house(ctx, slot)
+            .ok()?
+            .raise_cost(&ctx.services.database.config)?,
+        P::BuyUse { nation, tech } => BuyUse { nation, tech }.offer(ctx).ok()?.cost,
+        P::StartResearch { .. } | P::StopResearch { .. } | P::SellRight { .. } => 0,
+        _ => return None,
+    };
+    Some((Account::Group(company(ctx)).spendable(&ctx.world)?, cost))
+}
+
 /// Whether the company holds the coins now.
 fn can_pay(ctx: &SimContext, cost: i64) -> CommandResult {
     match Account::Group(company(ctx)).spendable(&ctx.world) {

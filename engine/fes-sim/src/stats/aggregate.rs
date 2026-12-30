@@ -1065,6 +1065,12 @@ fn finish_week_evidence(ctx: &mut SimContext) {
     let fork = (ctx.services.fork_join, ctx.world.probe());
     prices.observe_week(ctx.clock(), nodes, markets, rates, due, fork);
     ctx.world.price_evidence = prices;
+    if ctx.clock().is_year_end() {
+        let year = ctx.clock().year() + 1;
+        if super::link_year(ctx, year) {
+            super::office::price_index::capture_basket(ctx, year);
+        }
+    }
     ctx.world.probe().stop("stats/prices", mark);
     super::series::StatsSeries::observe_week(ctx);
     let nodes = ctx.services.get::<NodeTable>();

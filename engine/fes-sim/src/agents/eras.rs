@@ -17,6 +17,9 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::GoodDef;
 use std::collections::BTreeMap;
 
+mod annual;
+pub(crate) use annual::base_output;
+pub use annual::{EraYear, ResearchYear};
 mod change;
 mod doors;
 pub(crate) mod founding;
@@ -41,6 +44,8 @@ pub struct TradeState {
     pub figure: Vec<i32>,
     /// By market cell: the machines owners looked for in vain since the last forecast.
     pub wishes: BTreeMap<i32, i64>,
+    pub curve: Vec<EraYear>,
+    pub royalties: Vec<ResearchYear>,
 }
 
 impl TradeState {
@@ -58,6 +63,8 @@ impl TradeState {
             in_trade: grades.map(|grades| u8::from(open(grades))).collect(),
             figure: usual_prices::at_start(db),
             wishes: BTreeMap::new(),
+            curve: Vec::new(),
+            royalties: Vec::new(),
         }
     }
 
@@ -81,6 +88,8 @@ impl Component for TradeState {
         write_col(w, &self.figure);
         write_col(w, &self.wishes.keys().copied().collect::<Vec<_>>());
         write_col(w, &self.wishes.values().copied().collect::<Vec<_>>());
+        write_col(w, &self.curve);
+        write_col(w, &self.royalties);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
@@ -89,6 +98,8 @@ impl Component for TradeState {
         let (mut cells, mut units) = (Vec::new(), Vec::new());
         read_list(r, &mut cells)?;
         read_list(r, &mut units)?;
+        read_list(r, &mut self.curve)?;
+        read_list(r, &mut self.royalties)?;
         let valid = self.in_trade.iter().all(|&open| open <= 1)
             && self.figure.iter().all(|&f| f > 0)
             && cells.len() == units.len()
@@ -107,6 +118,8 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
     let facilities = world.try_get::<FacilityTable>();
     let what = if trade.is_some_and(|t| !usual_prices::figures_are_sound(&t.figure, db)) {
         "cost figure of a good"
+    } else if trade.is_some_and(|t| !t.valid_years(ctx)) {
+        "annual workshop or royalty figures"
     } else if forecast.is_some_and(|f| !f.rows_are_sound(db.recipes.len())) {
         "plan of a recipe"
     } else if facilities.is_some_and(|table| !table.methods_are_sound(db, ctx.turn())) {
@@ -142,10 +155,11 @@ impl System for EraSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        let db = &ctx.services.database;
         if ctx.clock().is_new_year() && ctx.turn() > 0 {
-            usual_prices::close_year(&mut ctx.world, db);
+            annual::record(ctx);
+            usual_prices::close_year(&mut ctx.world, &ctx.services.database);
         }
+        let db = &ctx.services.database;
         open_doors(&mut ctx.world, db);
         if db.last_era() > 1 {
             left_behind::close_due(ctx);

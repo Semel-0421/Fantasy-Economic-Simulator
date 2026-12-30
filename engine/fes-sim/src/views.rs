@@ -30,6 +30,7 @@ mod known_quotes;
 mod private_banks;
 mod publications;
 mod receipt;
+mod research;
 mod seasons;
 mod settlement;
 mod shorts;
@@ -53,13 +54,16 @@ pub use publications::{
     PrintedArticle,
 };
 pub use receipt::{receipt, ReceiptView};
+pub use research::{
+    research_view, HouseLine as ResearchHouseLine, LevelLine, NationQuality, ResearchView, TechLine,
+};
 pub use seasons::{calendar_view, crop_view, forecast_view, CropRow, SeasonRow};
 pub use settlement::{
     settlement, DiscontentView, NameView, PlaceAction, PlaceEntry, PlaceKind, SettlementView,
 };
 pub use statistics::{
-    macro_calendar, macro_period, macro_release, MacroLineView, MacroPeriodView, MacroStatus,
-    MacroView,
+    era_statistics, macro_calendar, macro_period, macro_release, EraStatistics, MacroLineView,
+    MacroPeriodView, MacroStatus, MacroView,
 };
 pub use stock_market::{
     exchange, exchange_of, share_income, stock_markets, unified_exchanges, venture_exchange,

@@ -535,15 +535,20 @@ impl Session {
                 return crate::journey::reachable(snap.game()?.0.context(), &r.payload);
             }
             "view" => return Ok(active()?.view.clone()),
-            "geography" | "atlasState" | "mapListings" | "mapRoutes" | "macroReports" => {
+            "geography" | "atlasState" | "mapListings" | "mapRoutes" | "macroReports"
+            | "research" => {
                 let read = |ctx: &fes_sim::context::SimContext| match r.op.as_str() {
                     "geography" => crate::atlas::geography(ctx),
                     "atlasState" => crate::atlas::state(ctx),
                     "mapListings" => crate::atlas::listings(ctx),
                     "macroReports" => crate::insights::macro_reports(ctx),
+                    "research" => crate::research::view(ctx),
                     _ => crate::atlas::plans(ctx, &r.payload),
                 };
                 let snap = active()?;
+                if r.op == "research" && !snap.view["story"].is_null() {
+                    return Err("시나리오에서는 연구소를 이용할 수 없습니다.".into());
+                }
                 if let Some(game) = &self.live {
                     return Ok(read(game.0.context()));
                 }
@@ -852,6 +857,9 @@ impl Progress {
 #[cfg(test)]
 #[path = "era_tests.rs"]
 mod era_tests;
+#[cfg(test)]
+#[path = "research_tests.rs"]
+mod research_tests;
 
 #[cfg(test)]
 mod tests {
@@ -941,6 +949,12 @@ mod tests {
             "SetFacilityRequests",
             "ExpandFacility",
             "ChangeMethod",
+            "FoundResearchHouse",
+            "RaiseResearchHouse",
+            "StartResearch",
+            "StopResearch",
+            "SellRight",
+            "BuyUse",
             "RepurposeFacility",
             "BuyMiningRight",
             "MoveCargo",

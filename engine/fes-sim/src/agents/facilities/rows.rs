@@ -387,6 +387,8 @@ const NOT_BY_ROW: &[(&str, NoRow)] = &[
                 in_trade: _,
                 figure: _,
                 wishes: _,
+                curve: _,
+                royalties: _,
             } = w.get::<TradeState>();
         }),
     ),

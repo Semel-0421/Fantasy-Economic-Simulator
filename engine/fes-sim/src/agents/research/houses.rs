@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 const TIER: usize = IndustryTier::Tertiary as usize;
 
 /// The years a project may be chosen for.
-pub(super) const TERMS: [u8; 4] = [1, 2, 4, 8];
+pub const TERMS: [u8; 4] = [1, 2, 4, 8];
 
 /// What a house works on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -48,7 +48,7 @@ pub struct Project {
 }
 
 /// What a project carried to its end gives on top; none for a term nobody may choose.
-pub(crate) fn extra_permille(rules: &ResearchRules, years: u8) -> Option<i64> {
+pub fn extra_permille(rules: &ResearchRules, years: u8) -> Option<i64> {
     match years {
         1 => Some(rules.extra_1y_permille),
         2 => Some(rules.extra_2y_permille),
@@ -97,6 +97,10 @@ pub struct House {
 }
 
 impl House {
+    pub fn upkeep_per_level(config: &SimulationConfig) -> i64 {
+        config.facility_upkeep[TIER]
+    }
+
     pub(crate) fn new(node: i32, turn: i32) -> Self {
         Self {
             node,
@@ -163,7 +167,7 @@ impl House {
     ) -> Option<(Aim, i64)> {
         let (payer, scholars) = (Account::Group(owner), Account::Households(self.node));
         let (rules, level) = (&config.research, i64::from(self.level));
-        let upkeep = config.facility_upkeep[TIER] * level;
+        let upkeep = Self::upkeep_per_level(config) * level;
         pay_scholars(world, owner, scholars, upkeep);
         let project = self.project.as_mut()?;
         let pay = rules.pay_a_week * level;

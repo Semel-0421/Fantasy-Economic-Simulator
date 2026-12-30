@@ -16,6 +16,7 @@ const STATE: i32 = -1;
 
 /// Who gives points for a node. This order settles equal points: the lower number, the state last.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum Giver {
     Group(i32),
     #[default]
@@ -121,7 +122,7 @@ impl ResearchTree {
         }
     }
 
-    pub(super) fn nations(&self) -> i32 {
+    pub(crate) fn nations(&self) -> i32 {
         (self.bars.len() / self.techs.max(1)) as i32
     }
 

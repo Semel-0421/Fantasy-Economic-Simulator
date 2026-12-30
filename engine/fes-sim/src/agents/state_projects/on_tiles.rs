@@ -72,16 +72,26 @@ impl<'a> FreeLand<'a> {
             return Some(Vec::new());
         };
         let mut tiles = free.by_place.get(&place)?.iter();
-        tiles.find(|&&tile| free.fits(def, tile)).map(|&t| vec![t])
+        tiles
+            .find(|&&tile| free.fits(def, place, tile))
+            .map(|&t| vec![t])
     }
 
     /// By the terrain tag of the type, not by its name (W18).
-    fn fits(&self, def: &FacilityDef, tile: u32) -> bool {
+    fn fits(&self, def: &FacilityDef, place: i32, tile: u32) -> bool {
         let tiles = self.ground.tiles;
         let tag = |terrain: TileTerrain| self.db.tag_bit(terrain.name()).unwrap_or(0);
         let by_sea = tiles.land.as_ref().is_some_and(|l| l.shore[tile as usize]);
         let shore = if by_sea { tag(TileTerrain::Coast) } else { 0 };
-        def.terrain_mask == 0 || def.terrain_mask & (tag(tiles.terrain[tile as usize]) | shore) != 0
+        // A vein is a tag of the village. It can be worked on any of its free land tiles.
+        let terrain = tiles.terrain[tile as usize];
+        let vein = self.db.tag_bit("aether_vein").unwrap_or(0);
+        let resource = if terrain == TileTerrain::Water {
+            0
+        } else {
+            self.ground.nodes.tag_mask[place as usize] & vein
+        };
+        def.terrain_mask == 0 || def.terrain_mask & (tag(terrain) | shore | resource) != 0
     }
 }
 

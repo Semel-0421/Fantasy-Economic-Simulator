@@ -13,6 +13,7 @@ static ALLOCATOR: preview_fullscale::allocations::Counting =
 #[cfg(feature = "scenario")]
 mod preview_fullscale;
 
+mod aether_start;
 mod agents_society;
 mod bank_commands;
 mod bank_types;

@@ -12,6 +12,8 @@ use crate::agents::merchants::coins_at_bank::{ready_coins, top_up};
 use crate::agents::merchants::exits::{dormancy::is_dormant, on_own_account};
 use crate::agents::merchants::traits::{personality_of, CAUTIOUS};
 use crate::agents::money_ledger::family_at_node;
+use crate::agents::regional_guilds::GuildIndex;
+use crate::agents::FacilityTable;
 use crate::agents::{AgentTable, ContractTable, GroupTable, IncomeTaxState, NobleState};
 use crate::context::Services;
 use crate::stats::{transfer, Account, TransferKind};
@@ -27,19 +29,69 @@ pub(crate) struct Founder {
     pub spare: i64,
 }
 
+/// Only workshops open at the start of the round can bring in their family (NC28).
+#[derive(Default)]
+struct GuildPurses {
+    families: BTreeMap<i32, Vec<Founder>>,
+}
+
+impl GuildPurses {
+    fn of(world: &WorldState, services: &Services) -> Self {
+        let groups = world.get::<GroupTable>();
+        let guilds = GuildIndex::of(groups);
+        let nodes = services.get::<NodeTable>();
+        let db = &services.database;
+        let shops = world.get::<FacilityTable>();
+        let mut all = Self::default();
+        for (f, &owner) in shops.group.iter().enumerate() {
+            let g = owner as usize;
+            if shops.level[f] <= 0
+                || shops.owner[f] != OWNER_NPC
+                || groups.kind.get(g) != Some(&KIND_PRIVATE_ENTERPRISE)
+                || groups.is_player[g] != 0
+            {
+                continue;
+            }
+            let Some(guild) = guilds.member_of(world, (nodes, db), f) else {
+                continue;
+            };
+            let nation = |node| nodes.ancestor_at(node, WorldLevel::Nation);
+            if nation(groups.node[g]) != nation(shops.node[f]) {
+                continue;
+            }
+            let spare = groups.cash[g] - group_start_cash(&db.config, KIND_PRIVATE_ENTERPRISE);
+            if spare >= db.config.company.least_stake {
+                all.families.entry(guild).or_default().push(Founder {
+                    purse: Account::Group(owner),
+                    spare,
+                });
+            }
+        }
+        for list in all.families.values_mut() {
+            list.sort_unstable_by_key(|f| (Reverse(f.spare), f.purse));
+            list.dedup_by_key(|f| f.purse);
+        }
+        all
+    }
+}
+
 /// Everyone has one home. Read the merchants and the outstanding obligations once a year.
 #[derive(Default)]
 pub(crate) struct Candidates {
     merchants: BTreeMap<i32, Vec<Founder>>,
     houses: BTreeSet<i32>,
     occupied: BTreeSet<Account>,
+    guilds: GuildPurses,
 }
 
 impl Candidates {
     pub(crate) fn of(world: &WorldState, services: &Services) -> Self {
         let config = &services.database.config;
         let nodes = services.get::<NodeTable>();
-        let mut all = Self::default();
+        let mut all = Self {
+            guilds: GuildPurses::of(world, services),
+            ..Self::default()
+        };
         if let Some(book) = world.try_get::<Companies>() {
             all.occupied.extend(
                 book.iter()
@@ -76,6 +128,40 @@ impl Candidates {
             }
         }
         all
+    }
+
+    pub(crate) fn joined(&mut self, founders: &[Founder]) {
+        self.occupied.extend(founders.iter().map(|f| f.purse));
+    }
+
+    pub(crate) fn in_guild(
+        &self,
+        world: &WorldState,
+        services: &Services,
+        guild: i32,
+    ) -> Vec<Founder> {
+        let Some(pool) = self.guilds.families.get(&guild) else {
+            return Vec::new();
+        };
+        let config = &services.database.config;
+        let keep = group_start_cash(config, KIND_PRIVATE_ENTERPRISE);
+        let groups = world.get::<GroupTable>();
+        // An earlier place may already have spent part of a family's spare.
+        let mut willing: Vec<_> = pool
+            .iter()
+            .copied()
+            .filter_map(|mut f| {
+                let Account::Group(g) = f.purse else {
+                    unreachable!()
+                };
+                f.spare = f.spare.min(groups.cash[g as usize] - keep);
+                (f.spare >= config.company.least_stake && !self.occupied.contains(&f.purse))
+                    .then_some(f)
+            })
+            .collect();
+        willing.sort_unstable_by_key(|f| (Reverse(f.spare), f.purse));
+        willing.truncate(config.company.members_max as usize);
+        willing
     }
 
     /// Keep row order for equal merchants. A house then a family breaks the remaining ties.

@@ -30,40 +30,99 @@ impl Investor<'_> {
     pub(super) fn found_companies(&mut self, node: i32) -> bool {
         let mut founders = self.founders.at(self.world, self.services, node);
         founders.truncate(self.db.config.company.members_max as usize);
-        let total: i64 = founders.iter().map(|f| f.spare).sum();
-        let Some(mut project) = self.best_new(node, total) else {
+        if self.found_from(node, &[(None, founders)], 1) {
+            return true;
+        }
+        let region = crate::agents::regional_guilds::guild_region(self.nodes, node);
+        let groups = self.world.get::<GroupTable>();
+        let mut guilds = Vec::new();
+        for &guild in &self.sys.groups_at[region as usize] {
+            let families = self.founders.in_guild(self.world, self.services, guild);
+            if families.len() >= 2 {
+                guilds.push((Some(groups.category[guild as usize]), families));
+            }
+        }
+        self.found_from(node, &guilds, 2)
+    }
+
+    /// First rule out every trade at its largest budget, then try the fewest members.
+    fn found_from(
+        &mut self,
+        node: i32,
+        offers: &[(Option<i32>, Vec<Founder>)],
+        least: usize,
+    ) -> bool {
+        let most = offers.iter().map(|(_, pool)| pool.len()).max().unwrap_or(0);
+        if most < least {
+            return false;
+        }
+        let choose = |n: usize| {
+            self.best_new(
+                node,
+                offers
+                    .iter()
+                    .map(|(trade, pool)| (*trade, pool.iter().take(n).map(|f| f.spare).sum())),
+            )
+        };
+        let Some(mut best) = choose(most) else {
             return false;
         };
-        // The largest purse rules out all smaller ones. Use the shortest prefix that can pay.
-        let mut cash = 0;
-        for (i, f) in founders.iter().take(founders.len() - 1).enumerate() {
-            cash += f.spare;
-            if let Some(smaller) = self.best_new(node, cash) {
-                project = smaller;
-                founders.truncate(i + 1);
+        let mut count = most;
+        for n in least..most {
+            if let Some(smaller) = choose(n) {
+                best = smaller;
+                count = n;
                 break;
             }
         }
-        self.carry_out(node, &project, &founders).is_some()
+        let (project, index) = best;
+        let (trade, pool) = &offers[index];
+        self.carry_out(
+            node,
+            &project,
+            &pool[..count.min(pool.len())],
+            trade.is_some(),
+        )
+        .is_some()
     }
 
-    fn best_new(&self, node: i32, mut cash: i64) -> Option<Project> {
-        if cash <= 0 {
-            return None;
-        }
-        if family_at_node(self.world, node) < 0 {
-            cash -= self.db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize];
-        }
+    fn best_new(
+        &self,
+        node: i32,
+        budgets: impl Iterator<Item = (Option<i32>, i64)>,
+    ) -> Option<(Project, usize)> {
         let mut best = Project {
             facility: -1,
             def: -1,
             ..Project::default()
         };
-        self.weigh_new_facilities(node, -1, cash, self.node_full(node), &mut best);
-        (best.def >= 0).then_some(best)
+        let mut winner = 0;
+        let full = self.node_full(node);
+        let reserve = if family_at_node(self.world, node) < 0 {
+            self.db.config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
+        } else {
+            0
+        };
+        for (i, (trade, cash)) in budgets.enumerate() {
+            if cash <= reserve {
+                continue;
+            }
+            let before = best.def;
+            self.weigh_new_facilities(node, -1, cash - reserve, full, trade, &mut best);
+            if best.def != before {
+                winner = i;
+            }
+        }
+        (best.def >= 0).then_some((best, winner))
     }
 
-    fn carry_out(&mut self, node: i32, project: &Project, founders: &[Founder]) -> Option<i32> {
+    fn carry_out(
+        &mut self,
+        node: i32,
+        project: &Project,
+        founders: &[Founder],
+        guild: bool,
+    ) -> Option<i32> {
         let (cost, _) = founding_cost(
             self.world,
             (self.db, self.services),
@@ -72,7 +131,8 @@ impl Investor<'_> {
         if cost > founders.iter().map(|f| f.spare).sum::<i64>() {
             return None;
         }
-        let group = stake_company(self.world, node, cost, founders, false);
+        let group = stake_company(self.world, node, cost, founders, guild);
+        self.founders.joined(founders);
         let facility = self
             .found(node, group, project)
             .expect("the company holds the full price of the workshop");
@@ -109,8 +169,11 @@ fn a_private_mine_rechecks_its_first_fee_before_taking_stakes() {
         purse: Account::Group(family),
         spare: price,
     }];
-    let project =
-        with_investor(&mut site.sim, &site.db, |i| i.best_new(node, price)).expect("the mine");
+    let project = with_investor(&mut site.sim, &site.db, |i| {
+        i.best_new(node, std::iter::once((None, price)))
+    })
+    .expect("the mine")
+    .0;
     assert_eq!(project.def, site.def);
     let rows = site.sim.world().get::<GroupTable>().count();
     let records = site.sim.world().journal.records().len();
@@ -118,7 +181,7 @@ fn a_private_mine_rechecks_its_first_fee_before_taking_stakes() {
     site.configure(|c| c.mining_right_fee_permille = fee + 1);
     let open = |s: &mut MineSite| {
         with_investor(&mut s.sim, &s.db, |i| {
-            i.carry_out(node, &project, &founders)
+            i.carry_out(node, &project, &founders, false)
         })
     };
     assert!(open(&mut site).is_none());

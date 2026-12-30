@@ -336,7 +336,7 @@ fn full_node_still_founds_primaries_only(c: &Case) {
             def: -1,
             ..Project::default()
         };
-        i.weigh_new_facilities(node, -1, i64::MAX / 4, full, &mut best);
+        i.weigh_new_facilities(node, -1, i64::MAX / 4, full, None, &mut best);
         (best.def >= 0).then(|| c.db.facilities[best.def as usize].tier)
     };
     let found = with_investor(&mut sim, &rules, |i| {

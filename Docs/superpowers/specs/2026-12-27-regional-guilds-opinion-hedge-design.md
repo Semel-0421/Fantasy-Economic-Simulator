@@ -97,6 +97,7 @@ Read for D13 and D14, mostly in search extracts, not whole works. Summaries in m
 
 - **CG1 [User D13, form Draft]** One craft guild per region and trade in which a facility works. The trade is the category of the facility's main output, as today (14 categories).
 - **CG2 [Draft] Members** are all facilities of that trade in the region, without a choice, as compulsory membership was the rule. Two exceptions: facilities of state enterprises stand outside; the player's facility is a member while the player pays the yearly fee.
+- **[12-30, company founding NC28]** When local founders cannot pay, families of the same nation with workshops in this craft guild may found a limited company of its trade. Families join in order of spare cash, largest first. The smallest group able to cover the cost, at least two families, contributes in proportion to spare cash. The guild pays nothing and takes no stake. A family keeps its stake even if it later loses its workshop.
 - **CG3 [Draft] What it does.** It receives orders (8.3), tells its members what is ordered, seals named goods (8.4), recommends for licences and lobbies as today.
 - **CG4 [Call] Entrusted coins are never the guild's.** The reward of an order lies in the account of that order, as today. The guild's own cash, its bills and its debts do not see it.
 - **CG5 [Draft] Dues, no hoard.** A member pays `guild.dues_permille` (2) of its last year's sales. What the guild holds above a year of its spending goes back to the members, by dues paid. The same idea as W3 for the wholesaler.
@@ -217,7 +218,7 @@ No new disposition. The caution of the nine types (3, 2, 1) decides, as for insu
 
 ### 8.9 What the player sees
 
-- **V3 [Draft]** The board (8.3). For a city the figure, its three causes and what share of tax is collected. For a village the pace of freeing. For a guild: trade, region, type, members, orders open and filled, names held. For a market: named goods, stock and premium.
+- **V3 [Draft]** The board (8.3). For a city the figure, its three causes and what share of tax is collected. For a village the pace of freeing. For a guild: trade, region, type, members, orders open and filled, names held. For a craft guild also show the parts of its member workshops held by companies and by the largest owner in permille (NC29). The player counts as one owner. With no members both parts are zero. For a market: named goods, stock and premium.
 - The player can join the craft guild with a facility and the merchant guild as a trader, in any city of the region.
 
 ### 8.10 Saves, cost, sameness

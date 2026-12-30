@@ -2,12 +2,97 @@ use super::{
     family_at_node, founding_cost, is_founded, keeps_out, GroupTable, Investor, Project, Scope,
     KIND_PRIVATE_ENTERPRISE,
 };
+use crate::agents::bond_desk::{allotment, raise};
+use crate::agents::companies::shares::{joint, Subscription};
 use crate::agents::companies::{
-    founding::{stake_company, Founder},
+    founding::{market_budget, plan_offer, stake_company, stock_company, Founder},
     Companies, CompanyFounded,
 };
+use crate::agents::share_capital::Desk;
+
+use crate::stats::Account;
+use crate::world::NodeBanks;
+enum Source {
+    Local,
+    Guild,
+    Market(i32),
+}
 
 impl Investor<'_> {
+    /// Preview the actual bond allocation before counting the same funds as share buyers.
+    pub(super) fn project_funds(
+        &self,
+        group: i32,
+        nation: i32,
+        limit: i64,
+    ) -> (i64, Option<Subscription>) {
+        if !joint(self.world, group) {
+            return (limit, None);
+        }
+        let parts = allotment(
+            self.world,
+            self.offers,
+            &self.db.config,
+            (group, nation),
+            (Account::Group(group), limit),
+            false,
+        );
+        let debt = parts.iter().map(|p| p.1).sum();
+        (
+            debt,
+            Subscription::quote(self.world, self.services.into(), group, &parts),
+        )
+    }
+
+    pub(super) fn fund_project(
+        &mut self,
+        group: i32,
+        nation: i32,
+        credit: i64,
+        need: i64,
+        quote: (i64, Option<Subscription>),
+    ) -> bool {
+        let want = need.min(credit);
+        let (available, issue) = if want < credit && joint(self.world, group) {
+            self.project_funds(group, nation, want)
+        } else {
+            quote
+        };
+        if need - available > issue.as_ref().map_or(0, |i| i.room) {
+            return false;
+        }
+        let mut gap = need;
+        if want > 0 {
+            let raised = raise(
+                self.world,
+                self.offers,
+                &self.db.config,
+                self.turn,
+                group,
+                nation,
+                (Account::Group(group), want),
+            );
+            self.sys.rooms.add_debt(group as usize, raised);
+            self.raised += raised;
+            gap -= raised;
+        }
+        if gap <= 0 {
+            return true;
+        }
+        let Some(issue) = issue else {
+            return false;
+        };
+        let mut desk = Desk {
+            world: self.world,
+            events: self.events,
+            r: self.services.into(),
+            offers: self.offers,
+            turn: self.turn,
+        };
+        issue.issue_for(&mut desk, group, gap);
+        true
+    }
+
     /// Snapshot in group order before this town can found any more companies.
     pub(super) fn companies_at(&mut self, node: i32) -> Vec<i32> {
         self.sys.list_new_groups(self.world.get::<GroupTable>());
@@ -30,7 +115,8 @@ impl Investor<'_> {
     pub(super) fn found_companies(&mut self, node: i32) -> bool {
         let mut founders = self.founders.at(self.world, self.services, node);
         founders.truncate(self.db.config.company.members_max as usize);
-        if self.found_from(node, &[(None, founders)], 1) {
+        let local = [(None, founders)];
+        if self.found_from(node, &local, 1) {
             return true;
         }
         let region = crate::agents::regional_guilds::guild_region(self.nodes, node);
@@ -42,7 +128,20 @@ impl Investor<'_> {
                 guilds.push((Some(groups.category[guild as usize]), families));
             }
         }
-        self.found_from(node, &guilds, 2)
+        if self.found_from(node, &guilds, 2) {
+            return true;
+        }
+        let founders = &local[0].1;
+        let nation = self.services.get::<NodeBanks>().nation_of(self.nodes, node);
+        if nation < 0 || founders.is_empty() {
+            return false;
+        }
+        let budget = market_budget(self.world, self.services, founders, nation);
+        let Some((project, _)) = self.best_new(node, std::iter::once((None, budget))) else {
+            return false;
+        };
+        self.carry_out(node, &project, founders, Source::Market(nation))
+            .is_some()
     }
 
     /// First rule out every trade at its largest budget, then try the fewest members.
@@ -81,7 +180,11 @@ impl Investor<'_> {
             node,
             &project,
             &pool[..count.min(pool.len())],
-            trade.is_some(),
+            if trade.is_some() {
+                Source::Guild
+            } else {
+                Source::Local
+            },
         )
         .is_some()
     }
@@ -121,18 +224,55 @@ impl Investor<'_> {
         node: i32,
         project: &Project,
         founders: &[Founder],
-        guild: bool,
+        source: Source,
     ) -> Option<i32> {
         let (cost, _) = founding_cost(
             self.world,
             (self.db, self.services),
             &project.founding(node, -1, self.turn),
         )?;
-        if cost > founders.iter().map(|f| f.spare).sum::<i64>() {
-            return None;
-        }
-        let group = stake_company(self.world, node, cost, founders, guild);
-        self.founders.joined(founders);
+        let (group, owners) = if let Source::Market(nation) = source {
+            let offer = plan_offer(self.world, self.services, cost, founders, nation)?;
+            let mut owners = Vec::new();
+            let subscribers = founders
+                .iter()
+                .zip(&offer.founders)
+                .filter(|(_, n)| **n > 0);
+            for (founder, &n) in subscribers {
+                self.founders.joined(std::slice::from_ref(founder));
+                owners.push((founder.purse, n));
+            }
+            owners.extend(
+                offer
+                    .funds
+                    .iter()
+                    .map(|&(bank, n)| (Account::BankFund(bank), n)),
+            );
+            (stock_company(self.world, node, founders, offer), owners)
+        } else {
+            if cost > founders.iter().map(|f| f.spare).sum::<i64>() {
+                return None;
+            }
+            let group = stake_company(
+                self.world,
+                node,
+                cost,
+                founders,
+                matches!(source, Source::Guild),
+            );
+            self.founders.joined(founders);
+            let company = self
+                .world
+                .get::<Companies>()
+                .get(group)
+                .expect("new partnership");
+            let owners = company
+                .members
+                .iter()
+                .map(|m| (m.holder, m.stake))
+                .collect();
+            (group, owners)
+        };
         let facility = self
             .found(node, group, project)
             .expect("the company holds the full price of the workshop");
@@ -147,11 +287,7 @@ impl Investor<'_> {
             kind: company.kind,
             node,
             facility: facility as i32,
-            owners: company
-                .members
-                .iter()
-                .map(|m| (m.holder, m.stake))
-                .collect(),
+            owners,
         });
         Some(group)
     }
@@ -161,7 +297,6 @@ impl Investor<'_> {
 #[test]
 fn a_private_mine_rechecks_its_first_fee_before_taking_stakes() {
     use super::{cap_tests::with_investor, right_tests::MineSite};
-    use crate::stats::Account;
     let mut site = MineSite::new();
     let (node, price) = (site.node, site.building() + site.fee());
     let family = site.investor(price);
@@ -181,7 +316,7 @@ fn a_private_mine_rechecks_its_first_fee_before_taking_stakes() {
     site.configure(|c| c.mining_right_fee_permille = fee + 1);
     let open = |s: &mut MineSite| {
         with_investor(&mut s.sim, &s.db, |i| {
-            i.carry_out(node, &project, &founders, false)
+            i.carry_out(node, &project, &founders, Source::Local)
         })
     };
     assert!(open(&mut site).is_none());

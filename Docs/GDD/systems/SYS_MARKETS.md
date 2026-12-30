@@ -136,6 +136,7 @@ See SYS-STATE-ECONOMY (DEC-070, DEC-071). Measured income per head is after the 
   move, and which is pulled back toward one.
 - [Confirmed, user 2026-12-20] As built: one stock market per continent in place of the exchange per nation and the
   continental exchange for ventures below (DEC-152). Property markets stay one per node.
+- Shares of a joint-stock company trade on its continent. Its home nation records the holdings (NC22). The quote is the company’s net worth per share times the continental premium, subject to the minimum share price. At a bank branch, a player’s buy order draws first from the issuing nation’s households, then from its funds. The shares cease trading when the company stops. For fund valuation and player collateral they then count at net worth per share, bounded below by zero. The shares cannot be sold short.
 - [Confirmed, user 2026-12-23 and 2026-12-28] Target, not built: one pan-continental stock market that lists every
   share, and beside it stock markets that each cover only their own continent. Until then the continent's market stands
   in for it and the banks assist with the share business. Its premium and NPC access are open (DEC-152).

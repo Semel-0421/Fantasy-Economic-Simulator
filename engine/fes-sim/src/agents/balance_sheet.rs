@@ -129,6 +129,12 @@ fn asset_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
         let from = r.nodes.continent[facilities.node[f] as usize];
         value += convert(world, worth, from, continent);
     }
+    use super::companies::shares as stock;
+    for (group, n) in stock::holdings(world, PLAYER_HOLDER) {
+        let worth = n * stock::book_price(world, r, group);
+        let from = nation_continent(r, stock::nation(world, group));
+        value += convert(world, worth, from, continent);
+    }
     let land = world.get::<LandState>();
     for n in 0..land.player_plots.len() {
         if land.player_plots[n] > 0 {

@@ -93,6 +93,14 @@ pub struct Statement {
 
 pub(super) fn disclosure_eligibility(world: &WorldState) -> Vec<bool> {
     let mut eligible = vec![false; world.get::<GroupTable>().count()];
+    use crate::agents::companies::{Companies, CompanyKind};
+    if let Some(book) = world.try_get::<Companies>() {
+        for (group, firm) in book.iter() {
+            if firm.kind == CompanyKind::JointStock {
+                eligible[group as usize] = true;
+            }
+        }
+    }
     let facilities = world.get::<FacilityTable>();
     let shares = world.get::<ShareTable>();
     for (&f, &n) in shares.facility.iter().zip(&shares.count) {

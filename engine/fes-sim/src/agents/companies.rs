@@ -12,6 +12,7 @@ mod goods;
 mod holdings;
 pub(crate) mod liability;
 pub(crate) mod money;
+pub mod shares;
 pub(crate) mod week;
 
 pub(crate) use book::companies_are_sound;

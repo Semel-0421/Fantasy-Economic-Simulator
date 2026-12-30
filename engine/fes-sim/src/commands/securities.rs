@@ -737,6 +737,9 @@ pub struct TakeUpRight {
 impl TakeUpRight {
     fn right(&self, ctx: &SimContext) -> Option<(ShareIssuer, IssueRight)> {
         let issuer = ShareIssuer::from_code(self.issuer_kind, self.issuer)?;
+        if matches!(issuer, ShareIssuer::Company(_)) {
+            return None;
+        }
         let right = ctx
             .world
             .try_get::<ShareCapital>()?
@@ -752,6 +755,7 @@ impl TakeUpRight {
                 r.nodes.continent[ctx.world.get::<FacilityTable>().node[f as usize] as usize]
             }
             ShareIssuer::Venture(v) => ctx.world.get::<VentureTable>().continent[v as usize],
+            ShareIssuer::Company(_) => unreachable!("company shares give no rights"),
             ShareIssuer::Bank(b) => {
                 nation_continent(r, ctx.world.get::<PrivateBanks>().nation_of(b))
             }
@@ -797,6 +801,7 @@ impl Command for TakeUpRight {
             ShareIssuer::Facility(f) => Holding::Facility(f),
             ShareIssuer::Venture(v) => Holding::Venture(v),
             ShareIssuer::Bank(b) => Holding::Bank(b),
+            ShareIssuer::Company(_) => unreachable!("company shares give no rights"),
         };
         if cost > 0 {
             with_income(&mut ctx.world, |s| s.opened(held, cost));

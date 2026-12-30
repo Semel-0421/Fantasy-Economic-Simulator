@@ -300,6 +300,7 @@ stateDiagram-v2
   Creditors receive the proceeds of sales and any contributions from members with unlimited liability.
   Holders share the bond payment in proportion to face plus unpaid interest. Unpaid claims end at settlement.
 - A joint-stock company's statements are public from the day it is founded (NC22).
+- At its scheduled investment turn, an open joint-stock company may issue shares for the remaining cost of a viable project after using available cash and debt room (NC22). The funds of its nation buy at the current quote, with the number of shares rounded up to cover the gap. The issue and the project settle in the same week or neither proceeds. There is no issue for working cash, while behind on debt, once stopped, at nonpositive net worth or when the market premium is below one. The proceeds are capital, and the player has no right of first refusal on this issue.
 - Time deposits of a stopped company come back at their date.
 
 ## Engine notes (Plan 4a)

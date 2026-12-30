@@ -138,6 +138,8 @@ pub struct PlayerAtBank {
     pub units: i64,
     pub units_value: i64,
     pub shares: i64,
+    /// (issuer, count) for companies of this nation. The bank shares above are separate.
+    pub company_shares: Vec<(i32, i64)>,
     /// New shares the player may still take up, and their price; 0 when none.
     pub right: i64,
     pub right_price: Fx,
@@ -246,6 +248,9 @@ fn player_at(world: &WorldState, bank: i32, nation: i32, postal: bool) -> Player
         units,
         units_value: proceeds_of(price, units),
         shares: world.get::<BankShareTable>().held(bank, PLAYER_HOLDER),
+        company_shares: crate::agents::companies::shares::holdings(world, PLAYER_HOLDER)
+            .filter(|&(g, _)| crate::agents::companies::shares::nation(world, g) == nation)
+            .collect(),
         right: rights.first().map_or(0, |r| r.0),
         right_price: rights.first().map_or(Fx::ZERO, |r| r.1),
         rights,

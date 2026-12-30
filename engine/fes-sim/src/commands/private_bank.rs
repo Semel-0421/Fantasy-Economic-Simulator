@@ -6,6 +6,7 @@ use super::support::{
 use crate::agents::asset_prices::Refs;
 use crate::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use crate::agents::banks::BankState;
+use crate::agents::companies::shares::{self, trade};
 use crate::agents::credit::BondOffers;
 use crate::agents::private_banks::deposits::{
     deposit, free_in, pay_player, withdraw, MAIN_NATIONAL,
@@ -382,6 +383,136 @@ impl Command for BuyBankShare {
         let bank = self.bank;
         with_income(&mut ctx.world, |s| s.opened(Holding::Bank(bank), cost));
         trade_started(ctx, purse_continent(purse));
+    }
+}
+
+/// The player's purse and the quote at the branch that lists the company.
+fn company_quote(
+    ctx: &SimContext,
+    company: i32,
+    count: i64,
+) -> Result<(TradePlace, Account, i64), CommandResult> {
+    if count <= 0 {
+        return Err(fail("Count must be positive."));
+    }
+    let Some(price) = shares::share_price(&ctx.world, &ctx.services, company) else {
+        return Err(fail("This company is not traded."));
+    };
+    let country = shares::nation(&ctx.world, company);
+    let continent = ctx.world.get::<AssetMarkets>().nation_continent[country as usize];
+    Ok((
+        trade_place(ctx, continent)?,
+        Account::Player(continent),
+        price,
+    ))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuyCompanyShare {
+    pub company: i32,
+    pub count: i64,
+}
+
+impl Command for BuyCompanyShare {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        let (place, _, price) = match company_quote(ctx, self.company, self.count) {
+            Ok(q) => q,
+            Err(reason) => return reason,
+        };
+        if trade::sellers(&ctx.world, self.company, self.count).is_none() {
+            return fail("The households and funds do not hold that many shares.");
+        }
+        let Some(cost) = price.checked_mul(self.count) else {
+            return fail("The order is too large.");
+        };
+        if let Err(refusal) = far_purchase_check(ctx, place, cost) {
+            return refusal;
+        }
+        if place == TradePlace::Local && cost > local_coins(ctx).max(0) {
+            return fail_code(Code::NoFunds, &[], "Not enough cash.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let Ok((place, purse, price)) = company_quote(ctx, self.company, self.count) else {
+            return;
+        };
+        let Some(parts) = trade::sellers(&ctx.world, self.company, self.count) else {
+            return;
+        };
+        let Some(cost) = price.checked_mul(self.count) else {
+            return;
+        };
+        if let TradePlace::Unified { home, far } = place {
+            if !bring_across(
+                &mut ctx.world,
+                &ctx.services.database.config,
+                (home, far),
+                cost,
+            ) {
+                return;
+            }
+        } else if local_coins(ctx) < cost {
+            return;
+        }
+        trade::buy(&mut ctx.world, self.company, purse, price, parts);
+        with_income(&mut ctx.world, |s| {
+            s.opened(Holding::Company(self.company), cost)
+        });
+        trade_started(ctx, purse_continent(purse));
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SellCompanyShare {
+    pub company: i32,
+    pub count: i64,
+}
+
+impl Command for SellCompanyShare {
+    fn validate(&self, ctx: &SimContext) -> CommandResult {
+        let (_, purse, _) = match company_quote(ctx, self.company, self.count) {
+            Ok(q) => q,
+            Err(reason) => return reason,
+        };
+        if self.count
+            > ctx
+                .world
+                .get::<shares::CompanyShareTable>()
+                .held(self.company, PLAYER_HOLDER)
+        {
+            return fail_code(Code::NoFunds, &[], "You do not hold that many shares.");
+        }
+        if !trade::has_buyer(ctx, self.company, purse) {
+            return fail("No one here buys the shares this week.");
+        }
+        CommandResult::Ok
+    }
+
+    fn apply(&self, ctx: &mut SimContext) {
+        let Ok((place, purse, _)) = company_quote(ctx, self.company, self.count) else {
+            return;
+        };
+        let coins = with_desk(ctx, |d| {
+            trade::sell(
+                d.world,
+                d.offers,
+                (d.r, d.turn),
+                self.company,
+                (PLAYER_HOLDER, purse),
+                self.count,
+                1,
+            )
+        });
+        if coins <= 0 {
+            return;
+        }
+        trade_started(ctx, purse_continent(purse));
+        if matches!(place, TradePlace::Unified { .. }) {
+            let nation = shares::nation(&ctx.world, self.company);
+            pay_player(&mut ctx.world, nation, purse, coins, TransferKind::Transfer);
+        }
     }
 }
 

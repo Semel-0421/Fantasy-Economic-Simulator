@@ -15,6 +15,7 @@ pub enum Holding {
     Facility(i32),
     Venture(i32),
     Bank(i32),
+    Company(i32),
     ShortFacility(i32),
     ShortVenture(i32),
 }
@@ -27,6 +28,7 @@ impl Holding {
             Self::Bank(a) => (2, a),
             Self::ShortFacility(a) => (3, a),
             Self::ShortVenture(a) => (4, a),
+            Self::Company(a) => (5, a),
         }
     }
 

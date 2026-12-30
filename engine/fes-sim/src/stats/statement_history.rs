@@ -69,7 +69,13 @@ impl GroupStatements {
     }
 
     /// New families hold only their paid-in local cash until their first transaction.
-    pub(crate) fn record_founding(&mut self, group: usize, stake: i64, kind: super::TransferKind) {
+    pub(crate) fn record_founding(
+        &mut self,
+        group: usize,
+        stake: i64,
+        kind: super::TransferKind,
+        public: bool,
+    ) {
         let balance = super::disclosure::Balance {
             cash: stake,
             inputs: Some(0),
@@ -77,7 +83,7 @@ impl GroupStatements {
             facilities: Some(0),
             ..Default::default()
         };
-        self.insert_opening(group, balance, stake, kind, false);
+        self.insert_opening(group, balance, stake, kind, public);
     }
 
     fn insert_opening(

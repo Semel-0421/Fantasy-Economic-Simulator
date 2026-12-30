@@ -7,7 +7,7 @@
 mod companies;
 
 use super::asset_prices::Refs;
-use super::bond_desk::{offered, raise, CompanyRooms};
+use super::bond_desk::{offered, CompanyRooms};
 use super::companies::{founding::Candidates, is_founded, keeps_out, reserve_of};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
@@ -422,32 +422,33 @@ impl Investor<'_> {
         let own = groups.cash[g] - reserve;
         let purses = self.world.get::<PurseState>();
         let nation = purses.node_float[groups.node[g] as usize];
-        let mut cash = own;
-        if config.company_debt_share.raw() > 0 && (nation as usize) < purses.nation_count {
-            let room = self.sys.rooms.room(self.world, config, g);
-            let offer = offered(self.offers, self.world, config, self.turn, nation, group);
-            cash += room.min(offer);
+        let credit =
+            if config.company_debt_share.raw() > 0 && (nation as usize) < purses.nation_count {
+                let room = self.sys.rooms.room(self.world, config, g);
+                room.min(offered(
+                    self.offers,
+                    self.world,
+                    config,
+                    self.turn,
+                    nation,
+                    group,
+                ))
+            } else {
+                0
+            };
+        let (bonds, issue) = self.project_funds(group, nation, credit);
+        let mut cash = own + bonds;
+        // A share issue can pay only for the project, never to replenish the reserve.
+        if cash >= 0 {
+            cash = cash.saturating_add(issue.as_ref().map_or(0, |i| i.room));
         }
         let best = self.best_project(node, group, cash, scope);
         if best.def < 0 {
             return false;
         }
-        if best.cost > own {
-            let need = best.cost - own;
-            let raised = raise(
-                self.world,
-                self.offers,
-                config,
-                self.turn,
-                group,
-                nation,
-                (Account::Group(group), need),
-            );
-            self.sys.rooms.add_debt(g, raised);
-            self.raised += raised;
-            if raised < need {
-                return false;
-            }
+        let need = best.cost - own;
+        if need > 0 && !self.fund_project(group, nation, credit, need, (bonds, issue)) {
+            return false;
         }
         let paid = if best.facility >= 0 {
             transfer(
@@ -945,7 +946,7 @@ fn stake_family(world: &mut WorldState, config: &SimulationConfig, node: i32, pa
     );
     world
         .group_statements
-        .record_founding(family as usize, stake, TransferKind::Seeding);
+        .record_founding(family as usize, stake, TransferKind::Seeding, false);
 }
 
 #[cfg(test)]

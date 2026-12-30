@@ -85,14 +85,26 @@ fn holder_crown(holder: i32) -> Option<i32> {
     (0..HOLDERS).contains(&nation).then_some(nation)
 }
 
-/// The purse of the house or crown that `holder` is, if it is one. Every reader of a holder id
+/// A merchant's id in the company share register.
+pub fn merchant_holder(row: i32) -> i32 {
+    HOUSE_HOLDER_BASE + HOLDERS + row
+}
+
+/// The purse of a house, merchant or crown. Every reader of a holder id
 /// asks this before it takes a negative id for a group or a nation's households.
 pub fn holder_purse(holder: i32) -> Option<Account> {
     let house = holder_house(holder).map(Account::Noble);
-    house.or_else(|| holder_crown(holder).map(Account::CrownPurse))
+    let row = holder.wrapping_sub(merchant_holder(0));
+    house
+        .or_else(|| holder_crown(holder).map(Account::CrownPurse))
+        .or_else(|| {
+            (0..HOLDERS)
+                .contains(&row)
+                .then_some(Account::Merchant(row))
+        })
 }
 
-/// Whether every house and crown that holds bonds, shares or units has a purse; asked after a load.
+/// Whether every house, merchant and crown that holds bonds, shares or units has a purse; asked after a load.
 pub(crate) fn holders_are_sound(world: &WorldState) -> bool {
     let count = |rows: Option<usize>| 0..rows.unwrap_or(0) as i32;
     let houses = count(
@@ -101,7 +113,13 @@ pub(crate) fn holders_are_sound(world: &WorldState) -> bool {
             .map(|nobles| nobles.cash.len()),
     );
     let crowns = count(world.try_get::<Fiscal>().map(Fiscal::nation_count));
+    let merchants = count(
+        world
+            .try_get::<super::AgentTable>()
+            .map(super::AgentTable::count),
+    );
     let known = |purse: Account| match purse {
+        Account::Merchant(row) => merchants.contains(&row),
         Account::Noble(node) => houses.contains(&node),
         Account::CrownPurse(nation) => crowns.contains(&nation),
         _ => true,

@@ -31,6 +31,10 @@ use fes_data::SimulationConfig;
 pub fn outstanding(world: &WorldState, config: &SimulationConfig, issuer: ShareIssuer) -> i64 {
     let capital = world.try_get::<ShareCapital>();
     match issuer {
+        ShareIssuer::Company(group) => world
+            .get::<crate::agents::companies::Companies>()
+            .get(group)
+            .map_or(0, |c| c.shares),
         ShareIssuer::Bank(bank) => {
             world
                 .get::<crate::agents::PrivateBanks>()
@@ -60,7 +64,9 @@ fn starting_count(config: &SimulationConfig, issuer: ShareIssuer) -> i64 {
 /// `short.max_lent_shares` read as a part of the starting count (K7); a farm of a house has no
 /// shares on the market to lend.
 pub fn lent_share_limit(world: &WorldState, config: &SimulationConfig, issuer: ShareIssuer) -> i64 {
-    if matches!(issuer, ShareIssuer::Facility(f) if is_lords_farm(world, f as usize)) {
+    if matches!(issuer, ShareIssuer::Company(_))
+        || matches!(issuer, ShareIssuer::Facility(f) if unlisted(world, f as usize))
+    {
         return 0;
     }
     i64::from(config.short_max_lent_shares) * outstanding(world, config, issuer)
@@ -91,10 +97,15 @@ fn real_outside(world: &WorldState, f: usize) -> i64 {
     i64::from(world.get::<ShareTable>().outside(fi)) - shorted(world, false, fi)
 }
 
-/// The shares of `f` the group may still let go before the outside cap (K4), the shares sold
-/// short not counted; none of a farm of a house.
+fn unlisted(world: &WorldState, f: usize) -> bool {
+    is_lords_farm(world, f)
+        || crate::agents::companies::shares::joint(world, world.get::<FacilityTable>().group[f])
+}
+
+/// The shares the group may still let go before the outside cap (K4), the shares sold
+/// short not counted; none for a house farm or a joint-stock company.
 pub fn listing_room(world: &WorldState, config: &SimulationConfig, f: usize) -> i64 {
-    if is_lords_farm(world, f) {
+    if unlisted(world, f) {
         return 0;
     }
     (outside_cap(world, config, f) - real_outside(world, f)).max(0)
@@ -239,7 +250,7 @@ impl ShareCapital {
         match issuer {
             ShareIssuer::Facility(f) => self.facility_shares.get_mut(f as usize),
             ShareIssuer::Venture(v) => self.venture_shares.get_mut(v as usize),
-            ShareIssuer::Bank(_) => None,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => None,
         }
     }
 
@@ -247,7 +258,7 @@ impl ShareCapital {
         let slot = match issuer {
             ShareIssuer::Facility(f) => self.facility_change.get_mut(f as usize),
             ShareIssuer::Venture(v) => self.venture_change.get_mut(v as usize),
-            ShareIssuer::Bank(_) => None,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => None,
         };
         if let Some(slot) = slot {
             *slot = (change as u8, turn);
@@ -309,6 +320,7 @@ impl<'a> Desk<'a> {
     pub(crate) fn company_group(&self, issuer: ShareIssuer) -> i32 {
         match issuer {
             ShareIssuer::Facility(f) => self.world.get::<FacilityTable>().group[f as usize],
+            ShareIssuer::Company(group) => group,
             _ => -1,
         }
     }
@@ -337,7 +349,7 @@ impl<'a> Desk<'a> {
         let permille = i64::from(self.config().facility_max_outside_permille);
         let room = (permille * out - 1000 * outside) / (1000 - permille).max(1);
         let wanted = room.min(amount / price + i64::from(amount % price > 0));
-        if wanted <= 0 || nation < 0 || is_lords_farm(self.world, f) {
+        if wanted <= 0 || nation < 0 || unlisted(self.world, f) {
             return 0;
         }
         let held = i64::from(self.world.get::<ShareTable>().held(f as i32, PLAYER_HOLDER));
@@ -435,7 +447,7 @@ impl<'a> Desk<'a> {
                 let sold = self.sell_venture_shares(v as usize, count, price);
                 self.change_count(issuer, ShareChange::PaidIssue, sold, (sold * price, 0));
             }
-            ShareIssuer::Bank(_) => {}
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => {}
         }
     }
 
@@ -459,7 +471,7 @@ impl<'a> Desk<'a> {
         let company = match issuer {
             ShareIssuer::Facility(f) => Account::Facility(f),
             ShareIssuer::Venture(v) => Account::Venture(v),
-            ShareIssuer::Bank(_) => return 0,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => return 0,
         };
         let cost = transfer(
             self.world,
@@ -543,7 +555,7 @@ impl Desk<'_> {
                 }
                 (true, v)
             }
-            ShareIssuer::Bank(_) => return,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => return,
         };
         let shorts = self.world.get_mut::<ShortTable>();
         for r in shorts.rows_of(venture, asset) {
@@ -607,7 +619,7 @@ impl Desk<'_> {
         let (venture, asset, held, short) = match issuer {
             ShareIssuer::Facility(f) => (false, f, Holding::Facility(f), Holding::ShortFacility(f)),
             ShareIssuer::Venture(v) => (true, v, Holding::Venture(v), Holding::ShortVenture(v)),
-            ShareIssuer::Bank(_) => return,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => return,
         };
         let holders = self.holders(issuer);
         let whole = holders.iter().find(|h| h.0 == PLAYER_HOLDER);
@@ -641,7 +653,7 @@ impl Desk<'_> {
                     self.venture_nation(v as usize),
                 )
             }
-            ShareIssuer::Bank(_) => return None,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => return None,
         };
         let shorts = self.world.get::<ShortTable>();
         let short = shorted(self.world, venture, asset);
@@ -701,7 +713,7 @@ impl Desk<'_> {
                 }
                 (true, v)
             }
-            ShareIssuer::Bank(_) => return,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => return,
         };
         let shorts = self.world.get_mut::<ShortTable>();
         for &(seller, bank, _, kept) in &plan.short {
@@ -765,7 +777,7 @@ impl Desk<'_> {
                 rows.push((households_holder(self.venture_nation(v)), households));
                 rows
             }
-            ShareIssuer::Bank(_) => Vec::new(),
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => Vec::new(),
         }
     }
 
@@ -784,13 +796,13 @@ impl Desk<'_> {
                     + ventures.stake[v]
                     + i64::from(self.config().venture_value_years) * ventures.profit_year[v].max(0)
             }
-            ShareIssuer::Bank(_) => 0,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => 0,
         }
     }
 
     /// The farm of a house has no price on the market (dispositions design G6).
     fn is_closed(&self, issuer: ShareIssuer) -> bool {
-        matches!(issuer, ShareIssuer::Facility(f) if is_lords_farm(self.world, f as usize))
+        matches!(issuer, ShareIssuer::Facility(f) if unlisted(self.world, f as usize))
     }
 
     fn regrouping(&self, issuer: ShareIssuer) -> Option<(bool, i64)> {
@@ -810,7 +822,7 @@ impl Desk<'_> {
                 venture_fundamental(self.world, self.config(), v as usize),
                 self.config().venture_capital / i64::from(self.config().venture_shares).max(1),
             ),
-            ShareIssuer::Bank(_) => return None,
+            ShareIssuer::Bank(_) | ShareIssuer::Company(_) => return None,
         };
         if reference <= 0 || ratio <= 1 {
             return None;

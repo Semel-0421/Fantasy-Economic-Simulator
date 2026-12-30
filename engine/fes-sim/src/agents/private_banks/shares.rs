@@ -26,6 +26,27 @@ use fes_data::config::{INVEST_SHARE_BOUNDS, LOAN_OFFSET_BOUNDS, TERM_MARGIN_BOUN
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
+/// Funds willing to subscribe now, largest purse first and lower bank id on ties.
+pub(crate) fn subscribing_funds(
+    world: &WorldState,
+    config: &SimulationConfig,
+    nation: i32,
+) -> Vec<(i32, i64)> {
+    let Some(funds) = world.try_get::<FundTable>() else {
+        return Vec::new();
+    };
+    let banks = world.get::<PrivateBanks>();
+    let mut rows: Vec<_> = funds
+        .bank
+        .iter()
+        .copied()
+        .filter(|&b| banks.nation_of(b) == nation && !fund_waits(world, config, b))
+        .map(|b| (b, funds.coins[b as usize].max(0)))
+        .collect();
+    rows.sort_by_key(|&(bank, coins)| (std::cmp::Reverse(coins), bank));
+    rows
+}
+
 /// The treasury as a holder of its postal bank's shares (rule 5.2).
 pub const HOLDER_TREASURY: i32 = i32::MIN + 1;
 
@@ -483,18 +504,8 @@ impl Desk<'_> {
     /// The nation's funds, the one with more coins first, each as far as its coins go (P3b).
     fn sell_to_funds(&mut self, bank: i32, count: i64, price: Fx) -> i64 {
         let nation = self.bank_nation(bank);
-        let funds = self.world.get::<FundTable>();
-        let banks = self.world.get::<PrivateBanks>();
-        let mut rows: Vec<i32> = funds
-            .bank
-            .iter()
-            .copied()
-            .filter(|&b| banks.nation_of(b) == nation && !fund_waits(self.world, self.config(), b))
-            .collect();
-        rows.sort_by_key(|&b| (std::cmp::Reverse(funds.coins[b as usize]), b));
         let mut left = count;
-        for fund in rows {
-            let coins = self.world.get::<FundTable>().coins[fund as usize];
+        for (fund, coins) in subscribing_funds(self.world, self.config(), nation) {
             let n = left.min(shares_for(price, coins));
             if n <= 0 {
                 continue;

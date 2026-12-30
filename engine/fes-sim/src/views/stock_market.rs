@@ -30,9 +30,11 @@ pub struct ListingView {
 }
 
 /// Whether the shares of facility `f` are listed on its continent's stock market.
-pub(crate) fn is_listed(t: &FacilityTable, r: Refs, f: usize) -> bool {
+pub(crate) fn is_listed(world: &crate::WorldState, r: Refs, f: usize) -> bool {
+    let t = world.get::<FacilityTable>();
     t.owner[f] == OWNER_NPC
         && t.group[f] >= 0
+        && !crate::agents::companies::shares::joint(world, t.group[f])
         && t.level[f] > 0
         && !r.db.facilities[t.def_index[f] as usize].state_owned
         && r.banks.nation_of(r.nodes, t.node[f]) >= 0
@@ -53,7 +55,9 @@ pub fn exchange_of(ctx: &SimContext, continent: i32) -> Vec<ListingView> {
     let t = ctx.world.get::<FacilityTable>();
     let shares = ctx.world.get::<ShareTable>();
     (0..t.count())
-        .filter(|&f| is_listed(t, r, f) && nodes.continent[t.node[f] as usize] == continent)
+        .filter(|&f| {
+            is_listed(&ctx.world, r, f) && nodes.continent[t.node[f] as usize] == continent
+        })
         .map(|f| ListingView {
             facility: f as i32,
             name: r.db.facilities[t.def_index[f] as usize].key.clone(),

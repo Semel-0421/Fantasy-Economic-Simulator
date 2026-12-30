@@ -227,7 +227,7 @@ pub fn family_at(world: &mut WorldState, config: &SimulationConfig, node: i32) -
     );
     world
         .group_statements
-        .record_founding(family as usize, stake, TransferKind::Transfer);
+        .record_founding(family as usize, stake, TransferKind::Transfer, false);
     family
 }
 

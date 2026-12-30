@@ -124,3 +124,50 @@ pub fn capital_debts(
         .partnership
         .capital_debts
 }
+
+pub fn share_values(ctx: &SimContext, group: i32) -> (i64, Option<i64>, i64) {
+    use crate::agents::companies::shares;
+    (
+        shares::net_worth(&ctx.world, &ctx.services, group),
+        shares::share_price(&ctx.world, &ctx.services, group),
+        shares::share_value(&ctx.world, &ctx.services, group),
+    )
+}
+
+pub fn fund_values(ctx: &SimContext) -> Vec<i64> {
+    crate::agents::private_banks::fund::fund_values(&ctx.world, (&ctx.services).into())
+}
+
+pub fn fund_sale(ctx: &mut SimContext, bank: i32, gap: i64) -> i64 {
+    use crate::agents::private_banks::fund::{raise_coins, FundTable};
+    let fund = ctx.world.get::<FundTable>().of_bank(bank).unwrap();
+    let cash = |world: &WorldState| world.get::<FundTable>().coins[bank as usize];
+    let before = cash(&ctx.world);
+    crate::agents::share_capital::with_desk(ctx, |d| {
+        raise_coins(d.world, d.offers, (d.r, d.turn), fund, before + gap)
+    });
+    cash(&ctx.world) - before
+}
+
+pub fn quarter_shares(ctx: &mut SimContext) {
+    let mut book = std::mem::take(&mut ctx.world.stats_series.shares);
+    book.close_quarter(ctx);
+    ctx.world.stats_series.shares = book;
+}
+
+pub fn share_offer(
+    ctx: &SimContext,
+    cost: i64,
+    spare: &[i64],
+    nation: i32,
+) -> Option<founding::ShareOffer> {
+    let founders: Vec<_> = spare
+        .iter()
+        .enumerate()
+        .map(|(row, &spare)| Founder {
+            purse: Account::Merchant(row as i32),
+            spare,
+        })
+        .collect();
+    founding::plan_offer(&ctx.world, &ctx.services, cost, &founders, nation)
+}

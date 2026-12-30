@@ -24,15 +24,17 @@ pub enum ShareIssuer {
     Bank(i32),
     Facility(i32),
     Venture(i32),
+    Company(i32),
 }
 
 impl ShareIssuer {
-    /// The kind and the row an event names: 0 bank, 1 facility, 2 venture.
+    /// The kind and the row an event names: 0 bank, 1 facility, 2 venture, 3 company.
     pub fn code(self) -> (u8, i32) {
         match self {
             Self::Bank(group) => (0, group),
             Self::Facility(row) => (1, row),
             Self::Venture(row) => (2, row),
+            Self::Company(group) => (3, group),
         }
     }
 
@@ -41,6 +43,7 @@ impl ShareIssuer {
             0 => Some(Self::Bank(issuer)),
             1 => Some(Self::Facility(issuer)),
             2 => Some(Self::Venture(issuer)),
+            3 => Some(Self::Company(issuer)),
             _ => None,
         }
     }
@@ -488,7 +491,7 @@ mod record_tests {
         assert!(loads(|r| r));
         assert!(loads(|r| ShareChangeRecord { coins: -5, ..r }));
         assert!(!loads(|r| ShareChangeRecord {
-            issuer_kind: 3,
+            issuer_kind: 4,
             ..r
         }));
         assert!(!loads(|r| ShareChangeRecord { issuer: -1, ..r }));

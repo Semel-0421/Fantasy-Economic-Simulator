@@ -14,8 +14,8 @@ use super::method::ChangeMethod;
 use super::mining::BuyMiningRight;
 use super::places::{BuildRoad, BuyPlot, JoinGuild, MoveGuildHallCargo, SellPlot};
 use super::private_bank::{
-    BuyBankShare, BuyFundUnits, OpenTermDeposit, PrivateBankTransfer, RedeemFundUnits,
-    SellBankShare, SendMoneyOrder, SetBankPolicy, SetMainBank,
+    BuyBankShare, BuyCompanyShare, BuyFundUnits, OpenTermDeposit, PrivateBankTransfer,
+    RedeemFundUnits, SellBankShare, SellCompanyShare, SendMoneyOrder, SetBankPolicy, SetMainBank,
 };
 use super::requests::{SetFacilityRequests, TakeRequest};
 use super::research::{
@@ -279,8 +279,16 @@ pub enum PlayerCommand {
         bank: i32,
         count: i64,
     },
+    BuyCompanyShare {
+        company: i32,
+        count: i64,
+    },
     SellBankShare {
         bank: i32,
+        count: i64,
+    },
+    SellCompanyShare {
+        company: i32,
         count: i64,
     },
     SetBankPolicy {
@@ -540,7 +548,9 @@ impl PlayerCommand {
                 coins,
             }),
             P::BuyBankShare { bank, count } => Box::new(BuyBankShare { bank, count }),
+            P::BuyCompanyShare { company, count } => Box::new(BuyCompanyShare { company, count }),
             P::SellBankShare { bank, count } => Box::new(SellBankShare { bank, count }),
+            P::SellCompanyShare { company, count } => Box::new(SellCompanyShare { company, count }),
             P::SetBankPolicy { bank, policy } => Box::new(SetBankPolicy { bank, policy }),
             P::TakeUpRight {
                 issuer_kind,
@@ -705,7 +715,9 @@ from_command! {
                 coins
             },
     BuyBankShare { bank, count },
+    BuyCompanyShare { company, count },
     SellBankShare { bank, count },
+    SellCompanyShare { company, count },
     SetBankPolicy { bank, policy },
     TakeUpRight {
                 issuer_kind,

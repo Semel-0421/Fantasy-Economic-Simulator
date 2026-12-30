@@ -140,9 +140,9 @@ pub(crate) struct Listed {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShareHistory {
-    /// By facility: coins per share at the quarter end.
+    /// By facility or complemented company group: coins per share at the quarter end.
     pub price: BTreeMap<i32, Ring>,
-    /// By facility: shares outstanding at the last quarter end.
+    /// Shares outstanding at the last quarter end, keyed as for prices.
     pub shares: BTreeMap<i32, i64>,
     /// By continent, base 10000 at its first point: last quarter's shares at this quarter's
     /// prices over the same shares at last quarter's, chained.
@@ -184,8 +184,8 @@ impl ShareHistory {
             let changes = changes.get(&f)?.iter().copied();
             Some(Since::read(changes, count(f)))
         };
-        let listed: Vec<Listed> = (0..t.count())
-            .filter(|&f| crate::views::is_listed(t, r, f))
+        let mut listed: Vec<Listed> = (0..t.count())
+            .filter(|&f| crate::views::is_listed(&ctx.world, r, f))
             .map(|f| Listed {
                 facility: f as i32,
                 continent: nodes.continent[t.node[f] as usize] as usize,
@@ -194,6 +194,31 @@ impl ShareHistory {
                 since: since(f as i32).unwrap_or(Since::UNCHANGED),
             })
             .collect();
+        use crate::agents::companies::{shares, Companies};
+        let first = listed.len();
+        for (group, firm) in ctx
+            .world
+            .try_get::<Companies>()
+            .into_iter()
+            .flat_map(Companies::iter)
+        {
+            let Some(price) = shares::share_price(&ctx.world, r, group) else {
+                continue;
+            };
+            let node = ctx.world.get::<crate::agents::GroupTable>().node[group as usize];
+            listed.push(Listed {
+                facility: !group,
+                continent: nodes.continent[node as usize] as usize,
+                price,
+                shares: firm.shares,
+                since: Since::UNCHANGED,
+            });
+        }
+        // Negative keys in ascending order, followed by the facilities in their row order.
+        listed[first..].reverse();
+        if listed.len() != first {
+            listed.rotate_left(first);
+        }
         let quarter = Ring::closing_quarter(ctx.turn());
         self.observe(quarter, nodes.continent_count() as usize, &listed);
     }
@@ -244,8 +269,31 @@ impl ShareHistory {
         }
     }
 
-    pub(crate) fn valid_for(&self, facilities: usize, continents: usize) -> bool {
-        let in_table = |f: &i32| usize::try_from(*f).is_ok_and(|f| f < facilities);
+    pub(crate) fn valid_for(
+        &self,
+        world: &crate::WorldState,
+        facilities: usize,
+        continents: usize,
+    ) -> bool {
+        let valid_count = |f: i32, n: i64| {
+            if f < 0 {
+                n > 0
+            } else {
+                (0..=i64::from(i32::MAX)).contains(&n)
+            }
+        };
+        let in_table = |&f: &i32| {
+            if f >= 0 {
+                return (f as usize) < facilities;
+            }
+            let group = !f;
+            // A company can close between the quarter-end observation and the next save.
+            crate::agents::companies::shares::joint(world, group)
+                || world
+                    .try_get::<crate::agents::GroupTable>()
+                    .and_then(|t| t.kind.get(group as usize))
+                    == Some(&crate::agents::groups::KIND_CLOSED_COMPANY)
+        };
         self.index.len() <= continents
             && self
                 .index
@@ -257,10 +305,7 @@ impl ShareHistory {
                     && ring.valid()
                     && !ring.values.is_empty()
                     && ring.values.iter().all(|&p| p > 0)
-                    && self
-                        .shares
-                        .get(f)
-                        .is_some_and(|n| (0..=i64::from(i32::MAX)).contains(n))
+                    && self.shares.get(f).is_some_and(|&n| valid_count(*f, n))
             })
     }
 }
@@ -296,7 +341,7 @@ mod tests {
         );
         assert_eq!(ring.last_quarter(), Some(24));
         assert_eq!(history.index[0].values.len(), RING);
-        assert!(history.valid_for(4, 1));
+        assert!(history.valid_for(&crate::WorldState::default(), 4, 1));
     }
 
     #[test]

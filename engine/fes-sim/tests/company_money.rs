@@ -15,6 +15,7 @@ use fes_sim::agents::groups::{KIND_COMPANY, KIND_MERCHANT_ESTATE};
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::intermediation::partnership::Liability::Limited;
 use fes_sim::agents::intermediation::{Debt, DebtKind};
+use fes_sim::agents::investment::InvestmentSystem;
 use fes_sim::agents::production::upkeep::pass_on_dividends;
 use fes_sim::agents::research::RoyaltyYear;
 use fes_sim::agents::{
@@ -48,6 +49,61 @@ fn company(sim: &mut Simulation, coins: i64) -> (i32, usize) {
 
 fn cash(sim: &Simulation, group: i32) -> i64 {
     sim.world().get::<GroupTable>().cash[group as usize]
+}
+
+/// At the cap only expansions pay. The richer family can expand at most once,
+/// leaving any spare turns to the two companies seated here, in book order.
+fn levels(limit: i32, family_owns: bool, first_behind: bool) -> [i32; 3] {
+    use crate::era_founding::Town;
+    use fes_sim::agents::facilities::OWNER_NPC;
+    use std::sync::Arc;
+
+    let mut town = Town::new(&["bakery"; 3]);
+    town.ready_for("bakery", 0);
+    let seat = town.node;
+    let sim = &mut town.sim;
+    let family = families(sim)
+        .find(|&g| cash(sim, g) > 0)
+        .expect("the town's rich investor");
+    let companies = [(); 2].map(|_| plant(sim, seat, Plant::default()));
+    for id in companies {
+        fund(sim, id as usize, 100_000_000);
+    }
+    let ctx = sim.context_mut();
+    let config = &mut Arc::make_mut(&mut ctx.services.database).config;
+    config.investment_projects_per_node = limit;
+    config.investment_max_per_node = 3;
+    config.facility_max_level = 2;
+    config.facility_value.fill(100);
+    config.facility_upkeep.fill(0);
+    entry_mut(&mut ctx.world, companies[0]).behind = first_behind;
+    let shops = ctx.world.get_mut::<FacilityTable>();
+    let rows: Vec<_> = (0..shops.count()).filter(|&i| shops.level[i] > 0).collect();
+    assert_eq!(rows.len(), 3);
+    let owners = [
+        if family_owns { family } else { -1 },
+        companies[0],
+        companies[1],
+    ];
+    for (&row, owner) in rows.iter().zip(owners) {
+        shops.owner[row] = OWNER_NPC;
+        shops.group[row] = owner;
+    }
+    assert!(town.run(&mut InvestmentSystem::default()).is_empty());
+    [0, 1, 2].map(|i| town.table().level[rows[i]])
+}
+
+#[test]
+fn a_founded_company_invests_though_a_richer_group_is_there() {
+    assert_eq!(levels(1, false, false), [1, 2, 1]);
+    assert_eq!(levels(1, false, true), [1, 1, 2]);
+}
+
+#[test]
+fn the_place_carries_out_no_more_projects_than_its_limit() {
+    assert_eq!(levels(1, true, false), [2, 1, 1]);
+    assert_eq!(levels(2, true, false), [2, 2, 1]);
+    assert_eq!(levels(3, true, false), [2, 2, 2]);
 }
 
 /// The level above which the group entrusts coins, and what it offers for bonds.

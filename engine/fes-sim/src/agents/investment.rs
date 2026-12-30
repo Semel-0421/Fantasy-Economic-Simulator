@@ -1,11 +1,14 @@
 //! `agents.investment` (C# `InvestmentSystem`, `FacilityExpansion`, `FacilityRepurpose` in
 //! `FacilityInvestment.cs`, DEC-080, DEC-097, DEC-125, DEC-128, DEC-135): once a year the richest
 //! group that may act at each node takes the projects paying back fastest, an expansion, a change of
-//! use or a new facility, raising corporate bonds for what its own money lacks. Then the families
+//! use or a new facility, raising corporate bonds for what its own money lacks. Founded companies
+//! take any turns left in their own town, then the families
 //! that hold facilities there, seated in the town or elsewhere, extend or change their own.
+mod companies;
+
 use super::asset_prices::Refs;
 use super::bond_desk::{offered, raise, CompanyRooms};
-use super::companies::{is_founded, keeps_out};
+use super::companies::{is_founded, keeps_out, reserve_of};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::eras::founding::{best_start, method_turn, NewWorkshop, Start};
@@ -307,16 +310,18 @@ impl Investor<'_> {
         self.site(node, Cow::Owned(used))
     }
 
-    /// The town's investor takes its turn, then each family for what it holds here. What a family
-    /// did as the investor counts toward its limit.
+    /// The investor and the founded companies share the town's limit. What a family
+    /// did as the investor counts toward its own limit.
     fn invest_at(&mut self, node: i32, nation_node: i32) {
         if !is_land(self.nodes, node) {
             return;
         }
+        let companies = self.companies_at(node);
         let limit = self.db.config.investment_projects_per_node;
         let investors: Vec<i32> = (0..limit)
             .map_while(|_| self.invest(node, nation_node))
             .collect();
+        self.invest_companies(node, &companies, limit - investors.len() as i32);
         for family in self.families_at(node) {
             let done = investors.iter().filter(|&&g| g == family).count() as i32;
             self.improve_own(family, node, limit - done);
@@ -389,7 +394,12 @@ impl Investor<'_> {
         let config = &db.config;
         // Keeps back what staking the node's family could take; corporate bonds may add to it (DEC-097).
         let groups = self.world.get::<GroupTable>();
-        let own = groups.cash[g] - config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize];
+        let reserve = if is_founded(self.world, group) {
+            reserve_of(self.world, config, group)
+        } else {
+            config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
+        };
+        let own = groups.cash[g] - reserve;
         let purses = self.world.get::<PurseState>();
         let nation = purses.node_float[groups.node[g] as usize];
         let mut cash = own;

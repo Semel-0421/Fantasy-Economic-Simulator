@@ -22,6 +22,8 @@ export const playerCommandSchema = tag({
   RepurposeFacility: obj({ facility: num, def_key: str }),
   JoinGuild: obj({ guild: num }),
   MoveGuildHallCargo: obj({ guild: num, good: num, quantity: num, to_hall: bool }),
+  ShowGoods: obj({ good: num, quantity: num }),
+  TakeBackTreasure: obj({ good: num, quantity: num }),
   BuyPlot: null,
   SellPlot: null,
   BuyLicense: obj({ good: num }),
@@ -111,6 +113,7 @@ export const simEventSchema = tag({
   FacilityRepurposed: obj({ facility: num, def_index: num }),
   FinancialEventEnded: obj({ nation: num, kind: num, turn: num }),
   FinancialEventStarted: obj({ nation: num, kind: num, turn: num }),
+  GoodsShown: obj({ node: num, good: num, quantity: num, counted: num, turn: num }),
   GoodsTraded: goodsTraded,
   /** A fund could not pay a redemption in full; one event a fund and week for the households. */
   FundRedemptionShort: obj({ bank: num, households: bool, units_asked: num, units_paid: num, turn: num }),

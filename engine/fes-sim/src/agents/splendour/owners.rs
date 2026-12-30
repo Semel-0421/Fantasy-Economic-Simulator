@@ -1,7 +1,7 @@
 //! What the owner of a private firm spends to be seen (splendour design SR4, SB1): once a quarter a
 //! part of the coins beyond a year of the firm's costs.
 use super::ladder::has_owner;
-use super::{Host, Splendour, MOST};
+use super::{shows_are_sound, Host, Splendour, MOST};
 use crate::agents::bank_npc::borrower_account;
 use crate::agents::intermediation::tax_books::account_currency;
 use crate::agents::requests::{poster_for_request_id, Poster};
@@ -71,6 +71,13 @@ impl System for OwnerSystem {
     /// With the houses, and by its name after them.
     fn order(&self) -> i32 {
         crate::agents::nobles::ORDER
+    }
+
+    fn on_loaded(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        let is_sound = shows_are_sound(&ctx.world, &ctx.services);
+        is_sound
+            .then_some(())
+            .ok_or_else(|| SimError::Invalid("invalid saved goods on show".into()))
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {

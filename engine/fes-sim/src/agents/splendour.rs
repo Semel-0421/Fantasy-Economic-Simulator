@@ -1,6 +1,7 @@
 //! `agents.splendour`: how much fine goods and treasure each host shows (splendour design 8.1).
 //! What was bought counts in full in its week and then fades; a quarter closes on the mean of its
 //! weeks.
+use super::cargo::CargoTable;
 use super::columns::{read_col, read_list, write_col, Elem};
 use super::groups::GroupTable;
 use super::regional_guilds::names::is_named;
@@ -309,12 +310,39 @@ fn treasure_part(world: &WorldState, services: &Services, host: Host) -> i64 {
             kept(Holder::Noble(node)) + crown
         }
         Host::Place(node) => kept(Holder::Households(node)),
-        Host::Owner(_) | Host::Player(_) => return 0,
+        Host::Player(nation) => on_show_worth(world, services, nation),
+        Host::Owner(_) => return 0,
     };
     nearest(
         worth * i128::from(db.config.splendour.treasure_permille),
         1000,
     )
+}
+
+/// What the player has on show in a nation, at base prices.
+fn on_show_worth(world: &WorldState, services: &Services, nation: i32) -> i128 {
+    let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let price = |good| i128::from(services.database.good(GoodId(good)).base_price);
+    let shown = world.get::<CargoTable>().on_show();
+    let here = shown.filter(|&(place, ..)| banks.nation_of(nodes, place) == nation);
+    here.map(|(_, good, units)| i128::from(units) * price(good))
+        .sum()
+}
+
+/// Whether treasure alone is on show, in cities and villages; asked after a load.
+fn shows_are_sound(world: &WorldState, services: &Services) -> bool {
+    let nodes = services.get::<NodeTable>();
+    let goods = &services.database.goods;
+    let is_treasure = |good: i32| {
+        let good = goods.get(good as usize);
+        good.is_some_and(|good| good.tags.has(GoodTags::TREASURE))
+    };
+    let mut shown = world.get::<CargoTable>().on_show();
+    shown.all(|(place, good, _)| {
+        place < nodes.count() as i32
+            && nodes.level_of(place) >= WorldLevel::City
+            && is_treasure(good)
+    })
 }
 
 /// The crown of the king whose house is at the node of a nation.

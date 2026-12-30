@@ -5,7 +5,7 @@ use super::asset_prices::{
 };
 use super::bank_npc::merchant_borrower;
 use super::banks::{BankState, LoanTable};
-use super::cargo::{guild_hall_city, warehouse_holder, CargoTable, PLAYER_CART};
+use super::cargo::{kept_at, warehouse_holder, CargoTable, PLAYER_CART};
 use super::facilities::{FacilityTable, OWNER_PLAYER};
 use super::land::LandState;
 use super::loans::NpcLoanTable;
@@ -59,8 +59,8 @@ pub(crate) fn merchant_loan(world: &WorldState, nodes: &NodeTable, row: i32) -> 
 }
 
 /// C# `CollateralValue`: national deposits, private ones beyond their bank's short margin, player
-/// facilities and their warehouses, the cart, the ship, guild-hall goods, shares, land and venture
-/// shares.
+/// facilities and their warehouses, the cart, the ship, goods in guild halls and on show, shares,
+/// land and venture shares.
 pub fn collateral_value(world: &WorldState, r: Refs, continent: i32) -> i64 {
     collateral_without_assets(world, r, continent) + asset_value(world, r, continent)
 }
@@ -107,11 +107,11 @@ pub fn collateral_without_assets(world: &WorldState, r: Refs, continent: i32) ->
     }
     let cargo = world.get::<CargoTable>().probed(world.probe());
     for holder in cargo.collect_holders() {
-        let Some(city) = guild_hall_city(holder) else {
+        let Some(place) = kept_at(holder) else {
             continue;
         };
-        let goods = cargo_value(world, r, holder, city);
-        value += convert(world, goods, r.nodes.continent[city as usize], continent);
+        let goods = cargo_value(world, r, holder, place);
+        value += convert(world, goods, r.nodes.continent[place as usize], continent);
     }
     value
 }

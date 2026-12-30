@@ -295,7 +295,8 @@ fn rest_of(
     let lacking = (0..bill.goods.len()).filter(|&i| site.got[i] < bill.needed(i, site.steps + 1));
     let cheapest = |i: usize| {
         let sources = sources(world, services, work.from, bill.goods[i].0);
-        sources.iter().map(Source::cost).min()
+        let on_offer = |s: &&Source| !lots((world, services.get()), builder.0, s, 1).is_empty();
+        sources.iter().filter(on_offer).map(Source::cost).min()
     };
     let is_dear = lacking.filter_map(cheapest).any(|cost| cost > purse);
     if is_dear || bill.can_step(site) {
@@ -336,6 +337,20 @@ impl Source {
     fn cost(&self) -> i64 {
         self.price + self.haul
     }
+}
+
+/// Up to `wanted` units that others than the `payer` offer there.
+fn lots(
+    (world, nodes): (&WorldState, &NodeTable),
+    payer: Account,
+    source: &Source,
+    wanted: i32,
+) -> Vec<LotFill> {
+    let currency = nodes.continent[source.market as usize];
+    let markets = world.get::<MarketStore>();
+    markets.quote_open_where(source.cell, payer, wanted, |owner| {
+        lot_owner_currency(world, nodes, owner) == Some(currency)
+    })
 }
 
 /// The cells a workshop of a place buys from, as far as price and haul stay under the cap.
@@ -468,13 +483,8 @@ impl<'a> SiteWeek<'a> {
         sources(self.world, self.services, self.place, good)
     }
 
-    /// Up to `wanted` units that others offer there.
     fn lots(&self, source: &Source, wanted: i32) -> Vec<LotFill> {
-        let currency = self.nodes.continent[source.market as usize];
-        let markets = self.world.get::<MarketStore>();
-        markets.quote_open_where(source.cell, self.payer, wanted, |owner| {
-            lot_owner_currency(self.world, self.nodes, owner) == Some(currency)
-        })
+        lots((self.world, self.nodes), self.payer, source, wanted)
     }
 
     /// How many of the `wanted` units of a good lie on the shelves it buys from.

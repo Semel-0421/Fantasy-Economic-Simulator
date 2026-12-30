@@ -337,7 +337,10 @@ pub(super) fn year(ctx: &mut SimContext, house: i32, rival: Option<i32>) {
     let (world, s, rules) = (&ctx.world, &ctx.services, &db.config.dispositions);
     let goal = Goal::of(world, s, (house, rival));
     let shows = goal.shows();
+    let above = above_keep(world, &db.config, house);
     if shows && waits_for_treasury(world, s, house) {
+        let aside = &mut ctx.world.get_mut::<LocalRule>().set_aside[house as usize];
+        *aside = (*aside).min(above);
         return;
     }
     let price = goal.next.as_ref().map(|next| next.price);
@@ -350,7 +353,7 @@ pub(super) fn year(ctx: &mut SimContext, house: i32, rival: Option<i32>) {
     } else {
         0
     };
-    let spare = above_keep(world, &db.config, house) - for_state;
+    let spare = above - for_state;
     let base = rules.work_permille[world.get::<Dispositions>().ruler(house) as usize];
     let pace = world.get::<Splendour>().row(Host::House(house)).pace;
     let share = saving_share(base, pace, shows);

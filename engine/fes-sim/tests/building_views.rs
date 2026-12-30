@@ -108,6 +108,8 @@ fn a_site_says_what_it_lacks_and_why_it_rests() {
     manor.spare(1_000_000);
     manor.week();
     assert_eq!(manor.site(), rests(Rest::Material));
+    manor.spare(0);
+    assert_eq!(manor.site(), rests(Rest::Material), "nothing to pay for");
     for good in BILL {
         manor.stock_of(good);
     }

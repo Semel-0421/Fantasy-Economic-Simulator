@@ -13,6 +13,7 @@ pub(crate) struct FreeLand<'a> {
     ground: TileGround<'a>,
     db: &'a GameDatabase,
     by_place: BTreeMap<i32, Vec<u32>>,
+    farms: BTreeSet<u32>,
 }
 
 impl<'a> FreeLand<'a> {
@@ -22,12 +23,41 @@ impl<'a> FreeLand<'a> {
         nation: i32,
         places: impl Fn(i32) -> bool,
     ) -> Option<Self> {
+        Self::collect((world, services), nation, places, false)
+    }
+
+    fn collect(
+        (world, services): (&WorldState, &'a Services),
+        nation: i32,
+        places: impl Fn(i32) -> bool,
+        state: bool,
+    ) -> Option<Self> {
         let ground = TileGround::of(services)?;
         let land = services.get::<SettlementLand>();
         let holder = ground.banks.nation_node(ground.nodes, nation);
         let works = world.get::<TileWorks>().iter();
         let works = works.filter(|w| w.kind.takes_a_tile());
-        let works = works.flat_map(|w| &w.tiles);
+        let mut farms = BTreeSet::new();
+        let closed: BTreeSet<_> = if state {
+            world
+                .get::<LandState>()
+                .closed
+                .iter()
+                .filter(|p| p.facility >= 0 && !p.reserved)
+                .map(|p| p.facility)
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        let works = works
+            .filter(|w| {
+                if w.kind == WorkKind::Farmland && closed.contains(&w.facility) {
+                    farms.extend(&w.tiles);
+                    return false;
+                }
+                true
+            })
+            .flat_map(|w| &w.tiles);
         let on_land =
             |p: &&StateProject| matches!(p.kind, kind::FARMLAND | kind::MINE | kind::CHECKPOINT);
         let projects = &world.get::<DevelopmentState>().projects;
@@ -59,6 +89,7 @@ impl<'a> FreeLand<'a> {
             ground,
             db: &services.database,
             by_place,
+            farms,
         })
     }
 
@@ -79,6 +110,9 @@ impl<'a> FreeLand<'a> {
 
     /// By the terrain tag of the type, not by its name (W18).
     fn fits(&self, def: &FacilityDef, place: i32, tile: u32) -> bool {
+        if self.farms.contains(&tile) && !is_farm(def) {
+            return false;
+        }
         let tiles = self.ground.tiles;
         let tag = |terrain: TileTerrain| self.db.tag_bit(terrain.name()).unwrap_or(0);
         let by_sea = tiles.land.as_ref().is_some_and(|l| l.shore[tile as usize]);
@@ -97,7 +131,17 @@ impl<'a> FreeLand<'a> {
 
 impl Planner<'_> {
     pub(super) fn free_land(&self, nation: i32) -> Option<FreeLand<'_>> {
-        FreeLand::of((self.world, self.services), nation, |_| true)
+        let mut free = FreeLand::collect((self.world, self.services), nation, |_| true, true)?;
+        let land = self.new_land();
+        free.by_place.retain(|&place, tiles| {
+            let count = self.count[place as usize];
+            if !land.has_room(place, count, false) {
+                tiles.retain(|t| free.farms.contains(t));
+                return !tiles.is_empty() && land.has_room(place, count, true);
+            }
+            true
+        });
+        Some(free)
     }
 
     /// A harbour is built on the tile of its port.
@@ -190,11 +234,12 @@ impl Planner<'_> {
         self.ground.is_none() || can_supply(self.world, self.services, place, kind)
     }
 
-    pub(super) fn finish_work(&mut self, p: &StateProject) {
+    pub(super) fn finish_work(&mut self, p: &StateProject, facility: Option<usize>) {
         if self.ground.is_some() {
             let (works, roads) = self.world.get2_mut::<TileWorks, TileRoads>();
             if let Some(at) = works.find_begun(|work| p.is_of(work)) {
                 works.finish(at, roads);
+                works.get_mut(at).facility = facility.map_or(-1, |f| f as i32);
             }
         }
         if let Some(kind) = p.building() {
@@ -205,6 +250,9 @@ impl Planner<'_> {
 
     /// A site under way is only given up by `agents.sites`, with its orders.
     pub(super) fn give_up_work(&mut self, p: &StateProject) {
+        if p.kind == kind::FARMLAND {
+            plots::hold_farm(self.world, p.node, &p.tiles, false);
+        }
         if self.ground.is_some() {
             let turn = self.turn;
             let works = self.world.get_mut::<TileWorks>();

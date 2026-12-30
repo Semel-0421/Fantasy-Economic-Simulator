@@ -57,7 +57,8 @@ saved_record!(
         owner: i32,
         week: i32,
         lots: Vec<LotKey>,
-        claims: Vec<EstateClaim>,
+        claims: Vec<EstateClaim>;
+        plots: Vec<i32>
     }
 );
 
@@ -84,11 +85,43 @@ saved_record!(
     }
 );
 
+/// Lot keys keep their old encoding. A sale without a cell names the plot and its batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sold {
+    Lot { cell: i32, sequence: u64 },
+    Plot { facility: i32, week: i32 },
+}
+
+impl Wire for Sold {
+    fn write(&self, w: &mut Writer) {
+        match *self {
+            Self::Lot { cell, sequence } => (cell, sequence).write(w),
+            Self::Plot { facility, week } => {
+                (-1i32).write(w);
+                (facility, week).write(w);
+            }
+        }
+    }
+
+    fn read(r: &mut Reader) -> Result<Self, IoError> {
+        match i32::read(r)? {
+            -1 => Ok(Self::Plot {
+                facility: i32::read(r)?,
+                week: i32::read(r)?,
+            }),
+            cell if cell >= 0 => Ok(Self::Lot {
+                cell,
+                sequence: u64::read(r)?,
+            }),
+            _ => Err(IoError::InvalidLength),
+        }
+    }
+}
+
 saved_record!(
     /// Coins a sale brought since the last payout: `net` of the price `value`.
     Receipt {
-        cell: i32,
-        sequence: u64,
+        sold: Sold,
         units: i32,
         value: i64,
         net: i64,
@@ -124,6 +157,57 @@ impl ClientGoods {
     }
 }
 
+pub(crate) fn plot_batch(world: &WorldState, to: Account) -> Option<(i32, i32)> {
+    let Account::Group(group) = to else {
+        return None;
+    };
+    let estates = &world.try_get::<ContractTable>()?.exits.estates;
+    let row = estates.merchant_of(group)?;
+    Some((row, estates[&row].batches.last()?.week))
+}
+
+pub(crate) fn inherit_plots(world: &mut WorldState, row: i32, plots: Vec<i32>) {
+    estate_mut(world, row)
+        .batches
+        .last_mut()
+        .expect("an open batch")
+        .plots
+        .extend(plots);
+}
+
+pub(crate) fn plot_sold(world: &mut WorldState, p: crate::agents::land::ClosedPlot, price: i64) {
+    if p.estate_week < 0 {
+        return;
+    }
+    let (row, _) = plot_batch(world, p.owner).expect("a plot held by an estate");
+    let week = p.estate_week;
+    let batch = estate_mut(world, row)
+        .batches
+        .iter_mut()
+        .find(|b| b.week == week)
+        .expect("a plot's batch");
+    let i = batch
+        .plots
+        .iter()
+        .position(|&f| f == p.facility)
+        .expect("a plot of that batch");
+    batch.plots.remove(i);
+    let sold = Sold::Plot {
+        facility: p.facility,
+        week,
+    };
+    note_receipt(
+        world,
+        p.owner,
+        Receipt {
+            sold,
+            units: 0,
+            value: price,
+            net: price,
+        },
+    );
+}
+
 impl Wire for PayRank {
     fn write(&self, writer: &mut Writer) {
         (*self as u8).write(writer);
@@ -139,8 +223,10 @@ impl Wire for PayRank {
 impl From<PaidLot> for Receipt {
     fn from(lot: PaidLot) -> Self {
         Self {
-            cell: lot.cell as i32,
-            sequence: lot.sequence,
+            sold: Sold::Lot {
+                cell: lot.cell as i32,
+                sequence: lot.sequence,
+            },
             units: lot.units,
             value: lot.value,
             net: lot.net,
@@ -152,16 +238,21 @@ impl Receipt {
     /// A sale in another currency: what it brought in the estate's.
     pub(crate) fn converted((cell, sequence): (usize, u64), units: i32, net: i64) -> Self {
         Self {
-            cell: cell as i32,
-            sequence,
+            sold: Sold::Lot {
+                cell: cell as i32,
+                sequence,
+            },
             units,
             value: net,
             net,
         }
     }
 
-    fn lot(&self) -> LotKey {
-        (self.cell, self.sequence)
+    fn lot(&self) -> Option<LotKey> {
+        match self.sold {
+            Sold::Lot { cell, sequence } => Some((cell, sequence)),
+            Sold::Plot { .. } => None,
+        }
     }
 
     /// `units` of it, whose `price` waits.
@@ -317,7 +408,10 @@ impl MerchantEstate {
     fn holds_goods(&self) -> bool {
         !self.stored.is_empty()
             || !self.client.is_empty()
-            || self.batches.iter().any(|batch| !batch.lots.is_empty())
+            || self
+                .batches
+                .iter()
+                .any(|batch| !batch.lots.is_empty() || !batch.plots.is_empty())
     }
 
     /// Who may still get coins or goods from it.
@@ -387,10 +481,15 @@ impl MerchantEstate {
                 .iter()
                 .all(|held| self.batches.iter().any(|batch| batch.week == held.batch))
             && self.receipts.iter().all(|receipt| {
-                lots.contains(&receipt.lot())
-                    && receipt.units >= 0
-                    && receipt.net >= 0
-                    && receipt.value >= receipt.net
+                let known = match receipt.sold {
+                    Sold::Lot { cell, sequence } => lots.contains(&(cell, sequence)),
+                    Sold::Plot { facility, week } => {
+                        receipt.units == 0
+                            && facility >= -1
+                            && self.batches.iter().any(|b| b.week == week)
+                    }
+                };
+                known && receipt.units >= 0 && receipt.net >= 0 && receipt.value >= receipt.net
             })
     }
 }
@@ -403,6 +502,20 @@ pub struct Estates {
 }
 
 impl Estates {
+    /// Appended to the contract books after the tax parts, in the same order as the batches.
+    pub(crate) fn write_plots(&self, w: &mut Writer) {
+        for batch in self.by_row.values().flat_map(|e| &e.batches) {
+            batch.plots.write(w);
+        }
+    }
+
+    pub(crate) fn read_plots(&mut self, r: &mut Reader) -> Result<(), IoError> {
+        for batch in self.by_row.values_mut().flat_map(|e| &mut e.batches) {
+            batch.plots = Vec::<i32>::read(r)?;
+        }
+        Ok(())
+    }
+
     /// A row's estate keeps the group it was opened with.
     fn put(&mut self, row: i32, estate: MerchantEstate) {
         self.row_of.insert(estate.group, row);
@@ -545,8 +658,10 @@ pub(crate) fn open_batch(ctx: &mut SimContext, row: i32) -> i32 {
             week,
             lots: Vec::new(),
             claims: Vec::new(),
+            plots: Vec::new(),
         });
     }
+    crate::agents::plots::pass_on(world, Account::Merchant(row), Account::Group(group));
     group
 }
 
@@ -618,6 +733,13 @@ pub(crate) fn inherit_claims(world: &mut WorldState, row: i32, claims: Vec<Estat
 /// The goods of a closed company join the same batch: its shelf lots, and what lies elsewhere in
 /// its name waits for a shelf near there.
 pub(crate) fn inherit_goods(ctx: &mut SimContext, company: i32, row: i32) {
+    crate::agents::research::houses_ended(&mut ctx.world, company);
+    let group = estate(&ctx.world, row).expect("an open estate").group;
+    crate::agents::plots::pass_on(
+        &mut ctx.world,
+        Account::Group(company),
+        Account::Group(group),
+    );
     let mut estate = take_estate(&mut ctx.world, row);
     let nodes = ctx.services.get::<NodeTable>();
     let currency_of = |ctx: &SimContext, group: i32| {

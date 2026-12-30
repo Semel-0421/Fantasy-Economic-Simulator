@@ -161,6 +161,8 @@ pub(crate) fn close_facility(desk: &mut Desk, f: usize) {
     }
     // The cash is paid out: nothing is left for the write-off to share.
     desk.write_off_facility(f, heir, (0, 0), heir);
+    let node = desk.world.get::<FacilityTable>().node[f];
+    crate::agents::plots::plot_closed(desk.world, node, heir, f as i32);
     desk.events.publish(FacilityClosed {
         facility: f as i32,
         turn: desk.turn,

@@ -146,6 +146,7 @@ mod pipeline;
 mod player_commands;
 mod player_commands_b;
 mod player_resale;
+mod plots;
 mod policy_commands;
 mod poor_chest;
 mod prehistory;

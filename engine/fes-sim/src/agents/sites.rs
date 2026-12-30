@@ -312,6 +312,9 @@ fn give_up(ctx: &mut SimContext, at: usize) {
     let works = ctx.world.get_mut::<TileWorks>();
     let work = works.get(at).clone();
     works.give_up(at);
+    if work.kind == WorkKind::Farmland {
+        super::plots::hold_farm(&mut ctx.world, work.from, &work.tiles, false);
+    }
     orders::withdraw(ctx, work.site.as_ref().expect("an open site").id);
     let projects = &mut ctx.world.get_mut::<DevelopmentState>().projects;
     projects.retain(|project| project.done_turn < 0 || !project.is_of(&work));

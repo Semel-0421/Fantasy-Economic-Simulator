@@ -638,6 +638,7 @@ pub(crate) fn before_late_weeks(sim: &Simulation) -> Vec<u8> {
     let table = sim.world().get::<ContractTable>();
     table.write_late_weeks(&mut tail);
     table.company_tax.write_parts(&mut tail);
+    table.exits.estates.write_plots(&mut tail);
     let kept = section.bytes.len() - tail.into_inner().len();
     section.bytes.truncate(kept);
     section.version = BEFORE_LATE_WEEKS;

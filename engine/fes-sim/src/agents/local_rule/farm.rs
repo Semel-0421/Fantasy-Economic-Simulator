@@ -84,7 +84,7 @@ impl<'a> FarmLand<'a> {
             .iter()
             .any(|p| p.kind == project_kind::FARMLAND && p.node == self.place);
         if is_planned
-            || !self.land.has_room(self.place, self.facilities())
+            || !self.land.has_room(self.place, self.facilities(), false)
             || !can_supply(world, services, self.place, WorkKind::Farmland)
         {
             return None;
@@ -178,6 +178,7 @@ impl<'a> FarmLand<'a> {
 
     fn opening_with(&self, def: i32, method: Method, first: FirstCosts) -> Opening {
         Opening {
+            plot: None,
             node: self.place,
             def,
             method,
@@ -229,6 +230,7 @@ pub fn open_farm(ctx: &mut SimContext, house: i32, tile: u32, def: i32) -> Optio
     works.finish(at, roads);
     let f = opening.open((&mut ctx.world, &mut ctx.events), &ctx.services, turn);
     let facility = f as i32;
+    ctx.world.get_mut::<TileWorks>().get_mut(at).facility = facility;
     let shares = outstanding(&ctx.world, &db.config, ShareIssuer::Facility(facility));
     let part = permille(shares, db.config.dispositions.farm_share_permille) as i32;
     let table = ctx.world.get_mut::<ShareTable>();

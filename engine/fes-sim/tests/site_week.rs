@@ -728,7 +728,7 @@ fn an_open_work_of_version_1_ends_in_its_week() {
         .iter_mut()
         .find(|s| s.key == "world.works")
         .unwrap();
-    assert_eq!(section.version, 2);
+    assert_eq!(section.version, 3);
     (section.version, section.bytes) = (1, version_1(&yard.sim));
     let (db, map) = load(free_data_dir());
     let sim = Simulation::load(db, map, &write_save(&header, &sections)).expect("load");

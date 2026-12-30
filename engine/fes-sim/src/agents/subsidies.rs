@@ -357,6 +357,15 @@ impl Opener<'_> {
             first,
         } = self.site(policy.nation, def, facility_cash + most_group_cash)?;
         let nation_node = self.banks.nation_node(self.nodes, policy.nation);
+        let payer = Account::BankReserve(policy.nation);
+        take_plot(
+            self.world,
+            (self.nodes, config),
+            plot,
+            site,
+            payer,
+            TransferKind::Purchase,
+        )?;
         let existing = self.existing_producer(policy.nation, def.index);
         let new_family = family_at_node(self.world, site) < 0;
         let groups = self.world.get_mut::<GroupTable>();
@@ -386,7 +395,6 @@ impl Opener<'_> {
         self.world.get_mut::<FacilityTable>().group[id] = group;
         // The state stakes each group that is new with it, the guild of its trade too.
         let end = self.world.get::<GroupTable>().count();
-        let payer = Account::BankReserve(policy.nation);
         for id in before..end {
             let kind = self.world.get::<GroupTable>().kind[id] as usize;
             transfer(
@@ -397,7 +405,6 @@ impl Opener<'_> {
                 TransferKind::Subsidy,
             );
         }
-        take_plot(self.world, plot, site, payer, TransferKind::Purchase);
         transfer(
             self.world,
             payer,

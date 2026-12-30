@@ -308,9 +308,10 @@ pub(super) fn owners_choose(ctx: &mut SimContext) {
         });
         if let Some((site, project)) = found {
             let slot = match site {
-                Site::Idle(slot) => slot,
-                Site::New(house) => house.build(&mut ctx.world, turn),
+                Site::Idle(slot) => Some(slot),
+                Site::New(house) => house.build(ctx),
             };
+            let Some(slot) = slot else { continue };
             let houses = &mut ctx.world.get_mut::<Research>().houses.rows;
             let house = houses.get_mut(&(group, slot));
             house.expect("the house of the project").project = Some(project);

@@ -5,7 +5,7 @@ pub(crate) mod samples;
 use super::buildings;
 use super::development::{DevelopmentState, StateProject};
 use super::places::project_kind;
-use super::NobleState;
+use super::{FacilityTable, LandState, NobleState};
 use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::world::tiles::FULL_PAVING;
@@ -111,19 +111,25 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         let what = "A chest for the poor stands at no purse.";
         return Err(SimError::Invalid(what.into()));
     }
+    let land = ctx.world.get::<LandState>();
+    let wrong = || SimError::Invalid("Saved works do not fit the tiles.".into());
     let Some(ground) = TileGround::of(&ctx.services) else {
+        if land.closed.iter().any(|p| p.reserved) || land.redeveloped.iter().any(|&n| n != 0) {
+            return Err(wrong());
+        }
         return Ok(());
     };
     let works = ctx.world.get::<TileWorks>();
     let development = ctx.world.get::<DevelopmentState>();
-    let fits = works.fits(ground, ctx.world.get::<TileRoads>())
-        && levels_fit(works, development)
+    let renewing =
+        renewals(works, development, land, ctx.world.get::<FacilityTable>()).ok_or_else(wrong)?;
+    let fits = works.fits_renewing(ground, ctx.world.get::<TileRoads>(), &renewing)
+        && levels_fit(works, development, land)
         && projects_fit(works, development, ground.tiles.terrain.len())
         && houses_fit(works, ctx.world.get::<NobleState>(), ground.nodes)
         && buildings::fit(works, &ctx.services)
         && sites_fit(works, &ctx.services, &ground);
-    fits.then_some(())
-        .ok_or_else(|| SimError::Invalid("Saved works do not fit the tiles.".into()))
+    fits.then_some(()).ok_or_else(wrong)
 }
 
 /// Each site keeps count of the goods of its bill and pays the households of a settlement. A
@@ -144,10 +150,58 @@ fn sites_fit(works: &TileWorks, services: &Services, ground: &TileGround) -> boo
     })
 }
 
-fn levels_fit(works: &TileWorks, development: &DevelopmentState) -> bool {
+/// Only an actual replacement project may share a tile with its closed farm.
+fn renewals(
+    works: &TileWorks,
+    development: &DevelopmentState,
+    land: &LandState,
+    table: &FacilityTable,
+) -> Option<BTreeSet<i32>> {
+    let mut seen = BTreeSet::new();
+    let mut reserved = 0;
+    let mut begun = BTreeSet::new();
+    for w in works.iter().filter(|w| w.facility >= 0) {
+        let f = w.facility as usize;
+        if !seen.insert(w.facility) || *table.node.get(f)? != w.from {
+            return None;
+        }
+        let closed = land.closed.iter().find(|p| p.facility == w.facility);
+        if closed.is_some() != (table.level[f] == 0) {
+            return None;
+        }
+        let Some(plot) = closed else { continue };
+        let mut next = development.projects.iter().filter(|p| {
+            p.tiles == w.tiles
+                && matches!(
+                    p.kind,
+                    project_kind::FARMLAND | project_kind::MINE | project_kind::CHECKPOINT
+                )
+        });
+        let project = next.next();
+        if next.next().is_some() || plot.reserved != project.is_some() {
+            return None;
+        }
+        if let Some(p) = project {
+            if w.kind != WorkKind::Farmland || p.kind != project_kind::FARMLAND || w.from != p.node
+            {
+                return None;
+            }
+            reserved += 1;
+            if p.done_turn >= 0 {
+                begun.insert(w.facility);
+            }
+        }
+    }
+    (reserved == land.closed.iter().filter(|p| p.reserved).count()).then_some(begun)
+}
+
+fn levels_fit(works: &TileWorks, development: &DevelopmentState, plots: &LandState) -> bool {
     let levels = development.land_level.iter().zip(&development.harbor_level);
     (0..).zip(levels).all(|(place, (&land, &harbour))| {
-        works.level(place, WorkKind::is_on_land) == land
+        works
+            .level(place, WorkKind::is_on_land)
+            .checked_add(plots.redeveloped[place as usize])
+            == Some(land)
             && works.level(place, |kind| kind == WorkKind::Harbour) == harbour
     })
 }

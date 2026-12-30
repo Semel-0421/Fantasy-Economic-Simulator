@@ -193,6 +193,14 @@ fn it_closes_in_the_week_of_the_tax() {
     assert_eq!(p.table().level[f], 0);
     assert_eq!((p.table().due[f], p.table().closed[f]), (52, 52));
     assert_eq!(p.table().repurposable[f], 0);
+    let world = p.sim.world();
+    let plot = world
+        .get::<fes_sim::agents::LandState>()
+        .closed
+        .iter()
+        .find(|p| p.facility == f as i32)
+        .unwrap();
+    assert_eq!(plot.owner, p.builders());
     assert_eq!(closing(&p, f), Closing::NotDue);
 }
 

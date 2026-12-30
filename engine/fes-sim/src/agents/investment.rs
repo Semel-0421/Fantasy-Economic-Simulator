@@ -898,13 +898,13 @@ pub(crate) fn found_facility(
     }
     let config = &db.config;
     let payer = Account::Group(group);
+    let kind = TransferKind::Construction;
+    let for_plot = take_plot(world, (services.get(), config), plot, node, payer, kind)?;
     if family_at_node(world, node) < 0 {
         stake_family(world, config, node, payer);
     }
     let tier = db.facilities[project.def_index as usize].tier as usize;
     let start = config.facility_start_cash[tier];
-    let kind = TransferKind::Construction;
-    let for_plot = take_plot(world, plot, node, payer, kind);
     let building = project.cost - start;
     let paid = transfer(world, payer, Account::Households(node), building, kind);
     let turn = world.get::<crate::SimClock>().turn;

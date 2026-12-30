@@ -234,8 +234,8 @@ pub fn group_ended(world: &mut WorldState, group: i32) {
 
 /// A company that stops closes its houses; its rights stay with it.
 pub(crate) fn houses_ended(world: &mut WorldState, group: i32) {
-    if let Some(research) = world.try_get_mut::<Research>() {
-        research.houses.rows.retain(|&(owner, _), _| owner != group);
+    if world.try_get::<Research>().is_some() {
+        ResearchHouses::close_where(world, |_, owner, _| owner == group);
     }
 }
 

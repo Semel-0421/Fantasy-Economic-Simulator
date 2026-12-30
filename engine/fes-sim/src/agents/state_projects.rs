@@ -13,6 +13,7 @@ use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::land::LandState;
 use super::money_ledger::{family_at_node, state_excess};
 use super::places::{add_prices, allowed, is_land, project_kind as kind, state_enterprise_of};
+use super::plots;
 use super::production::first_costs::FirstCosts;
 use super::purses::PurseState;
 use super::research::{may_found, Research};
@@ -258,10 +259,7 @@ impl Planner<'_> {
             let farm = (self.necessity_gap_permille(nation) > 0)
                 .then(|| self.site(kind::FARMLAND, nation));
             if let Some(farm) = farm.filter(|p| p.node >= 0) {
-                self.world
-                    .get_mut::<DevelopmentState>()
-                    .projects
-                    .insert(slot, farm);
+                self.reserve(slot, farm);
             }
             return;
         }
@@ -298,10 +296,7 @@ impl Planner<'_> {
             budget -= cost;
             project.nation = nation;
             project.done_turn = -1;
-            self.world
-                .get_mut::<DevelopmentState>()
-                .projects
-                .push(project);
+            self.reserve(self.development().projects.len(), project);
         }
     }
 
@@ -387,6 +382,16 @@ impl Planner<'_> {
             .map(|&n| households.spent_year[n as usize])
             .sum();
         self.development().imports[nation as usize] * 1000 / spent.max(1)
+    }
+
+    fn reserve(&mut self, at: usize, project: StateProject) {
+        if project.kind == kind::FARMLAND {
+            plots::hold_farm(self.world, project.node, &project.tiles, true);
+        }
+        self.world
+            .get_mut::<DevelopmentState>()
+            .projects
+            .insert(at, project);
     }
 
     fn site(&self, kind: u8, nation: i32) -> StateProject {
@@ -520,7 +525,7 @@ impl Planner<'_> {
             if self.nodes.level[n] <= WorldLevel::Nation as u8
                 || !is_land(self.nodes, node)
                 || self.underway(kind, node, -1)
-                || !self.new_land().has_room(node, self.count[n])
+                || (free.is_none() && !self.new_land().has_room(node, self.count[n], false))
             {
                 continue;
             }
@@ -679,18 +684,13 @@ impl Planner<'_> {
                 i += 1;
                 continue;
             }
-            let opening = opens_facility.then(|| self.opening(&p));
-            // One whose seed or right cannot be bought or paid for waits and tries again next week.
-            if matches!(opening, Some(None)) {
+            let facility = opens_facility.then(|| self.open_facility(&p)).flatten();
+            if opens_facility && facility.is_none() {
                 i += 1;
                 continue;
             }
             self.world.get_mut::<DevelopmentState>().projects.remove(i);
-            self.finish_work(&p);
-            // It was quoted this turn and nothing has traded since.
-            if let Some(opening) = opening.flatten() {
-                opening.open((self.world, self.events), self.services, self.turn);
-            }
+            self.finish_work(&p, facility);
             match p.kind {
                 kind::FARMLAND | kind::MINE => {}
                 kind::HARBOR => {
@@ -708,6 +708,22 @@ impl Planner<'_> {
         }
     }
 
+    /// Leave the site waiting if any part of the quote can no longer be paid.
+    fn open_facility(&mut self, p: &StateProject) -> Option<usize> {
+        let opening = self.opening(p)?;
+        if let Some(plot) = opening.plot {
+            plots::take_plot(
+                self.world,
+                (self.nodes, &self.db.config),
+                plot,
+                p.node,
+                opening.payer,
+                opening.kind,
+            )?;
+        }
+        Some(opening.open((self.world, self.events), self.services, self.turn))
+    }
+
     /// How the project's facility opens; `None` while its seed or its right cannot be bought or the
     /// reserve cannot pay them with the start cash and the family's stake (user rules 2026-12-22 and
     /// 2026-12-26; waiting decided by the lead, rework 1). A method later than the type's first is
@@ -716,7 +732,17 @@ impl Planner<'_> {
         let groups = self.world.get::<GroupTable>();
         let state = state_enterprise_of(groups, self.banks.nation_node(self.nodes, p.nation));
         let def = &self.db.facilities[p.def_index as usize];
+        let plot = match plots::farm_plot(self.world, p.node, &p.tiles) {
+            Some(at) => Some(self.world.get::<LandState>().at_plot(
+                self.world,
+                (self.nodes, &self.db.config),
+                at,
+                Account::BankReserve(p.nation),
+            )?),
+            None => None,
+        };
         let opening = |(method, first)| Opening {
+            plot,
             node: p.node,
             def: p.def_index,
             method,
@@ -732,7 +758,7 @@ impl Planner<'_> {
                 state_excess(self.world, self.nodes, self.banks, config, p.nation) >= coins
             } else {
                 let reserve = self.world.get::<BankState>().reserve[p.nation as usize];
-                first.total() == 0 || reserve >= coins
+                (plot.is_none() && first.total() == 0) || reserve >= coins
             }
         });
         start.map(opening)

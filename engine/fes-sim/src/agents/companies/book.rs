@@ -75,7 +75,6 @@ impl Companies {
             .map(|(&group, company)| (group, company))
     }
 
-    #[cfg(feature = "testing")]
     pub(crate) fn insert(&mut self, group: i32, company: Company) {
         self.entries.insert(group, company);
     }
@@ -109,6 +108,18 @@ fn kind_of(groups: &GroupTable, holder: Account) -> Option<u8> {
 }
 
 impl Company {
+    pub(crate) fn open(kind: CompanyKind, members: Vec<Member>) -> Company {
+        Company {
+            kind,
+            form: StakeForm::Closed,
+            state: CompanyState::Open,
+            since: -1,
+            behind: false,
+            shares: 0,
+            members,
+        }
+    }
+
     fn fits_row(&self, groups: &GroupTable, group: i32) -> bool {
         let kind = match self.state {
             CompanyState::Open => KIND_COMPANY,

@@ -3,7 +3,7 @@
 //! of a turn rebuilds them, later askers draw down what is left (see `plan4-audit.md`).
 use super::asset_prices::facility_value;
 use super::bond_buyer::{fund_buyers, purse_buyers, Buyer};
-use super::companies::{keeps_out, reserve_of};
+use super::companies::{debt_share, keeps_out, reserve_of};
 use super::credit::{BondOffers, BondTable};
 use super::credit_system::BOND_PLAYER_HOLDER;
 use super::facilities::{FacilityTable, OWNER_NPC};
@@ -695,8 +695,14 @@ fn raise_as(
 }
 
 /// C# `BondDesk.CompanyRoom`: how far a company may still borrow on its facilities.
-pub fn company_room(config: &SimulationConfig, facilities_value: i64, debt: i64) -> i64 {
-    (config.company_debt_share.mul_int(facilities_value) - debt).max(0)
+pub fn company_room(
+    world: &WorldState,
+    config: &SimulationConfig,
+    group: i32,
+    facilities_value: i64,
+    debt: i64,
+) -> i64 {
+    (debt_share(world, config, group).mul_int(facilities_value) - debt).max(0)
 }
 
 /// What each company's facilities are worth and what it owes on bonds (C# `CompanyRooms`),
@@ -747,9 +753,15 @@ impl CompanyRooms {
     }
 
     /// C# `Room`.
-    pub fn room(&mut self, config: &SimulationConfig, group: usize) -> i64 {
+    pub fn room(&mut self, world: &WorldState, config: &SimulationConfig, group: usize) -> i64 {
         self.reach(group);
-        company_room(config, self.value[group], self.debt[group])
+        company_room(
+            world,
+            config,
+            group as i32,
+            self.value[group],
+            self.debt[group],
+        )
     }
 
     /// C# `AddDebt`.

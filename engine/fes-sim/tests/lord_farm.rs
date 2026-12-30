@@ -143,6 +143,7 @@ impl Fields {
     }
 
     fn rule(&mut self) {
+        fes_sim::testing::companies::year_of_works(self.manor.sim.context_mut());
         run_alone(&mut LocalRuleSystem, self.manor.sim.context_mut()).unwrap();
     }
 
@@ -528,6 +529,7 @@ fn a_built_farm_waits_for_its_seed_and_its_coins_until_the_next_year() {
     assert!(is_open(&mut fields));
 
     set_turn(&mut late, 104);
+    fes_sim::testing::companies::year_of_works(late.context_mut());
     run_alone(&mut LocalRuleSystem, late.context_mut()).unwrap();
     let begun = late.world().get::<TileWorks>().sites().count();
     assert_eq!(begun, 0, "it gives the field up");

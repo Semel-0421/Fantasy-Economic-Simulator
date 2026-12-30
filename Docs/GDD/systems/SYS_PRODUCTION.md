@@ -74,6 +74,13 @@ raw materials propagate to finished goods, and each node's specialties give ever
   payout goes to the households of the company's seat (DEC-160, NC9).
 - [Draft] A founded company may build, expand or change the use of a facility at its seat during its yearly investment
   turn. Its projects and the town investor's projects share the town's limit (DEC-080, DEC-160).
+- [Draft] After the town investor and existing companies, one or more local founders can use the shared limit to
+  open at most one company and its first facility per place per year. Their stakes cover the full cost, including the
+  facility's starting cash and the first fee for a mining right. The new facility joins the craft guild for its region
+  and trade under the usual membership rules. Founders do not bid at auctions of facilities or rights. The company's
+  kind and liability follow the founders and their funding. Its fixed aid habit comes from the largest contributor if
+  that contributor is a family. Otherwise the habit is drawn from the seed and company row (DEC-080, DEC-160, NC8,
+  NC16, NC20).
 - [Confirmed] Interest groups build new facilities and raise levels (DEC-065); a facility that loses money
   two years in a row closes (DEC-065). [Draft] Built and switched off for now (DEC-120); its goods go to its owner, its cash to its shareholders. A farm with a crop stops sowing and closes once the crop is in. A facility taken over after a bankruptcy may change its use once (DEC-125). A facility stands on a plot of its node; founding one needs a free plot, bought at a price that rises as land gets scarce (DEC-128). A facility is split into shares; its group lists up to 49 of 100 for working cash, and holders get their part of its dividends (DEC-129).
 - [Confirmed] A facility with a manager sells its output and buys its inputs on its own (DEC-064,

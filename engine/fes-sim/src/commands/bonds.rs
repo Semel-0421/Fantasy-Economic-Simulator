@@ -53,7 +53,13 @@ pub fn company_room_of(world: &WorldState, db: &GameDatabase, group: i32) -> i64
         .filter(|&f| facilities.group[f] == group && facilities.owner[f] == OWNER_NPC)
         .map(|f| facility_value(db, facilities, f))
         .sum();
-    company_room(&db.config, value, debt_of(world.get::<BondTable>(), group))
+    company_room(
+        world,
+        &db.config,
+        group,
+        value,
+        debt_of(world.get::<BondTable>(), group),
+    )
 }
 
 /// C# `PlayerBondDesk.NationOf`.

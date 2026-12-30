@@ -275,6 +275,7 @@ fn two_extractors_build_in_turns() {
             let nobles = sim.context_mut().world.get_mut::<NobleState>();
             nobles.cash[lord as usize] = coins;
         }
+        fes_sim::testing::companies::year_of_works(sim.context_mut());
         run_alone(&mut LocalRuleSystem, sim.context_mut()).unwrap();
         for (lord, built) in lords.into_iter().zip(&mut built) {
             built.extend(finished(&mut sim, lord));

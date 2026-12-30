@@ -667,7 +667,7 @@ impl Credit<'_> {
         {
             return;
         }
-        let amount = gap.min(self.sys.rooms.room(config, group));
+        let amount = gap.min(self.sys.rooms.room(self.world, config, group));
         let raised = raise(
             self.world,
             self.offers,

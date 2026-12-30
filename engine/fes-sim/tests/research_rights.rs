@@ -457,6 +457,9 @@ fn the_states_mines_are_never_shut_out_and_pay() {
     let asked = [enterprise, -1, owners(sim, node.0)[5]];
     let asked = asked.map(|group| terms(sim, group, node, "mine"));
     assert_eq!(asked, [royalty, royalty, None]);
+    // The next company has no row yet and must not receive the state's exemption.
+    let next = sim.world().get::<GroupTable>().count() as i32;
+    assert_eq!(terms(sim, next, node, "mine"), None);
     trade.place.change(f, 2);
     let paid = royalties(&trade.work()[0]);
     assert_eq!(paid.len(), 1);

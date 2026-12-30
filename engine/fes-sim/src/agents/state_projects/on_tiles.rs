@@ -1,6 +1,7 @@
-//! The five state projects on tiles (tile territory, spec 7.7). In a set whose tiles hold no roads
+//! The state projects on tiles (tile territory, spec 7.7). In a set whose tiles hold no roads
 //! a project has no tile and none of this does anything.
 use super::*;
+use crate::agents::buildings::BuildingFinished;
 use crate::agents::sites::{can_supply, open_site};
 use crate::world::{SettlementLand, TileRoads, WorkHolder};
 use fes_data::{RoadGrade, TileTerrain};
@@ -27,7 +28,8 @@ impl<'a> FreeLand<'a> {
         let works = world.get::<TileWorks>().iter();
         let works = works.filter(|w| w.kind.takes_a_tile());
         let works = works.flat_map(|w| &w.tiles);
-        let on_land = |p: &&StateProject| matches!(p.kind, kind::FARMLAND | kind::MINE);
+        let on_land =
+            |p: &&StateProject| matches!(p.kind, kind::FARMLAND | kind::MINE | kind::CHECKPOINT);
         let projects = &world.get::<DevelopmentState>().projects;
         let planned = projects.iter().filter(on_land);
         let taken: BTreeSet<u32> = works
@@ -146,7 +148,10 @@ impl Planner<'_> {
             kind::FARMLAND => WorkKind::Farmland,
             kind::MINE => WorkKind::Mine,
             kind::HARBOR => WorkKind::Harbour,
-            _ => self.plan_of(p).map_or(WorkKind::Paving, |plan| plan.kind),
+            _ => {
+                let way = || self.plan_of(p).map_or(WorkKind::Paving, |plan| plan.kind);
+                p.building().unwrap_or_else(way)
+            }
         };
         let ends = (p.node, if p.to < 0 { p.node } else { p.to });
         let holder = WorkHolder::Nation(p.nation);
@@ -181,6 +186,10 @@ impl Planner<'_> {
             if let Some(at) = works.find_begun(|work| p.is_of(work)) {
                 works.finish(at, roads);
             }
+        }
+        if let Some(kind) = p.building() {
+            let (kind, place, turn) = (kind as u8, p.node, self.turn);
+            self.events.publish(BuildingFinished { kind, place, turn });
         }
     }
 

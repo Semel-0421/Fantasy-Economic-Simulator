@@ -211,14 +211,13 @@ pub fn assert_conserved(sim: &Simulation, what: &str) {
 
 /// Saves and loads the simulation; the loaded one has the same world hash.
 pub fn assert_saved_and_loaded(sim: &Simulation) {
+    assert_eq!(sim.world_hash(), saved_and_loaded(sim).world_hash());
+}
+
+pub fn saved_and_loaded(sim: &Simulation) -> Simulation {
     let services = &sim.context().services;
-    let loaded = Simulation::load(
-        (*services.database).clone(),
-        (*services.map).clone(),
-        &sim.save(),
-    )
-    .expect("load");
-    assert_eq!(sim.world_hash(), loaded.world_hash());
+    let (database, map) = (&services.database, &services.map);
+    Simulation::load((**database).clone(), (**map).clone(), &sim.save()).expect("load")
 }
 
 /// Every merchant group is out of the automated trade (tests of the board alone).

@@ -1,0 +1,237 @@
+//! What a ruler builds next, by his type (building race design BC1; plan K-t and K-u). The states
+//! weigh their walls and checkpoints in the same way.
+use super::works::{Builder, LocalWork, Payback};
+use super::{toll, LocalRule};
+use crate::agents::buildings::wall::kept_permille;
+use crate::agents::buildings::{best_post, may_stand, strength, upkeep_week, BuildingState};
+use crate::agents::discontent::{collected, Discontent};
+use crate::agents::dispositions::{Dispositions, Ruling};
+use crate::agents::investing::permille;
+use crate::agents::splendour::{ladder, Host};
+use crate::agents::NobleState;
+use crate::clock::WEEKS_PER_YEAR;
+use crate::context::Services;
+use crate::world::{RouteTable, TileWorks, WorkHolder, WorkKind, WorldState};
+use crate::SimClock;
+use fes_core::WorldLevel;
+use fes_data::database::GameDatabase;
+use fes_data::SimulationConfig;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A work that could begin now, and what it brings its builder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub place: i32,
+    pub work: LocalWork,
+    pub payback: Payback,
+}
+
+impl Candidate {
+    /// A wall at a city from which its builder got `tax` last year.
+    pub(crate) fn wall(world: &WorldState, s: &Services, place: i32, tax: i64) -> Option<Self> {
+        let config = &s.database.config;
+        let tile = may_stand(world, s, place, WorkKind::Wall)?;
+        let books = world.try_get::<Discontent>();
+        let books = books.filter(|books| books.free[place as usize]);
+        let figure = books.map_or(0, |books| books.figure[place as usize]);
+        let strength = strength(world.get(), place, WorkKind::Wall);
+        let gain = wall_gain(tax, figure, strength, config);
+        Some(Self::building(
+            &s.database,
+            (place, WorkKind::Wall, tile),
+            gain,
+        ))
+    }
+
+    /// The best checkpoint of a territory, for a builder who gets `share` permille of its toll.
+    pub(crate) fn checkpoint(
+        world: &WorldState,
+        s: &Services,
+        place: i32,
+        share: i64,
+    ) -> Option<Self> {
+        let (tile, tolls) = best_post(world, s, place)?;
+        let at = (place, WorkKind::Checkpoint, tile);
+        Some(Self::building(&s.database, at, permille(tolls, share)))
+    }
+
+    fn building(db: &GameDatabase, (place, kind, tile): (i32, WorkKind, u32), gain: i64) -> Self {
+        let price = db.buildings.get(kind.key()).price;
+        let week = upkeep_week(price, db.config.buildings.building_upkeep_permille);
+        Self {
+            place,
+            work: LocalWork::Building { kind, tile },
+            payback: Payback::of_building(price, week * i64::from(WEEKS_PER_YEAR), gain),
+        }
+    }
+}
+
+/// The one that brings its price back first, if any does in time; of those that take as many years
+/// the cheaper, then the lower kind, then the lower tile.
+pub fn soonest(
+    candidates: impl IntoIterator<Item = Candidate>,
+    config: &SimulationConfig,
+) -> Option<Candidate> {
+    let in_time = candidates
+        .into_iter()
+        .filter_map(|candidate| Some((candidate.payback.years(config)?, candidate)));
+    let first = in_time.min_by_key(|(years, Candidate { work, payback, .. })| {
+        (*years, payback.price(), work.kind(), work.tile())
+    });
+    first.map(|(_, candidate)| candidate)
+}
+
+/// What one more level of wall would have added to the `tax_last` that its builder got from the
+/// place last year (BK3), its burden counted; 0 where it takes more than it keeps.
+pub fn wall_gain(tax_last: i64, figure: i32, strength: i64, config: &SimulationConfig) -> i64 {
+    let (rules, regional) = (&config.buildings, &config.regional);
+    let part = |figure: i64, strength: i64| {
+        let kept = kept_permille(strength, rules);
+        let cut = regional.discontent_cut_permille;
+        i128::from(collected(1_000_000_000, figure as i32, cut, kept))
+    };
+    let burden = permille(rules.wall_burden, regional.discontent_burden_permille);
+    let figure = i64::from(figure);
+    let now = part(figure, strength);
+    if now == 0 {
+        return 0;
+    }
+    let then = part((figure + burden).min(1000), strength + 1000);
+    let gain = i128::from(tax_last) * then / now - i128::from(tax_last);
+    gain.max(0) as i64
+}
+
+/// The kind of the work that one of these holders finished last, after week `since`; of two in one
+/// week that of the lower place.
+pub fn finished_last(
+    works: &TileWorks,
+    by: impl Fn(WorkHolder) -> bool,
+    since: i32,
+) -> Option<WorkKind> {
+    let done = works.iter().filter(|work| work.finished && by(work.holder));
+    let last = done
+        .filter(|work| work.finished_by > since)
+        .max_by_key(|work| (work.finished_by, Reverse(work.from)));
+    last.map(|work| work.kind)
+}
+
+/// Whether it is the turn of a building that shows: after each work that pays (K-t).
+pub fn next_is_show(works: &TileWorks, house: i32) -> bool {
+    let own = |holder| holder == WorkHolder::House(house);
+    let last = finished_last(works, own, i32::MIN);
+    last.is_some_and(|kind| !matches!(kind, WorkKind::Villa | WorkKind::Castle))
+}
+
+/// The week after which a work was finished within the year.
+pub(crate) fn year_ago(world: &WorldState) -> i32 {
+    world.get::<SimClock>().turn - WEEKS_PER_YEAR
+}
+
+/// By house: the house it looks at (SR1).
+pub(super) fn rivals(world: &WorldState, s: &Services) -> BTreeMap<i32, i32> {
+    let looks = ladder::looks(world, s).into_iter();
+    let of_houses = looks.filter_map(|look| match look {
+        (Host::House(house), Some(Host::House(rival))) => Some((house, rival)),
+        _ => None,
+    });
+    of_houses.collect()
+}
+
+impl Builder<'_> {
+    /// By BC1. Before anything can be built that shows, the turn is always that of what pays.
+    pub(super) fn next(&self) -> Option<(LocalWork, i64)> {
+        match self.world.get::<Dispositions>().ruler(self.house) {
+            Ruling::Improver => self.needed(),
+            Ruling::Extractor => self.paying(),
+            Ruling::Matcher => self.of_kind(self.followed()?),
+        }
+    }
+
+    /// The first that applies: food, calm, roads.
+    fn needed(&self) -> Option<(LocalWork, i64)> {
+        let farm = self.lacks_food().then(|| self.farm()).flatten();
+        let temple = || {
+            let temple = self.is_restless().then_some(WorkKind::Temple);
+            temple.and_then(|kind| self.building(kind))
+        };
+        farm.or_else(temple).or_else(|| self.road())
+    }
+
+    fn lacks_food(&self) -> bool {
+        let supply = self.world.get::<LocalRule>().supply_last[self.place as usize];
+        supply < self.config.dispositions.relief_need_permille
+    }
+
+    fn is_restless(&self) -> bool {
+        let books = self.world.try_get::<Discontent>();
+        let figure = books.map_or(0, |books| books.figure[self.place as usize]);
+        i64::from(figure) > self.config.regional.discontent_answer_permille
+    }
+
+    fn paying(&self) -> Option<(LocalWork, i64)> {
+        let works = [self.road(), self.farm()].into_iter().flatten();
+        let works = works.filter_map(|(work, price)| {
+            Some(Candidate {
+                place: self.place,
+                payback: self.payback(&work, price)?,
+                work,
+            })
+        });
+        let candidates = works.chain(self.wall()).chain(self.checkpoint());
+        let first = soonest(candidates, self.config)?;
+        Some((first.work, first.payback.price()))
+    }
+
+    /// The state walls and watches the king's own land (BC5).
+    fn is_royal(&self) -> bool {
+        self.nodes.level_of(self.house) == WorldLevel::Nation
+    }
+
+    fn wall(&self) -> Option<Candidate> {
+        let tax = &self.world.get::<BuildingState>().house_tax_last;
+        let tax = tax[self.place as usize];
+        let wall = || Candidate::wall(self.world, self.s, self.place, tax);
+        (!self.is_royal()).then(wall)?
+    }
+
+    fn checkpoint(&self) -> Option<Candidate> {
+        let nobles = self.world.get::<NobleState>();
+        let land = toll::territory_of(self.nodes, nobles, self.house);
+        land.filter(|_| !self.is_royal())?;
+        let share = self.config.dispositions.toll_share_permille;
+        Candidate::checkpoint(self.world, self.s, self.place, share)
+    }
+
+    /// A building of the kind, whatever it brings; a checkpoint only where it takes a toll.
+    fn building(&self, kind: WorkKind) -> Option<(LocalWork, i64)> {
+        let tile = match kind {
+            WorkKind::Wall if self.is_royal() => None,
+            WorkKind::Checkpoint => self.checkpoint().map(|post| post.work.tile()),
+            _ => may_stand(self.world, self.s, self.place, kind),
+        }?;
+        let price = self.s.database.buildings.get(kind.key()).price;
+        Some((LocalWork::Building { kind, tile }, price))
+    }
+
+    fn of_kind(&self, kind: WorkKind) -> Option<(LocalWork, i64)> {
+        match kind {
+            WorkKind::Farmland => self.farm(),
+            WorkKind::Paving => self.road(),
+            kind if kind.is_building() => self.building(kind),
+            _ => None,
+        }
+    }
+
+    /// What its rival or a house at the other end of one of its roads finished last, within a year.
+    fn followed(&self) -> Option<WorkKind> {
+        let (routes, nobles) = (self.s.get::<RouteTable>(), self.world.get::<NobleState>());
+        let ways = routes.out_of(self.place as usize).iter();
+        let ways = ways.map(|&route| route as usize);
+        let ways = ways.filter(|&route| !routes.is_trail(route));
+        let near = ways.map(|route| nobles.house_at(self.nodes, routes.to[route]));
+        let seen: BTreeSet<i32> = near.chain(self.rival).collect();
+        let by = |holder| matches!(holder, WorkHolder::House(house) if seen.contains(&house));
+        finished_last(self.world.get(), by, year_ago(self.world))
+    }
+}

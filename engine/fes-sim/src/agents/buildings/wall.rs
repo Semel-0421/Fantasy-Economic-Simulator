@@ -1,6 +1,6 @@
 //! What a city's walls keep of its tax, and how they and the checkpoints around it press on its
 //! people (building race design BK1 and BK3).
-use super::strength;
+use super::{strength, BuildingState};
 use crate::world::{NodeTable, TileWorks, WorkKind, WorldState};
 use fes_core::WorldLevel;
 use fes_data::config::BuildingRules;
@@ -15,6 +15,15 @@ pub(crate) fn kept_at(world: &WorldState, rules: &BuildingRules, place: i32) -> 
     works.map_or(0, |works| {
         kept_permille(strength(works, place, WorkKind::Wall), rules)
     })
+}
+
+/// Counts what a tax raised at a place brought the treasury and the house there: what the next wall
+/// is weighed by.
+pub(crate) fn count_tax(world: &mut WorldState, place: i32, to_state: i64, to_house: i64) {
+    if let Some(state) = world.try_get_mut::<BuildingState>() {
+        state.state_tax_year[place as usize] += to_state;
+        state.house_tax_year[place as usize] += to_house;
+    }
 }
 
 /// A checkpoint presses on every city of its territory as long as it stands, half a wall half as

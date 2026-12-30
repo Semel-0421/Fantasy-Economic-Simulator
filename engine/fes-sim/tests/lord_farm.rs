@@ -88,10 +88,7 @@ impl Fields {
     }
 
     fn kind(&self) -> Option<WorkKind> {
-        self.manor.choice().map(|(work, _)| match work {
-            LocalWork::Farm { .. } => WorkKind::Farmland,
-            LocalWork::Road { .. } => WorkKind::Paving,
-        })
+        self.manor.kind()
     }
 
     fn price(&self) -> i64 {

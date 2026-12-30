@@ -1,9 +1,11 @@
 //! `agents.state_projects` (C# `StateProjectSystem`, DEC-072, DEC-128, DEC-135): once a year each
 //! nation plans land development from its reserve above target, by what holds it back; one project
 //! at a time starts as the reserve can pay, and farmland and mines open state-enterprise facilities.
+mod buildings;
 pub(crate) mod on_land;
 pub(crate) mod on_tiles;
 use super::banks::BankState;
+use super::buildings::BuildingState;
 use super::development::{DevelopmentState, StateProject};
 use super::eras::founding::{is_late, method_turn, NewWorkshop};
 use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
@@ -88,6 +90,14 @@ impl System for StateProjectSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let new_year = ctx.clock().is_new_year() && ctx.turn() > 0;
+        // The first of those who build by the books of a year closes them.
+        if let Some(books) = ctx
+            .world
+            .try_get_mut::<BuildingState>()
+            .filter(|_| new_year)
+        {
+            books.close_year();
+        }
         let mut p = Planner::new(ctx, &mut self.count);
         p.finish();
         let nations = p.banks.nation_count(p.nodes);
@@ -185,7 +195,7 @@ impl Planner<'_> {
             {
                 continue;
             }
-            let done = self.turn + self.db.config.state_project_weeks;
+            let done = self.turn + self.weeks_of(&project);
             self.world.get_mut::<DevelopmentState>().projects[next].done_turn = done;
             self.begin_work(&project, done);
         }
@@ -226,7 +236,7 @@ impl Planner<'_> {
         let king = self.banks.nation_node(self.nodes, nation);
         let king = self.world.get::<Dispositions>().ruler(king);
         let mut budget = project_share(config, king).mul_int(excess.max(0));
-        let mut scores = [0i64; 5];
+        let mut scores = [0i64; kind::COUNT];
         scores[kind::FARMLAND as usize] = self.necessity_gap_permille(nation);
         scores[kind::MINE as usize] = self.mined_goods_dearness_permille(nation);
         let imports = self.imports_permille(nation);
@@ -234,12 +244,17 @@ impl Planner<'_> {
         scores[kind::HARBOR as usize] = imports + trade;
         scores[kind::HIGHWAY as usize] = imports + trade;
         scores[kind::ROAD as usize] = i64::from(config.state_road_score);
+        let mut building = self.building(nation, king);
+        if let Some((project, score)) = &building {
+            scores[project.kind as usize] = *score;
+        }
         self.count_facilities();
         for _ in 0..config.state_projects_per_year {
             let Some(best) = best_score(&scores) else {
                 return;
             };
-            let mut project = self.site(best as u8, nation);
+            let ready = building.take_if(|(project, _)| usize::from(project.kind) == best);
+            let mut project = ready.map_or_else(|| self.site(best as u8, nation), |own| own.0);
             scores[best] = 0; // the next project of the year looks at what else holds it back
             if project.node < 0 {
                 continue;
@@ -539,6 +554,9 @@ impl Planner<'_> {
         if let Some(plan) = self.plan_of(project) {
             return plan.price;
         }
+        if let Some(kind) = project.building() {
+            return self.db.buildings.get(kind.key()).price;
+        }
         let turns = || {
             let route = self.routes.between(project.node, project.to, Way::Land);
             i64::from(self.routes.travel_turns[route.expect("a planned way")])
@@ -550,6 +568,13 @@ impl Planner<'_> {
             kind::HIGHWAY => config.state_highway_cost_per_turn * turns(),
             _ => config.road_build_cost_per_turn * turns(),
         }
+    }
+
+    fn weeks_of(&self, project: &StateProject) -> i32 {
+        let building = project.building();
+        building.map_or(self.db.config.state_project_weeks, |kind| {
+            self.db.buildings.get(kind.key()).weeks
+        })
     }
 
     fn finish(&mut self) {
@@ -647,7 +672,7 @@ fn land_work(project_kind: u8) -> WorkKind {
     }
 }
 
-fn best_score(scores: &[i64; 5]) -> Option<usize> {
+fn best_score(scores: &[i64]) -> Option<usize> {
     let mut best: Option<usize> = None;
     for (k, &s) in scores.iter().enumerate() {
         if s > 0 && best.is_none_or(|b| s > scores[b]) {

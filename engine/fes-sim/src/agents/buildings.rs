@@ -1,6 +1,7 @@
 //! `agents.buildings`: what the sites and buildings of each place do for it (building race design),
 //! and who builds where an order of the board or a payment of the quarter names a site.
 use super::columns::{read_col, write_col};
+use super::development::DevelopmentState;
 use super::intermediation::state::Wire;
 use super::requests::{Poster, RequestBoard};
 use super::sites::can_supply;
@@ -12,6 +13,7 @@ use crate::world::{
 };
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{GoodId, WorldLevel};
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 pub mod checkpoint;
@@ -80,19 +82,34 @@ impl<'a> Grounds<'a> {
             0 => i64::MAX,
             levels => i64::from(levels),
         };
-        let of_kind = works.iter().filter(|work| work.kind == kind);
-        if kind == WorkKind::Checkpoint {
-            let own = self.territory(place);
-            let near = of_kind.filter(|work| self.territory(work.from) == own);
-            return db.config.buildings.checkpoint_max - near.count() as i64;
-        }
         let is_city = self.ground.nodes.level_of(place) == WorldLevel::City;
-        let most = if kind == WorkKind::Wall && !is_city {
-            0
-        } else {
-            levels
+        let most = match kind {
+            WorkKind::Checkpoint => db.config.buildings.checkpoint_max,
+            WorkKind::Wall if !is_city => 0,
+            _ => levels,
         };
-        most - of_kind.filter(|work| work.from == place).count() as i64
+        let is_one = |work: &&Work| work.kind == kind && self.are_one(kind, place, work.from);
+        most - works.iter().filter(is_one).count() as i64
+    }
+
+    /// Whether two places share the levels and the free ground of a kind.
+    fn are_one(&self, kind: WorkKind, place: i32, other: i32) -> bool {
+        match kind {
+            WorkKind::Checkpoint => self.territory(other) == self.territory(place),
+            _ => other == place,
+        }
+    }
+
+    /// Whether a place may begin one more level: what the states have planned goes first (G7).
+    fn is_open(&self, world: &WorldState, place: i32, kind: WorkKind) -> bool {
+        let projects = &world.get::<DevelopmentState>().projects;
+        let planned = projects.iter().filter(|project| {
+            let is_reserved = project.done_turn < 0 && project.building() == Some(kind);
+            is_reserved && self.are_one(kind, place, project.node)
+        });
+        self.land.tile_of(place).is_some()
+            && self.room(world.get(), place, kind) > planned.count() as i64
+            && can_supply(world, self.services, place, kind)
     }
 
     /// Whether a tile of a territory lies beside other land.
@@ -107,12 +124,8 @@ impl<'a> Grounds<'a> {
     /// The free tiles a checkpoint or a villa of a place may take, those of one place after
     /// another, the nearest to it first; none of them is crown waste.
     fn free(&self, world: &WorldState, place: i32, kind: WorkKind) -> Vec<u32> {
-        let own = self.territory(place);
         let nation = (self.ground.banks).nation_of(self.ground.nodes, place);
-        let is_near = |other: i32| match kind {
-            WorkKind::Checkpoint => self.territory(other) == own,
-            _ => other == place,
-        };
+        let is_near = |other| self.are_one(kind, place, other);
         let land = FreeLand::of((world, self.services), nation, is_near);
         let tiles = land.iter().flat_map(FreeLand::tiles);
         tiles
@@ -142,17 +155,32 @@ pub fn may_stand(
     kind: WorkKind,
 ) -> Option<u32> {
     let grounds = Grounds::of(services)?;
-    let own = grounds.land.tile_of(place)?;
-    let is_open =
-        grounds.room(world.get(), place, kind) > 0 && can_supply(world, services, place, kind);
-    if !is_open {
+    if !grounds.is_open(world, place, kind) {
         return None;
     }
     if kind.takes_a_tile() {
         grounds.free(world, place, kind).first().copied()
     } else {
-        Some(own as u32)
+        grounds.land.tile_of(place).map(|own| own as u32)
     }
+}
+
+/// The tile on which the next checkpoint of a place's territory would have taken most last year,
+/// and how much; of two alike the lower. `None` where nothing slips by or none may stand.
+pub fn best_post(world: &WorldState, services: &Services, place: i32) -> Option<(u32, i64)> {
+    let kind = WorkKind::Checkpoint;
+    let state = world.get::<BuildingState>();
+    let grounds = Grounds::of(services).filter(|_| !state.untolled_last.is_empty())?;
+    if !grounds.is_open(world, place, kind) {
+        return None;
+    }
+    let (map, holders) = (grounds.ground.tiles, grounds.ground.holders);
+    let watched = checkpoint::watched(world.get(), map, holders);
+    let gain = |tile| checkpoint::gain_at(state, map, holders, &watched, tile as usize);
+    let tiles = grounds.free(world, place, kind).into_iter();
+    let posts = tiles.map(|tile| (tile, gain(tile)));
+    let posts = posts.filter(|&(_, coins)| coins > 0);
+    posts.max_by_key(|&(tile, coins)| (coins, Reverse(tile)))
 }
 
 /// Whether loaded buildings stand where their kinds may, none above its levels. States and houses
@@ -222,6 +250,12 @@ pub struct BuildingState {
     /// year began, and those of the year before.
     pub untolled_year: BTreeMap<u32, i64>,
     pub untolled_last: BTreeMap<u32, i64>,
+    /// By place: what its taxes brought the treasury and the house there since the year began, and
+    /// in the year before.
+    pub state_tax_year: Vec<i64>,
+    pub state_tax_last: Vec<i64>,
+    pub house_tax_year: Vec<i64>,
+    pub house_tax_last: Vec<i64>,
     /// By the number of the site. A row outlives its site until the books of the quarter close.
     orderers: BTreeMap<i32, Orderer>,
 }
@@ -235,6 +269,10 @@ impl BuildingState {
             chest_paid: vec![0; nodes],
             untolled_year: BTreeMap::new(),
             untolled_last: BTreeMap::new(),
+            state_tax_year: vec![0; nodes],
+            state_tax_last: vec![0; nodes],
+            house_tax_year: vec![0; nodes],
+            house_tax_last: vec![0; nodes],
             orderers: BTreeMap::new(),
         }
     }
@@ -242,7 +280,19 @@ impl BuildingState {
     pub(crate) fn start_year(&mut self) {
         self.chest_given.fill(0);
         self.chest_paid.fill(0);
-        checkpoint::start_year(self);
+    }
+
+    /// What states and houses go by when they plan the works of a year. They do it after the
+    /// year's first taxes, which are those of the year before.
+    pub(crate) fn close_year(&mut self) {
+        self.untolled_last = std::mem::take(&mut self.untolled_year);
+        for (year, last) in [
+            (&mut self.state_tax_year, &mut self.state_tax_last),
+            (&mut self.house_tax_year, &mut self.house_tax_last),
+        ] {
+            std::mem::swap(year, last);
+            year.fill(0);
+        }
     }
 
     pub fn orderer(&self, site: i32) -> Option<&Orderer> {
@@ -295,6 +345,10 @@ impl Component for BuildingState {
             &self.chest,
             &self.chest_given,
             &self.chest_paid,
+            &self.state_tax_year,
+            &self.state_tax_last,
+            &self.house_tax_year,
+            &self.house_tax_last,
         ] {
             write_col(w, column);
         }
@@ -309,13 +363,25 @@ impl Component for BuildingState {
             &mut self.chest,
             &mut self.chest_given,
             &mut self.chest_paid,
+            &mut self.state_tax_year,
+            &mut self.state_tax_last,
+            &mut self.house_tax_year,
+            &mut self.house_tax_last,
         ] {
             read_col(r, column)?;
         }
         self.untolled_year = Wire::read(r)?;
         self.untolled_last = Wire::read(r)?;
         self.orderers = Wire::read(r)?;
-        let mut held = self.wages_week.iter().chain(&self.chest);
+        let held = [
+            &self.wages_week,
+            &self.chest,
+            &self.state_tax_year,
+            &self.state_tax_last,
+            &self.house_tax_year,
+            &self.house_tax_last,
+        ];
+        let mut held = held.into_iter().flatten();
         let books = [&self.untolled_year, &self.untolled_last];
         let is_sound = held.all(|&coins| coins >= 0) && books.into_iter().all(checkpoint::is_sound);
         is_sound.then_some(()).ok_or(IoError::InvalidLength)

@@ -59,11 +59,6 @@ pub(crate) fn count_untolled(
     }
 }
 
-/// The books of the year are closed.
-pub(super) fn start_year(state: &mut BuildingState) {
-    state.untolled_last = std::mem::take(&mut state.untolled_year);
-}
-
 /// Whether read books hold coins alone.
 pub(super) fn is_sound(books: &BTreeMap<u32, i64>) -> bool {
     books.values().all(|&coins| coins > 0)

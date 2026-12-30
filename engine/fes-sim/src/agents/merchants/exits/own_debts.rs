@@ -16,7 +16,7 @@ use crate::agents::merchants::coins_at_bank::top_up;
 use crate::agents::{AgentTable, ContractTable};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::stats::{Account, Accrual, TransferKind};
-use crate::world::{node_currency, NodeTable, WorldState};
+use crate::world::{NodeTable, WorldState};
 use crate::{SimClock, SimContext};
 use std::collections::BTreeMap;
 
@@ -267,7 +267,7 @@ pub(super) fn pay_rank(
 ) {
     let debtor = Account::Merchant(row);
     if rank == PayRank::Capital {
-        return pay_capital_debts(world, nodes, conversion, (row, |_: &CapitalDebt| true));
+        return pay_capital_debts(world, nodes, conversion, (debtor, |_: &CapitalDebt| true));
     }
     let of_rank = |_: &WorldState, debt: &Debt| debt.debtor == debtor && rank_of(debt.kind) == rank;
     collect_debts(world, nodes, conversion, of_rank, |_| false);
@@ -278,13 +278,12 @@ pub(crate) fn pay_capital_debts(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
-    (row, keep): (i32, impl Fn(&CapitalDebt) -> bool),
+    (debtor, keep): (Account, impl Fn(&CapitalDebt) -> bool),
 ) {
-    let agents = world.get::<AgentTable>();
-    let (cash, home) = (agents.cash[row as usize], agents.home[row as usize]);
-    let from = node_currency(nodes, home);
+    let cash = debtor.spendable(world).expect("a merchant or a company");
+    let from = purse_currency(world, nodes, debtor).expect("a home currency");
     let owed = &world.get::<ContractTable>().partnership.capital_debts;
-    let own = |debt: &CapitalDebt| debt.debtor == Account::Merchant(row) && keep(debt);
+    let own = |debt: &CapitalDebt| debt.debtor == debtor && keep(debt);
     let owed: Vec<_> = owed.iter().filter(|debt| own(debt)).cloned().collect();
     let due = owed.iter().map(|debt| capital_due(world, nodes, debt));
     let due: Vec<_> = due.collect();

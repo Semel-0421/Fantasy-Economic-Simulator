@@ -486,6 +486,11 @@ impl<'a> AssetReader<'a> {
         }
     }
 
+    pub(crate) fn capital_owed(&self, company: i32) -> i64 {
+        let owed = self.capital_debts(move |debt| debt.debtor == Account::Group(company));
+        Sum::new(self.world, self.company_currency(company)).of(owed)
+    }
+
     pub(crate) fn company(&self, company: i32) -> CompanyFigures {
         let table = self.world.get::<ContractTable>();
         let groups = self.world.get::<GroupTable>();
@@ -500,7 +505,7 @@ impl<'a> AssetReader<'a> {
             claims: sum().of(self.capital_debts(move |debt| debt.creditor == owner)),
             rows: sum().of(self.row_equity(company)),
             debts: senior.debts,
-            capital_debts: sum().of(self.capital_debts(move |debt| debt.debtor == owner)),
+            capital_debts: self.capital_owed(company),
             spin_off: table
                 .intermediation
                 .spin_off_claims

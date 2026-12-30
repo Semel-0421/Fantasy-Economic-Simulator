@@ -231,6 +231,21 @@ pub(crate) fn pay_company_tax(
     Some(total)
 }
 
+/// Before the creditors are paid, the last year's tax is a debt even for a solvent company.
+pub(super) fn assess_rights(world: &mut WorldState, services: &Services, group: i32) {
+    let Some(research) = world.try_get::<crate::agents::research::Research>() else {
+        return;
+    };
+    let year = world.get::<SimClock>().year();
+    let Some(&gain) = research.rights.books.gains(year).get(&group) else {
+        return;
+    };
+    let node = world.get::<GroupTable>().node[group as usize];
+    let due = services.database.config.tax_company.mul_int(gain);
+    let parts = tax_parts(world, services, node, due);
+    owe_tax(world, services, Account::Group(group), node, parts);
+}
+
 fn owe_tax(
     world: &mut WorldState,
     services: &Services,

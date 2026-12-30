@@ -64,6 +64,10 @@ impl Companies {
         self.entries.get_mut(&group)
     }
 
+    pub(super) fn remove(&mut self, group: i32) {
+        self.entries.remove(&group).expect("an entry of the book");
+    }
+
     /// By ascending group.
     pub fn iter(&self) -> impl Iterator<Item = (i32, &Company)> {
         self.entries

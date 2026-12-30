@@ -1,13 +1,15 @@
 //! Bind company operations to the effective jurisdiction/rate interval for this week.
 use super::{TaxJurisdictionPeriod, TaxPeriodKey};
 use crate::agents::facilities::OWNER_NPC;
-use crate::agents::groups::{KIND_CARRIER, KIND_COMPANY_ESTATE, KIND_TRADING_COMPANY};
+use crate::agents::groups::{
+    KIND_CARRIER, KIND_CLOSED_COMPANY, KIND_COMPANY_ESTATE, KIND_TRADING_COMPANY,
+};
 use crate::agents::income_tax::{close_annual_tax_window, reopen_facility_annual_windows};
 use crate::agents::intermediation::hiring::payroll_employer;
 use crate::agents::intermediation::tax_books;
 use crate::agents::intermediation::{GroupMetadata, TaxRegime};
 use crate::agents::{ContractTable, FacilityTable, GroupTable};
-use crate::clock::WEEKS_PER_QUARTER;
+use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeBanks, NodeTable, WorldState};
 use crate::SimContext;
@@ -40,6 +42,14 @@ fn quarterly_group(world: &WorldState, group: i32, turn: i32) -> bool {
         return false;
     };
     if groups.is_player[group as usize] != 0 {
+        return false;
+    }
+    // An opening may still need the previous week's regime for a company it just closed.
+    if kind == KIND_CLOSED_COMPANY
+        && world
+            .try_get::<SimClock>()
+            .is_none_or(|clock| turn >= clock.turn)
+    {
         return false;
     }
     let default = matches!(

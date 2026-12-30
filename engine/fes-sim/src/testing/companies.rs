@@ -94,3 +94,13 @@ pub fn pay_by_job(world: &mut WorldState, entry: Record) {
     assert_eq!(paid, entry.amount);
     world.journal.append(job);
 }
+
+/// Capital debts of a founded company and its creditors.
+pub fn capital_debts(
+    world: &mut WorldState,
+) -> &mut Vec<crate::agents::intermediation::partnership::CapitalDebt> {
+    &mut world
+        .get_mut::<crate::agents::ContractTable>()
+        .partnership
+        .capital_debts
+}

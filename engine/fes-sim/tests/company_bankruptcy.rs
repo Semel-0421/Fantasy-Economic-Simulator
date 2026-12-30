@@ -582,3 +582,246 @@ fn a_stopped_company_sells_its_bonds_to_other_buyers() {
     assert!(sold > 0);
     assert_eq!(estate.cash(estate.row()) - before, sold);
 }
+
+// A company with no workshop still owes its own taxes, bonds and other debts.
+fn final_payment(cash: i64) -> (Simulation, i32, i32, i32) {
+    let mut sim = crate::common::eras::build_with(
+        crate::common::research::ERAS,
+        42,
+        &["tax.company_permille,100"],
+    );
+    let family = families(&sim).next().unwrap();
+    let seat = sim.world().get::<GroupTable>().node[family as usize];
+    let group = plant(
+        &mut sim,
+        seat,
+        Plant {
+            cash,
+            ..Plant::default()
+        },
+    );
+    stand(&mut sim.context_mut().world, group, (Bankrupt, false));
+    (sim, group, family, seat)
+}
+
+fn pay_at_end(sim: &mut Simulation, group: i32) -> fes_sim::agents::companies::CompanyBankrupt {
+    let gap = crate::common::coin_gap(sim);
+    TurnPipeline::new(Vec::new())
+        .advance(sim.context_mut())
+        .unwrap();
+    assert_eq!(crate::common::coin_gap(sim), gap);
+    assert_eq!(
+        sim.world().get::<GroupTable>().kind[group as usize],
+        fes_sim::agents::groups::KIND_CLOSED_COMPANY
+    );
+    assert_eq!(Account::Group(group).spendable(sim.world()), Some(0));
+    assert!(sim
+        .world()
+        .get::<fes_sim::agents::companies::Companies>()
+        .get(group)
+        .is_none());
+    let ends = sim
+        .context()
+        .events
+        .turn_log()
+        .iter()
+        .filter_map(|event| {
+            event
+                .as_ref()
+                .as_any()
+                .downcast_ref::<fes_sim::agents::companies::CompanyBankrupt>()
+        })
+        .filter(|event| event.company == group)
+        .copied()
+        .collect::<Vec<_>>();
+    assert_eq!(ends.len(), 1);
+    ends[0]
+}
+
+#[test]
+fn a_closed_row_owes_and_owns_nothing() {
+    let (mut sim, group, _, seat) = final_payment(90);
+    let row = Account::Group(group);
+    let services = &sim.context().services;
+    let nation = services.get::<NodeBanks>().nation_of(services.get(), seat);
+    let currency = node_currency(services.get(), seat);
+    let world = &mut sim.context_mut().world;
+    world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .push(Debt {
+            debtor: row,
+            creditor: Account::BankReserve(nation),
+            currency,
+            kind: DebtKind::AnnualTax,
+            accrual_turn: 0,
+            row: None,
+            outstanding: 50,
+        });
+    world
+        .get_mut::<fes_sim::agents::BondTable>()
+        .add(group, seat, 80);
+    let end = pay_at_end(&mut sim, group);
+    assert_eq!(
+        (end.proceeds, end.paid, end.lost, end.by_members),
+        (90, 90, 40, 0)
+    );
+    let paid = records_since(&sim, 0);
+    let own = paid
+        .iter()
+        .filter(|r| r.0 == row)
+        .map(|r| (r.3, r.2))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        own,
+        [
+            (TransferKind::CompanyTax, 50),
+            (TransferKind::BondRedeem, 40)
+        ]
+    );
+    assert!(!sim
+        .world()
+        .get::<ContractTable>()
+        .intermediation
+        .debts
+        .iter()
+        .any(|debt| debt.debtor == row));
+    assert!(!sim
+        .world()
+        .get::<fes_sim::agents::BondTable>()
+        .issuer
+        .contains(&group));
+    crate::common::assert_saved_and_loaded(&sim);
+}
+
+#[test]
+fn members_pay_nothing_when_the_property_is_enough_and_get_the_surplus() {
+    use fes_sim::agents::companies::Member;
+    use fes_sim::agents::intermediation::partnership::Liability;
+    let (mut sim, group, family, seat) = final_payment(300);
+    let world = &mut sim.context_mut().world;
+    let holder = Account::Group(family);
+    fes_sim::testing::companies::entry_mut(world, group)
+        .members
+        .push(Member {
+            holder,
+            stake: 50,
+            base: 50,
+            estate_since: -1,
+            liability: Liability::Unlimited,
+        });
+    world
+        .get_mut::<fes_sim::agents::BondTable>()
+        .add(group, seat, 80);
+    let end = pay_at_end(&mut sim, group);
+    assert_eq!((end.paid, end.lost, end.by_members), (80, 0, 0));
+    let paid = records_since(&sim, 0);
+    assert!(paid.contains(&(Account::Group(group), holder, 220, TransferKind::Transfer)));
+    assert!(!paid
+        .iter()
+        .any(|r| r.0 == holder && r.3 == TransferKind::ShareIssue));
+}
+
+#[test]
+fn the_rights_of_an_ended_company_are_the_states_and_their_last_year_is_taxed() {
+    use crate::common::research::{grant, tech};
+    use fes_sim::agents::research::{Giver, Research, RoyaltyYear};
+    let (mut sim, group, _, seat) = final_payment(300);
+    let services = &sim.context().services;
+    let nation = services.get::<NodeBanks>().nation_of(services.get(), seat);
+    let node = (nation, tech(&sim, "food", 2));
+    grant(&mut sim, node, (Giver::Group(group), true), &[]);
+    fes_sim::testing::eras::book_royalties(
+        &mut sim.context_mut().world,
+        0,
+        group,
+        RoyaltyYear::got(1_000),
+    );
+    let end = pay_at_end(&mut sim, group);
+    let right = &sim.world().get::<Research>().rights.rows[&node];
+    assert_eq!((right.holder, right.kept), (Giver::State, false));
+    let payments = records_since(&sim, 0);
+    let tax = payments
+        .iter()
+        .filter(|r| r.0 == Account::Group(group) && r.3 == TransferKind::CompanyTax)
+        .map(|r| r.2)
+        .sum::<i64>();
+    assert!(tax > 0 && tax <= 100);
+    assert_eq!(end.paid, tax);
+    assert_eq!(
+        payments
+            .iter()
+            .filter(|r| r.0 == Account::Group(group))
+            .map(|r| r.2)
+            .sum::<i64>(),
+        300
+    );
+}
+
+#[test]
+fn capital_comes_after_bonds_and_the_members_make_up_only_the_shortfall() {
+    use fes_sim::agents::companies::Member;
+    use fes_sim::agents::groups::KIND_PRIVATE_ENTERPRISE;
+    use fes_sim::agents::intermediation::partnership::{CapitalDebt, Liability};
+    let (mut sim, group, family, seat) = final_payment(60);
+    let currency = node_currency(sim.context().services.get(), seat);
+    let world = &mut sim.context_mut().world;
+    let payer = Account::Group(world.get_mut::<GroupTable>().add(
+        KIND_PRIVATE_ENTERPRISE,
+        seat,
+        -1,
+        40,
+        false,
+    ));
+    fes_sim::testing::companies::entry_mut(world, group)
+        .members
+        .push(Member {
+            holder: payer,
+            stake: 1,
+            base: 1,
+            estate_since: -1,
+            liability: Liability::Unlimited,
+        });
+    let row = Account::Group(group);
+    world
+        .get_mut::<fes_sim::agents::BondTable>()
+        .add(group, seat, 80);
+    fes_sim::testing::companies::capital_debts(world).push(CapitalDebt {
+        debtor: row,
+        creditor: Account::Group(family),
+        currency,
+        made: 0,
+        outstanding: 30,
+        taken_over: None,
+        before_successor: false,
+    });
+    let start = sim.world().journal.records().len();
+    let end = pay_at_end(&mut sim, group);
+    assert_eq!(
+        (end.proceeds, end.paid, end.lost, end.by_members),
+        (60, 100, 10, 40)
+    );
+    let paid = records_since(&sim, start);
+    let own = paid
+        .iter()
+        .filter(|r| r.0 == row || r.1 == row)
+        .map(|r| (r.3, r.2))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        own,
+        [
+            (TransferKind::BondRedeem, 60),
+            (TransferKind::ShareIssue, 40),
+            (TransferKind::BondRedeem, 20),
+            (TransferKind::InternalFunding, 20)
+        ]
+    );
+    let table = sim.world().get::<ContractTable>();
+    assert!(table
+        .intermediation
+        .liquidation_write_offs
+        .iter()
+        .any(|d| d.debtor == row && d.outstanding == 10));
+    assert!(fes_sim::testing::companies::capital_debts(&mut sim.context_mut().world).is_empty());
+}

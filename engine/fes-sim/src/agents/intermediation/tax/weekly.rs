@@ -15,14 +15,14 @@ use crate::agents::intermediation::{Debt, DebtKind};
 use crate::agents::ContractTable;
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::context::Services;
-use crate::economy::settlement::exchange::{ExchangePayment, FeePayer};
+use crate::economy::settlement::exchange::{ExchangeBudget, ExchangePayment, FeePayer};
 use crate::economy::CurrencyState;
 use crate::parallel::ForkJoin;
 use crate::probe::{Counter, Probe};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::type_map::IntMap;
 use crate::world::{node_currency, NodeTable, WorldState};
-use crate::SimError;
+use crate::{SimContext, SimError};
 use fes_core::Fx;
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
@@ -75,10 +75,8 @@ pub(crate) fn settle_weekly_company_tax(
     })?;
     probe.count(Counter::TaxPrepayments, weekly.len() as u64);
     let closing = if let Some(mut profits) = quarterly {
-        for (key, period) in ledger.periods() {
-            if key.start_turn <= week && period.end_turn.is_none_or(|end| end > first) {
-                profits.entry(*key).or_default();
-            }
+        for key in ledger.unassessed_periods(week) {
+            profits.entry(key).or_default();
         }
         (!profits.is_empty()).then_some(PendingTaxQuarter {
             closing_week: week,
@@ -258,6 +256,18 @@ impl PeriodSums {
     }
 }
 
+fn signed_profit(entry: &TaxAccrual) -> Option<i128> {
+    let value = entry
+        .amount
+        .raw()
+        .checked_mul(i128::from(entry.to_jurisdiction_raw))?;
+    Some(if entry.kind.is_revenue() {
+        value
+    } else {
+        -value
+    })
+}
+
 /// Select and translate company accruals independently. Never combine partial sums:
 /// an intermediate checked addition can overflow even when the final sum fits.
 fn survey_profit(
@@ -272,16 +282,11 @@ fn survey_profit(
     let closing = quarter_from.is_some();
     let selected = |entry: &&TaxAccrual| (from..=week).contains(&entry.week);
     let translate = |entry: &TaxAccrual| {
-        let value = entry
-            .amount
-            .raw()
-            .checked_mul(i128::from(entry.to_jurisdiction_raw))?;
-        let signed = if entry.kind.is_revenue() {
-            value
-        } else {
-            -value
-        };
-        Some((entry.period, signed, closing && entry.week == week))
+        Some((
+            entry.period,
+            signed_profit(entry)?,
+            closing && entry.week == week,
+        ))
     };
     let overflow = || SimError::Invalid("company-tax profit exceeds the ledger range".into());
     let mut sums = PeriodSums::default();
@@ -396,6 +401,67 @@ fn assessment(raw: i128, rate: i32) -> i64 {
 }
 
 impl CompanyTaxLedger {
+    /// Include zero-profit periods, except those already settled by a company's end.
+    fn unassessed_periods(&self, week: i32) -> impl Iterator<Item = TaxPeriodKey> + '_ {
+        let quarter = week / WEEKS_PER_QUARTER;
+        let first = quarter * WEEKS_PER_QUARTER;
+        self.periods().iter().filter_map(move |(&period, record)| {
+            let key = TaxQuarterKey { quarter, period };
+            (period.start_turn <= week
+                && record.end_turn.is_none_or(|end| end > first)
+                && self
+                    .quarter_payments
+                    .get(&key)
+                    .is_none_or(|p| p.assessment.is_none()))
+            .then_some(period)
+        })
+    }
+
+    fn retire_assessment(&mut self, taxpayer: Account, week: i32, retire: Retire<'_>) {
+        if let Some(pending) = &mut self.pending_quarter {
+            pending.profits.retain(|key, _| key.taxpayer != taxpayer);
+            if pending.profits.is_empty() {
+                self.pending_quarter = None;
+            }
+        }
+        match retire {
+            Retire::Settled(settled) => settled.settle(self, taxpayer, week),
+            Retire::Defer => self.defer_retirement(taxpayer, week),
+            Retire::Final => {
+                self.retain_accruals(|entry| {
+                    entry.period.taxpayer != taxpayer || entry.week > week
+                });
+                if let Some(period) = self.period_at(taxpayer, week) {
+                    assert!(self.close_period(period, week + 1));
+                }
+            }
+        }
+    }
+
+    fn final_profits(&self, taxpayer: Account, week: i32) -> Totals {
+        let mut totals: Totals = self
+            .unassessed_periods(week)
+            .filter(|key| key.taxpayer == taxpayer)
+            .map(|key| (key, 0))
+            .collect();
+        if totals.is_empty() {
+            return totals;
+        }
+        let first = week - week % WEEKS_PER_QUARTER;
+        for entry in self
+            .kept_accruals()
+            .filter(|e| e.period.taxpayer == taxpayer && (first..=week).contains(&e.week))
+        {
+            let total = totals
+                .get_mut(&entry.period)
+                .expect("unassessed company period");
+            *total = signed_profit(entry)
+                .and_then(|profit| total.checked_add(profit))
+                .expect("company-tax profit fits the ledger");
+        }
+        totals
+    }
+
     /// What is collected of the tax on a profit of that quarter. A quarter without a part, as in
     /// an older save, pays whole.
     fn collected(&self, key: TaxQuarterKey, profit: i128) -> i64 {
@@ -496,7 +562,34 @@ pub(crate) fn assess_closing_company_tax(
         retire: Retire::Defer,
         services: Some(services),
     };
-    assess_pending(world, nodes, conversion, group, terms, pass)
+    assess(world, nodes, conversion, group, terms, pass)
+}
+
+/// A founded company's final sale precedes payment of its creditors, even mid-quarter.
+pub(crate) fn assess_final_company_tax(ctx: &mut SimContext, group: i32) {
+    let world = &mut ctx.world;
+    let ledger = &world.get::<ContractTable>().company_tax;
+    if ledger.periods().is_empty() {
+        return;
+    }
+    let mut budget = ExchangeBudget::take(world);
+    let mut conversion = Conversion {
+        budget: &mut budget,
+        fee_rate: ctx.services.database.config.exchange_fee,
+    };
+    let pass = Pass {
+        retire: Retire::Final,
+        services: Some(&ctx.services),
+    };
+    assess(
+        world,
+        ctx.services.get(),
+        &mut conversion,
+        group,
+        (true, true),
+        pass,
+    );
+    budget.put_back(world);
 }
 
 /// Assess one pending taxpayer that stays in business and pays now. Its accruals stay in the
@@ -512,7 +605,7 @@ pub(crate) fn assess_continuing_company_tax(
         retire: Retire::Settled(settled),
         services: None,
     };
-    assess_pending(world, nodes, conversion, group, (false, false), pass)
+    assess(world, nodes, conversion, group, (false, false), pass)
 }
 
 /// How an assessment retires the taxpayer's accruals of the assessed quarter.
@@ -521,6 +614,8 @@ enum Retire<'a> {
     Defer,
     /// Left for the continuing companies' batch.
     Settled(&'a mut SettledAccruals),
+    /// A weekly close outside the opening's two retirement passes.
+    Final,
 }
 
 struct Pass<'a> {
@@ -561,7 +656,30 @@ pub(crate) fn pending_assessment(world: &WorldState, group: i32) -> BTreeMap<(i3
         .collect()
 }
 
-fn assess_pending(
+/// An ordinary opening assesses the pending quarter. Only a final closing may use the live books.
+fn profits_to_assess(
+    world: &WorldState,
+    taxpayer: Account,
+    closing: bool,
+) -> Option<(i32, Totals)> {
+    let clock = world.get::<SimClock>();
+    let ledger = &world.get::<ContractTable>().company_tax;
+    if closing && !clock.is_quarter_end() {
+        return Some((clock.turn, ledger.final_profits(taxpayer, clock.turn)));
+    }
+    let pending = ledger.pending_quarter.as_ref()?;
+    let totals = pending
+        .profits
+        .iter()
+        .filter(|(key, _)| key.taxpayer == taxpayer)
+        .map(|(&key, &profit)| (key, profit))
+        .collect();
+    let week = pending.closing_week;
+    debug_assert_eq!(clock.turn, week + i32::from(!closing));
+    Some((week, totals))
+}
+
+fn assess(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
@@ -571,22 +689,12 @@ fn assess_pending(
 ) -> Vec<(i32, i128)> {
     let rank_tax = rank_tax || is_bankrupt(world, group);
     let taxpayer = Account::Group(group);
-    let open_week = world.get::<SimClock>().turn;
-    let ledger = &world.get::<ContractTable>().company_tax;
-    let Some(pending) = &ledger.pending_quarter else {
+    let Some((week, mut totals)) =
+        profits_to_assess(world, taxpayer, matches!(retire, Retire::Final))
+            .filter(|(_, totals)| !totals.is_empty())
+    else {
         return Vec::new();
     };
-    let mut totals: Totals = pending
-        .profits
-        .iter()
-        .filter(|(key, _)| key.taxpayer == taxpayer)
-        .map(|(&key, &profit)| (key, profit))
-        .collect();
-    if totals.is_empty() {
-        return Vec::new();
-    }
-    let week = pending.closing_week;
-    debug_assert_eq!(open_week, week + 1);
     let quarter = week / WEEKS_PER_QUARTER;
     if final_inventory {
         world.timed("company_tax/exit_inventory", |world| {
@@ -618,16 +726,8 @@ fn assess_pending(
                 });
         }
     }
-    let pending = ledger.pending_quarter.as_mut().unwrap();
-    pending.profits.retain(|key, _| key.taxpayer != taxpayer);
-    if pending.profits.is_empty() {
-        ledger.pending_quarter = None;
-    }
     let deferred = matches!(retire, Retire::Defer);
-    match retire {
-        Retire::Settled(settled) => settled.settle(ledger, taxpayer, week),
-        Retire::Defer => ledger.defer_retirement(taxpayer, week),
-    }
+    ledger.retire_assessment(taxpayer, week, retire);
     if deferred {
         world.probe().count(Counter::ClosingRetirementsDeferred, 1);
     }

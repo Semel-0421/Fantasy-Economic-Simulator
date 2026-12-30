@@ -43,7 +43,10 @@ mod mandatory;
 #[path = "succession.rs"]
 mod succession;
 use checkpoint::OpeningCheckpoint;
-pub(crate) use succession::write_off;
+pub(crate) use succession::{
+    holds_receivables, operating_commitments, service_spin_off, write_off,
+    write_off_liquidation_debts,
+};
 pub use succession::{
     queue_quarter_company_exit, queue_quarter_role, Formation, QuarterlyCompanyExit,
     QuarterlyRoleCandidate,

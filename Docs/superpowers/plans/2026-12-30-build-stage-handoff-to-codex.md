@@ -1,0 +1,65 @@
+# Hand-over: the pre-balance build stage, from Claude to Codex (2026-12-30)
+
+**Why.** Claude's weekly usage limit is nearly spent (96 % on 12-30; it refills on 2027-01-02 at 19:00 KST). The user ordered on 12-30: Claude works on in a token-saving way as far as it can, and where it has to stop, Codex takes the work over from this note. Codex starts only when the user says so. Until then Claude's stage coordinator keeps sections 2 and 8 current at every join.
+
+**What you take over.** The engine build stage that comes before the balance patch stage: building the remaining packages of the plans below, having them reviewed, joining them into `rust-port`, writing the log. Not yours: the decisions of section 6, the client design work (`codex/v44-m3-design`, a separate session that this note does not touch), art assets as before.
+
+## 1. Read first
+
+- `AGENTS.md` and `Docs/superpowers/agent-rules.md` (rules 1, 9 and 12 above all).
+- `Docs/superpowers/research/2026-12-23-decisions-and-patch-log.md`: every decision, join and balancing note of this stage. Where a plan is older than a log entry, the log entry holds.
+- The plan of the package you build and its design under `Docs/superpowers/specs/`.
+
+## 2. State (`rust-port` at `7d73a48b` when written)
+
+| Plan (`Docs/superpowers/plans/`) | Joined | In flight | Left |
+|---|---|---|---|
+| `2026-12-27-participant-dispositions.md` | all (last: package H, `c6f9971d`) | none | none |
+| `2026-12-27-regional-guilds-opinion-hedge.md` | all (G `6826eeb0`, H `c6f9971d`) | none | none |
+| `2026-12-27-splendour-and-voice.md` | package A, S1 to S3 (`90dcdf56`) | package B, S4 to S6: review pull request 148, reviewer PASS, engine check red in `test (1)` on 12-30, cause not yet found | packages C and D; S9 last |
+| `2026-12-27-building-race.md` | up to package B, K3 (`9aee091f`) | none | packages C to F; K11 last |
+| `2026-12-27-era-change.md` | packages A to D (D: Tasks 13 to 17, `4b0fc0af`) | none | packages E to H |
+| `2026-12-30-npc-company-founding.md` | documents only (`fad3e8b8`) | none | CF1 to CF27, packages A to F |
+
+Which tasks a package holds: the table "Packages" of each plan. Work in flight lies on pushed branches (a work branch is pushed after every commit): `git branch -r --sort=-committerdate` and the open draft pull requests show them.
+
+## 3. Order
+
+1. Splendour B: find why `test (1)` is red, repair it, have changed code reviewed again, join.
+2. Splendour C and D, building race C, D and E, in plan order. Two builders work side by side only on disjoint files.
+3. NPC company founding: packages A to D as one join, then E, then F. Before package A the plan text gets one review (it has had none). Never beside era package F: both change the code of investment, lending, closing and income tax.
+4. Era change E to H (E shares no file with the NPC company plan, F does).
+5. Last of the stage: S9 and K11 as one package ("all rules together, texts"), after everything above.
+
+After the stage, with the user: the golden records once, the balancing, the save hardening.
+
+## 4. How a package goes
+
+- Branch from `rust-port`. Tasks in plan order, test first as the plan says. Commit by path, never `git add -A`. Push after every commit. No force-push.
+- Review before the join, by the other side. Open a review-only draft pull request (branches `review/<package>-base` and `review/<package>-head`, never merged) whose body holds the whole brief and the code outside the diff that the change depends on. A Gemini reviewer comments on it by itself (first line `PASS` or `BLOCKED`). Check each finding in the code before acting on it. Other reviewers on 12-30: `agy` with a Gemini model is out until about 2027-01-05, `agy` with the Claude model is back at about 18:00 KST on 12-30, Claude Code is back on 2027-01-02 at 19:00 KST. Never a pay-per-use API key.
+- Join: the reviewer's PASS and the green engine check of the review head. Then a local `--no-ff` merge with `rust-port` as first parent, pushed. Then a log entry in both languages (decisions, changed behaviour, balancing notes), pushed straight to `rust-port` with `[skip ci]`.
+- Tests check technical faults mechanically. A test that pins recorded numbers of the economy is removed, not repaired. Local runs of at most ten minutes (16 GB of memory, builds on drive D). Longer runs, benches and 10- or 30-year runs need the user's yes.
+- A plain fault or data leak seen on the way is repaired at once and logged. Ask only when the repair collides with the design.
+
+## 5. Decisions in force that a plan may not show (details in the log)
+
+- Requests of places and building sites are opened in the lowest grade a recipe makes. If the market does not carry that grade, today's grade stays.
+- Treasure bought through a request goes into the households' treasure of that market. Such a request orders one week of the gap.
+- The licence fee of a technology counts in a company's yearly cost (the owners' show spending, in splendour B).
+- NPC company founding: section 16 of its design holds what the plan settled after the approval.
+- These plans are built right before the balance patch stage. Approved rules and values are not changed without the user.
+
+## 6. Not yours to decide
+
+What the user reserved: publication, new or changed rules and values, long runs, deletion beyond build output, account and permission settings. Collect such points in section 8 and put them to the user one at a time. A balancing finding is written into the log, not acted on.
+
+## 7. Not checked by the lead
+
+- The body of the NPC company plan (27 tasks) was not read through by the lead and has had no review. Its interfaces are uncompiled, its line numbers are those of 12-30.
+- The joins of splendour A and era D were not read again by the lead: reviewer PASS and green checks, by the coordinator's report.
+
+## 8. Notes of whoever holds the stage
+
+Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
+
+- 12-30, Claude lead: note written. Splendour B is red in `test (1)`; the coordinator is told to find the cause.

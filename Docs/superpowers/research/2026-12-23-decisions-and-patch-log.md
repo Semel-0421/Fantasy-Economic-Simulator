@@ -798,6 +798,11 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Balancing] Two notes.** With the placeholders nobody in the sample world starts tools of era 2 by itself, so the state opens the trunk. How often owners research, sell and buy in a long game has not been measured.
 - **[Open] For later tasks:** the plot of a research house that is given up stays used until Task 21. A dividend goes over one to one if a workshop and its owner have different coins; no way in the game leads there today, and a rule that opens one must change that line (`production/upkeep.rs`, `pay_owner`).
 
+#### Claude's weekly limit and the hand-over to Codex (12-30)
+
+- **[Decision 12-30, user]** Work goes on in a token-saving way as far as the weekly limit allows; this replaces the stop at 95 %. Where Claude has to stop, Codex takes the work over from a hand-over note: `Docs/superpowers/plans/2026-12-30-build-stage-handoff-to-codex.md`. Codex starts on the user's word.
+- **[Decision 12-30, lead]** The token-saving way: no interim reports, a short report at a join or a block only; a join rests on the reviewer's PASS and the green engine check, and the coordinator reads for itself only money, saves and conflicts; the next package is ordered in plan order without asking. NPC company founding is placed after splendour C and D and building race C to E, never beside era package F (same files).
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

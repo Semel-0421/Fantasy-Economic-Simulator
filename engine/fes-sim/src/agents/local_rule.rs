@@ -47,19 +47,28 @@ impl System for LocalRuleSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
-        farm::open_built(ctx);
         if ctx.clock().is_new_year() && ctx.turn() > 0 {
-            farm::give_up_waiting(ctx);
             toll::review(ctx);
             relief::review(ctx);
-            let nodes = ctx.services.get::<NodeTable>();
-            let houses: Vec<i32> = ctx.world.get::<NobleState>().houses(nodes).collect();
-            let rivals = lists::rivals(&ctx.world, &ctx.services);
-            for house in houses {
-                works::year(ctx, house, rivals.get(&house).copied());
-            }
+        } else {
+            farm::open_built(ctx);
         }
         Ok(())
+    }
+}
+
+/// In the New Year week houses set coins aside before anyone invests.
+pub(crate) fn year_of_works(ctx: &mut SimContext) {
+    if !ctx.clock().is_new_year() || ctx.turn() == 0 {
+        return;
+    }
+    farm::open_built(ctx);
+    farm::give_up_waiting(ctx);
+    let nodes = ctx.services.get::<NodeTable>();
+    let houses: Vec<i32> = ctx.world.get::<NobleState>().houses(nodes).collect();
+    let rivals = lists::rivals(&ctx.world, &ctx.services);
+    for house in houses {
+        works::year(ctx, house, rivals.get(&house).copied());
     }
 }
 

@@ -100,6 +100,7 @@ fn rule_the_first_nation(sim: &mut Simulation) {
     add_supply(world, continent, more);
     world.get_mut::<LocalRule>().supply_last.fill(1_000);
     set_turn(sim, 52);
+    fes_sim::testing::companies::year_of_works(sim.context_mut());
     run_alone(&mut LocalRuleSystem, sim.context_mut()).unwrap();
     set_turn(sim, 0);
     bring_works_forward(sim, 52);

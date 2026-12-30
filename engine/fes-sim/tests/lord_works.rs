@@ -105,6 +105,7 @@ impl Manor {
         self.spare(spare);
         let year = self.sim.turn() / 52 + 1;
         set_turn(&mut self.sim, 52 * year);
+        fes_sim::testing::companies::year_of_works(self.sim.context_mut());
         run_alone(&mut LocalRuleSystem, self.sim.context_mut()).unwrap();
         self.aside()
     }
@@ -623,6 +624,7 @@ fn without_tiles_nothing_is_built() {
     world.get_mut::<Dispositions>().ruling.fill(IMPROVER);
     world.get_mut::<NobleState>().cash.fill(1_000_000_000);
     set_turn(&mut sim, 52);
+    fes_sim::testing::companies::year_of_works(sim.context_mut());
     run_alone(&mut LocalRuleSystem, sim.context_mut()).unwrap();
     let aside = &sim.world().get::<LocalRule>().set_aside;
     assert!(aside.iter().all(|&coins| coins == 0));

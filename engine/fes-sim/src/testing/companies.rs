@@ -11,6 +11,19 @@ use crate::SimContext;
 
 pub use crate::agents::companies::freeze::Looked;
 
+pub fn year_of_works(ctx: &mut SimContext) {
+    crate::agents::local_rule::year_of_works(ctx);
+}
+
+pub fn candidates(ctx: &SimContext, node: i32) -> Vec<(Account, i64)> {
+    use crate::agents::companies::founding::Candidates;
+    Candidates::of(&ctx.world, &ctx.services)
+        .at(&ctx.world, &ctx.services, node)
+        .into_iter()
+        .map(|f| (f.purse, f.spare))
+        .collect()
+}
+
 pub fn enter(world: &mut WorldState, group: i32, company: Company) {
     world.get_mut::<Companies>().insert(group, company);
 }

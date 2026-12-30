@@ -166,6 +166,7 @@ impl System for InvestmentSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        super::local_rule::year_of_works(ctx);
         let db = &ctx.services.database;
         if !ctx.clock().is_new_year() || ctx.turn() == 0 || db.config.investment_payback_years <= 0
         {

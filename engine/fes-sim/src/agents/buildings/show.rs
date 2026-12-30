@@ -5,7 +5,7 @@ use crate::agents::splendour::{nearest, Host};
 use crate::agents::NobleState;
 use crate::context::Services;
 use crate::world::roads::MAX_CONDITION;
-use crate::world::{NodeBanks, NodeTable, TileWorks, Work, WorkHolder, WorldState};
+use crate::world::{NodeBanks, NodeTable, TileWorks, Work, WorkHolder, WorkKind, WorldState};
 use std::collections::BTreeMap;
 
 /// For whom a work shows: the house that holds its place now, or the player in the nation where his
@@ -24,6 +24,12 @@ fn host_of(world: &WorldState, services: &Services, work: &Work) -> Option<Host>
         WorkHolder::Nation(_) | WorkHolder::Nobody => return None,
     };
     (id >= 0).then_some(host)
+}
+
+/// What a new level of a kind adds, by its `price`.
+pub(crate) fn of_new(services: &Services, kind: WorkKind, price: i64) -> i64 {
+    let weight = services.database.buildings.get(kind.key()).weight_permille;
+    nearest(i128::from(price) * i128::from(weight), 1000)
 }
 
 /// Everybody for whom something stands, and what it shows.

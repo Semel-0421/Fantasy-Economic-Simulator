@@ -671,7 +671,8 @@ fn an_extractor_takes_what_pays_for_itself_sooner() {
     };
     assert_eq!(kind(0, None), Some(WorkKind::Farmland));
     assert_eq!(kind(10_000_000_000, None), Some(WorkKind::Paving));
-    assert_eq!(kind(0, Some(1)), None, "its crop is worth nothing");
+    let villa = Some(WorkKind::Villa);
+    assert_eq!(kind(0, Some(1)), villa, "its crop is worth nothing");
     assert_eq!(kind(10_000_000_000, Some(1)), Some(WorkKind::Paving));
 }
 
@@ -979,6 +980,6 @@ fn a_built_field_opens_though_no_method_pays_in_time() {
         (fields.kind(), fields.open_with(PLENTY).0)
     };
     let [extractor, improver] = [EXTRACTOR, IMPROVER].map(taken);
-    assert_eq!(extractor.0, None);
+    assert_eq!(extractor.0, Some(WorkKind::Villa), "nothing pays");
     assert_eq!(extractor.1, improver.1);
 }

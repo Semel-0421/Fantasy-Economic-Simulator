@@ -5,7 +5,6 @@ use crate::agents::splendour::{Host, Splendour};
 use crate::agents::CargoTable;
 use crate::context::Services;
 use crate::world::WorldState;
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 /// One host on the ladder of a nation.
@@ -58,11 +57,6 @@ pub fn on_show(world: &WorldState) -> Vec<OnShow> {
     shown
 }
 
-/// The higher figure first, and of two alike the earlier host.
-fn standing(books: &Splendour, host: Host) -> (Reverse<i64>, Host) {
-    (Reverse(books.last(host)), host)
-}
-
 /// The ladder of a nation, by index, the highest first.
 pub fn ladder(world: &WorldState, services: &Services, nation: i32) -> Vec<Rung> {
     let books = world.get::<Splendour>();
@@ -78,16 +72,15 @@ pub fn ladder(world: &WorldState, services: &Services, nation: i32) -> Vec<Rung>
         false => i128::from(books.row(host).year()),
     };
     let said: i128 = hosts.iter().map(|&host| year(host)).sum();
-    hosts.sort_by_key(|&host| standing(books, host));
+    hosts.sort_by_key(|&host| books.standing(host));
     let rung = |host| {
         let rival = looks.get(&host).copied().flatten();
-        let above = rival.filter(|&rival| standing(books, rival) < standing(books, host));
         Rung {
             host,
             figure: books.last(host),
             share_permille: (year(host) * 1000).checked_div(said).unwrap_or(0) as i32,
             rival,
-            missing: above.map_or(0, |rival| books.last(rival) - books.last(host) + 1),
+            missing: books.missing(host, rival),
         }
     };
     hosts.into_iter().map(rung).collect()
@@ -99,8 +92,8 @@ pub(super) fn place_show(world: &WorldState, services: &Services, node: i32) -> 
     let sets = peers(world, services).into_iter();
     let mut sets = sets.filter(|peers| peers.contains(&place));
     let peers = sets.next().unwrap_or_else(|| vec![place]);
-    let mine = standing(books, place);
-    let above = peers.iter().filter(|&&peer| standing(books, peer) < mine);
+    let mine = books.standing(place);
+    let above = peers.iter().filter(|&&peer| books.standing(peer) < mine);
     PlaceShow {
         per_thousand: books.last(place),
         rank: above.count() as i32 + 1,

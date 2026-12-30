@@ -10,7 +10,7 @@
 - `Docs/superpowers/research/2026-12-23-decisions-and-patch-log.md`: every decision, join and balancing note of this stage. Where a plan is older than a log entry, the log entry holds.
 - The plan of the package you build and its design under `Docs/superpowers/specs/`.
 
-## 2. State (`rust-port` at `ae07f6f9`)
+## 2. State (`rust-port` at `50288b64`)
 
 | Plan (`Docs/superpowers/plans/`) | Joined | In flight | Left |
 |---|---|---|---|
@@ -18,7 +18,7 @@
 | `2026-12-27-regional-guilds-opinion-hedge.md` | all (G `6826eeb0`, H `c6f9971d`) | none | none |
 | `2026-12-27-splendour-and-voice.md` | packages A to D, S1 to S8 (last: `4b604c75`) | none | S9 last |
 | `2026-12-27-building-race.md` | packages A to E, K1 to K10 (last: `7fc7760b`) | none | K11 last |
-| `2026-12-27-era-change.md` | packages A to D (D: Tasks 13 to 17, `4b0fc0af`) | none | packages E to H |
+| `2026-12-27-era-change.md` | packages A to D (D `4b0fc0af`), E (Task 18 `50288b64`) | none | packages F to H |
 | `2026-12-30-npc-company-founding.md` | A to D (`e0faad37`), E (`a8272ba8`), F (`ae07f6f9`), CF1 to CF27 | none | none |
 
 Which tasks a package holds: the table "Packages" of each plan. Work in flight lies on pushed branches (a work branch is pushed after every commit): `git branch -r --sort=-committerdate` and the open draft pull requests show them.
@@ -62,6 +62,7 @@ What the user reserved: publication, new or changed rules and values, long runs,
 
 Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
 
+- 12-31, Codex — Joined era change E in `50288b64` after Gemini review #160 and engine checks. Task 19 starts package F with the first aether mine. The NPC company changes are already joined. A later balancing review can measure how often owners prefer quality to nodes.
 - 12-31, Codex — Joined NPC company founding F in `ae07f6f9` after Gemini review #159 and the engine checks. All four forms are in place. The work continues with era change E to H and then S9 with K11. Long runs and balance changes remain with the user.
 - 12-31, Codex — Joined NPC company founding E in `a8272ba8`. Review #158 passed Gemini and engine checks. A regional guild can bring families together for a workshop. The guild view reports company ownership and the largest owner. Next come F, era change E to H, then S9 and K11 together.
 - 12-31, Codex — Joined NPC company founding A to D in `e0faad37`. Gemini passed the four draft reviews (#154–157), with tax, custody and creditor-order repairs. The engine checks and web checks passed. Next come guilds, shares, era change E to H, then S9 and K11 together. Long runs and balancing remain with the user.

@@ -885,6 +885,13 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - A paying project can issue more shares for the shortfall after cash and bonds. The same fund cannot spend a coin twice. The price must protect existing holders, and no issue is allowed at a premium under one, while in arrears or for working cash. It settles that week without a player right of first refusal under NC22. A save with a foreign fund on the register is rejected.
 - At balancing, check how often local and guild projects give way to share subscriptions, the available cash in national funds, rounding balances and the frequency of later issues. No economic settings changed.
 
+#### Era change E (2026-12-31 KST)
+
+- Joined Task 18 at `50288b64` after automated review #160 and the engine and web checks.
+- Quality points belong to an owner and trade. The home nation determines how far research can go. Moving does not erase progress. Every house stops in the week the owner reaches that limit. A house whose turn comes after the limit pays upkeep alone. Owners behind the best level learn faster.
+- The level raises part of the output by one grade alongside specialties and aids. The poorest material is still the ceiling. Coin metals gain nothing from research. Review #160 found an inflated expected gain at metal specialties. The same eligibility check now covers both output and expected gain, including solith and argen. A sale changes the level the workshop uses for production and for forecasts. A one-era game keeps its former output and saved research layout.
+- During balancing, check how often owners choose quality ahead of a node and what happens to the prices of finer grades. No prices, limits or research costs changed.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

@@ -223,14 +223,15 @@ impl Builder<'_> {
         }
     }
 
-    /// What its rival or a house at the other end of one of its roads finished last, within a year.
+    /// What its rival or another house at the end of one of its roads finished last, within a year.
     fn followed(&self) -> Option<WorkKind> {
         let (routes, nobles) = (self.s.get::<RouteTable>(), self.world.get::<NobleState>());
         let ways = routes.out_of(self.place as usize).iter();
         let ways = ways.map(|&route| route as usize);
         let ways = ways.filter(|&route| !routes.is_trail(route));
         let near = ways.map(|route| nobles.house_at(self.nodes, routes.to[route]));
-        let seen: BTreeSet<i32> = near.chain(self.rival).collect();
+        let others = near.chain(self.rival).filter(|&house| house != self.house);
+        let seen: BTreeSet<i32> = others.collect();
         let by = |holder| matches!(holder, WorkHolder::House(house) if seen.contains(&house));
         finished_last(self.world.get(), by, year_ago(self.world))
     }

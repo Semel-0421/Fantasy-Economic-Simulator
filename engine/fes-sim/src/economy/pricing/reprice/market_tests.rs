@@ -1,5 +1,7 @@
 use super::*;
+use crate::agents::buildings::temple::around_the_market;
 use crate::agents::money_ledger::state_account;
+use crate::agents::purses_systems::settle_spending;
 use crate::agents::{groups::KIND_PRIVATE_ENTERPRISE, BankState, GroupTable};
 use crate::economy::pricing::{demand::CurveMemo, foreign::MarketExchange};
 use crate::economy::{CurrencyState, HouseholdCash};
@@ -7,6 +9,8 @@ use crate::stats::{Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
 use crate::{SimContext, Simulation};
 
+#[path = "chest_tests.rs"]
+mod chest_tests;
 #[path = "name_tests.rs"]
 mod name_tests;
 #[path = "withheld_tax_tests.rs"]
@@ -91,6 +95,11 @@ impl MarketFixture {
     }
 
     fn buy(&mut self, units: i64) -> i64 {
+        self.buy_of(units, units)
+    }
+
+    /// They want `units` and need so many of them; the week is paid as the pass does.
+    fn buy_of(&mut self, units: i64, needed: i64) -> i64 {
         let ctx = self.sim.context_mut();
         let market_store = ctx.world.get_mut::<MarketStore>();
         let mut markets = std::mem::replace(market_store, MarketStore::new(0, 0, 0));
@@ -111,11 +120,12 @@ impl MarketFixture {
             unmet: &mut [],
             curve: &mut CurveMemo::default(),
         };
-        let bought = buy(&mut books, self.market, self.market, self.cell, units);
+        let at = (self.market, self.cell);
+        let bought = buy(&mut books, self.market, at, (units, needed));
         let mut reservations = books.fx.finish().0;
         *ctx.world.get_mut::<MarketStore>() = markets;
         *ctx.world.get_mut::<HouseholdCash>() = cash;
-        crate::agents::purses_systems::settle_spending(ctx, Some(&mut reservations));
+        around_the_market(ctx, |ctx| settle_spending(ctx, Some(&mut reservations)));
         reservations.finish(&mut ctx.world);
         bought
     }

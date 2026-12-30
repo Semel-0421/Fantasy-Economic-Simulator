@@ -1,8 +1,8 @@
 //! The retail queue of one wholesale bid pass: the result of `retail_queue_at`, with what does
 //! not change during the pass worked out once. Nothing here outlives the pass or is shared with
 //! another stage.
-use super::{wholesale_retail, RetailPrice, RetailProjection, RetailQueue};
-use crate::agents::buildings::temple::{chest_of, purse_with_chest};
+use super::{wholesale_retail, Order, RetailPrice, RetailProjection, RetailQueue};
+use crate::agents::buildings::temple::{chest_of, payable};
 use crate::agents::splendour::{place_pace, shows};
 use crate::context::{Services, SimContext};
 use crate::economy::pricing::demand::{
@@ -32,8 +32,6 @@ pub(crate) struct RetailRegions {
     climbs: Vec<i32>,
     shared: Vec<SharedOrders>,
 }
-
-type Order = (i64, i64, i64);
 
 #[derive(Default)]
 struct SharedOrders {
@@ -305,11 +303,11 @@ impl RetailRegions {
             let Some(own) = own else {
                 continue;
             };
-            let (_, due, _) =
+            let order =
                 scratch
                     .demand
                     .weekly_order(world, services, cols, member, own, &self.shared);
-            if due > 0 {
+            if order.units > 0 {
                 return true;
             }
         }
@@ -320,7 +318,7 @@ impl RetailRegions {
     fn climb(
         &self,
         service: &mut PassService<'_>,
-        shorts: &[(usize, i64)],
+        shorts: &[(usize, Order)],
         members: &[Member],
         good: i32,
     ) -> u64 {
@@ -334,16 +332,16 @@ impl RetailRegions {
         &self,
         service: &mut PassService<'_>,
         member: &Member,
-        mut short: i64,
+        mut short: Order,
         good: i32,
     ) -> u64 {
         let mut climbed = 0;
         for &ancestor in &self.climbs[member.climbs.clone()] {
-            if short <= 0 {
+            if short.units <= 0 {
                 break;
             }
             if let Some(at) = service.markets.try_find_cell(ancestor as usize, good) {
-                short = service.serve(at, member.payer, short, 0, 0);
+                short = service.serve(at, member.payer, short);
                 climbed += 1;
             }
         }
@@ -411,9 +409,8 @@ impl RetailRegions {
         scratch.shorts.clear();
         for ask in &scratch.asks {
             let member = &members[ask.at];
-            let (owned, order, luxury) = ask.order;
-            let short = service.serve(ask.own, member.payer, order, owned, luxury);
-            if short > 0 && member.node != target {
+            let short = service.serve(ask.own, member.payer, ask.order);
+            if short.units > 0 && member.node != target {
                 scratch.shorts.push((ask.at, short));
             }
         }
@@ -510,7 +507,7 @@ fn own_cell(markets: &MarketStore, target: i32, node: i32, cell: usize) -> Optio
 struct Ask {
     at: usize,
     own: usize,
-    order: (i64, i64, i64),
+    order: Order,
 }
 
 /// What one evaluator keeps between cells of a pass. Each parallel evaluator would own one.
@@ -518,7 +515,7 @@ pub(crate) struct RetailScratch<'a> {
     demand: NodeDemands<'a>,
     ledger: Ledger,
     asks: Vec<Ask>,
-    shorts: Vec<(usize, i64)>,
+    shorts: Vec<(usize, Order)>,
 }
 
 impl<'a> RetailScratch<'a> {
@@ -754,7 +751,7 @@ impl NodeDemands<'_> {
         node: usize,
         cell: usize,
         buyer: Account,
-    ) -> (i64, i64, i64) {
+    ) -> Order {
         let wish = self.wish(world, services, cols, node, cell);
         let terms = *self.terms[node].get_or_insert_with(|| NodeDemand::of(world, services, node));
         self.worked += u64::from(cfg!(feature = "probe"));
@@ -767,12 +764,7 @@ impl NodeDemands<'_> {
         let luxury = (wish.units - home - owned - necessity).max(0);
         let necessities = Fx::mul_int_raw(necessity, terms.necessity_budget);
         let luxuries = Fx::mul_int_raw(luxury, terms.luxury_budget);
-        let due = (necessities + luxuries).saturating_add(i64::from(cash.pending_units[cell]));
-        (
-            owned,
-            i64::from(MarketStore::clamp_to_non_negative_int(due)),
-            luxuries,
-        )
+        Order::new(cash, cell, owned, (necessities, luxuries))
     }
 }
 
@@ -810,10 +802,10 @@ impl Ledger {
         )
     }
 
-    fn wallet(&mut self, world: &WorldState, cash: &HouseholdCash, payer: i32) -> &mut i64 {
+    fn wallet(&mut self, cash: &HouseholdCash, payer: i32) -> &mut i64 {
         let wallet = &mut self.wallets[payer as usize];
         if wallet.0 != self.round {
-            *wallet = (self.round, purse_with_chest(world, cash, payer));
+            *wallet = (self.round, cash.cash[payer as usize]);
         }
         &mut wallet.1
     }
@@ -925,29 +917,31 @@ impl PassService<'_> {
         self.nodes.continent[self.target as usize]
     }
 
-    fn serve(&mut self, at: usize, payer: i32, want: i64, owned: i64, luxury: i64) -> i64 {
+    fn serve(&mut self, at: usize, payer: i32, order: Order) -> Order {
         let price = i64::from(self.markets.price[at]);
         if price <= 0 {
-            return want;
+            return order.short(0);
         }
         let buyer = Account::Households(payer);
         let currency = self.currency();
         let lots = self
             .ledger
             .shelf(self.world, self.nodes, self.markets, at, currency);
-        let funded = want.min(*self.ledger.wallet(self.world, self.cash, payer) / price);
-        let mut left = self.ledger.allocate(lots, buyer, funded, owned);
+        let coins = *self.ledger.wallet(self.cash, payer);
+        let chest = || chest_of(self.world, payer);
+        let funded = payable(coins, chest, price, (order.units, order.needed));
+        let mut left = self.ledger.allocate(lots, buyer, funded, order.owned);
         if at == self.cell {
             self.units += funded;
             if payer == self.target {
-                self.taxed += (funded - (want - luxury)).max(0);
+                self.taxed += (funded - (order.units - order.luxury)).max(0);
             }
             self.room += left;
             left = 0;
         }
         let taken = funded - left;
-        *self.ledger.wallet(self.world, self.cash, payer) -= price * taken;
-        want - taken
+        *self.ledger.wallet(self.cash, payer) -= price * taken;
+        order.short(taken)
     }
 
     fn finish(self) -> RetailQueue {

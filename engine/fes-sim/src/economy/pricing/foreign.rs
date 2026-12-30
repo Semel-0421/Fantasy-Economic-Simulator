@@ -1,7 +1,6 @@
 //! Household purchases of stock titled in another currency area.
 use super::exchange_setup::{self, Readers};
 use super::titles::PassTitles;
-use crate::agents::buildings::temple::purse_with_chest;
 use crate::agents::intermediation::{
     agency::{self, ShelfSale},
     tax::{TaxAmount, TaxEntryKind},
@@ -20,7 +19,7 @@ use crate::economy::settlement::exchange::{
     CurrencyPair, ExchangeBudget, ExchangeFill, ExchangeLedger, ExchangePayment, FeePayer,
 };
 use crate::economy::settlement::take_operator_charges;
-use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
+use crate::economy::{CurrencyState, MarketStore};
 use crate::probe::Counter;
 use crate::stats::{transfer_from_buffer, Account, GoodsRecord, Journal, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable};
@@ -392,14 +391,12 @@ impl<'a> MarketExchange<'a> {
     /// `ExchangeRoom::reserve_fill` in the clearing pass, which holds the households' cash.
     pub(super) fn reserve_fill(
         &mut self,
-        cash: &HouseholdCash,
+        funds: (i64, &[i64]),
         (purse, seller): (i32, Account),
         pair: CurrencyPair,
         price: i64,
         units: i64,
     ) -> i64 {
-        let funds = purse_with_chest(self.world, cash, purse);
-        let funds = (funds, cash.cash.as_slice());
         let fill = ForeignFill {
             purse,
             seller,

@@ -25,11 +25,20 @@ pub(crate) struct ConsumptionSale {
     pub market: i32,
     pub good: i32,
     pub quantity: i64,
+    /// So many of the units are necessities.
+    pub needed: i64,
     pub value: i64,
     /// Under a protected name in force.
     pub named: bool,
     /// The reserved FX pair when the seller holds title in another currency.
     pub exchange: Option<super::settlement::exchange::CurrencyPair>,
+}
+
+impl ConsumptionSale {
+    pub(crate) fn value_of_needed(&self) -> i64 {
+        let part = i128::from(self.value) * i128::from(self.needed);
+        (part / i128::from(self.quantity.max(1))) as i64
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

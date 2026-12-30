@@ -2,6 +2,7 @@
 //! not change during the pass worked out once. Nothing here outlives the pass or is shared with
 //! another stage.
 use super::{wholesale_retail, RetailPrice, RetailProjection, RetailQueue};
+use crate::agents::buildings::temple::{chest_of, purse_with_chest};
 use crate::agents::splendour::{place_pace, shows};
 use crate::context::{Services, SimContext};
 use crate::economy::pricing::demand::{
@@ -623,6 +624,7 @@ impl NodeDemand {
                 node,
                 config.household_budget_weeks,
                 config.household_alms_share.raw(),
+                chest_of(world, node as i32),
             ),
             luxury_budget: cash.luxury_budget_factor(node, config.household_budget_weeks),
         }
@@ -808,10 +810,10 @@ impl Ledger {
         )
     }
 
-    fn wallet(&mut self, cash: &HouseholdCash, payer: i32) -> &mut i64 {
+    fn wallet(&mut self, world: &WorldState, cash: &HouseholdCash, payer: i32) -> &mut i64 {
         let wallet = &mut self.wallets[payer as usize];
         if wallet.0 != self.round {
-            *wallet = (self.round, cash.cash[payer as usize].max(0));
+            *wallet = (self.round, purse_with_chest(world, cash, payer));
         }
         &mut wallet.1
     }
@@ -933,7 +935,7 @@ impl PassService<'_> {
         let lots = self
             .ledger
             .shelf(self.world, self.nodes, self.markets, at, currency);
-        let funded = want.min(*self.ledger.wallet(self.cash, payer) / price);
+        let funded = want.min(*self.ledger.wallet(self.world, self.cash, payer) / price);
         let mut left = self.ledger.allocate(lots, buyer, funded, owned);
         if at == self.cell {
             self.units += funded;
@@ -944,7 +946,7 @@ impl PassService<'_> {
             left = 0;
         }
         let taken = funded - left;
-        *self.ledger.wallet(self.cash, payer) -= price * taken;
+        *self.ledger.wallet(self.world, self.cash, payer) -= price * taken;
         want - taken
     }
 
@@ -958,3 +960,6 @@ impl PassService<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod chest_tests;

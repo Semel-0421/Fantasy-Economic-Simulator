@@ -18,6 +18,8 @@ pub(crate) use self::foreign::{ExchangeRoom, ForeignFill, MarketReservations};
 use self::luxury::{luxury_weights, LuxuryWeights};
 use self::reprice::{PriceParams, Reprice};
 use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
+use crate::agents::buildings::temple::{self, chest_of};
+use crate::agents::purses_systems::settle_spending;
 use crate::agents::splendour::{place_pace, shows};
 use crate::context::SimContext;
 use crate::error::SimError;
@@ -138,7 +140,7 @@ impl System for PricingSystem {
         *ctx.world.get_mut::<HouseholdCash>() = cash;
         // Titled inventory and its reserved consideration become final in the same system.
         let mark = ctx.world.probe().timer();
-        crate::agents::purses_systems::settle_spending(ctx, Some(&mut reservations));
+        temple::around_the_market(ctx, |ctx| settle_spending(ctx, Some(&mut reservations)));
         reservations.finish(&mut ctx.world);
         ctx.world.probe().stop("pricing/settle_spending", mark);
         Ok(())
@@ -351,6 +353,7 @@ pub(crate) fn scratch<'a>(
             n,
             config.household_budget_weeks,
             config.household_alms_share.raw(),
+            chest_of(world, n as i32),
         );
         s.luxury_budget[n] = cash.luxury_budget_factor(n, config.household_budget_weeks);
     }

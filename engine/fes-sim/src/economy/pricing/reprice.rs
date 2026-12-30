@@ -2,6 +2,7 @@
 //! `PriceUpdateJob`, ported as a plain loop over markets in order.
 use super::consumption::{Books, Scratch, Tally};
 use super::foreign::SupplyDraft;
+use crate::agents::buildings::temple::purse_with_chest;
 use crate::agents::regional_guilds::names::is_named;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
@@ -118,7 +119,10 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
     if price <= 0 {
         return 0;
     }
-    let funded = want.min(b.cash.cash[payer as usize].max(0) / price);
+    let mut funded = want.min(b.cash.cash[payer as usize].max(0) / price);
+    if funded < want {
+        funded = want.min(purse_with_chest(b.fx.world, b.cash, payer) / price);
+    }
     if funded == 0 {
         return 0;
     }
@@ -294,8 +298,7 @@ impl Reprice {
         b.necessity_wanted[market] += tally.wanted;
         b.necessity_met[market] += tally.met;
         if inline {
-            b.cash.desired[market] = tally.desired;
-            b.cash.desired_necessity[market] = tally.desired_necessity;
+            tally.note_wish(b.cash, market);
         }
     }
 

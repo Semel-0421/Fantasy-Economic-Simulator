@@ -189,6 +189,7 @@ fn withdrawal_keeps_board_order_across_goods_and_duplicate_keys() {
                 good: q.good,
                 coins: q.escrow,
                 purse_part: q.purse_part,
+                chest_part: q.chest_part,
                 units: q.outstanding(),
             })
             .collect();

@@ -334,13 +334,13 @@ impl TileWorks {
     }
 
     /// A week changes the condition of a building.
-    pub(crate) fn weather(&mut self, at: usize, by: i32) {
+    pub fn weather(&mut self, at: usize, by: i32) {
         let condition = &mut self.works[at].condition;
         *condition = (*condition + by).clamp(0, MAX_CONDITION);
     }
 
     /// The buildings of which nothing stands any more go, and the rights to them.
-    pub(crate) fn clear_ruins(&mut self) -> Vec<Work> {
+    pub fn clear_ruins(&mut self) -> Vec<Work> {
         let is_ruin = |work: &mut Work| work.is_standing() && work.condition == 0;
         self.works.extract_if(.., is_ruin).collect()
     }

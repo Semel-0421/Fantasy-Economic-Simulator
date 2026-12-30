@@ -111,6 +111,8 @@ pub struct Request {
     pub payer: i32,
     /// The coins of the escrow that came from the purse of the households.
     pub purse_part: i64,
+    /// The coins of the escrow that came from the chest for the poor.
+    pub chest_part: i64,
     /// The guild that received the entry (`least::open_entry`); -1 for none.
     pub guild: i32,
     /// The last week in which only the members of that guild take it; 0: open to all.
@@ -148,6 +150,7 @@ impl Request {
             escrow: n.reward * n.quantity,
             payer: -1,
             purse_part: 0,
+            chest_part: 0,
             guild: -1,
             members_until: 0,
             closed: false,
@@ -181,6 +184,8 @@ pub struct Refund {
     pub coins: i64,
     /// The coins of these that go to the households (see `Request::purse_part`).
     pub purse_part: i64,
+    /// The coins of these that go to the chest for the poor.
+    pub chest_part: i64,
     pub units: i64,
 }
 
@@ -528,7 +533,7 @@ impl Component for RequestBoard {
     }
 
     fn version(&self) -> i32 {
-        8
+        9
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -551,6 +556,7 @@ impl Component for RequestBoard {
             let _ = w.write_i32(q.guild);
             let _ = w.write_i64(q.purse_part);
             let _ = w.write_i32(q.members_until);
+            let _ = w.write_i64(q.chest_part);
         }
         let _ = w.write_i32(self.opted_in.len() as i32);
         for &f in &self.opted_in {
@@ -599,6 +605,7 @@ impl Component for RequestBoard {
                 guild: if version >= 6 { r.read_i32()? } else { -1 },
                 purse_part: if version >= 6 { r.read_i64()? } else { 0 },
                 members_until: if version >= 6 { r.read_i32()? } else { 0 },
+                chest_part: if version >= 9 { r.read_i64()? } else { 0 },
             });
         }
         let opted = r.read_i32()?;

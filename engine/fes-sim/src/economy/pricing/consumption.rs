@@ -119,6 +119,23 @@ pub struct Tally {
     pub met: i64,
     pub desired: i64,
     pub desired_necessity: i64,
+    pub necessity_at_base: i64,
+}
+
+impl Tally {
+    /// So many necessities of a cell are wanted, and so many are eaten already.
+    fn note_need(&mut self, m: &MarketStore, cell: usize, wanted: i64, eaten: i64) {
+        let base = m.good_base_price[m.cell_good[cell] as usize];
+        self.wanted += wanted;
+        self.met += eaten;
+        self.necessity_at_base += wanted * i64::from(base);
+    }
+
+    pub(super) fn note_wish(&self, cash: &mut HouseholdCash, market: usize) {
+        cash.desired[market] = self.desired;
+        cash.desired_necessity[market] = self.desired_necessity;
+        cash.necessity_at_base[market] = self.necessity_at_base;
+    }
 }
 
 /// Takes the buyer's own free lots off the cell's shelf, up to `units`; returns the units taken.
@@ -423,8 +440,7 @@ impl Scratch<'_> {
             cash.last_offered[c] = self.turn;
         }
         if cash.last_offered[c] >= self.turn - self.need_memory_weeks {
-            tally.wanted += wish.wanted;
-            tally.met += eaten;
+            tally.note_need(m, c, wish.wanted, eaten);
             cash.pending_necessity[c] = MarketStore::clamp_to_non_negative_int(
                 i64::from(cash.pending_necessity[c]) + cell_met,
             );
@@ -450,8 +466,7 @@ impl Scratch<'_> {
             }
             b.necessity_wanted[market] += tally.wanted;
             b.necessity_met[market] += tally.met;
-            b.cash.desired[market] = tally.desired;
-            b.cash.desired_necessity[market] = tally.desired_necessity;
+            tally.note_wish(b.cash, market);
         }
     }
 }

@@ -68,16 +68,19 @@ pub(crate) fn pay_seller(
 /// of its site aside again.
 pub(super) fn refund(world: &mut WorldState, r: &Refund) {
     let escrow = Account::RequestEscrow(super::request_id(r.poster, r.good));
-    let households = Account::Households(r.node);
+    let homes = (Account::Households(r.node), r.purse_part);
+    let chest = (Account::PoorChest(r.node), r.chest_part);
     let rest = (
         poster_account(world, r.poster, r.payer),
-        r.coins - r.purse_part,
+        r.coins - r.purse_part - r.chest_part,
     );
-    note_spent(world, households, -r.purse_part);
+    for (payer, coins) in [homes, chest] {
+        note_spent(world, payer, -coins);
+    }
     if let (Poster::Site(_), Account::Noble(house)) = (r.poster, rest.0) {
         world.get_mut::<LocalRule>().set_aside[house as usize] += rest.1;
     }
-    for (payee, coins) in [(households, r.purse_part), rest] {
+    for (payee, coins) in [homes, chest, rest] {
         pay_detached(world, escrow, payee, coins, TransferKind::Withdraw);
     }
 }
@@ -100,6 +103,11 @@ pub fn pay_owed(world: &mut WorldState) {
             Payee::Group(g) => Account::Merchant(g),
             Payee::Player(c) => Account::Player(c),
             Payee::Poster { poster, payer } => poster_account(world, poster, payer),
+            Payee::Chest => {
+                let home = world.household_account_node(owed.node);
+                world.get_mut::<BuildingState>().chest_given[home as usize] += owed.coins;
+                Account::PoorChest(home)
+            }
         };
         pay_detached(
             world,

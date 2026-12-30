@@ -17,7 +17,7 @@
 | `2026-12-27-participant-dispositions.md` | all (last: package H, `c6f9971d`) | none | none |
 | `2026-12-27-regional-guilds-opinion-hedge.md` | all (G `6826eeb0`, H `c6f9971d`) | none | none |
 | `2026-12-27-splendour-and-voice.md` | packages A to D, S1 to S8 (last: `4b604c75`) | none | S9 last |
-| `2026-12-27-building-race.md` | up to package C, K7 (`832c7605`) | packages D and E (K8 to K10): being built on `claude/upbeat-brown-1057qd`, one commit a task | K11 last |
+| `2026-12-27-building-race.md` | up to package C, K7 (`832c7605`) | packages D and E (K8 to K10): built, in one review on pull request 153 (`claude/building-race-de-moved`, `review/building-race-de-head`); the builder's report of K10 follows on `claude/upbeat-brown-1057qd` | K11 last |
 | `2026-12-27-era-change.md` | packages A to D (D: Tasks 13 to 17, `4b0fc0af`) | none | packages E to H |
 | `2026-12-30-npc-company-founding.md` | documents only (`fad3e8b8`); the plan text is reviewed once and corrected (12-30) | none | CF1 to CF27, packages A to F |
 
@@ -62,6 +62,7 @@ What the user reserved: publication, new or changed rules and values, long runs,
 
 Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
 
+- 12-30, Claude coordinator: building race D and E (K8 to K10) are built and in one review (pull request 153). Next after their join: the NPC founding plan from CF1; nobody has begun it.
 - 12-30, Claude coordinator: building race C joined (`832c7605`); K8 to K10 are being built.
 - 12-30, Claude coordinator: building race C (K4 to K7) is built and in review; K8 to K10 are ordered at the same builder.
 - 12-30, Claude coordinator: splendour D joined (`4b604c75`). Of the splendour plan only S9 is left.

@@ -17,7 +17,7 @@
 | `2026-12-27-participant-dispositions.md` | 전부 (마지막: 묶음 H, `c6f9971d`) | 없음 | 없음 |
 | `2026-12-27-regional-guilds-opinion-hedge.md` | 전부 (G `6826eeb0`, H `c6f9971d`) | 없음 | 없음 |
 | `2026-12-27-splendour-and-voice.md` | 묶음 A–D, S1–S8 (마지막: `4b604c75`) | 없음 | S9는 맨 끝 |
-| `2026-12-27-building-race.md` | 묶음 C(K7)까지 (`832c7605`) | 묶음 D와 E(K8–K10): `claude/upbeat-brown-1057qd`에서 과제마다 커밋 하나로 짓는 중 | K11은 맨 끝 |
+| `2026-12-27-building-race.md` | 묶음 C(K7)까지 (`832c7605`) | 묶음 D와 E(K8–K10): 다 지었고 검토 요청 153 하나에서 함께 검토 중(`claude/building-race-de-moved`, `review/building-race-de-head`). K10 보고서는 `claude/upbeat-brown-1057qd`에 뒤따라 올라옵니다 | K11은 맨 끝 |
 | `2026-12-27-era-change.md` | 묶음 A–D (D: 과제 13–17, `4b0fc0af`) | 없음 | 묶음 E–H |
 | `2026-12-30-npc-company-founding.md` | 문서만 (`fad3e8b8`). 계획은 한 번 검토받고 고쳤음 (12-30) | 없음 | CF1–CF27, 묶음 A–F |
 
@@ -62,6 +62,7 @@
 
 최신이 위입니다. 날짜, 누가, 무엇을 합쳤거나 정했는지, 무엇이 열려 있는지 적습니다. Claude가 돌아오면 이 절을 읽습니다.
 
+- 12-30, Claude 조정 세션: 건축 경쟁 D와 E(K8–K10)를 다 지어 검토 요청 153 하나에 함께 올렸습니다. 합류한 다음은 NPC 회사 설립 계획 CF1부터이고, 아직 아무도 시작하지 않았습니다.
 - 12-30, Claude 조정 세션: 건축 경쟁 C를 합쳤습니다(`832c7605`). K8–K10은 짓는 중입니다.
 - 12-30, Claude 조정 세션: 건축 경쟁 C(K4–K7)를 다 지어 검토에 올렸고, K8–K10을 같은 빌더에게 맡겼습니다.
 - 12-30, Claude 조정 세션: 위엄 D를 합쳤습니다(`4b604c75`). 위엄 계획에서는 S9만 남았습니다.

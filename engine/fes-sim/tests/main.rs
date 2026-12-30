@@ -19,6 +19,7 @@ mod bank_types;
 mod build;
 mod building_race;
 mod building_show;
+mod building_views;
 mod buildings;
 mod bulk_carriage;
 mod carrier_record;

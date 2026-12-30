@@ -41,6 +41,18 @@ pub(crate) fn chest_of(world: &WorldState, node: i32) -> i64 {
     Account::PoorChest(node).spendable(world).unwrap_or(0)
 }
 
+/// What the chest of the households of `node` holds and may hold. `None` without a temple.
+pub(crate) fn chest_and_room(
+    world: &WorldState,
+    config: &SimulationConfig,
+    node: i32,
+) -> Option<(i64, i64)> {
+    let purse = world.household_account_node(node);
+    let mut parishes = Parish::all(world, config).into_iter();
+    let parish = parishes.find(|parish| parish.node == purse && parish.levels > 0)?;
+    Some((chest_of(world, purse), parish.room(world, config)))
+}
+
 /// How many of the `wanted` units a purse can pay for at `price`: all from its own `coins`, and with
 /// its `chest` only those that are needed, which come first.
 pub(crate) fn payable(
@@ -159,11 +171,15 @@ impl Parish {
         world.get_mut::<BuildingState>().chest_given[n] += coins;
     }
 
-    /// The gift of the week, then what is over the room to the poor.
-    fn close(&self, world: &mut WorldState, config: &SimulationConfig) {
+    fn room(&self, world: &WorldState, config: &SimulationConfig) -> i64 {
         let week = world.get::<HouseholdCash>().necessity_at_base[self.node as usize];
         let poor = week * (QUINTILES as i64 - 1) / QUINTILES as i64;
-        let room = room(self.levels, poor, config.buildings.temple_chest_weeks);
+        room(self.levels, poor, config.buildings.temple_chest_weeks)
+    }
+
+    /// The gift of the week, then what is over the room to the poor.
+    fn close(&self, world: &mut WorldState, config: &SimulationConfig) {
+        let room = self.room(world, config);
         self.collect(world, config, room);
         let over = chest_of(world, self.node) - room;
         self.give_to_the_poor(world, config, over.max(0));
@@ -216,6 +232,9 @@ mod tests {
 
         world.get_mut::<BuildingState>().chest[core as usize] = 70;
         assert_eq!([chest_of(world, core), chest_of(world, village)], [70; 2]);
+        let shown = [core, village].map(|node| chest_and_room(world, &config, node));
+        assert_eq!(shown[0], shown[1]);
+        assert_eq!(shown[0].map(|(coins, _)| coins), Some(70));
         assert_eq!(Account::chest_balances(world).count(), 1);
     }
 }

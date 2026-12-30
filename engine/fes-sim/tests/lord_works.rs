@@ -157,7 +157,8 @@ impl Manor {
 
     pub fn choice(&self) -> Option<(LocalWork, i64)> {
         let ctx = self.sim.context();
-        choose(&ctx.world, &ctx.services, self.house)
+        let choice = choose(&ctx.world, &ctx.services, self.house)?;
+        Some((choice.work, choice.price))
     }
 
     pub fn kind(&self) -> Option<WorkKind> {

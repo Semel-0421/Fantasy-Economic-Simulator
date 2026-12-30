@@ -28,6 +28,7 @@ use fes_sim::stats::Account;
 use fes_sim::testing::{names, run_alone};
 use fes_sim::views::{
     dispositions, CarriageRecord, DispositionsView, GroupLine, HouseLine, HouseWork, NationDebt,
+    NextWork, Why,
 };
 use fes_sim::world::{NodeBanks, NodeTable, TileWorks, Work, WorkHolder};
 use fes_sim::{Simulation, SimulationBuilder};
@@ -389,6 +390,12 @@ fn every_type_is_shown_and_no_hidden_one() {
         finished_by: due,
     };
     assert_eq!(lord.work, Some(paving));
+    let villa = NextWork {
+        kind: 9,
+        saved: 0,
+        price: 1_200_000,
+        why: Why::Rival(0),
+    };
     let crown = HouseLine {
         node: king,
         investing: Some(2),
@@ -396,6 +403,7 @@ fn every_type_is_shown_and_no_hidden_one() {
         toll_step: Some(-1),
         relief_step: 1,
         work: None,
+        next: Some(villa),
     };
     assert_eq!(house(king), &crown, "his seat is West City");
     let squire = house(village);

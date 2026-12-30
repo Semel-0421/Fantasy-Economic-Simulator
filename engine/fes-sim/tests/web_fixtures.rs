@@ -8,6 +8,7 @@ use common::build_sample;
 use fes_core::Fx;
 use fes_sim::agents::asset_markets::{AssetMarketKind, MarketBurst, MarketHeated};
 use fes_sim::agents::bank_system::*;
+use fes_sim::agents::buildings::{BuildingFinished, BuildingLost};
 use fes_sim::agents::contract_system::*;
 use fes_sim::agents::credit_system::*;
 use fes_sim::agents::finance_system::*;
@@ -30,6 +31,7 @@ use fes_sim::agents::requests::{Poster, RequestExpired, RequestFilled, RequestPo
 use fes_sim::agents::roads::*;
 use fes_sim::agents::share_capital::{ShareChange, ShareCountChanged};
 use fes_sim::agents::shorts::*;
+use fes_sim::agents::sites::WorkGivenUp;
 use fes_sim::agents::state_projects::StateProjectFinished;
 use fes_sim::agents::subsidies::SubsidyEnacted;
 use fes_sim::agents::travel::PlayerArrived;
@@ -706,6 +708,28 @@ fn events_h() -> Vec<E> {
     ]
 }
 
+/// The events of the building race.
+fn events_i() -> Vec<E> {
+    let (kind, turn) = (6, 30);
+    vec![
+        E::BuildingFinished(BuildingFinished {
+            kind,
+            place: 4,
+            turn,
+        }),
+        E::BuildingLost(BuildingLost {
+            kind,
+            place: 4,
+            turn,
+        }),
+        E::WorkGivenUp(WorkGivenUp {
+            kind,
+            from: 4,
+            turn,
+        }),
+    ]
+}
+
 fn events_d() -> Vec<E> {
     let cmd = Some(P::BuyShip);
     vec![
@@ -786,7 +810,7 @@ fn write_web_fixtures() {
     write("commands.json", &commands);
     let events = events();
     // The web contract omits PurchaseCancelled. CommandApplied has two samples.
-    assert_eq!(events.len(), 62 + 4 + 3 + 6);
+    assert_eq!(events.len(), 65 + 4 + 3 + 6);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -938,6 +962,7 @@ fn events() -> Vec<E> {
         events_c(),
         events_f(),
         events_h(),
+        events_i(),
         events_d(),
     ]
     .concat()

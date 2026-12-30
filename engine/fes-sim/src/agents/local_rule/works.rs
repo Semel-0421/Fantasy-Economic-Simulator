@@ -1,7 +1,7 @@
 //! What a house builds from its own purse (dispositions design G4 to G7 and G14, plan P-g and P-h;
 //! its coins: building race design BC3, plan K-h and K-v). What it picks: `lists`.
 use super::farm::FarmLand;
-use super::lists::rivals;
+use super::lists::{rivals, Choice};
 use super::{above_keep, toll, LocalRule};
 use crate::agents::development::DevelopmentState;
 use crate::agents::dispositions::{Dispositions, Ruling};
@@ -21,7 +21,7 @@ use crate::world::{
 use crate::SimClock;
 use fes_core::WorldLevel;
 use fes_data::{RoadGrade, SimulationConfig};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,9 +52,8 @@ impl LocalWork {
     }
 }
 
-/// What the house builds next by its type, and the price. Nothing in a set whose tiles hold no
-/// roads.
-pub fn choose(world: &WorldState, s: &Services, house: i32) -> Option<(LocalWork, i64)> {
+/// What the house builds next by its type. Nothing in a set whose tiles hold no roads.
+pub fn choose(world: &WorldState, s: &Services, house: i32) -> Option<Choice> {
     let looks = world.get::<Dispositions>().ruler(house) != Ruling::Improver;
     let rival = looks.then(|| rivals(world, s).get(&house).copied());
     choose_beside(world, s, (house, rival.flatten()))
@@ -65,7 +64,7 @@ fn choose_beside(
     world: &WorldState,
     s: &Services,
     (house, rival): (i32, Option<i32>),
-) -> Option<(LocalWork, i64)> {
+) -> Option<Choice> {
     Builder::of(world, s, house, rival)?.next()
 }
 
@@ -283,11 +282,22 @@ pub(crate) fn savers_for_show(
     houses.filter(shows).collect()
 }
 
+/// By house, what each begins next, as its yearly step picks it; none for one that builds now.
+pub(crate) fn next_works(world: &WorldState, s: &Services) -> BTreeMap<i32, Choice> {
+    let rivals = rivals(world, s);
+    let next = |house| {
+        let goal = Goal::of(world, s, (house, rivals.get(&house).copied()));
+        Some((house, goal.next?))
+    };
+    let houses = world.get::<NobleState>().houses(s.get());
+    houses.filter_map(next).collect()
+}
+
 /// What a house saves for.
 struct Goal {
     begun: Option<WorkKind>,
-    /// What it begins next and the price, when it has nothing under way.
-    next: Option<(LocalWork, i64)>,
+    /// What it begins next, when it has nothing under way.
+    next: Option<Choice>,
 }
 
 impl Goal {
@@ -303,7 +313,7 @@ impl Goal {
     }
 
     fn shows(&self) -> bool {
-        let next = self.next.as_ref().map(|(work, _)| work.kind());
+        let next = self.next.as_ref().map(|next| next.work.kind());
         self.begun.or(next).is_some_and(WorkKind::is_for_show)
     }
 }
@@ -330,7 +340,7 @@ pub(super) fn year(ctx: &mut SimContext, house: i32, rival: Option<i32>) {
     if shows && waits_for_treasury(world, s, house) {
         return;
     }
-    let price = goal.next.as_ref().map(|(_, price)| *price);
+    let price = goal.next.as_ref().map(|next| next.price);
     let most = price.unwrap_or_else(|| {
         let farm = FarmLand::of(world, s, house);
         promised(world, WorkHolder::House(house)) + farm.map_or(0, |farm| farm.still_takes())
@@ -347,8 +357,8 @@ pub(super) fn year(ctx: &mut SimContext, house: i32, rival: Option<i32>) {
     let had = world.get::<LocalRule>().set_aside[house as usize].min(spare);
     let aside = (had + permille(spare, share)).min(spare).min(most);
     ctx.world.get_mut::<LocalRule>().set_aside[house as usize] = aside;
-    if let Some((work, _)) = goal.next.filter(|(_, price)| aside >= *price) {
-        begin(ctx, house, work);
+    if let Some(next) = goal.next.filter(|next| aside >= next.price) {
+        begin(ctx, house, next.work);
     }
 }
 

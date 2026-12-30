@@ -4,6 +4,7 @@
 use super::bond_desk::{
     buyer_sentiment, offers_of, take_for_security_above, willing, HouseholdBid,
 };
+use super::companies::keeps_out;
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
@@ -330,7 +331,7 @@ impl ShareBuyers {
         let facilities = world.get::<FacilityTable>();
         let group = facilities.group[f];
         let nation = r.banks.nation_of(r.nodes, facilities.node[f]);
-        let to_group = if group >= 0 {
+        let to_group = if group >= 0 && !keeps_out(world, group) {
             let cash = world.get::<GroupTable>().cash[group as usize];
             i64::from(count).min(cash.max(0) / price) as i32
         } else {

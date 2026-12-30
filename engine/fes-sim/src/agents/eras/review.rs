@@ -5,6 +5,7 @@ use super::shares::{usual_week, MethodShares};
 use super::TradeState;
 use crate::agents::asset_prices::Refs;
 use crate::agents::bond_desk::{allotment, offered, raise, CompanyRooms};
+use crate::agents::companies::keeps_out;
 use crate::agents::credit_system::working_cash_need;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::groups::{
@@ -171,7 +172,8 @@ impl Owner {
             });
         };
         let (groups, group) = (world.get::<GroupTable>(), g as i32);
-        if groups.is_player[g] != 0 || groups.blocks_new_business(group) {
+        let is_out = groups.blocks_new_business(group) || keeps_out(world, group);
+        if groups.is_player[g] != 0 || is_out {
             return None;
         }
         let (config, kind) = (&services.database.config, groups.kind[g]);

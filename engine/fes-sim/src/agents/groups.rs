@@ -2,6 +2,7 @@
 //! `Groups.cs`: `GroupTable`, `GuildMembershipTable`, `GroupDirectory`, `GroupSetup`).
 use super::cargo::{guild_hall_city, CargoTable};
 use super::columns::native_table;
+use super::companies::company_is_open;
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use super::merchants::AgentTable;
 use super::regional_guilds::opening_guilds;
@@ -56,6 +57,14 @@ pub(crate) fn business_blocked(world: &WorldState, actor: Account) -> bool {
             .try_get::<GroupTable>()
             .is_some_and(|groups| groups.blocks_new_business(group))
     })
+}
+
+/// As `business_blocked`, but the workshop of a stopped company works on until it is sold: it buys
+/// what it needs and makes no new contract.
+pub(crate) fn work_blocked(world: &WorldState, actor: Account) -> bool {
+    let works_on = matches!(actor, Account::Facility(_))
+        && owner_group(world, actor).is_some_and(|group| !company_is_open(world, group));
+    !works_on && business_blocked(world, actor)
 }
 
 /// Configured opening cash for established groups; unfunded kinds start at zero.
@@ -130,13 +139,16 @@ native_table! {
 }
 
 impl GroupTable {
-    /// An estate and a closed company only settle what is left; a bank takes no part in the
-    /// ordinary groups' business.
+    /// An estate, a stopped and a closed company only settle what is left; a bank takes no part
+    /// in the ordinary groups' business.
     pub(crate) fn blocks_new_business(&self, group: i32) -> bool {
         self.kind.get(group as usize).is_some_and(|&kind| {
             matches!(
                 kind,
-                KIND_COMPANY_ESTATE | KIND_CLOSED_COMPANY | KIND_MERCHANT_ESTATE
+                KIND_COMPANY_ESTATE
+                    | KIND_CLOSED_COMPANY
+                    | KIND_MERCHANT_ESTATE
+                    | KIND_STOPPED_COMPANY
             ) || is_bank(kind)
         })
     }

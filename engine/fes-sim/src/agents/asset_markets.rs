@@ -6,6 +6,7 @@ use super::asset_prices::{
     holder_nation, households_holder, list_shares, share_fundamental, share_price, Refs,
 };
 use super::bond_desk::{take_from_households, take_from_node};
+use super::companies::keeps_out;
 use super::credit::BondOffers;
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
@@ -623,6 +624,7 @@ impl Run<'_> {
                 || nation < 0
                 || facilities.level[f] == 0
                 || self.world.get::<GroupTable>().is_player[group as usize] != 0
+                || keeps_out(self.world, group)
                 || def.state_owned
             {
                 continue;

@@ -4,6 +4,7 @@ use super::asset_prices::{facility_upkeep, facility_value, Refs};
 use super::balance_sheet::cargo_value;
 use super::bank_system::{interest, Bank};
 use super::cargo::{merchant_holder, CargoLot, CargoTable};
+use super::companies::{is_bankrupt, owner_is_bankrupt};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::IncomeTaxState;
 use super::loans::NpcLoanTable;
@@ -253,6 +254,9 @@ impl Bank<'_> {
         if loans.overdue_weeks[l] <= self.r.db.config.loan_grace_weeks {
             return;
         }
+        if !merchant && owner_is_bankrupt(self.world, borrower as usize) {
+            return;
+        }
         if lender.group().is_none() && self.set_off_claim(l, borrower, nation, repaid) {
             return;
         }
@@ -285,7 +289,10 @@ impl Bank<'_> {
             self.world.get::<FacilityTable>().group[borrower as usize]
         };
         let bank = self.world.get::<super::BankState>();
-        if group < 0 || bank.group_custody_nation.get(group as usize) != Some(&nation) {
+        if group < 0
+            || is_bankrupt(self.world, group)
+            || bank.group_custody_nation.get(group as usize) != Some(&nation)
+        {
             return false;
         }
         let claim = bank.group_custody[group as usize];

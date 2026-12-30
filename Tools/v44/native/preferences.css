@@ -102,14 +102,13 @@ body:not(.still) #desk #stage.greet > section.orderDesk:not(.cityPanel):not(#rou
   background:linear-gradient(#74302c 0 74%,#321a28 74%) 40% 61%/60% 8% no-repeat
 }
 #desk .wagon.rolling img {
-  mask:radial-gradient(ellipse 10.3% 14.65% at 25.45% 70.9%,#000 29%,transparent 31% 97%,#000 100%),
-       radial-gradient(ellipse 8.03% 11.45% at 64.46% 72.95%,#000 30%,transparent 32% 97%,#000 100%);
-  mask-composite:intersect
+  /* The moving cart is 384px wide. Cut out only the space between each hub and rim. */
+  clip-path:path(evenodd,"M0 0H384V271H0Z M59 192a39 39 0 1 0 78 0a39 39 0 1 0 -78 0Z M86 192a12 12 0 1 0 24 0a12 12 0 1 0 -24 0Z M217 197a30.5 30.5 0 1 0 61 0a30.5 30.5 0 1 0 -61 0Z M238 197a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0Z")
 }
 #desk .wagon.rolling::before,#desk .wagon.rolling::after {
-  --wood:transparent 44%,#331529 44% 46.5%,#893530 46.5% 49%,#c4653a 49% 52%,#e89249 52% 53.5%,#411c25 53.5% 56%,transparent 56%;
   content:"";position:absolute;z-index:-1;border-radius:50%;aspect-ratio:1;
-  background:linear-gradient(0deg,var(--wood)),linear-gradient(45deg,var(--wood)),linear-gradient(90deg,var(--wood)),linear-gradient(135deg,var(--wood))
+  /* Paint the eight wooden spokes once instead of blending four gradients every turn. */
+  background:url(data:image/svg+xml,%3Csvg%20xmlns=%22http%3A%2F%2Fwww.w3.org/2000/svg%22%20viewBox=%220%200%20100%20100%22%20fill=%22none%22%3E%3Cdefs%3E%3Cpath%20id=%22s%22%20d=%22M0%2050H100M50%200V100M14%2014L86%2086M14%2086L86%2014%22/%3E%3C/defs%3E%3Cuse%20href=%22%23s%22%20stroke=%22%23331529%22%20stroke-width=%2212%22/%3E%3Cuse%20href=%22%23s%22%20stroke=%22%23934231%22%20stroke-width=%228%22/%3E%3Cuse%20href=%22%23s%22%20stroke=%22%23da8041%22%20stroke-width=%224%22/%3E%3C/svg%3E) center/contain
 }
 #desk .wagon.rolling::before {width:21.4%;left:14.75%;top:55.7%;rotate:calc(var(--leg) * 2turn)}
 #desk .wagon.rolling::after {width:17%;left:55.96%;top:60.9%;rotate:calc(var(--leg) * 2.4turn)}
@@ -164,49 +163,58 @@ html[lang=en] #desk #routeBook .legs p {font-size:20px;letter-spacing:-.5px;gap:
 /* One distance drives the painting, the carrier, and both wheel angles. */
 @property --leg {syntax:"<number>";inherits:true;initial-value:0}
 #desk #trip,#desk #arrival {position:absolute;inset:0;z-index:20;overflow:hidden;color:#fff2ce;text-shadow:2px 3px #2a1527;cursor:pointer;image-rendering:auto}
-#desk #trip {--scene:url(assets/scenes/trade-road.webp);background:#382639}
+#desk #trip {
+  --strides:6;--scroll:192;--travel:422;--beat:calc(var(--leg) * var(--strides) * 1turn);
+  --scene:url(assets/scenes/trade-road.webp);background:#382639
+}
 #desk #trip.trail {--scene:url(assets/scenes/stone-trail.webp)}
 #desk #trip.river {--scene:url(assets/scenes/river-bank.webp)}
 #desk #trip.sea {--scene:url(assets/scenes/open-sea.webp)}
-#desk #trip .far {position:absolute;top:0;left:0;width:1792px;height:100%;background:var(--scene) center 75%/cover no-repeat;translate:calc(-192px * var(--leg))}
-#desk #trip .ride {position:absolute;left:396px;bottom:208px;width:384px;translate:calc(422px * var(--leg));isolation:isolate}
+#desk #trip .far {position:absolute;top:0;left:0;width:1792px;height:100%;background:var(--scene) center 75%/cover no-repeat;translate:calc(-1px * var(--scroll) * var(--leg))}
+#desk #trip .ride {position:absolute;left:396px;bottom:208px;width:384px;translate:calc(1px * var(--travel) * var(--leg));isolation:isolate}
 #desk #trip:is(.land,.trail) .ride {left:272px}
 #desk #trip .wagon {width:100%;bottom:-29px}
-#desk #trip .wagon.rolling {animation:cartBump .52s steps(1) infinite}
-@keyframes cartBump {50%{transform:translateY(-2px)}}
-/* Three strides across the full road. A week can cover just part of a stride. */
+#desk #trip .wagon.rolling {translate:0 calc(-.8px + .8px * cos(2 * var(--beat)))}
 #desk #trip .draft {
   position:absolute;left:373px;bottom:-23px;width:256px;height:205px;
-  --frame:round(down, var(--leg) * 24, 1);
-  background:url(assets/scenes/draft-walk.png) 0 0/400% 200% no-repeat;
-  background-position:calc(mod(var(--frame), 4) * 100% / 3) calc(mod(round(down, var(--frame) / 4, 1), 2) * 100%)
+  background:url(assets/scenes/draft-rest.png) -40px -14px/344px auto no-repeat
 }
+#desk #trip .draft:has(canvas) {background:none}
+#desk #trip .draft canvas {display:block;width:100%;height:100%}
 #desk #trip .draft::before {content:"";position:absolute;left:0;bottom:10px;width:96%;height:26px;background:radial-gradient(ellipse,#412330aa,transparent 70%);z-index:-1}
 #desk #trip .draft::after {
-  content:"";position:absolute;left:-30px;bottom:64px;width:197px;height:6px;transform-origin:left center;rotate:-15deg;
-  background:linear-gradient(#371622 0 1px,#c78647 1px 3px,#6b3629 3px 5px,#281624 5px)
+  content:"";position:absolute;left:-30px;bottom:64px;width:205px;height:6px;transform-origin:left center;rotate:-15.5deg;
+  background:#6b3629;border-top:1px solid #371622;border-bottom:1px solid #281624;box-shadow:inset 0 2px #c78647
 }
-#desk #trip.paused .draft {background:url(assets/scenes/draft-rest.png) -40px -14px/344px auto no-repeat}
-#desk #trip .ride i {position:absolute;left:64px;bottom:1px;width:7px;height:5px;background:#ffddad;box-shadow:-23px -6px #e7b980,17px 3px #ffd3a1;animation:dust .65s steps(10) infinite}
-@keyframes dust {from{opacity:.9;transform:none}to{opacity:0;transform:translate(-52px,-17px)}}
-/* The transparent bottom margins differ by vessel. All three hulls meet the same waterline. */
-#desk #trip .ride>img {position:absolute;bottom:-23px;width:100%;height:auto;image-rendering:auto;animation:floatBarge 1.8s ease-in-out infinite}
-#desk #trip.sea .ride {width:432px;bottom:228px}
-#desk #trip.sea .ride img {bottom:-13px;animation-duration:2.4s}
+#desk #trip:not(.paused) .draft::after {rotate:calc(-15.5deg - .32deg * cos(2 * var(--beat) - .6rad))}
+#desk #trip:is(.land,.trail) .ride i {
+  --dust:mod(calc(var(--leg) * var(--strides) * 2),1);
+  position:absolute;left:64px;bottom:1px;width:7px;height:5px;background:#ffddad;box-shadow:-23px -6px #e7b980,17px 3px #ffd3a1;
+  opacity:calc(.85 * sin(var(--dust) * .5turn));translate:calc(-52px * var(--dust)) calc(-17px * var(--dust))
+}
+#desk #trip.paused .ride i {display:none}
+/* All three hulls ride the same swell. Their draft and response to a wave differ. */
+#desk #trip:is(.river,.sea) .ride {--rise:2px;--pitch:.45deg;--swell:sin(var(--beat));--roll:calc(var(--pitch) * cos(var(--beat)))}
+#desk #trip .ride>img {
+  position:absolute;bottom:-23px;width:100%;height:auto;image-rendering:auto;transform-origin:50% 92%;
+  transform:translateY(calc(var(--rise) * var(--swell))) rotate(var(--roll))
+}
+#desk #trip.sea .ride {width:432px;bottom:228px;--rise:4px;--pitch:.95deg}
+#desk #trip.sea .ride:has(img[src$="merchant-sail.png"]) {--rise:3px;--pitch:.6deg}
+#desk #trip.sea .ride img {bottom:-13px}
 #desk #trip.sea .ride img[src$="merchant-sail.png"] {bottom:-8px}
 #desk #trip:is(.river,.sea) .ride::before {background:radial-gradient(ellipse,#092951cc 28%,transparent 70%);width:106%;left:-3%;height:24px;bottom:-13px}
-@keyframes floatBarge {50%{transform:translateY(3px)}}
 #desk #trip:is(.river,.sea) .ride i {
-  left:-12%;bottom:-19px;width:106%;height:48px;box-shadow:none;
+  position:absolute;left:-12%;bottom:-19px;width:106%;height:48px;
   background:url(assets/scenes/bow-foam.png) center/100% auto no-repeat;
-  animation:wake 1.15s ease-in-out infinite alternate
+  will-change:transform;
+  opacity:calc(.88 + .12 * var(--swell));transform-origin:62% 50%;
+  transform:translate(calc(-4px - 5px * cos(var(--beat))),calc(var(--rise) * var(--swell) * .65)) rotate(calc(.7 * var(--roll))) scaleX(calc(1 + .02 * var(--swell)))
 }
 #desk #trip.sea .ride i {left:-16%}
 #desk #trip.sea .ride img[src$="merchant-sail.png"]+i {left:-20%}
-@keyframes wake {from{opacity:.78;transform:translate(-5px,2px)}to{opacity:1;transform:translate(1px,-1px)}}
-#desk #trip.paused .ride img {animation:none}
-#desk #trip.paused:not(.river,.sea) .ride i {display:none}
-#desk #trip.paused:is(.river,.sea) .ride i {animation:ripple .7s steps(4) infinite alternate;clip-path:inset(30% 7% 25% 12%)}
+#desk #trip.paused .ride img {transform:none}
+#desk #trip.paused:is(.river,.sea) .ride i {display:block;transform:none;animation:ripple .7s ease-in-out infinite alternate;clip-path:inset(30% 7% 25% 12%)}
 @keyframes ripple {from{opacity:.32}to{opacity:.86}}
 #desk #trip p {
   position:absolute;left:0;right:0;bottom:0;margin:0;padding:72px 20px 30px;display:flex;flex-direction:column;

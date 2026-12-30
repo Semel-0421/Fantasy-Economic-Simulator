@@ -242,22 +242,49 @@ async function test(){
     assert(widths[0]>=384,'the wagon has its own full-size sprite')
     assert.match(await page.locator('#trip .far').evaluate(el=>getComputedStyle(el).backgroundImage),/trade-road\.webp/)
     assert.match(await page.locator('#trip .ride img').getAttribute('src'),/covered-cart\.png$/)
+    await page.locator('#trip .wagon').evaluate(async wagon=>{
+      if(getComputedStyle(wagon.querySelector('img')).clipPath==='none')throw Error('hidden spokes')
+      const spokes=new Image()
+      spokes.src=getComputedStyle(wagon,'::before').backgroundImage.slice(5,-2)
+      await spokes.decode()
+    })
     await page.waitForTimeout(170)
     const [rear,front]=await page.locator('#trip .wagon').evaluate(el=>['::before','::after']
       .map(side=>parseFloat(getComputedStyle(el,side).rotate)))
     assert(rear>0 && front>rear,'the smaller front wheel turns faster')
-    const horse=page.locator('#trip .draft')
-    assert.match(await horse.evaluate(el=>getComputedStyle(el).backgroundImage),/draft-walk\.png/)
-    const positions=await horse.evaluate(el=>{
-      const frames=new Set()
-      for(let i=0;i<8;i++){
-        el.style.setProperty('--leg',(i+.5)/24)
-        frames.add(getComputedStyle(el).backgroundPosition)
+    const {frames:poses,contacts}=await page.locator('#trip .draft canvas').evaluate(async canvas=>{
+      const trip=canvas.closest('#trip'),wagon=trip.querySelector('.wagon')
+      const road=getComputedStyle(trip.querySelector('.far')),ride=getComputedStyle(trip.querySelector('.ride'))
+      const [move]=trip.getAnimations()
+      const saved=move.currentTime,frames=[]
+      move.pause()
+      // The near hind hoof stays planted over these twelve frames. Rewind to check both wheels too.
+      for(let i=0;i<=12;i++){
+        move.currentTime=(i%12)*1000/60
+        await new Promise(requestAnimationFrame)
+        const row=canvas.getContext('2d').getImageData(0,Math.floor(canvas.height*.88),canvas.width,1).data
+        const heel=Math.floor(row.findIndex((alpha,k)=>k%4===3&&alpha>150)/4)
+        const ground=parseFloat(ride.translate)-parseFloat(road.translate)
+        frames.push([heel,ground+heel*canvas.offsetWidth/canvas.width,
+          getComputedStyle(wagon,'::before').rotate,getComputedStyle(wagon,'::after').rotate])
       }
-      el.style.removeProperty('--leg')
-      return frames.size
+      // Count the near soles at road height as the hind foot pushes off before the forefoot.
+      const contacts=[]
+      for(const i of [6,24,37,55,57]){
+        move.currentTime=i*1000/60
+        await new Promise(requestAnimationFrame)
+        const row=canvas.getContext('2d').getImageData(0,361,canvas.width,1).data
+        const planted=(start,end)=>row.subarray(start*4,end*4).filter((v,k)=>k%4===3&&v>150).length>32
+        contacts.push([planted(0,242),planted(242,canvas.width)])
+      }
+      move.currentTime=saved
+      move.play()
+      return {frames,contacts}
     })
-    assert.equal(positions,8,'every walking pose is reachable')
+    assert.deepEqual(contacts,[[true,false],[true,true],[false,true],[false,true],[false,false]])
+    assert(poses.every(([heel,x])=>heel>=0&&Math.abs(x-poses[0][1])<=1),'the planted hoof tracks the road')
+    assert.deepEqual(poses.pop().slice(2),poses[0].slice(2),'rewind restores both wheel angles')
+    for(const index of [0,2,3])assert.equal(new Set(poses.map(p=>p[index])).size,12)
     await shot(page,'trip')
     let took=await travelTime(page)
     assert(took>=2950&&took<4200,'first way '+took)
@@ -315,6 +342,22 @@ async function test(){
     assert.equal(await page.locator('#trip').count(),0)
     await page.close()
   }
+  async function checkWaves(page){
+    const frames=await page.locator('#trip').evaluate(box=>{
+      const [move]=box.getAnimations()
+      const saved=move.currentTime
+      move.pause()
+      const frames=[0,1,2,0].map(i=>{
+        move.currentTime=i*1000/60
+        return ['.ride img','.ride i'].map(selector=>getComputedStyle(box.querySelector(selector)).transform)
+      })
+      move.currentTime=saved
+      move.play()
+      return frames
+    })
+    assert.deepEqual(frames[3],frames[0],'the same distance restores the same swell and wake')
+    for(const index of [0,1])assert.equal(new Set(frames.map(f=>f[index])).size,3)
+  }
   async function crossing(){
     const page=await open({river:true})
     await depart(page,2)
@@ -325,6 +368,7 @@ async function test(){
     assert.match(await page.locator('#trip .far').evaluate(el=>getComputedStyle(el).backgroundImage),/river-bank\.webp/)
     assert.match(await page.locator('#trip .ride i').evaluate(el=>getComputedStyle(el).backgroundImage),/bow-foam\.png/)
     assert.equal(await page.locator('#trip .draft').count(),0)
+    await checkWaves(page)
     await page.waitForTimeout(320)
     await page.keyboard.press('Space')
     await idle(page)
@@ -364,6 +408,7 @@ async function test(){
       const ship=own?'merchant-sail.png':'coastal-sail.png'
       await depart(page,2)
       await page.waitForSelector('#trip.sea img[src$="'+ship+'"]')
+      await checkWaves(page)
       await page.waitForTimeout(490)
       if(own)await shot(page,'ship')
       await page.keyboard.press('Space')

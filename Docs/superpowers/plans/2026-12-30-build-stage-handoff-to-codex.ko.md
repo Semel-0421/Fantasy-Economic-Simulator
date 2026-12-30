@@ -17,7 +17,7 @@
 | `2026-12-27-participant-dispositions.md` | 전부 (마지막: 묶음 H, `c6f9971d`) | 없음 | 없음 |
 | `2026-12-27-regional-guilds-opinion-hedge.md` | 전부 (G `6826eeb0`, H `c6f9971d`) | 없음 | 없음 |
 | `2026-12-27-splendour-and-voice.md` | 묶음 A–D, S1–S8 (마지막: `4b604c75`) | 없음 | S9는 맨 끝 |
-| `2026-12-27-building-race.md` | 묶음 B(K3)까지 (`9aee091f`) | 묶음 C(K4–K7): `claude/upbeat-brown-1057qd`에서 짓는 중이며 과제마다 커밋 하나(K4는 있음: `0de1a638`) | 묶음 D(K8, K9), E(K10), K11은 맨 끝 |
+| `2026-12-27-building-race.md` | 묶음 B(K3)까지 (`9aee091f`) | 묶음 C(K4–K7): 다 지었고 검토 요청 152에서 검토 중(`claude/building-race-c-moved`, `review/building-race-c-head`). 묶음 D와 E(K8–K10): 맡겼고 `claude/upbeat-brown-1057qd`에서 과제마다 커밋 하나로 짓는 중 | K11은 맨 끝 |
 | `2026-12-27-era-change.md` | 묶음 A–D (D: 과제 13–17, `4b0fc0af`) | 없음 | 묶음 E–H |
 | `2026-12-30-npc-company-founding.md` | 문서만 (`fad3e8b8`). 계획은 한 번 검토받고 고쳤음 (12-30) | 없음 | CF1–CF27, 묶음 A–F |
 
@@ -62,6 +62,7 @@
 
 최신이 위입니다. 날짜, 누가, 무엇을 합쳤거나 정했는지, 무엇이 열려 있는지 적습니다. Claude가 돌아오면 이 절을 읽습니다.
 
+- 12-30, Claude 조정 세션: 건축 경쟁 C(K4–K7)를 다 지어 검토에 올렸고, K8–K10을 같은 빌더에게 맡겼습니다.
 - 12-30, Claude 조정 세션: 위엄 D를 합쳤습니다(`4b604c75`). 위엄 계획에서는 S9만 남았습니다.
 - 12-30, Claude 조정 세션: 위엄 D(S8)를 다 지어 검토에 올렸습니다. 건축 경쟁의 K8은 K5–K7과 같은 파일을 쓰지 않으므로, 위엄 D와 K4가 바탕에 들어 있으면 바로 시작할 수 있습니다. 남은 한도를 K5–K7에 쓰려고 아직 맡기지 않았습니다. K5–K7이 도중에 멈추면 브랜치의 마지막 과제 커밋에서 이어 가십시오.
 - 12-30, Claude 조정 세션: 위엄 C를 합쳤습니다(`5e0ada9b`).

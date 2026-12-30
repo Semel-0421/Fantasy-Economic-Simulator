@@ -313,7 +313,7 @@ fn a_request_in_flight_holds_the_handover() {
     flying_request(&mut rig);
     rig.assert_held();
 
-    land_flights(&mut rig.sim.context_mut().world, 9);
+    land_flights(rig.sim.context_mut(), 9);
     rig.close_due();
     assert!(rig.sold());
 }

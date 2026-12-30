@@ -2,7 +2,7 @@
 //! the coins they hold beyond the week's wants, then for a necessity the noble house. The account
 //! of an entry notes the part of the households, and both are paid back by their parts.
 use super::town::is_necessity;
-use super::{Refund, Request};
+use super::{Poster, Refund, Request};
 use crate::agents::nobles::NobleState;
 use crate::agents::purses_systems::luxury_tax;
 use crate::context::{Services, SimContext};
@@ -73,11 +73,15 @@ pub(super) fn note_spent(world: &mut WorldState, payer: Account, coins: i64) {
 }
 
 impl Request {
-    /// Notes whose coins came into the account.
+    pub(super) fn is_of_site(&self) -> bool {
+        matches!(self.poster, Poster::Site(_))
+    }
+
+    /// Notes whose coins came into the account. Who builds a site stands in its row.
     pub(super) fn note_payer(&mut self, payer: Account, coins: i64) {
         match payer {
             Account::Households(_) => self.purse_part += coins,
-            Account::Noble(house) => self.payer = house,
+            Account::Noble(house) if !self.is_of_site() => self.payer = house,
             _ => {}
         }
     }

@@ -359,6 +359,8 @@ pub fn receipt_class(kind: TransferKind, payer: Account) -> ReceiptClass {
         | K::CollateralSeizure
         | K::InternalFunding
         | K::EstateRecovery => ReceiptClass::Return,
+        // What an order did not need of the coins laid into it.
+        K::Withdraw if matches!(payer, Account::RequestEscrow(_)) => ReceiptClass::Return,
         K::Seeding => ReceiptClass::Opening,
         K::Wage
         | K::Rent

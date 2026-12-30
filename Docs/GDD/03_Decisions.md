@@ -513,6 +513,48 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Number: recorded as DEC-152 on `rust-port` on 2026-12-22; renumbered to DEC-157 at the M3 merge (2026-12-25), because DEC-152 was given to the stock market on the plan branch the same day.
 
 
+### DEC-158 Dispositions of the participants; houses consume, invest and rule
+- Date: 2026-12-27 (approved by the user; built 2026-12-28 to 2026-12-30)
+- Context: spec `Docs/superpowers/specs/2026-12-27-participant-dispositions-design.md`, whose rule numbers are used below; plan `Docs/superpowers/plans/2026-12-27-participant-dispositions.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-27] Each kind of participant has dispositions of its own. A disposition is a strategy: a value and an answer to what the other side did last. Nobles and royals act in the economy as households do, buy and sell shares and bonds, and decide the policy of their place. The wholesaler stands between groups, merchants and households for the market. The rules below are [Confirmed] in their form; every number is [Draft].
+  1. **Types** are drawn once from the world seed and kept in the save. Households and houses invest by trend, by value or safely. Houses and kings rule as improver, extractor or matcher. A wholesaler works with a thin margin or a large stock; a trade bank expands, is prudent or matches the postal bank; a merchant guild undercuts or keeps the standard premium. A carrier or trading company has its founder's character (bold, normal, cautious). Merchants keep their nine types, owners their aid habit (DEC-150).
+  2. **Houses as consumers.** A house spends 600 permille of its week on goods at the market it lives by, luxuries first; the rest stays wages. Necessities it buys only where its people had enough of them this year.
+  3. **Investing.** Households, houses and the crown purse place what they can spare in the fund of their nation, safe ones in bonds. What flows in or out moves the premium of the continent's share market, weighed against the shares households hold and the funds together. The crown purse keeps the treasury's target and invests half of the rest each quarter.
+  4. **Filling the treasury.** Amount and time are as before; the form follows the king's type: an improver gives, a matcher lends free, an extractor lends at the rate of the state's bonds. The crown's coins come first, then its fund units and bonds, then the royal house above its keep, then once a quarter the nobles. Such a loan is no bond: it counts neither in the bond limit nor in the debt ratio. After 13 weeks in a row at the target without arrears, half of the week's excess repays it.
+  5. **Toll and relief.** Once a year a lord moves the toll of his territory by one step of 10%, at most two either way; a noble gets 300 permille of what the territory's tolls bring, a king none. Each house may forgo up to half of its own share of the tax of its place, in steps of a quarter. What is forgone is no debt.
+  6. **Works of a house.** It saves for one work at a time at its own place: it paves up to 3 tiles of a road, or lays out a field and opens a farm. The farm belongs to a private enterprise of the place; the house holds 400 permille of its shares, which nobody trades.
+  7. **The national review** (DEC-058) stays yearly, weighted, one step. The king weighs half of all the others together; a noble has a voice for what it placed with the state. The king's type tilts the share of the excess that goes into state works.
+  8. **The wholesaler keeps no hoard.** At the end of a quarter it keeps 13 weeks of its purchases, pays the company-tax rate on the rest, and the households of its market get what remains. It halves its margin, twice at most, after a quarter with fewer purchases while buyers went unserved.
+  9. **Banks, lobbying, firms.** A trade bank run by an NPC takes its type's policy each quarter. A calculating owner pays for lobbying only with 50 permille of its nation's influence or more, a frugal one never. At the first review nobody has influence yet, so every calculating owner pays. A firm adds 0, 50 or 100 permille to its least freight and comes down when the customer would gain nothing; its record of faults raises what shippers expect to lose.
+  10. **Insurance** of a trip is offered by the merchant guilds of its two ends and the traveller's own (DEC-159).
+- Planner's decisions: P-a to P-r of the plan. The premium's divisor counts the funds too. An idle dealer pays nothing out. A cartel follows only an undercutter.
+- Departures: the player's tolls are `RoadToll` and its lobbying `LobbyFee`, so that every rule reads them like anyone's; the player's lobbying is no longer deducted from the company tax. A noble's part of the toll leaves the treasury before the state reads it. The luxury tax a shop withholds is deducted from the company tax.
+- Deferred: a border tariff of its own; relief for one party, the corvée and the harvest temperament (manor stage).
+- Limits: in the data no city has fields, so houses that hold a city and kings never found a farm. No measurement over years was made; the balancing sets the numbers.
+- Amendments: DEC-057, DEC-058, DEC-143.
+- Impact: SYS-STATE-ECONOMY, SYS-INTEREST-GROUPS, SYS-BANKING, SYS-MARKETS, SYS-TRAVEL-COSTS, 02_Data_Formats
+
+### DEC-159 Guilds of a region and trade, one request board, discontent, names, and merchants at the bank
+- Date: 2026-12-27 (approved by the user; built 2026-12-29 to 2026-12-30)
+- Context: spec `Docs/superpowers/specs/2026-12-27-regional-guilds-opinion-hedge-design.md`, whose rule numbers are used below; plan `Docs/superpowers/plans/2026-12-27-regional-guilds-opinion-hedge.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-27] for the subject of each point; its form is [Confirmed] as proposed, every number is [Draft].
+  1. **Guilds.** A region has one craft guild for each trade worked in it and one merchant guild. The workshops of the trade are the members, without a choice; those of the state and those held by a bank stand outside, the player's is one while the yearly fee is paid. The merchant guild insures trips, has a hall in every city of the region and takes merchants as members. A member pays its craft guild 2 permille of last year's sales, and what the guild holds above a year of its spending goes back.
+  2. **One board.** Every order of a workshop or a place stands on it, and everybody sees all of them: on the continent from the next week, across the sea after 4 weeks. Taking one stays limited to 4 road turns.
+  3. **No order without a reward.** The reward lies in the order's own account. It starts at least 10% and 1 gold above the highest price of the good at the place and at the other end of its roads, and is raised when those prices overtake it, or units are given up; it rises only while nobody has reserved a part of the order. Goods bought where the same good is on order fill no order.
+  4. **Orders of households.** They may order every good they buy when its supply stays short for 2 weeks, in the lowest grade of their market that a recipe makes ([Lead 12-30]): at most 4 orders a place, the last one kept for a necessity, paid with at most half of the coins they have over. For a necessity the noble house adds what is missing.
+  5. **Makers answer first.** A member at that market fills the order from the week's output before the shelf, and an order lifts the plan of the members at once.
+  6. **Open and closed guilds.** Under a closed craft guild an order belongs to its members for 3 weeks. It loses that right for a year when more than half of its orders ran out. A necessity, and what a maker of a necessity orders for its recipe, is open to all at once.
+  7. **Protected names.** A luxury or semi-luxury of High or Best grade, made from goods of the region down to the raw good, gets a name when a fifth of the year's good output leaves the region; at most two names a region. Of a batch the share with proven origin is sealed. Outside its region a name has a wish of its own, paid from coins that are left, and a premium of up to 150 (open) or 300 (closed) permille that ends at four weeks of stock. The premium is part of the price. Who carries named goods out of the region pays the maker 100 permille of the shelf price.
+  8. **Discontent.** Every place has a figure from 0 to 1000, made of want (half), work (three tenths) and burden (one fifth), and it goes a quarter of the way each quarter. In a city the taxes are collected in proportion, at the very worst half; what is not collected is no debt. An improver answers with relief and holds his toll, an extractor reads toll and tax together.
+  9. **Villages.** The figure cuts no tax there. It sets how fast people leave bondage, from half the pace of DEC-079 to twice. A village whose people are all free counts as a city.
+  10. **Merchants and banks.** The chance of a fall in price follows how far the price of that good really moved in the nation. A merchant weighs an order against a free load less that risk. Before a laden trip inside the nation it leaves the coins it does not need at its bank's branch; on a trip without goods it sends them ahead by post when the fee is less than its fear of robbers.
+- Planner's decisions: Q-a to Q-t of the plan. The members' first right covers three full weeks after the week of the making. The luxury tax is due on orders too. What a due asks for is drawn from the coins at the bank, so that the bank is no shelter from tax.
+- Departures: old saves are refused, not converted. Makers answer in a step of their own before the building sites.
+- Deferred: guilds that block new workshops ("entry"); counterfeits; votes and riots of households; the charter fee (0 until the new price level stands).
+- Limits: ordinary buyers take named goods at the shelf price once the others are gone, and no merchant plans a trip for a name. No measurement over years was made.
+- Amendments: DEC-016, DEC-055, DEC-057, DEC-079, DEC-099, DEC-138, DEC-143.
+- Impact: SYS-INTEREST-GROUPS, SYS-MARKETS, SYS-MERCHANTS, SYS-STATE-ECONOMY, SYS-BANKING, SYS-PRODUCTION, 02_Data_Formats
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).
@@ -551,6 +593,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
      - region
 
      The player picks the scope and finds the table they want. Detail stays macroeconomic only.
+- Changed by: DEC-158 (the wholesaler has no owner: what it holds above its working money goes to the households of the market it serves, after the company-tax rate); DEC-159 (point 3 is built: craft and merchant guilds of a region apart; 'entry' stays out)
 - Impact: SYS-INTEREST-GROUPS, SYS-MARKETS, SYS-MERCHANTS, SYS-BANKING (statistics), 02_Data_Formats, UI
 
 ### DEC-142 National statistics office: every movement of goods and money observed
@@ -618,6 +661,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - [Draft] Result (seeds 1, 2, 3): year-1 bankruptcies 5.2, 2.8, 4.2%; worst later year 15.9, 17.3, 13.4% (mean of later years 10.0, 9.1, 8.5%); bread, clothes and hand tools traded every year; carts made by year 5: 574, 420, 675. The price-gap criterion is not met: 0 of 7 city pairs pass when every raw good must (100, 91 and 98 of 140 raw goods pass singly). The failing goods are the specialty raws (one village makes each; the other cities' price climbs to 3 to 7 times the maker's, which a merchant's margin, tolls and trip costs do not close at a 250 spread) and sometimes ore and salt. This needs an engine rule (for example a flow for exclusive raws), not a config value.
 - [Confirmed] Amendment 2026-11-16 (Task 8e): (a) the user decided that `cut_stone` and `brick` are household goods (class `semi`, tags `capital` and `consumer`), as tuned in Task 8d; goods spec section 2 notes it. (b) The price-gap test (spec section 9): at year 3 in free mode, for each road-linked city pair and each raw good both markets carry, the entry passes when the price gap is at most the route's per-unit charge, plus the destination's toll on the dearer price, plus the route's base fee spread over a typical lot (a cart of the middle merchant level), plus the traders' margin (`trader_spread` of the dearer price); the criterion is at least 80% of entries per seed. Result: 71%, 65% and 70% (100, 91 and 98 of 140): still OPEN; the failures are the exclusive specialty raws plus, by seed, ore, salt and a few common raws (step 3b). (c) Full-scale shares the catalogue edits but its config was not tuned; its balance is unmeasured. (d) Test pins kept: `systems_finance_c` pins `markets.trader_spread_permille` 600 and carriers 12/12/4 because at 250 the calm review raises tolls (to be checked); the lender test pins `bond_buy` 100.
 - Limits: `markets.trader_spread_permille` also sets the margin in the price-gap check, so a larger spread widens what counts as a pass. Results move by 10 points a seed with small changes, so one seed is weak evidence. Full-scale config is untouched.
+- Changed by: DEC-159 (seeing a request is no longer bound to the reach, taking it is; households pay first, the noble house adds for a necessity; places order every good households buy; the reward starts above the prices around, not only the own market's; goods bought where the same good is on order fill no request)
 - Impact: SYS-PRODUCTION, SYS-MARKETS, SYS-MERCHANTS, SYS-AUTOMATION
 
 ### DEC-137 Industry structure and the 98-good catalogue (free mode, era 1)
@@ -923,6 +967,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: [Draft] merchants' spending is counted by item. Loss aversion is by personality: cautious 3, normal 2, bold 1. A group counts a trip's upkeep and expected losses when it chooses a load. It buys the policy first and hires guards for what it still fears, coins at risk included. As a hedge it may buy price cover from the bank at its destination: for 0.8% of a load's offer the bank makes up a sale below 90% of that offer, as far as 10% of its spendable reserve goes in a week. It buys when the 6% chance it expects, weighted by its aversion if a 15% fall would mean a loss, beats the fee. Not abroad.
 - Reason: the user asked what merchants spend, for an algorithm that spends less, and for hedges following loss aversion. The details are Claude's proposal.
 - Limits: this does not make merchants' spending clearly smaller. Protection and theft come to 819k a year, 6.9% of sales, against 792k, 6.3%; the mix moved to policies. The largest costs are goods at 41% and wages at 28%, and wages are paid out of cash above a buffer, as households' income. Price cover is little used, at 6k of fees and 5k of claims a year.
+- Changed by: DEC-159 (the expected chance of a fall comes from the real weekly change of the good's price in the nation, no longer a fixed 6%)
 - Impact: SYS-MERCHANTS, SYS-BANKING, 02_Data_Formats, sample config.csv
 
 ### DEC-098 Traders keep a margin and spend what they do not need; far flows pay their carriers
@@ -1097,6 +1142,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - [Draft] Details by Claude, numbers placeholders. Start: 65% rural (nation 0.7M, regions 0.35M, cities 0.525M, villages 0.65M), demand the same per head. Villages 20% free. Up to 8%
   of a village moves a year on the widest gap; jobs are 100,000 per facility level; bound people run away at 1% a year, 3% from a lord who broke the contract. 20% of town jobs open brings emancipation: after 3
   years 10% more of each village is freed yearly, paying 5% of income to the noble for 49 years. Migrants carry their share of cash. Towns grow 0.3% a year less. Emancipation is automatic; the player cannot yet enact or lobby it.
+- Changed by: DEC-159 (the yearly share freed, and the share that runs away, follow the village's figure of discontent: half at 0, twice at 1000)
 - Impact: SYS-STATE-ECONOMY, SYS-MARKETS
 
 ### DEC-078 A facility short of inputs bids their price up
@@ -1341,6 +1387,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   policy one step, weighted by influence. The player can lobby in their company's name.
 - Alternatives: nation road building as a policy (rejected) · the strongest group's demand wins (rejected)
   · quarterly reviews (rejected) · lobbying only through guilds, or not at all (rejected)
+- Changed by: DEC-158 (the king has a weight of his own, half of all the others together; a noble house has a voice for what it placed with the state; yearly, weighted and one step stay)
 - Impact: [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md), SYS-TRAVEL-COSTS, SYS-LICENSES,
   SYS-BANKING (minting); open: Q-035
 - Resolves: Q-034
@@ -1350,6 +1397,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: guild members get cheaper insurance, use of the guild hall warehouse in that city, and the
   guild's recommendation for licenses in its trade, which makes them cheaper.
 - Alternatives: price information from other cities (rejected)
+- Changed by: DEC-158 (a trip is insured by the cheapest of the merchant guilds at its two ends and the traveller's own, whose member rate holds wherever the trip goes); DEC-159 (the benefits come from the merchant guild of the region and count in all of it; the board shows the wants and rewards of other towns, never their market prices)
 - Impact: [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md), SYS-ROUTE-HAZARDS (insurance),
   SYS-INVENTORY (warehouses), SYS-LICENSES
 - Resolves: Q-033
@@ -1373,6 +1421,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   decision form's recommendations
 - Alternatives: asset owners only (rejected) · political forces only (rejected) · some NPC businesses left
   independent (rejected)
+- Changed by: DEC-159 (guilds are associations of a region: one craft guild for each trade, its workshops as members, and one merchant guild with the insurance and the halls)
 - Impact: [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md); open: Q-033, Q-034
 
 ### DEC-054 Paved roads
@@ -1716,6 +1765,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   of higher-grade output, and a lower local price.
 - Alternatives: specialties set per node by hand (rejected)
 - Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), map_nodes.csv
+- Changed by: DEC-159 (a fifth effect: a specialty, or a good made from the region's own goods, can earn a protected name)
 - Resolves: Q-007
 - Amended 2026-11-16 (economy-flow spec 12.3): [Draft] "guaranteed presence in the node's market" still holds for the specialty cells, but a village's output no longer sells into its own cell unless something there uses the good (household demand, or an input or aid line of another facility at the village; a facility's own seed does not count). Otherwise it sells in the nearest ancestor's cell that carries the good (the parent city) and the producer pays the road's per-unit charge for the hops to the households at its node. A city carries every good the villages under it can make for sale. Village cells for goods nobody there uses stay in the layout, empty of supply; the production effects of a specialty are unchanged.
 - Amended 2026-12-25 (tile design 7.1, approved by the user): from the tile map on, nodes carry terrain tags because their tile does.

@@ -207,7 +207,7 @@ pub(crate) fn order_missing(ctx: &mut SimContext, at: usize);
 pub(crate) fn withdraw(world: &mut WorldState, site: i32);    // at the end of a site; coins back to the builder
 ```
 
-- One order for each good, lowest grade, through `open_entry`, paid from `purse_left`, deadline as for a place. Its reward rises weekly like that of a place, never over the cap.
+- One order for each good, lowest grade, through `open_entry`, paid from `purse_left`, deadline as for a place. [Lead 12-30] The grade is the lowest that a recipe makes, by the same helper as for a place. Its reward rises weekly like that of a place, never over the cap.
 - A delivery goes to `got`, not to the market. The site buys on the market only `units - got - reserved`, and the open part of an order shrinks to what is still missing, so nothing comes twice.
 - A place's order for the same good is a want of its own: each counts its own lack less its own order.
 - Escrow of a site stands in the sector of its builder.
@@ -422,6 +422,8 @@ pub struct NextWork { pub kind: u8, pub saved: i64, pub price: i64, pub why: Why
 ## F. The whole world
 
 ### Task K11: All rules together, texts
+
+**[Lead 12-30]** Built as one package with Task S9 of the splendour plan, at the very end, after building race F. No test and no text of either task is dropped; what both ask for is written once, and the report of the package lists for each step of both where it went. Until it joins, this plan counts as open.
 
 **Files:** create `tests/building_world.rs`; modify `Docs/GDD/03_Decisions.md` (numbers by the lead), the texts of section 9 of the spec, the research log.
 

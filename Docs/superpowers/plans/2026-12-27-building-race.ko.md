@@ -207,7 +207,7 @@ pub(crate) fn order_missing(ctx: &mut SimContext, at: usize);
 pub(crate) fn withdraw(world: &mut WorldState, site: i32);    // at the end of a site; coins back to the builder
 ```
 
-- 상품마다 의뢰 하나, 등급은 가장 낮은 것, `open_entry`로 올리고 `purse_left`에서 냅니다. 기한은 마을 의뢰와 같습니다. 보상은 마을 의뢰처럼 매주 오르되 상한을 넘지 않습니다.
+- 상품마다 의뢰 하나, 등급은 가장 낮은 것, `open_entry`로 올리고 `purse_left`에서 냅니다. 기한은 마을 의뢰와 같습니다. [Lead 12-30] 등급은 제조법이 만드는 가장 낮은 등급이며, 마을 의뢰와 같은 함수로 정합니다. 보상은 마을 의뢰처럼 매주 오르되 상한을 넘지 않습니다.
 - 배달된 것은 시장이 아니라 `got`으로 갑니다. 현장은 시장에서 `units - got - reserved`만 사고, 의뢰에서 아직 맡은 이가 없는 부분은 아직 모자란 만큼으로 줄어듭니다. 그래서 두 번 들어오는 것이 없습니다.
 - 마을이 같은 상품을 의뢰했으면 그것은 따로 있는 수요입니다. 저마다 자기가 모자란 것에서 자기 의뢰를 뺍니다.
 - 현장이 맡긴 돈은 짓는 쪽의 부문에 섭니다.
@@ -422,6 +422,8 @@ pub struct NextWork { pub kind: u8, pub saved: i64, pub price: i64, pub why: Why
 ## F. 세계 전체
 
 ### 과제 K11: 모든 규칙을 함께, 문서
+
+**[Lead 12-30]** 위엄 계획의 과제 S9와 한 묶음으로, 건축 경쟁 F까지 지은 뒤 맨 마지막에 짓습니다. 어느 과제의 시험과 문서도 빼지 않고, 둘 다 요구하는 것은 한 번만 쓰며, 두 과제의 각 단계가 어디로 갔는지 묶음의 보고서에 적습니다. 합류할 때까지 이 계획은 끝나지 않은 것으로 칩니다.
 
 **파일:** 새로 만듦 `tests/building_world.rs`. 고침 `Docs/GDD/03_Decisions.md`(번호는 책임자가), 설계서 9절의 문서들, 결정 기록.
 

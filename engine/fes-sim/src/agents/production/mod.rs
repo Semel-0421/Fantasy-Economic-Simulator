@@ -31,7 +31,7 @@ use super::regional_guilds::books::GuildBooks;
 use super::regional_guilds::names::law::NameWeek;
 use super::requests::makers::plans_with_orders;
 use super::requests::settle;
-use super::research::Dues;
+use super::research::{Dues, Research};
 use super::{
     AgentTable, BankState, CargoTable, ContractTable, DemandForecast, DevelopmentState,
     FacilityTable, GroupTable, IncomeTaxState, InputStore, LodState, NobleState, PurseState,
@@ -436,6 +436,22 @@ fn facility_base_wages(w: &WorldState, db: &fes_data::database::GameDatabase) ->
         .collect()
 }
 
+/// Read the owner anew each week, outside the recipe cache.
+pub(crate) fn facility_quality(w: &WorldState, db: &GameDatabase) -> Vec<i64> {
+    let facilities = w.get::<FacilityTable>();
+    let quality = &w.get::<Research>().quality;
+    if db.last_era() == 1 || quality.points.is_empty() {
+        return Vec::new();
+    }
+    (0..facilities.count())
+        .map(|f| {
+            let def = &db.facilities[facilities.def_index[f] as usize];
+            db.trade(def)
+                .map_or(0, |trade| quality.permille(facilities.group[f], trade))
+        })
+        .collect()
+}
+
 /// The harvest every facility's place is at: that of its first seasonal output.
 pub(crate) fn seasons_now(ctx: &SimContext) -> Vec<Option<SeasonNow>> {
     let calendar = ctx.services.get::<Calendar>();
@@ -475,6 +491,7 @@ fn run_production(ctx: &mut SimContext, sizes: Batching) -> Week {
         facility_node: &facilities.node,
         facility_owner: &facilities.owner,
         facility_group: &facilities.group,
+        facility_quality: &facility_quality(w, &ctx.services.database),
         facility_base_wage: &facility_base_wages(w, &ctx.services.database),
         facility_level: &facilities.level,
         facility_efficiency: &facilities.efficiency,

@@ -268,7 +268,13 @@ impl ProductionJob<'_> {
             } else {
                 0
             };
-            upgraded = (specialty + aid).min(quantity);
+            let level = self.facility_quality.get(f).copied().unwrap_or(0);
+            let quality = if level > 0 && !self.metal.goods.contains_key(&self.lines.good[k]) {
+                crate::economy::metals_math::permille_of(quantity, level)
+            } else {
+                0
+            };
+            upgraded = (specialty + aid + quality).min(quantity);
             let (good, cell, modifier, haul) = (
                 self.lines.up_good[k],
                 self.lines.up_cell[k],

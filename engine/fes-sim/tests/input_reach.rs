@@ -115,7 +115,6 @@ fn run_with_lots(
     lots: &[(usize, Account, i32, Option<InventoryBasis>)],
 ) -> Week {
     let one = Fx::ONE_RAW;
-    let lines = lines();
     let (mut produced, mut wage, mut input_cost, mut cash) =
         (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
     let (mut wholesaler_cash, mut left, mut haul) = (vec![1_000_000], vec![0], vec![0]);
@@ -123,11 +122,12 @@ fn run_with_lots(
     let (mut journal, mut store) = (Journal::default(), InputStore::default());
     ProductionJob {
         p: job_params(),
-        lines: &lines,
+        lines: &lines(),
         facility_plan: &[one; 2],
         facility_node: &[0, 0],
         facility_owner: &[-1; 2],
         facility_group: &[1; 2],
+        facility_quality: &[0; 2],
         facility_base_wage: &[0; 2],
         facility_level: &[1, 0],
         facility_efficiency: &[one, one],

@@ -112,6 +112,7 @@ fn run_recipe(
         facility_node: &[0],
         facility_owner: &[-1],
         facility_group: &[-1],
+        facility_quality: &[0],
         facility_base_wage: &[11],
         facility_level: &[1],
         facility_efficiency: &[Fx::ONE_RAW],
@@ -578,6 +579,7 @@ fn run_job_on(case: AidCase, lines: &Lines, act: impl FnOnce(&mut ProductionJob)
         facility_node: &vec![0; n],
         facility_owner: &vec![case.owner; n],
         facility_group: &vec![-1; n],
+        facility_quality: &[],
         facility_base_wage: &vec![0; n],
         facility_level: &vec![case.level; n],
         facility_efficiency: &vec![Fx::ONE_RAW; n],
@@ -626,10 +628,9 @@ fn run_job_on(case: AidCase, lines: &Lines, act: impl FnOnce(&mut ProductionJob)
         staged: None,
     };
     act(&mut job);
-    let facility = Account::Facility(0);
     AidRun {
         week: AidWeek {
-            made: [0, 1].map(|c| markets.owned_by(c, facility)),
+            made: [0, 1].map(|c| markets.owned_by(c, Account::Facility(0))),
             aid_left: markets.owned_by(2, Account::Households(0)),
             aid_bid: markets.input_bid[2],
         },

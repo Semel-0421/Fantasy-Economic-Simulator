@@ -301,6 +301,7 @@ pub(super) fn with_job<R>(
             facility_node: &facilities.node,
             facility_owner: &facilities.owner,
             facility_group: &facilities.group,
+            facility_quality: &[],
             facility_base_wage: &[],
             facility_level: &facilities.level,
             facility_efficiency: &facilities.efficiency,

@@ -2,6 +2,8 @@
 use super::liens::Liens;
 use super::{BillRoom, CreditStats};
 use crate::agents::bank_seizure::{dealer_bid, DealerBid};
+use crate::agents::companies::company_is_open;
+use crate::agents::facilities::OWNER_NPC;
 use crate::agents::finance::event_kind::CREDIT_CRUNCH;
 use crate::agents::groups::KIND_GUILD;
 use crate::agents::merchants::coins_at_bank::{own_coins, top_up};
@@ -756,8 +758,7 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
         if bill.recourse && ctx.turn() >= bill.due {
             let paid = pay_bill(&mut ctx.world, bill.borrower, bill, bill.balance);
             record_payment(ctx, row, paid);
-            let config = &ctx.services.database.config;
-            postal::charge_collection(&mut ctx.world, config, bill, paid);
+            postal::charge_collection(&mut ctx.world, &ctx.services, bill, paid);
         }
         if ctx.world.get::<BillRoom>().secured[row].balance > 0 {
             settle_collateral(ctx, row);
@@ -795,12 +796,13 @@ fn cash_short_consignors(
     let facilities = world.get::<FacilityTable>();
     let wages = world.journal.wage_shortfalls(turn);
     let refusals = Refusals::of(world, config);
+    let borrows = |owner, group| owner == OWNER_NPC && company_is_open(world, group);
     let shortfall = |account, cash| {
         let need = super::working_cash_shortfall(cash, account, &wages);
         (need > 0).then_some((account, need))
     };
     let mut borrowers: std::collections::BTreeMap<Account, i64> = (0..merchants.count())
-        .filter(|&a| merchants.owner[a] == crate::agents::facilities::OWNER_NPC)
+        .filter(|&a| borrows(merchants.owner[a], merchants.group[a]))
         .filter_map(|a| shortfall(Account::Merchant(a as i32), own_coins(world, a)))
         .filter(|&(account, _)| match account {
             Account::Merchant(row) => !refusals.contain(world, row),
@@ -810,7 +812,7 @@ fn cash_short_consignors(
     if config.bill_producers {
         borrowers.extend(
             (0..facilities.count())
-                .filter(|&f| facilities.owner[f] == crate::agents::facilities::OWNER_NPC)
+                .filter(|&f| borrows(facilities.owner[f], facilities.group[f]))
                 .filter_map(|f| shortfall(Account::Facility(f as i32), facilities.cash[f])),
         );
     }

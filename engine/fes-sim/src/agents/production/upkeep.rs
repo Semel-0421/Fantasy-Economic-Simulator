@@ -1,6 +1,8 @@
 //! Weekly upkeep and dividends of every facility (C# `FacilityUpkeepJob`), the holders' part of the
 //! dividends (C# `ShareBook.Snapshot`/`PayHolders`), wages leaving villages and the groups passing
 //! dividends on (C# `ProductionSystem.PayWagesAway`, `PassOnDividends`).
+use crate::agents::companies::money::pay_owners;
+use crate::agents::companies::{is_founded, owner_is_bankrupt};
 use crate::agents::credit::BondOffers;
 use crate::agents::facilities::closing::heir_of;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
@@ -180,7 +182,9 @@ impl Upkeep<'_> {
             }
             .saturating_add(saving.part)
             .max(saving.floor);
-            if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
+            let may_pay =
+                !short_before_refund && owner == OWNER_NPC && !owner_is_bankrupt(world, f);
+            if may_pay && facilities.cash[f] > buffer {
                 let dividend =
                     Fx::mul_int_clamped(facilities.cash[f] - buffer, config.dividend_share.raw());
                 self.pay_dividend(world, f, dividend);
@@ -417,13 +421,16 @@ pub fn pass_on_dividends(
 }
 
 /// A group keeps a part of what it took in and passes the rest on; a state enterprise's goes to
-/// the state.
+/// the state, and that of a founded company to its owners.
 pub(crate) fn pay_out(
     world: &mut WorldState,
     (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
     g: usize,
     income: i64,
 ) {
+    if is_founded(world, g as i32) {
+        return pay_owners(world, &db.config, g as i32, income);
+    }
     let groups = world.get::<GroupTable>();
     let node = groups.node[g];
     let (share, payee) = if groups.kind[g] == KIND_STATE_ENTERPRISE {

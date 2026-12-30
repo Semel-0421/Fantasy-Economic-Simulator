@@ -1,11 +1,12 @@
 //! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
 use super::bond_desk::{allotment, offered, raise, state_buyers, CompanyRooms};
+use super::companies::{is_bankrupt, is_founded, keeps_out, reserve_of};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
 use super::finance::{FinanceState, IncomeTaxState};
-use super::groups::{group_start_cash, GroupTable};
+use super::groups::GroupTable;
 use super::investing::holder_purse;
 use super::money_ledger::{town_shortfall, transfer_to_nation_town_wages};
 use super::production::lines::find_nearest_market;
@@ -24,6 +25,7 @@ use crate::events::EventBus;
 use crate::parallel::ForkJoin;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::probe::Counter;
+use crate::stats::bond_evidence::{record, Change};
 use crate::stats::macro_accounts::record::{PublicWageMarks, PublicWageSource};
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -339,6 +341,29 @@ pub fn weekly_accrual(
     BondRate::of(world, config, issuer).weekly(face)
 }
 
+/// What bond row `r` asks for this week: the new interest and the instalment.
+fn weekly_dues(world: &WorldState, config: &SimulationConfig, r: usize) -> (i64, i64) {
+    let bonds = world.get::<BondTable>();
+    let face = bonds.face[r];
+    // Unpaid interest bears interest, as with state bonds.
+    let accrued = weekly_accrual(world, config, bonds.issuer[r], face + bonds.interest[r]);
+    let principal = (face / i64::from(config.company_bond_weeks))
+        .max(fes_data::money::LEAST_COMPANY_PRINCIPAL)
+        .min(face.max(0));
+    (accrued, principal)
+}
+
+/// What the bonds of company `group` need this week, with interest it has not paid yet.
+pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group: i32) -> i64 {
+    let bonds = world.get::<BondTable>();
+    let own = (0..bonds.count()).filter(|&r| bonds.issuer[r] == group);
+    own.map(|r| {
+        let (accrued, principal) = weekly_dues(world, config, r);
+        bonds.interest[r] + accrued + principal
+    })
+    .sum()
+}
+
 /// `agents.credit`. The scratch fields are refreshed at the start of the step that uses them.
 #[derive(Default)]
 pub struct CreditSystem {
@@ -468,6 +493,50 @@ pub(crate) fn pay_bond_holder(
     paid
 }
 
+/// A weekly instalment or a final payment. Keep the row until the caller has finished its scan.
+pub(super) fn pay_company_bond(world: &mut WorldState, row: usize, amount: i64) -> i64 {
+    let bonds = world.get::<BondTable>();
+    let (issuer, holder) = (bonds.issuer[row], bonds.holder[row]);
+    let interest = amount.min(bonds.interest[row]);
+    let wants = (interest, amount - interest);
+    let (to_interest, to_face) =
+        pay_bond_holder(world, holder, issuer, Account::Group(issuer), wants);
+    let bonds = world.get_mut::<BondTable>();
+    bonds.interest[row] -= to_interest;
+    bonds.face[row] -= to_face;
+    record(world, issuer, Change::Redemption, to_face);
+    to_interest + to_face
+}
+
+/// Once per issuer with unpaid bonds. Only the remaining face is a loss of principal.
+pub(super) fn default_company(
+    world: &mut WorldState,
+    events: &mut EventBus,
+    stats: &mut CreditStats,
+    turn: i32,
+    group: i32,
+) {
+    let bonds = world.get_mut::<BondTable>();
+    let count = bonds.count();
+    let mut lost = 0;
+    for row in (0..count).rev() {
+        if bonds.issuer[row] == group {
+            lost += bonds.face[row];
+            bonds.remove_row_swap_back(row);
+        }
+    }
+    if bonds.count() == count {
+        return;
+    }
+    stats.bonds_lost += lost;
+    record(world, group, Change::WriteOff, lost);
+    crate::stats::statement_history::force_discovery(world, events, group);
+    world.group_statements.record_default(group as usize);
+    world.get_mut::<BillRoom>().note_default(group);
+    stats.defaults += 1;
+    events.publish(BondDefaulted { group, turn });
+}
+
 struct Credit<'a> {
     sys: &'a mut CreditSystem,
     world: &'a mut WorldState,
@@ -489,12 +558,14 @@ impl Credit<'_> {
     }
 
     /// C# `ServiceBonds` for company rows: a default restarts the scan. State rows are served by
-    /// `DebtServiceSystem` at the week's start, which also says who is behind.
+    /// `DebtServiceSystem` at the week's start, which also says who is behind. The bonds of a
+    /// founded company stay: its own bankruptcy pays them.
     fn service_bonds(&mut self) {
         let mut r = self.world.get::<BondTable>().count();
         while r > 0 {
             r -= 1;
-            if self.world.get::<BondTable>().issuer[r] >= 0 {
+            let issuer = self.world.get::<BondTable>().issuer[r];
+            if issuer >= 0 && !is_bankrupt(self.world, issuer) {
                 self.service_bond(r);
             }
         }
@@ -502,9 +573,10 @@ impl Credit<'_> {
         while r >= 0 {
             let bonds = self.world.get::<BondTable>();
             let i = r as usize;
-            if bonds.issuer[i] >= 0 && bonds.behind_weeks[i] >= self.db.config.company_default_weeks
-            {
-                self.default_company(bonds.issuer[i]);
+            let is_late = bonds.behind_weeks[i] >= self.db.config.company_default_weeks;
+            let issuer = bonds.issuer[i];
+            if issuer >= 0 && is_late && !is_founded(self.world, issuer) {
+                default_company(self.world, self.events, self.stats, self.turn, issuer);
                 r = self.world.get::<BondTable>().count() as i64;
             }
             r -= 1;
@@ -512,29 +584,14 @@ impl Credit<'_> {
     }
 
     fn service_bond(&mut self, r: usize) {
-        let config = &self.db.config;
-        let bonds = self.world.get::<BondTable>();
-        let issuer = bonds.issuer[r];
-        let face = bonds.face[r];
-        // Unpaid interest bears interest, as with state bonds.
-        let accrued = weekly_accrual(self.world, config, issuer, face + bonds.interest[r]);
+        let issuer = self.world.get::<BondTable>().issuer[r];
+        let (accrued, principal) = weekly_dues(self.world, &self.db.config, r);
         let bonds = self.world.get_mut::<BondTable>();
         bonds.interest[r] += accrued;
-        let principal = (face / i64::from(config.company_bond_weeks))
-            .max(fes_data::money::LEAST_COMPANY_PRINCIPAL)
-            .min(face.max(0));
         let due = bonds.interest[r] + principal;
         let funds = self.world.get::<GroupTable>().cash[issuer as usize].max(0);
-        let want = due.min(funds);
-        let interest = want.min(self.world.get::<BondTable>().interest[r]);
-        let holder = self.world.get::<BondTable>().holder[r];
-        let wants = (interest, want - interest);
-        let (to_interest, to_face) =
-            pay_bond_holder(self.world, holder, issuer, Account::Group(issuer), wants);
-        let paid = to_interest + to_face;
+        let paid = pay_company_bond(self.world, r, due.min(funds));
         let bonds = self.world.get_mut::<BondTable>();
-        bonds.interest[r] -= to_interest;
-        bonds.face[r] -= to_face;
         self.stats.bonds_paid += paid;
         if paid >= due {
             bonds.behind_weeks[r] = 0;
@@ -544,41 +601,6 @@ impl Credit<'_> {
         if bonds.face[r] <= 0 && bonds.interest[r] <= 0 {
             bonds.remove_row_swap_back(r);
         }
-        crate::stats::bond_evidence::record(
-            self.world,
-            issuer,
-            crate::stats::bond_evidence::Change::Redemption,
-            to_face,
-        );
-    }
-
-    fn default_company(&mut self, group: i32) {
-        let bonds = self.world.get_mut::<BondTable>();
-        let mut lost = 0;
-        let mut k = bonds.count();
-        while k > 0 {
-            k -= 1;
-            if bonds.issuer[k] != group {
-                continue;
-            }
-            lost += bonds.face[k];
-            self.stats.bonds_lost += bonds.face[k];
-            bonds.remove_row_swap_back(k);
-        }
-        crate::stats::bond_evidence::record(
-            self.world,
-            group,
-            crate::stats::bond_evidence::Change::WriteOff,
-            lost,
-        );
-        crate::stats::statement_history::force_discovery(self.world, self.events, group);
-        self.world.group_statements.record_default(group as usize);
-        self.world.get_mut::<BillRoom>().note_default(group);
-        self.stats.defaults += 1;
-        self.events.publish(BondDefaulted {
-            group,
-            turn: self.turn,
-        });
     }
 
     /// C# `KeepFacilitiesInCash`.
@@ -616,9 +638,9 @@ impl Credit<'_> {
     /// C# `TopUp`.
     fn top_up(&mut self, f: usize, group: usize, mut gap: i64) {
         let config = &self.db.config;
-        let groups = self.world.get::<GroupTable>();
-        let keep = group_start_cash(config, groups.kind[group]);
-        let want = gap.min((groups.cash[group] - keep).max(0));
+        let keep = reserve_of(self.world, config, group as i32);
+        let cash = self.world.get::<GroupTable>().cash[group];
+        let want = gap.min((cash - keep).max(0));
         let own = transfer(
             self.world,
             Account::Group(group as i32),
@@ -645,7 +667,7 @@ impl Credit<'_> {
         {
             return;
         }
-        let amount = gap.min(self.sys.rooms.room(config, group));
+        let amount = gap.min(self.sys.rooms.room(self.world, config, group));
         let raised = raise(
             self.world,
             self.offers,
@@ -725,6 +747,7 @@ fn tops_up(world: &WorldState, f: usize) -> bool {
     group >= 0
         && facilities.owner[f] == OWNER_NPC
         && world.get::<GroupTable>().is_player[group as usize] == 0
+        && !keeps_out(world, group)
 }
 
 /// Facilities per chunk of the working-need survey.

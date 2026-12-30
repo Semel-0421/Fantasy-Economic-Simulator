@@ -199,7 +199,14 @@ pub fn group_ended(world: &mut WorldState, group: i32) {
     };
     research.tree.forget_giver(Giver::Group(group));
     research.rights.forget_group(group);
-    research.houses.rows.retain(|&(owner, _), _| owner != group);
+    houses_ended(world, group);
+}
+
+/// A company that stops closes its houses; its rights stay with it.
+pub(crate) fn houses_ended(world: &mut WorldState, group: i32) {
+    if let Some(research) = world.try_get_mut::<Research>() {
+        research.houses.rows.retain(|&(owner, _), _| owner != group);
+    }
 }
 
 /// On what terms an owner uses a finished node.
@@ -226,8 +233,10 @@ pub fn may_use(
 ) -> Option<Use> {
     let research = world.get::<Research>();
     let right = research.right_for(group, nation, tech)?;
-    let is_states =
-        || group < 0 || world.get::<GroupTable>().kind[group as usize] == KIND_STATE_ENTERPRISE;
+    let is_states = || {
+        group < 0
+            || world.get::<GroupTable>().kind.get(group as usize) == Some(&KIND_STATE_ENTERPRISE)
+    };
     let asker = (group, is_mine(def) && is_states());
     research.rights.opens(asker, right, tech)
 }

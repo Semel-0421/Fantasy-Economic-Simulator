@@ -8,9 +8,8 @@ use super::credibility_math::{
 };
 use crate::agents::banks::change_group_claim;
 use crate::agents::bond_desk::group_buys;
-use crate::agents::groups::{
-    group_start_cash, GroupTable, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK,
-};
+use crate::agents::companies::reserve_of;
+use crate::agents::groups::{GroupTable, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK};
 use crate::agents::private_banks::lender::LenderId;
 use crate::agents::private_banks::term::{advertised_rate, best_bank, TermBuckets, TermDeposits};
 use crate::agents::{AgentTable, BankState, FacilityTable, LoanTable, NpcLoanTable};
@@ -30,7 +29,7 @@ const MERCHANT_BASE: i32 = 1 << 28;
 pub fn entrusts_at(world: &WorldState, group: usize) -> Option<i32> {
     let groups = world.get::<GroupTable>();
     let kind = groups.kind[group];
-    if !group_buys(groups, group)
+    if !group_buys(world, group)
         || matches!(
             kind,
             KIND_STATE_ENTERPRISE | KIND_POSTAL_BANK | KIND_TRADE_BANK
@@ -127,10 +126,9 @@ impl GroupDeposits {
     }
 }
 
-/// The keep level of 4a T8: `bond_group_keep_times` × the group's start cash.
+/// The keep level of 4a T8: `bond_group_keep_times` × the group's reserve.
 pub fn keep_level(world: &WorldState, config: &SimulationConfig, group: usize) -> i64 {
-    let kind = world.get::<GroupTable>().kind[group];
-    i64::from(config.bond_group_keep_times) * group_start_cash(config, kind)
+    i64::from(config.bond_group_keep_times) * reserve_of(world, config, group as i32)
 }
 
 /// The group's cash over (spare) and under (short) its keep level.
@@ -175,6 +173,15 @@ fn take_out(world: &mut WorldState, group: usize, coins: i64) -> i64 {
     );
     change_group_claim(world, group, at, -paid);
     paid
+}
+
+/// All coins the group has in custody go home.
+pub(crate) fn empty_custody(world: &mut WorldState, group: usize) {
+    let bank = world.try_get::<BankState>();
+    let claim = bank.and_then(|bank| bank.group_custody.get(group).copied());
+    if let Some(claim) = claim.filter(|&claim| claim > 0) {
+        take_out(world, group, claim);
+    }
 }
 
 /// E2, E4, weekly, for every group that may entrust or holds a claim. `placing` is what

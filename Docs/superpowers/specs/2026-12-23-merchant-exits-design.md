@@ -87,12 +87,12 @@ Not amended: V05, V11, V34 for claims nobody takes over, V51, P6, P7, 4a L7, T4 
 
 | Kind | Liability | Stake | When |
 |---|---|---|---|
-| General partnership | All unlimited | Closed | **This package.** Every trading company and carrier. |
-| Limited partnership | Mixed | Closed | With the manor and patronage design (stage 3, a draft): a noble or patron as silent investor. "The employer puts in capital and takes a share by contract" is this form. **The first one is built (DEC-158, G6):** a noble house founds a farm run by a private enterprise of its place and holds 400 permille of its closed shares. |
-| Limited liability company | All limited | Closed | With the era research, after M3 |
-| Joint-stock company | All limited | Traded | After the unified stock market package, as a design of its own |
+| General partnership | All unlimited | Closed | Trading companies and carriers; founded companies. |
+| Limited partnership | Mixed | Closed | Founded companies. The manor and patronage design (stage 3, a draft) also uses it for a noble or patron as silent investor. "The employer puts in capital and takes a share by contract" is this form. **The first one is built (DEC-158, G6):** a noble house founds a farm run by a private enterprise of its place and holds 400 permille of its closed shares. |
+| Limited liability company | All limited | Closed | Founded companies; era research after M3. |
+| Joint-stock company | All limited | Traded | Founded companies; also after the unified stock market package, as a design of its own. |
 
-- Both attributes are saved now, so the other kinds need no new fields. This package creates only unlimited and closed.
+- Both attributes are saved now, so the other kinds need no new fields. Founded companies may use all four kinds.
 - Which kinds exist in which era, and whether the state charters them, belongs to the era research after M3.
 - **`share_capital` is not reused for the partners.** Its issuers are banks, facilities and ventures (`share_capital.rs:21-27`), its holders are a nation's households, funds, groups and the player (`share_capital/companies.rs:134-153`), and it counts shares with a market price. A merchant row is none of these holders and a closed stake has no price. The joint-stock company fits it: a new issuer kind there, paid through `pay_share_holder`.
 

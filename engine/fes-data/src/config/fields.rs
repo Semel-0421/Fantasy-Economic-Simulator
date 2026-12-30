@@ -1,8 +1,8 @@
 //! The field list of `SimulationConfig`, in C# declaration order.
 
 use super::{
-    BuildingRules, DispositionRules, EraRules, MerchantExits, RegionalRules, ResearchRules,
-    SplendourRules, StatutoryShares, TierCadence, WorldLevel,
+    BuildingRules, CompanyRules, DispositionRules, EraRules, MerchantExits, RegionalRules,
+    ResearchRules, SplendourRules, StatutoryShares, TierCadence, WorldLevel,
 };
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -234,6 +234,7 @@ config_fields! {
     state_highway_bonus: Fx,
     state_facility_levy: Fx,
     buildings: BuildingRules,
+    company: CompanyRules,
     splendour: SplendourRules,
     policy_step: Fx,
     policy_company_tax_step_permille: i32,
@@ -481,6 +482,7 @@ config_fields! {
     state_bond_interest: Fx,
     state_bond_weeks: i32,
     company_debt_share: Fx,
+    limited_debt_share: Fx,
     company_bond_interest: Fx,
     company_bond_weeks: i32,
     company_default_weeks: i32,

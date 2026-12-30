@@ -279,7 +279,7 @@ fn take_capital(ctx: &mut SimContext, row: i32, debts: Vec<CapitalDebt>) {
     };
     let nodes = ctx.services.get::<NodeTable>();
     let passed = |debt: &CapitalDebt| debt.taken_over == Some(turn);
-    pay_capital_debts(&mut ctx.world, nodes, conversion, (row, passed));
+    pay_capital_debts(&mut ctx.world, nodes, conversion, (debtor, passed));
     budget.put_back(&mut ctx.world);
 }
 

@@ -1,8 +1,9 @@
 //! C# `ApplyCredit`.
 
 use super::reader::{bad, Reader};
-use super::SimulationConfig;
+use super::{CompanyRules, SimulationConfig};
 use crate::DataError;
+use fes_core::Fx;
 
 pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     c.bill_cap_weeks = r.int("credit.bill_cap_weeks", c.bill_cap_weeks)?;
@@ -22,6 +23,9 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         r.permille("credit.state_bond_interest_permille", c.state_bond_interest)?;
     c.state_bond_weeks = r.int("credit.state_bond_weeks", c.state_bond_weeks)?;
     c.company_debt_share = r.permille("credit.company_debt_permille", c.company_debt_share)?;
+    let limited = r.whole("credit.limited_debt_permille", 0, 0..=1000)?;
+    c.limited_debt_share = Fx::from_permille(limited);
+    c.company = CompanyRules::read(r)?;
     c.company_bond_interest = r.permille(
         "credit.company_bond_interest_permille",
         c.company_bond_interest,
@@ -29,7 +33,13 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.company_bond_weeks = r.int("credit.company_bond_weeks", c.company_bond_weeks)?;
     c.company_default_weeks = r.int("credit.company_default_weeks", c.company_default_weeks)?;
     c.working_weeks = r.int("credit.working_weeks", c.working_weeks)?;
-    if c.bill_weeks < 1 || c.state_bond_weeks < 1 || c.company_bond_weeks < 1 {
+    let weeks = [
+        c.bill_weeks,
+        c.state_bond_weeks,
+        c.company_bond_weeks,
+        c.company_default_weeks,
+    ];
+    if weeks.iter().any(|&weeks| weeks < 1) {
         return Err(bad("config.csv: credit weeks must be >= 1."));
     }
     Ok(())

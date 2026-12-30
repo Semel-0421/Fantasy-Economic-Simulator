@@ -215,6 +215,132 @@ fn r80_arrears_distribute_only_on_actual_collection_including_rank_four() {
         .valid_allotment_accounts(&world, &table.intermediation.debts));
 }
 
+#[test]
+fn no_receiver_gets_more_than_its_part_when_the_debt_is_collected_later() {
+    let (mut world, nodes) = fixture(90);
+    world.add(crate::agents::NobleState::new(&nodes)).unwrap();
+    let house = nodes.level_start(WorldLevel::Nation);
+    let creditors = [Account::Noble(house), Account::BankReserve(0)];
+    for (creditor, amount) in creditors.into_iter().zip([30, 60]) {
+        let mut debt = tax_debt(Account::Group(0), 0, 0, 1, amount);
+        debt.kind = DebtKind::AnnualTax;
+        debt.creditor = creditor;
+        world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .push(debt);
+    }
+    for turn in [2, 3] {
+        world.get_mut::<SimClock>().turn = turn;
+        settle(&mut world, &nodes);
+        assert_eq!(creditors.map(|c| c.spendable(&world).unwrap()), [30, 60]);
+        assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+    }
+}
+
+#[test]
+fn a_company_that_starts_the_quarterly_tax_keeps_both_debts_apart() {
+    pay_annual_then_quarterly(53, &[53]);
+}
+
+#[test]
+fn equal_tax_debts_do_not_share_an_allotment() {
+    pay_annual_then_quarterly(20, &[20]);
+}
+
+#[test]
+fn converging_tax_debts_do_not_share_an_allotment() {
+    pay_annual_then_quarterly(50, &[30, 10, 10]);
+}
+
+fn pay_annual_then_quarterly(amount: i64, payments: &[i64]) {
+    let (mut world, nodes) = fixture(0);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    enter(&mut world, period, 12, 100);
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
+    // The annual tax was already divided between the houses and the treasury.
+    let table = world.get::<ContractTable>();
+    let mut annual = table.intermediation.debts[0].clone();
+    assert_eq!(annual.outstanding, 20);
+    annual.kind = DebtKind::AnnualTax;
+    assert!(!table
+        .company_tax
+        .valid_allotment_accounts(&world, std::slice::from_ref(&annual)));
+    annual.outstanding = amount;
+    world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .debts
+        .insert(0, annual);
+    let mut paid = 0;
+    for &payment in payments {
+        world.get_mut::<SimClock>().turn += 1;
+        transfer(
+            &mut world,
+            Account::Genesis,
+            Account::Group(0),
+            payment,
+            TransferKind::Seeding,
+        );
+        settle(&mut world, &nodes);
+        paid += payment;
+        assert_eq!(Account::Noble(home).spendable(&world), Some(0));
+        assert_eq!(Account::BankReserve(0).spendable(&world), Some(paid));
+        reload_contract_table(&mut world);
+    }
+    world.get_mut::<SimClock>().turn += 1;
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::Group(0),
+        20,
+        TransferKind::Seeding,
+    );
+    settle(&mut world, &nodes);
+    assert!(world.get::<ContractTable>().intermediation.debts.is_empty());
+    assert_eq!(Account::Noble(home).spendable(&world), Some(16));
+    assert_eq!(Account::BankReserve(0).spendable(&world), Some(amount + 4));
+}
+
+#[test]
+fn a_partial_annual_payment_and_its_interest_do_not_change_quarterly_shares() {
+    let (mut world, nodes) = fixture(0);
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    enter(&mut world, period, 12, 100_000);
+    settle(&mut world, &nodes);
+    world.get_mut::<SimClock>().turn = 13;
+    assess_closing(&mut world, &nodes, Fx::ZERO, true);
+    let debts = &mut world.get_mut::<ContractTable>().intermediation.debts;
+    let mut annual = debts[0].clone();
+    annual.kind = DebtKind::AnnualTax;
+    annual.outstanding = 50_000;
+    debts.insert(0, annual);
+    world.get_mut::<SimClock>().turn = 14;
+    crate::agents::intermediation::interest::grow_late_debts(
+        &mut world,
+        &SimulationConfig::defaults(),
+    );
+    reload_contract_table(&mut world);
+    transfer(
+        &mut world,
+        Account::Genesis,
+        Account::Group(0),
+        10_000,
+        TransferKind::Seeding,
+    );
+    settle(&mut world, &nodes);
+    reload_contract_table(&mut world);
+    assert_eq!(Account::Noble(home).spendable(&world), Some(0));
+    assert_eq!(Account::BankReserve(0).spendable(&world), Some(10_000));
+}
+
 /// The interest of a late tax is shared out with the tax, and the ledger still names the debt.
 #[test]
 fn r80_shares_out_the_interest_of_a_late_tax() {
@@ -396,6 +522,137 @@ fn assess_closing(world: &mut WorldState, nodes: &NodeTable, fee_rate: Fx, rank_
         .has_deferred_retirement();
     assert_eq!(deferred, !assessed.is_empty());
     retire_closings(world);
+}
+
+fn winding_up(cash: i64) -> (crate::SimContext, TaxPeriodKey, i32) {
+    use crate::agents::companies::{Companies, CompanyState};
+    let (mut world, nodes) = fixture(cash);
+    world.add(Companies::default()).unwrap();
+    crate::testing::companies::stand(&mut world, 0, (CompanyState::WindingUp, false));
+    world.add(CurrencyState::new(2)).unwrap();
+    let home = nodes.level_start(WorldLevel::Nation);
+    let period = open(&mut world, 0, 0, 200);
+    enable_allotment(&mut world, &nodes, period, home);
+    let source = FileDataSource::new(flat_free_data_dir());
+    let database = GameDatabase::load(&source).unwrap();
+    let mut services = Services::new(Arc::new(database), Arc::new(MapDef::default()));
+    services.add(nodes).unwrap();
+    let ctx = crate::SimContext::new(world, services, crate::TierSchedule::every_turn()).unwrap();
+    (ctx, period, home)
+}
+
+#[test]
+fn final_company_tax_ranks_the_current_quarter_once() {
+    for last in [4, 12] {
+        let (mut ctx, period, home) = winding_up(5);
+        let other = ctx
+            .world
+            .get_mut::<GroupTable>()
+            .add(KIND_TRADING_COMPANY, home, -1, 0, false);
+        let other_period = TaxPeriodKey {
+            taxpayer: Account::Group(other),
+            start_turn: 0,
+        };
+        let ledger = &mut ctx.world.get_mut::<ContractTable>().company_tax;
+        let jurisdiction = ledger.periods()[&period];
+        assert!(ledger.open_period(other_period, jurisdiction));
+        enter(&mut ctx.world, period, 0, 40);
+        settle(&mut ctx.world, ctx.services.get());
+        enter(&mut ctx.world, period, last, 10);
+        enter(&mut ctx.world, other_period, last, 30);
+        settle(&mut ctx.world, ctx.services.get());
+        // These coins must wait for the ranked settlement even when the company is solvent.
+        transfer(
+            &mut ctx.world,
+            Account::Genesis,
+            period.taxpayer,
+            6,
+            TransferKind::Seeding,
+        );
+        assess_final_company_tax(&mut ctx, 0);
+        reload_contract_table(&mut ctx.world);
+        assess_final_company_tax(&mut ctx, 0);
+        let table = ctx.world.get::<ContractTable>();
+        let ledger = &table.company_tax;
+        let key = TaxQuarterKey { quarter: 0, period };
+        assert_eq!(ledger.quarter_payments[&key].assessment, Some(10));
+        assert_eq!(ledger.quarter_payments[&key].advances_paid, 5);
+        assert_eq!(
+            table.intermediation.debts,
+            [tax_debt(period.taxpayer, 0, 0, last, 5)]
+        );
+        assert_eq!(ctx.world.get::<GroupTable>().cash[0], 6);
+        assert_eq!(Account::Noble(home).spendable(&ctx.world), Some(4));
+        assert_eq!(ctx.world.get::<BankState>().reserve[0], 1);
+        assert_eq!(ledger.periods()[&period].end_turn, Some(last + 1));
+        assert_eq!(ledger.accruals().len(), 1);
+        assert_eq!(ledger.accruals()[0].period, other_period);
+        if last < 12 {
+            ctx.clock_mut().turn = 12;
+            settle(&mut ctx.world, ctx.services.get());
+        }
+        ctx.clock_mut().turn = 13;
+        assert_eq!(pending_company_taxpayers(&ctx.world), [other]);
+        assert_eq!(pending_assessment(&ctx.world, other), [((0, 0), 6)].into());
+    }
+}
+
+#[test]
+fn final_company_tax_deducts_inventory_before_refunding() {
+    use crate::economy::{markets::InventoryBasis, MarketStore};
+    let (mut ctx, period, _) = winding_up(20);
+    enter(&mut ctx.world, period, 3, 100);
+    settle(&mut ctx.world, ctx.services.get());
+    let mut markets = MarketStore::new(1, 1, 1);
+    let basis = InventoryBasis {
+        book: 40,
+        group: None,
+        tax: None,
+    };
+    assert!(markets.consign_owned_with_basis(0, period.taxpayer, 1, basis));
+    ctx.world.add(markets).unwrap();
+    assess_final_company_tax(&mut ctx, 0);
+    assert_eq!(ctx.world.get::<GroupTable>().cash[0], 8);
+    assert!(ctx
+        .world
+        .get::<ContractTable>()
+        .intermediation
+        .debts
+        .is_empty());
+    assert!(
+        tax_books::take_exit_inventory_in(&mut ctx.world, ctx.services.get(), 0, None).is_empty()
+    );
+    reload_contract_table(&mut ctx.world);
+}
+
+#[test]
+fn final_company_tax_does_not_reopen_the_closed_group() {
+    use crate::agents::groups::KIND_CLOSED_COMPANY;
+    use crate::agents::intermediation::{GroupMetadata, TaxRegime};
+    let (mut world, nodes) = fixture(0);
+    world.get_mut::<SimClock>().turn = 13;
+    world.get_mut::<GroupTable>().kind[0] = KIND_CLOSED_COMPANY;
+    world
+        .get_mut::<ContractTable>()
+        .intermediation
+        .groups
+        .insert(
+            0,
+            GroupMetadata {
+                headquarters: nodes.level_start(WorldLevel::Nation),
+                tax_regime: TaxRegime::Quarterly,
+                regime_effective_quarter: 0,
+            },
+        );
+    assert_eq!(quarterly_taxpayer(&world, Account::Group(0), 13), None);
+    // A trading company closed at the opening still belonged to the prior quarter.
+    let state = &mut world.get_mut::<ContractTable>().intermediation;
+    state.groups.remove(&0);
+    assert!(state.record_regime_boundary(0, 13, TaxRegime::Quarterly, TaxRegime::Annual));
+    assert_eq!(
+        quarterly_taxpayer(&world, Account::Group(0), 12),
+        Some(Account::Group(0))
+    );
 }
 
 #[test]

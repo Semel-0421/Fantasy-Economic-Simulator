@@ -3,6 +3,7 @@
 //! `NpcLending.SeizeFacility`).
 use crate::agents::asset_prices::Refs;
 use crate::agents::cargo::warehouse_holder;
+use crate::agents::companies::{company_is_open, is_founded, money::rescue, owner_is_bankrupt};
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::loans::find_npc_loan;
 use crate::agents::private_banks::lender::LenderId;
@@ -14,6 +15,7 @@ use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::events::EventBus;
 use crate::seasons::crops::{Closing, StandingCrops};
+use crate::stats::bond_evidence::NpcRepaid;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{set_facility_title, Account};
 use crate::world::{NodeBanks, NodeTable, WorldState};
@@ -73,9 +75,10 @@ fn start_cash(ctx: &SimContext, f: usize) -> i64 {
 }
 
 /// A new NPC operator takes over the same row, so facility ids stay stable. The facility's unsold
-/// shelf lots stay in its name; a bill it owes or a request in flight waits first.
+/// shelf lots stay in its name; a bill it owes or a request in flight waits first. The workshops of
+/// a bankrupt company wait for its sale.
 pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
-    if !has_open_commitments(&ctx.world, f as i32) {
+    if !has_open_commitments(&ctx.world, f as i32) && !owner_is_bankrupt(&ctx.world, f) {
         take_over(ctx, f);
     }
 }
@@ -120,9 +123,19 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     }
     let group = facilities.group[f];
     let needed = start_cash(ctx, f).saturating_sub(facilities.cash[f]).max(0);
-    let refilled = group >= 0
-        && find_npc_loan(&ctx.world, f as i32).is_none()
-        && with_desk(ctx, |desk| desk.refill_as_paid_issue(f, group, needed));
+    let founded = is_founded(&ctx.world, group);
+    let refilled = if founded {
+        let loan = find_npc_loan(&ctx.world, f as i32);
+        let mut repaid = NpcRepaid::default();
+        let saved = with_desk(ctx, |desk| rescue(desk, f, needed, loan, &mut repaid));
+        repaid.post(&mut ctx.world);
+        saved
+    } else {
+        group >= 0
+            && company_is_open(&ctx.world, group)
+            && find_npc_loan(&ctx.world, f as i32).is_none()
+            && with_desk(ctx, |desk| desk.refill_as_paid_issue(f, group, needed))
+    };
     if !refilled {
         auction_off(ctx, f, None);
         return;
@@ -134,9 +147,11 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     let claim_until = facilities.warehouse_claim_until[f];
     facilities.owner[f] = OWNER_NPC;
     facilities.mode[f] = MODE_AUTOMATED;
-    let money = ctx.world.get::<FacilityTable>().cash[f]
-        + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
-    restart_facility(ctx.world.get_mut::<IncomeTaxState>(), f, money);
+    if !founded {
+        let money = ctx.world.get::<FacilityTable>().cash[f]
+            + ctx.world.get::<RequestBoard>().escrow_of(f as i32);
+        restart_facility(ctx.world.get_mut::<IncomeTaxState>(), f, money);
+    }
     let facilities = ctx.world.get_mut::<FacilityTable>();
     facilities.negative_cash_weeks[f] = 0;
     facilities.loss_years[f] = 0;

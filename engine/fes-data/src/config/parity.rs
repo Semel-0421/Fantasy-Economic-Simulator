@@ -705,6 +705,7 @@ fn part15(c: &SimulationConfig, m: &mut Fields) {
     put(m, "StateBondInterest", fx_str(c.state_bond_interest));
     put(m, "StateBondWeeks", json!(c.state_bond_weeks));
     put(m, "CompanyDebtShare", fx_str(c.company_debt_share));
+    put(m, "LimitedDebtShare", fx_str(c.limited_debt_share));
     put(m, "CompanyBondInterest", fx_str(c.company_bond_interest));
     put(m, "CompanyBondWeeks", json!(c.company_bond_weeks));
     put(m, "CompanyDefaultWeeks", json!(c.company_default_weeks));

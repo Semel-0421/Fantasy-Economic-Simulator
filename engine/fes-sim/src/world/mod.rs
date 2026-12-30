@@ -21,9 +21,10 @@ pub mod way_search;
 pub mod works;
 
 use crate::agents::{
-    dispositions::Dispositions, eras::TradeState, local_rule::LocalRule,
-    regional_guilds::books::books_are_sound, splendour::Splendour, trade_books::TradeBooks,
-    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState, PurseState,
+    companies::companies_are_sound, dispositions::Dispositions, eras::TradeState,
+    local_rule::LocalRule, regional_guilds::books::books_are_sound, splendour::Splendour,
+    trade_books::TradeBooks, AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable,
+    PlayerState, PurseState,
 };
 use crate::economy::mining_rights::MiningRights;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
@@ -223,6 +224,33 @@ impl WorldState {
             }
     }
 
+    /// A house can be owed a founded company's tax directly. This does not
+    /// make a house a borrower, a title owner or a creditor for other debts.
+    fn valid_creditor(
+        &self,
+        debt: &crate::agents::intermediation::Debt,
+        currencies: usize,
+    ) -> bool {
+        use crate::agents::intermediation::DebtKind;
+        if debt.kind != DebtKind::AnnualTax {
+            return self.is_contract_debt_account(debt.creditor, currencies);
+        }
+        let Account::Group(group) = debt.debtor else {
+            return false;
+        };
+        debt.row.is_none()
+            && crate::agents::companies::is_founded(self, group)
+            && match debt.creditor {
+                Account::Noble(house) => self
+                    .try_get::<crate::agents::NobleState>()
+                    .is_some_and(|nobles| (house as usize) < nobles.cash.len()),
+                Account::BankReserve(_) | Account::InternationalReserve(_) => {
+                    self.is_contract_debt_account(debt.creditor, currencies)
+                }
+                _ => false,
+            }
+    }
+
     fn validate_contract_accounts(&self) -> Result<(), SimError> {
         let Some(table) = self.try_get::<ContractTable>() else {
             return Ok(());
@@ -279,7 +307,7 @@ impl WorldState {
                 || escrow.currency as usize >= currencies
         }) || Self::contract_debts(table).any(|debt| {
             !self.is_contract_debt_account(debt.debtor, currencies)
-                || !self.is_contract_debt_account(debt.creditor, currencies)
+                || !self.valid_creditor(debt, currencies)
                 || debt.currency as usize >= currencies
                 || debt
                     .row
@@ -665,6 +693,7 @@ impl WorldState {
                 self.count_older_mining_year();
                 self.validate_market_cells()?;
                 self.validate_dispositions()?;
+                self.validate_companies()?;
                 self.validate_hq_relocations()
             }
         }
@@ -748,6 +777,13 @@ impl WorldState {
             }
             _ => Ok(()),
         }
+    }
+
+    fn validate_companies(&self) -> Result<(), SimError> {
+        let message = "invalid saved book of a founded company";
+        companies_are_sound(self)
+            .then_some(())
+            .ok_or_else(|| SimError::Invalid(message.into()))
     }
 
     fn read_component(&mut self, index: usize, version: i32, bytes: &[u8]) -> Result<(), SimError> {

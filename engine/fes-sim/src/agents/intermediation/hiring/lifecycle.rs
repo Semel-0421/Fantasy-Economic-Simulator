@@ -2,7 +2,9 @@
 use super::payroll_employer;
 use super::valuation::row_transfer_values;
 use crate::agents::facilities::OWNER_NPC;
-use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
+use crate::agents::groups::{
+    KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_STOPPED_COMPANY, KIND_TRADING_COMPANY,
+};
 use crate::agents::income_tax::close_annual_tax_window;
 use crate::agents::intermediation::carriage::{
     direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
@@ -41,7 +43,10 @@ mod mandatory;
 #[path = "succession.rs"]
 mod succession;
 use checkpoint::OpeningCheckpoint;
-pub(crate) use succession::write_off;
+pub(crate) use succession::{
+    holds_receivables, operating_commitments, service_spin_off, write_off,
+    write_off_liquidation_debts,
+};
 pub use succession::{
     queue_quarter_company_exit, queue_quarter_role, Formation, QuarterlyCompanyExit,
     QuarterlyRoleCandidate,
@@ -921,7 +926,7 @@ fn release_row(
         && previous == employer
         && !matches!(
             ctx.world.get::<GroupTable>().kind[employer as usize],
-            KIND_TRADING_COMPANY | KIND_CARRIER
+            KIND_TRADING_COMPANY | KIND_CARRIER | KIND_STOPPED_COMPANY
         );
 
     if target.is_none() && same_owner {

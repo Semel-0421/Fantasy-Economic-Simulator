@@ -467,6 +467,13 @@ impl<'a> AssetReader<'a> {
             .collect()
     }
 
+    /// A foreign balance can round to zero when valued in the home currency.
+    pub(crate) fn owes_senior(&self, company: i32) -> bool {
+        let row = Account::Group(company);
+        self.debts_of(row).iter().any(|d| d.outstanding > 0)
+            || self.claims_on(row, None).any(|(coins, _)| coins > 0)
+    }
+
     /// What the company's coins must cover before a member gets any for good.
     pub(crate) fn senior(&self, company: i32) -> Senior {
         let table = self.world.get::<ContractTable>();
@@ -486,6 +493,11 @@ impl<'a> AssetReader<'a> {
         }
     }
 
+    pub(crate) fn capital_owed(&self, company: i32) -> i64 {
+        let owed = self.capital_debts(move |debt| debt.debtor == Account::Group(company));
+        Sum::new(self.world, self.company_currency(company)).of(owed)
+    }
+
     pub(crate) fn company(&self, company: i32) -> CompanyFigures {
         let table = self.world.get::<ContractTable>();
         let groups = self.world.get::<GroupTable>();
@@ -500,7 +512,7 @@ impl<'a> AssetReader<'a> {
             claims: sum().of(self.capital_debts(move |debt| debt.creditor == owner)),
             rows: sum().of(self.row_equity(company)),
             debts: senior.debts,
-            capital_debts: sum().of(self.capital_debts(move |debt| debt.debtor == owner)),
+            capital_debts: self.capital_owed(company),
             spin_off: table
                 .intermediation
                 .spin_off_claims
@@ -531,6 +543,68 @@ fn party_account(party: i32) -> Account {
     } else {
         Account::Group(party)
     }
+}
+
+/// What merchants owe in home coins, rounded once per row. An overdue row cannot found (NC5).
+pub(crate) fn founding_debts(world: &WorldState, nodes: &NodeTable) -> Vec<Option<i64>> {
+    use crate::agents::bank_npc::merchant_of;
+    use crate::agents::merchants::exits::own_debts::debt_ages;
+    use crate::agents::NpcLoanTable;
+    use fes_core::WorldLevel;
+
+    let agents = world.get::<AgentTable>();
+    let ages = debt_ages(world);
+    let mut sums: Vec<_> = agents
+        .home
+        .iter()
+        .zip(ages)
+        .map(|(&home, age)| (age == 0).then(|| Sum::new(world, node_currency(nodes, home))))
+        .collect();
+    let mut note = |who, amount, currency, overdue| {
+        let Account::Merchant(row) = who else { return };
+        let slot = &mut sums[row as usize];
+        if overdue {
+            *slot = None;
+        } else if let Some(sum) = slot {
+            sum.add(amount, currency);
+        }
+    };
+    if let Some(loans) = world.try_get::<NpcLoanTable>() {
+        for (at, &borrower) in loans.borrower.iter().enumerate() {
+            if let Some(row) = merchant_of(borrower) {
+                let bank =
+                    loans.owed(at).lender.nation(world) + nodes.level_start(WorldLevel::Nation);
+                note(
+                    Account::Merchant(row),
+                    loans.balance[at],
+                    node_currency(nodes, bank),
+                    loans.overdue_weeks[at] > 0,
+                );
+            }
+        }
+    }
+    if let Some(room) = world.try_get::<BillRoom>() {
+        let turn = world.get::<crate::SimClock>().turn;
+        let markets = world.get::<MarketStore>();
+        for bill in room.secured.iter().filter(|b| b.recourse) {
+            let market = markets.market_for_cell(bill.cell);
+            note(
+                bill.borrower,
+                bill.balance,
+                node_currency(nodes, market),
+                bill.due < turn,
+            );
+        }
+    }
+    if let Some(table) = world.try_get::<ContractTable>() {
+        for debt in all_debts(world, &[]) {
+            note(debt.debtor, debt.outstanding, debt.currency, false);
+        }
+        for debt in &table.partnership.capital_debts {
+            note(debt.debtor, debt.outstanding, debt.currency, false);
+        }
+    }
+    sums.into_iter().map(|s| s.map(Sum::coins)).collect()
 }
 
 pub(crate) fn row_assets(

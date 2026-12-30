@@ -1,7 +1,10 @@
 use super::*;
+use crate::agents::companies::CompanyState;
+use crate::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use crate::agents::orders::RecipePlan;
 use crate::agents::{DemandForecast, InputStore};
 use crate::economy::mining_rights::{yearly_capacity, MiningRights};
+use crate::testing::companies::{stand, Standing};
 use crate::testing::eras::{finish, four_eras, make_dear, open_row, toolsmith};
 use crate::Simulation;
 use fes_core::QualityGrade;
@@ -598,6 +601,35 @@ fn a_change_does_not_move_the_shares_of_its_week() {
     assert_eq!(*MethodShares::of_week(ctx), before);
 }
 
+/// A founded company pays for a method from what it holds above the reserve of a family.
+#[test]
+fn a_founded_company_spends_above_the_reserve_of_a_family() {
+    let mut smith = Workshop::rich_smith();
+    let ctx = smith.sim.context_mut();
+    let config = &mut Arc::make_mut(&mut ctx.services.database).config;
+    config.group_start_cash[usize::from(KIND_PRIVATE_ENTERPRISE)] = 100_000;
+    config.group_start_cash[usize::from(KIND_COMPANY)] = 900_000;
+    let company = ctx.world.get::<FacilityTable>().group[smith.f];
+    let own = STANDS.map(|stands| {
+        let groups = ctx.world.get_mut::<GroupTable>();
+        groups.kind[company as usize] = KIND_COMPANY;
+        groups.cash[company as usize] = 1_000_000;
+        if let Some(stands) = stands {
+            stand(&mut ctx.world, company, stands);
+        }
+        Owner::of(&ctx.world, &ctx.services, smith.f).map(|owner| owner.own)
+    });
+    assert_eq!(own, [Some(100_000), Some(900_000), None, None]);
+}
+
+/// No founded company; an open one, one behind on a debt and one that winds up.
+const STANDS: [Option<Standing>; 4] = [
+    None,
+    Some((CompanyState::Open, false)),
+    Some((CompanyState::Open, true)),
+    Some((CompanyState::WindingUp, false)),
+];
+
 /// The habits of the table, and that of the state's own enterprise, which its column calls
 /// customary.
 #[test]
@@ -608,7 +640,7 @@ fn habits_are_the_groups_own_but_the_state_reckons() {
     let state = groups.kind.iter().position(|&k| k == KIND_STATE_ENTERPRISE);
     let state = state.expect("a state enterprise") as i32;
     assert_eq!(groups.aid_habit[state as usize], HABIT_CUSTOMARY);
-    let other = groups.add(crate::agents::groups::KIND_COMPANY, 0, -1, 0, false);
+    let other = groups.add(KIND_COMPANY, 0, -1, 0, false);
     let undrawn = groups.aid_habit[other as usize];
     assert_eq!(undrawn, HABIT_UNDRAWN);
     let ctx = sim.context();

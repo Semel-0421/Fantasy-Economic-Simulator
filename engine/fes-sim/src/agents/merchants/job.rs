@@ -189,6 +189,8 @@ pub struct JobState {
     /// Rows under the intermediation payroll, with their employer group.
     pub(crate) intermediation_rows: std::collections::BTreeMap<usize, i32>,
     pub(crate) direct_hires: std::collections::BTreeSet<usize>,
+    /// Employers that pay nothing more.
+    pub(crate) bankrupt: std::collections::BTreeSet<i32>,
     pub memory: Vec<NodeMemory>,
     pub node: Vec<i32>,
     pub destination: Vec<i32>,

@@ -25,6 +25,15 @@ player meets rivals and allies instead of an anonymous market.
 - [Confirmed] Private enterprise: a small business owned by a person or family, as today's NPC facilities
   and merchant groups are (DEC-055).
 - [Confirmed] At the start every NPC facility and merchant group belongs to an interest group (DEC-055).
+  The companies of the opening world, and those the state stakes later, have no owner: what they pay out
+  goes to households.
+- [Confirmed] A founded company has owners (DEC-160): merchants, the noble house of its place and family
+  businesses, each with a stake or shares. It is a legal person of one of four kinds, which differ in who
+  answers for its debts and in whether the shares are traded. An owner has a stake in one such company at
+  a time. Until the founding is built none arises in play.
+- [Confirmed] A founded company without a working workshop winds up, and one that stays behind on a debt is
+  bankrupt. Either way it begins no new business and has no voice in policy, and the merchants it hired go
+  home; the workshops of a bankrupt one work on until they are sold (DEC-160).
 - [Confirmed] The player founds a company; the existing founding command creates it (DEC-056).
 - [Confirmed] The player can join guilds for a fee (DEC-056).
 - [Confirmed] Companies act as intermediaries in group-to-group trade (DEC-087). Money moves from the buyer, through the intermediary, to the seller. A company runs this trade in one of two ways:

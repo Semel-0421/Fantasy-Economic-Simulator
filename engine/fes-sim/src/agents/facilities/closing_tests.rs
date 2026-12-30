@@ -52,6 +52,19 @@ fn scene(storage_permille: i32) -> (Simulation, usize) {
     (sim, f)
 }
 
+#[test]
+fn a_refund_for_a_closed_company_goes_to_the_local_households() {
+    let (mut sim, f) = scene(0);
+    let facilities = sim.world().get::<FacilityTable>();
+    let (group, node) = (facilities.group[f], facilities.node[f]);
+    sim.context_mut().world.get_mut::<GroupTable>().kind[group as usize] =
+        crate::agents::groups::KIND_CLOSED_COMPANY;
+    assert_eq!(
+        heir_of(sim.world(), f),
+        Account::Households(sim.world().household_account_node(node))
+    );
+}
+
 fn close(sim: &mut Simulation, f: usize) {
     with_desk(sim.context_mut(), |desk| close_facility(desk, f));
 }

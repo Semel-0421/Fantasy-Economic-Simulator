@@ -18,10 +18,10 @@ struct StorageBalance {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct StorageKey {
-    market: i32,
+pub(crate) struct StorageKey {
+    pub(crate) market: i32,
     owner: Account,
-    payer: Account,
+    pub(crate) payer: Account,
     agency: Option<i32>,
 }
 
@@ -206,13 +206,18 @@ impl MarketStore {
         if paid == 0 {
             return;
         }
-        assert!(paid > 0 && paid <= self.storage_owed_for(cell, seller, custody));
         let key = StorageKey::for_lot(self.market_for_cell(cell), seller, custody);
+        self.pay_storage_balance(key, paid);
+    }
+
+    /// Use the original key: an agency may pay for somebody else's goods.
+    pub(crate) fn pay_storage_balance(&mut self, key: StorageKey, paid: i64) {
         let balance = self
             .storage
             .balances
             .get_mut(&key)
             .expect("storage balance");
+        assert!(paid > 0 && i128::from(paid) * PERMILLE <= balance.scaled);
         balance.scaled -= i128::from(paid) * PERMILLE;
         if balance.scaled == 0 {
             self.storage.balances.remove(&key);
@@ -225,14 +230,14 @@ impl MarketStore {
     }
 
     pub(crate) fn storage_claims(&self) -> impl Iterator<Item = (i32, Account, Account, i64)> + '_ {
-        self.storage.balances.iter().filter_map(|(key, balance)| {
+        self.storage_dues()
+            .map(|(key, operator, amount)| (key.market, key.payer, operator, amount))
+    }
+
+    pub(crate) fn storage_dues(&self) -> impl Iterator<Item = (StorageKey, Account, i64)> + '_ {
+        self.storage.balances.iter().filter_map(|(&key, balance)| {
             let amount = (balance.scaled / PERMILLE) as i64;
-            (amount > 0).then_some((
-                key.market,
-                key.payer,
-                Account::Group(balance.operator),
-                amount,
-            ))
+            (amount > 0).then_some((key, Account::Group(balance.operator), amount))
         })
     }
 

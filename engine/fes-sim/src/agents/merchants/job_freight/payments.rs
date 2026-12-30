@@ -122,6 +122,9 @@ impl DetailedJob<'_> {
         amount: i64,
         links: &[(i32, i32)],
     ) -> i64 {
+        if self.s.bankrupt.contains(&group) {
+            return 0;
+        }
         let merchant = Self::merchant(row);
         let currency = self.carriage_currency(merchant);
         let carrier = Account::Group(group);

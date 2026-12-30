@@ -555,6 +555,30 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Amendments: DEC-016, DEC-055, DEC-057, DEC-079, DEC-099, DEC-138, DEC-143.
 - Impact: SYS-INTEREST-GROUPS, SYS-MARKETS, SYS-MERCHANTS, SYS-STATE-ECONOMY, SYS-BANKING, SYS-PRODUCTION, 02_Data_Formats
 
+### DEC-160 Founded companies: a legal person in four kinds
+- Date: 2026-12-30 (approved by the user; built in packages from 2026-12-30)
+- Context: spec `Docs/superpowers/specs/2026-12-30-npc-company-founding-design.md`, whose rule numbers are used below; plan `Docs/superpowers/plans/2026-12-30-npc-company-founding.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-30] NPC merchants, the noble house of a place and its family business found companies that own workshops, alone where one can pay and together where none can. A founded company is a legal person: it owns its workshops, coins, goods and securities and owes its debts; its members own stakes in it, not its things. Every number is [Draft].
+  1. **Four kinds** (NC19), kept for life:
+
+     | Kind | Who answers for its debts | Stake |
+     |---|---|---|
+     | General partnership | all members, without limit | closed |
+     | Limited partnership | merchants and families without limit, the house only with its stake | closed |
+     | Limited company | nobody beyond the stake | closed |
+     | Joint-stock company | nobody beyond the shares | traded |
+  2. **Creditors** are paid from the company's property first. Only what is then missing is asked of members who answer without limit.
+  3. **One company at a time** (NC3): who has a stake in one founds and joins no other until it has ended.
+  4. **Three states** (NC30), in one direction: *open*; *winding up*, once no workshop works for it; *bankrupt*, once one of its debts is `credit.company_default_weeks` late. The week's last step judges it, after the late debts were collected.
+  5. **Behind** (NC11): from the first week in which it owes something late, an open company keeps no reserve, takes its coins out of national custody and entrusts, deposits, buys, lobbies, invests and pays out nothing.
+  6. **The freeze** (NC32): from the week a company is bankrupt until its last payment no coin leaves its account, and its workshops pay only what they need to go on working. So no creditor is better off by chance.
+  7. **Companies of the opening world** and those the state stakes have no owner and stay as they are (L9): their payout goes to households.
+- Built in packages A–D: the company book, weekly judgement, freeze, view and events, payout, tax, rescue, winding up, bankruptcy and locally funded founding.
+- Planner's decisions: C-a to C-ac of the plan.
+- Limits: a member cannot leave or sell a closed stake; the player is no member.
+- Amendments: DEC-055, DEC-061, DEC-074, DEC-087.
+- Impact: SYS-INTEREST-GROUPS, SYS-BANKING, SYS-STATE-ECONOMY, 02_Data_Formats
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).
@@ -985,6 +1009,9 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - [Draft] Bills. A nation's traders who cannot pay give a bill for the rest of a merchant's sale, due in 8 weeks, up to 8 weeks of what households wish to buy, less what they already owe. The bank pays the seller the face less 2% as far as it has coins above half its reserve target; otherwise the seller holds the bill. Due bills are paid from at most 25% of the float a week. A bill 26 weeks overdue is protested and the holder takes the loss. Bills apply at home only, and producers do not take them (`credit.bill_producers`, off).
 - [Draft] Government bonds. A nation whose towns fall short of necessities sells bonds up to that shortfall, up to 30% of its share of the coin supply, and pays the towns with the coins. 4% a year, paid off over 20 years from the bank's spendable reserve. It sells none while it is behind on its bonds or in a credit crunch.
 - [Draft] Corporate bonds. A group feeds a facility short of 4 weeks of working cash, if its output is worth more than its inputs: from its own money above its starting cash, then from bonds, up to 50% of the value of its facilities. New facilities may be part paid the same way. 7% a year, paid off over 10 years. A group 26 weeks behind defaults and its holders lose what is left.
+- [Draft] The lower bond limit for a founded company is 25% of its facilities' value (`credit.limited_debt_permille`). The 50% limit (`credit.company_debt_permille`) applies when members with unlimited liability hold at least 25% of the founding stake by base value (`company.unlimited_part_permille`). Estates do not count toward that share. A company above its limit keeps repaying on schedule and issues no new bonds (DEC-160, NC27).
+- [Draft] A founded company uses a family's starting cash as its reserve for ordinary help and investment. One behind on a debt or stopped keeps no reserve. Before a working facility is seized, its open company may spend the whole reserve to rescue it, even with a loan. It must cover the full shortfall, any loan payment due and any cost of consolidating shares before any money moves. The rescue and loan payment are capital movements and leave the year's profit intact (DEC-160, NC10 and NC25).
+- [Draft] A founded company winds up when it loses its last working facility. Once only coins remain and its hires have ended, it pays senior debts, redeems bonds at face plus accrued interest and pays capital debts. A shortfall means bankruptcy. In bankruptcy, interest stops and the company sells its property. Unpaid claims end only after the creditors have received the proceeds and any contributions from members with unlimited liability (NC11, NC13).
 - [Draft] Holders. Households offer 0.5% a week of their cash beyond 26 weeks of spending, and groups 0.5% a week of their cash beyond twice their starting cash.
 - Limits, before DEC-098 cut protests to 8-15%: at year 30 about half of the bills' face is protested, and at year 60 about 60%. The traders' float does not cover what they owe, so banks in effect pay merchants out of reserves, which taxes and minting refill: reserves were 3.2-3.5M at year 30, against 7.0M without credit, and 4.1M at year 60. A higher repayment share drains the floats and does worse: 50% 13.31M, 100% 12.56M, against 14.49M at 25% (three seeds). Bonds change supply little on their own; bills and working cash do most of the work (04_Roadmap).
 - Impact: SYS-BANKING, 02_Data_Formats, sample config.csv
@@ -1077,6 +1104,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: the state grants part of its money to groups producing important national resources, to grow those industries. Supply contracts run person to person, group to person and group to group: the unit price scales with volume, below market, and the buyer must buy for the whole term.
 - Reason: the user's decision; part of the safety-net proposal was accepted, so merchant bodies get no state money
 - [Draft] Details by Claude, numbers placeholders. Strategic: mines, smelters, smithy, cartwright, wagonworks (facilities.csv `strategic`); 20% a year of the reserve above target, by facility levels. Contracts: up to 8 a year per nation on the widest gaps between a market with 200 or more in stock and the settled price (the anchor, or less) of one with less; weekly volume is the lesser of stock over 26 weeks and half what the buyer's market takes; 52 weeks; discount off the settled price 5%, plus 0.1% per unit, to 25%, never below the seller's price; the buyer must hold 8 weeks of the bill to sign. Each week the seller buys from its market, the buyer pays the contract price and sells into its own. A buyer unable to pay breaks the contract, with no further penalty. Delivery has no transit time, toll or risk.
+- Changed by: DEC-160 (an open founded company gets the grant like every owner; one that winds up or is bankrupt gets none and signs no supply contract)
 - Impact: SYS-STATE-ECONOMY, SYS-MERCHANTS, SYS-INTEREST-GROUPS, 02_Data_Formats
 
 ### DEC-086 Fewer merchants in associations
@@ -1129,7 +1157,8 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Reason: the user's decision; measured finished goods capacity was about 20-30% of demand, close to the supply rate
 - [Draft] Details by Claude, numbers placeholders. Secondary and tertiary to level 5 for tier value times level, paid to the node's households. Output is level times (1 + 0.25 per level above one), so 1, 2.5, 4.5, 7, 10; upkeep is the level. Yearly on every node, up to 2 projects by the richest of the node's private enterprise, the nation's companies and its state enterprise: payback within 8 years, output at or above its anchor price, under 26 weeks of stock, 4 weeks of inputs at hand, 24 facilities a node, primary only in villages. This widens DEC-076, which kept villages from tertiary work, for investment only. Groups now pass on 25% of dividends rather than 80% so they have capital. Player command: `ExpandFacilityCommand`.
 - Emancipation (DEC-079) now waits 5 years and 30% open jobs; it was enacted in year 2.
-- Amended 2026-12-27 (user, "투자하게 함" for families from other towns, then "마을 가문도 투자"): every family invests in the facilities it holds, not only the richest group of a town. In each town, after the town's own investor, every private enterprise that holds a facility there takes its turn, seated in the town or elsewhere, the lowest group first: expansions and changes of use (DEC-125) of its own facilities, by the same rules, from its own cash and its bonds at the nation of its seat, up to the same number of projects for each family in each town. What a family did as the town's investor counts toward that number. The works are paid to the households of the facility's town. New facilities stay with the town's investor. A company or state enterprise that is not the investor still waits.
+- Amended 2026-12-27 (user, "투자하게 함" for families from other towns, then "마을 가문도 투자"): every family invests in the facilities it holds, not only the richest group of a town. In each town, after the town's own investor, every private enterprise that holds a facility there takes its turn, seated in the town or elsewhere, the lowest group first: expansions and changes of use (DEC-125) of its own facilities, by the same rules, from its own cash and its bonds at the nation of its seat, up to the same number of projects for each family in each town. What a family did as the town's investor counts toward that number. The works are paid to the households of the facility's town. This family turn is for existing facilities only.
+- [Draft] After the town's investor, open founded companies seated there invest in ascending group ID order. Each builds, expands or changes use until it can do no more or the shared project limit is reached. If room remains, local founders may pay for one new company and its first facility, first trying the candidate with the most spare cash alone, then the smallest group that can pay the full cost from its stakes. These steps share the town's project limit. The families then improve facilities they already hold, under their own limits. The new company gets its own investment turn the following year. A company behind on debt cannot invest (DEC-160, NC4, NC6–NC7).
 - Impact: SYS-PRODUCTION, SYS-STATE-ECONOMY, SYS-INTEREST-GROUPS, 02_Data_Formats
 
 ### DEC-079 Free people and rural-urban migration
@@ -1199,6 +1228,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   most 60%. Up to 3 projects are planned a year, 16 weeks each; those not started by the next plan are dropped.
   Population: 0.8% at full supply (Europe's rate, from memory, not checked), at most 1.3% (England and Wales 1851-1901,
   births 35 and deaths 22 per thousand, checked), at most -4% in a famine (Ireland, from memory).
+- Changed by: DEC-160 (the producer a subsidy opens never goes to a founded company)
 - Impact: SYS-MARKETS, SYS-PRODUCTION, SYS-ROUTE-HAZARDS, SYS-INFRASTRUCTURE
 
 ### DEC-073 (number unused)
@@ -1348,6 +1378,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   (rejected) · nation purses only (rejected as the end state; kept as the first step) · dividends to
   groups only, or none (rejected) · market payouts from nothing (rejected) · no state spending (rejected)
   · household cash per nation (rejected) · small starting household cash (rejected)
+- Changed by: DEC-160 (a founded company pays its owners in place of the households)
 - Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), [SYS-BANKING](systems/SYS_BANKING.md),
   [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md),
   [SYS-MERCHANTS](systems/SYS_MERCHANTS.md), [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md)
@@ -1422,6 +1453,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: asset owners only (rejected) · political forces only (rejected) · some NPC businesses left
   independent (rejected)
 - Changed by: DEC-159 (guilds are associations of a region: one craft guild for each trade, its workshops as members, and one merchant guild with the insurance and the halls)
+- Changed by: DEC-160 (merchants, noble houses and families found companies that are legal persons, in four kinds)
 - Impact: [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md); open: Q-033, Q-034
 
 ### DEC-054 Paved roads

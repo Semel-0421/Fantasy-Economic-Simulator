@@ -503,7 +503,7 @@ pub(super) fn settle_continuing_companies(ctx: &mut SimContext) {
     settled.retire_from(&mut ctx.world);
 }
 
-pub(super) fn service_spin_off(
+pub(crate) fn service_spin_off(
     ctx: &mut SimContext,
     group: i32,
     profits: &[(i32, i128)],
@@ -667,7 +667,7 @@ fn try_closing<T>(
     committed.map(|()| true)
 }
 
-fn operating_commitments(ctx: &SimContext, group: i32) -> bool {
+pub(crate) fn operating_commitments(ctx: &SimContext, group: i32) -> bool {
     let owner = Account::Group(group);
     let table = ctx.world.get::<ContractTable>();
     let state = &table.intermediation;
@@ -816,7 +816,7 @@ fn settle_final_estate(
     sweep_company(ctx, group, Account::Merchant(row))
 }
 
-fn holds_receivables(ctx: &SimContext, group: i32) -> bool {
+pub(crate) fn holds_receivables(ctx: &SimContext, group: i32) -> bool {
     let owner = Account::Group(group);
     let state = &ctx.world.get::<ContractTable>().intermediation;
     scans::any_debt(ctx, |debt| debt.creditor == owner && debt.outstanding > 0)
@@ -895,10 +895,10 @@ const LIQUIDATED: [DebtKind; 8] = [
 ];
 
 fn is_liquidated_of(debt: &Debt, debtor: Account) -> bool {
-    debt.debtor == debtor && LIQUIDATED.contains(&debt.kind)
+    debt.debtor == debtor && LIQUIDATED.contains(&debt.kind.collection_kind())
 }
 
-pub(super) fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
+pub(crate) fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {
     // With no liquidated debt of the debtor the pass keeps every debt and writes nothing off.
     if scans::debt_amounts(ctx, |debt| is_liquidated_of(debt, debtor)).is_empty() {
         ctx.world.probe().count(Counter::ClosingDebtPassSkipped, 1);

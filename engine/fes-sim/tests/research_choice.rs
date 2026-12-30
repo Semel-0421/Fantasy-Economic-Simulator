@@ -4,11 +4,13 @@ use crate::common;
 use common::eras::{build_in, build_with, db, fund, know_one, mid, open_rows, still_unlearned};
 use common::research::{owners, Key, Lab, PLENTY};
 use common::{assert_conserved, coin_gap};
-use fes_sim::agents::groups::{HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL};
+use fes_sim::agents::companies::CompanyState;
+use fes_sim::agents::groups::{HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL, KIND_COMPANY};
 use fes_sim::agents::research::{Aim, Giver, Research};
 use fes_sim::agents::{FacilityTable, GroupTable};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::Account;
+use fes_sim::testing::companies::stand;
 use fes_sim::testing::eras::set_base_price;
 use fes_sim::world::NodeBanks;
 use fes_sim::Simulation;
@@ -158,6 +160,30 @@ fn it_pays_the_first_year_from_what_it_can_spare() {
         let left = lab.cash(Account::Group(owner)) - lab.reserve(owner) - spare;
         assert_eq!(left, if years.is_some() { 0 } else { house });
         assert_eq!(coin_gap(&lab.sim), gap);
+    }
+}
+
+#[test]
+fn research_leaves_the_reserve_of_a_family() {
+    const APART: [&str; 3] = [
+        ANYTHING,
+        "groups.private.start_cash,100000",
+        "groups.company.start_cash,900000",
+    ];
+    for (spare, starts) in [(1_039_999, false), (1_040_000, true)] {
+        let mut lab = Lab {
+            sim: build_with((1, 2), 42, &APART),
+        };
+        lab.leave_open(0, &["food"], 2);
+        let company = lab.owner(HABIT_CALCULATING, 0);
+        lab.take_coins(company);
+        let world = &mut lab.sim.context_mut().world;
+        world.get_mut::<GroupTable>().kind[company as usize] = KIND_COMPANY;
+        stand(world, company, (CompanyState::Open, false));
+        let house = lab.price_of_land(company) + 500_000;
+        lab.fund(company, 100_000 + spare + house);
+        lab.look(company);
+        assert_eq!(lab.works_on(company).is_some(), starts, "{spare}");
     }
 }
 

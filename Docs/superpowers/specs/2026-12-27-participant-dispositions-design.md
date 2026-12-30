@@ -143,6 +143,8 @@ Within approach 1 two sets are shared where the decision is the same **[Call]**:
 
 - **G4 [Draft]** A house builds one work at a time, from its own purse, on tiles in the land of its own place. At the yearly review it sets aside the share below of what is above its keep, and saves it up until it pays for the work; with nothing to build the sum is free again. Two kinds only: **paving** the road that starts at its place, up to 3 tiles, and **farmland**, one tile. Harbours, mines and highways stay royal (the state's works of today). History puts the works of nobles at 1 to 3 tiles and royal ones at about 8 (tile design, 7.7).
 
+  **[Lead 12-30, company founding NC5]** In New Year week, built farms open, waiting farms may be given up, and the yearly works review sets aside this year's share after taxes and aid, before investment checks the first place. A house can put only the money above its keep and the total set aside for works into a company.
+
 | Type | Sets aside, of what is above the keep | Builds |
 |---|---|---|
 | Improver | 800 permille | farmland while the place is short of necessities and a tile is free, else a road |

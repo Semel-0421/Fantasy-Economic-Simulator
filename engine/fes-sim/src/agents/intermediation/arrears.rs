@@ -8,6 +8,7 @@ use super::partnership::purse::tagged_debt_paid;
 use super::tax::{pay_company_refund, pay_company_tax};
 use super::tax_books::purse_currency;
 use super::{CarriageTollArrear, Debt, DebtKind};
+use crate::agents::companies::is_bankrupt;
 use crate::agents::merchants::exits::on_own_account;
 use crate::agents::ContractTable;
 use crate::economy::settlement::exchange::{principal_within, ExchangePayment, FeePayer};
@@ -76,10 +77,14 @@ pub(crate) fn collect_arrears(
     nodes: &NodeTable,
     conversion: &mut Conversion,
 ) -> i64 {
-    collect_due(world, nodes, conversion, |debt, week| match debt.kind {
-        DebtKind::Toll => true,
-        DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => debt.accrual_turn < week,
-        _ => false,
+    collect_due(world, nodes, conversion, |debt, week| {
+        match debt.kind.collection_kind() {
+            DebtKind::Toll => true,
+            DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => {
+                debt.accrual_turn < week
+            }
+            _ => false,
+        }
     })
 }
 
@@ -169,7 +174,7 @@ pub(super) fn pay_claim(
     (debt, linked_toll): (&Debt, bool),
     funding: Funding,
 ) -> i64 {
-    let kind = match debt.kind {
+    let kind = match debt.kind.collection_kind() {
         DebtKind::TaxRefund => return pay_company_refund(world, nodes, conversion, debt),
         DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, funding),
         DebtKind::SeveranceTax => {
@@ -409,10 +414,11 @@ pub(crate) fn attach_debts(table: &mut ContractTable, detached: Vec<LinkedDebt>,
     restore_linked_tolls(table, tolls, links);
 }
 
-/// A retained company pays by rank in `pay_retained`.
+/// A retained company pays by rank in `pay_retained`, a bankrupt one at its end.
 fn paid_by_rank(world: &WorldState, debt: &Debt) -> bool {
     let estates = &world.get::<ContractTable>().intermediation.company_estates;
-    matches!(debt.debtor, Account::Group(group) if estates.contains_key(&group))
+    let by_rank = |group| estates.contains_key(&group) || is_bankrupt(world, group);
+    matches!(debt.debtor, Account::Group(group) if by_rank(group))
 }
 
 #[cfg(test)]

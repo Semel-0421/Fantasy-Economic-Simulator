@@ -256,8 +256,19 @@ saved_enum!(DebtKind {
     5 => Shipper, 6 => Consignor, 7 => TaxRefund,
     8 => EmployerUpkeep, 9 => EmployerRouteFee, 10 => SeveranceTax,
     11 => OwnUpkeep, 12 => OwnRouteFee, 13 => Claim,
-    14 => Commission,
+    14 => Commission, 15 => AnnualTax,
 });
+
+impl DebtKind {
+    /// Annual shares are already split. Only quarterly Tax has an allotment ledger.
+    pub(crate) fn collection_kind(self) -> Self {
+        match self {
+            Self::AnnualTax => Self::Tax,
+            other => other,
+        }
+    }
+}
+
 saved_record!(Debt {
     debtor: Account,
     creditor: Account,
@@ -271,7 +282,9 @@ saved_record!(Employment { employer: i32, pre_hire_group: Option<i32> });
 
 saved_enum!(
     /// Why a member is marked to leave its company.
-    DismissalCause { 0 => Wage, 1 => Loss, 2 => Stall, 3 => Idle, 4 => Loan, 5 => Bill }
+    DismissalCause {
+        0 => Wage, 1 => Loss, 2 => Stall, 3 => Idle, 4 => Loan, 5 => Bill, 6 => CompanyStopped,
+    }
 );
 saved_record!(
     /// V06/V53 arrears history and the latched obligation to release a row.

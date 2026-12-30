@@ -3,12 +3,11 @@
 //! of a turn rebuilds them, later askers draw down what is left (see `plan4-audit.md`).
 use super::asset_prices::facility_value;
 use super::bond_buyer::{fund_buyers, purse_buyers, Buyer};
+use super::companies::{debt_share, keeps_out, reserve_of};
 use super::credit::{BondOffers, BondTable};
 use super::credit_system::BOND_PLAYER_HOLDER;
 use super::facilities::{FacilityTable, OWNER_NPC};
-use super::groups::{
-    group_start_cash, is_bank, GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER,
-};
+use super::groups::{is_bank, GroupTable, KIND_CARRIER, KIND_TRADING_COMPANY, KIND_WHOLESALER};
 use super::investing::holder_purse;
 use super::private_banks::fund::fund_bank;
 use super::private_banks::{invest, PrivateBanks};
@@ -50,8 +49,8 @@ pub fn offers_of(
     for g in 0..groups.count() {
         offers.groups[g] = if is_bank(groups.kind[g]) {
             invest::weekly_offer(world, config, g as i32)
-        } else if group_buys(groups, g) {
-            group_spare(config, groups, g)
+        } else if group_buys(world, g) {
+            group_spare(world, config, g)
         } else {
             0
         };
@@ -59,21 +58,22 @@ pub fn offers_of(
 }
 
 /// Whether group `g` buys bonds by the groups' rule: no player's group, no wholesaler, trading
-/// company or carrier, nothing that blocks new business.
-pub(crate) fn group_buys(groups: &GroupTable, g: usize) -> bool {
+/// company or carrier, nothing that blocks new business and no company that pays its debts late.
+pub(crate) fn group_buys(world: &WorldState, g: usize) -> bool {
+    let groups = world.get::<GroupTable>();
     groups.is_player[g] == 0
         && !groups.blocks_new_business(g as i32)
         && !matches!(
             groups.kind[g],
             KIND_WHOLESALER | KIND_TRADING_COMPANY | KIND_CARRIER
         )
+        && !keeps_out(world, g as i32)
 }
 
-fn group_spare(config: &SimulationConfig, groups: &GroupTable, g: usize) -> i64 {
-    let keep = i64::from(config.bond_group_keep_times) * group_start_cash(config, groups.kind[g]);
-    config
-        .bond_buy_share
-        .mul_int((groups.cash[g] - keep).max(0))
+fn group_spare(world: &WorldState, config: &SimulationConfig, g: usize) -> i64 {
+    let keep = i64::from(config.bond_group_keep_times) * reserve_of(world, config, g as i32);
+    let cash = world.get::<GroupTable>().cash[g];
+    config.bond_buy_share.mul_int((cash - keep).max(0))
 }
 
 /// Who puts money into time deposits this week, with their nation and how much (Plan 4a T8): the
@@ -96,9 +96,9 @@ pub(crate) fn depositors(
             }
         }
     }
-    for g in (0..groups.count()).filter(|&g| group_buys(groups, g)) {
+    for g in (0..groups.count()).filter(|&g| group_buys(world, g)) {
         let nation = purses.node_float[groups.node[g] as usize];
-        let amount = group_spare(config, groups, g);
+        let amount = group_spare(world, config, g);
         if amount >= LEAST_DEPOSIT && (nation as usize) < purses.nation_count {
             out.push((Account::Group(g as i32), nation, amount));
         }
@@ -540,6 +540,10 @@ fn give_rest(parts: &mut [(Buyer, i64)], rooms: &[i64], mut rest: i64) {
     }
 }
 
+fn borrows_nothing(world: &WorldState, issuer: i32) -> bool {
+    world.get::<GroupTable>().blocks_new_business(issuer) || keeps_out(world, issuer)
+}
+
 /// Who would take how much of a sale of `amount`, in the order they pay: the postal bank first
 /// for a new issue of its own state (rule N6), up to what it can pay, then every buyer by the
 /// share of its offer, each 0 or at least `LEAST_BOND_PART`. On a resale the rest goes to buyers
@@ -554,7 +558,7 @@ fn subscription(
     resale: bool,
 ) -> Vec<(Buyer, i64)> {
     // Under one gold nobody takes a part.
-    let blocked = !resale && world.get::<GroupTable>().blocks_new_business(issuer);
+    let blocked = !resale && borrows_nothing(world, issuer);
     if blocked || amount < LEAST_BOND_PART {
         return Vec::new();
     }
@@ -650,7 +654,7 @@ fn raise_as(
     from: Option<usize>,
 ) -> i64 {
     let resale = from.is_some();
-    if !resale && world.get::<GroupTable>().blocks_new_business(issuer) {
+    if !resale && borrows_nothing(world, issuer) {
         return 0;
     }
     offers_of(offers, world, config, turn);
@@ -691,8 +695,14 @@ fn raise_as(
 }
 
 /// C# `BondDesk.CompanyRoom`: how far a company may still borrow on its facilities.
-pub fn company_room(config: &SimulationConfig, facilities_value: i64, debt: i64) -> i64 {
-    (config.company_debt_share.mul_int(facilities_value) - debt).max(0)
+pub fn company_room(
+    world: &WorldState,
+    config: &SimulationConfig,
+    group: i32,
+    facilities_value: i64,
+    debt: i64,
+) -> i64 {
+    (debt_share(world, config, group).mul_int(facilities_value) - debt).max(0)
 }
 
 /// What each company's facilities are worth and what it owes on bonds (C# `CompanyRooms`),
@@ -743,9 +753,15 @@ impl CompanyRooms {
     }
 
     /// C# `Room`.
-    pub fn room(&mut self, config: &SimulationConfig, group: usize) -> i64 {
+    pub fn room(&mut self, world: &WorldState, config: &SimulationConfig, group: usize) -> i64 {
         self.reach(group);
-        company_room(config, self.value[group], self.debt[group])
+        company_room(
+            world,
+            config,
+            group as i32,
+            self.value[group],
+            self.debt[group],
+        )
     }
 
     /// C# `AddDebt`.
@@ -943,8 +959,9 @@ mod tests {
 
     /// A company with `coins` over what the desk leaves it.
     fn saver(world: &mut WorldState, config: &SimulationConfig, coins: i64) -> usize {
-        let kind = super::super::groups::KIND_COMPANY;
-        let kept = i64::from(config.bond_group_keep_times) * group_start_cash(config, kind);
+        use super::super::groups::{group_start_cash as start_cash, KIND_COMPANY};
+        let kind = KIND_COMPANY;
+        let kept = i64::from(config.bond_group_keep_times) * start_cash(config, kind);
         let groups = world.get_mut::<GroupTable>();
         let seat = groups.node[0];
         groups.add(kind, seat, -1, kept + coins, false) as usize

@@ -174,6 +174,8 @@ credit.bill_cap_weeks,8
 credit.bill_sale_discount_permille,150
 credit.state_debt_permille,300
 credit.company_debt_permille,500
+# [Draft] The same limit for a company in which too few answer beyond their stake (founding design NC27).
+credit.limited_debt_permille,250
 credit.working_weeks,4
 # Merchants weigh losses by personality, count a trip's costs when choosing a load, and may cover a load's price (DEC-099).
 merchants.cautious.loss_aversion,3
@@ -478,3 +480,14 @@ splendour.race_permille,1000
 splendour.owner_keep_weeks,52
 splendour.owner_permille,50
 splendour.voice_permille,300
+# [Draft] Companies founded by merchants, houses and families (founding design, section 12): the most who found together, the least a purse puts in, what a merchant keeps back of the capital it would start with; the part of the stakes with unlimited liability from which on lenders give the full limit.
+company.members_max,5
+company.least_stake,50000
+company.merchant_keep_permille,1000
+company.unlimited_part_permille,250
+# [Draft] Joint-stock companies: the shares at the start, and the part the founders take.
+company.shares,1000
+company.founders_part_permille,300
+# [Draft] The years a stopped company waits for buyers, and those the estate of a bankrupt merchant holds a stake.
+company.sale_years,3
+company.estate_years,10

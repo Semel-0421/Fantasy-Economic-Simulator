@@ -5,11 +5,11 @@ use super::shares::{usual_week, MethodShares};
 use super::TradeState;
 use crate::agents::asset_prices::Refs;
 use crate::agents::bond_desk::{allotment, offered, raise, CompanyRooms};
+use crate::agents::companies::{keeps_out, reserve_of};
 use crate::agents::credit_system::working_cash_need;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::groups::{
-    draw_habit, group_start_cash, HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_UNDRAWN,
-    KIND_STATE_ENTERPRISE,
+    draw_habit, HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_UNDRAWN, KIND_STATE_ENTERPRISE,
 };
 use crate::agents::investment::{output_scale, repurpose_cost};
 use crate::agents::production::lines::first_source;
@@ -171,7 +171,8 @@ impl Owner {
             });
         };
         let (groups, group) = (world.get::<GroupTable>(), g as i32);
-        if groups.is_player[g] != 0 || groups.blocks_new_business(group) {
+        let is_out = groups.blocks_new_business(group) || keeps_out(world, group);
+        if groups.is_player[g] != 0 || is_out {
             return None;
         }
         let (config, kind) = (&services.database.config, groups.kind[g]);
@@ -185,7 +186,7 @@ impl Owner {
         Some(Self {
             habit,
             payer: Account::Group(group),
-            own: groups.cash[g] - group_start_cash(config, kind),
+            own: groups.cash[g] - reserve_of(world, config, group),
             borrower: borrows.then_some((group, nation)),
         })
     }
@@ -645,7 +646,7 @@ impl<'a> Review<'a> {
             rooms.refresh(world, db);
             rooms
         });
-        let room = rooms.room(&db.config, issuer as usize);
+        let room = rooms.room(world, &db.config, issuer as usize);
         let turn = world.get::<SimClock>().turn;
         let offers = &mut self.offers;
         let limit = room.min(offered(offers, world, &db.config, turn, nation, issuer));

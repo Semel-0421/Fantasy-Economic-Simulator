@@ -4,6 +4,7 @@
 use super::bond_desk::{
     buyer_sentiment, offers_of, take_for_security_above, willing, HouseholdBid,
 };
+use super::companies::keeps_out;
 use super::credit::BondOffers;
 use super::facilities::FacilityTable;
 use super::groups::GroupTable;
@@ -41,6 +42,15 @@ pub(crate) fn holder_nation(holder: i32) -> Option<i32> {
     let other =
         holder == PLAYER_HOLDER || fund_bank(holder).is_some() || holder_purse(holder).is_some();
     (holder < 0 && !other).then_some(-1 - holder)
+}
+
+/// A nonnegative bond holder is a household node. The same id in ShareTable is a group.
+pub(crate) fn bond_holder_nation(r: Refs, holder: i32) -> Option<i32> {
+    if holder < 0 || holder as usize >= r.nodes.count() {
+        return None;
+    }
+    let nation = r.banks.nation_of(r.nodes, holder);
+    (nation >= 0).then_some(nation)
 }
 
 /// The static tables the price rules read.
@@ -330,7 +340,7 @@ impl ShareBuyers {
         let facilities = world.get::<FacilityTable>();
         let group = facilities.group[f];
         let nation = r.banks.nation_of(r.nodes, facilities.node[f]);
-        let to_group = if group >= 0 {
+        let to_group = if group >= 0 && !keeps_out(world, group) {
             let cash = world.get::<GroupTable>().cash[group as usize];
             i64::from(count).min(cash.max(0) / price) as i32
         } else {

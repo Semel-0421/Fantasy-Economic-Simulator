@@ -6,6 +6,7 @@ use crate::agents::asset_prices::{
 };
 use crate::agents::bond_buyer::Buyer;
 use crate::agents::bond_desk::offers_of;
+use crate::agents::companies::owner_stopped;
 use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::working_cash_need;
 use crate::agents::investing::holder_purse;
@@ -792,35 +793,46 @@ impl Desk<'_> {
         matches!(issuer, ShareIssuer::Facility(f) if is_lords_farm(self.world, f as usize))
     }
 
-    pub(crate) fn regroup(&mut self, issuer: ShareIssuer) {
-        if self.holders_value(issuer) <= 0 {
-            return;
+    fn regrouping(&self, issuer: ShareIssuer) -> Option<(bool, i64)> {
+        if self.holders_value(issuer) <= 0 || self.is_closed(issuer) {
+            return None;
         }
         let ratio = i64::from(self.config().share_regroup_ratio);
         let (price, reference) = match issuer {
-            ShareIssuer::Facility(f) => (
-                share_fundamental(self.world, self.r, f as usize),
-                self.world
-                    .get::<ShareCapital>()
-                    .facility_reference
-                    .get(f as usize)
-                    .copied()
-                    .unwrap_or(0),
-            ),
+            ShareIssuer::Facility(f) => {
+                let prices = &self.world.get::<ShareCapital>().facility_reference;
+                (
+                    share_fundamental(self.world, self.r, f as usize),
+                    *prices.get(f as usize)?,
+                )
+            }
             ShareIssuer::Venture(v) => (
                 venture_fundamental(self.world, self.config(), v as usize),
                 self.config().venture_capital / i64::from(self.config().venture_shares).max(1),
             ),
-            ShareIssuer::Bank(_) => return,
+            ShareIssuer::Bank(_) => return None,
         };
         if reference <= 0 || ratio <= 1 {
-            return;
+            return None;
         }
         let is_risen = price >= reference.saturating_mul(ratio);
         let is_fallen = price.saturating_mul(ratio) <= reference;
-        if !(is_risen || is_fallen) || self.is_closed(issuer) {
+        (is_risen || is_fallen).then_some((is_risen, ratio))
+    }
+
+    pub(crate) fn consolidation_cost(&self, f: usize) -> i64 {
+        let issuer = ShareIssuer::Facility(f as i32);
+        let Some((false, ratio)) = self.regrouping(issuer) else {
+            return 0;
+        };
+        self.consolidation_plan(issuer, ratio)
+            .map_or(0, |plan| plan.total())
+    }
+
+    pub(crate) fn regroup(&mut self, issuer: ShareIssuer) {
+        let Some((is_risen, ratio)) = self.regrouping(issuer) else {
             return;
-        }
+        };
         if is_risen {
             self.bonus_issue(issuer, ratio);
         } else {
@@ -877,6 +889,7 @@ impl Desk<'_> {
         if facilities.group[f] < 0
             || facilities.owner[f] != crate::agents::facilities::OWNER_NPC
             || nation < 0
+            || owner_stopped(self.world, f).is_some()
         {
             return None;
         }

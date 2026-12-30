@@ -2,8 +2,9 @@
 //! its coins (era change R8).
 use super::houses::TERMS;
 use super::{price_of, Aim, Giver, House, NewHouse, Project, Research};
+use crate::agents::companies::{keeps_out, reserve_of};
 use crate::agents::eras::{gain_of_node, usual_week, Habit, MethodShares};
-use crate::agents::groups::{group_start_cash, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
+use crate::agents::groups::{KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use crate::agents::private_banks::postal::nation_at;
 use crate::agents::{FacilityTable, GroupTable};
 use crate::clock::WEEKS_PER_YEAR;
@@ -202,9 +203,8 @@ impl<'a> Owner<'a> {
     fn choose(&self, shares: &MethodShares) -> Option<Project> {
         let better = |a: Prospect, b: Prospect| if b.better_than(&a) { b } else { a };
         let best = self.prospects(shares).into_iter().reduce(better)?;
-        let kind = self.world.get::<GroupTable>().kind[self.group as usize];
         let held = Account::Group(self.group).spendable(self.world)?;
-        let reserve = group_start_cash(&self.services.database.config, kind);
+        let reserve = reserve_of(self.world, &self.services.database.config, self.group);
         let spare = held - reserve - self.site.cost();
         let pay = self.rules().pay_a_week * self.level;
         let is_paid = best.weeks.min(YEAR) * pay <= spare;
@@ -222,6 +222,7 @@ fn looks(world: &WorldState, group: i32, turn: i32) -> bool {
     is_week
         && matches!(groups.kind[g], KIND_COMPANY | KIND_PRIVATE_ENTERPRISE)
         && groups.is_player[g] == 0
+        && !keeps_out(world, group)
         && !world.get::<Research>().houses.of(group).any(is_at_work)
 }
 

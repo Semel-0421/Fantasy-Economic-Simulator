@@ -1,10 +1,14 @@
 //! `agents.investment` (C# `InvestmentSystem`, `FacilityExpansion`, `FacilityRepurpose` in
 //! `FacilityInvestment.cs`, DEC-080, DEC-097, DEC-125, DEC-128, DEC-135): once a year the richest
 //! group that may act at each node takes the projects paying back fastest, an expansion, a change of
-//! use or a new facility, raising corporate bonds for what its own money lacks. Then the families
+//! use or a new facility, raising corporate bonds for what its own money lacks. Founded companies
+//! take any turns left in their own town, then local purses can found one new company. Families
 //! that hold facilities there, seated in the town or elsewhere, extend or change their own.
+mod companies;
+
 use super::asset_prices::Refs;
 use super::bond_desk::{offered, raise, CompanyRooms};
+use super::companies::{founding::Candidates, is_founded, keeps_out, reserve_of};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::eras::founding::{best_start, method_turn, NewWorkshop, Start};
@@ -125,6 +129,20 @@ struct Project {
 }
 
 impl Project {
+    fn founding(&self, node: i32, group: i32, turn: i32) -> Founding {
+        let plot = self.plot.expect("a new facility has its plot");
+        Founding {
+            node,
+            group,
+            def_index: self.def,
+            method: self.method.expect("a new facility has its method"),
+            equipped: false,
+            plot,
+            cost: self.works() - plot.cost(),
+            opens: turn + 1,
+        }
+    }
+
     /// `cost` without what the facility buys itself.
     fn works(&self) -> i64 {
         self.cost - self.first.total()
@@ -162,6 +180,7 @@ impl System for InvestmentSystem {
     }
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
+        super::local_rule::year_of_works(ctx);
         let db = &ctx.services.database;
         if !ctx.clock().is_new_year() || ctx.turn() == 0 || db.config.investment_payback_years <= 0
         {
@@ -174,6 +193,7 @@ impl System for InvestmentSystem {
         let banks = s.get::<NodeBanks>();
         self.list_by_node(&ctx.world, &s.database, nodes.count());
         let mut i = Investor {
+            founders: Candidates::of(&ctx.world, s),
             sys: self,
             world: &mut ctx.world,
             events: &mut ctx.events,
@@ -274,6 +294,7 @@ enum Scope {
 }
 
 struct Investor<'a> {
+    founders: Candidates,
     sys: &'a mut InvestmentSystem,
     world: &'a mut WorldState,
     events: &'a mut EventBus,
@@ -306,16 +327,21 @@ impl Investor<'_> {
         self.site(node, Cow::Owned(used))
     }
 
-    /// The town's investor takes its turn, then each family for what it holds here. What a family
-    /// did as the investor counts toward its limit.
+    /// The investor and the founded companies share the town's limit. What a family
+    /// did as the investor counts toward its own limit.
     fn invest_at(&mut self, node: i32, nation_node: i32) {
         if !is_land(self.nodes, node) {
             return;
         }
+        let companies = self.companies_at(node);
         let limit = self.db.config.investment_projects_per_node;
         let investors: Vec<i32> = (0..limit)
             .map_while(|_| self.invest(node, nation_node))
             .collect();
+        let left = self.invest_companies(node, &companies, limit - investors.len() as i32);
+        if left > 0 {
+            self.found_companies(node);
+        }
         for family in self.families_at(node) {
             let done = investors.iter().filter(|&&g| g == family).count() as i32;
             self.improve_own(family, node, limit - done);
@@ -380,17 +406,25 @@ impl Investor<'_> {
 
     /// Carries out the best project of `group` at the node, if it can pay for one.
     fn invest_for(&mut self, group: i32, node: i32, scope: Scope) -> bool {
+        if keeps_out(self.world, group) {
+            return false;
+        }
         let g = group as usize;
         let db = self.db;
         let config = &db.config;
         // Keeps back what staking the node's family could take; corporate bonds may add to it (DEC-097).
         let groups = self.world.get::<GroupTable>();
-        let own = groups.cash[g] - config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize];
+        let reserve = if is_founded(self.world, group) {
+            reserve_of(self.world, config, group)
+        } else {
+            config.group_start_cash[KIND_PRIVATE_ENTERPRISE as usize]
+        };
+        let own = groups.cash[g] - reserve;
         let purses = self.world.get::<PurseState>();
         let nation = purses.node_float[groups.node[g] as usize];
         let mut cash = own;
         if config.company_debt_share.raw() > 0 && (nation as usize) < purses.nation_count {
-            let room = self.sys.rooms.room(config, g);
+            let room = self.sys.rooms.room(self.world, config, g);
             let offer = offered(self.offers, self.world, config, self.turn, nation, group);
             cash += room.min(offer);
         }
@@ -482,11 +516,8 @@ impl Investor<'_> {
         count
     }
 
-    /// DEC-125: a facility the group took over after a bankruptcy may become a type that earns
-    /// more, for what it gains over what it earns now.
-    fn weigh_new_uses(&self, node: i32, group: i32, cash: i64, best: &mut Project) {
+    fn node_full(&self, node: i32) -> bool {
         let facilities = self.world.get::<FacilityTable>();
-        // A use change into a counted type adds to the node's total, so it waits for room (DEC-139).
         let counted = self.sys.facilities_at[node as usize]
             .iter()
             .filter(|&&f| {
@@ -498,7 +529,14 @@ impl Investor<'_> {
             })
             .count() as i32;
         let planned = self.world.get::<DevelopmentState>().land_projects_at(node);
-        let full = counted + planned >= self.db.config.investment_max_per_node;
+        counted + planned >= self.db.config.investment_max_per_node
+    }
+
+    /// DEC-125: a facility the group took over after a bankruptcy may become a type that earns
+    /// more, for what it gains over what it earns now.
+    fn weigh_new_uses(&self, node: i32, group: i32, cash: i64, best: &mut Project) {
+        let facilities = self.world.get::<FacilityTable>();
+        let full = self.node_full(node);
         let site = self.site_at(node);
         for &f in &self.sys.facilities_at[node as usize] {
             let f = f as usize;
@@ -640,6 +678,12 @@ impl Investor<'_> {
                 && allowed(def, self.nodes, node)
         };
         let types = self.db.facilities.iter().filter(fits);
+        // A prospective private mine has no state exemption for kept methods.
+        let group = if group == -1 {
+            self.world.get::<GroupTable>().count() as i32
+        } else {
+            group
+        };
         types.map(move |def| NewWorkshop::founded(self.reads(), def, node, Founder::Group(group)))
     }
 
@@ -704,21 +748,11 @@ impl Investor<'_> {
         });
     }
 
-    fn found(&mut self, node: i32, group: i32, project: &Project) {
-        let plot = project.plot.expect("a new facility has its plot");
+    fn found(&mut self, node: i32, group: i32, project: &Project) -> Option<usize> {
         let id = found_facility(
             (self.world, self.events),
             (self.db, self.services),
-            Founding {
-                node,
-                group,
-                def_index: project.def,
-                method: project.method.expect("a new facility has its method"),
-                equipped: false,
-                plot,
-                cost: project.works() - plot.cost(),
-                opens: self.turn + 1,
-            },
+            project.founding(node, group, self.turn),
         );
         // `best_project` and the raised money stand behind this founding.
         debug_assert!(id.is_some(), "a weighed founding stands");
@@ -726,6 +760,7 @@ impl Investor<'_> {
             self.sys.facilities_at[node as usize].push(id as i32);
             self.read_uses(node);
         }
+        id
     }
 
     /// A founded or changed facility brings its own inputs to the node.
@@ -746,7 +781,8 @@ impl Investor<'_> {
         }
         for &g in &self.sys.groups_at[nation_node as usize] {
             let kind = groups.kind[g as usize];
-            if kind == KIND_COMPANY || kind == KIND_STATE_ENTERPRISE {
+            let is_public = kind == KIND_COMPANY && !is_founded(self.world, g);
+            if is_public || kind == KIND_STATE_ENTERPRISE {
                 best = richer_of(groups, best, g);
             }
         }

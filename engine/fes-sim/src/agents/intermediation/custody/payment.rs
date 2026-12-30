@@ -119,7 +119,7 @@ impl RowPayer {
         if kind == DebtKind::Tax && debt.kind == DebtKind::SeveranceTax {
             return own;
         }
-        if debt.kind != kind {
+        if debt.kind.collection_kind() != kind {
             return false;
         }
         match kind {
@@ -171,7 +171,7 @@ fn due_for_row(ctx: &SimContext, row: i32, kind: DebtKind, debt: &Debt) -> bool 
     if kind == DebtKind::Tax && debt.kind == DebtKind::SeveranceTax {
         return debt.debtor == Account::Merchant(row);
     }
-    if debt.kind != kind {
+    if debt.kind.collection_kind() != kind {
         return false;
     }
     let group = group_payer(ctx, row);
@@ -202,7 +202,8 @@ pub(super) fn settle_debts(
             payer.is_some_and(|payer| {
                 payer.check(ctx, debt);
                 payer.owes(rank, debt)
-            }) || (debt.kind == rank && company.map(Account::Group) == Some(debt.debtor))
+            }) || (debt.kind.collection_kind() == rank
+                && company.map(Account::Group) == Some(debt.debtor))
         })
         .map(|(index, debt)| (debt.accrual_turn, debt.creditor, debt.currency, index))
         .collect();
@@ -261,7 +262,7 @@ impl Rank {
         match self {
             Self::Wage => kind == DebtKind::Wage,
             Self::Client => matches!(kind, DebtKind::Claim | DebtKind::AdvanceRefund),
-            Self::Tax => kind == DebtKind::Tax,
+            Self::Tax => kind.collection_kind() == DebtKind::Tax,
             Self::Operating => matches!(
                 kind,
                 DebtKind::EmployerUpkeep

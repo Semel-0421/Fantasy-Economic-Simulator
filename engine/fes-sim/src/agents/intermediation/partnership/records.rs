@@ -2,7 +2,7 @@
 use super::super::interest::owable;
 use super::super::state::{saved_enum, saved_record, Reader, Wire, Writer};
 use crate::agents::{AgentTable, GroupTable};
-use crate::economy::CurrencyState;
+use crate::economy::{CurrencyState, HouseholdCash};
 use crate::stats::Account;
 use crate::world::WorldState;
 use crate::SimClock;
@@ -140,7 +140,10 @@ impl PartnershipBook {
             })
             && self.capital_debts.iter().all(|debt| {
                 party(debt.debtor)
-                    && party(debt.creditor)
+                    && (party(debt.creditor)
+                        || matches!(debt.creditor, Account::Households(node) if world
+                            .try_get::<HouseholdCash>()
+                            .is_some_and(|homes| (node as usize) < homes.cash.len())))
                     && debt.debtor != debt.creditor
                     && currency_known(debt.currency)
                     && owable(debt.outstanding)

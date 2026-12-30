@@ -2,6 +2,8 @@
 //! its owner.
 use super::{FacilityTable, OWNER_NPC};
 use crate::agents::cargo::warehouse_holder;
+use crate::agents::companies::owner_is_bankrupt;
+use crate::agents::groups::{GroupTable, KIND_CLOSED_COMPANY};
 use crate::agents::income_tax::{close_annual_tax_window, FacilityClosed};
 use crate::agents::input_store::{consign_store, local_market};
 use crate::agents::intermediation::tax::quarterly_taxpayer;
@@ -28,7 +30,12 @@ use std::collections::BTreeMap;
 pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
     let facilities = world.get::<FacilityTable>();
     match facilities.group[f] {
-        group if group >= 0 => Account::Group(group),
+        group
+            if group >= 0
+                && world.get::<GroupTable>().kind[group as usize] != KIND_CLOSED_COMPANY =>
+        {
+            Account::Group(group)
+        }
         _ => Account::Households(world.household_account_node(facilities.node[f])),
     }
 }
@@ -37,11 +44,13 @@ pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
 /// loan, a bill, an open contract, an unpaid claim, goods on the way, a claim on its warehouse or goods
 /// of others in it. A market of its continent must take everything it stores, and its owner must
 /// be paid in its currency and able to pay what it lacks. It does not wait for a merchant's estate,
-/// which has no time limit: what that may still pay or return passes to the owner.
+/// which has no time limit: what that may still pay or return passes to the owner. The workshops of
+/// a bankrupt company are auctioned.
 pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
     let facilities = world.get::<FacilityTable>();
     let (row, heir) = (Account::Facility(f as i32), heir_of(world, f));
     facilities.owner[f] == OWNER_NPC
+        && !owner_is_bankrupt(world, f)
         && facilities.warehouse_claim_until[f] < 0
         && !has_crop(world, f)
         && find_npc_loan(world, f as i32).is_none()
@@ -59,13 +68,22 @@ fn shortfall(world: &WorldState, f: usize) -> i64 {
     (-(world.get::<FacilityTable>().cash[f] + escrow)).max(0)
 }
 
-fn has_open_contract(world: &WorldState, f: i32) -> bool {
-    let table = world.get::<ContractTable>();
+/// A seizure can pass the workshop's own bills on to its company, but cannot
+/// move an unfinished delivery, a receivable or another owner's goods.
+pub(crate) fn has_open_contract(world: &WorldState, f: i32) -> bool {
+    let Some(table) = world.try_get::<ContractTable>() else {
+        return false;
+    };
     let row = Account::Facility(f);
     let mut intakes = table.carriage_progress.iter();
     let mut cargo = world.get::<CargoTable>().basis_lots();
+    let claim = if owner_is_bankrupt(world, f as usize) {
+        table.has_retained_claim(row)
+    } else {
+        table.has_open_claim(row)
+    };
     table.intermediation.binds(row)
-        || table.has_open_claim(row)
+        || claim
         || intakes.any(|(id, progress)| {
             [
                 CarriageIntake::FacilityInput(f),

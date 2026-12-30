@@ -15,6 +15,7 @@ use fes_core::Fx;
 use fes_data::money::{LEAST_DEALER_MARGIN, LEAST_LAST_BID, MOST_PRICE_WITHOUT_BID};
 use std::collections::BTreeMap;
 use storage::StorageBook;
+pub(crate) use storage::StorageKey;
 
 mod basis_edits;
 mod bid_pass;

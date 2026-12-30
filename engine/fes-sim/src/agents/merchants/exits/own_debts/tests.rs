@@ -7,6 +7,7 @@ use crate::agents::merchants::exits::BankruptcyCause;
 use crate::agents::merchants::go_bankrupt_all;
 use crate::agents::{BankState, GroupTable, IncomeTaxState};
 use crate::economy::CurrencyState;
+use crate::world::node_currency;
 use fes_core::Fx;
 use DebtKind::{OwnRouteFee, OwnUpkeep, SeveranceTax, Tax, Toll, Wage};
 

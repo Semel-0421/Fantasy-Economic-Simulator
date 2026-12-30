@@ -67,6 +67,20 @@ raw materials propagate to finished goods, and each node's specialties give ever
   not (`facility.dividend_buffer_weeks`, `facility.dividend_permille`). Only NPC-run facilities pay;
   the player's and those a bank holds before auction do not. A facility without a group pays the
   households of its node.
+- [Draft] A founded company pays its members by stake from its own receipts after outside facility shareholders are paid.
+  It pays up to the group's payout share of net dividends or gains on rights, leaving cash for this week's bond interest
+  and instalments. Nothing is paid while a debt is behind or tax is owed. A family passes the group's payout share of
+  its receipts to its local households. An estate keeps the whole receipt for creditors. If there are no members, the
+  payout goes to the households of the company's seat (DEC-160, NC9).
+- [Draft] A founded company may build, expand or change the use of a facility at its seat during its yearly investment
+  turn. Its projects and the town investor's projects share the town's limit (DEC-080, DEC-160).
+- [Draft] After the town investor and existing companies, one or more local founders can use the shared limit to
+  open at most one company and its first facility per place per year. Their stakes cover the full cost, including the
+  facility's starting cash and the first fee for a mining right. The new facility joins the craft guild for its region
+  and trade under the usual membership rules. Founders do not bid at auctions of facilities or rights. The company's
+  kind and liability follow the founders and their funding. Its fixed aid habit comes from the largest contributor if
+  that contributor is a family. Otherwise the habit is drawn from the seed and company row (DEC-080, DEC-160, NC8,
+  NC16, NC20).
 - [Confirmed] Interest groups build new facilities and raise levels (DEC-065); a facility that loses money
   two years in a row closes (DEC-065). [Draft] Built and switched off for now (DEC-120); its goods go to its owner, its cash to its shareholders. A farm with a crop stops sowing and closes once the crop is in. A facility taken over after a bankruptcy may change its use once (DEC-125). A facility stands on a plot of its node; founding one needs a free plot, bought at a price that rises as land gets scarce (DEC-128). A facility is split into shares; its group lists up to 49 of 100 for working cash, and holders get their part of its dividends (DEC-129).
 - [Confirmed] A facility with a manager sells its output and buys its inputs on its own (DEC-064,

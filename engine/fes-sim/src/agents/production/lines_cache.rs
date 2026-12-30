@@ -4,8 +4,9 @@
 //! `lines_of` is a pure function of the facility table (node, type, method, level), the land levels,
 //! the market cell layout and base demand, the road distances, the specialties, the flow table's
 //! category count, the definitions it reads (facility recipes and tiers, recipe lines, good
-//! categories, the crops category, two config values), the node tree and the crop failures in
-//! force this turn. The cache keeps a copy of exactly those inputs and reuses the lines only while
+//! categories, coin metals, the last era, the crops category, two config values), the node tree
+//! and the crop failures in force this turn.
+//! The cache keeps a copy of exactly those inputs and reuses the lines only while
 //! every one of them is equal, so a hit returns what a fresh build would. Testing builds check
 //! every hit against a fresh build.
 use super::lines::Lines;
@@ -13,6 +14,7 @@ use super::lines_of;
 use crate::agents::start::history::{HistoryKind, HistoryLog};
 use crate::agents::{DevelopmentState, FacilityTable};
 use crate::context::SimContext;
+use crate::economy::mining_rights::METAL_KEYS;
 use crate::economy::{MarketFlows, MarketStore};
 use crate::probe::Counter;
 use crate::world::{NodeSpecialties, NodeTable, RoadDistances};
@@ -25,6 +27,7 @@ use std::sync::Arc;
 /// are a few thousand numbers, far cheaper than a build.
 fn database_inputs(db: &GameDatabase) -> impl Iterator<Item = i64> + '_ {
     let head = [
+        i64::from(db.last_era()),
         db.config.specialty_output_multiplier.raw(),
         db.config.state_land_bonus.raw(),
         db.facilities.len() as i64,
@@ -53,7 +56,12 @@ fn database_inputs(db: &GameDatabase) -> impl Iterator<Item = i64> + '_ {
                     .flat_map(|l| [i64::from(l.good.0), i64::from(l.quantity)]),
             )
         });
-    let goods = db.goods.iter().map(|g| i64::from(g.category_index));
+    let goods = db.goods.iter().flat_map(|g| {
+        [
+            i64::from(g.category_index),
+            i64::from(METAL_KEYS.contains(&g.base_key.as_str())),
+        ]
+    });
     let crops = db.categories.iter().map(|c| i64::from(c.key == "crops"));
     head.into_iter()
         .chain(facilities)
@@ -269,7 +277,7 @@ mod tests {
         let db = GameDatabase::load_eras(&source, EraSpan { start: 1, last: 2 }).unwrap();
         let key = |db: &GameDatabase| database_inputs(db).collect::<Vec<_>>();
         type Change = fn(&mut GameDatabase);
-        let changes: [(&str, Change); 11] = [
+        let changes: [(&str, Change); 12] = [
             ("specialty multiplier", |db| {
                 db.config.specialty_output_multiplier = Fx::from_permille(7);
             }),
@@ -297,6 +305,9 @@ mod tests {
                     AidKind::Quality => AidKind::Quantity,
                     _ => AidKind::Quality,
                 };
+            }),
+            ("coin metal", |db| {
+                db.goods[0].base_key = METAL_KEYS[0].to_owned()
             }),
             ("good category", |db| db.goods[0].category_index += 1),
             ("crops category", |db| {

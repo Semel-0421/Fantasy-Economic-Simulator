@@ -4,7 +4,7 @@ use super::support::{check, fail, fail_code};
 use super::{Command, CommandResult, RejectCode};
 use crate::agents::private_banks::postal::nation_at;
 use crate::agents::research::{
-    extra_permille, sell, Aim, House, NewHouse, NoHouse, Offer, Project, Research,
+    at_home, extra_permille, sell, Aim, House, NewHouse, NoHouse, Offer, Project, Research,
 };
 use crate::agents::GroupTable;
 use crate::context::SimContext;
@@ -143,8 +143,15 @@ impl StartResearch {
                 usize::from(tech) < db.techs().len()
                     && ctx.world.get::<Research>().tree.open(db, nation, tech)
             }
-            // Comes with the levels of quality (Task 18).
-            Aim::Quality(_) => false,
+            Aim::Quality(trade) => {
+                let research = ctx.world.get::<Research>();
+                research.quality.can_learn(
+                    db,
+                    &research.tree,
+                    at_home(&ctx.world, company(ctx)),
+                    trade,
+                )
+            }
         };
         let rules = &db.config.research;
         if house.project.is_some() {

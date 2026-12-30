@@ -85,7 +85,11 @@ impl Lab {
 #[test]
 fn the_habits_look_at_different_trades() {
     let takes_food = |habit: u8, has_bakery: bool| {
-        let mut lab = Lab::open_to(&["food"]);
+        // Isolate the node decision. Quality has its own competing return in Task 18.
+        let mut lab = Lab {
+            sim: build_with((1, 2), 42, &[ANYTHING, "research.quality_step_permille,0"]),
+        };
+        lab.leave_open(0, &["food"], 2);
         let food = lab.tech("food", 2);
         let owner = lab.owner(habit, PLENTY);
         if has_bakery {

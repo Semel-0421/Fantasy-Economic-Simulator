@@ -16,16 +16,16 @@ use crate::agents::production::job::capacity_output;
 use crate::agents::production::lines::{
     input_grades, AidTerms, Lines, AID_LINE, AID_QUALITY, AID_QUANTITY, INPUT_LINE,
 };
-use crate::agents::production::lines_of;
+use crate::agents::production::{facility_quality, lines_of};
 use crate::agents::{AgentTable, FacilityTable, GroupTable, InputStore};
 use crate::clock::WEEKS_PER_QUARTER;
 use crate::economy::markets::{lot_owner_currency, LotFill};
+use crate::economy::mining_rights::METAL_KEYS;
 use crate::economy::{CurrencyState, MarketFlows, MarketStore};
 use crate::stats::Account;
 use crate::world::{node_currency, NodeBanks, NodeTable, RoadDistances};
 use crate::SimContext;
 use fes_core::{Fx, GoodId, QualityGrade};
-use fes_data::SimulationConfig;
 use std::collections::{BTreeMap, BTreeSet};
 
 const QUARTER: usize = WEEKS_PER_QUARTER as usize;
@@ -528,7 +528,7 @@ fn opening_production(
     let facilities = ctx.world.get::<FacilityTable>();
     let config = &ctx.services.database.config;
     let lines = lines_of(ctx);
-    let flows = ctx.services.get::<MarketFlows>();
+    let levels = facility_quality(&ctx.world, &ctx.services.database);
     let capacity: Vec<_> = (0..facilities.count())
         .filter(|&f| {
             facilities.owner[f] == OWNER_NPC
@@ -565,7 +565,15 @@ fn opening_production(
             let mut saleable: Vec<(usize, i64)> = range
                 .filter(|&line| lines.is_input[line] == 0)
                 .flat_map(|line| {
-                    forecast_output(&lines, line, scale, lowest, unaided, config, flows)
+                    forecast_output(
+                        ctx,
+                        &lines,
+                        line,
+                        scale,
+                        lowest,
+                        unaided,
+                        levels.get(facility).copied().unwrap_or(0),
+                    )
                 })
                 .flatten()
                 .collect();
@@ -579,14 +587,17 @@ fn opening_production(
 }
 
 fn forecast_output(
+    ctx: &SimContext,
     lines: &Lines,
     line: usize,
     scale: Fx,
     lowest: QualityGrade,
     unaided: bool,
-    config: &SimulationConfig,
-    flows: &MarketFlows,
+    level: i64,
 ) -> [Option<(usize, i64)>; 2] {
+    let db = &ctx.services.database;
+    let config = &db.config;
+    let flows = ctx.services.get::<MarketFlows>();
     let base = scale.mul_int(i64::from(lines.quantity[line]));
     let mut units = Fx::mul_int_raw(base, lines.output_mul[line]);
     let kind = lines.aid_kind[line];
@@ -598,7 +609,14 @@ fn forecast_output(
         let aided = !unaided && kind == AID_QUALITY;
         let share = |on: bool, share: Fx| if on { share.mul_int(units) } else { 0 };
         let specialty = share(specialty, config.specialty_grade_up_chance);
-        (specialty + share(aided, config.facility_aided_grade_up)).min(units)
+        let quality = if level > 0
+            && !METAL_KEYS.contains(&db.good(GoodId(lines.good[line])).base_key.as_str())
+        {
+            crate::economy::metals_math::permille_of(units, level)
+        } else {
+            0
+        };
+        (specialty + share(aided, config.facility_aided_grade_up) + quality).min(units)
     } else {
         0
     };
@@ -807,6 +825,39 @@ impl OpeningInputs {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn opening_forecasts_the_owners_upgrade() {
+        use crate::agents::research::Research;
+        use fes_data::{database::GameDatabase, EraSpan, FileDataSource, MapDef};
+
+        let source = FileDataSource::new(fes_core::testing::free_data_dir());
+        let mut db = GameDatabase::load_eras(&source, EraSpan { start: 1, last: 4 }).unwrap();
+        db.config.world_prehistory_weeks = 0;
+        let trade = db.category("fish").unwrap();
+        let fish = db.try_get_good("fish", QualityGrade::Mid).unwrap();
+        let mut sim = crate::SimulationBuilder::new(db, MapDef::load(&source).unwrap(), 42)
+            .with_default_modules()
+            .unwrap()
+            .build()
+            .unwrap();
+        let f = forecast_rows(&sim, |lines, f| makes_base(lines, f, fish))[0];
+        let table = sim.context_mut().world.get_mut::<FacilityTable>();
+        let group = table.group[f];
+        table.level[f] = 1;
+        table.efficiency[f] = Fx::ONE_RAW;
+        let lines = lines_of(sim.context());
+        let k = lines.start[f + 1] - 1;
+        let up = lines.up_cell[k] as usize;
+        let units = Fx::mul_int_raw(80, lines.output_mul[k]);
+        let higher =
+            |sim: &crate::Simulation| forecast(sim).get(&(f, up)).map_or(0, |weeks| weeks[0]);
+        let before = higher(&sim);
+        let quality = &mut sim.context_mut().world.get_mut::<Research>().quality;
+        quality.points.insert((group, trade), 25_000);
+        quality.best[trade as usize] = 100;
+        assert_eq!(higher(&sim) - before, units / 10);
+    }
+
     use super::*;
     use crate::agents::demand_forecast::RetailQueue;
 

@@ -1,5 +1,5 @@
 //! Section `agents.research`: what each nation has found out, who works on the rest, and who may
-//! use it (era change R1 to R13). In code a node of the tree is a `tech`, since a node is a place.
+//! use it (era change R1 to R16). In code a node of the tree is a `tech`, since a node is a place.
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
 use crate::agents::private_banks::postal::nation_at;
 use crate::agents::state_projects::is_mine;
@@ -19,6 +19,7 @@ mod abroad;
 mod choice;
 mod houses;
 mod patent;
+mod quality;
 mod rights;
 mod royalties;
 mod state;
@@ -28,6 +29,7 @@ pub(crate) use houses::{extra_permille, NewHouse, NoHouse};
 pub use houses::{Aim, House, Project, ResearchHouses};
 pub(crate) use patent::sell;
 pub use patent::{PatentKept, RightSold};
+pub use quality::QualityLevels;
 pub use rights::{Right, Rights};
 pub(crate) use royalties::{terms_of, Dues};
 pub use royalties::{Purse, RoyaltyBooks, RoyaltyYear};
@@ -41,6 +43,7 @@ pub struct Research {
     pub houses: ResearchHouses,
     pub rights: Rights,
     pub state: StateResearch,
+    pub quality: QualityLevels,
 }
 
 impl Research {
@@ -48,6 +51,7 @@ impl Research {
         let tree = ResearchTree::at_start(db, nations);
         Self {
             state: StateResearch::at_start(tree.nations()),
+            quality: QualityLevels::at_start(db),
             tree,
             houses: ResearchHouses::default(),
             rights: Rights::at_start(db.techs().len()),
@@ -81,14 +85,29 @@ impl Component for Research {
         self.houses.write(w);
         self.rights.write(w);
         self.state.write(w);
+        if self.tree.nations() > 0 {
+            self.quality.write(w);
+        }
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         self.tree.read(r)?;
         self.houses.read(r)?;
         self.rights.read(r)?;
-        self.state.read(r)
+        self.state.read(r)?;
+        if self.tree.nations() > 0 {
+            self.quality.read(r)?;
+        }
+        Ok(())
     }
+}
+
+/// A house stays put when the company moves. Its quality limit follows the owner.
+pub(crate) fn at_home(world: &WorldState, group: i32) -> (i32, i32) {
+    (
+        group,
+        nation_at(world, world.get::<GroupTable>().node[group as usize]),
+    )
 }
 
 /// Refuses a loaded section that names a group or a node the world does not have, or a house outside
@@ -103,11 +122,21 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         let aim = house.project.as_ref().map(|project| project.aim);
         let known = match aim {
             Some(Aim::Node(tech)) => usize::from(tech) < db.techs().len(),
-            _ => true,
+            Some(Aim::Quality(trade)) => {
+                (trade as usize) < db.categories.len() && db.last_era() > 1
+            }
+            None => true,
         };
         known && owner < groups && nation_at(&ctx.world, house.node) >= 0
     };
+    let known_level = |(&(group, trade), &points): (&(i32, i32), &i64)| {
+        // A move can lower the limit, never the level earned in an earlier home (R16).
+        group < groups
+            && (0..research.tree.nations())
+                .any(|nation| points <= QualityLevels::cap(db, &research.tree, nation, trade))
+    };
     let is_sound = research.tree.last_group() < groups
+        && research.quality.points.iter().all(known_level)
         && research.houses.rows.iter().all(is_sound)
         && research.rights.is_sound(&research.tree, groups)
         && research.state.is_sound(db.techs().len());
@@ -162,7 +191,7 @@ impl System for ResearchSystem {
         if ctx.clock().is_new_year() {
             StateResearch::choose(&mut ctx.world, &db);
         }
-        ResearchHouses::work(&mut ctx.world, &db.config, turn);
+        ResearchHouses::work(&mut ctx.world, &db, turn);
         StateResearch::work(&mut ctx.world, &ctx.services);
         finish_full_bars(ctx, turn);
         choice::owners_choose(ctx);
@@ -199,6 +228,7 @@ pub fn group_ended(world: &mut WorldState, group: i32) {
     };
     research.tree.forget_giver(Giver::Group(group));
     research.rights.forget_group(group);
+    research.quality.forget(group);
     houses_ended(world, group);
 }
 

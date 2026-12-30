@@ -4,6 +4,7 @@ use super::invest::{sell_holdings, Seller};
 use super::PrivateBanks;
 use crate::agents::asset_prices::{share_price, venture_price, Refs};
 use crate::agents::columns::{read_list, write_col};
+use crate::agents::companies::shares as stock;
 use crate::agents::credit::{BondOffers, BondTable};
 use crate::agents::investing;
 use crate::agents::{ShareTable, ShortTable};
@@ -250,8 +251,12 @@ pub fn fund_value(world: &WorldState, r: Refs, fund: usize) -> i64 {
             i64::from(ventures.shares[v]) * price
         })
         .sum();
+    let company_value: i64 = stock::holdings(world, holder)
+        .map(|(g, n)| stock::book_price(world, r, g) * n)
+        .sum();
     let shorts = super::fund_shorts::open_short_cost(world, r, fund);
-    (funds.coins[bank as usize] + bond_value + share_value + venture_value - shorts).max(0)
+    (funds.coins[bank as usize] + bond_value + share_value + company_value + venture_value - shorts)
+        .max(0)
 }
 
 /// `fund_value` of every fund row in one pass over the tables, each share priced once.
@@ -270,6 +275,18 @@ pub(crate) fn fund_values(world: &WorldState, r: Refs) -> Vec<i64> {
     for (holder, face) in bonds.holder.iter().zip(&bonds.face) {
         if let Some(&row) = row_of.get(holder) {
             values[row] += face;
+        }
+    }
+    if let Some(stock) = world.try_get::<stock::CompanyShareTable>() {
+        let mut quotes = BTreeMap::new();
+        for (i, holder) in stock.holder.iter().enumerate() {
+            if let Some(&row) = row_of.get(holder) {
+                let group = stock.company[i];
+                let price = quotes
+                    .entry(group)
+                    .or_insert_with(|| stock::book_price(world, r, group));
+                values[row] += stock.count[i] * *price;
+            }
         }
     }
     let shares = world.get::<ShareTable>();

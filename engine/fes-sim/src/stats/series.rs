@@ -61,7 +61,7 @@ impl StatsSeries {
                     && row.valid()
             })
             && self.rates.valid_for(world)
-            && self.shares.valid_for(facilities, continents)
+            && self.shares.valid_for(world, facilities, continents)
             && idle::valid_for(&self.idle, nodes, mid_turn)
             && record::valid_flows(&self.boundary, nodes)
             && self.reference.valid_for(goods, continents)

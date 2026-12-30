@@ -384,6 +384,7 @@ impl Run<'_> {
                 self.value[nation as usize] += i64::from(shares.count[row]) * fundamental;
             }
         }
+        company_books(self.world, self.r, self.value);
         let land = self.world.get::<LandState>();
         let households = self.world.get::<HouseholdState>();
         for n in 0..nodes.count() {
@@ -891,4 +892,18 @@ fn short_cost(world: &WorldState, r: Refs, continent: i32) -> i64 {
             i64::from(shorts.shares[s]) * short_price(world, r, venture, asset)
         })
         .sum()
+}
+
+fn company_books(world: &crate::WorldState, r: Refs, values: &mut [i64]) {
+    use super::companies::shares;
+    let Some(stock) = world.try_get::<shares::CompanyShareTable>() else {
+        return;
+    };
+    let markets = world.get::<AssetMarkets>();
+    for (s, &holder) in stock.holder.iter().enumerate() {
+        if let Some(nation) = holder_nation(holder) {
+            let value = shares::share_value(world, r, stock.company[s]);
+            values[markets.nation_book(nation)] += stock.count[s] * value;
+        }
+    }
 }

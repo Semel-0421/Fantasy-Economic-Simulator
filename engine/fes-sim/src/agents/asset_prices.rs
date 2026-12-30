@@ -61,6 +61,16 @@ pub struct Refs<'a> {
     pub banks: &'a NodeBanks,
 }
 
+impl<'a> From<&'a crate::Services> for Refs<'a> {
+    fn from(services: &'a crate::Services) -> Self {
+        Self {
+            db: &services.database,
+            nodes: services.get(),
+            banks: services.get(),
+        }
+    }
+}
+
 impl ShareTable {
     fn row(&self, f: i32, holder: i32) -> Option<usize> {
         (0..self.count()).find(|&r| self.facility[r] == f && self.holder[r] == holder)

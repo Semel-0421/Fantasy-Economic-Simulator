@@ -24,7 +24,7 @@ fn village(t: &Town, same_region: bool) -> i32 {
         .unwrap()
 }
 
-fn millers<const N: usize>(spare: [i64; N]) -> (Town, [(i32, usize); N]) {
+pub(super) fn millers<const N: usize>(spare: [i64; N]) -> (Town, [(i32, usize); N]) {
     let mut t = town();
     let seat = village(&t, true);
     let config = &t.sim.context().services.database.config;

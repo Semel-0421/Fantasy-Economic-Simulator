@@ -17,6 +17,7 @@ Speculative overheating stays in the game as a thing that happens; short selling
 
 - U1 **[User 12-20]** Each continent has one stock market. The stock exchanges of its nations and its continental exchange for ventures (DEC-131, DEC-132) become that one market.
 - U2 **[User 12-20]** Facility shares, venture shares and private-bank shares of a continent are all on its market. They are priced the same way: the fundamental value of one share times the market's premium.
+  Joint-stock company shares also trade on that market while the issuer is open (NC22), with the same premium and minimum share price. They are booked in the issuer’s nation.
 - U3 **[User 12-20]** The market has one premium, so one heating and one burst for the whole continent.
 - U4 **[User 12-20]** The player trades the shares of the continent they stand on at any bank branch on that continent.
 - U5 **[User 12-20]** Shares of another continent are traded only at a unified exchange. Every nation has one unified exchange. At a unified exchange the shares of every continent can be traded.

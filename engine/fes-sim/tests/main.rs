@@ -32,6 +32,7 @@ mod coinage_policy;
 mod coinage_split;
 mod coinage_views;
 mod company_book;
+mod company_passes;
 mod consignment;
 mod consignment_bills;
 mod credibility_custody;

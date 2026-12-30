@@ -154,3 +154,20 @@ pub fn quarter_shares(ctx: &mut SimContext) {
     book.close_quarter(ctx);
     ctx.world.stats_series.shares = book;
 }
+
+pub fn share_offer(
+    ctx: &SimContext,
+    cost: i64,
+    spare: &[i64],
+    nation: i32,
+) -> Option<founding::ShareOffer> {
+    let founders: Vec<_> = spare
+        .iter()
+        .enumerate()
+        .map(|(row, &spare)| Founder {
+            purse: Account::Merchant(row as i32),
+            spare,
+        })
+        .collect();
+    founding::plan_offer(&ctx.world, &ctx.services, cost, &founders, nation)
+}

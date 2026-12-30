@@ -1,17 +1,21 @@
 //! Who can found a company and what each puts in (NC3, NC5–8, NC20).
+use super::shares::{merchant_holder, CompanyShareTable};
 use super::{Companies, Company, CompanyKind, Member};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{
     group_start_cash, HABIT_CUSTOMARY, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE,
 };
 use crate::agents::intermediation::partnership::assets::founding_debts;
+use crate::agents::intermediation::partnership::StakeForm;
 use crate::agents::intermediation::partnership::{split::split, Liability};
+use crate::agents::investing::house_holder;
 use crate::agents::local_rule::held_back;
 use crate::agents::merchants::capital_start;
 use crate::agents::merchants::coins_at_bank::{ready_coins, top_up};
 use crate::agents::merchants::exits::{dormancy::is_dormant, on_own_account};
 use crate::agents::merchants::traits::{personality_of, CAUTIOUS};
 use crate::agents::money_ledger::family_at_node;
+use crate::agents::private_banks::{fund::fund_holder, shares::subscribing_funds};
 use crate::agents::regional_guilds::GuildIndex;
 use crate::agents::FacilityTable;
 use crate::agents::{AgentTable, ContractTable, GroupTable, IncomeTaxState, NobleState};
@@ -254,19 +258,7 @@ pub(crate) fn stake_company(
     let mut members = Vec::with_capacity(founders.len());
     for ((f, stake), liability) in founders.iter().zip(stakes).zip(liabilities) {
         let holder = f.purse;
-        let paid = transfer(
-            world,
-            holder,
-            Account::Group(group),
-            stake,
-            TransferKind::ShareIssue,
-        );
-        assert_eq!(paid, stake, "each founder can pay its stake");
-        if let Account::Merchant(row) = holder {
-            world
-                .get_mut::<IncomeTaxState>()
-                .move_merchant_capital(row as usize, -stake);
-        }
+        pay_stake(world, group, holder, stake);
         members.push(Member {
             holder,
             stake,
@@ -275,22 +267,179 @@ pub(crate) fn stake_company(
             estate_since: -1,
         });
     }
-    if let Some(Member {
-        holder: Account::Group(family),
-        ..
-    }) = members.iter().min_by_key(|m| Reverse(m.stake))
-    {
-        let groups = world.get_mut::<GroupTable>();
-        groups.aid_habit[group as usize] = groups.aid_habit[*family as usize];
-    }
+    let largest = members.iter().min_by_key(|m| Reverse(m.stake));
+    set_habit(world, group, largest.map(|m| m.holder));
     world
         .get_mut::<Companies>()
         .insert(group, Company::open(kind, members));
-    world.group_statements.record_founding(
-        group as usize,
-        cost,
+    world
+        .group_statements
+        .record_founding(group as usize, cost, TransferKind::ShareIssue, false);
+    group
+}
+
+/// A complete, unfunded offer. Counts are in candidate order and then fund payment order.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ShareOffer {
+    pub price: i64,
+    pub founders: Vec<i64>,
+    pub funds: Vec<(i32, i64)>,
+}
+
+pub(crate) fn market_budget(
+    world: &WorldState,
+    services: &Services,
+    founders: &[Founder],
+    nation: i32,
+) -> i64 {
+    let config = &services.database.config;
+    let spare: i128 = founders.iter().map(|f| i128::from(f.spare)).sum();
+    if spare <= 0 {
+        return 0;
+    }
+    let coins: i128 = subscribing_funds(world, config, nation)
+        .into_iter()
+        .map(|(_, n)| i128::from(n))
+        .sum();
+    let ceiling = spare * 1000 / i128::from(config.company.founders_part_permille);
+    (spare + coins).min(ceiling).min(i128::from(i64::MAX)) as i64
+}
+
+pub(crate) fn plan_offer(
+    world: &WorldState,
+    services: &Services,
+    cost: i64,
+    founders: &[Founder],
+    nation: i32,
+) -> Option<ShareOffer> {
+    if cost <= 0 {
+        return None;
+    }
+    let config = &services.database.config;
+    let rules = &config.company;
+    let price = 1 + (cost - 1) / rules.shares;
+    price.checked_mul(rules.shares)?;
+    let mut left = rules.shares;
+    let parts = founders
+        .iter()
+        .map(|f| {
+            let n = left.min(f.spare.max(0) / price);
+            left -= n;
+            n
+        })
+        .collect();
+    let subscribed = rules.shares - left;
+    if i128::from(subscribed) * 1000
+        < i128::from(rules.shares) * i128::from(rules.founders_part_permille)
+    {
+        return None;
+    }
+    let funds = place_with_funds(world, config, nation, left, price)?;
+    Some(ShareOffer {
+        price,
+        founders: parts,
+        funds,
+    })
+}
+
+pub(crate) fn place_with_funds(
+    world: &WorldState,
+    config: &fes_data::SimulationConfig,
+    nation: i32,
+    mut left: i64,
+    price: i64,
+) -> Option<Vec<(i32, i64)>> {
+    let mut parts = Vec::new();
+    for (bank, coins) in subscribing_funds(world, config, nation) {
+        let n = left.min(coins / price);
+        if n > 0 {
+            parts.push((bank, n));
+            left -= n;
+        }
+        if left == 0 {
+            break;
+        }
+    }
+    (left == 0).then_some(parts)
+}
+
+pub(crate) fn collect_funds(world: &mut WorldState, group: i32, price: i64, funds: &[(i32, i64)]) {
+    for &(bank, n) in funds {
+        let cost = n * price;
+        let paid = transfer(
+            world,
+            Account::BankFund(bank),
+            Account::Group(group),
+            cost,
+            TransferKind::ShareIssue,
+        );
+        assert_eq!(paid, cost, "the fund subscribed only what it could pay");
+        world
+            .get_mut::<CompanyShareTable>()
+            .add(group, fund_holder(bank), n);
+    }
+}
+
+fn pay_stake(world: &mut WorldState, group: i32, holder: Account, stake: i64) {
+    let paid = transfer(
+        world,
+        holder,
+        Account::Group(group),
+        stake,
         TransferKind::ShareIssue,
-        kind == CompanyKind::JointStock,
     );
+    assert_eq!(paid, stake, "each founder can pay its stake");
+    if let Account::Merchant(row) = holder {
+        world
+            .get_mut::<IncomeTaxState>()
+            .move_merchant_capital(row as usize, -stake);
+    }
+}
+
+fn set_habit(world: &mut WorldState, group: i32, largest: Option<Account>) {
+    if let Some(Account::Group(family)) = largest {
+        let groups = world.get_mut::<GroupTable>();
+        groups.aid_habit[group as usize] = groups.aid_habit[family as usize];
+    }
+}
+
+pub(crate) fn stock_company(
+    world: &mut WorldState,
+    node: i32,
+    founders: &[Founder],
+    offer: ShareOffer,
+) -> i32 {
+    let group = world
+        .get_mut::<GroupTable>()
+        .add(KIND_COMPANY, node, -1, 0, false);
+    let mut company = Company::open(CompanyKind::JointStock, Vec::new());
+    company.form = StakeForm::Traded;
+    let largest = founders
+        .iter()
+        .zip(&offer.founders)
+        .min_by_key(|(_, n)| Reverse(**n));
+    set_habit(world, group, largest.map(|(f, _)| f.purse));
+    for (f, n) in founders.iter().zip(offer.founders) {
+        if n == 0 {
+            continue;
+        }
+        let id = match f.purse {
+            Account::Merchant(m) => merchant_holder(m),
+            Account::Group(g) => g,
+            Account::Noble(h) => house_holder(h),
+            _ => unreachable!("a candidate for founding"),
+        };
+        top_up(world, f.purse, n * offer.price);
+        pay_stake(world, group, f.purse, n * offer.price);
+        world.get_mut::<CompanyShareTable>().add(group, id, n);
+        company.shares += n;
+    }
+    collect_funds(world, group, offer.price, &offer.funds);
+    company.shares += offer.funds.iter().map(|&(_, n)| n).sum::<i64>();
+    let capital = company.shares * offer.price;
+    world.get_mut::<Companies>().insert(group, company);
+    world
+        .group_statements
+        .record_founding(group as usize, capital, TransferKind::ShareIssue, true);
     group
 }

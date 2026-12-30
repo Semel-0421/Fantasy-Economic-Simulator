@@ -164,10 +164,11 @@ impl Manor {
         self.choice().map(|(work, _)| work.kind())
     }
 
-    /// The tiles the house would pave next, and what that costs.
+    /// The tiles the house would pave next, and what that costs; `None` when it would show instead.
     pub fn next(&self) -> Option<(Vec<u32>, i64)> {
         match self.choice()? {
             (LocalWork::Road { tiles, .. }, price) => Some((tiles, price)),
+            (work, _) if work.kind().is_for_show() => None,
             (work, _) => panic!("{work:?}"),
         }
     }
@@ -263,8 +264,11 @@ fn each_type_sets_its_part_aside() {
         manor.finished(manor.paving(neighbour, from, &[17], 52));
         manor.review(4_000)
     };
-    // The extractor has no toll here, and what has no work is not set aside.
-    assert_eq!([IMPROVER, MATCHER, EXTRACTOR].map(aside), [3_200, 2_000, 0]);
+    // The extractor has no toll here and saves for a villa.
+    assert_eq!(
+        [IMPROVER, MATCHER, EXTRACTOR].map(aside),
+        [3_200, 2_000, 1_600]
+    );
 }
 
 #[test]
@@ -448,7 +452,7 @@ fn an_extractor_paves_a_road_whose_toll_repays_it() {
         (aside, manor.work().map(|work| work.tiles.clone()))
     };
     assert_eq!(begun(TOLLS), (PRICE, Some(WAY.to_vec())));
-    assert_eq!(begun(TOLLS - 1), (0, None), "a coin too little");
+    assert_eq!(begun(TOLLS - 1), (20_000, None), "a coin too little");
 }
 
 #[test]

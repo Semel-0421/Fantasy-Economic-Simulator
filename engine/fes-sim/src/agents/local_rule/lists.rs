@@ -1,7 +1,8 @@
-//! What a ruler builds next, by his type (building race design BC1; plan K-t and K-u). The states
-//! weigh their walls and checkpoints in the same way.
+//! What a ruler builds next, by his type (building race design BC1 and BC2; plan K-t and K-u). The
+//! states weigh their walls and checkpoints in the same way.
 use super::works::{Builder, LocalWork, Payback};
 use super::{toll, LocalRule};
+use crate::agents::buildings::show;
 use crate::agents::buildings::wall::kept_permille;
 use crate::agents::buildings::{
     best_post, level_price, may_stand, strength, upkeep_week, BuildingState,
@@ -9,7 +10,7 @@ use crate::agents::buildings::{
 use crate::agents::discontent::{collected, Discontent};
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
-use crate::agents::splendour::{ladder, Host};
+use crate::agents::splendour::{ladder, Host, Splendour};
 use crate::agents::NobleState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::Services;
@@ -122,7 +123,16 @@ pub fn finished_last(
 pub fn next_is_show(works: &TileWorks, house: i32) -> bool {
     let own = |holder| holder == WorkHolder::House(house);
     let last = finished_last(works, own, i32::MIN);
-    last.is_some_and(|kind| !matches!(kind, WorkKind::Villa | WorkKind::Castle))
+    last.is_some_and(|kind| !kind.is_for_show())
+}
+
+/// Which of the two to build, by the splendour a level of each would add, `None` where it may not
+/// stand: the villa, the cheaper one, if it lifts the house above its rival, who is `missing`
+/// ahead; else the castle (BC2).
+pub fn villa_or_castle(missing: i64, villa: Option<i64>, castle: Option<i64>) -> Option<WorkKind> {
+    let is_enough = villa.is_some_and(|adds| adds >= missing);
+    let castle = castle.filter(|_| !is_enough).map(|_| WorkKind::Castle);
+    castle.or(villa.map(|_| WorkKind::Villa))
 }
 
 /// The week after which a work was finished within the year.
@@ -141,12 +151,39 @@ pub(super) fn rivals(world: &WorldState, s: &Services) -> BTreeMap<i32, i32> {
 }
 
 impl Builder<'_> {
-    /// By BC1. Before anything can be built that shows, the turn is always that of what pays.
+    /// By BC1.
     pub(super) fn next(&self) -> Option<(LocalWork, i64)> {
         match self.world.get::<Dispositions>().ruler(self.house) {
             Ruling::Improver => self.needed(),
-            Ruling::Extractor => self.paying(),
+            Ruling::Extractor => self.in_turns(),
             Ruling::Matcher => self.of_kind(self.followed()?),
+        }
+    }
+
+    /// What pays, then what shows; without a candidate the other. A king only shows, as his state
+    /// builds what pays.
+    fn in_turns(&self) -> Option<(LocalWork, i64)> {
+        if self.is_royal() {
+            return self.showing();
+        }
+        if next_is_show(self.world.get(), self.house) {
+            self.showing().or_else(|| self.paying())
+        } else {
+            self.paying().or_else(|| self.showing())
+        }
+    }
+
+    fn showing(&self) -> Option<(LocalWork, i64)> {
+        let [villa, castle] = [WorkKind::Villa, WorkKind::Castle].map(|kind| self.building(kind));
+        let (house, rival) = (Host::House(self.house), self.rival.map(Host::House));
+        let missing = self.world.get::<Splendour>().missing(house, rival);
+        let adds = |next: &Option<(LocalWork, i64)>| {
+            let (work, price) = next.as_ref()?;
+            Some(show::of_new(self.s, work.kind(), *price))
+        };
+        match villa_or_castle(missing, adds(&villa), adds(&castle))? {
+            WorkKind::Villa => villa,
+            _ => castle,
         }
     }
 

@@ -5,8 +5,8 @@ use super::asset_prices::Refs;
 use super::bond_desk::offers_of;
 use super::credit::{BondOffers, BondTable};
 use super::dispositions::{Dispositions, Investing};
-use super::local_rule::works::builds_first;
-use super::local_rule::{held_back, needs};
+use super::local_rule::works::{builds_first, savers_for_show};
+use super::local_rule::{held_back, needs, LocalRule};
 use super::money_ledger::state_target;
 use super::private_banks::fund::{
     chosen_fund, coins_of, raise_coins, redeem_counted, subscribe_counted, units_for, worth_of,
@@ -404,6 +404,21 @@ fn builders_of(ctx: &SimContext) -> BTreeSet<i32> {
     houses_of_week(ctx).filter(builds).collect()
 }
 
+/// Those that save for something that shows, where a state may ask for help.
+fn showing_of(ctx: &SimContext) -> BTreeSet<i32> {
+    let (nodes, banks) = (
+        ctx.services.get::<NodeTable>(),
+        ctx.services.get::<NodeBanks>(),
+    );
+    let short = &ctx.world.get::<LocalRule>().short_after_king;
+    let is_asked = |&house: &i32| {
+        let nation = banks.nation_of(nodes, house);
+        nation >= 0 && short[nation as usize] > 0
+    };
+    let asked = houses_of_week(ctx).filter(is_asked);
+    savers_for_show(&ctx.world, &ctx.services, asked)
+}
+
 /// What each will add to its table this week because of a rival (S-g).
 fn races_of(ctx: &SimContext) -> BTreeMap<i32, i64> {
     let extra = |house| (house, coming_extra(&ctx.world, &ctx.services, house));
@@ -416,6 +431,7 @@ fn races_of(ctx: &SimContext) -> BTreeMap<i32, i64> {
 /// to fill its own purse (P-q).
 pub fn step(ctx: &mut SimContext) {
     let (builders, races) = (builders_of(ctx), races_of(ctx));
+    let showing = showing_of(ctx);
     at_desk(ctx, |desk| {
         let Refs { db, nodes, banks } = desk.r;
         let seats: Vec<i32> = desk.world.get::<NobleState>().houses(nodes).collect();
@@ -430,7 +446,7 @@ pub fn step(ctx: &mut SimContext) {
             let own = houses.iter().filter(|(_, house)| house.nation == nation);
             let own = own.map(|&(node, _)| node);
             let own: Vec<i32> = own.filter(|node| !builders.contains(node)).collect();
-            help_state(desk.world, desk.offers, desk.r, (nation, &own));
+            help_state(desk.world, desk.offers, desk.r, (nation, &own), &showing);
         }
         for (node, house) in &houses {
             let for_state = desk.offers.nobles_state[*node as usize];

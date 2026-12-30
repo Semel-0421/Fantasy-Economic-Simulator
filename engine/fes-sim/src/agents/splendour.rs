@@ -20,6 +20,7 @@ use fes_core::{Fx, GoodId, QualityGrade, WorldLevel};
 use fes_data::config::SplendourRules;
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTags;
+use std::cmp::Reverse;
 
 pub mod houses;
 pub mod ladder;
@@ -170,6 +171,17 @@ impl Splendour {
     /// The figure of the last closed quarter.
     pub fn last(&self, host: Host) -> i64 {
         self.row(host).quarters[0]
+    }
+
+    /// The higher figure first, and of two alike the earlier host.
+    pub(crate) fn standing(&self, host: Host) -> (Reverse<i64>, Host) {
+        (Reverse(self.last(host)), host)
+    }
+
+    /// What a host lacks to stand above the rival it looks at; 0 for the first.
+    pub(crate) fn missing(&self, host: Host, rival: Option<Host>) -> i64 {
+        let above = rival.filter(|&rival| self.standing(rival) < self.standing(host));
+        above.map_or(0, |rival| self.last(rival) - self.last(host) + 1)
     }
 
     pub fn row_mut(&mut self, host: Host) -> &mut Row {

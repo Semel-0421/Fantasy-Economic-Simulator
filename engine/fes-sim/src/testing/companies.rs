@@ -1,10 +1,13 @@
 //! Founded companies for tests: nothing in play founds one yet.
-use crate::agents::companies::{freeze, Companies, Company, CompanyKind, CompanyState, Member};
+use crate::agents::companies::{
+    freeze, week, Companies, Company, CompanyKind, CompanyState, Member,
+};
 use crate::agents::groups::{KIND_COMPANY, KIND_STOPPED_COMPANY};
 use crate::agents::intermediation::partnership::StakeForm;
 use crate::agents::GroupTable;
 use crate::stats::{Journal, Record};
 use crate::world::WorldState;
+use crate::SimContext;
 
 pub fn enter(world: &mut WorldState, group: i32, company: Company) {
     world.get_mut::<Companies>().insert(group, company);
@@ -48,6 +51,16 @@ pub fn set_state(world: &mut WorldState, group: i32, state: CompanyState, since:
         CompanyState::Open => KIND_COMPANY,
         CompanyState::WindingUp | CompanyState::Bankrupt => KIND_STOPPED_COMPANY,
     };
+}
+
+/// A true stop, with all that it does at once.
+pub fn stop(ctx: &mut SimContext, group: i32, state: CompanyState) {
+    week::stop(ctx, group, state);
+}
+
+/// Whether the last closed quarter of bonds, deposits and loans shows what stands now and adds up.
+pub fn bond_evidence_agrees(world: &WorldState) -> bool {
+    crate::stats::bond_evidence::last_quarter_agrees(world)
 }
 
 /// Looks for payments of this turn that a bankrupt company may not make; panics at one.

@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 
 pub use crate::agents::merchants::exits::PayRank;
 
-const VERSION: i32 = 1;
+/// 1: nothing on the merchants of companies that stopped.
+const VERSION: i32 = 2;
 
 saved_enum!(
     /// Who loses a debt that is written off.
@@ -28,7 +29,7 @@ saved_record!(
     MerchantExitStats {
         /// Completed, by cause: own debt, loan, bill.
         bankruptcies: [i64; 3],
-        /// Completed, in the order of `DismissalCause`.
+        /// Completed, in the order of `DismissalCause`, but for those of `stopped`.
         dismissals: [i64; 6],
         written_off: BTreeMap<(PayRank, Bearer), i64>,
         /// What estates paid on written-off debts.
@@ -40,7 +41,8 @@ saved_record!(
         /// Profit paid to partners, in the coins of the company.
         distributions: i64,
         /// The rows' parts of settled profits: trading companies, carriers.
-        working_shares: [i64; 2],
+        working_shares: [i64; 2];
+        stopped: i64,
     }
 );
 
@@ -73,6 +75,7 @@ impl MerchantExitStats {
             self.dormant_weeks,
             self.calls,
             self.distributions,
+            self.stopped,
         ];
         let counters = self.bankruptcies.iter().chain(&self.dismissals);
         let mut counters = counters.chain(&self.working_shares).chain(&coins);
@@ -84,7 +87,10 @@ impl MerchantExitStats {
     }
 
     pub(crate) fn dismissed(world: &mut WorldState, cause: DismissalCause) {
-        Self::note(world, |stats| stats.dismissals[cause as usize] += 1);
+        Self::note(world, |stats| {
+            let count = stats.dismissals.get_mut(cause as usize);
+            *count.unwrap_or(&mut stats.stopped) += 1;
+        });
     }
 
     pub(crate) fn lost(world: &mut WorldState, rank: PayRank, creditor: Account, coins: i64) {
@@ -149,18 +155,22 @@ impl Component for MerchantExitStats {
     }
 
     fn reads_version(&self, version: i32) -> bool {
-        version == VERSION
+        (1..=VERSION).contains(&version)
     }
 
     fn write(&self, writer: &mut DotNetWriter<Vec<u8>>) {
         Wire::write(self, writer);
+        self.stopped.write(writer);
     }
 
     fn read(&mut self, reader: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         if !self.reads_version(version) {
             return Err(IoError::InvalidLength);
         }
-        let read = <Self as Wire>::read(reader)?;
+        let mut read = <Self as Wire>::read(reader)?;
+        if version > 1 {
+            read.stopped = i64::read(reader)?;
+        }
         if !read.is_sound() {
             return Err(IoError::InvalidLength);
         }
@@ -232,6 +242,23 @@ mod tests {
     }
 
     #[test]
+    fn a_section_from_before_companies_stopped_is_read() {
+        let mut stats = MerchantExitStats {
+            dismissals: [1, 2, 3, 4, 5, 6],
+            stopped: 7,
+            ..MerchantExitStats::default()
+        };
+        let mut writer = DotNetWriter::new(vec![]);
+        Wire::write(&stats, &mut writer);
+        let mut loaded = MerchantExitStats::default();
+        let bytes = writer.into_inner();
+        let read = loaded.read(&mut DotNetReader::new(&bytes), 1);
+        read.expect("version 1");
+        stats.stopped = 0;
+        assert_eq!(loaded, stats);
+    }
+
+    #[test]
     fn a_section_no_engine_writes_is_refused() {
         let lost = (PayRank::Tax, Bearer::Treasury);
         let sound = MerchantExitStats {
@@ -240,9 +267,10 @@ mod tests {
             ..MerchantExitStats::default()
         };
         assert!(reads(&sound) && reads(&MerchantExitStats::default()));
-        let breaks: [fn(&mut MerchantExitStats); 9] = [
+        let breaks: [fn(&mut MerchantExitStats); 10] = [
             |stats| stats.bankruptcies[1] = -1,
             |stats| stats.dismissals[5] = -1,
+            |stats| stats.stopped = -1,
             |stats| stats.recovered = -1,
             |stats| stats.dormant_weeks = -1,
             |stats| stats.calls = -1,

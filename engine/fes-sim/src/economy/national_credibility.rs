@@ -177,6 +177,15 @@ fn take_out(world: &mut WorldState, group: usize, coins: i64) -> i64 {
     paid
 }
 
+/// All coins the group has in custody go home.
+pub(crate) fn empty_custody(world: &mut WorldState, group: usize) {
+    let bank = world.try_get::<BankState>();
+    let claim = bank.and_then(|bank| bank.group_custody.get(group).copied());
+    if let Some(claim) = claim.filter(|&claim| claim > 0) {
+        take_out(world, group, claim);
+    }
+}
+
 /// E2, E4, weekly, for every group that may entrust or holds a claim. `placing` is what
 /// `depositors` gave before the move; returns what each group paid in, by group index.
 pub fn move_custody(

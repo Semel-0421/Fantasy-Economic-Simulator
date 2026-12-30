@@ -1,6 +1,6 @@
 //! No coin leaves a bankrupt company or its workshops but for what a workshop at work needs and what
 //! a sale withholds (founding design NC32). Read from the week's records, since every payment leaves
-//! one; the game itself does not look.
+//! one. Only a build for tests looks.
 use super::{bankrupt_companies, is_frozen};
 use crate::agents::FacilityTable;
 use crate::clock::SimClock;
@@ -123,7 +123,7 @@ fn is_on_receipt(before: Option<&Record>, fee: &Record) -> bool {
 /// company or its workshop may not make. Returns where the next look begins.
 pub(crate) fn check(world: &WorldState, from: usize) -> usize {
     let records = world.journal.records();
-    if bankrupt_companies(world).is_empty() {
+    if !cfg!(feature = "testing") || bankrupt_companies(world).is_empty() {
         return records.len();
     }
     let turn = world.get::<SimClock>().turn;

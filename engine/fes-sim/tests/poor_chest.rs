@@ -16,6 +16,7 @@ use fes_sim::agents::requests::{NewRequest, Poster};
 use fes_sim::economy::household_cash::QUINTILES;
 use fes_sim::economy::HouseholdCash;
 use fes_sim::stats::{transfer, Account, TransferKind};
+use fes_sim::testing::households::{buy_bread, pay_nobody};
 use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeTable, TileWorks, WorkHolder, WorkKind};
 use fes_sim::Simulation;
@@ -107,14 +108,13 @@ impl Parish {
     fn market(&mut self) -> Week {
         let (n, bread) = (self.node as usize, self.buys());
         let before = (self.state().chest_given[n], self.state().chest_paid[n]);
-        let homes = self.homes();
-        homes.cash[n] -= bread;
-        homes.spent[n] += bread;
-        let short = homes.desired_necessity[n] - bread;
-        around_the_market(self.sim.context_mut(), |ctx| {
-            let homes = ctx.world.get_mut::<HouseholdCash>();
-            assert!(homes.cash[n] >= 0, "no seller is paid with nothing");
-            homes.spent_year[n] += std::mem::take(&mut homes.spent[n]);
+        let short = self.homes().desired_necessity[n] - bread;
+        let ctx = self.sim.context_mut();
+        buy_bread(&mut ctx.world, self.node, bread);
+        around_the_market(ctx, |ctx| {
+            let cash = ctx.world.get::<HouseholdCash>().cash[n];
+            assert!(cash >= 0, "no seller is paid with nothing");
+            pay_nobody(&mut ctx.world);
         });
         Week {
             short,

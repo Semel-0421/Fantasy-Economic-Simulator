@@ -297,6 +297,21 @@ fn a_matcher_copies_the_last_one_within_the_year() {
     assert_eq!(manor.kind(), Some(Checkpoint), "it does not count years");
 }
 
+/// It holds East City too, where the road from its own leads.
+#[test]
+fn a_matcher_does_not_copy_itself() {
+    let mut manor = Manor::of(&LandMap::new(&[]), MIDDLE, MATCHER);
+    set_turn(&mut manor.sim, TURN);
+    let (house, east) = (manor.house, node(&manor.sim, EAST) as usize);
+    manor.world_mut::<NobleState>().city_holder[east] = house;
+    let own = manor.own();
+    manor.saw(Temple, own, MIDDLE, TURN);
+    assert_eq!(manor.kind(), None);
+    let village = manor.house_of(VILLAGE);
+    manor.saw(Wall, village, VILLAGE, TURN - 1);
+    assert_eq!(manor.kind(), Some(Wall), "the last one of another");
+}
+
 /// No road leads from the village; the one other village of its nation is its rival.
 #[test]
 fn a_matcher_copies_its_rival_too() {

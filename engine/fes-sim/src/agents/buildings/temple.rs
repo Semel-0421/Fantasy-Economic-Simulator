@@ -41,10 +41,19 @@ pub(crate) fn chest_of(world: &WorldState, node: i32) -> i64 {
     Account::PoorChest(node).spendable(world).unwrap_or(0)
 }
 
-/// What can be paid from the purse `payer` for a week's goods, its chest included: the chest pays
-/// up what the purse is short of (`help_with_bread`).
-pub(crate) fn purse_with_chest(world: &WorldState, homes: &HouseholdCash, payer: i32) -> i64 {
-    (homes.cash[payer as usize] + chest_of(world, payer)).max(0)
+/// How many of the `wanted` units a purse can pay for at `price`: all from its own `coins`, and with
+/// its `chest` only those that are needed, which come first.
+pub(crate) fn payable(
+    coins: i64,
+    chest: impl FnOnce() -> i64,
+    price: i64,
+    (wanted, needed): (i64, i64),
+) -> i64 {
+    let (own, needed) = (wanted.min(coins.max(0) / price), needed.min(wanted));
+    if own >= needed {
+        return own;
+    }
+    own.max(needed.min((coins + chest()).max(0) / price))
 }
 
 /// Whether every chest stands at a purse and none is short of coins.
@@ -58,7 +67,7 @@ struct Parish {
     node: i32,
     levels: i64,
     money: BreadMoney,
-    /// The coins its necessities cost.
+    /// The coins that the necessities it bought cost.
     bread: i64,
 }
 
@@ -76,18 +85,34 @@ impl Parish {
             let purse = world.household_account_node(work.from);
             *levels.entry(purse).or_default() += i64::from(work.condition);
         }
-        let of = |(node, levels)| Self::of(world, config, node, levels);
+        if levels.is_empty() {
+            return Vec::new();
+        }
+        let mut bread = BTreeMap::<i32, i64>::new();
+        for sale in &world.get::<HouseholdCash>().consumption_sales {
+            let purse = world.household_account_node(sale.buyer);
+            *bread.entry(purse).or_default() += sale.value_of_needed();
+        }
+        let of = |(node, levels)| {
+            let bread = bread.get(&node).copied().unwrap_or(0);
+            Self::of(world, config, (node, levels), bread)
+        };
         levels.into_iter().map(of).collect()
     }
 
-    fn of(world: &WorldState, config: &SimulationConfig, node: i32, levels: i64) -> Self {
+    fn of(
+        world: &WorldState,
+        config: &SimulationConfig,
+        (node, levels): (i32, i64),
+        bread: i64,
+    ) -> Self {
         let homes = world.get::<HouseholdCash>();
         let (n, alms) = (node as usize, config.household_alms_share.raw());
         Self {
             node,
             levels,
             money: homes.bread_money(n, config.household_budget_weeks, alms),
-            bread: homes.spent[n].min(homes.desired_necessity[n]),
+            bread,
         }
     }
 

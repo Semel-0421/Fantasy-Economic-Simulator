@@ -313,6 +313,9 @@ impl BuildingState {
     }
 }
 
+/// The version that held only the wages and the orders of sites.
+const SITES_ALONE: i32 = 1;
+
 /// The books of the quarter are closed: a site that is gone and of which the board holds nothing
 /// leaves its number to the next.
 pub(crate) fn forget_orderers(ctx: &mut SimContext) {
@@ -336,7 +339,7 @@ impl Component for BuildingState {
     }
 
     fn version(&self) -> i32 {
-        1
+        2
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -357,7 +360,13 @@ impl Component for BuildingState {
         self.orderers.write(w);
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
+        if version <= SITES_ALONE {
+            *self = Self::new(self.wages_week.len());
+            read_col(r, &mut self.wages_week)?;
+            self.orderers = Wire::read(r)?;
+            return self.checked();
+        }
         for column in [
             &mut self.wages_week,
             &mut self.chest,
@@ -373,6 +382,12 @@ impl Component for BuildingState {
         self.untolled_year = Wire::read(r)?;
         self.untolled_last = Wire::read(r)?;
         self.orderers = Wire::read(r)?;
+        self.checked()
+    }
+}
+
+impl BuildingState {
+    fn checked(&self) -> Result<(), IoError> {
         let held = [
             &self.wages_week,
             &self.chest,
@@ -416,7 +431,7 @@ mod tests {
             written.write(&mut w);
             let mut read = BuildingState::new(2);
             let bytes = w.into_inner();
-            let done = read.read(&mut DotNetReader::new(&bytes), 1);
+            let done = read.read(&mut DotNetReader::new(&bytes), read.version());
             done.map(|()| read == written)
         };
         let read = |wages_week, chest| read_books(wages_week, chest, 4);
@@ -425,5 +440,37 @@ mod tests {
         assert!(read(vec![5, -1], vec![0, 9]).is_err());
         assert!(read(vec![5, 0], vec![0, -9]).is_err());
         assert!(read(vec![5], vec![0, 9]).is_err());
+    }
+
+    /// The first version wrote the wages and the orders of sites alone.
+    #[test]
+    fn the_first_version_is_read_with_empty_books() {
+        let orderer = || Orderer {
+            place: 1,
+            builder: Account::Noble(1),
+            goods: vec![(7, 50)],
+        };
+        let read = |wages_week: Vec<i64>| {
+            let mut kept = BuildingState {
+                wages_week,
+                ..BuildingState::new(2)
+            };
+            kept.note_orderer(4, orderer);
+            let mut w = DotNetWriter::new(Vec::new());
+            write_col(&mut w, &kept.wages_week);
+            kept.orderers.write(&mut w);
+            let bytes = w.into_inner();
+            let mut read = BuildingState {
+                chest: vec![3, 3],
+                untolled_year: BTreeMap::from([(3, 1)]),
+                ..BuildingState::new(2)
+            };
+            let mut r = DotNetReader::new(&bytes);
+            let done = read.read(&mut r, SITES_ALONE);
+            done.map(|()| (read == kept, r.remaining()))
+        };
+        assert_eq!(read(vec![5, 7]), Ok((true, 0)));
+        assert!(read(vec![5, -7]).is_err());
+        assert!(read(vec![5]).is_err());
     }
 }

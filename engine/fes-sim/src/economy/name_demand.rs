@@ -274,6 +274,7 @@ impl Shoppers {
             market: market as i32,
             good,
             quantity: units,
+            needed: 0,
             value,
             named,
             exchange,

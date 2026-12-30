@@ -892,6 +892,16 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - The level raises part of the output by one grade alongside specialties and aids. The poorest material is still the ceiling. Coin metals gain nothing from research. Review #160 found an inflated expected gain at metal specialties. The same eligibility check now covers both output and expected gain, including solith and argen. A sale changes the level the workshop uses for production and for forecasts. A one-era game keeps its former output and saved research layout.
 - During balancing, check how often owners choose quality ahead of a node and what happens to the prices of finer grades. No prices, limits or research costs changed.
 
+#### Era change F (2026-12-31 KST)
+
+- Joined Tasks 19 to 22 at `22a0d48d` after Gemini review #161 and engine and web checks.
+- The first aether mine is a state project. A food shortage comes first. A project waiting for supplies keeps its place, and an abandoned site can be tried again.
+- Annual losses can put a workshop with an outdated method or weak orders on the closing list. Resolve the largest losses at each place first. Finish crops and old obligations before closing, without taking new ones. Settle the remaining tax window. A sale or seizure ends that wait.
+- The former owner retains the plot until sale. The land can be bought even in a full town. The whole price goes to the owner, including across currencies, and the proceeds of an estate sale follow its claims. A reserved farm keeps its site until completion or cancellation.
+- In a game with later eras, an old workshop number may be used again once its land is sold, two years have passed and all live claims have ended. Earlier receipts and payments retain their identities. Opening capital is excluded from the new workshop’s taxable profit. The facility, land, contract and works layouts changed during this stage. Intermediate saves are outside compatibility guarantees.
+- Paving now sets the facility before completion so a road index cannot be used to look up a workshop. Tests use the current works version and retain fund identifiers when rows move.
+- At balancing, check the timing of the first mine and the supply of closed plots. No thresholds were adjusted here.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

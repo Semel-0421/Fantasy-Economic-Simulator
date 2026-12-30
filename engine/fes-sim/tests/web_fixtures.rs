@@ -37,6 +37,7 @@ use fes_sim::commands::bank::*;
 use fes_sim::commands::bonds::BondTraded;
 use fes_sim::commands::licenses::*;
 use fes_sim::commands::places::GuildJoined;
+use fes_sim::commands::show::GoodsShown;
 use fes_sim::commands::trade::*;
 use fes_sim::commands::travel::*;
 use fes_sim::economy::coinage_system::NationMinted;
@@ -134,6 +135,14 @@ fn commands_a() -> Vec<P> {
             good: 2,
             quantity: 5,
             to_hall: true,
+        },
+        P::ShowGoods {
+            good: 2,
+            quantity: 7,
+        },
+        P::TakeBackTreasure {
+            good: 2,
+            quantity: 7,
         },
         P::BuyPlot,
         P::SellPlot,
@@ -410,6 +419,13 @@ fn events_b() -> Vec<E> {
             operator_fee: 0,
             continent: 0,
             turn: 3,
+        }),
+        E::GoodsShown(GoodsShown {
+            node: 4,
+            good: 2,
+            quantity: 7,
+            counted: 700,
+            turn: 5,
         }),
         E::GuildJoined(GuildJoined {
             guild: 1,
@@ -766,11 +782,11 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
 fn write_web_fixtures() {
     let commands = commands();
     // The web contract still omits CancelPurchase and WaitOnRoad.
-    assert_eq!(commands.len(), 52, "one sample per web command variant");
+    assert_eq!(commands.len(), 54, "one sample per web command variant");
     write("commands.json", &commands);
     let events = events();
     // The web contract omits PurchaseCancelled. CommandApplied has two samples.
-    assert_eq!(events.len(), 61 + 4 + 3 + 6);
+    assert_eq!(events.len(), 62 + 4 + 3 + 6);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);

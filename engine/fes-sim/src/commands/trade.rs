@@ -1,7 +1,7 @@
 //! Buying and selling at the player's market and moving cargo (C# `TradeCommands.cs`).
 use super::support::{
-    fail_code, known_good, load_capacity, local_coins, local_continent, needs_license, nodes,
-    player, refs, site_check,
+    cart_room, fail_code, known_good, load_capacity, local_coins, local_continent, needs_license,
+    nodes, player, refs, site_check,
 };
 use crate::agents::cargo::{warehouse_holder, CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::facilities::FacilityTable;
@@ -51,7 +51,7 @@ pub struct CargoMoved {
 /// A trade command's coded refusal: code and the message it gave before codes.
 pub(crate) type Refusal = (RejectCode, &'static str);
 
-fn refuse((code, text): Refusal) -> CommandResult {
+pub(super) fn refuse((code, text): Refusal) -> CommandResult {
     fail_code(code, &[], text)
 }
 
@@ -114,17 +114,7 @@ impl BuyGoods {
 
     /// Units the cart can still take of this order.
     fn room(&self, ctx: &SimContext) -> i32 {
-        let markets = ctx.world.get::<MarketStore>();
-        let cargo = ctx.world.get::<CargoTable>();
-        let load = cargo.load_of(PLAYER_CART, &markets.good_weight, &markets.good_size);
-        let g = self.good as usize;
-        self.quantity
-            .min(cargo.quantity_room(PLAYER_CART, self.good))
-            .min(load_capacity(ctx).max_additional(
-                load,
-                markets.good_weight[g],
-                markets.good_size[g],
-            ))
+        self.quantity.min(cart_room(ctx, self.good))
     }
 
     fn filled(ctx: &SimContext, cell: usize, units: i32, funds: i64) -> i32 {

@@ -105,7 +105,7 @@ pub(crate) fn holder_owns(holder: i32, owner: Account) -> bool {
     match owner {
         Account::Merchant(id) => holder == merchant_holder(id),
         Account::Facility(id) => holder == warehouse_holder(id),
-        Account::Player(_) => holder == PLAYER_CART || guild_hall_city(holder).is_some(),
+        Account::Player(_) => holder == PLAYER_CART || kept_at(holder).is_some(),
         _ => false,
     }
 }
@@ -351,6 +351,7 @@ impl CargoTable {
 /// C# `CargoHolders.PlayerCart`.
 pub const PLAYER_CART: i32 = 0;
 const GUILD_HALL_BASE: i32 = 3 << 28;
+const SHOW_BASE: i32 = 6 << 28;
 
 /// C# `CargoHolders.Warehouse`: the holder id of a facility's warehouse.
 pub fn warehouse_holder(facility: i32) -> i32 {
@@ -371,6 +372,22 @@ pub fn guild_hall_holder(city: i32) -> i32 {
 pub fn guild_hall_city(holder: i32) -> Option<i32> {
     let city = holder.wrapping_sub(GUILD_HALL_BASE);
     (holder >= GUILD_HALL_BASE && city < (1 << 28)).then_some(city)
+}
+
+/// The holder id of the treasure that the player has on show at a place.
+pub fn show_holder(place: i32) -> i32 {
+    SHOW_BASE + place
+}
+
+/// The place where the goods of `holder` are on show, if they are.
+pub fn show_place_of(holder: i32) -> Option<i32> {
+    let place = holder.wrapping_sub(SHOW_BASE);
+    (holder >= SHOW_BASE && place < (1 << 28)).then_some(place)
+}
+
+/// The place where the player keeps the goods of `holder`: in a guild hall or on show.
+pub(crate) fn kept_at(holder: i32) -> Option<i32> {
+    guild_hall_city(holder).or_else(|| show_place_of(holder))
 }
 
 /// A carrier's or store's limits (C# `CargoCapacity`).
@@ -661,9 +678,27 @@ impl CargoTable {
         lots
     }
 
-    /// The place the goods come to owns them: a facility's title does not go along.
     pub(crate) fn move_player_lots(&mut self, from: i32, to: i32, good: i32, units: i32) {
-        for lot in self.take_with_basis(from, good, units) {
+        let lots = self.take_with_basis(from, good, units);
+        self.keep_player_lots(to, good, lots);
+    }
+
+    /// Puts goods of the cart on show, passing over the units bought in the open input window.
+    pub(crate) fn put_on_show(&mut self, place: i32, good: i32, units: i32) {
+        let lots = self.take_untagged(PLAYER_CART, good, units);
+        self.keep_player_lots(show_holder(place), good, lots);
+    }
+
+    /// The treasure on show: its place, the good and the units.
+    pub(crate) fn on_show(&self) -> impl Iterator<Item = (i32, i32, i32)> + '_ {
+        let goods = self.good.iter().zip(&self.quantity);
+        let rows = self.holder.iter().zip(goods);
+        rows.filter_map(|(&holder, (&good, &units))| Some((show_place_of(holder)?, good, units)))
+    }
+
+    /// The place the goods come to owns them: a facility's title does not go along.
+    fn keep_player_lots(&mut self, to: i32, good: i32, lots: Vec<CargoLot>) {
+        for lot in lots {
             let lot = match lot.title() {
                 Some(_) => lot.without_title(),
                 None => lot,

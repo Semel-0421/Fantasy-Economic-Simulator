@@ -3,7 +3,7 @@ use super::market_load::stage_market_lots;
 use super::quote::inputs::capacity_with_traits;
 use super::quote::{licensed_for_load, CarriageLoad, CarriageQuoteInputs};
 use super::{aggregate_commitments, carriage_destination, room_for_carriage, AggregateRoute};
-use crate::agents::cargo::{guild_hall_city, merchant_holder, warehouse_holder, PLAYER_CART};
+use crate::agents::cargo::{kept_at, merchant_holder, warehouse_holder, PLAYER_CART};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::groups::{business_blocked, KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::hiring::payroll_employer;
@@ -882,8 +882,8 @@ pub(crate) fn holder_node(world: &WorldState, holder: i32) -> Option<i32> {
         let player = world.get::<PlayerState>();
         return (!player.is_travelling()).then_some(player.node);
     }
-    if let Some(city) = guild_hall_city(holder) {
-        return Some(city);
+    if let Some(place) = kept_at(holder) {
+        return Some(place);
     }
     if holder >= merchant_holder(0) {
         let merchant = (holder - merchant_holder(0)) as usize;

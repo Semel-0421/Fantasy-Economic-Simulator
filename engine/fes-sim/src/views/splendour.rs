@@ -2,6 +2,7 @@
 //! tell its habit.
 use crate::agents::splendour::ladder::{looks, peers, voiced};
 use crate::agents::splendour::{Host, Splendour};
+use crate::agents::CargoTable;
 use crate::context::Services;
 use crate::world::WorldState;
 use std::cmp::Reverse;
@@ -32,6 +33,29 @@ pub struct PlaceShow {
     pub rank: i32,
     /// The place itself among them.
     pub peers: i32,
+}
+
+/// Treasure of the player that stands at a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct OnShow {
+    pub place: i32,
+    pub good: i32,
+    pub quantity: i32,
+}
+
+/// What the player has on show, by place and good.
+pub fn on_show(world: &WorldState) -> Vec<OnShow> {
+    let shown = world.get::<CargoTable>().on_show();
+    let mut shown: Vec<_> = shown
+        .map(|(place, good, quantity)| OnShow {
+            place,
+            good,
+            quantity,
+        })
+        .collect();
+    shown.sort_unstable();
+    shown
 }
 
 /// The higher figure first, and of two alike the earlier host.

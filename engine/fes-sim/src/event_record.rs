@@ -116,6 +116,7 @@ event_records! {
     FraudDetected => crate::stats::fraud::FraudDetected,
     FundRedemptionShort => crate::agents::private_banks::fund::FundRedemptionShort,
     GoodsLeft => crate::commands::walk::GoodsLeft,
+    GoodsShown => crate::commands::show::GoodsShown,
     GoodsTraded => crate::commands::trade::GoodsTraded,
     GuildJoined => crate::commands::places::GuildJoined,
     GuildMembershipExpired => crate::agents::groups::GuildMembershipExpired,

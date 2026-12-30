@@ -77,10 +77,14 @@ pub(crate) fn collect_arrears(
     nodes: &NodeTable,
     conversion: &mut Conversion,
 ) -> i64 {
-    collect_due(world, nodes, conversion, |debt, week| match debt.kind {
-        DebtKind::Toll => true,
-        DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => debt.accrual_turn < week,
-        _ => false,
+    collect_due(world, nodes, conversion, |debt, week| {
+        match debt.kind.collection_kind() {
+            DebtKind::Toll => true,
+            DebtKind::Tax | DebtKind::TaxRefund | DebtKind::SeveranceTax => {
+                debt.accrual_turn < week
+            }
+            _ => false,
+        }
     })
 }
 
@@ -170,7 +174,7 @@ pub(super) fn pay_claim(
     (debt, linked_toll): (&Debt, bool),
     funding: Funding,
 ) -> i64 {
-    let kind = match debt.kind {
+    let kind = match debt.kind.collection_kind() {
         DebtKind::TaxRefund => return pay_company_refund(world, nodes, conversion, debt),
         DebtKind::Tax => return pay_company_tax(world, nodes, conversion, debt, funding),
         DebtKind::SeveranceTax => {

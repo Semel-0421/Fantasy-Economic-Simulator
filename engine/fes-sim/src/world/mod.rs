@@ -232,18 +232,23 @@ impl WorldState {
         currencies: usize,
     ) -> bool {
         use crate::agents::intermediation::DebtKind;
-        let Account::Noble(house) = debt.creditor else {
+        if debt.kind != DebtKind::AnnualTax {
             return self.is_contract_debt_account(debt.creditor, currencies);
-        };
+        }
         let Account::Group(group) = debt.debtor else {
             return false;
         };
-        debt.kind == DebtKind::Tax
-            && debt.row.is_none()
+        debt.row.is_none()
             && crate::agents::companies::is_founded(self, group)
-            && self
-                .try_get::<crate::agents::NobleState>()
-                .is_some_and(|nobles| (house as usize) < nobles.cash.len())
+            && match debt.creditor {
+                Account::Noble(house) => self
+                    .try_get::<crate::agents::NobleState>()
+                    .is_some_and(|nobles| (house as usize) < nobles.cash.len()),
+                Account::BankReserve(_) | Account::InternationalReserve(_) => {
+                    self.is_contract_debt_account(debt.creditor, currencies)
+                }
+                _ => false,
+            }
     }
 
     fn validate_contract_accounts(&self) -> Result<(), SimError> {

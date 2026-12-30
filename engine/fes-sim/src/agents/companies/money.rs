@@ -57,7 +57,7 @@ fn owes_tax(world: &WorldState, group: i32) -> bool {
         .into_iter()
         .flat_map(|table| &table.intermediation.debts);
     let mut own = debts.filter(|debt| debt.debtor == Account::Group(group));
-    own.any(|debt| debt.kind == DebtKind::Tax && debt.outstanding > 0)
+    own.any(|debt| debt.kind.collection_kind() == DebtKind::Tax && debt.outstanding > 0)
 }
 
 /// Pays an owner its `part` from the coins of company `from`. It is no profit of a merchant, whose
@@ -249,7 +249,7 @@ fn owe_tax(
                 debtor,
                 creditor: part.to,
                 currency,
-                kind: DebtKind::Tax,
+                kind: DebtKind::AnnualTax,
                 accrual_turn: week,
                 row: None,
                 outstanding: part.due,

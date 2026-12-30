@@ -895,7 +895,7 @@ const LIQUIDATED: [DebtKind; 8] = [
 ];
 
 fn is_liquidated_of(debt: &Debt, debtor: Account) -> bool {
-    debt.debtor == debtor && LIQUIDATED.contains(&debt.kind)
+    debt.debtor == debtor && LIQUIDATED.contains(&debt.kind.collection_kind())
 }
 
 pub(super) fn write_off_liquidation_debts(ctx: &mut SimContext, debtor: Account) {

@@ -483,19 +483,12 @@ pub(crate) fn record_company_tax_payment(
     let Some(mut payment) = ledger_mut(world).tax_arrears.remove(&key) else {
         return;
     };
-    // The same full principal match is required on load. A partial payment
-    // of an annual claim must not reduce a different quarterly balance.
-    let open = payment.principal();
-    if debt.outstanding != open {
-        ledger_mut(world).tax_arrears.insert(key, payment);
-        return;
-    }
     let mut held: BTreeMap<_, _> = payment
         .distributions
         .drain(..)
         .map(|part| (part.period, part.principal))
         .collect();
-    let mut left = paid.min(open);
+    let mut left = paid.min(payment.principal());
     for part in &mut payment.arrears {
         let coins = left.min(part.principal);
         if coins == 0 {

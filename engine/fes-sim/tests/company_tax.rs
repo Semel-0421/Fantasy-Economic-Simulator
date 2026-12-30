@@ -72,7 +72,7 @@ impl Workshop {
         let table = self.sim.world().get::<ContractTable>();
         let mut due = [0; 4];
         for debt in &table.intermediation.debts {
-            if debt.debtor == Account::Group(self.company) && debt.kind == DebtKind::Tax {
+            if debt.debtor == Account::Group(self.company) && debt.kind == DebtKind::AnnualTax {
                 let i = self
                     .receivers
                     .iter()
@@ -154,7 +154,11 @@ fn a_tax_on_rights_the_row_cannot_pay_becomes_a_debt() {
 fn a_house_is_not_a_general_debt_account() {
     let mut w = Workshop::new(0, 0);
     w.close();
-    for (kind, house) in [(DebtKind::Tax, i32::MAX), (DebtKind::Wage, 1)] {
+    for (kind, house) in [
+        (DebtKind::AnnualTax, i32::MAX),
+        (DebtKind::Tax, 1),
+        (DebtKind::Wage, 1),
+    ] {
         let ctx = w.sim.context_mut();
         let debt = &mut ctx.world.get_mut::<ContractTable>().intermediation.debts[0];
         debt.creditor = Account::Noble(house);

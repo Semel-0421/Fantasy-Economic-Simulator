@@ -425,7 +425,11 @@ mod tests {
             outstanding: 2,
             ..wage.clone()
         };
-        ctx.world.get_mut::<ContractTable>().intermediation.debts = vec![tax, wage];
+        let annual = Debt {
+            kind: DebtKind::AnnualTax,
+            ..tax.clone()
+        };
+        ctx.world.get_mut::<ContractTable>().intermediation.debts = vec![tax, wage, annual];
 
         settle_memberless_estate(ctx, group);
         let debts = &ctx.world.get::<ContractTable>().intermediation.debts;
@@ -442,7 +446,7 @@ mod tests {
             .debts
             .is_empty());
         assert_eq!(ctx.world.get::<AgentTable>().cash[0], 20);
-        assert_eq!(ctx.world.get::<GroupTable>().cash[group as usize], 2);
+        assert_eq!(ctx.world.get::<GroupTable>().cash[group as usize], 0);
         assert_eq!(
             ctx.world.journal.records()[1].kind,
             TransferKind::WeeklyWage

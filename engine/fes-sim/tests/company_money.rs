@@ -244,14 +244,14 @@ impl Owned {
         row
     }
 
-    fn owe_tax(&mut self) {
+    fn owe_tax(&mut self, kind: DebtKind) {
         let nodes = self.sim.context().services.get::<NodeTable>();
         let currency = node_currency(nodes, self.seat);
         let debt = Debt {
             debtor: Account::Group(self.company),
             creditor: Account::BankReserve(0),
             currency,
-            kind: DebtKind::Tax,
+            kind,
             accrual_turn: self.sim.turn(),
             row: None,
             outstanding: 1,
@@ -353,10 +353,16 @@ fn nothing_is_paid_while_a_debt_is_behind_or_tax_is_owed() {
         assert_eq!(!owned.receive(100).is_empty(), pays, "{standing:?}");
     }
     let mut owned = Owned::by_family(500);
-    owned.owe_tax();
-    assert!(owned.receive(100).is_empty());
-    let table = owned.world().get_mut::<ContractTable>();
-    table.intermediation.debts.clear();
+    for kind in [DebtKind::Tax, DebtKind::AnnualTax] {
+        owned.owe_tax(kind);
+        assert!(owned.receive(100).is_empty());
+        owned
+            .world()
+            .get_mut::<ContractTable>()
+            .intermediation
+            .debts
+            .clear();
+    }
     assert!(!owned.receive(100).is_empty());
 }
 

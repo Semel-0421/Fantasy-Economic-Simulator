@@ -30,7 +30,7 @@ impl DebtKind {
         Some(match self {
             Self::Wage => LateDebt::Wage,
             Self::Toll => LateDebt::Toll,
-            Self::Tax => LateDebt::CompanyTax,
+            Self::Tax | Self::AnnualTax => LateDebt::CompanyTax,
             Self::TaxRefund => LateDebt::CompanyTaxRefund,
             Self::SeveranceTax => LateDebt::SeveranceTax,
             Self::EmployerUpkeep | Self::OwnUpkeep => LateDebt::Upkeep,
@@ -105,7 +105,7 @@ pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig)
         .debts
         .iter_mut()
         .filter(|debt| grows(debt.debtor))
-        .partition(|debt| debt.kind == DebtKind::Tax);
+        .partition(|debt| debt.kind.collection_kind() == DebtKind::Tax);
     let tax_balance = |turn, owed| grown(owed, late.interest(LateDebt::CompanyTax, turn, owed));
     for debt in taxes {
         debt.outstanding = tax_balance(debt.accrual_turn, debt.outstanding);

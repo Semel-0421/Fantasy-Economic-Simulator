@@ -173,6 +173,7 @@ mod site_orders;
 mod site_week;
 mod splendour_figure;
 mod splendour_hosts;
+mod splendour_houses;
 mod splendour_ladder;
 mod spoilage;
 mod start_demand;

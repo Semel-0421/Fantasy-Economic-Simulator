@@ -5,6 +5,7 @@ use super::discontent::collected_at;
 use super::local_rule::relief::share_at;
 use super::money_ledger::{state_account, transfer_to_nation_wages};
 use super::purses::PurseState;
+use super::splendour::houses::show_off;
 use crate::context::Services;
 use crate::economy::house_demand::buy_for_house;
 use crate::economy::metals_math::permille_of;
@@ -359,6 +360,7 @@ impl crate::pipeline::System for NobleSystem {
                     TransferKind::Wage,
                 );
             }
+            show_off(&mut ctx.world, &ctx.services, n as i32, spent);
         }
         Ok(())
     }

@@ -21,8 +21,8 @@ use fes_sim::{Simulation, SimulationBuilder};
 use QualityGrade::{Best, High, Low, Mid};
 
 const LUXURIES: [&str; 2] = ["saffra", "mirel"];
-const SEMI: &str = "ale";
-const NECESSITY: &str = "bread";
+pub const SEMI: &str = "ale";
+pub const NECESSITY: &str = "bread";
 
 /// A house and its market, where it wants the goods laid down there and nothing else.
 pub struct House {
@@ -45,7 +45,7 @@ impl House {
         Self::buying_at(sim, node, market)
     }
 
-    fn buying_at(mut sim: Simulation, node: i32, market: i32) -> Self {
+    pub fn buying_at(mut sim: Simulation, node: i32, market: i32) -> Self {
         let markets = sim.context_mut().world.get_mut::<MarketStore>();
         markets.good_base_demand.fill(0);
         market_seller(&mut sim, market as usize);
@@ -85,21 +85,21 @@ impl House {
         set_market_offer(&mut self.sim, cell, units);
     }
 
-    fn one(&mut self, good: &str, price: i32, units: i32) {
+    pub fn one(&mut self, good: &str, price: i32, units: i32) {
         self.offer(good, [(price, 0), (price, 0), (price, 0), (price, units)]);
     }
 
-    fn left(&self, good: &str) -> [i32; 4] {
+    pub fn left(&self, good: &str) -> [i32; 4] {
         let markets = self.sim.world().get::<MarketStore>();
         [Low, Mid, High, Best].map(|grade| markets.shelf_units(self.cell(good, grade)))
     }
 
-    fn bids(&self, good: &str) -> [i32; 4] {
+    pub fn bids(&self, good: &str) -> [i32; 4] {
         let markets = self.sim.world().get::<MarketStore>();
         [Low, Mid, High, Best].map(|grade| markets.input_bid[self.cell(good, grade)])
     }
 
-    fn purse(&self) -> i64 {
+    pub fn purse(&self) -> i64 {
         self.sim.world().get::<NobleState>().cash[self.node as usize]
     }
 
@@ -126,12 +126,12 @@ impl House {
         paid
     }
 
-    fn week(&mut self) {
+    pub fn week(&mut self) {
         NobleSystem.execute(self.sim.context_mut()).unwrap();
     }
 
     /// What it paid of this kind so far.
-    fn paid(&self, kind: TransferKind) -> i64 {
+    pub fn paid(&self, kind: TransferKind) -> i64 {
         let records = self.sim.world().journal.records().iter();
         let own = records.filter(|r| r.payer == Account::Noble(self.node) && r.kind == kind);
         own.map(|r| r.amount).sum()

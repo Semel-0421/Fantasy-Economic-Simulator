@@ -10,7 +10,7 @@
 - `Docs/superpowers/research/2026-12-23-decisions-and-patch-log.md`: every decision, join and balancing note of this stage. Where a plan is older than a log entry, the log entry holds.
 - The plan of the package you build and its design under `Docs/superpowers/specs/`.
 
-## 2. State (`rust-port` at `7fc7760b`)
+## 2. State (`rust-port` at `e0faad37`)
 
 | Plan (`Docs/superpowers/plans/`) | Joined | In flight | Left |
 |---|---|---|---|
@@ -19,7 +19,7 @@
 | `2026-12-27-splendour-and-voice.md` | packages A to D, S1 to S8 (last: `4b604c75`) | none | S9 last |
 | `2026-12-27-building-race.md` | packages A to E, K1 to K10 (last: `7fc7760b`) | none | K11 last |
 | `2026-12-27-era-change.md` | packages A to D (D: Tasks 13 to 17, `4b0fc0af`) | none | packages E to H |
-| `2026-12-30-npc-company-founding.md` | documents only (`fad3e8b8`); the plan text is reviewed once and corrected (12-30) | package A (CF1 to CF6): built and reviewed, PASS and green engine check on [PR 154](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/154), laid on `rust-port` as `claude/npc-founding-moved`, not joined on purpose (A to D join together); package B (CF7 to CF11) and small repairs of A: being built on `claude/upbeat-brown-1057qd`, one commit a task, not reviewed | CF12 to CF27, packages C to F |
+| `2026-12-30-npc-company-founding.md` | A to D, CF1 to CF20 together (`e0faad37`) | E, guilds (CF21 and CF22) in testing | F, shares (CF23 to CF27) |
 
 Which tasks a package holds: the table "Packages" of each plan. Work in flight lies on pushed branches (a work branch is pushed after every commit): `git branch -r --sort=-committerdate` and the open draft pull requests show them.
 
@@ -62,6 +62,7 @@ What the user reserved: publication, new or changed rules and values, long runs,
 
 Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
 
+- 12-31, Codex — Joined NPC company founding A to D in `e0faad37`. Gemini passed the four draft reviews (#154–157), with tax, custody and creditor-order repairs. The engine checks and web checks passed. Next come guilds, shares, era change E to H, then S9 and K11 together. Long runs and balancing remain with the user.
 - 12-30, Claude lead: the user decided that postal fees and collection commission of a bankrupt company follow its liability (unlimited members bear them, otherwise waived; log entry "fees of a bankrupt company"). The exemption for every company in NPC company package A is to be replaced; not yet built.
 - 12-30, Claude coordinator: NPC founding A passed its review (PR 154, four minor findings, repaired together with B); B is ordered. Package C must not forget `heir_of` for a closed company (C-m of the plan).
 - 12-30, Claude coordinator: NPC founding package A (CF1 to CF6) is ordered. Its commits lie on `claude/upbeat-brown-1057qd` after the merge of `rust-port`; packages A to D join together, so nothing of it goes to `rust-port` before D.

@@ -59,6 +59,123 @@ mod pledges;
 mod queries;
 mod record;
 mod reservations;
+
+fn custody_account(custody: &ShelfCustody) -> Account {
+    let ShelfCustody {
+        contract: _,
+        custodian,
+    } = custody;
+    *custodian
+}
+
+fn fill_row_accounts(fill: &LotFill) -> [Option<Account>; 3] {
+    let LotFill {
+        sequence: _,
+        owner,
+        units: _,
+        intake_price: _,
+        basis: _,
+        basis_currency: _,
+        agency,
+        on_order: _,
+        mark,
+    } = fill;
+    [
+        Some(*owner),
+        agency.as_ref().map(custody_account),
+        mark.map(|seal| Account::Facility(seal.maker)),
+    ]
+}
+
+impl LotBook {
+    pub(super) fn lot_row_accounts(&self) -> impl Iterator<Item = Account> + '_ {
+        let Self {
+            cells,
+            custody,
+            receipts: _,       // Tags by physical lot sequence.
+            pending_intake: _, // Only space and sequence numbers, by market cell.
+            foreign_sales,
+            next_sequence: _,
+            quarter_start: _,
+            pledges,
+            pledges_by_cell: _, // Derived index of pledge ids per cell.
+            reservations,
+            sovereign_cells: _, // Derived index of cells with sovereign owners.
+            traders: trader_shelves::TraderShelves { cells: _ }, // Derived from physical lots.
+            sovereign_fills: _, // Owners are limited to noble and national accounts.
+        } = self;
+        let lots = cells
+            .values()
+            .flat_map(|CellLots { entries, units: _ }| entries);
+        let stock = lots.flat_map(|lot| {
+            let StoredLot {
+                sequence: _,
+                owner,
+                units: _,
+                intake_price: _,
+                basis: _,
+                basis_currency: _,
+                on_order: _,
+                mark,
+            } = lot;
+            [
+                Some(*owner),
+                mark.get().map(|seal| Account::Facility(seal.maker)),
+            ]
+        });
+        let agencies = custody
+            .values()
+            .flat_map(|entries| entries.values())
+            .map(custody_account);
+        let foreign = foreign_sales.iter().map(|&(_, owner)| owner);
+        let pledged = pledges.values().flat_map(Pledge::row_accounts);
+        let held = reservations.values().flat_map(Reservation::row_accounts);
+        stock
+            .flatten()
+            .chain(agencies)
+            .chain(foreign)
+            .chain(pledged)
+            .chain(held)
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn dump_row_accounts(&self, account: Account, dump: &mut String) {
+        use std::fmt::Write;
+
+        for (&cell, lots) in &self.cells {
+            let custody = self.custody.get(&cell);
+            let fills = lots.entries.iter().map(|lot| lot.fill(custody));
+            for fill in fills.filter(|fill| fill_row_accounts(fill).contains(&Some(account))) {
+                let tag = self.receipts.get(&fill.sequence);
+                writeln!(dump, "cell {cell} lot: {fill:?}, receipt: {tag:?}").unwrap();
+            }
+        }
+        for (&cell, custody) in &self.custody {
+            for (&sequence, agency) in custody
+                .iter()
+                .filter(|(_, a)| custody_account(a) == account)
+            {
+                writeln!(dump, "cell {cell} lot {sequence} custody: {agency:?}").unwrap();
+            }
+        }
+        for &(cell, owner) in &self.foreign_sales {
+            if owner == account {
+                writeln!(dump, "cell {cell} foreign sale: f").unwrap();
+            }
+        }
+        for (id, pledge) in &self.pledges {
+            if pledge.row_accounts().any(|a| a == account) {
+                writeln!(dump, "pledge {id}: {pledge:?}").unwrap();
+            }
+        }
+        for (key, reservation) in &self.reservations {
+            if reservation.row_accounts().any(|a| a == account) {
+                writeln!(dump, "reservation {key:?}: {reservation:?}").unwrap();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod restore_tests;
 mod shelf_view;

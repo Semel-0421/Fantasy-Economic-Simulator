@@ -316,3 +316,10 @@ impl LotBook {
         units - owned
     }
 }
+
+impl Reservation {
+    pub(super) fn row_accounts(&self) -> impl Iterator<Item = crate::stats::Account> + '_ {
+        let Self { legacy: _, fills } = self;
+        fills.iter().flat_map(super::fill_row_accounts).flatten()
+    }
+}

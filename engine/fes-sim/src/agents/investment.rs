@@ -269,7 +269,9 @@ impl InvestmentSystem {
         self.groups_at.iter_mut().for_each(Vec::clear);
         let facilities = world.get::<FacilityTable>();
         for f in 0..facilities.count() {
-            self.facilities_at[facilities.node[f] as usize].push(f as i32);
+            if facilities.level[f] > 0 {
+                self.facilities_at[facilities.node[f] as usize].push(f as i32);
+            }
         }
         self.used = GoodsUsed::of(db, facilities);
         self.groups_listed = 0;
@@ -908,8 +910,7 @@ pub(crate) fn found_facility(
     let building = project.cost - start;
     let paid = transfer(world, payer, Account::Households(node), building, kind);
     let turn = world.get::<crate::SimClock>().turn;
-    let id = founding::found(world, services, project.row(db, turn));
-    world.get_mut::<FacilityTable>().group[id] = group;
+    let id = founding::found(world, services, project.row(db, turn), group);
     // A partial payment has no allocation.
     if (for_plot, paid) == (plot.cost(), building) {
         let value = config.facility_value[tier];
@@ -922,7 +923,7 @@ pub(crate) fn found_facility(
         start + first.total(),
         TransferKind::Seeding,
     );
-    let right = first.buy(world, (db, services), id, project.opens);
+    let right = first.buy_at_founding(world, (db, services), id, project.opens);
     events.publish(FacilityFounded {
         facility: id as i32,
         group,

@@ -1,4 +1,5 @@
 //! Standing supply contracts and the versioned intermediation extension.
+mod rows;
 use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
 use super::intermediation::carriage::settlement::deadline_damages;
@@ -14,6 +15,7 @@ use super::merchants::exits::ExitBook;
 use crate::stats::Account;
 use crate::world::{Component, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+pub(crate) use rows::FacilityRefs;
 use std::collections::BTreeMap;
 
 pub(crate) mod finished;

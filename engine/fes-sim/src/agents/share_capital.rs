@@ -462,6 +462,197 @@ pub(super) fn step(ctx: &mut SimContext) {
     });
 }
 
+impl ShareCapital {
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        let Self {
+            facility_shares,
+            facility_reference,
+            facility_change,
+            venture_shares: _,
+            venture_change: _,
+            records,
+            bankruptcy_price,
+            rights,
+        } = self;
+        if f < facility_shares.len() {
+            // The founding path restores the configured initial count.
+            facility_shares[f] = 0;
+            facility_reference[f] = 0;
+            facility_change[f] = (0, 0);
+            bankruptcy_price[f] = 0;
+        }
+        let key = ShareIssuer::Facility(f as i32).code();
+        records.retain(
+            |ShareChangeRecord {
+                 issuer_kind,
+                 issuer,
+                 group: _,
+                 change: _,
+                 turn: _,
+                 shares: _,
+                 coins: _,
+                 proceeds: _,
+                 loan_repaid: _,
+                 residual: _,
+                 price_before: _,
+                 holders_loss: _,
+                 short_shares: _,
+                 short_gain: _,
+                 short_realised: _,
+             }| (*issuer_kind, *issuer) != key,
+        );
+        rights.retain(
+            |IssueRight {
+                 issuer_kind,
+                 issuer,
+                 count: _,
+                 price: _,
+                 lapses_turn: _,
+             }| (*issuer_kind, *issuer) != key,
+        );
+    }
+
+    pub(crate) fn reset_facility_shares(&mut self, f: usize, initial_shares: i32) {
+        if let Some(shares) = self.facility_shares.get_mut(f) {
+            *shares = initial_shares;
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        let Self {
+            facility_shares,
+            facility_reference,
+            facility_change,
+            venture_shares: _,
+            venture_change: _,
+            records,
+            bankruptcy_price,
+            rights,
+        } = self;
+        let key = ShareIssuer::Facility(f as i32).code();
+        let records: Vec<_> = records
+            .iter()
+            .filter_map(|record| {
+                let ShareChangeRecord {
+                    issuer_kind,
+                    issuer,
+                    group,
+                    change,
+                    turn,
+                    shares,
+                    coins,
+                    proceeds,
+                    loan_repaid,
+                    residual,
+                    price_before,
+                    holders_loss,
+                    short_shares,
+                    short_gain,
+                    short_realised,
+                } = record;
+                ((*issuer_kind, *issuer) == key).then_some((
+                    "f",
+                    issuer_kind,
+                    group,
+                    change,
+                    turn,
+                    shares,
+                    coins,
+                    (
+                        proceeds,
+                        loan_repaid,
+                        residual,
+                        price_before,
+                        holders_loss,
+                        short_shares,
+                        short_gain,
+                        short_realised,
+                    ),
+                ))
+            })
+            .collect();
+        let rights: Vec<_> = rights
+            .iter()
+            .filter_map(|right| {
+                let IssueRight {
+                    issuer_kind,
+                    issuer,
+                    count,
+                    price,
+                    lapses_turn,
+                } = right;
+                ((*issuer_kind, *issuer) == key).then_some((
+                    "f",
+                    issuer_kind,
+                    count,
+                    price,
+                    lapses_turn,
+                ))
+            })
+            .collect();
+        let values = (
+            facility_shares.get(f),
+            facility_reference.get(f),
+            facility_change.get(f),
+            bankruptcy_price.get(f),
+        );
+        format!("{values:?} {records:?} {rights:?}")
+    }
+}
+
+#[cfg(test)]
+mod facility_reuse_tests {
+    use super::{IssueRight, ShareCapital, ShareChange, ShareChangeRecord, ShareIssuer};
+    use fes_data::SimulationConfig;
+
+    #[test]
+    fn share_capital_agrees_with_a_new_row_at_the_configured_count() {
+        let mut config = SimulationConfig::defaults();
+        config.facility_shares = 137;
+        let mut capital = ShareCapital::default();
+        capital.fit(3, 1, &config);
+        let (issuer_kind, issuer) = ShareIssuer::Facility(1).code();
+        let (venture_kind, _) = ShareIssuer::Venture(1).code();
+        let record = ShareChangeRecord {
+            issuer_kind,
+            issuer,
+            shares: 50,
+            group: 2,
+            change: ShareChange::PaidIssue as u8,
+            ..Default::default()
+        };
+        let right = IssueRight {
+            issuer_kind,
+            issuer,
+            count: 5,
+            lapses_turn: 1,
+            ..Default::default()
+        };
+        let venture_record = ShareChangeRecord {
+            issuer_kind: venture_kind,
+            ..record
+        };
+        let venture_right = IssueRight {
+            issuer_kind: venture_kind,
+            ..right
+        };
+        capital.facility_shares[1] = 187;
+        capital.facility_reference[1] = 40;
+        capital.facility_change[1] = (ShareChange::PaidIssue as u8, 0);
+        capital.bankruptcy_price[1] = 53;
+        capital.records.extend([record, venture_record]);
+        capital.rights.extend([right, venture_right]);
+
+        capital.clear_facility(1);
+        capital.reset_facility_shares(1, config.facility_shares);
+        assert_eq!(capital.facility_dump(1), capital.facility_dump(2));
+        assert_eq!(capital.facility_shares[1], 137);
+        assert_eq!(capital.records, [venture_record]);
+        assert_eq!(capital.rights, [venture_right]);
+    }
+}
+
 #[cfg(test)]
 mod record_tests {
     use super::*;

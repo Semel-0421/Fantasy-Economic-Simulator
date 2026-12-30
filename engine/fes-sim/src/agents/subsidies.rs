@@ -391,8 +391,7 @@ impl Opener<'_> {
             method: method.era,
             method_turn: method_turn(def, method, turn),
         };
-        let id = founding::found(self.world, self.services, new);
-        self.world.get_mut::<FacilityTable>().group[id] = group;
+        let id = founding::found(self.world, self.services, new, group);
         // The state stakes each group that is new with it, the guild of its trade too.
         let end = self.world.get::<GroupTable>().count();
         for id in before..end {
@@ -414,7 +413,7 @@ impl Opener<'_> {
         );
         self.count[site as usize] += 1;
         // `site` quoted them this turn and nothing has traded since.
-        first.buy(self.world, (db, self.services), id, turn + 1)
+        first.buy_at_founding(self.world, (db, self.services), id, turn + 1)
     }
 
     fn count_facilities(&mut self) {

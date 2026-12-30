@@ -101,6 +101,13 @@ impl RequestBoard {
     }
 }
 
+// The tally map is keyed by guild, with counts that never name workshops.
+const _: fn(&OrderTally) = |OrderTally(_)| {};
+const _: fn(&GuildOrders) = |GuildOrders {
+                                 entries: _,
+                                 units: _,
+                             }| {};
+
 #[cfg(test)]
 mod tests {
     use super::*;

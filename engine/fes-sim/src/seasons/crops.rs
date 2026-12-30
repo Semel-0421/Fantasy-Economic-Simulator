@@ -338,3 +338,31 @@ impl Component for StandingCrops {
         Ok(())
     }
 }
+
+impl StandingCrops {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self { fields } = self;
+        for (
+            f,
+            Field {
+                harvest: _,
+                closing,
+                lines: _,
+            },
+        ) in fields.iter().enumerate()
+        {
+            if *closing != Closing::NotDue || self.is_standing(f) {
+                crate::agents::facilities::rows::mark(used, f as i32);
+            }
+        }
+    }
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        if let Some(field) = self.fields.get_mut(f) {
+            *field = Field::default();
+        }
+    }
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        format!("{:?}", self.fields.get(f).unwrap_or(&Field::default()))
+    }
+}

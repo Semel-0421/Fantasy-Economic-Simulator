@@ -589,3 +589,41 @@ pub(crate) fn discard_company_tax_allotment(world: &mut WorldState, debt: &Debt)
         }
     }
 }
+
+use crate::agents::contracts::FacilityRefs;
+
+impl AllotmentLedger {
+    pub(super) fn visit_facility_refs(&self, refs: &mut FacilityRefs<'_>) {
+        let Self {
+            periods: _, // Companion records of the tax periods, also pruned with them.
+            cash: _,    // IDs of treasury holds.
+            tax_arrears,
+            refunds,
+        } = self;
+        let taxes = tax_arrears.values().flat_map(
+            |Payment {
+                 arrears,
+                 distributions,
+             }| { arrears.iter().chain(distributions) },
+        );
+        let refunds = refunds.values().flat_map(
+            |Refund {
+                 held_refund: _,
+                 distributions,
+             }| { distributions },
+        );
+        for PeriodCash {
+            period:
+                TaxPeriodKey {
+                    taxpayer,
+                    start_turn: _,
+                },
+            principal,
+        } in taxes.chain(refunds)
+        {
+            if *principal > 0 {
+                refs.account(*taxpayer, "company_tax.allotment.claimed_periods");
+            }
+        }
+    }
+}

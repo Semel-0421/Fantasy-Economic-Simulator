@@ -31,7 +31,7 @@ fn receipts(sim: &Simulation) -> Vec<TradeReceipt> {
 }
 
 /// The player at the first market, price 1, plenty of coins, the shelf cleared: (good, cell).
-fn empty_market(sim: &mut Simulation) -> (i32, usize) {
+pub(super) fn empty_market(sim: &mut Simulation) -> (i32, usize) {
     let n = sim.context().services.get::<NodeTable>().count() as i32;
     let node = {
         let m = sim.world().get::<MarketStore>();
@@ -69,12 +69,12 @@ fn second_seller(sim: &mut Simulation) -> Account {
     )
 }
 
-fn stock(sim: &mut Simulation, cell: usize, owner: Account, units: i32) {
+pub(super) fn stock(sim: &mut Simulation, cell: usize, owner: Account, units: i32) {
     let m = sim.context_mut().world.get_mut::<MarketStore>();
     assert!(m.consign_owned(cell, owner, units));
 }
 
-fn buy(good: i32, quantity: i32) -> BuyGoods {
+pub(super) fn buy(good: i32, quantity: i32) -> BuyGoods {
     BuyGoods {
         good,
         quantity,
@@ -82,7 +82,7 @@ fn buy(good: i32, quantity: i32) -> BuyGoods {
     }
 }
 
-fn apply(sim: &mut Simulation, cmd: &dyn Command) {
+pub(super) fn apply(sim: &mut Simulation, cmd: &dyn Command) {
     assert_eq!(cmd.validate(sim.context()), CommandResult::Ok);
     cmd.apply(sim.context_mut());
 }

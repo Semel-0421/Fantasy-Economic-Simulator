@@ -2,6 +2,7 @@
 use crate::world::WorldState;
 use fes_data::database::GameDatabase;
 
+pub use crate::agents::facilities::rows::facility_row;
 pub mod companies;
 pub mod company_tax;
 pub mod eras;

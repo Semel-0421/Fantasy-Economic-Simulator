@@ -437,3 +437,15 @@ impl LotBook {
         Ok(fills)
     }
 }
+
+impl Pledge {
+    pub(super) fn row_accounts(&self) -> impl Iterator<Item = Account> + '_ {
+        let Self {
+            cell: _,
+            owner,
+            fills,
+            sold: _,
+        } = self;
+        std::iter::once(*owner).chain(fills.iter().flat_map(super::fill_row_accounts).flatten())
+    }
+}

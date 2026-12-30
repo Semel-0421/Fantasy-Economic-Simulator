@@ -15,6 +15,7 @@ pub mod founding;
 pub(crate) mod remote_sale;
 #[cfg(test)]
 mod remote_sale_tests;
+pub(crate) mod rows;
 
 /// C# `OwnerIds`.
 pub const OWNER_NPC: i32 = -1;

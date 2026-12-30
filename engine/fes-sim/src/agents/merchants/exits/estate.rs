@@ -1011,5 +1011,149 @@ fn end_idle(world: &mut WorldState, idle: &BTreeMap<i32, i64>, mut collects: BTr
     }
 }
 
+use crate::agents::contracts::FacilityRefs;
+
+fn estate_refs(estate: &MerchantEstate, refs: &mut FacilityRefs<'_>) {
+    let MerchantEstate {
+        group: _,
+        batches,
+        stored,
+        client,
+        receipts: _,
+    } = estate;
+    // Sale receipts, including plot sales, are history. Only unsold plots are in a batch.
+    for batch in batches {
+        batch_refs(batch, refs);
+    }
+    for StoredGoods {
+        batch: _,
+        node: _,
+        good: _,
+        lot,
+        pledged_to,
+    } in stored
+    {
+        if lot.units > 0 {
+            if let Some(lender) = pledged_to {
+                refs.account(*lender, "exits.estates.stored.pledged_to");
+            }
+            if let Some(owner) = lot.title() {
+                refs.account(owner, "exits.estates.stored.lot.owner");
+            }
+            if let Some(seal) = lot.mark {
+                refs.row(seal.maker, "exits.estates.stored.lot.maker");
+            }
+        }
+    }
+    for ClientGoods {
+        contract: _,
+        owner,
+        node: _,
+        good: _,
+        lot,
+    } in client
+    {
+        if lot.units > 0 {
+            refs.account(*owner, "exits.estates.client.owner");
+            if let Some(seal) = lot.mark {
+                refs.row(seal.maker, "exits.estates.client.lot.maker");
+            }
+        }
+    }
+}
+
+fn batch_refs(batch: &EstateBatch, refs: &mut FacilityRefs<'_>) {
+    let EstateBatch {
+        owner: _,
+        week: _,
+        lots: _,
+        claims,
+        plots,
+    } = batch;
+    for &plot in plots {
+        refs.row(plot, "exits.estates.batches.plots");
+    }
+    for EstateClaim {
+        rank: _,
+        creditor,
+        bearers,
+        liens: _,
+        open,
+        currency: _,
+    } in claims
+    {
+        if *open <= 0 {
+            continue;
+        }
+        refs.account(*creditor, "exits.estates.claims.creditor");
+        for &(bearer, owed) in bearers {
+            if owed > 0 {
+                refs.account(bearer, "exits.estates.claims.bearers");
+            }
+        }
+    }
+}
+
+impl Estates {
+    pub(crate) fn visit_facility_refs(&self, refs: &mut FacilityRefs<'_>) {
+        let Self {
+            by_row,
+            row_of: _, // Derived merchant row by estate group.
+        } = self;
+        for estate in by_row.values() {
+            estate_refs(estate, refs);
+        }
+    }
+}
+
+#[cfg(test)]
+mod facility_rows_tests {
+    use super::*;
+
+    #[test]
+    fn unsold_plots_claims_and_client_stock_are_facility_references() {
+        let mut table = ContractTable::default();
+        table.exits.estates.put(
+            0,
+            MerchantEstate {
+                group: 0,
+                batches: vec![EstateBatch {
+                    owner: 1,
+                    week: 2,
+                    lots: vec![],
+                    claims: vec![
+                        EstateClaim::new(PayRank::Client, Account::Facility(0), (4, 0))
+                            .borne_by(vec![(Account::Facility(1), 4)]),
+                        EstateClaim::new(PayRank::Client, Account::Facility(2), (0, 0)),
+                    ],
+                    plots: vec![3],
+                }],
+                stored: vec![],
+                client: vec![ClientGoods::new(
+                    0,
+                    Account::Facility(4),
+                    (0, 0),
+                    CargoLot::new(2, None),
+                )],
+                receipts: vec![Receipt {
+                    sold: Sold::Plot {
+                        facility: 5,
+                        week: 2,
+                    },
+                    units: 1,
+                    value: 10,
+                    net: 10,
+                }],
+            },
+        );
+        let mut used = [false; 6];
+        table.referred_facilities(&mut used);
+        assert_eq!(used, [true, true, false, true, true, false]);
+        let receipt = table.exits.estates[&0].receipts[0].clone();
+        table.clear_facility(5);
+        assert_eq!(table.exits.estates[&0].receipts, [receipt]);
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests;

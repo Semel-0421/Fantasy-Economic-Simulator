@@ -395,6 +395,39 @@ impl StorageBook {
     }
 }
 
+impl StorageKey {
+    fn row_accounts(&self) -> [Account; 2] {
+        let Self {
+            market: _,
+            owner,
+            payer,
+            agency: _,
+        } = self;
+        [*owner, *payer]
+    }
+}
+
+impl StorageBook {
+    pub(super) fn storage_row_accounts(&self) -> impl Iterator<Item = Account> + '_ {
+        let Self {
+            last_turn: _,
+            balances,
+        } = self;
+        balances.keys().flat_map(StorageKey::row_accounts)
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn dump_row_accounts(&self, account: Account, dump: &mut String) {
+        use std::fmt::Write;
+
+        for (key, balance) in &self.balances {
+            if key.row_accounts().contains(&account) {
+                writeln!(dump, "storage {key:?}: {balance:?}").unwrap();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::MarketStore;

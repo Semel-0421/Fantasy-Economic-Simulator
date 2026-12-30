@@ -647,3 +647,101 @@ pub(super) fn funds_are_sound(world: &WorldState, banks: &PrivateBanks) -> bool 
     }
     held == funds.units
 }
+
+impl FundUnits {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self {
+            fund: _,
+            holder,
+            units,
+            rows: _,
+        } = self;
+        for (&holder, &units) in holder.iter().zip(units) {
+            if units != 0 {
+                crate::agents::facilities::rows::mark_account(used, holder);
+            }
+        }
+    }
+
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        let Self {
+            fund,
+            holder,
+            units,
+            rows: _,
+        } = self;
+        let facility = Account::Facility(f as i32);
+        let mut kept = 0;
+        for row in 0..fund.len() {
+            if holder[row] == facility {
+                assert_eq!(units[row], 0, "facility still holds fund units");
+                continue;
+            }
+            if kept != row {
+                fund[kept] = fund[row];
+                holder[kept] = holder[row];
+                units[kept] = units[row];
+            }
+            kept += 1;
+        }
+        if kept < fund.len() {
+            fund.truncate(kept);
+            holder.truncate(kept);
+            units.truncate(kept);
+            self.index();
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        let Self {
+            fund,
+            holder,
+            units,
+            rows,
+        } = self;
+        let facility = Account::Facility(f as i32);
+        let holdings: Vec<_> = holder
+            .iter()
+            .enumerate()
+            .filter_map(|(row, &account)| {
+                (account == facility).then_some((fund[row], "f", units[row]))
+            })
+            .collect();
+        let index: Vec<_> = rows
+            .iter()
+            .filter_map(|(&(fund, account), &row)| {
+                (account == facility).then_some((fund, "f", row))
+            })
+            .collect();
+        format!("{holdings:?} {index:?}")
+    }
+}
+
+#[cfg(test)]
+mod facility_unit_reuse_tests {
+    use super::{Account, FundUnits};
+
+    #[test]
+    fn a_facility_fund_holding_blocks_reuse_until_its_units_are_zero() {
+        let mut table = FundUnits::default();
+        let facility = Account::Facility(1);
+        let household = Account::Households(1);
+        *table.units_mut(0, facility) = 7;
+        *table.units_mut(1, household) = 2;
+        let mut used = [false; 3];
+        table.referred_facilities(&mut used);
+        assert_eq!(used, [false, true, false]);
+
+        table.pass_units(0, facility, household);
+        used.fill(false);
+        table.referred_facilities(&mut used);
+        assert_eq!(used, [false; 3]);
+        table.clear_facility(1);
+        assert_eq!(table.facility_dump(1), table.facility_dump(2));
+        assert_eq!(table.row(0, facility), None);
+        assert_eq!(table.held(0, household), 7);
+        assert_eq!(table.held(1, household), 2);
+        assert!(table.is_indexed());
+    }
+}

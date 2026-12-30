@@ -1,4 +1,5 @@
 //! Goods held by carts, warehouses and merchant groups (C# `Cargo.cs`, `agents.cargo`).
+mod facility_rows;
 use super::columns::{read_list, write_col};
 use super::receipts::{write_tag, ReceiptId, ReceiptTag};
 use crate::economy::markets::{unseal, InventoryBasis, LotMark};

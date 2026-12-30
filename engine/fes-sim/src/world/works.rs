@@ -4,6 +4,29 @@
 mod save;
 mod site;
 mod start;
+
+impl TileWorks {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self { size: _, works } = self;
+        for Work {
+            kind: _,
+            tiles: _,
+            granted_by: _,
+            holder: _,
+            from: _,
+            to: _,
+            finished_by: _,
+            finished: _,
+            condition: _,
+            site: _,
+            facility,
+        } in works
+        {
+            crate::agents::facilities::rows::mark(used, *facility);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
 use super::extras::NodeBanks;

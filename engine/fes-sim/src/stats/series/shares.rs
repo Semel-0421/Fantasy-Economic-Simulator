@@ -310,6 +310,65 @@ impl ShareHistory {
     }
 }
 
+impl ShareHistory {
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        let Self {
+            price,
+            shares,
+            index: _,
+        } = self;
+        price.remove(&(f as i32));
+        shares.remove(&(f as i32));
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        let Self {
+            price,
+            shares,
+            index: _,
+        } = self;
+        let price = price.get(&(f as i32)).map(
+            |Ring {
+                 first_quarter,
+                 values,
+             }| { (first_quarter, values) },
+        );
+        let shares = shares.get(&(f as i32));
+        format!("{price:?} {shares:?}")
+    }
+}
+
+#[cfg(test)]
+mod facility_reuse_tests {
+    use super::{Listed, ShareHistory, Since};
+
+    #[test]
+    fn a_share_price_starts_anew() {
+        let listing = |facility, price| Listed {
+            facility,
+            continent: 0,
+            price,
+            shares: 100,
+            since: Since::UNCHANGED,
+        };
+        let mut history = ShareHistory::default();
+        history.observe(0, 1, &[listing(-2, 20), listing(1, 90)]);
+        let index = history.index.clone();
+        let company_history = history.price[&-2].clone();
+
+        history.clear_facility(1);
+        assert_eq!(history.facility_dump(1), history.facility_dump(2));
+        assert_eq!(history.index, index);
+        assert_eq!(history.price[&-2], company_history);
+
+        history.observe(8, 1, &[listing(1, 40), listing(2, 40)]);
+        assert_eq!(history.facility_dump(1), history.facility_dump(2));
+        assert_eq!(history.price[&1].at(0), None);
+        assert_eq!(history.price[&1].at(8), Some(40));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

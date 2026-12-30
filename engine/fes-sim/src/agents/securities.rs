@@ -414,3 +414,157 @@ impl Component for AssetMarkets {
         read_items(r, &mut self.written_off)
     }
 }
+
+impl ShareTable {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self {
+            facility,
+            holder: _,
+            count,
+        } = self;
+        for (&f, &shares) in facility.iter().zip(count) {
+            if shares != 0 {
+                crate::agents::facilities::rows::mark(used, f);
+            }
+        }
+    }
+
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        let Self {
+            facility,
+            holder: _,
+            count: _,
+        } = self;
+        for row in (0..facility.len()).rev() {
+            if self.facility[row] == f as i32 {
+                assert_eq!(
+                    self.count[row], 0,
+                    "facility still has shares outside its owner"
+                );
+                self.remove_row_swap_back(row);
+            }
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        let Self {
+            facility,
+            holder,
+            count,
+        } = self;
+        let rows: Vec<_> = facility
+            .iter()
+            .enumerate()
+            .filter_map(|(row, &id)| (id == f as i32).then_some(("f", holder[row], count[row])))
+            .collect();
+        format!("{rows:?}")
+    }
+}
+
+impl ShortTable {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self {
+            asset,
+            venture,
+            shares,
+            bank: _,
+            proceeds: _,
+            seller: _,
+        } = self;
+        for ((&asset, &venture), &shares) in asset.iter().zip(venture).zip(shares) {
+            if venture == 0 && shares != 0 {
+                crate::agents::facilities::rows::mark(used, asset);
+            }
+        }
+    }
+
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        let Self {
+            asset,
+            venture: _,
+            shares: _,
+            bank: _,
+            proceeds: _,
+            seller: _,
+        } = self;
+        for row in (0..asset.len()).rev() {
+            if self.asset[row] == f as i32 && self.venture[row] == 0 {
+                assert_eq!(self.shares[row], 0, "facility still has shorts");
+                self.remove_row_swap_back(row);
+            }
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        let Self {
+            asset,
+            venture,
+            shares,
+            bank,
+            proceeds,
+            seller,
+        } = self;
+        let rows: Vec<_> = asset
+            .iter()
+            .enumerate()
+            .filter_map(|(row, &id)| {
+                (id == f as i32 && venture[row] == 0).then_some((
+                    "f",
+                    venture[row],
+                    shares[row],
+                    bank[row],
+                    proceeds[row],
+                    seller[row],
+                ))
+            })
+            .collect();
+        format!("{rows:?}")
+    }
+}
+
+#[cfg(test)]
+mod facility_share_reuse_tests {
+    use super::{ShareTable, ShortTable};
+    use crate::agents::asset_prices::PLAYER_HOLDER;
+    use crate::agents::investing::house_holder;
+    use crate::agents::private_banks::fund::fund_holder;
+
+    #[test]
+    fn every_holder_of_facility_shares_blocks_reuse() {
+        for holder in [PLAYER_HOLDER, fund_holder(7), house_holder(8)] {
+            let mut table = ShareTable::default();
+            table.add(1, holder, 1);
+            let mut used = [false; 3];
+            table.referred_facilities(&mut used);
+            assert_eq!(used, [false, true, false]);
+
+            // An old save can retain a zero-share row.
+            table.count[0] = 0;
+            used.fill(false);
+            table.referred_facilities(&mut used);
+            assert_eq!(used, [false; 3]);
+            table.clear_facility(1);
+            assert_eq!(table.facility_dump(1), table.facility_dump(2));
+        }
+    }
+
+    #[test]
+    fn facility_shorts_block_but_venture_shorts_with_the_same_id_do_not() {
+        let mut table = ShortTable::default();
+        table.add(PLAYER_HOLDER, false, 1, 2, 1);
+        table.add(PLAYER_HOLDER, true, 1, 2, 1);
+        let mut used = [false; 3];
+        table.referred_facilities(&mut used);
+        assert_eq!(used, [false, true, false]);
+
+        table.shares[0] = 0;
+        used.fill(false);
+        table.referred_facilities(&mut used);
+        assert_eq!(used, [false; 3]);
+        table.clear_facility(1);
+        assert_eq!(table.facility_dump(1), table.facility_dump(2));
+        assert_eq!(table.held(PLAYER_HOLDER, true, 1), 1);
+    }
+}

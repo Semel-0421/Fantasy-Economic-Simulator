@@ -333,3 +333,12 @@ impl RequestBoard {
         Ok(())
     }
 }
+
+// A reservation names a board entry by index, and its units are included in the entry's reserved.
+const _: fn(&Lot) = |Lot {
+                         request: _,
+                         group: _,
+                         units: _,
+                         bond: _,
+                         source: _,
+                     }| {};

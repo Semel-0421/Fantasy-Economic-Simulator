@@ -145,11 +145,13 @@ impl Opening {
             method: self.method.era,
             method_turn: method_turn(&db.facilities[self.def as usize], self.method, turn),
         };
-        let id = founding::found(world, services, new);
-        world.get_mut::<FacilityTable>().group[id] = self.owner.unwrap_or(family);
+        let id = founding::found(world, services, new, self.owner.unwrap_or(family));
         let (row, cash) = (Account::Facility(id as i32), self.cash(db));
         transfer(world, self.payer, row, cash, self.kind);
-        if let Some(right) = self.first.buy(world, (db, services), id, turn + 1) {
+        if let Some(right) = self
+            .first
+            .buy_at_founding(world, (db, services), id, turn + 1)
+        {
             events.publish(right);
         }
         id

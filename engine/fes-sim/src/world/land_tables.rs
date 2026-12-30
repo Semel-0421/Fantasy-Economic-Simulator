@@ -50,9 +50,11 @@ impl<'a> LandSource<'a> {
         })
     }
 
-    /// The water routes of the map data, then the land entries over `roads`.
-    pub fn build(&self, roads: &[TileRoad]) -> Result<LandTables, SimError> {
-        let costs = TileCosts::new(self.tiles, roads, self.holders, self.danger, self.config);
+    /// The water routes of the map data, then the land entries over `roads` past the tiles that
+    /// checkpoints watch.
+    pub fn build(&self, roads: &[TileRoad], watched: &[bool]) -> Result<LandTables, SimError> {
+        let ground = (roads, watched);
+        let costs = TileCosts::new(self.tiles, ground, self.holders, self.danger, self.config);
         let entries = EntrySource {
             tiles: self.tiles,
             nodes: self.nodes,
@@ -85,6 +87,7 @@ impl<'a> LandSource<'a> {
         costs.way_with(way, |tile| {
             let factor = self.danger.of(self.holders.region(tile));
             let is_paved = paved.contains(&(tile as u32));
+            let tile = (tile, costs.watched()[tile]);
             is_paved.then(|| rates.on(self.tiles, tile, road, factor))?
         })
     }

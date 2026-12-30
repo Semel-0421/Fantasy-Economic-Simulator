@@ -189,6 +189,7 @@ impl DetailedJob<'_> {
         good: i32,
         units: i32,
     ) -> i64 {
+        self.note_untolled(road, good, i64::from(units));
         let tolls: Vec<_> = self.tolls_by(road, good, i64::from(units)).collect();
         let pay = |(place, due)| self.pay_facility_toll(owner, place, due);
         tolls.into_iter().map(pay).sum()

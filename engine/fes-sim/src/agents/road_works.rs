@@ -2,6 +2,7 @@
 //! and whether loaded works fit the projects and the land.
 #[cfg(test)]
 pub(crate) mod samples;
+use super::buildings;
 use super::development::{DevelopmentState, StateProject};
 use super::places::project_kind;
 use super::NobleState;
@@ -72,25 +73,44 @@ impl RoadPlan {
     }
 }
 
+/// The kind of project by which a state builds such a work; `None` for what no state plans.
+pub fn project_of(work: WorkKind) -> Option<u8> {
+    Some(match work {
+        WorkKind::Farmland => project_kind::FARMLAND,
+        WorkKind::Mine => project_kind::MINE,
+        WorkKind::Harbour => project_kind::HARBOR,
+        WorkKind::Highway => project_kind::HIGHWAY,
+        WorkKind::Road | WorkKind::Paving => project_kind::ROAD,
+        WorkKind::Temple => project_kind::TEMPLE,
+        WorkKind::Wall => project_kind::WALL,
+        WorkKind::Checkpoint => project_kind::CHECKPOINT,
+        WorkKind::Villa | WorkKind::Castle => return None,
+    })
+}
+
 impl StateProject {
     /// The work on the tiles that this project has begun.
     pub fn is_of(&self, work: &Work) -> bool {
-        let kind = match work.kind {
-            WorkKind::Farmland => project_kind::FARMLAND,
-            WorkKind::Mine => project_kind::MINE,
-            WorkKind::Harbour => project_kind::HARBOR,
-            WorkKind::Highway => project_kind::HIGHWAY,
-            WorkKind::Road | WorkKind::Paving => project_kind::ROAD,
-        };
-        self.kind == kind
+        project_of(work.kind) == Some(self.kind)
             && work.holder == WorkHolder::Nation(self.nation)
             && work.tiles == self.tiles
             && (work.kind == WorkKind::Paving) == self.paves
+    }
+
+    /// The building it is a level of; `None` for the older kinds of project.
+    pub fn building(&self) -> Option<WorkKind> {
+        let kinds = [WorkKind::Temple, WorkKind::Wall, WorkKind::Checkpoint];
+        let mut kinds = kinds.into_iter();
+        kinds.find(|&kind| project_of(kind) == Some(self.kind))
     }
 }
 
 /// Loaded works must fit the map, the loaded roads, the levels of the land and the projects.
 pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
+    if !buildings::temple::chests_fit(&ctx.world) {
+        let what = "A chest for the poor stands at no purse.";
+        return Err(SimError::Invalid(what.into()));
+    }
     let Some(ground) = TileGround::of(&ctx.services) else {
         return Ok(());
     };
@@ -100,6 +120,7 @@ pub(crate) fn validate(ctx: &SimContext) -> Result<(), SimError> {
         && levels_fit(works, development)
         && projects_fit(works, development, ground.tiles.terrain.len())
         && houses_fit(works, ctx.world.get::<NobleState>(), ground.nodes)
+        && buildings::fit(works, &ctx.services)
         && sites_fit(works, &ctx.services, &ground);
     fits.then_some(())
         .ok_or_else(|| SimError::Invalid("Saved works do not fit the tiles.".into()))
@@ -131,7 +152,7 @@ fn levels_fit(works: &TileWorks, development: &DevelopmentState) -> bool {
     })
 }
 
-/// A house builds roads and farmland at its place, one work at a time and week by week.
+/// A house builds at its place, one work at a time and week by week.
 fn houses_fit(works: &TileWorks, nobles: &NobleState, nodes: &NodeTable) -> bool {
     let seats: BTreeMap<i32, i32> = nobles
         .houses(nodes)
@@ -142,8 +163,11 @@ fn houses_fit(works: &TileWorks, nobles: &NobleState, nodes: &NodeTable) -> bool
         let WorkHolder::House(house) = work.holder else {
             return true;
         };
+        let is_of_house = |kind: WorkKind| {
+            matches!(kind, WorkKind::Farmland | WorkKind::Paving) || kind.is_building()
+        };
         seats.get(&house) == Some(&work.from)
-            && matches!(work.kind, WorkKind::Farmland | WorkKind::Paving)
+            && is_of_house(work.kind)
             && (work.finished || work.site.is_some() && builders.insert(house))
     })
 }
@@ -153,7 +177,10 @@ fn projects_fit(works: &TileWorks, development: &DevelopmentState, size: usize) 
     let of_state = |work: &Work| matches!(work.holder, WorkHolder::Nation(_));
     let state = |work: &&Work| !work.finished && of_state(work);
     let begun = development.projects.iter().filter(|p| p.done_turn >= 0);
-    let on_map = |p: &StateProject| p.tiles.iter().all(|&tile| (tile as usize) < size);
+    let on_map = |p: &StateProject| {
+        (p.node as usize) < development.land_level.len()
+            && p.tiles.iter().all(|&tile| (tile as usize) < size)
+    };
     begun.clone().count() == works.iter().filter(state).count()
         && begun
             .clone()

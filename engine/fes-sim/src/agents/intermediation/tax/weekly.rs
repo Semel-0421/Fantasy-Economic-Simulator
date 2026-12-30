@@ -23,7 +23,7 @@ use crate::type_map::IntMap;
 use crate::world::{node_currency, NodeTable, WorldState};
 use crate::SimError;
 use fes_core::Fx;
-use fes_data::config::RegionalRules;
+use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
 type Totals = BTreeMap<TaxPeriodKey, i128>;
@@ -33,7 +33,7 @@ pub(crate) fn settle_weekly_company_tax(
     world: &mut WorldState,
     nodes: &NodeTable,
     conversion: &mut Conversion,
-    rules: &RegionalRules,
+    config: &SimulationConfig,
     fork: ForkJoin,
 ) -> Result<(), SimError> {
     retire_closings(world);
@@ -90,7 +90,7 @@ pub(crate) fn settle_weekly_company_tax(
         collect_arrears(world, nodes, conversion)
     });
     world.timed("company_tax/prepay", |world| {
-        fix_parts(world, rules, week, &weekly);
+        fix_parts(world, config, week, &weekly);
         prepay(world, nodes, conversion, week, weekly)
     });
     let table = world.get_mut::<ContractTable>();
@@ -405,7 +405,7 @@ impl CompanyTaxLedger {
 
 /// A quarter pays by the city where the headquarters stand in its first week with books: neither
 /// their move nor a new figure sets its advances apart from its settlement.
-fn fix_parts(world: &mut WorldState, rules: &RegionalRules, week: i32, totals: &Totals) {
+fn fix_parts(world: &mut WorldState, config: &SimulationConfig, week: i32, totals: &Totals) {
     let quarter = week / WEEKS_PER_QUARTER;
     for &period in totals.keys() {
         let key = TaxQuarterKey { quarter, period };
@@ -415,7 +415,7 @@ fn fix_parts(world: &mut WorldState, rules: &RegionalRules, week: i32, totals: &
         };
         let seat = headquarters_in(world, group).filter(|_| !known.contains_key(&key));
         if let Some(seat) = seat {
-            let part = TaxPart::at(world, rules, seat);
+            let part = TaxPart::at(world, config, seat);
             let ledger = &mut world.get_mut::<ContractTable>().company_tax;
             ledger.parts.insert(key, part);
         }

@@ -33,7 +33,9 @@ fn large_map() -> (NodeTable, RouteTable) {
         land: &SettlementLand::new(tiles, &nodes, config),
         danger: &RegionDanger::new(&map, &nodes, config).unwrap(),
     };
-    let tables = source.build(&TileRoads::new(columns).counted()).unwrap();
+    let tables = source
+        .build(&TileRoads::new(columns).counted(), &[])
+        .unwrap();
     (nodes, tables.routes)
 }
 

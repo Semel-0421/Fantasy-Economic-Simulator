@@ -4,7 +4,7 @@ use super::nodes::NodeTable;
 use super::tiles::TileHolders;
 use fes_core::WorldLevel;
 
-/// A road leads into the territory of another region.
+/// A road leads into the territory of another region, or a checkpoint watches the way there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gate {
     /// The node of the region entered: its toll is due.
@@ -23,15 +23,9 @@ impl LastRegion {
         Self(nodes.ancestor_at(node, WorldLevel::Region))
     }
 
-    /// Moves on to `tile`; the gate, if the step is by road into another region. Off the road the
-    /// region changes without one.
-    pub fn step(
-        &mut self,
-        nodes: &NodeTable,
-        holders: &TileHolders,
-        tile: usize,
-        by_road: bool,
-    ) -> Option<Gate> {
+    /// Moves on to `tile`; what its gate asks for, if that is another region. Whether a gate
+    /// stands there, `TileCosts::has_gate` says.
+    pub fn enter(&mut self, nodes: &NodeTable, holders: &TileHolders, tile: usize) -> Option<Gate> {
         let region = holders.region(tile);
         if region < 0 || region == self.0 {
             return None;
@@ -40,7 +34,7 @@ impl LastRegion {
         let nation = |region: i32| nodes.ancestor_at(region, WorldLevel::Nation);
         let left = if last < 0 { -1 } else { nation(last) };
         let leaves = if left == nation(region) { -1 } else { left };
-        by_road.then_some(Gate { region, leaves })
+        Some(Gate { region, leaves })
     }
 }
 
@@ -67,7 +61,7 @@ impl Levy {
     }
 
     /// The toll of a region, on the cargo's value at its core town.
-    fn of_region(nodes: &NodeTable, region: i32) -> Self {
+    pub(super) fn of_region(nodes: &NodeTable, region: i32) -> Self {
         Self {
             toll: Some(region),
             surcharge: None,

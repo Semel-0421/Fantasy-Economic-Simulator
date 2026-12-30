@@ -2,11 +2,13 @@
 //! `PriceUpdateJob`, ported as a plain loop over markets in order.
 use super::consumption::{Books, Scratch, Tally};
 use super::foreign::SupplyDraft;
+use crate::agents::buildings::temple::{chest_of, payable};
 use crate::agents::regional_guilds::names::is_named;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::MarketStore;
 use crate::probe::Counter;
 use crate::seasons::offer::kept_cell;
+use crate::stats::Account;
 use fes_core::Fx;
 use fes_data::money::LEAST_PRICE_PULL;
 use fes_data::SimulationConfig;
@@ -107,18 +109,24 @@ pub fn step(
 /// One served cell in this many is timed (`pricing/serve_own/cell_sampled/*`).
 const CELL_SAMPLE_EVERY: u64 = 16;
 
-/// Reserve only whole units covered by the buyer's remaining coins. The pricing pass holds
-/// exclusive access to both books until settlement.
-fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i64) -> i64 {
-    use crate::stats::Account;
-
+/// Reserve only whole units covered by the buyer's remaining coins; the chest for the poor pays for
+/// none but the `needed` ones. The pricing pass holds exclusive access to both books until
+/// settlement.
+fn buy(
+    b: &mut Books<'_>,
+    buyer_node: usize,
+    (market, cell): (usize, usize),
+    (want, needed): (i64, i64),
+) -> i64 {
     let payer = b.fx.world.household_account_node(buyer_node as i32);
     let buyer = Account::Households(payer);
     let price = i64::from(b.markets.price[cell]);
     if price <= 0 {
         return 0;
     }
-    let funded = want.min(b.cash.cash[payer as usize].max(0) / price);
+    let coins = b.cash.cash[payer as usize];
+    let chest = || chest_of(b.fx.world, payer);
+    let funded = payable(coins, chest, price, (want, needed));
     if funded == 0 {
         return 0;
     }
@@ -152,7 +160,8 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
         };
         let exchange = (from != to).then_some((from, to));
         let units = exchange.map_or(units, |pair| {
-            b.fx.reserve_fill(b.cash, (payer, lot.owner), pair, price, units)
+            let funds = ((funded - taken) * price, b.cash.cash.as_slice());
+            b.fx.reserve_fill(funds, (payer, lot.owner), pair, price, units)
         });
         if units == 0 {
             continue;
@@ -175,6 +184,7 @@ fn buy(b: &mut Books<'_>, buyer_node: usize, market: usize, cell: usize, want: i
             market: market as i32,
             good: b.markets.cell_good[cell],
             quantity: units,
+            needed: (needed - taken).clamp(0, units),
             value,
             named: is_named(b.fx.world, lot.mark),
             exchange,
@@ -274,7 +284,7 @@ impl Reprice {
             }
             b.markets.demand[c] = b.markets.demand[c].saturating_sub(pending).max(0);
             let mark = timed.then(|| b.fx.world.probe().timer());
-            let own = buy(b, market, market, c, i64::from(pending));
+            let own = buy(b, market, (market, c), (i64::from(pending), necessities));
             if let Some(mark) = mark {
                 let probe = b.fx.world.probe();
                 probe.stop("pricing/serve_own/cell_sampled/buy", mark);
@@ -294,8 +304,7 @@ impl Reprice {
         b.necessity_wanted[market] += tally.wanted;
         b.necessity_met[market] += tally.met;
         if inline {
-            b.cash.desired[market] = tally.desired;
-            b.cash.desired_necessity[market] = tally.desired_necessity;
+            tally.note_wish(b.cash, market);
         }
     }
 
@@ -319,9 +328,8 @@ impl Reprice {
             bought += buy(
                 b,
                 short.market,
-                a as usize,
-                cell as usize,
-                short.units - bought,
+                (a as usize, cell as usize),
+                (short.units - bought, short.necessities - bought),
             );
         }
         b.necessity_met[short.market] += bought.min(short.necessities);

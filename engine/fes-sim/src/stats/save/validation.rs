@@ -54,7 +54,8 @@ pub(super) fn validate(
         Account::BankGuarantee(_)
         | Account::PostalTransit(_)
         | Account::HouseholdHoard(_)
-        | Account::PlayerHoard(_) => account.spendable(world).is_some(),
+        | Account::PlayerHoard(_)
+        | Account::PoorChest(_) => account.spendable(world).is_some(),
         Account::CompanyTaxHold(_) => account
             .company_tax_hold_owner(world)
             .is_some_and(|(_, nation)| in_range(nation, banks)),

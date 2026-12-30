@@ -8,6 +8,7 @@ use crate::agents::GroupTable;
 use crate::world::Component;
 use fes_core::io::{DotNetReader, DotNetWriter};
 use fes_core::WorldLevel;
+use fes_data::config::RegionalRules;
 use fes_data::SimulationConfig;
 
 const CASH: i64 = 100_000;
@@ -97,6 +98,7 @@ fn left(due: i64, figure: i32) -> i64 {
         due,
         figure,
         RegionalRules::default().discontent_cut_permille,
+        0,
     )
 }
 

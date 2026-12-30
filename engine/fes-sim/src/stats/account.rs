@@ -53,6 +53,9 @@ pub enum Account {
     HouseholdHoard(i32),
     /// Coins of a continent the player keeps out of circulation.
     PlayerHoard(i32),
+    /// The chest for the poor that the temples of a node keep. It belongs neither to the lord nor to
+    /// the state.
+    PoorChest(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -131,7 +134,8 @@ impl Account {
             | Self::ContractEscrow(_)
             | Self::Genesis
             | Self::CompanyTaxHold(_)
-            | Self::RelocationCash(_) => MoneyClass::Outside,
+            | Self::RelocationCash(_)
+            | Self::PoorChest(_) => MoneyClass::Outside,
         }
     }
 
@@ -167,6 +171,7 @@ impl Account {
             | Self::HouseholdHoard(_)
             | Self::PlayerHoard(_) => Sector::S14,
             Self::Float(_) => Sector::S11,
+            Self::PoorChest(_) => Sector::S15,
         }
     }
 
@@ -174,7 +179,7 @@ impl Account {
     /// Genesis has no geographic location.
     pub fn node(&self, world: &WorldState) -> i32 {
         match *self {
-            Self::Households(node) | Self::HouseholdHoard(node) => {
+            Self::Households(node) | Self::HouseholdHoard(node) | Self::PoorChest(node) => {
                 world.household_account_node(node)
             }
             Self::Noble(node) => node,
@@ -254,6 +259,7 @@ impl Account {
         match self {
             Self::Households(node) => Self::Households(world.household_account_node(node)),
             Self::HouseholdHoard(node) => Self::HouseholdHoard(world.household_account_node(node)),
+            Self::PoorChest(node) => Self::PoorChest(world.household_account_node(node)),
             _ => self,
         }
     }
@@ -289,7 +295,9 @@ impl Account {
                 let nation = postal.iter().position(|&bank| bank == n)?;
                 world.try_get::<MoneyOrders>()?.transit.get(nation)
             }
-            Self::HouseholdHoard(_) | Self::PlayerHoard(_) => return self.hoarded(world),
+            Self::HouseholdHoard(_) | Self::PlayerHoard(_) | Self::PoorChest(_) => {
+                return self.laid_by(world)
+            }
             Self::BankTerm(n) => world.try_get::<TermBuckets>()?.coins.get(id(n)?),
             Self::BankFund(n) => world.try_get::<FundTable>()?.coins.get(id(n)?),
             Self::CompanyTaxHold(id) => {
@@ -318,14 +326,18 @@ impl Account {
         .copied()
     }
 
-    /// The coins in a hoard account.
-    fn hoarded(self, world: &WorldState) -> Option<i64> {
+    /// The coins in a hoard or a chest for the poor.
+    fn laid_by(self, world: &WorldState) -> Option<i64> {
         let (balance, holder) = match self {
             Self::HouseholdHoard(node) => (
                 &world.try_get::<HouseholdHoards>()?.hoards.balance,
                 world.household_account_node(node),
             ),
             Self::PlayerHoard(c) => (&world.try_get::<PlayerHoards>()?.hoards.balance, c),
+            Self::PoorChest(node) => (
+                &world.try_get::<BuildingState>()?.chest,
+                world.household_account_node(node),
+            ),
             _ => return None,
         };
         balance.get(usize::try_from(holder).ok()?).copied()
@@ -358,6 +370,13 @@ impl Account {
         let player = player.map_or(&[][..], |h| &h.hoards.balance);
         indexed(households, Self::HouseholdHoard)
             .chain(indexed(player, Self::PlayerHoard))
+            .filter(|&(_, coins)| coins != 0)
+    }
+
+    /// The chests for the poor that are not empty.
+    pub(crate) fn chest_balances(world: &WorldState) -> impl Iterator<Item = (Self, i64)> + '_ {
+        let state = world.try_get::<BuildingState>();
+        indexed(state.map_or(&[], |state| &state.chest), Self::PoorChest)
             .filter(|&(_, coins)| coins != 0)
     }
 
@@ -399,6 +418,7 @@ impl Account {
             .chain(indexed(&bank.national_custody, Self::NationalCustody))
             .chain(Self::fiscal_balances(world))
             .chain(Self::hoard_balances(world))
+            .chain(Self::chest_balances(world))
             .chain(
                 indexed(
                     world.try_get::<CustodyTable>().map_or(&[], |t| &t.vault),

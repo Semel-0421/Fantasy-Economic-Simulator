@@ -1,5 +1,6 @@
 //! Who holds each fief (C# `Nobles.cs`, `agents.nobles`, version 1). The map decides the holders,
 //! so only money and contracts are saved.
+use super::buildings::wall::count_tax;
 use super::columns::read_len;
 use super::discontent::collected_at;
 use super::local_rule::relief::share_at;
@@ -167,6 +168,14 @@ impl NobleState {
         seat.map(|city| city as i32)
     }
 
+    /// The house that holds a place, and with it what houses built there; -1 for nobody.
+    pub fn house_at(&self, nodes: &NodeTable, place: i32) -> i32 {
+        match nodes.level_of(place) {
+            WorldLevel::City => self.city_holder[place as usize],
+            _ => place,
+        }
+    }
+
     /// Every node with a house of its own: a king's city has none.
     pub fn houses<'a>(&'a self, nodes: &'a NodeTable) -> impl Iterator<Item = i32> + 'a {
         (0..self.cash.len() as i32).filter(|&n| match nodes.level_of(n) {
@@ -219,12 +228,12 @@ pub fn collect_tax(
     let config = &services.database.config;
     let amount = collected_at(world, services, node, due);
     let mut rest = amount;
-    let mut paid = 0;
+    let (mut paid, mut to_seat) = (0, 0);
     let shares = world
         .get::<NobleState>()
         .tax_shares(nodes, config, node, amount);
     // The house of the place itself may forgo a part of its share; nobody else gets less.
-    let seat = 1 + usize::from(nodes.level_of(node) == WorldLevel::Village);
+    let seat = seat_share(nodes, node);
     for (i, (house, share)) in shares.into_iter().enumerate() {
         if house >= 0 {
             let due = if i == seat {
@@ -232,17 +241,21 @@ pub fn collect_tax(
             } else {
                 share
             };
-            paid += transfer(world, payer, Account::Noble(house), due, TransferKind::Tax);
+            let got = transfer(world, payer, Account::Noble(house), due, TransferKind::Tax);
+            to_seat += if i == seat { got } else { 0 };
+            paid += got;
             rest -= share;
         }
     }
-    paid + transfer(
-        world,
-        payer,
-        state_account(nodes, banks, node),
-        rest,
-        TransferKind::Tax,
-    )
+    let state = state_account(nodes, banks, node);
+    let to_state = transfer(world, payer, state, rest, TransferKind::Tax);
+    count_tax(world, node, to_state, to_seat);
+    paid + to_state
+}
+
+/// Which of the shares of a tax goes to the house of the place itself.
+fn seat_share(nodes: &NodeTable, node: i32) -> usize {
+    1 + usize::from(nodes.level_of(node) == WorldLevel::Village)
 }
 
 pub(crate) fn collect_allotted_tax(
@@ -259,23 +272,22 @@ pub(crate) fn collect_allotted_tax(
         .get::<NobleState>()
         .allotted_tax_shares(nodes, node, amount, state_permille);
     let state = amount - shares.iter().map(|(_, share)| *share).sum::<i64>();
-    let mut paid = transfer(
-        world,
-        payer,
-        state_account(nodes, banks, node),
-        state,
-        TransferKind::Tax,
-    );
-    for (house, share) in shares.into_iter().filter(|&(_, share)| share > 0) {
-        paid += transfer(
-            world,
-            payer,
-            Account::Noble(house),
-            share,
-            TransferKind::Tax,
-        );
+    let treasury = state_account(nodes, banks, node);
+    let to_state = transfer(world, payer, treasury, state, TransferKind::Tax);
+    let mut to_houses = [0; 3];
+    for (got, (house, share)) in to_houses.iter_mut().zip(shares) {
+        if share > 0 {
+            *got = transfer(
+                world,
+                payer,
+                Account::Noble(house),
+                share,
+                TransferKind::Tax,
+            );
+        }
     }
-    paid
+    count_tax(world, node, to_state, to_houses[seat_share(nodes, node)]);
+    to_state + to_houses.iter().sum::<i64>()
 }
 
 /// A lord failed to pay the protection owed, so the vassal withholds aid for a year (C#

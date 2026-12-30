@@ -96,6 +96,8 @@ event_records! {
     BankRecapitalised => crate::agents::private_banks::resolution::BankRecapitalised,
     BondDefaulted => crate::agents::credit_system::BondDefaulted,
     BondTraded => crate::commands::bonds::BondTraded,
+    BuildingFinished => crate::agents::buildings::BuildingFinished,
+    BuildingLost => crate::agents::buildings::BuildingLost,
     CargoMoved => crate::commands::trade::CargoMoved,
     CoinsExchanged => crate::commands::bank::CoinsExchanged,
     CollateralSeized => crate::agents::bank_system::CollateralSeized,

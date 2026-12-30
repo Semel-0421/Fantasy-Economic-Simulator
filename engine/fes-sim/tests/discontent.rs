@@ -291,7 +291,7 @@ fn a_wrong_figure_is_refused() {
 
 #[test]
 fn the_settlement_shows_the_figure_and_its_causes() {
-    assert_eq!(collected(1_000, 410, 500), 795);
+    assert_eq!(collected(1_000, 410, 500, 0), 795);
     let mut land = Land::new();
     land.as_in_the_spec();
     land.set_figure(WEST, 410);

@@ -2,6 +2,7 @@
 //! `production.forecast_enabled`, the share of capacity makers selling at each market plan to run
 //! at. Households' wants are carried up the chain through the inputs and aids of the makers they
 //! set running; makers serve their own market first, then what the nation's other markets lack.
+use super::buildings::temple::{chest_of, payable};
 use super::eras::TradeState;
 use super::facilities::closing::is_closing;
 use super::facilities::{FacilityTable, OWNER_PLAYER};
@@ -706,6 +707,44 @@ pub(crate) fn weekly_wish(
 }
 
 /// This week's consumption of household-owned title and remaining market order, in units.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Order {
+    owned: i64,
+    units: i64,
+    /// This week's luxuries among the units, and all their necessities.
+    luxury: i64,
+    needed: i64,
+}
+
+impl Order {
+    /// What the budgets leave of the week's necessities and luxuries comes to what is still pending.
+    fn new(
+        cash: &HouseholdCash,
+        cell: usize,
+        owned: i64,
+        (necessities, luxuries): (i64, i64),
+    ) -> Self {
+        let pending = |units: &[i32]| i64::from(units[cell]);
+        let due = (necessities + luxuries).saturating_add(pending(&cash.pending_units));
+        let units = i64::from(MarketStore::clamp_to_non_negative_int(due));
+        Self {
+            owned,
+            units,
+            luxury: luxuries,
+            needed: units.min(necessities + pending(&cash.pending_necessity)),
+        }
+    }
+
+    /// What is left to buy elsewhere after `taken` units; the necessities come first.
+    fn short(self, taken: i64) -> Self {
+        Self {
+            units: self.units - taken,
+            needed: (self.needed - taken).max(0),
+            ..Self::default()
+        }
+    }
+}
+
 fn weekly_order(
     world: &WorldState,
     shelf: &ShelfView,
@@ -713,7 +752,7 @@ fn weekly_order(
     node: usize,
     cell: usize,
     buyer: Account,
-) -> (i64, i64, i64) {
+) -> Order {
     let cash = world.get::<HouseholdCash>();
     let config = &services.database.config;
     let wish = weekly_wish(world, services, node, cell);
@@ -729,18 +768,14 @@ fn weekly_order(
             node,
             config.household_budget_weeks,
             config.household_alms_share.raw(),
+            chest_of(world, node as i32),
         ),
     );
     let luxuries = Fx::mul_int_raw(
         luxury,
         cash.luxury_budget_factor(node, config.household_budget_weeks),
     );
-    let due = (necessities + luxuries).saturating_add(i64::from(cash.pending_units[cell]));
-    (
-        owned,
-        i64::from(MarketStore::clamp_to_non_negative_int(due)),
-        luxuries,
-    )
+    Order::new(cash, cell, owned, (necessities, luxuries))
 }
 
 fn allocate_shelf(
@@ -809,7 +844,7 @@ pub(crate) fn retail_queue_at(
             continue;
         };
         let payer = world.household_account_node(node);
-        let (owned, order, luxury) = weekly_order(
+        let order = weekly_order(
             world,
             shelf,
             services,
@@ -817,21 +852,21 @@ pub(crate) fn retail_queue_at(
             own,
             Account::Households(payer),
         );
-        let short = service.serve(own, payer, order, owned, luxury);
-        if short > 0 && node != target {
+        let short = service.serve(own, payer, order);
+        if short.units > 0 && node != target {
             shorts.push((node, payer, short));
         }
     }
     for (node, payer, mut short) in shorts {
         let mut ancestor = nodes.parent[node as usize];
-        while short > 0 {
+        while short.units > 0 {
             let at = if is_due(nodes.level_of(ancestor)) && roads.cost(node, ancestor).is_some() {
                 markets.try_find_cell(ancestor as usize, good)
             } else {
                 None
             };
             if let Some(at) = at {
-                short = service.serve(at, payer, short, 0, 0);
+                short = service.serve(at, payer, short);
             }
             if ancestor == target {
                 break;
@@ -858,10 +893,11 @@ struct RetailService<'a> {
 }
 
 impl RetailService<'_> {
-    fn serve(&mut self, at: usize, payer: i32, want: i64, owned: i64, luxury: i64) -> i64 {
+    /// What the shelf at `at` leaves of an order.
+    fn serve(&mut self, at: usize, payer: i32, order: Order) -> Order {
         let price = i64::from(self.markets.price[at]);
         if price <= 0 {
-            return want;
+            return order.short(0);
         }
         let buyer = Account::Households(payer);
         let currency = self.nodes.continent[self.target as usize];
@@ -874,20 +910,21 @@ impl RetailService<'_> {
         let wallet = self
             .wallets
             .entry(payer)
-            .or_insert_with(|| self.world.get::<HouseholdCash>().cash[payer as usize].max(0));
-        let funded = want.min(*wallet / price);
-        let mut left = allocate_shelf(shelf, buyer, funded, owned);
+            .or_insert_with(|| self.world.get::<HouseholdCash>().cash[payer as usize]);
+        let chest = || chest_of(self.world, payer);
+        let funded = payable(*wallet, chest, price, (order.units, order.needed));
+        let mut left = allocate_shelf(shelf, buyer, funded, order.owned);
         if at == self.cell {
             self.units += funded;
             if payer == self.target {
-                self.taxed += (funded - (want - luxury)).max(0);
+                self.taxed += (funded - (order.units - order.luxury)).max(0);
             }
             self.room += left;
             left = 0;
         }
         let taken = funded - left;
         *wallet -= price * taken;
-        want - taken
+        order.short(taken)
     }
 
     fn finish(self) -> RetailQueue {

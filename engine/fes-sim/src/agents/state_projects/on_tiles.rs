@@ -1,13 +1,14 @@
-//! The five state projects on tiles (tile territory, spec 7.7). In a set whose tiles hold no roads
+//! The state projects on tiles (tile territory, spec 7.7). In a set whose tiles hold no roads
 //! a project has no tile and none of this does anything.
 use super::*;
+use crate::agents::buildings::BuildingFinished;
 use crate::agents::sites::{can_supply, open_site};
 use crate::world::{SettlementLand, TileRoads, WorkHolder};
 use fes_data::{RoadGrade, TileTerrain};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The tiles of one nation without a settlement, farmland or mine, by the place whose land they
-/// are. In a place the tiles of a region come before the crown waste, the nearest first.
+/// The tiles of one nation without a settlement or a work that takes its tile, by the place whose
+/// land they are. In a place the tiles of a region come before the crown waste, the nearest first.
 pub(crate) struct FreeLand<'a> {
     ground: TileGround<'a>,
     db: &'a GameDatabase,
@@ -25,8 +26,10 @@ impl<'a> FreeLand<'a> {
         let land = services.get::<SettlementLand>();
         let holder = ground.banks.nation_node(ground.nodes, nation);
         let works = world.get::<TileWorks>().iter();
-        let works = works.filter(|w| w.kind.is_on_land()).flat_map(|w| &w.tiles);
-        let on_land = |p: &&StateProject| matches!(p.kind, kind::FARMLAND | kind::MINE);
+        let works = works.filter(|w| w.kind.takes_a_tile());
+        let works = works.flat_map(|w| &w.tiles);
+        let on_land =
+            |p: &&StateProject| matches!(p.kind, kind::FARMLAND | kind::MINE | kind::CHECKPOINT);
         let projects = &world.get::<DevelopmentState>().projects;
         let planned = projects.iter().filter(on_land);
         let taken: BTreeSet<u32> = works
@@ -57,6 +60,10 @@ impl<'a> FreeLand<'a> {
             db: &services.database,
             by_place,
         })
+    }
+
+    pub fn tiles(&self) -> impl Iterator<Item = u32> + '_ {
+        self.by_place.values().flatten().copied()
     }
 
     /// The tile that a facility of this type takes; `None` when none fits. Without tiles, no tile.
@@ -141,7 +148,10 @@ impl Planner<'_> {
             kind::FARMLAND => WorkKind::Farmland,
             kind::MINE => WorkKind::Mine,
             kind::HARBOR => WorkKind::Harbour,
-            _ => self.plan_of(p).map_or(WorkKind::Paving, |plan| plan.kind),
+            _ => {
+                let way = || self.plan_of(p).map_or(WorkKind::Paving, |plan| plan.kind);
+                p.building().unwrap_or_else(way)
+            }
         };
         let ends = (p.node, if p.to < 0 { p.node } else { p.to });
         let holder = WorkHolder::Nation(p.nation);
@@ -176,6 +186,10 @@ impl Planner<'_> {
             if let Some(at) = works.find_begun(|work| p.is_of(work)) {
                 works.finish(at, roads);
             }
+        }
+        if let Some(kind) = p.building() {
+            let (kind, place, turn) = (kind as u8, p.node, self.turn);
+            self.events.publish(BuildingFinished { kind, place, turn });
         }
     }
 

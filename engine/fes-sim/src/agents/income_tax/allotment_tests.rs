@@ -1,4 +1,5 @@
 use super::*;
+use crate::agents::buildings::BuildingState;
 use crate::agents::facilities::OWNER_PLAYER;
 use crate::agents::nobles::NobleState;
 use crate::clock::WEEKS_PER_YEAR;
@@ -81,6 +82,9 @@ fn annual_postings(
     if early {
         assert_eq!(close_annual_tax_window(ctx, actor), 13);
         assert_eq!(close_annual_tax_window(ctx, actor), 0);
+        let (books, n) = (ctx.world.get::<BuildingState>(), node as usize);
+        let booked = (books.state_tax_year[n], books.house_tax_year[n]);
+        assert_eq!(booked, (2, 3), "the treasury and the village's own house");
     } else {
         ctx.world.get_mut::<SimClock>().turn = WEEKS_PER_YEAR;
         assert_eq!(

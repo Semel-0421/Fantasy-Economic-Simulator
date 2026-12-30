@@ -849,11 +849,24 @@ impl DetailedJob<'_> {
         units: i64,
     ) -> impl Iterator<Item = (i32, i64)> + '_ {
         let levies = self.p.routes.levies(u(route));
-        levies.filter_map(move |levy| {
-            let rate = self.levy_rate(&levy, good);
-            let value = units * self.levy_price(&levy, good).filter(|_| rate != 0)?;
-            Some((levy.market, Fx::mul_int_clamped(value, rate)))
-        })
+        levies.filter_map(move |levy| Some((levy.market, self.levy_on(&levy, good, units)?)))
+    }
+
+    /// What a levy takes of `units` of the good.
+    fn levy_on(&self, levy: &Levy, good: i32, units: i64) -> Option<i64> {
+        let rate = self.levy_rate(levy, good);
+        let value = units * self.levy_price(levy, good).filter(|_| rate != 0)?;
+        Some(Fx::mul_int_clamped(value, rate))
+    }
+
+    /// Counts what `units` of the good would owe where a route they leave by has no gate.
+    pub(super) fn note_untolled(&mut self, route: i32, good: i32, units: i64) {
+        let routes = self.p.routes;
+        for (tile, levy) in routes.untolled(u(route)) {
+            if let Some(coins) = self.levy_on(levy, good, units) {
+                self.s.tolls_taken.miss(*tile, coins);
+            }
+        }
     }
 
     /// The sum of the levies when the goods are worth `at_end` at the end of the route and

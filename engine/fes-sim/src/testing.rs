@@ -4,6 +4,7 @@ use fes_data::database::GameDatabase;
 
 pub mod company_tax;
 pub mod eras;
+pub mod households;
 pub mod merchant_exits;
 pub mod names;
 pub mod requests;

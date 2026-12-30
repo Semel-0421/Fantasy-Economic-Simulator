@@ -3,6 +3,7 @@
 use super::{covers_keep, keep_ruled, neighbours, roads_between, tax_years, toward_mean};
 use super::{LocalRule, Roads};
 use crate::agents::asset_prices::Refs;
+use crate::agents::buildings::checkpoint::count_untolled;
 use crate::agents::discontent;
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
@@ -266,26 +267,37 @@ fn pay_parts(ctx: &mut SimContext) {
     }
 }
 
-/// What places took in tolls while a job held the purses of the world. A toll paid late counts for
-/// no place.
+/// What places took in tolls while a job held the purses of the world, and what they missed. A toll
+/// paid late counts for no place.
 #[derive(Default)]
-pub struct TollsTaken(Vec<(i32, i64)>);
+pub struct TollsTaken {
+    taken: Vec<(i32, i64)>,
+    /// By the tile where cargo came in without a gate.
+    untolled: Vec<(u32, i64)>,
+}
 
 impl TollsTaken {
     pub(crate) fn add(&mut self, place: i32, coins: i64) {
-        self.0.push((place, coins));
+        self.taken.push((place, coins));
+    }
+
+    pub(crate) fn miss(&mut self, tile: u32, coins: i64) {
+        self.untolled.push((tile, coins));
     }
 
     pub(crate) fn settle(self, world: &mut WorldState) {
         if let Some(rule) = world.try_get_mut::<LocalRule>() {
-            super::add(&mut rule.toll_week, self.0);
+            super::add(&mut rule.toll_week, self.taken);
         }
+        count_untolled(world, self.untolled);
     }
 }
 
 /// Counts a toll just paid to the state of `place`.
 pub(crate) fn count_toll(world: &mut WorldState, place: i32, coins: i64) {
-    TollsTaken(vec![(place, coins)]).settle(world);
+    if let Some(rule) = world.try_get_mut::<LocalRule>() {
+        super::add(&mut rule.toll_week, [(place, coins)]);
+    }
 }
 
 /// Sets the rates the roads charge: the map's, by the nation's step and the lord's.

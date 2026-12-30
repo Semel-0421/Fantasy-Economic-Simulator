@@ -14,6 +14,10 @@ pub mod project_kind {
     pub const HARBOR: u8 = 2;
     pub const HIGHWAY: u8 = 3;
     pub const ROAD: u8 = 4;
+    pub const TEMPLE: u8 = 5;
+    pub const WALL: u8 = 6;
+    pub const CHECKPOINT: u8 = 7;
+    pub const COUNT: usize = 8;
 }
 
 /// Whether anything can be built at a node: a class has no land of its own (DEC-105).

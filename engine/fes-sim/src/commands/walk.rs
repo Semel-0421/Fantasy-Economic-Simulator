@@ -4,6 +4,7 @@ pub(crate) mod week;
 
 use super::support::{fail_code, local_continent, player};
 use super::travel::pay_makers;
+use crate::agents::buildings::checkpoint::count_untolled;
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::local_rule::toll::count_toll;
 use crate::agents::money_ledger::state_account;
@@ -190,6 +191,7 @@ pub(crate) fn pay_bill(ctx: &mut SimContext, bill: &Bill) {
     let (node, turn) = (player(ctx).node, ctx.turn());
     let currency = ctx.services.get::<NodeTable>().continent[node as usize];
     pay_makers(ctx, &bill.makers, currency);
+    count_untolled(&mut ctx.world, bill.untolled.iter().copied());
     let nodes = ctx.services.get::<NodeTable>();
     let banks = ctx.services.get::<NodeBanks>();
     transfer(

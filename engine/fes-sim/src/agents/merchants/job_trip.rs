@@ -147,6 +147,15 @@ impl DetailedJob<'_> {
         }
     }
 
+    /// `note_untolled` for the collected rows.
+    fn note_untolled_load(&mut self, route: i32) {
+        for at in 0..self.x.rows.len() {
+            let row = u(self.x.rows[at]);
+            let units = i64::from(self.s.cargo_quantity[row]);
+            self.note_untolled(route, self.s.cargo_good[row], units);
+        }
+    }
+
     fn pay_trip_tolls(&mut self, a: usize, due: BTreeMap<i32, i64>, kind: TransferKind) -> i64 {
         let pay = |(place, due)| self.pay_toll(a, place, self.state_account(place), due, kind);
         due.into_iter().map(pay).sum()
@@ -183,6 +192,7 @@ impl DetailedJob<'_> {
     fn depart_with_owner(&mut self, a: usize, node: i32, route: i32, facility: Option<Account>) {
         let destination = self.p.route_to[u(route)];
         self.collect_rows(a);
+        self.note_untolled_load(route);
         let c = self.trip_charges(a, route);
         let route_kind = self.transport_kind(a, TransferKind::Fee, TransferKind::RouteFee);
         let toll_kind = self.transport_kind(a, TransferKind::RoadToll, TransferKind::ShipperToll);

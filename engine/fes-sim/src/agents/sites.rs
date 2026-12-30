@@ -40,19 +40,19 @@ pub struct WorkGivenUp {
 
 /// What a work takes: at the price and weeks it was begun at, or those of today.
 pub fn bill(db: &GameDatabase, work: &Work) -> Bill {
-    let config = &db.config;
+    let (config, def) = (&db.config, db.buildings.get(work.kind.key()));
     let (price, weeks) = match (&work.site, work.holder) {
         (Some(site), _) => (site.price, site.weeks),
-        (None, WorkHolder::Player) => (
-            work.kind.price(config, work.tiles.len()),
-            config.road_build_weeks,
-        ),
-        (None, _) => (
-            work.kind.price(config, work.tiles.len()),
-            config.state_project_weeks,
-        ),
+        _ if work.kind.is_building() => (def.price, def.weeks),
+        (None, holder) => {
+            let weeks = match holder {
+                WorkHolder::Player => config.road_build_weeks,
+                _ => config.state_project_weeks,
+            };
+            (work.kind.price(config, work.tiles.len()), weeks)
+        }
     };
-    bill_of(db, db.buildings.get(work.kind.key()), price, weeks)
+    bill_of(db, def, price, weeks)
 }
 
 /// Begins a work that is paid week by week.

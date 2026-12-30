@@ -15,6 +15,7 @@ use fes_sim::agents::local_rule::works::saving_share;
 use fes_sim::agents::local_rule::{keep, LocalRule, LocalRuleSystem};
 use fes_sim::agents::splendour::{figure, Host, Splendour};
 use fes_sim::agents::{BankState, NobleState};
+use fes_sim::stats::Account;
 use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeTable, TileRoads, TileWorks, WorkHolder, WorkKind};
 use fes_sim::Simulation;
@@ -227,7 +228,13 @@ fn help_for_the_state_comes_first() {
         let aside = manor.review(10_000);
         manor.invest();
         let offers = manor.sim.context().services.get::<BondOffers>();
-        (aside, offers.nobles_state[manor.house as usize])
+        let offered = offers.nobles_state[manor.house as usize];
+        // Who copies others lends at once.
+        let loans = &manor.sim.world().get::<LocalRule>().loans;
+        let own = loans
+            .iter()
+            .filter(|loan| loan.lender == Account::Noble(manor.house));
+        (aside, offered + own.map(|loan| loan.principal).sum::<i64>())
     };
     let of = |mut manor: Manor, lacks| year(&mut manor, lacks);
     assert_eq!(of(Manor::new(EXTRACTOR), 0), (4_000, 0));

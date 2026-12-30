@@ -3,6 +3,7 @@
 //! A company without an entry has no owner and is older than the world in play, or the state's gift.
 mod book;
 pub(crate) mod freeze;
+pub(crate) mod money;
 pub(crate) mod week;
 
 pub(crate) use book::companies_are_sound;

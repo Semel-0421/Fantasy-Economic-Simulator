@@ -1,20 +1,32 @@
 //! What a founded company keeps back, pays its owners and builds (founding design NC4, NC9, NC10).
 use crate::common::companies::{add_workshop, families, plant, Plant, STANDINGS};
+use crate::common::credibility::{add_player_bond, records_since};
 use crate::common::eras::fund;
 use crate::common::metals::set_turn;
-use crate::common::{bank_kit, build_sample, coin_gap};
+use crate::common::{assert_saved_and_loaded, bank_kit, build_sample, coin_gap};
 use fes_core::Fx;
 use fes_sim::agents::asset_markets::AssetMarketSystem;
 use fes_sim::agents::asset_prices::households_holder;
 use fes_sim::agents::bond_desk::offers_of;
+use fes_sim::agents::companies::Member;
 use fes_sim::agents::credit::BondOffers;
 use fes_sim::agents::credit_system::CreditSystem;
-use fes_sim::agents::groups::KIND_COMPANY;
-use fes_sim::agents::{AssetMarkets, FacilityTable, GroupTable, ShareTable};
+use fes_sim::agents::groups::{KIND_COMPANY, KIND_MERCHANT_ESTATE};
+use fes_sim::agents::income_tax::IncomeTaxSystem;
+use fes_sim::agents::intermediation::partnership::Liability::Limited;
+use fes_sim::agents::intermediation::{Debt, DebtKind};
+use fes_sim::agents::production::upkeep::pass_on_dividends;
+use fes_sim::agents::research::RoyaltyYear;
+use fes_sim::agents::{
+    AssetMarkets, BondTable, ContractTable, FacilityTable, GroupTable, ShareTable,
+};
 use fes_sim::economy::national_credibility::keep_level;
-use fes_sim::testing::companies::stand;
+use fes_sim::stats::{Account, TransferKind};
+use fes_sim::testing::companies::{entry_mut, stand};
+use fes_sim::testing::eras::book_royalties;
 use fes_sim::testing::run_alone;
-use fes_sim::Simulation;
+use fes_sim::world::{node_currency, NodeBanks, NodeTable};
+use fes_sim::{Simulation, WorldState};
 
 /// What a family starts with here, and an opening company.
 const KEPT: i64 = 100_000;
@@ -112,4 +124,226 @@ fn a_company_behind_or_stopped_keeps_nothing_back() {
         kept_and_offered(&sim, group).0
     });
     assert_eq!(kept, [2 * KEPT, 0, 0, 0]);
+}
+
+/// What the owners of a founded company get of the coins that reached it (NC9).
+struct Owned {
+    sim: Simulation,
+    company: i32,
+    seat: i32,
+}
+
+impl Owned {
+    /// A company with `coins` in the town of a family; its members by `(holder, stake)`.
+    fn by(coins: i64, members: impl Fn(&Simulation, i32) -> Vec<(Account, i64)>) -> Self {
+        let mut sim = build_sample(&[]);
+        let family = families(&sim).next().expect("a family");
+        let seat = sim.world().get::<GroupTable>().node[family as usize];
+        let members = members(&sim, family).into_iter();
+        let plan = Plant {
+            members: members
+                .map(|(holder, stake)| (holder, stake, Limited))
+                .collect(),
+            ..Plant::default()
+        };
+        let company = plant(&mut sim, seat, plan);
+        fund(&mut sim, company as usize, coins);
+        Self { sim, company, seat }
+    }
+
+    fn by_family(coins: i64) -> Self {
+        Self::by(coins, |_, family| vec![(Account::Group(family), 1)])
+    }
+
+    fn world(&mut self) -> &mut WorldState {
+        &mut self.sim.context_mut().world
+    }
+
+    /// `coins` have reached the company; who is paid what for it. No coin is lost.
+    fn receive(&mut self, coins: i64) -> Vec<(Account, Account, i64)> {
+        let (gap, first) = (
+            coin_gap(&self.sim),
+            self.sim.world().journal.records().len(),
+        );
+        let ctx = self.sim.context_mut();
+        let mut dividends = vec![0; ctx.world.get::<GroupTable>().count()];
+        dividends[self.company as usize] = coins;
+        let services = &ctx.services;
+        let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+        pass_on_dividends(&mut ctx.world, nodes, banks, &services.database, &dividends);
+        assert_eq!(coin_gap(&self.sim), gap);
+        assert_saved_and_loaded(&self.sim);
+        let paid = records_since(&self.sim, first).into_iter();
+        paid.map(|(from, to, coins, kind)| {
+            assert_eq!(kind, TransferKind::Dividend);
+            (from, to, coins)
+        })
+        .collect()
+    }
+
+    /// The player holds a bond of the company with `interest` unpaid, on which it pays `face`.
+    fn owe_bond(&mut self, face: i64, interest: i64) -> usize {
+        let row = add_player_bond(&mut self.sim, self.company, face);
+        self.world().get_mut::<BondTable>().interest[row] = interest;
+        row
+    }
+
+    fn owe_tax(&mut self) {
+        let nodes = self.sim.context().services.get::<NodeTable>();
+        let currency = node_currency(nodes, self.seat);
+        let debt = Debt {
+            debtor: Account::Group(self.company),
+            creditor: Account::BankReserve(0),
+            currency,
+            kind: DebtKind::Tax,
+            accrual_turn: self.sim.turn(),
+            row: None,
+            outstanding: 1,
+        };
+        let table = self.world().get_mut::<ContractTable>();
+        table.intermediation.debts.push(debt);
+    }
+}
+
+#[test]
+fn the_payout_leaves_what_the_bonds_need_this_week() {
+    for (coins, paid) in [(500, 50), (60, 20), (41, 1), (40, 0), (30, 0)] {
+        let mut owned = Owned::by_family(coins);
+        let row = owned.owe_bond(10, 30);
+        owned.receive(100);
+        assert_eq!(cash(&owned.sim, owned.company), coins - paid);
+        run_alone(&mut CreditSystem::default(), owned.sim.context_mut()).expect("a run");
+        let bonds = owned.sim.world().get::<BondTable>();
+        let is_served = !bonds.issuer.contains(&owned.company);
+        assert_eq!(is_served, coins >= 40, "{coins}");
+        assert_eq!(
+            bonds.behind_weeks.get(row).is_some_and(|&weeks| weeks > 0),
+            !is_served
+        );
+    }
+}
+
+#[test]
+fn outside_holders_come_first_and_half_of_the_rest_goes_on() {
+    let mut owned = Owned::by_family(0);
+    let (seat, company) = (owned.seat, owned.company);
+    let shop = add_workshop(&mut owned.sim, seat, company, "mill");
+    let services = &owned.sim.context().services;
+    let nation = services
+        .get::<NodeBanks>()
+        .nation_of(services.get::<NodeTable>(), seat);
+    let world = owned.world();
+    let shares = world.get_mut::<ShareTable>();
+    shares.add(shop as i32, households_holder(nation), 49);
+    world.get_mut::<FacilityTable>().cash[shop] = 10_000_000;
+    let gap = coin_gap(&owned.sim);
+    owned.sim.step().expect("a week");
+    assert_eq!(coin_gap(&owned.sim), gap);
+    let dividends = records_since(&owned.sim, 0).into_iter();
+    let dividends: Vec<_> = dividends
+        .filter(|record| record.3 == TransferKind::Dividend)
+        .collect();
+    let sum = |from: Account, to: fn(Account) -> bool| -> i64 {
+        let own = dividends.iter().filter(|r| r.0 == from && to(r.1));
+        own.map(|record| record.2).sum()
+    };
+    let row = Account::Group(company);
+    let received = sum(Account::Facility(shop as i32), |_| true);
+    let outside = sum(row, |to| !matches!(to, Account::Group(_)));
+    assert!(received > 1_000);
+    assert_eq!(outside, received * 49 / 100);
+    let to_member = sum(row, |to| matches!(to, Account::Group(_)));
+    let config = &owned.sim.context().services.database.config;
+    let half = config.group_payout_share.mul_int(received - outside);
+    assert_eq!(to_member, half);
+}
+
+#[test]
+fn a_family_passes_on_its_part_and_an_estate_does_not() {
+    let mut owned = Owned::by(500, |_, _| Vec::new());
+    let (seat, company) = (owned.seat, owned.company);
+    let family = Account::Group(families(&owned.sim).next().expect("a family"));
+    let (house, homes) = (Account::Noble(seat), Account::Households(seat));
+    let groups = owned.world().get_mut::<GroupTable>();
+    let estate = Account::Group(groups.add(KIND_MERCHANT_ESTATE, seat, -1, 0, false));
+    let members = [(family, 300), (estate, 100), (house, 200)];
+    entry_mut(owned.world(), company).members = members
+        .map(|(holder, stake)| Member {
+            holder,
+            stake,
+            base: 0,
+            liability: Limited,
+            estate_since: -1,
+        })
+        .to_vec();
+    let row = Account::Group(company);
+    let paid = owned.receive(206);
+    // 103 by 300, 100 and 200: the rest goes to the largest remainders.
+    let expected = [
+        (row, family, 52),
+        (family, homes, 26),
+        (row, estate, 17),
+        (row, house, 34),
+    ];
+    assert_eq!(paid, expected);
+}
+
+#[test]
+fn nothing_is_paid_while_a_debt_is_behind_or_tax_is_owed() {
+    for (standing, pays) in STANDINGS.into_iter().zip([true, false, false, false]) {
+        let mut owned = Owned::by_family(500);
+        let company = owned.company;
+        stand(owned.world(), company, standing);
+        assert_eq!(!owned.receive(100).is_empty(), pays, "{standing:?}");
+    }
+    let mut owned = Owned::by_family(500);
+    owned.owe_tax();
+    assert!(owned.receive(100).is_empty());
+    let table = owned.world().get_mut::<ContractTable>();
+    table.intermediation.debts.clear();
+    assert!(!owned.receive(100).is_empty());
+}
+
+#[test]
+fn a_company_without_members_pays_the_households_of_its_place() {
+    let mut owned = Owned::by(60, |_, _| Vec::new());
+    let (row, homes) = (
+        Account::Group(owned.company),
+        Account::Households(owned.seat),
+    );
+    assert_eq!(owned.receive(100), [(row, homes, 50)]);
+    owned.owe_bond(10, 0);
+    assert!(owned.receive(100).is_empty(), "the bond needs the rest");
+}
+
+#[test]
+fn the_gain_on_a_right_goes_to_the_owners_by_the_same_rule() {
+    for (is_behind, bond, is_paid) in [(false, 0, true), (false, 9_900, false), (true, 0, false)] {
+        let mut owned = Owned::by_family(10_000);
+        let company = owned.company;
+        let family = Account::Group(families(&owned.sim).next().expect("a family"));
+        if bond > 0 {
+            owned.owe_bond(100, bond);
+        }
+        entry_mut(owned.world(), company).behind = is_behind;
+        // The first run opens the books.
+        run_alone(&mut IncomeTaxSystem, owned.sim.context_mut()).expect("a run");
+        book_royalties(owned.world(), 0, company, RoyaltyYear::got(1_000));
+        set_turn(&mut owned.sim, 52);
+        let gap = coin_gap(&owned.sim);
+        run_alone(&mut IncomeTaxSystem, owned.sim.context_mut()).expect("a run");
+        assert_eq!(coin_gap(&owned.sim), gap);
+        let row = Account::Group(company);
+        let (mut tax, mut got) = (0, 0);
+        for (from, to, coins, kind) in records_since(&owned.sim, 0) {
+            match kind {
+                TransferKind::Tax if from == row => tax += coins,
+                TransferKind::Dividend if (from, to) == (row, family) => got += coins,
+                _ => {}
+            }
+        }
+        assert!(tax > 0);
+        let expected = if is_paid { (1_000 - tax) / 2 } else { 0 };
+        assert_eq!(got, expected, "{is_behind} {bond}");
+    }
 }

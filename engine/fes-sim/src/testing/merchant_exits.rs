@@ -3,10 +3,23 @@ use crate::agents::bank_npc::merchant_of;
 use crate::agents::intermediation::partnership::assets::working_cash;
 use crate::agents::intermediation::partnership::quarter::unpaid_after_opening;
 use crate::agents::intermediation::partnership::week::plan_top_ups;
-use crate::agents::merchants::exits::list_bankrupts;
+use crate::agents::merchants::exits::{estate, liquidation, list_bankrupts};
 use crate::agents::{AgentTable, BillRoom, NpcLoanTable};
+use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::stats::Account;
 use crate::{SimContext, SimError};
+
+/// Settles a bankrupt merchant with no goods on a market shelf.
+pub fn settle_bankruptcy(ctx: &mut SimContext, row: i32) {
+    liquidation::settle_bankruptcy(ctx, row, false);
+}
+
+/// Runs the weekly settlement of merchant estates.
+pub fn pay_estates(ctx: &mut SimContext) {
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    estate::pay_estates(ctx, &mut budget);
+    budget.put_back(&mut ctx.world);
+}
 
 /// Opens the week as its first system would. The week then runs from there.
 pub fn open_week(ctx: &mut SimContext) -> Result<(), SimError> {

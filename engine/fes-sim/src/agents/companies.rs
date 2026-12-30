@@ -5,6 +5,7 @@ mod bonds;
 mod book;
 mod claims;
 mod ends;
+pub(crate) mod estates;
 pub(crate) mod freeze;
 mod goods;
 mod holdings;

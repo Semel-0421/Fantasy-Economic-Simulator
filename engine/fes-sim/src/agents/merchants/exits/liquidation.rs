@@ -36,6 +36,16 @@ use std::sync::Arc;
 pub(crate) fn settle_bankruptcy(ctx: &mut SimContext, row: i32, titled: bool) {
     bring_home(&mut ctx.world, row);
     Liquidation::of(ctx, row).run(titled);
+    // A batch left from an earlier bankruptcy does not take a new stake.
+    let estate = ctx
+        .world
+        .get::<ContractTable>()
+        .exits
+        .estates
+        .get(&row)
+        .filter(|e| e.batches.last().is_some_and(|b| b.week == ctx.turn()))
+        .map(|e| e.group);
+    crate::agents::companies::estates::to_estate(&mut ctx.world, row, estate);
 }
 
 /// Two weeks before the limit the vehicle goes one step down, if the dealer where the row stands

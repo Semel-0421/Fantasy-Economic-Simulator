@@ -288,10 +288,15 @@ stateDiagram-v2
   sell goods for local coins.
 - A founded company behind on a debt (DEC-160) takes its coins out of national custody and keeps no reserve
   until it has paid; it buys no bonds and makes no deposits.
-- A founded company that winds up pays its bonds and debts as before, but gets no new loan and sells no bond.
-- A bankrupt founded company pays nobody until its end: its bonds and late debts bear no interest, so all
-  claims stay in proportion, and its bonds are not written off as those of other companies are. A workshop of
-  it goes on paying its own loan, is not seized for it, and its lender does not set the loan off against custody.
+- While winding up, a founded company services existing debt and takes on no new loan or bond. When only
+  coins remain and its hires have ended, it assesses the final taxes. If it can pay in full, it pays rank 1
+  debts, redeems every bond early at face plus accrued interest, then pays capital debts and closes.
+- A shortfall at closing puts the company into bankruptcy that week. In bankruptcy, payments by the company
+  and interest on bonds and late debts pause until the final settlement. Its workshops keep servicing their
+  own loans. Their lenders cannot seize them for those loans or set the loans off against custody.
+  Creditors receive the proceeds of sales and any contributions from members with unlimited liability.
+  Holders share the bond payment in proportion to face plus unpaid interest. Unpaid claims end at settlement.
+- A joint-stock company's statements are public from the day it is founded (NC22).
 - Time deposits of a stopped company come back at their date.
 
 ## Engine notes (Plan 4a)

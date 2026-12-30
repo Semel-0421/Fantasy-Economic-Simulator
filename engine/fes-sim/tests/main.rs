@@ -35,6 +35,7 @@ mod company_bankruptcy;
 mod company_bonds;
 mod company_book;
 mod company_closing;
+mod company_estates;
 mod company_freeze;
 mod company_liability;
 mod company_limit;

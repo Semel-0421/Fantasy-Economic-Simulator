@@ -334,7 +334,7 @@ pub(crate) fn plan_offer(
     {
         return None;
     }
-    let funds = place_with_funds(world, config, nation, left, price)?;
+    let funds = place_with_funds(subscribing_funds(world, config, nation), left, price)?;
     Some(ShareOffer {
         price,
         founders: parts,
@@ -343,14 +343,12 @@ pub(crate) fn plan_offer(
 }
 
 pub(crate) fn place_with_funds(
-    world: &WorldState,
-    config: &fes_data::SimulationConfig,
-    nation: i32,
+    funds: Vec<(i32, i64)>,
     mut left: i64,
     price: i64,
 ) -> Option<Vec<(i32, i64)>> {
     let mut parts = Vec::new();
-    for (bank, coins) in subscribing_funds(world, config, nation) {
+    for (bank, coins) in funds {
         let n = left.min(coins / price);
         if n > 0 {
             parts.push((bank, n));

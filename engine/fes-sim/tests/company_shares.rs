@@ -624,3 +624,245 @@ fn a_players_dividend_is_taxable_once_and_cancellation_closes_the_cost() {
     assert!(!books.kind.contains(&5));
     assert_conserved(&f.sim, "shareholder income");
 }
+
+use crate::company_kinds::{cost as bakery_cost, town};
+use crate::era_founding::Town;
+use fes_sim::agents::groups::{group_start_cash, KIND_PRIVATE_ENTERPRISE};
+use fes_sim::agents::investment::InvestmentSystem;
+use fes_sim::agents::share_capital::{ShareCapital, ShareChange};
+use std::sync::Arc;
+
+struct Project {
+    town: Town,
+    company: i32,
+    bank: i32,
+    gap: i64,
+    reserve: i64,
+}
+
+impl Project {
+    fn new() -> Self {
+        let cost = bakery_cost();
+        let mut t = town();
+        let bank = t
+            .sim
+            .world()
+            .get::<PrivateBanks>()
+            .of_nation(t.nation() as i32)[0];
+        let group = plant(
+            &mut t.sim,
+            t.node,
+            Plant {
+                kind: CompanyKind::JointStock,
+                cash: 0,
+                ..Plant::default()
+            },
+        );
+        let nation = t.nation();
+        let ctx = t.sim.context_mut();
+        let cfg = &mut Arc::make_mut(&mut ctx.services.database).config;
+        cfg.company_debt_share = Fx::ZERO;
+        cfg.investment_projects_per_node = 1;
+        let reserve = group_start_cash(cfg, KIND_PRIVATE_ENTERPRISE);
+        let gap = cost / 3;
+        ctx.world.get_mut::<GroupTable>().cash[group as usize] = reserve + cost - gap;
+        let company = entry_mut(&mut ctx.world, group);
+        company.form = StakeForm::Traded;
+        company.shares = 1000;
+        let register = ctx.world.get_mut::<CompanyShareTable>();
+        register.add(group, PLAYER_HOLDER, 100);
+        register.add(group, households_holder(nation as i32), 900);
+        let funds = ctx.world.get_mut::<FundTable>();
+        funds.coins.fill(0);
+        funds.coins[bank as usize] = cost;
+        let mut project = Self {
+            town: t,
+            company: group,
+            bank,
+            gap,
+            reserve,
+        };
+        project.premium(1000);
+        project
+    }
+    fn premium(&mut self, n: i64) {
+        let nation = self.town.nation();
+        let markets = self.town.sim.context_mut().world.get_mut::<AssetMarkets>();
+        let row = markets.stock(markets.nation_continent[nation]);
+        markets.premium[row] = (Fx::from_int(n) / Fx::from_int(1000)).raw();
+    }
+    fn amount(&self) -> (i64, i64) {
+        let price = share_values(self.town.sim.context(), self.company)
+            .1
+            .unwrap();
+        let n = 1 + (self.gap - 1) / price;
+        (n, n * price)
+    }
+    fn cash(&mut self, coins: i64) {
+        self.town
+            .sim
+            .context_mut()
+            .world
+            .get_mut::<FundTable>()
+            .coins[self.bank as usize] = coins;
+    }
+    fn refused(&mut self) {
+        let w = self.town.sim.world();
+        let before = w.get::<CompanyShareTable>().clone();
+        let cash = w.get::<FundTable>().coins.clone();
+        let own = w.get::<GroupTable>().cash[self.company as usize];
+        assert!(self.town.run(&mut InvestmentSystem::default()).is_empty());
+        let w = self.town.sim.world();
+        assert_eq!(*w.get::<CompanyShareTable>(), before);
+        assert_eq!(w.get::<FundTable>().coins, cash);
+        assert_eq!(w.get::<GroupTable>().cash[self.company as usize], own);
+    }
+}
+
+#[test]
+fn no_issue_at_a_premium_of_600_permille() {
+    let mut p = Project::new();
+    p.premium(600);
+    p.refused();
+}
+
+#[test]
+fn an_issue_pays_for_the_project_in_the_same_week_or_does_not_happen() {
+    let mut p = Project::new();
+    let (count, cost) = p.amount();
+    p.cash(cost - 1);
+    p.refused();
+    let mut p = Project::new();
+    p.cash(cost);
+    let rows = p.town.run(&mut InvestmentSystem::default());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(p.town.table().group[rows[0]], p.company);
+    let w = p.town.sim.world();
+    assert_eq!(
+        w.get::<GroupTable>().cash[p.company as usize],
+        p.reserve + cost - p.gap
+    );
+    assert_eq!(w.get::<FundTable>().coins[p.bank as usize], 0);
+    assert_eq!(
+        w.get::<Companies>().get(p.company).unwrap().shares,
+        1000 + count
+    );
+    assert_eq!(
+        w.get::<CompanyShareTable>()
+            .held(p.company, fund_holder(p.bank)),
+        count
+    );
+    let rec = w.get::<ShareCapital>().records.last().unwrap();
+    assert_eq!(
+        ShareIssuer::from_code(rec.issuer_kind, rec.issuer),
+        Some(ShareIssuer::Company(p.company))
+    );
+    assert_eq!(
+        (rec.shares, rec.coins, rec.change),
+        (count, cost, ShareChange::PaidIssue as u8)
+    );
+    assert!(w
+        .journal
+        .records()
+        .iter()
+        .any(|r| r.payer == Account::BankFund(p.bank)
+            && r.payee == Group(p.company)
+            && r.kind == TransferKind::ShareIssue
+            && r.amount == cost));
+    assert_saved_and_loaded(&p.town.sim);
+}
+
+#[test]
+fn no_issue_for_working_cash_or_while_behind() {
+    let mut p = Project::new();
+    entry_mut(&mut p.town.sim.context_mut().world, p.company).behind = true;
+    p.refused();
+    let mut p = Project::new();
+    entry_mut(&mut p.town.sim.context_mut().world, p.company).state = WindingUp;
+    p.refused();
+    let mut p = Project::new();
+    let ctx = p.town.sim.context_mut();
+    let cfg = &mut Arc::make_mut(&mut ctx.services.database).config;
+    cfg.investment_max_per_node = 0;
+    cfg.facility_max_level = 1;
+    ctx.world.get_mut::<GroupTable>().cash[p.company as usize] = 10;
+    p.refused();
+    let mut p = Project::new();
+    p.town.sim.context_mut().world.get_mut::<BondTable>().add(
+        p.company,
+        p.town.node,
+        1_000_000_000,
+    );
+    assert!(share_values(p.town.sim.context(), p.company).0 <= 0);
+    p.refused();
+}
+
+#[test]
+fn an_issue_lowers_the_players_part_but_not_its_value() {
+    let mut p = Project::new();
+    p.premium(1500);
+    let (worth, _, before) = share_values(p.town.sim.context(), p.company);
+    let (n, paid) = p.amount();
+    assert_eq!(p.town.run(&mut InvestmentSystem::default()).len(), 1);
+    let w = p.town.sim.world();
+    let issuer = ShareIssuer::Company(p.company);
+    assert_eq!(
+        w.get::<CompanyShareTable>().held(p.company, PLAYER_HOLDER),
+        100
+    );
+    assert!(w.get::<ShareCapital>().right(issuer).is_none());
+    let total = outstanding(w, &p.town.sim.context().services.database.config, issuer);
+    assert_eq!(total, 1000 + n);
+    let issue = w.get::<ShareCapital>().records.last().unwrap();
+    assert_eq!(issue.coins, paid);
+    assert!((worth + issue.coins) / total >= before);
+}
+
+#[test]
+fn a_fund_cannot_spend_its_bond_payment_on_new_shares() {
+    fn financed() -> (Project, i64, i64) {
+        let mut p = Project::new();
+        let mill = add_workshop(&mut p.town.sim, p.town.node, p.company, "mill");
+        let def = p.town.table().def_index[mill] as usize;
+        let ctx = p.town.sim.context_mut();
+        let db = Arc::make_mut(&mut ctx.services.database);
+        let tier = db.facilities[def].tier as usize;
+        let debt = p.gap / 2;
+        db.config.company_debt_share = Fx::ONE;
+        db.config.limited_debt_share = Fx::ONE;
+        db.config.facility_value[tier] = debt;
+        let price = share_values(p.town.sim.context(), p.company).1.unwrap();
+        let payment = (1 + (p.gap - debt - 1) / price) * price;
+        (p, debt, payment)
+    }
+
+    let (mut p, bonds, shares) = financed();
+    p.cash(bonds + shares - 1);
+    p.refused();
+    assert!(!p
+        .town
+        .sim
+        .world()
+        .get::<BondTable>()
+        .issuer
+        .contains(&p.company));
+    let (mut p, bonds, shares) = financed();
+    p.cash(bonds + shares);
+    assert_eq!(p.town.run(&mut InvestmentSystem::default()).len(), 1);
+    let w = p.town.sim.world();
+    let payments: Vec<_> = w
+        .journal
+        .records()
+        .iter()
+        .filter(|r| r.payer == Account::BankFund(p.bank) && r.payee == Group(p.company))
+        .map(|r| (r.kind, r.amount))
+        .collect();
+    assert_eq!(
+        payments,
+        [
+            (TransferKind::BondIssue, bonds),
+            (TransferKind::ShareIssue, shares)
+        ]
+    );
+    assert_eq!(w.get::<FundTable>().coins[p.bank as usize], 0);
+}

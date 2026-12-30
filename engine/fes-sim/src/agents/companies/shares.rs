@@ -1,6 +1,6 @@
 //! Joint-stock companies. A share names its issuer and its owner (NC22).
 pub(crate) mod trade;
-use super::{ends, entry, money, Companies, CompanyKind, CompanyState};
+use super::{ends, entry, founding, keeps_out, money, Companies, CompanyKind, CompanyState};
 use crate::agents::asset_prices::{self, holder_nation, Refs, PLAYER_HOLDER};
 use crate::agents::bond_desk::group_holder;
 use crate::agents::facilities::OWNER_NPC;
@@ -9,7 +9,10 @@ use crate::agents::intermediation::partnership::split::split;
 use crate::agents::investing::holder_purse;
 use crate::agents::private_banks::fund::{fund_bank, worth_of, FundTable, FundUnits};
 use crate::agents::private_banks::term::TermDeposits;
-use crate::agents::share_capital::{facility_debt, pay_share_holder};
+use crate::agents::private_banks::{fund::fund_holder, shares::subscribing_funds};
+use crate::agents::share_capital::{
+    facility_debt, pay_share_holder, Desk, ShareChange, ShareIssuer,
+};
 use crate::agents::share_income::{close, Holding};
 use crate::agents::{
     AgentTable, AssetMarkets, BankState, BondTable, FacilityTable, GroupTable, NobleState,
@@ -243,11 +246,13 @@ pub(crate) fn share_price<'a>(
     }
     let nation = nation(world, group);
     let premium = world.get::<AssetMarkets>().nation_premium(nation);
-    Some(
-        premium
-            .mul_int(share_value(world, services, group))
-            .max(fes_data::money::LEAST_SHARE_PRICE),
-    )
+    Some(quote(premium, share_value(world, services, group)))
+}
+
+fn quote(premium: fes_core::Fx, value: i64) -> i64 {
+    premium
+        .mul_int(value)
+        .max(fes_data::money::LEAST_SHARE_PRICE)
 }
 
 pub(crate) fn holdings(world: &WorldState, holder: i32) -> impl Iterator<Item = (i32, i64)> + '_ {
@@ -260,6 +265,75 @@ pub(crate) fn holdings(world: &WorldState, holder: i32) -> impl Iterator<Item = 
 pub(crate) fn nation(world: &WorldState, group: i32) -> i32 {
     let node = world.get::<GroupTable>().node[group as usize];
     world.get::<PurseState>().node_float[node as usize]
+}
+
+/// What the national funds can subscribe after paying for this project's bonds (NC22).
+pub(crate) struct Subscription {
+    price: i64,
+    funds: Vec<(i32, i64)>,
+    pub room: i64,
+}
+
+impl Subscription {
+    pub(crate) fn quote(
+        world: &WorldState,
+        r: Refs,
+        group: i32,
+        bonds: &[(i32, i64)],
+    ) -> Option<Self> {
+        let nation = nation(world, group);
+        let premium = world.get::<AssetMarkets>().nation_premium(nation);
+        if keeps_out(world, group) || premium < fes_core::Fx::ONE {
+            return None;
+        }
+        let shares = entry(world, group)?.shares;
+        let worth = net_worth(world, r, group);
+        if worth <= 0 || shares <= 0 {
+            return None;
+        }
+        let value = worth / shares;
+        let price = quote(premium, value);
+        if price < value {
+            return None;
+        }
+        let mut funds = subscribing_funds(world, &r.db.config, nation);
+        if !bonds.is_empty() {
+            for (bank, coins) in &mut funds {
+                *coins -= bonds
+                    .iter()
+                    .find(|b| b.0 == fund_holder(*bank))
+                    .map_or(0, |b| b.1);
+            }
+            funds.sort_by_key(|&(bank, coins)| (std::cmp::Reverse(coins), bank));
+        }
+        let available = funds
+            .iter()
+            .fold(0i64, |sum, (_, coins)| sum.saturating_add(coins / price));
+        let count = available.min(i64::MAX - shares).min((i64::MAX / 4) / price);
+        Some(Self {
+            price,
+            funds,
+            room: count * price,
+        })
+    }
+
+    pub(crate) fn issue_for(self, desk: &mut Desk, group: i32, gap: i64) {
+        let count = 1 + (gap - 1) / self.price;
+        let parts = founding::place_with_funds(self.funds, count, self.price)
+            .expect("the project fits the funds' remaining coins");
+        founding::collect_funds(desk.world, group, self.price, &parts);
+        desk.world
+            .get_mut::<Companies>()
+            .get_mut(group)
+            .unwrap()
+            .shares += count;
+        desk.change_count(
+            ShareIssuer::Company(group),
+            ShareChange::PaidIssue,
+            count,
+            (count * self.price, 0),
+        );
+    }
 }
 
 pub(crate) fn book_price(world: &WorldState, r: Refs, group: i32) -> i64 {

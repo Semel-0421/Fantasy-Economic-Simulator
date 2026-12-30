@@ -2,10 +2,13 @@ use super::{
     family_at_node, founding_cost, is_founded, keeps_out, GroupTable, Investor, Project, Scope,
     KIND_PRIVATE_ENTERPRISE,
 };
+use crate::agents::bond_desk::{allotment, raise};
+use crate::agents::companies::shares::{joint, Subscription};
 use crate::agents::companies::{
     founding::{market_budget, plan_offer, stake_company, stock_company, Founder},
     Companies, CompanyFounded,
 };
+use crate::agents::share_capital::Desk;
 
 use crate::stats::Account;
 use crate::world::NodeBanks;
@@ -16,6 +19,80 @@ enum Source {
 }
 
 impl Investor<'_> {
+    /// Preview the actual bond allocation before counting the same funds as share buyers.
+    pub(super) fn project_funds(
+        &self,
+        group: i32,
+        nation: i32,
+        limit: i64,
+    ) -> (i64, Option<Subscription>) {
+        if !joint(self.world, group) {
+            return (limit, None);
+        }
+        let parts = allotment(
+            self.world,
+            self.offers,
+            &self.db.config,
+            (group, nation),
+            (Account::Group(group), limit),
+            false,
+        );
+        let debt = parts.iter().map(|p| p.1).sum();
+        (
+            debt,
+            Subscription::quote(self.world, self.services.into(), group, &parts),
+        )
+    }
+
+    pub(super) fn fund_project(
+        &mut self,
+        group: i32,
+        nation: i32,
+        credit: i64,
+        need: i64,
+        quote: (i64, Option<Subscription>),
+    ) -> bool {
+        let want = need.min(credit);
+        let (available, issue) = if want < credit && joint(self.world, group) {
+            self.project_funds(group, nation, want)
+        } else {
+            quote
+        };
+        if need - available > issue.as_ref().map_or(0, |i| i.room) {
+            return false;
+        }
+        let mut gap = need;
+        if want > 0 {
+            let raised = raise(
+                self.world,
+                self.offers,
+                &self.db.config,
+                self.turn,
+                group,
+                nation,
+                (Account::Group(group), want),
+            );
+            self.sys.rooms.add_debt(group as usize, raised);
+            self.raised += raised;
+            gap -= raised;
+        }
+        if gap <= 0 {
+            return true;
+        }
+        let Some(issue) = issue else {
+            return false;
+        };
+        let mut desk = Desk {
+            world: self.world,
+            events: self.events,
+            r: self.services.into(),
+            offers: self.offers,
+            turn: self.turn,
+        };
+        issue.issue_for(&mut desk, group, gap);
+        true
+    }
+
     /// Snapshot in group order before this town can found any more companies.
     pub(super) fn companies_at(&mut self, node: i32) -> Vec<i32> {
         self.sys.list_new_groups(self.world.get::<GroupTable>());

@@ -69,6 +69,9 @@ impl ShowGoods {
         let units = cargo.untagged_quantity(PLAYER_CART, self.good);
         if units > 0 {
             let room = cargo.quantity_room(show_holder(player(ctx).node), self.good);
+            if room <= 0 {
+                return Err((Code::Other, "No more of this good can stand here."));
+            }
             return Ok((nation, self.quantity.min(units).min(room)));
         }
         Err(if cargo.owned_quantity(PLAYER_CART, self.good) > 0 {

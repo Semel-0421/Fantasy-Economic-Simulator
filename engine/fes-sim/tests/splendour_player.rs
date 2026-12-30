@@ -225,6 +225,17 @@ fn only_where_it_stands_and_only_what_the_cart_holds() {
 }
 
 #[test]
+fn a_show_that_can_take_no_more_is_refused() {
+    let mut stage = Stage::new();
+    let plate = stage.load(PLATE, Mid, 1);
+    let full = show_holder(stage.show.at(WEST));
+    let cargo = stage.show.world().get_mut::<CargoTable>();
+    cargo.change(full, plate, i32::MAX);
+    assert_eq!(stage.show(plate, 1), Err(RejectCode::Other));
+    assert_eq!(stage.held(PLAYER_CART, plate), 1);
+}
+
+#[test]
 fn goods_of_this_turn_and_goods_of_others_are_refused() {
     let mut m = trade_market::market(0, 0);
     let fine = |key| {

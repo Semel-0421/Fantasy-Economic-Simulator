@@ -80,6 +80,12 @@ fn a_member_short_of_coins_is_made_up_by_the_others_in_order() {
 
 #[test]
 fn the_merchant_of_a_limited_partnership_pays_from_cash_then_the_vault() {
+    for cash in [25, -5] {
+        pay_from_cash_and_vault(cash);
+    }
+}
+
+fn pay_from_cash_and_vault(in_hand: i64) {
     let mut sim = build_sample(&[]);
     let [_, trade] = banks(&sim);
     let world = sim.world();
@@ -100,8 +106,10 @@ fn the_merchant_of_a_limited_partnership_pays_from_cash_then_the_vault() {
     };
     let group = bankrupt(&mut sim, seat, company);
     let world = &mut sim.context_mut().world;
-    world.get_mut::<AgentTable>().cash[row as usize] = 120;
-    assert_eq!(deposit(world, merchant, trade, 95), 95);
+    let savings = 120 - in_hand;
+    world.get_mut::<AgentTable>().cash[row as usize] = savings;
+    assert_eq!(deposit(world, merchant, trade, savings), savings);
+    world.get_mut::<AgentTable>().cash[row as usize] = in_hand;
     IncomeTaxSystem
         .execute(sim.context_mut())
         .expect("open the tax books");

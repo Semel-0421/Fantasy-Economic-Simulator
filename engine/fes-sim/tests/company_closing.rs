@@ -2,7 +2,7 @@
 use crate::common::companies::{families, plant, Plant};
 use crate::common::credibility::records_since;
 use crate::common::metals::set_turn;
-use crate::common::{build_sample, coin_gap};
+use crate::common::{build_sample, coin_gap, sample_config};
 use fes_core::Fx;
 use fes_sim::agents::companies::{Companies, CompanyBankrupt, CompanyClosed, CompanyState};
 use fes_sim::agents::groups::KIND_CLOSED_COMPANY;
@@ -14,7 +14,7 @@ use fes_sim::agents::{BondTable, ContractTable, GroupTable};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::testing::companies::{entry_mut, stand};
 use fes_sim::world::{node_currency, NodeBanks};
-use fes_sim::{Simulation, TurnPipeline};
+use fes_sim::{Simulation, SimulationBuilder, TurnPipeline};
 
 struct Closing {
     sim: Simulation,
@@ -25,7 +25,10 @@ struct Closing {
 
 impl Closing {
     fn new(cash: i64) -> Self {
-        let mut sim = build_sample(&[]);
+        Self::in_world(build_sample(&[]), cash)
+    }
+
+    fn in_world(mut sim: Simulation, cash: i64) -> Self {
         let [first, second]: [i32; 2] = families(&sim)
             .take(2)
             .collect::<Vec<_>>()
@@ -188,7 +191,29 @@ fn the_members_may_found_again_after_the_end() {
 
 #[test]
 fn the_open_quarter_is_taxed_before_the_payment() {
+    check_final_tax(Closing::new(120));
+}
+
+#[test]
+fn quarter_end_with_weekly_settlement_is_taxed_once() {
     let mut firm = Closing::new(120);
+    set_turn(&mut firm.sim, 12);
+    check_final_tax(firm);
+}
+
+#[test]
+fn quarter_end_without_weekly_settlement_is_taxed_before_payment() {
+    let sim = SimulationBuilder::from_data(&sample_config(&[]), 42)
+        .unwrap()
+        .remove_system("agents.contracts")
+        .build()
+        .unwrap();
+    let mut firm = Closing::in_world(sim, 120);
+    set_turn(&mut firm.sim, 12);
+    check_final_tax(firm);
+}
+
+fn check_final_tax(mut firm: Closing) {
     firm.bond();
     let ctx = firm.sim.context_mut();
     let taxpayer = Account::Group(firm.group);
@@ -221,8 +246,19 @@ fn the_open_quarter_is_taxed_before_the_payment() {
         amount: TaxAmount::from_coins(100),
         links: Vec::new()
     }));
+    let quarter_end = ctx.clock().is_quarter_end();
     let end = firm.finish().1.unwrap();
     assert_eq!((end.paid, end.lost), (120, 10));
+    if quarter_end {
+        // The quarter closes the journal. Of 120, only 100 reached bondholders.
+        let credit = firm
+            .sim
+            .context()
+            .services
+            .get::<fes_sim::agents::CreditStats>();
+        assert_eq!((credit.bonds_paid, credit.bonds_lost), (100, 10));
+        return;
+    }
     let paid = records_since(&firm.sim, 0);
     let out = paid
         .iter()

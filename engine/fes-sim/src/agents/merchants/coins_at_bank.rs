@@ -155,8 +155,9 @@ pub(crate) fn top_up(world: &mut WorldState, payer: Account, due: i64) {
     let Account::Merchant(row) = payer else {
         return;
     };
-    let lacking = due - world.get::<AgentTable>().cash[row as usize].max(0);
-    if lacking > 0 {
+    // A negative balance consumes part of the withdrawal before the due can be paid.
+    let lacking = due.saturating_sub(world.get::<AgentTable>().cash[row as usize]);
+    if due > 0 && lacking > 0 {
         draw(world, row, lacking);
     }
 }

@@ -48,7 +48,7 @@ pub(crate) fn answers_with(world: &WorldState, nodes: &NodeTable, member: &Membe
 }
 
 /// Members replace the missing capital on the row before it pays its creditors again.
-pub(crate) fn collect(ctx: &mut SimContext, group: i32, due: i64) -> i64 {
+pub(super) fn collect(ctx: &mut SimContext, group: i32, due: i64) -> Vec<(Account, i64)> {
     pay_from_members(
         &mut ctx.world,
         ctx.services.get(),
@@ -67,12 +67,12 @@ pub(crate) fn pay_from_members(
     due: i64,
     payee: Account,
     kind: TransferKind,
-) -> i64 {
+) -> Vec<(Account, i64)> {
     if due <= 0 {
-        return 0;
+        return Vec::new();
     }
     let members = &entry(world, group).expect("a founded company").members;
-    let (payers, bases): (Vec<_>, Vec<_>) = members
+    let (mut payers, bases): (Vec<_>, Vec<_>) = members
         .iter()
         .filter(|member| member.liability == Liability::Unlimited)
         .map(|member| {
@@ -88,10 +88,12 @@ pub(crate) fn pay_from_members(
         *part = (*part).min(limit);
         missing -= *part;
     }
-    for ((payer, limit), part) in payers.into_iter().zip(parts) {
+    for (call, part) in payers.iter_mut().zip(parts) {
+        let (payer, limit) = *call;
         let more = missing.min(limit - part);
         missing -= more;
         let coins = part + more;
+        call.1 = coins;
         if coins == 0 {
             continue;
         }
@@ -116,7 +118,44 @@ pub(crate) fn pay_from_members(
             }
         }
     }
-    due - missing
+    payers.retain(|&(_, paid)| paid > 0);
+    payers
+}
+
+/// A shortage at the exchange can leave part of a call unused. Only its payers get it back.
+/// Returns the net contribution reaching creditors.
+pub(super) fn return_unused(world: &mut WorldState, group: i32, calls: &[(Account, i64)]) -> i64 {
+    let total: i64 = calls.iter().map(|&(_, paid)| paid).sum();
+    let unused = world.get::<GroupTable>().cash[group as usize].clamp(0, total);
+    if unused == 0 {
+        return total;
+    }
+    let weights: Vec<_> = calls.iter().map(|&(_, paid)| paid).collect();
+    for (&(payer, _), refund) in calls.iter().zip(split(unused, &weights)) {
+        if refund == 0 {
+            continue;
+        }
+        let returned = transfer(
+            world,
+            Account::Group(group),
+            payer,
+            refund,
+            TransferKind::Transfer,
+        );
+        assert_eq!(
+            returned, refund,
+            "unspent calls are still on the company row"
+        );
+        if let Account::Merchant(row) = payer {
+            world
+                .get_mut::<IncomeTaxState>()
+                .move_merchant_capital(row as usize, returned);
+            if world.try_get::<ContractTable>().is_some() {
+                crate::agents::merchants::exits::own_debts::credit_capital(world, payer, returned);
+            }
+        }
+    }
+    total - unused
 }
 
 #[cfg(all(test, feature = "testing"))]
@@ -168,6 +207,38 @@ mod tests {
     }
 
     #[test]
+    fn the_unused_call_restores_a_working_merchants_own_capital_and_tax_basis() {
+        use crate::agents::IncomeTaxState;
+        use crate::stats::{transfer, TransferKind};
+        let (mut firm, group) = employed_member();
+        let (row, home) = (firm.rows[0] as usize, firm.home);
+        let ctx = firm.ctx_mut();
+        ctx.world
+            .get_mut::<IncomeTaxState>()
+            .merchant_start
+            .resize(row + 1, 0);
+        let start = ctx.world.get::<IncomeTaxState>().merchant_start[row];
+        let calls = super::collect(ctx, group, 30);
+        assert_eq!(calls, [(Account::Merchant(row as i32), 30)]);
+        assert_eq!(
+            transfer(
+                &mut ctx.world,
+                Account::Group(group),
+                Account::Households(home),
+                7,
+                TransferKind::WeeklyWage
+            ),
+            7
+        );
+        assert_eq!(super::return_unused(&mut ctx.world, group, &calls), 7);
+        assert_eq!(
+            ctx.world.get::<IncomeTaxState>().merchant_start[row],
+            start - 7
+        );
+        assert_eq!((firm.cash(0), firm.account(0).own), (123, 63));
+    }
+
+    #[test]
     fn a_members_postage_is_no_deduction_for_its_employer() {
         use crate::agents::intermediation::{tax::TaxAmount, tax_books::accrue_week};
         use crate::agents::PrivateBanks;
@@ -181,7 +252,7 @@ mod tests {
         let nodes = ctx.services.get();
         assert_eq!(
             super::pay_from_members(&mut ctx.world, nodes, group, 20, post, Fee),
-            20
+            [(merchant, 20)]
         );
         assert_eq!(transfer(&mut ctx.world, merchant, post, 3, Fee), 3);
         accrue_week(&mut ctx.world, nodes);

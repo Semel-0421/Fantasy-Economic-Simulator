@@ -664,7 +664,8 @@ fn profits_to_assess(
 ) -> Option<(i32, Totals)> {
     let clock = world.get::<SimClock>();
     let ledger = &world.get::<ContractTable>().company_tax;
-    if closing && !clock.is_quarter_end() {
+    // Without weekly settlement there is no pending quarter, even in its last week.
+    if closing && (!clock.is_quarter_end() || ledger.pending_quarter.is_none()) {
         return Some((clock.turn, ledger.final_profits(taxpayer, clock.turn)));
     }
     let pending = ledger.pending_quarter.as_ref()?;

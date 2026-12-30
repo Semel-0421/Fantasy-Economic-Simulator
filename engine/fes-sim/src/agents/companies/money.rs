@@ -209,18 +209,20 @@ pub(crate) fn pay_company_tax(
     let mut parts = tax_parts(world, services, node, due);
     let row = Account::Group(group);
     let (mut total, mut state, mut seat) = (0, 0, 0);
-    if !is_bankrupt(world, group) {
-        let workshop = (row != payer).then_some(payer);
-        for from in workshop.into_iter().chain([row]) {
-            for part in &mut parts {
-                let paid = transfer(world, from, part.to, part.due, TransferKind::Tax);
-                part.due -= paid;
-                total += paid;
-                if part.seat {
-                    seat += paid;
-                } else if !matches!(part.to, Account::Noble(_)) {
-                    state += paid;
-                }
+    let purses = if is_bankrupt(world, group) {
+        [None, None]
+    } else {
+        [(payer != row).then_some(payer), Some(row)]
+    };
+    for from in purses.into_iter().flatten() {
+        for part in &mut parts {
+            let paid = transfer(world, from, part.to, part.due, TransferKind::Tax);
+            part.due -= paid;
+            total += paid;
+            if part.seat {
+                seat += paid;
+            } else if !matches!(part.to, Account::Noble(_)) {
+                state += paid;
             }
         }
     }

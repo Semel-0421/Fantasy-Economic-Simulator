@@ -44,6 +44,15 @@ pub(crate) fn holder_nation(holder: i32) -> Option<i32> {
     (holder < 0 && !other).then_some(-1 - holder)
 }
 
+/// A nonnegative bond holder is a household node. The same id in ShareTable is a group.
+pub(crate) fn bond_holder_nation(r: Refs, holder: i32) -> Option<i32> {
+    if holder < 0 || holder as usize >= r.nodes.count() {
+        return None;
+    }
+    let nation = r.banks.nation_of(r.nodes, holder);
+    (nation >= 0).then_some(nation)
+}
+
 /// The static tables the price rules read.
 #[derive(Clone, Copy)]
 pub struct Refs<'a> {

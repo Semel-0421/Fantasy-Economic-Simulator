@@ -199,11 +199,11 @@ fn the_lender_gets_the_coins_and_the_board_money_first() {
     assert!(auctions.facility.contains(&(estate.shop as i32)));
 }
 
-fn carriage(estate: &Estate) -> CarriageTerms {
+pub(super) fn carriage(workshop: Account, currency: i32) -> CarriageTerms {
     CarriageTerms {
-        shipper: estate.workshop(),
+        shipper: workshop,
         carrier: Account::Group(0),
-        owner: estate.workshop(),
+        owner: workshop,
         custodian: Account::Merchant(0),
         lot: 11,
         signed_units: 1,
@@ -214,7 +214,7 @@ fn carriage(estate: &Estate) -> CarriageTerms {
         replacement_deadline_turn: 54,
         unit_price: 25,
         freight: 0,
-        currency: estate.currency(),
+        currency,
         risk: RiskTerms::default(),
         replacement: None,
         penalty: 0,
@@ -235,7 +235,7 @@ fn a_waiting_facility_is_seized_in_the_week_its_contract_ends() {
     stand(estate.world(), group, (Bankrupt, false));
     estate.loan(150);
     let shop = estate.shop;
-    let terms = carriage(&estate);
+    let terms = carriage(estate.workshop(), estate.currency());
     estate
         .world()
         .get_mut::<ContractTable>()
@@ -527,7 +527,7 @@ fn a_toll_the_facility_owed_is_owed_by_the_company_after_the_seizure() {
     progress
         .toll_arrears
         .push(CarriageTollArrear { dispatch: 12, debt });
-    let mut terms = carriage(&estate);
+    let mut terms = carriage(estate.workshop(), estate.currency());
     terms.status = SettlementStatus::Closed;
     terms.delivered_units = terms.signed_units;
     terms.closed_turn = Some(estate.sim.turn());
@@ -571,15 +571,26 @@ fn a_stopped_company_sells_its_bonds_to_other_buyers() {
         .find(|&g| estate.sim.world().get::<GroupTable>().node[g as usize] == estate.seat)
         .expect("the local family");
     fund(&mut estate.sim, buyer as usize, 100_000_000);
-    let held =
-        estate
-            .world()
-            .get_mut::<BondTable>()
-            .push_holding(!nation, group_holder(group), 500);
+    estate
+        .world()
+        .get_mut::<BondTable>()
+        .push_holding(!nation, group_holder(group), 500);
+    let principal = |estate: &Estate, seller: bool| {
+        let bonds = estate.sim.world().get::<BondTable>();
+        (0..bonds.count())
+            .filter(|&r| {
+                bonds.issuer[r] == !nation && (bonds.holder[r] == group_holder(group)) == seller
+            })
+            .map(|r| bonds.face[r])
+            .sum::<i64>()
+    };
+    let buyers = principal(&estate, false);
     let before = estate.cash(estate.row());
     estate.step();
-    let sold = 500 - estate.sim.world().get::<BondTable>().face[held];
+    // The empty seller row can now be removed, swapping the buyer into its place.
+    let sold = 500 - principal(&estate, true);
     assert!(sold > 0);
+    assert_eq!(principal(&estate, false) - buyers, sold);
     assert_eq!(estate.cash(estate.row()) - before, sold);
 }
 

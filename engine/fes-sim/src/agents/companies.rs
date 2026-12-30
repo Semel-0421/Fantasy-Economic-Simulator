@@ -3,8 +3,11 @@
 //! A company without an entry has no owner and is older than the world in play, or the state's gift.
 mod bonds;
 mod book;
+mod claims;
 mod ends;
 pub(crate) mod freeze;
+mod goods;
+mod holdings;
 pub(crate) mod liability;
 pub(crate) mod money;
 pub(crate) mod week;

@@ -1,55 +1,79 @@
-//! Asset sales at the weekly close of a founded company (NC11, NC31).
-use super::{bonds, entry, liability, money, Companies, CompanyBankrupt, CompanyState};
+//! Sales and final payment at the weekly close of a founded company (NC11, NC26, NC31).
+use super::{
+    bonds, claims, entry, goods, holdings, liability, money, Companies, CompanyBankrupt,
+    CompanyState,
+};
 use crate::agents::bank_npc::pay_npc_loan;
-use crate::agents::bond_desk::group_holder;
 use crate::agents::facilities::closing::has_open_contract;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_CLOSED_COMPANY;
+use crate::agents::intermediation::creditor_payment::CreditorPayment;
 use crate::agents::intermediation::hiring::{lifecycle, Conversion};
 use crate::agents::intermediation::partnership::{assets::AssetReader, split::split};
 use crate::agents::intermediation::{custody, tax};
 use crate::agents::loans::find_npc_loan;
 use crate::agents::merchants::exits::own_debts::{capital_payment, pay_capital_debts};
-use crate::agents::private_banks::invest::{sell_bonds, Seller};
 use crate::agents::private_banks::term::TermDeposits;
 use crate::agents::production::bankruptcy::{has_open_commitments, seize_facility_in};
 use crate::agents::production::upkeep::{pay_facility_holders, pay_owner};
 use crate::agents::requests::settle::leave_board;
 use crate::agents::share_capital::{with_desk, Desk};
-use crate::agents::{research, BankState, BondTable, CargoTable, GroupTable};
+use crate::agents::{research, AuctionTable, BankState, CargoTable, GroupTable};
 use crate::agents::{ContractTable, FacilityTable, NpcLoanTable};
+use crate::clock::WEEKS_PER_YEAR;
+use crate::economy::markets::StorageKey;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::MarketStore;
 use crate::stats::bond_evidence::NpcRepaid;
-use crate::stats::Account;
-use crate::stats::{transfer, TransferKind};
+use crate::stats::{set_facility_title, transfer, Account, TransferKind};
+use crate::world::{node_currency, NodeTable};
 use crate::{SimContext, WorldState};
 
 pub(super) fn step(ctx: &mut SimContext, group: i32, workshops: &[usize]) {
-    let state = entry(&ctx.world, group)
-        .expect("an entry of the book")
-        .state;
+    let company = entry(&ctx.world, group).expect("an entry of the book");
+    let state = company.state;
     if state == CompanyState::Open {
         return;
     }
+    let config = &ctx.services.database.config;
+    let limit = i64::from(company.since) + config.company.sale_years * i64::from(WEEKS_PER_YEAR);
+    let expired = i64::from(ctx.turn()) >= limit;
     with_desk(ctx, |desk| {
         if state == CompanyState::Bankrupt {
             for &f in workshops {
                 seize(desk, group, f);
             }
         }
-        // Goods stay on the shelf. Only the bonds need a sale here.
-        let terms = (&desk.r.db.config, desk.turn);
-        sell_bonds(
-            desk.world,
-            desk.offers,
-            terms,
-            Seller::group(group),
-            i64::MAX,
-        );
+        holdings::step(desk, group, expired);
     });
+    goods::step(ctx, group, expired);
+    if expired {
+        release_unsold(ctx, group, limit);
+        claims::pass(ctx, group);
+    }
     if state == CompanyState::Bankrupt && ready(ctx, group) {
         finish(ctx, group);
+    }
+}
+
+/// A workshop freed at or after the deadline still gets one complete auction.
+fn release_unsold(ctx: &mut SimContext, group: i32, limit: i64) {
+    let shops = ctx.world.get::<FacilityTable>();
+    let auctions = ctx.world.get::<AuctionTable>();
+    let term = i64::from(ctx.services.database.config.auction_weeks);
+    let mut release = Vec::new();
+    for (&shop, &due) in auctions.facility.iter().zip(&auctions.closes_turn) {
+        let f = shop as usize;
+        if shops.group[f] == group
+            && shops.owner[f] == OWNER_BANK
+            && (i64::from(due) - term < limit || ctx.turn() >= due)
+        {
+            release.push(f);
+        }
+    }
+    release.sort_unstable();
+    for f in release {
+        set_facility_title(&mut ctx.world, f, OWNER_BANK, -1);
     }
 }
 
@@ -106,10 +130,8 @@ fn ready(ctx: &SimContext, group: i32) -> bool {
         shops.group[f] == group
             && shops.level[f] > 0
             && matches!(shops.owner[f], OWNER_NPC | OWNER_BANK)
-    }) || world
-        .get::<BondTable>()
-        .holder
-        .contains(&group_holder(group))
+    }) || holdings::pending(world, group)
+        || claims::pending(ctx, group)
         || world
             .try_get::<BankState>()
             .and_then(|bank| bank.group_custody.get(group as usize))
@@ -137,26 +159,43 @@ fn ready(ctx: &SimContext, group: i32) -> bool {
         .employment
         .values()
         .any(|work| work.employer == group)
-        && !table
-            .partnership
-            .capital_debts
-            .iter()
-            .any(|debt| debt.creditor == row && debt.outstanding > 0)
-        && !lifecycle::operating_commitments(ctx, group)
-        && !lifecycle::holds_receivables(ctx, group)
 }
 
 fn coins(ctx: &SimContext, group: i32) -> i64 {
     ctx.world.get::<GroupTable>().cash[group as usize]
 }
 
+/// The market's fee is in the market's currency. The owner may be abroad.
+fn storage(ctx: &SimContext, group: i32) -> Vec<(StorageKey, CreditorPayment)> {
+    let nodes = ctx.services.get::<NodeTable>();
+    let markets = ctx.world.get::<MarketStore>();
+    markets
+        .storage_dues()
+        .filter(|(key, _, _)| key.payer == Account::Group(group))
+        .map(|(key, operator, due)| {
+            let signed = node_currency(nodes, key.market);
+            (
+                key,
+                CreditorPayment::new(&ctx.world, nodes, operator, (due, signed)),
+            )
+        })
+        .collect()
+}
+
 fn owed(ctx: &SimContext, group: i32) -> i64 {
-    let bonds = bonds::owed(&ctx.world, group);
+    let home = ctx.world.get::<GroupTable>().node[group as usize];
+    let from = node_currency(ctx.services.get(), home);
+    let fee = ctx.services.database.config.exchange_fee;
+    let fees = storage(ctx, group)
+        .iter()
+        .map(|(_, p)| p.cost(&ctx.world, fee, from))
+        .sum::<i64>();
+    let total = bonds::owed(&ctx.world, group) + fees;
     if ctx.world.try_get::<ContractTable>().is_none() {
-        return bonds;
+        return total;
     }
     let assets = AssetReader::without_goods(&ctx.world, ctx.services.get());
-    assets.senior(group).debts + bonds + assets.capital_owed(group)
+    assets.senior(group).debts + total + assets.capital_owed(group)
 }
 
 struct Paid {
@@ -171,21 +210,36 @@ fn pay_all(ctx: &mut SimContext, group: i32) -> Paid {
     if contracts {
         custody::settle_memberless_estate(ctx, group);
     }
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let conversion = &mut Conversion {
+        budget: &mut budget,
+        fee_rate: ctx.services.database.config.exchange_fee,
+    };
+    let payer = (Account::Group(group), TransferKind::StorageFee);
+    for (key, due) in storage(ctx, group) {
+        let paid = due.pay(
+            &mut ctx.world,
+            ctx.services.get(),
+            conversion,
+            payer,
+            i64::MAX,
+        );
+        if paid.discharged > 0 {
+            ctx.world
+                .get_mut::<MarketStore>()
+                .pay_storage_balance(key, paid.discharged);
+        }
+    }
     let bonds = bonds::pay(ctx, group);
     if contracts {
-        let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let conversion = &mut Conversion {
-            budget: &mut budget,
-            fee_rate: ctx.services.database.config.exchange_fee,
-        };
         pay_capital_debts(
             &mut ctx.world,
             ctx.services.get(),
             conversion,
             (Account::Group(group), |_| true),
         );
-        budget.put_back(&mut ctx.world);
     }
+    budget.put_back(&mut ctx.world);
     Paid {
         ranks: before - coins(ctx, group) - bonds,
         bonds,
@@ -196,6 +250,7 @@ fn pay_all(ctx: &mut SimContext, group: i32) -> Paid {
 fn write_off(ctx: &mut SimContext, group: i32) {
     bonds::write_off(ctx, group);
     let row = Account::Group(group);
+    MarketStore::close_market_fee_account(&mut ctx.world, row);
     let Some(table) = ctx.world.try_get_mut::<ContractTable>() else {
         return;
     };

@@ -330,6 +330,12 @@ impl MerchantEstate {
 
     /// What may still come to `from` comes to `to`: claims, borne losses and goods kept for it.
     fn pass_rights(&mut self, from: Account, to: Account) {
+        // A lien on goods still waiting for a shelf is attached by lender when shelved.
+        for held in &mut self.stored {
+            if held.pledged_to == Some(from) {
+                held.pledged_to = Some(to);
+            }
+        }
         for held in self.client.iter_mut().filter(|held| held.owner == from) {
             held.owner = to;
         }
@@ -689,6 +695,14 @@ pub(crate) fn end_debts_to(world: &mut WorldState, row: i32, creditor: Account) 
     }
 }
 
+/// A former owner may still receive the surplus after the claims are paid.
+pub(crate) fn awaits_estate(table: &ContractTable, group: i32) -> bool {
+    let owner = Account::Group(group);
+    table.exits.estates.values().any(|estate| {
+        estate.batches.iter().any(|batch| batch.owner == group) || estate.payees().contains(&owner)
+    })
+}
+
 /// What the estates may still pay or return to an account that ends goes to its heir.
 pub(crate) fn pass_estate_rights(world: &mut WorldState, from: Account, to: Account) {
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
@@ -794,7 +808,7 @@ fn shelve(ctx: &mut SimContext, estate: &mut MerchantEstate) {
 }
 
 /// Puts what fits of the goods on the nearest shelf and leaves the rest in them.
-fn shelve_lot(
+pub(crate) fn shelve_lot(
     ctx: &mut SimContext,
     account: (i32, i32),
     goods: &mut StoredGoods,

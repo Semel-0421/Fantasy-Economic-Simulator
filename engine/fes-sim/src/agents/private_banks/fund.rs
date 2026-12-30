@@ -99,6 +99,12 @@ impl FundUnits {
         &mut self.units[row]
     }
 
+    /// Move a whole holding without issuing or retiring units. Keep both row keys valid.
+    pub(crate) fn pass_units(&mut self, fund: usize, from: Account, to: Account) {
+        let held = std::mem::take(self.units_mut(fund, from));
+        *self.units_mut(fund, to) += held;
+    }
+
     fn index(&mut self) {
         let keys = self.fund.iter().copied().zip(self.holder.iter().copied());
         self.rows = keys.enumerate().map(|(row, key)| (key, row)).collect();

@@ -41,7 +41,8 @@ pub(crate) fn coming_extra(world: &WorldState, services: &Services, house: i32) 
     race_extra(world, services, house, spent)
 }
 
-fn waits_for_treasury(world: &WorldState, services: &Services, house: i32) -> bool {
+/// Whether the house is a king's whose treasury is under its target.
+pub(crate) fn waits_for_treasury(world: &WorldState, services: &Services, house: i32) -> bool {
     let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
     if nodes.level_of(house) != WorldLevel::Nation {
         return false;

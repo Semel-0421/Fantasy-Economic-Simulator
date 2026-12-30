@@ -1,23 +1,58 @@
-//! What a ruler builds next, by his type (building race design BC1; plan K-t and K-u). The states
-//! weigh their walls and checkpoints in the same way.
+//! What a ruler builds next, by his type (building race design BC1 and BC2; plan K-t and K-u). The
+//! states weigh their walls and checkpoints in the same way.
 use super::works::{Builder, LocalWork, Payback};
 use super::{toll, LocalRule};
+use crate::agents::buildings::show;
 use crate::agents::buildings::wall::kept_permille;
-use crate::agents::buildings::{best_post, may_stand, strength, upkeep_week, BuildingState};
+use crate::agents::buildings::{
+    best_post, level_price, may_stand, strength, upkeep_week, BuildingState,
+};
 use crate::agents::discontent::{collected, Discontent};
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
-use crate::agents::splendour::{ladder, Host};
+use crate::agents::splendour::{ladder, Host, Splendour};
 use crate::agents::NobleState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::Services;
-use crate::world::{RouteTable, TileWorks, WorkHolder, WorkKind, WorldState};
+use crate::world::{RouteTable, TileWorks, Work, WorkHolder, WorkKind, WorldState};
 use crate::SimClock;
 use fes_core::WorldLevel;
 use fes_data::database::GameDatabase;
 use fes_data::SimulationConfig;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Why a house picks a work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Why {
+    /// The thousandths of its food that its place got last year.
+    Hunger(i64),
+    /// The figure of its place.
+    Discontent(i32),
+    /// The years that bring the price back.
+    Payback(i64),
+    /// The house that built one last.
+    Copies(i32),
+    /// What it lacks to stand above its rival; 0 for the first.
+    Rival(i64),
+    /// Its place needs nothing more than a better road.
+    Road,
+}
+
+/// The work a house picks, and its price.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub work: LocalWork,
+    pub price: i64,
+    pub why: Why,
+}
+
+impl Choice {
+    fn new((work, price): (LocalWork, i64), why: Why) -> Self {
+        Self { work, price, why }
+    }
+}
 
 /// A work that could begin now, and what it brings its builder.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,25 +137,32 @@ pub fn wall_gain(tax_last: i64, figure: i32, strength: i64, config: &SimulationC
     gain.max(0) as i64
 }
 
-/// The kind of the work that one of these holders finished last, after week `since`; of two in one
-/// week that of the lower place.
+/// The work that one of these holders finished last, after week `since`; of two in one week that of
+/// the lower place.
 pub fn finished_last(
     works: &TileWorks,
     by: impl Fn(WorkHolder) -> bool,
     since: i32,
-) -> Option<WorkKind> {
+) -> Option<&Work> {
     let done = works.iter().filter(|work| work.finished && by(work.holder));
-    let last = done
-        .filter(|work| work.finished_by > since)
-        .max_by_key(|work| (work.finished_by, Reverse(work.from)));
-    last.map(|work| work.kind)
+    done.filter(|work| work.finished_by > since)
+        .max_by_key(|work| (work.finished_by, Reverse(work.from)))
 }
 
 /// Whether it is the turn of a building that shows: after each work that pays (K-t).
 pub fn next_is_show(works: &TileWorks, house: i32) -> bool {
     let own = |holder| holder == WorkHolder::House(house);
     let last = finished_last(works, own, i32::MIN);
-    last.is_some_and(|kind| !matches!(kind, WorkKind::Villa | WorkKind::Castle))
+    last.is_some_and(|work| !work.kind.is_for_show())
+}
+
+/// Which of the two to build, by the splendour a level of each would add, `None` where it may not
+/// stand: the villa, the cheaper one, if it lifts the house above its rival, who is `missing`
+/// ahead; else the castle (BC2).
+pub fn villa_or_castle(missing: i64, villa: Option<i64>, castle: Option<i64>) -> Option<WorkKind> {
+    let is_enough = villa.is_some_and(|adds| adds >= missing);
+    let castle = castle.filter(|_| !is_enough).map(|_| WorkKind::Castle);
+    castle.or(villa.map(|_| WorkKind::Villa))
 }
 
 /// The week after which a work was finished within the year.
@@ -139,37 +181,68 @@ pub(super) fn rivals(world: &WorldState, s: &Services) -> BTreeMap<i32, i32> {
 }
 
 impl Builder<'_> {
-    /// By BC1. Before anything can be built that shows, the turn is always that of what pays.
-    pub(super) fn next(&self) -> Option<(LocalWork, i64)> {
+    /// By BC1.
+    pub(super) fn next(&self) -> Option<Choice> {
         match self.world.get::<Dispositions>().ruler(self.house) {
             Ruling::Improver => self.needed(),
-            Ruling::Extractor => self.paying(),
-            Ruling::Matcher => self.of_kind(self.followed()?),
+            Ruling::Extractor => self.in_turns(),
+            Ruling::Matcher => self.copied(),
         }
     }
 
-    /// The first that applies: food, calm, roads.
-    fn needed(&self) -> Option<(LocalWork, i64)> {
-        let farm = self.lacks_food().then(|| self.farm()).flatten();
-        let temple = || {
-            let temple = self.is_restless().then_some(WorkKind::Temple);
-            temple.and_then(|kind| self.building(kind))
+    /// What pays, then what shows; without a candidate the other. A king only shows, as his state
+    /// builds what pays.
+    fn in_turns(&self) -> Option<Choice> {
+        if self.is_royal() {
+            return self.showing();
+        }
+        if next_is_show(self.world.get(), self.house) {
+            self.showing().or_else(|| self.paying())
+        } else {
+            self.paying().or_else(|| self.showing())
+        }
+    }
+
+    fn showing(&self) -> Option<Choice> {
+        let [villa, castle] = [WorkKind::Villa, WorkKind::Castle].map(|kind| self.building(kind));
+        let (house, rival) = (Host::House(self.house), self.rival.map(Host::House));
+        let missing = self.world.get::<Splendour>().missing(house, rival);
+        let adds = |next: &Option<(LocalWork, i64)>| {
+            let (work, price) = next.as_ref()?;
+            Some(show::of_new(self.s, work.kind(), *price))
         };
-        farm.or_else(temple).or_else(|| self.road())
+        let next = match villa_or_castle(missing, adds(&villa), adds(&castle))? {
+            WorkKind::Villa => villa,
+            _ => castle,
+        };
+        Some(Choice::new(next?, Why::Rival(missing)))
     }
 
-    fn lacks_food(&self) -> bool {
+    /// The first that applies: food, calm, roads.
+    fn needed(&self) -> Option<Choice> {
+        let farm = || Some(Choice::new(self.farm()?, self.hunger()?));
+        let temple = || {
+            let unrest = self.unrest()?;
+            Some(Choice::new(self.building(WorkKind::Temple)?, unrest))
+        };
+        let road = || Some(Choice::new(self.road()?, Why::Road));
+        farm().or_else(temple).or_else(road)
+    }
+
+    fn hunger(&self) -> Option<Why> {
         let supply = self.world.get::<LocalRule>().supply_last[self.place as usize];
-        supply < self.config.dispositions.relief_need_permille
+        let is_short = supply < self.config.dispositions.relief_need_permille;
+        is_short.then_some(Why::Hunger(supply))
     }
 
-    fn is_restless(&self) -> bool {
+    fn unrest(&self) -> Option<Why> {
         let books = self.world.try_get::<Discontent>();
         let figure = books.map_or(0, |books| books.figure[self.place as usize]);
-        i64::from(figure) > self.config.regional.discontent_answer_permille
+        let is_restless = i64::from(figure) > self.config.regional.discontent_answer_permille;
+        is_restless.then_some(Why::Discontent(figure))
     }
 
-    fn paying(&self) -> Option<(LocalWork, i64)> {
+    fn paying(&self) -> Option<Choice> {
         let works = [self.road(), self.farm()].into_iter().flatten();
         let works = works.filter_map(|(work, price)| {
             Some(Candidate {
@@ -180,7 +253,9 @@ impl Builder<'_> {
         });
         let candidates = works.chain(self.wall()).chain(self.checkpoint());
         let first = soonest(candidates, self.config)?;
-        Some((first.work, first.payback.price()))
+        let years = first.payback.years(self.config)?;
+        let work = (first.work, first.payback.price());
+        Some(Choice::new(work, Why::Payback(years)))
     }
 
     /// The state walls and watches the king's own land (BC5).
@@ -210,7 +285,7 @@ impl Builder<'_> {
             WorkKind::Checkpoint => self.checkpoint().map(|post| post.work.tile()),
             _ => may_stand(self.world, self.s, self.place, kind),
         }?;
-        let price = self.s.database.buildings.get(kind.key()).price;
+        let price = level_price(self.s, kind, WorkHolder::House(self.house));
         Some((LocalWork::Building { kind, tile }, price))
     }
 
@@ -223,8 +298,16 @@ impl Builder<'_> {
         }
     }
 
+    fn copied(&self) -> Option<Choice> {
+        let model = self.followed()?;
+        let WorkHolder::House(house) = model.holder else {
+            return None;
+        };
+        Some(Choice::new(self.of_kind(model.kind)?, Why::Copies(house)))
+    }
+
     /// What its rival or another house at the end of one of its roads finished last, within a year.
-    fn followed(&self) -> Option<WorkKind> {
+    fn followed(&self) -> Option<&Work> {
         let (routes, nobles) = (self.s.get::<RouteTable>(), self.world.get::<NobleState>());
         let ways = routes.out_of(self.place as usize).iter();
         let ways = ways.map(|&route| route as usize);

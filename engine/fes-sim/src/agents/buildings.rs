@@ -9,7 +9,8 @@ use super::state_projects::on_tiles::FreeLand;
 use crate::context::{Services, SimContext};
 use crate::stats::Account;
 use crate::world::{
-    Component, SettlementLand, TileGround, TileWorks, Work, WorkHolder, WorkKind, WorldState,
+    Component, NodeTable, SettlementLand, TileGround, TileWorks, Work, WorkHolder, WorkKind,
+    WorldState,
 };
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{GoodId, WorldLevel};
@@ -17,6 +18,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 pub mod checkpoint;
+pub mod show;
 pub mod temple;
 pub mod wall;
 
@@ -44,6 +46,31 @@ pub fn strength(works: &TileWorks, place: i32, kind: WorkKind) -> i64 {
     let here = |work: &&Work| work.finished && work.kind == kind && work.from == place;
     let levels = works.iter().filter(here);
     levels.map(|work| i64::from(work.condition)).sum()
+}
+
+/// What a level of a building costs its builder. A king's villa and castle are several times as
+/// large (BK6).
+pub fn level_price(services: &Services, kind: WorkKind, builder: WorkHolder) -> i64 {
+    let db = &services.database;
+    let nodes = services.get::<NodeTable>();
+    let is_royal = |house: i32| nodes.level_of(house) == WorldLevel::Nation;
+    let size = match builder {
+        WorkHolder::House(house) if kind.is_for_show() && is_royal(house) => {
+            db.config.buildings.building_royal_scale
+        }
+        _ => 1,
+    };
+    db.buildings.get(kind.key()).price * size
+}
+
+/// What a work costs by the data of today, whatever was paid for it.
+pub fn price(services: &Services, work: &Work) -> i64 {
+    if work.kind.is_building() {
+        level_price(services, work.kind, work.holder)
+    } else {
+        let config = &services.database.config;
+        work.kind.price(config, work.tiles.len())
+    }
 }
 
 /// What a level costs its holder each week: a 52nd part of the year's upkeep, to the nearest coin.

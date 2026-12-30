@@ -1,5 +1,6 @@
 //! The settlement the player stands in (V44 Plan A Task 9): its bank branch, facilities, guilds
 //! and land, and for each offered action the code its command's `validate` gives now.
+use super::buildings::{chest, ChestView};
 use super::splendour::{place_show, PlaceShow};
 use crate::agents::asset_prices::asking_price;
 use crate::agents::discontent::{causes, collected_at, pace, Causes, Discontent};
@@ -89,6 +90,8 @@ pub struct SettlementView {
     /// The nation whose bank has a branch here.
     pub bank_branch: Option<i32>,
     pub discontent: DiscontentView,
+    /// `None` without a temple.
+    pub chest: Option<ChestView>,
     /// In the order the names were given.
     pub names: Vec<NameView>,
     /// How its people stand among those of its peers.
@@ -219,6 +222,7 @@ pub fn settlement(sim: &Simulation) -> Result<SettlementView, RejectReason> {
         market: ctx.world.get::<MarketStore>().market_cell_count[node as usize] > 0,
         bank_branch: branch(ctx).ok().map(|n| n as i32),
         discontent: discontent(ctx, node),
+        chest: chest(ctx, node),
         names: names(ctx, node),
         splendour: place_show(&ctx.world, &ctx.services, node),
         places,

@@ -1,5 +1,6 @@
 //! Plain-copy views of the player's position for the front end (spec 7.2): each is `Clone + Send`,
 //! built from the components that own the data, and holds no reference into the world.
+mod buildings;
 mod coinage;
 mod credibility;
 mod dispositions;
@@ -7,6 +8,7 @@ mod eras;
 mod fiscal;
 mod guilds;
 mod metals;
+pub use buildings::{sites, ChestView, NextWork, Rest, SiteView, Why};
 pub(crate) use coinage::current_supply;
 pub use coinage::{CoinageView, ContinentCoinage, IssuedRow, NationCoinage};
 pub use credibility::{

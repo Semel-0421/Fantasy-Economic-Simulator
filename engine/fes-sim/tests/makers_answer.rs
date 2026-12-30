@@ -297,7 +297,7 @@ fn lay_out_a_farm(works: &mut Works) {
         i32::MAX,
     );
     let ctx = works.sim.context_mut();
-    open_site(&mut ctx.world, &ctx.services.database, work);
+    open_site(&mut ctx.world, &ctx.services, work);
 }
 
 /// A workshop beside a farm whose bill holds what it makes, in a world without that good, and the

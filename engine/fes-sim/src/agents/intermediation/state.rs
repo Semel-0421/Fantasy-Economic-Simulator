@@ -29,6 +29,7 @@ macro_rules! integer {
 
 integer!(u8, read_u8, write_u8);
 integer!(i32, read_i32, write_i32);
+integer!(u32, read_u32, write_u32);
 integer!(i64, read_i64, write_i64);
 integer!(u64, read_u64, write_u64);
 

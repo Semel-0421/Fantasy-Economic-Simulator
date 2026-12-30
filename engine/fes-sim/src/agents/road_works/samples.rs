@@ -85,7 +85,7 @@ pub(crate) fn way_crowded_out(
         let mut laid = roads.clone();
         let mut lay = |&tile: &u32| laid.set_grade(tile as usize, RoadGrade::Road);
         open.iter().for_each(&mut lay);
-        let after = source.build(laid.now()).unwrap().routes;
+        let after = source.build(laid.now(), &[]).unwrap().routes;
         let is_gone = |&&r: &&usize| after.between(ends(r).0, ends(r).1, Way::Land).is_none();
         wanted.iter().find(is_gone).map(|&r| (r, open))
     })

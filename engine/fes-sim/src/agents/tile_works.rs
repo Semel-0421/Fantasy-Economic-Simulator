@@ -1,10 +1,12 @@
-//! `agents.tile_works`: builds the route tables again when a road on the tiles changed, at most once
-//! a week (tile territory, spec 7.3). Only a set whose tiles hold the roads has this system.
+//! `agents.tile_works`: builds the route tables again when a road on the tiles changed or a
+//! checkpoint came or went, at most once a week (tile territory, spec 7.3). Only a set whose tiles hold the roads has this system.
+use super::buildings::checkpoint::watched;
 use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
 use crate::world::{
     LandSource, NodeTable, RoadDistances, RouteHazards, RouteTable, TileCosts, TileRoad, TileRoads,
+    TileWorks,
 };
 use fes_save::RawSection;
 
@@ -29,18 +31,26 @@ impl System for TileWorksSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let roads = ctx.world.get::<TileRoads>();
-        if roads.is_changed() {
-            build(&mut ctx.services, roads.now())?;
+        let watched = watched_now(ctx);
+        if roads.is_changed() || watched != ctx.services.get::<TileCosts>().watched() {
+            build(&mut ctx.services, roads.now(), &watched)?;
             ctx.world.get_mut::<TileRoads>().settle();
         }
         Ok(())
     }
 }
 
-/// Builds every table that hangs on the roads.
-fn build(services: &mut Services, roads: &[TileRoad]) -> Result<(), SimError> {
+/// The tiles that the checkpoints watch as they stand now.
+fn watched_now(ctx: &SimContext) -> Vec<bool> {
+    let tiles = ctx.services.map.tiles.as_ref();
+    let tiles = tiles.expect("a set on tiles");
+    watched(ctx.world.get(), tiles, ctx.services.get())
+}
+
+/// Builds every table that hangs on the roads and the checkpoints.
+fn build(services: &mut Services, roads: &[TileRoad], watched: &[bool]) -> Result<(), SimError> {
     let nodes = services.get::<NodeTable>();
-    let tables = LandSource::of(services)?.build(roads)?;
+    let tables = LandSource::of(services)?.build(roads, watched)?;
     let reach = tables.distances(nodes);
     *services.get_mut::<RouteHazards>() = RouteHazards::on_tiles(&tables.routes);
     *services.get_mut::<TileCosts>() = tables.costs;
@@ -49,7 +59,7 @@ fn build(services: &mut Services, roads: &[TileRoad]) -> Result<(), SimError> {
     Ok(())
 }
 
-/// Before a save is read: builds the tables that its roads had, so that whatever is read
+/// Before a save is read: builds the tables that its roads and checkpoints had, so that whatever is read
 /// against the routes finds them. Does nothing for a set whose tiles hold no roads.
 pub(crate) fn prepare_load<B: AsRef<[u8]>>(
     ctx: &mut SimContext,
@@ -64,5 +74,7 @@ pub(crate) fn prepare_load<B: AsRef<[u8]>>(
     let tiles = tiles.expect("a set on tiles");
     roads.validate(tiles, ctx.services.get::<NodeTable>())?;
     let counted = roads.counted();
-    build(&mut ctx.services, &counted)
+    ctx.world.read_ahead::<TileWorks, B>(sections)?;
+    let watched = watched_now(ctx);
+    build(&mut ctx.services, &counted, &watched)
 }

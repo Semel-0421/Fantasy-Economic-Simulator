@@ -97,8 +97,14 @@ impl RouteTable {
         end.into_iter().chain(listed.iter().copied())
     }
 
+    /// Where a route enters a region without a gate, and what the toll there would be.
+    pub fn untolled(&self, route: usize) -> &[(u32, Levy)] {
+        self.entry(route).map_or(&[], |entry| &entry.untolled)
+    }
+
     /// The nations whose trade licence cargo on a route needs: the one left at each border post.
-    /// Off the road there is none, whatever other routes join the ends (DEC-116).
+    /// Off the road there is none unless a checkpoint watches, whatever other routes join the ends
+    /// (DEC-116).
     pub fn border_posts<'a>(
         &'a self,
         nodes: &'a NodeTable,

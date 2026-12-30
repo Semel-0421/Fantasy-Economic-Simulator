@@ -1,6 +1,7 @@
 //! Merchants at the gates of a way over the tiles: every territory takes its own toll, and the sum
 //! weighed is the sum paid (tile territory, spec 7.5).
 use super::*;
+use crate::agents::buildings::BuildingState;
 use crate::agents::merchants::job::u;
 use crate::agents::merchants::job_beyond::NodeValues;
 use crate::agents::merchants::job_coins::GroupReach;
@@ -191,4 +192,46 @@ fn a_border_post_on_the_way_turns_back_a_group_without_a_licence() {
     };
     assert_eq!(may(-1), [true, true]);
     assert_eq!(may(1), [false, true], "through another nation and home");
+}
+
+/// Where the same way has no gates the group pays nothing, and the books say what it owed where.
+#[test]
+fn what_comes_in_without_a_gate_is_counted_by_its_tile() {
+    let mut rig = rig();
+    let (node, route) = (rig.node, rig.route);
+    let cores = {
+        let nodes = rig.sim.context().services.get::<NodeTable>();
+        let core = |&region: &i32| (region, nodes.core[u(region)]);
+        regions(&rig).iter().map(core).collect::<Vec<_>>()
+    };
+    let services = &mut rig.sim.context_mut().services;
+    let land = services.get_mut::<RouteTable>().land.as_mut().unwrap();
+    let entry = &mut land.entries[u(route) - land.first_route];
+    entry.gates.clear();
+    let levy = |(region, market)| Levy {
+        toll: Some(region),
+        surcharge: None,
+        market,
+    };
+    let levies = cores.into_iter().map(levy);
+    entry.untolled = [7, 9].into_iter().zip(levies).collect();
+    land.levies[u(route)].clear();
+    let first = rig.sim.world().journal.records().len();
+    rig.with_job(CART, 10, false, |job, a| {
+        job.reset_scratch();
+        job.depart(a, node, route);
+    });
+    let world = rig.sim.world();
+    let records = &world.journal.records()[first..];
+    let toll = |kind| matches!(kind, TransferKind::RoadToll | TransferKind::ShipperToll);
+    assert!(!records.iter().any(|record| toll(record.kind)));
+    let missed = |rig: &Rig| rig.sim.world().get::<BuildingState>().untolled_year.clone();
+    assert_eq!(missed(&rig), BTreeMap::from([(7, 2_500), (9, 3_750)]));
+    // A workshop that sends its own goods is counted alike.
+    let good = rig.good;
+    let paid = rig.with_job(CART, 10, false, |job, _| {
+        job.pay_facility_load_toll(Account::Facility(0), route, good, 10)
+    });
+    assert_eq!(paid, 0);
+    assert_eq!(missed(&rig), BTreeMap::from([(7, 5_000), (9, 7_500)]));
 }

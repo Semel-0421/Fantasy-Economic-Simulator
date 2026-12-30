@@ -14,6 +14,7 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{GoodId, WorldLevel};
 use std::collections::BTreeMap;
 
+pub mod checkpoint;
 pub mod temple;
 pub mod wall;
 
@@ -217,6 +218,10 @@ pub struct BuildingState {
     pub chest_given: Vec<i64>,
     /// What it paid for bread since the year began, less what orders gave back.
     pub chest_paid: Vec<i64>,
+    /// By the tile where cargo entered a territory without a gate: the tolls nobody took since the
+    /// year began, and those of the year before.
+    pub untolled_year: BTreeMap<u32, i64>,
+    pub untolled_last: BTreeMap<u32, i64>,
     /// By the number of the site. A row outlives its site until the books of the quarter close.
     orderers: BTreeMap<i32, Orderer>,
 }
@@ -228,6 +233,8 @@ impl BuildingState {
             chest: vec![0; nodes],
             chest_given: vec![0; nodes],
             chest_paid: vec![0; nodes],
+            untolled_year: BTreeMap::new(),
+            untolled_last: BTreeMap::new(),
             orderers: BTreeMap::new(),
         }
     }
@@ -235,6 +242,7 @@ impl BuildingState {
     pub(crate) fn start_year(&mut self) {
         self.chest_given.fill(0);
         self.chest_paid.fill(0);
+        checkpoint::start_year(self);
     }
 
     pub fn orderer(&self, site: i32) -> Option<&Orderer> {
@@ -290,6 +298,8 @@ impl Component for BuildingState {
         ] {
             write_col(w, column);
         }
+        self.untolled_year.write(w);
+        self.untolled_last.write(w);
         self.orderers.write(w);
     }
 
@@ -302,9 +312,12 @@ impl Component for BuildingState {
         ] {
             read_col(r, column)?;
         }
+        self.untolled_year = Wire::read(r)?;
+        self.untolled_last = Wire::read(r)?;
         self.orderers = Wire::read(r)?;
         let mut held = self.wages_week.iter().chain(&self.chest);
-        let is_sound = held.all(|&coins| coins >= 0);
+        let books = [&self.untolled_year, &self.untolled_last];
+        let is_sound = held.all(|&coins| coins >= 0) && books.into_iter().all(checkpoint::is_sound);
         is_sound.then_some(()).ok_or(IoError::InvalidLength)
     }
 }
@@ -315,12 +328,14 @@ mod tests {
 
     #[test]
     fn wages_and_orderers_are_read_as_written() {
-        let read = |wages_week: Vec<i64>, chest: Vec<i64>| {
+        let read_books = |wages_week: Vec<i64>, chest: Vec<i64>, untolled: i64| {
             let mut written = BuildingState {
                 wages_week,
                 chest,
                 chest_given: vec![8, 0],
                 chest_paid: vec![-3, 0],
+                untolled_year: BTreeMap::from([(3, untolled)]),
+                untolled_last: BTreeMap::from([(1, 7), (9, 2)]),
                 ..BuildingState::new(2)
             };
             let orderer = |place, builder| Orderer {
@@ -338,6 +353,8 @@ mod tests {
             let done = read.read(&mut DotNetReader::new(&bytes), 1);
             done.map(|()| read == written)
         };
+        let read = |wages_week, chest| read_books(wages_week, chest, 4);
+        assert!(read_books(vec![5, 0], vec![0, 9], -4).is_err());
         assert_eq!(read(vec![5, 0], vec![0, 9]), Ok(true));
         assert!(read(vec![5, -1], vec![0, 9]).is_err());
         assert!(read(vec![5, 0], vec![0, -9]).is_err());

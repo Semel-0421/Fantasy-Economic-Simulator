@@ -1,5 +1,6 @@
 //! Player trips (C# `TravelCommands.cs`, the quote half of `TravelCosts` and `Encounters`).
 use super::support::{fail_code, nodes, player};
+use crate::agents::buildings::checkpoint::count_untolled;
 use crate::agents::cargo::{CargoCapacity, CargoLot, CargoTable, PLAYER_CART};
 use crate::agents::development::DevelopmentState;
 use crate::agents::intermediation::arrears::record_job_debts;
@@ -19,7 +20,7 @@ use crate::agents::travel_costs::TravelCosts;
 use crate::agents::trip_insurance::player_cover;
 use crate::commands::RejectCode as Code;
 use crate::commands::{Command, CommandResult, RejectReason};
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::settlement::exchange::{
     principal_within, ExchangeBudget, ExchangeFill, ExchangePayment, FeePayer,
 };
@@ -29,8 +30,8 @@ use crate::scenario::ScenarioRules;
 use crate::stats::losses::{CarryingLossCause, CarryingLossKey};
 use crate::stats::{transfer, Account, Accrual, TransferKind};
 use crate::world::{
-    NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState, RouteHazards, RouteTable, Way,
-    WorldState,
+    Levy, NodeBanks, NodeSpecialties, NodeTable, NodeTolls, RoadState, RouteHazards, RouteTable,
+    Way, WorldState,
 };
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, Fx, GoodId, QualityGrade};
@@ -163,26 +164,30 @@ fn tolls(
     route: usize,
     cargo: &[(i32, i32)],
 ) -> BTreeMap<i32, i64> {
+    let mut due = BTreeMap::new();
+    for levy in services.get::<RouteTable>().levies(route) {
+        *due.entry(levy.market).or_insert(0) += levy_on(world, services, &levy, cargo);
+    }
+    due
+}
+
+/// What a levy takes of the cargo; of a good without a market near it nothing.
+fn levy_on(world: &WorldState, services: &Services, levy: &Levy, cargo: &[(i32, i32)]) -> i64 {
     let db = &services.database;
     let nodes = services.get::<NodeTable>();
     let rates = services.get::<NodeTolls>();
     let specialties = services.get::<NodeSpecialties>();
     let markets = world.get::<MarketStore>();
-    let mut due = BTreeMap::new();
-    for &(good, quantity) in cargo {
+    let due = |&(good, quantity): &(i32, i32)| {
+        let (_, cell) = find_nearest_market(nodes, markets, levy.market, good)?;
         let category = db.good(GoodId(good)).category_index;
-        for levy in services.get::<RouteTable>().levies(route) {
-            let Some((_, cell)) = find_nearest_market(nodes, markets, levy.market, good) else {
-                continue;
-            };
-            let rate = levy.rate(&rates.tariff, &rates.specialty_surcharge, |node| {
-                is_specialty_category(db, specialties, node, category)
-            });
-            let value = i64::from(quantity) * i64::from(markets.price[cell]);
-            *due.entry(levy.market).or_insert(0) += Fx::from_raw(rate).mul_int(value);
-        }
-    }
-    due
+        let rate = levy.rate(&rates.tariff, &rates.specialty_surcharge, |node| {
+            is_specialty_category(db, specialties, node, category)
+        });
+        let value = i64::from(quantity) * i64::from(markets.price[cell]);
+        Some(Fx::from_raw(rate).mul_int(value))
+    };
+    cargo.iter().filter_map(due).sum()
 }
 
 /// The cargo's value at the prices of `town`; a good without a market there has none.
@@ -467,6 +472,11 @@ impl Command for Travel {
             count_toll(&mut ctx.world, place, paid);
         }
         let routes = ctx.services.get::<RouteTable>();
+        let slipped = routes.untolled(q.route as usize).iter();
+        let missed = slipped
+            .map(|(tile, levy)| (*tile, levy_on(&ctx.world, &ctx.services, levy, &cart)))
+            .collect::<Vec<_>>();
+        count_untolled(&mut ctx.world, missed);
         let route = q.route as usize;
         if q.passage == 0 && routes.is_water(route) {
             ctx.world.get_mut::<PlayerShip>().docked_at = self.destination;

@@ -12,6 +12,7 @@
 //! the flow gets what they leave. Only sources on the request's continent fill it, which keeps
 //! each continent's money whole.
 use super::aggregate::{FlowInputs, Pool};
+use crate::agents::buildings::checkpoint::count_untolled;
 use crate::agents::credit::{settle_liens, PaidLot};
 use crate::agents::intermediation::tax::quarterly_taxpayer;
 use crate::agents::local_rule::toll::count_toll;
@@ -27,7 +28,7 @@ use crate::economy::sovereign_sales::sovereign_sale_paid;
 use crate::economy::MarketStore;
 use crate::stats::inventory::owner_group;
 use crate::stats::{transfer_from_buffer, Account, GoodsRecord, Record, TransferKind};
-use crate::world::{NodeBanks, NodeTable, NodeTolls, RoadDistances, RouteTable, WorldState};
+use crate::world::{Levy, NodeBanks, NodeTable, NodeTolls, RoadDistances, RouteTable, WorldState};
 use fes_core::{Fx, QualityGrade, SimDetail};
 use std::mem::take;
 
@@ -41,6 +42,7 @@ struct Source {
     reward: i64,
     margin_raw: i64,
     tolls: Vec<Toll>,
+    untolled: Vec<(u32, i64)>,
 }
 
 /// What a place takes on a unit, for its treasury.
@@ -55,6 +57,8 @@ struct Toll {
 struct Road {
     unit_raw: i64,
     tolls: Vec<Toll>,
+    /// What nobody asks for, by the tile where the way enters a territory without a gate.
+    untolled: Vec<(u32, i64)>,
 }
 
 /// What the flow fills each week: every open request at an aggregate node.
@@ -232,6 +236,7 @@ impl Fill<'_> {
             reward,
             margin_raw,
             tolls: road.tolls,
+            untolled: road.untolled,
         })
     }
 
@@ -247,7 +252,7 @@ impl Fill<'_> {
         let vehicle = self.pool.vehicle_unit[s as usize];
         let nodes = self.ctx.services.get::<NodeTable>();
         let banks = self.ctx.services.get::<NodeBanks>();
-        let mut tolls = Vec::new();
+        let (mut tolls, mut untolled) = (Vec::new(), Vec::new());
         let mut unit_raw = 0i64;
         let path = roads.path(routes, s, q.node)?;
         if path.len() > 16 {
@@ -263,39 +268,38 @@ impl Fill<'_> {
                 treasury: crate::agents::money_ledger::state_account(nodes, banks, place),
                 per_unit,
             };
-            tolls.extend(self.tolls_by(route, q.good, price).map(paid));
+            let levies = routes.levies(route);
+            let dues = levies.map(|levy| (levy.market, self.levy_on(&levy, q.good, price)));
+            tolls.extend(dues.filter(|&(_, toll)| toll > 0).map(paid));
+            let missed = routes.untolled(route).iter();
+            untolled.extend(missed.map(|(tile, levy)| (*tile, self.levy_on(levy, q.good, price))));
         }
-        Some(Road { unit_raw, tolls })
+        Some(Road {
+            unit_raw,
+            tolls,
+            untolled,
+        })
     }
 
-    /// What a unit owes over a route, by the place that takes it. Without roads on the tiles the
-    /// tolls count the unit's price at the source.
-    fn tolls_by(
-        &self,
-        route: usize,
-        good: i32,
-        price: i64,
-    ) -> impl Iterator<Item = (i32, i64)> + '_ {
+    /// What a levy takes of a unit. Without roads on the tiles it counts the unit's price at the
+    /// source.
+    fn levy_on(&self, levy: &Levy, good: i32, price: i64) -> i64 {
         let nodes = self.ctx.services.get::<NodeTable>();
-        let routes = self.ctx.services.get::<RouteTable>();
         let tolls = self.ctx.services.get::<NodeTolls>();
         let markets = self.ctx.world.get::<MarketStore>();
         let statics = self.inputs.statics;
         let category = markets.good_category[good as usize] as usize;
-        routes.levies(route).filter_map(move |levy| {
-            let rate = levy.rate(&tolls.tariff, &tolls.specialty_surcharge, |node| {
-                let at = node as usize * statics.category_count + category;
-                statics.category_specialty[at] != 0
-            });
-            let value = if routes.on_tiles() {
-                let (_, cell) = find_nearest_market(nodes, markets, levy.market, good)?;
-                i64::from(markets.price[cell])
-            } else {
-                price
-            };
-            let toll = Fx::mul_int_clamped(value, rate);
-            (toll > 0).then_some((levy.market, toll))
-        })
+        let rate = levy.rate(&tolls.tariff, &tolls.specialty_surcharge, |node| {
+            let at = node as usize * statics.category_count + category;
+            statics.category_specialty[at] != 0
+        });
+        let value = if self.ctx.services.get::<RouteTable>().on_tiles() {
+            let market = find_nearest_market(nodes, markets, levy.market, good);
+            market.map_or(0, |(_, cell)| i64::from(markets.price[cell]))
+        } else {
+            price
+        };
+        Fx::mul_int_clamped(value, rate)
     }
 
     /// The share of the open units the margin earns, as the flow job's share of a stock, rounded up
@@ -513,6 +517,8 @@ fn pay_tolls(
         assert_eq!(transfer_from_buffer(w, record, balance), amount);
         count_toll(w, toll.place, amount);
     }
+    let untolled = source.untolled.iter();
+    count_untolled(w, untolled.map(|&(tile, toll)| (tile, toll * qty)));
 }
 
 fn pay_wage_and_fee(

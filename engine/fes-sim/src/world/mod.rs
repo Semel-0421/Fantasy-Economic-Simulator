@@ -845,7 +845,7 @@ impl Module for WorldModule {
                 land: &land,
                 danger: &regions,
             };
-            let tables = source.build(&roads.counted())?;
+            let tables = source.build(&roads.counted(), &[])?;
             b.services.add(holders)?;
             b.services.add(land)?;
             b.services.add(tables.costs)?;

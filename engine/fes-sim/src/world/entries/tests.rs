@@ -257,12 +257,14 @@ fn paving_changes_no_pair() {
     assert!(crowded > 20, "the limit drops ways on {crowded} maps only");
 }
 
-/// The gates of a way, worked out from the regions of its tiles.
-fn expected_gates(sample: &Sample, e: &LandEntry) -> Vec<Gate> {
+/// The gates of a way, worked out from the regions of its tiles and the tiles that are watched.
+fn expected_gates(sample: &Sample, watched: &[bool], e: &LandEntry) -> Vec<Gate> {
     let nation = |region: i32| sample.nodes.ancestor_at(region, WorldLevel::Nation);
     let road = |t: u32| sample.roads.grade(t as usize) != RoadGrade::None;
-    // Each tile in a territory with whether the step to it is by road.
-    let steps = e.tiles.windows(2).map(|w| (w[1], road(w[0]) && road(w[1])));
+    let seen = |t: u32| watched.get(t as usize) == Some(&true);
+    // Each tile in a territory with whether someone sees the step to it.
+    let steps = e.tiles.windows(2);
+    let steps = steps.map(|w| (w[1], seen(w[1]) || road(w[0]) && road(w[1])));
     let mut stays: Vec<(i32, bool)> =
         vec![(sample.nodes.ancestor_at(e.from, WorldLevel::Region), false)];
     stays.extend(steps.map(|(tile, by_road)| (sample.holders.region(tile as usize), by_road)));
@@ -284,9 +286,178 @@ fn a_gate_stands_where_a_road_enters_another_region() {
     for seed in SEEDS {
         let sample = Sample::random(seed);
         for e in sample.entries() {
-            assert_eq!(e.gates, expected_gates(&sample, &e), "seed {seed}");
+            assert_eq!(e.gates, expected_gates(&sample, &[], &e), "seed {seed}");
             gates += e.gates.len();
         }
     }
     assert!(gates > 100);
+}
+
+/// Each region has a checkpoint on every fifth of its tiles that lies at its edge.
+fn some_watched(sample: &Sample) -> Vec<bool> {
+    let (tiles, region) = (sample.tiles(), |t: usize| sample.holders.region(t));
+    let edge = |&t: &usize| {
+        let mut around = tiles.neighbours(t);
+        region(t) >= 0 && around.any(|n| region(n) != region(t))
+    };
+    let mut watched = vec![false; tiles.terrain.len()];
+    for post in (0..watched.len()).filter(edge).step_by(5) {
+        for near in tiles.neighbours(post).chain([post]) {
+            watched[near] |= region(near) == region(post);
+        }
+    }
+    watched
+}
+
+/// Whoever enters where nobody looks has no gate, and the tile and the region are told.
+#[test]
+fn a_checkpoint_adds_gates_and_changes_no_pair() {
+    let (mut more, mut round, mut free) = (0, 0, 0);
+    for seed in SEEDS {
+        let sample = Sample::random(seed);
+        let watched = some_watched(&sample);
+        let tables = sample.tables_past(&watched);
+        let (before, now) = (sample.entries(), tables.routes.land.unwrap().entries);
+        assert_eq!(before.len(), now.len(), "seed {seed}");
+        let costs = sample.costs();
+        let time = |e: &LandEntry| costs.way(&e.tiles).unwrap().half_permille();
+        for (old, new) in before.iter().zip(&now) {
+            assert_eq!((old.from, old.to), (new.from, new.to), "seed {seed}");
+            assert_eq!(new.gates, expected_gates(&sample, &watched, new));
+            assert!(time(new) * 1000 <= time(old) * 1250, "seed {seed}");
+            // A road way may take safer tiles of the same time.
+            assert!(!old.road || time(old) == time(new), "seed {seed}");
+            more += usize::from(new.gates.len() > old.gates.len());
+            round += usize::from(new.tiles != old.tiles);
+            let without = new.untolled.iter().map(|&(tile, levy)| {
+                let region = sample.holders.region(tile as usize);
+                assert_eq!(levy, Levy::of_region(&sample.nodes, region));
+                assert!(!watched[tile as usize] && new.tiles.contains(&tile));
+            });
+            free += without.count();
+        }
+    }
+    assert!(
+        more > 20 && round > 10 && free > 20,
+        "{more} {round} {free}"
+    );
+}
+
+/// Two cities of two regions with a lake between them and a way round it on each side. Both take
+/// four steps; the southern one crosses the border over hills.
+fn round_the_lake() -> Sample {
+    let nodes = "\
+key,level,parent,port,climate,hemisphere,danger_permille
+w,Continent,,,temperate,north,
+n0,Nation,w,,,,
+r0,Region,n0,,,,
+r1,Region,n0,,,,
+c0,City,r0,1,,,
+c1,City,r1,,,,
+";
+    let mut tiles =
+        String::from("# cols=9 rows=5 wrap=0\nq,r,terrain,river,node,holder,road,flow,shore\n");
+    for (r, column) in (0..5).flat_map(|r| (0..9).map(move |column| (r, column))) {
+        let q = column - r / 2;
+        let border = r == 0 || r == 4 || column == 0 || column == 8;
+        if border || (column, r) == (4, 2) {
+            tiles += &format!("{q},{r},water,,,,,,\n");
+            continue;
+        }
+        let ground = if r == 3 && [3, 4].contains(&column) {
+            "hills"
+        } else {
+            "plains"
+        };
+        let node = match (column, r) {
+            (3, 2) => "c0",
+            (6, 2) => "c1",
+            _ => "",
+        };
+        let holder = if column < 4 { "r0" } else { "r1" };
+        let web = [(3, 2), (3, 1), (4, 1), (5, 2), (6, 2)];
+        let road = if web.contains(&(column, r)) { "1" } else { "" };
+        let shore = if node == "c0" { "1" } else { "" };
+        tiles += &format!("{q},{r},{ground},,{node},{holder},{road},,{shore}\n");
+    }
+    let mut source = fes_data::InMemoryDataSource::new();
+    source.add("map_nodes.csv", nodes);
+    source.add(
+        "map_routes.csv",
+        "from,to,travel_turns,cost_per_unit,terrain\n",
+    );
+    source.add("map_tiles.csv", &tiles);
+    let map = fes_data::MapDef::load(&source).unwrap();
+    let mut sample = Sample::new(map, SimulationConfig::load(None).unwrap());
+    // A map file joins its towns by road; here that road is gone.
+    for tile in [9 + 3, 9 + 4, 2 * 9 + 5] {
+        sample.roads.set_grade(tile, RoadGrade::None);
+    }
+    sample.roads.settle();
+    sample
+}
+
+/// (row of the border tile, gates, entries without one) of the way east, with a checkpoint at the
+/// northern border. The way round takes 1,600 + 4 x `hills` against 3,200.
+fn way_east(hills: i32, watched: &[(usize, usize)]) -> (usize, usize, usize) {
+    let mut sample = round_the_lake();
+    sample.config.trail_tile_time_permille = [400; 7];
+    sample.config.trail_tile_time_permille[fes_data::TileTerrain::Hills as usize] = hills;
+    // Towns stand on a road tile, which would be faster.
+    sample.config.road_tile_time_permille = [400; 7];
+    let mut seen = vec![false; 45];
+    for (column, r) in watched {
+        seen[r * 9 + column] = true;
+    }
+    let entries = sample.tables_past(&seen).routes.land.unwrap().entries;
+    let east = |e: &&LandEntry| sample.nodes.key_of(e.from) == "c0";
+    let way = entries.iter().find(east).expect("a way east");
+    let row = way.tiles[way.tiles.len() / 2] as usize / 9;
+    (row, way.gates.len(), way.untolled.len())
+}
+
+const NORTH: [(usize, usize); 3] = [(4, 1), (5, 1), (5, 2)];
+
+#[test]
+fn merchants_go_round_when_it_is_near() {
+    // Free, the short way is taken and nobody asks.
+    for hills in [560, 600, 640] {
+        assert_eq!(way_east(hills, &[]), (1, 0, 1));
+    }
+    // 20 and 25 percent longer: round. 30 percent: past the checkpoint, with the toll.
+    assert_eq!(way_east(560, &NORTH), (3, 0, 1));
+    assert_eq!(way_east(600, &NORTH), (3, 0, 1));
+    assert_eq!(way_east(640, &NORTH), (1, 1, 0));
+    // Both borders are watched.
+    let both = [NORTH[0], NORTH[1], NORTH[2], (4, 3)];
+    assert_eq!(way_east(560, &both), (1, 1, 0));
+}
+
+#[test]
+fn no_checkpoint_no_second_search() {
+    let sample = round_the_lake();
+    let looks = |watched: &[bool]| {
+        let costs = sample.tables_past(watched).costs;
+        let source = EntrySource {
+            tiles: sample.tiles(),
+            nodes: &sample.nodes,
+            holders: &sample.holders,
+            land: &sample.land,
+            costs: &costs,
+            config: &sample.config,
+        };
+        let none = BTreeSet::new();
+        let mut ways = source.open_ways(&none, &none);
+        source.seen(&mut ways).len()
+    };
+    let at = |tile: usize| {
+        let mut watched = vec![false; 45];
+        watched[tile] = true;
+        looks(&watched)
+    };
+    assert_eq!(looks(&[]), 0);
+    // Watched inside its own region: no border, no second look.
+    assert_eq!(at(9 + 5), 0);
+    assert_eq!(at(2 * 9 + 6), 0);
+    assert_eq!(at(9 + 4), 1);
 }

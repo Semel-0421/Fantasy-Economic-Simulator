@@ -20,6 +20,7 @@ mod build;
 mod buildings;
 mod bulk_carriage;
 mod carrier_record;
+mod checkpoint;
 mod chronicle;
 mod coin_conservation;
 mod coinage_ledger;

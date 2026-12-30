@@ -118,6 +118,8 @@ fn bankrupt_carrier_returns_client_stock_without_recapitalization() {
 
 #[path = "custody_transit_tests/employment_tests.rs"]
 mod employment_tests;
+#[path = "custody_transit_tests/maker_tests.rs"]
+mod maker_tests;
 #[path = "custody_transit_tests/order_tests.rs"]
 mod order_tests;
 
@@ -152,14 +154,18 @@ struct DispatchRig {
 
 impl DispatchRig {
     fn new() -> Self {
-        Self::build_with(SimulationBuilder::build)
+        Self::build_with(SimulationBuilder::build, |_, _| true)
     }
 
     fn seeded() -> Self {
-        Self::build_with(SimulationBuilder::build_seeded_fixture)
+        Self::build_with(SimulationBuilder::build_seeded_fixture, |_, _| true)
     }
 
-    fn build_with(build: impl FnOnce(SimulationBuilder) -> Result<Simulation, SimError>) -> Self {
+    /// `fits` says which origin with its two destinations will do.
+    fn build_with(
+        build: impl FnOnce(SimulationBuilder) -> Result<Simulation, SimError>,
+        fits: impl Fn(&NodeTable, [usize; 3]) -> bool,
+    ) -> Self {
         let data = FileDataSource::new(written_roads_data_dir());
         let mut database = GameDatabase::load(&data).unwrap();
         let config = &mut database.config;
@@ -178,7 +184,7 @@ impl DispatchRig {
             .unwrap();
         let mut sim = build(builder).unwrap();
         let ctx = sim.context_mut();
-        let (short, long) = two_roads(ctx);
+        let (short, long) = two_roads(ctx, fits);
         let routes = ctx.services.get_mut::<RouteTable>();
         let origin = routes.from[short];
         let target = [routes.to[short], routes.to[long]];
@@ -309,7 +315,7 @@ fn traded_good(markets: &MarketStore, origin: i32, destination: i32) -> Option<i
         .find(|&good| markets.try_find_cell(origin as usize, good).is_some())
 }
 
-fn two_roads(ctx: &SimContext) -> (usize, usize) {
+fn two_roads(ctx: &SimContext, fits: impl Fn(&NodeTable, [usize; 3]) -> bool) -> (usize, usize) {
     let routes = ctx.services.get::<RouteTable>();
     let markets = ctx.world.get::<MarketStore>();
     let nodes = ctx.services.get::<NodeTable>();
@@ -332,6 +338,7 @@ fn two_roads(ctx: &SimContext) -> (usize, usize) {
                 && next != first_dest
                 && nodes.continent[next] == nodes.continent[origin]
                 && traded_good(markets, origin as i32, next as i32).is_some()
+                && fits(nodes, [origin, first_dest, next])
             {
                 return (short, long as usize);
             }

@@ -1,8 +1,9 @@
+use crate::agents::buildings::BuildingState;
 use crate::agents::groups::{KIND_GUILD, KIND_POSTAL_BANK, KIND_STATE_ENTERPRISE, KIND_TRADE_BANK};
 use crate::agents::private_banks::fund::FundTable;
 use crate::agents::private_banks::term::TermBuckets;
 use crate::agents::receipts::escrowed_coins;
-use crate::agents::requests::{request_id, Poster};
+use crate::agents::requests::{poster_for_request_id, request_id, Poster};
 use crate::agents::{
     AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
     MoneyOrders, NobleState, PlayerState, PrivateBanks, PurseState, RequestBoard, VentureTable,
@@ -209,9 +210,13 @@ impl Account {
                 }
             }
             Self::RequestEscrow(id) if id < 0 => !id,
-            Self::RequestEscrow(id) => match crate::agents::requests::poster_for_request_id(id) {
+            Self::RequestEscrow(id) => match poster_for_request_id(id) {
                 Poster::Town(node) => node,
                 Poster::Facility(facility) => world.get::<FacilityTable>().node[facility as usize],
+                Poster::Site(site) => {
+                    let orderer = world.get::<BuildingState>().orderer(site);
+                    orderer.expect("a site that has ordered").place
+                }
             },
             Self::ContractEscrow(id) => {
                 world.get::<ContractTable>().intermediation.escrows[&id].node
@@ -222,6 +227,21 @@ impl Account {
                 .account_node(id)
                 .expect("existing relocation cash account"),
             Self::Genesis => -1,
+        }
+    }
+
+    /// Whose coins an escrow holds: the party of a contract or the builder of a site.
+    pub(crate) fn principal(self, world: &WorldState) -> Self {
+        match self {
+            Self::ContractEscrow(id) => {
+                let escrows = &world.get::<ContractTable>().intermediation.escrows;
+                escrows.get(&id).map_or(self, |escrow| escrow.principal)
+            }
+            Self::RequestEscrow(id) if id >= 0 => match poster_for_request_id(id) {
+                Poster::Site(site) => world.get::<BuildingState>().builder(site),
+                Poster::Facility(_) | Poster::Town(_) => self,
+            },
+            _ => self,
         }
     }
 

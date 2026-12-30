@@ -103,7 +103,7 @@ fn fill(world: &mut WorldState, services: &Services, r: usize, (cell, lot): (usi
     let q = world.get::<RequestBoard>().requests()[r];
     let markets = world.get::<MarketStore>();
     let good = markets.cell_good[cell];
-    let buyer = poster_account(q.poster, q.payer);
+    let buyer = poster_account(world, q.poster, q.payer);
     // Who ordered from itself may not take back what it pledged.
     let offered = i64::from(markets.units_for(cell, buyer, &lot));
     let units = offered.min(q.open).min(room(world, &q, good));
@@ -152,7 +152,7 @@ fn sell(
     let value = pay_seller(world, services, q, lot.owner, coins);
     let sale = GoodsRecord {
         seller: lot.owner,
-        buyer: poster_account(q.poster, q.payer),
+        buyer: poster_account(world, q.poster, q.payer),
         good,
         qty,
         value,

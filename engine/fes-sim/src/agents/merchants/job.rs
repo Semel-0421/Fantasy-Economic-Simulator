@@ -5,6 +5,7 @@
 use super::steps::RowSteps;
 use super::traits::MerchantTraitTable;
 use super::NodeMemory;
+use crate::agents::buildings::BuildingState;
 use crate::agents::cargo::{CargoBasis, CargoLot};
 use crate::agents::facilities::MODE_AUTOMATED;
 use crate::agents::local_rule::toll::TollsTaken;
@@ -160,6 +161,7 @@ pub struct JobGroups<'a> {
     /// Each group's node, whose currency its cash is held in.
     pub group_nodes: &'a [i32],
     pub facility_nodes: &'a [i32],
+    pub buildings: &'a BuildingState,
     pub facility_levels: &'a [i32],
     pub association: &'a [i32],
     pub mode: &'a [u8],
@@ -238,6 +240,8 @@ pub struct JobState {
     pub(super) freight_deliveries: Vec<(i32, i32, i32, i64)>,
     /// Cell, the household's units there before, and the units a town request brought.
     pub(super) town_deliveries: Vec<(usize, i64, i64)>,
+    /// Site, good and units.
+    pub(super) site_deliveries: Vec<(i32, i32, i64)>,
     pub(super) cargo_losses: Vec<(crate::stats::losses::CarryingLossKey, CargoLot)>,
     pub(crate) agency_terms:
         std::collections::BTreeMap<i32, crate::agents::intermediation::AgencyTerms>,

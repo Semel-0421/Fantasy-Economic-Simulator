@@ -924,6 +924,7 @@ fn groups_of<'a>(
         group_nodes: &groups.node,
         group_kinds: &groups.kind,
         facility_nodes: &facilities.node,
+        buildings: ctx.world.get(),
         facility_levels: &facilities.level,
         home: &agents.home,
         companies: &agents.group,

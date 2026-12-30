@@ -38,6 +38,26 @@ fn a_row_that_can_pay_is_not_bankrupt() {
     assert!(!solo.is_bankrupt());
 }
 
+/// Its coins wait at the bank while it is away from a branch: the bank pays what its hands lack.
+#[test]
+fn a_row_with_coins_at_the_bank_is_not_bankrupt() {
+    let mut solo = five_weeks_of_upkeep(500);
+    solo.leave_at_bank(480);
+    solo.collect();
+    assert_eq!((solo.cash(), solo.debts()), (0, vec![]));
+    assert_eq!(solo.at_bank(), 450);
+    assert!(!solo.is_bankrupt());
+}
+
+#[test]
+fn what_the_bank_keeps_ends_with_the_debts() {
+    let mut solo = five_weeks_of_upkeep(30);
+    solo.leave_at_bank(20);
+    solo.collect();
+    let left: i64 = solo.debts().iter().map(|debt| debt.2).sum();
+    assert_eq!((solo.cash(), solo.at_bank(), left), (0, 0, 20));
+}
+
 #[test]
 fn part_payment_takes_the_oldest_weeks() {
     let mut solo = five_weeks_of_upkeep(30);

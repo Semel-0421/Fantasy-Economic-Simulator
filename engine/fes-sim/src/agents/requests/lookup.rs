@@ -36,6 +36,17 @@ impl Request {
         turn >= self.posted.saturating_add(weeks)
     }
 
+    /// Weeks its guild's members still come first; 0 when anyone may take it.
+    pub(crate) fn members_weeks(&self, turn: i32) -> i32 {
+        if self.members_until == 0 {
+            return 0;
+        }
+        self.members_until
+            .saturating_sub(turn)
+            .saturating_add(1)
+            .max(0)
+    }
+
     /// Whether the board of `node` shows it: from the next week on its own continent, after
     /// `sea_weeks` on another.
     pub(crate) fn is_seen(&self, nodes: &NodeTable, node: i32, turn: i32, sea_weeks: i32) -> bool {
@@ -146,8 +157,8 @@ fn change<K: Ord + Copy>(
 }
 
 impl RequestBoard {
-    /// Reservable requests within road reach that are a week old, merged into the original board
-    /// order.
+    /// Requests within road reach that are a week old and that anyone may take, merged into the
+    /// original board order.
     pub fn visible_from<'a>(
         &'a self,
         node: i32,
@@ -174,8 +185,10 @@ impl RequestBoard {
             }
             Some(r)
         });
-        rows.filter(move |&r| self.requests[r].is_read(turn, 1))
+        let requests = &self.requests;
+        rows.filter(move |&r| requests[r].is_read(turn, 1) && requests[r].members_weeks(turn) == 0)
     }
+
     /// Reservable entries the board of `node` shows, in board order: the week after they were made
     /// on the same continent, `sea_weeks` after across the sea.
     pub fn seen_from<'a>(
@@ -198,15 +211,27 @@ impl RequestBoard {
         live.map(|q| q.good)
     }
 
-    /// Whether goods for entry `r` can be promised from `node`.
+    /// Whether someone outside its guild can promise goods for entry `r` from `node`.
     pub fn take_from(
         &self,
         r: usize,
         roads: &RoadDistances,
         node: i32,
-        _turn: i32,
+        turn: i32,
         reach: i32,
     ) -> Take {
+        match (
+            self.way_from(r, roads, node, reach),
+            self.requests[r].members_weeks(turn),
+        ) {
+            (Take::NoWay, _) => Take::NoWay,
+            (way, 0) => way,
+            (_, weeks) => Take::MembersFirst(weeks),
+        }
+    }
+
+    /// `take_from` for a member.
+    pub(crate) fn way_from(&self, r: usize, roads: &RoadDistances, node: i32, reach: i32) -> Take {
         match roads.turns(node, self.requests[r].node) {
             None => Take::NoWay,
             Some(turns) if turns > reach => Take::TooFar(turns),

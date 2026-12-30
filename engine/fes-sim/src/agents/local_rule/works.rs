@@ -209,15 +209,12 @@ impl<'a> Builder<'a> {
     /// What the house got of the tolls of its territory in the last whole year; a king's go to the
     /// treasury.
     fn toll_part(&self) -> i64 {
-        let region = self.nodes.ancestor_at(self.place, WorldLevel::Region);
         let nobles = self.world.get::<NobleState>();
         let is_noble = self.nodes.level_of(self.house) != WorldLevel::Nation;
-        let holds = is_noble
-            && region >= 0
-            && toll::holder_of(self.nodes, nobles, region) == Some(self.house);
-        if !holds {
+        let land = toll::territory_of(self.nodes, nobles, self.house);
+        let Some(region) = land.filter(|_| is_noble) else {
             return 0;
-        }
+        };
         let (rule, clock) = (self.world.get::<LocalRule>(), self.world.get::<SimClock>());
         // The first week of a year still belongs to the one before (`close_week`).
         let year = if clock.turn > 0 && clock.is_new_year() {

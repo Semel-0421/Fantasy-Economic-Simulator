@@ -73,6 +73,7 @@ fn request(poster: Poster, node: i32, good: i32, quantity: i64, deadline: i32) -
 pub(crate) fn scene(have: i32, filler: bool) -> Scene {
     let mut sim = build_sample(&[NO_DIVIDENDS]);
     quiet_merchants(&mut sim);
+    common::open_guilds(&mut sim);
     let (f, good) = one_input_facility(&sim);
     let node = sim.world().get::<FacilityTable>().node[f];
     let turn = sim.context().turn();
@@ -169,7 +170,14 @@ fn player_takes_and_delivers_a_request() {
     assert_eq!(s.sim.world().get::<InputStore>().held(s.f, s.good), UNITS);
     assert_eq!(coins(&s), coins0 + REWARD * UNITS);
     let lots = s.sim.world().get::<InputStore>().lots(s.f, s.good);
-    assert_eq!(lots[0].basis.unwrap().book, REWARD * UNITS);
+    let stored = lots.iter().fold((0, 0), |sum, lot| {
+        (sum.0 + lot.units, sum.1 + lot.basis.unwrap().book)
+    });
+    assert_eq!(
+        stored,
+        (UNITS, REWARD * UNITS),
+        "a lot for each of the cart"
+    );
     let journal = &s.sim.world().journal;
     let sale_index = journal
         .goods()

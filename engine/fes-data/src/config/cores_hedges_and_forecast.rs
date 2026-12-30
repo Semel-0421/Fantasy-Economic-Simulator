@@ -61,7 +61,6 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.hedge_floor = r.permille("merchants.hedge_floor_permille", c.hedge_floor)?;
     c.hedge_fee = r.permille("merchants.hedge_fee_permille", c.hedge_fee)?;
     c.hedge_fall = r.permille("merchants.hedge_fall_permille", c.hedge_fall)?;
-    c.hedge_fall_chance = r.permille("merchants.hedge_chance_permille", c.hedge_fall_chance)?;
     c.hedge_bank_share = r.permille("merchants.hedge_bank_share_permille", c.hedge_bank_share)?;
     c.order_expiry_weeks = r.int("orders.expiry_weeks", c.order_expiry_weeks)?;
     c.forecast_enabled = r.flag("production.forecast_enabled", c.forecast_enabled)?;

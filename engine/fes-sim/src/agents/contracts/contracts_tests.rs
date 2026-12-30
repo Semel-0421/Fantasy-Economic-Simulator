@@ -112,7 +112,7 @@ fn books(table: &mut ContractTable) {
 #[test]
 fn the_section_round_trips_both_books() {
     let mut table = ContractTable::default();
-    assert_eq!(table.version(), 16);
+    assert_eq!(table.version(), 18);
     assert_eq!(reread(&table), table);
     books(&mut table);
     let restored = reread(&table);
@@ -637,6 +637,7 @@ pub(crate) fn before_late_weeks(sim: &Simulation) -> Vec<u8> {
     let mut tail = DotNetWriter::new(Vec::new());
     let table = sim.world().get::<ContractTable>();
     table.write_late_weeks(&mut tail);
+    table.company_tax.write_parts(&mut tail);
     let kept = section.bytes.len() - tail.into_inner().len();
     section.bytes.truncate(kept);
     section.version = BEFORE_LATE_WEEKS;

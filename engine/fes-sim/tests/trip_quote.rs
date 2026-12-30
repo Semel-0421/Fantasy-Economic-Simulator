@@ -160,6 +160,7 @@ fn view_has_no_private_fields() {
         fee_currency: _,
         toll: _,
         toll_currency: _,
+        makers: _,
         affordable: _,
     } = trip_quote(&sim, b, None, false, false).unwrap();
     assert_eq!(to, b);

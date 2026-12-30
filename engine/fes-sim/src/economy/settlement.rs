@@ -801,6 +801,8 @@ pub(crate) fn record_shelf_sale(
 ) {
     let acquired = acquisition_basis(world, sale, lot.basis);
     shelf_intake(world, destination, sale.buyer, sale.qty as i32, acquired);
+    let markets = world.get_mut::<MarketStore>();
+    markets.seal_last(destination, lot.mark);
     note_market_cost(world, source, sale, lot.basis);
     record_goods(world, sale);
     note_player_market_cost(world, sale, lot);

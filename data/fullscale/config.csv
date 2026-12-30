@@ -182,7 +182,9 @@ merchants.aggressive.loss_aversion,1
 merchants.count_trip_costs,1
 merchants.hedge_fee_permille,8
 merchants.hedge_floor_permille,900
-merchants.hedge_chance_permille,60
+# [Draft] The chance that a price falls: the good's mean weekly change times the weeks of the trip times the factor, at most the second row.
+merchants.hedge_swing_factor,2
+merchants.hedge_chance_max_permille,500
 # Classes hold no market; core towns take their people and roles (DEC-104).
 core.absorb,1
 # Off until facilities stop losing money as a rule: at 2, about 90% close within 30 years.
@@ -424,8 +426,35 @@ guild.undercut_permille,400
 guild.cartel_permille,600
 guild.premium_step_permille,100
 guild.premium_max_steps,3
-# [Draft] Guilds of a region: the merchant guild's part of the coins they start with.
+# [Draft] Guilds of a region: the merchant guild's part of the coins they start with, and what a craft guild takes of its members' sales a year.
 guild.merchant_start_permille,300
+guild.dues_permille,2
+# [Draft] Craft guilds: how many are open and how many closed, and the weeks in which only the members of a closed one take an order that is no necessity.
+guild.open_permille,500
+guild.closed_permille,500
+guild.first_right_weeks,3
+# [Draft] Protected names: the part of a year's good output that must leave the region, the names a region holds at once, the fee of a new name, and the maker's part of the shelf price of sealed goods that leave; what strangers to the region want of a name (permille of their ordinary wish for the good), the weeks of that wish on the shelf at which the premium is gone, and the highest premium of an open and of a closed guild.
+name.export_permille,200
+name.per_region,2
+name.charter_fee,0
+name.maker_permille,100
+name.want_permille,100
+name.cover_weeks,4
+name.premium_open_permille,150
+name.premium_closed_permille,300
+# [Draft] Discontent: how much want, burden and lack of work count, what a step of the lord's and of the nation's toll weighs and a step of relief takes off, and the part of the taxes that stays uncollected at 1,000.
+discontent.want_permille,500
+discontent.burden_permille,200
+discontent.work_permille,300
+discontent.lord_step,250
+discontent.nation_step,100
+discontent.relief_step,100
+discontent.cut_permille,500
+# [Draft] Above this figure an improver relieves a place, and holds the toll when it is the mean of his cities.
+discontent.answer_permille,300
+# [Draft] By how much the figure of a village speeds up or slows down its way out of bondage, at 0 and at 1,000.
+migration.pace_least_permille,500
+migration.pace_most_permille,2000
 # [Draft] The request board: weeks until an entry is read across the sea.
 board.sea_weeks,4
 # [Draft] Orders of households: how many a place may have open (the last one is kept for a necessity), and the part of the coins beyond one week's wants that goes into them a week.

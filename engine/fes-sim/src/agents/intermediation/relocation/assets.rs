@@ -1,8 +1,8 @@
+use super::ready::row_ready_for_relocation;
 use super::saved::{ManifestItem, Move, Portion, Relocations, Stock, HOLDER_BASE, HOLDER_LIMIT};
 use crate::agents::cargo::{merchant_holder, warehouse_holder, CargoCapacity, CargoLot};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::intermediation::carriage::capacity_with_traits;
-use crate::agents::intermediation::hiring::row_ready_for_relocation;
 use crate::agents::merchants::MerchantTraitTable;
 use crate::agents::{AgentTable, CargoTable, FacilityTable};
 use crate::economy::markets::{lot_owner_currency, LotFill};
@@ -192,14 +192,7 @@ pub(super) fn lock(
                         .world
                         .get_mut::<MarketStore>()
                         .withdraw_named_lot(cell, fill));
-                    (
-                        Some(cell as i32),
-                        vec![CargoLot::in_currency(
-                            fill.units,
-                            fill.basis,
-                            fill.basis_currency,
-                        )],
-                    )
+                    (Some(cell as i32), vec![CargoLot::of(fill)])
                 }
                 Source::Cargo(holder) => {
                     let lots = ctx.world.get_mut::<CargoTable>().take_available_title(
@@ -495,6 +488,7 @@ pub(super) fn release(
                         lot.basis,
                         lot.basis_currency
                     ));
+                    markets.seal_last(cell, lot.mark);
                 }
                 shelved = true;
             }

@@ -107,7 +107,7 @@ Read for D13 and D14, mostly in search extracts, not whole works. Summaries in m
 | Open (개방형) | none, open to all at once | High (상등품) and Best (최상품) | many orders filled, more named goods, small premium |
 | Closed (폐쇄형) | 3 weeks | Best only | few named goods, high premium |
 
-  Reaction: a closed guild gives up its first right for the next year when more than half of the orders of last year ran out unfilled. **A necessity is open to everybody at once, whatever the type.** So no guild can hold back bread.
+  Reaction: a closed guild gives up its first right for the next year when more than half of the orders of last year ran out unfilled. **A necessity is open to everybody at once, whatever the type.** So no guild can hold back bread. **[Lead 12-29]** The order of a workshop that itself makes a necessity is open to everybody at once too, for every input it consumes.
 
 ### 8.2 The merchant guild
 
@@ -157,7 +157,7 @@ What the player reads (sketch, not a screen):
   - How strict that is, counted from the map and the recipes: in the first era a region has 0 to 4 goods that can pass points 1 to 3 (median 1), and 16 of 50 regions have none. In the second era it is 0 to 10 (median 4) and one region has none; in the third 0 to 14 (median 5), in the fourth 0 to 19 (median 6). Under the older rule it was 7 to 16 in the first era, with porridge and pickles in 47 regions.
 - **PN3 [Draft] The seal.** The guild also examines each batch by the maker's books. An ingredient counts as regional when the maker grew it itself or bought it straight from a maker of the region; bought from a dealer it does not count **[Call]**, since goods on a shelf carry no origin. Of a batch, only that share gets the seal which its least regional ingredient has: 100 High units of ale, with malt three quarters regional and all else fully, give 75 seals. The books of the maltster himself are not examined **[Call]**. Only the grades of CG6 are sealed. A name is lost after two years in a row with exports under half the line.
 - **PN4 [Draft] Demand.** Outside its region a named good has a wish of its own: `name.want_permille` (100) of the place's ordinary wish, **on top of it**, paid from coins that are left when all other wishes are met. Noble houses count it among their better goods (N2). So the new demand comes out of savings, not out of new coins.
-- **PN5 [Draft] Premium.** Highest when there is little, none when the shelf holds four weeks of that wish: `highest x (1 - stock / (4 x weekly wish))`. Highest is 300 permille for a closed guild, 150 for an open one. Example: a wish of 20 a week and 20 on the shelf give 225 permille. This stays under what the study in section 6 found for foods.
+- **PN5 [Draft] Premium.** Highest when there is little, none when the shelf holds four weeks of that wish: `highest x (1 - stock / (4 x weekly wish))`. Highest is 300 permille for a closed guild, 150 for an open one. Example: a wish of 20 a week and 20 on the shelf give 225 permille. This stays under what the study in section 6 found for foods. The premium is part of the price: luxury tax and the shop's commission are taken from the whole amount **[Lead 12-30]**.
 - **PN6 [Draft] The maker's part.** Whoever carries a named unit out of the region pays the maker 100 permille above the shelf price. Without it only traders would gain.
 - **PN7 [Draft, by PN1] Never against the hungry.** Since no necessity can have a name, a name never makes the food dearer that a place is short of. The check for short places that stood here is no longer needed.
 - **PN8 [Call]** The name is the region's name plus the good's, by one pattern per language. No new proper names.
@@ -189,7 +189,7 @@ Example. Necessities at 750, the lord's toll two steps up, one in ten without wo
 ### 8.6 Opinion of a village
 
 - **VF1 [User D15, form Draft]** The same three causes are worked out for a village, with "work" as how much better the best town pays, a number migration already has. The result cuts no tax. It sets **how fast people become free**: once the law stands, the yearly 10% is multiplied by 0.5 at a figure of 0, by about 1 at 333, and by 2 at 1000.
-- **VF2 [Draft]** Before the law, the same factor applies to those who run away (1% a year, 3% from a lord who broke the contract). In town they are free.
+- **VF2 [Draft]** Before the law, the same factor applies to those who run away (1% a year, 3% from a lord who broke the contract), and after the law to those who still run away **[Lead 12-29]**. In town they are free.
 - What it costs the lord: hands, and later tax. What it brings him, the redemption of 5% for 49 years, is unchanged.
 - **VF3 [Draft]** A village whose people are all free follows 8.5 like a city. Otherwise freedom would end its voice.
 

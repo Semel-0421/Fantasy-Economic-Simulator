@@ -7,23 +7,23 @@ use common::{build, build_sample, sample_with_config};
 use fes_core::IndustryTier;
 use fes_core::WorldLevel;
 use fes_sim::agents::development::SubsidyPolicy;
+use fes_sim::agents::discontent::Discontent;
 use fes_sim::agents::facilities::OWNER_NPC;
 use fes_sim::agents::groups::KIND_STATE_ENTERPRISE;
 use fes_sim::agents::income_tax::{IncomeTaxCollected, IncomeTaxSystem};
 use fes_sim::agents::intermediation::tax_books::company_period;
 use fes_sim::agents::investment::{output_scale, FacilityFounded};
 use fes_sim::agents::merchant_vehicles::{MerchantVehicleSystem, CART, PACK};
+use fes_sim::agents::merchants::coins_at_bank::own_coins;
 use fes_sim::agents::migration_system::{EmancipationEnacted, MigrationSystem};
 use fes_sim::agents::nobles::collect_tax;
 use fes_sim::agents::places::{allowed, project_kind};
 use fes_sim::agents::state_projects::{StateProjectFinished, StateProjectSystem};
 use fes_sim::agents::subsidies::{SubsidyEnacted, SubsidySystem};
-use fes_sim::agents::OrderTable;
-use fes_sim::agents::PurseState;
 use fes_sim::agents::{
     AgentTable, BankState, FacilityTable, IncomeTaxState, NobleState, NpcLoanTable,
 };
-use fes_sim::agents::{DevelopmentState, GroupTable};
+use fes_sim::agents::{DevelopmentState, GroupTable, OrderTable, PurseState};
 use fes_sim::economy::{HouseholdCash, HouseholdState};
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
@@ -93,13 +93,13 @@ fn income_tax_takes_ten_percent_of_profit_nothing_on_a_loss_and_counts_dividends
     let loss = annual_npc
         .next_back()
         .expect("second active annual NPC facility for the loss");
-    assert!(eligible(gain) && eligible(loss));
     let agents = ctx.world.get::<AgentTable>();
     let merchant = (0..agents.count())
+        .filter(|&row| own_coins(&ctx.world, row) == agents.cash[row]) // none at a bank
         .find(|&row| agents.owner[row] == OWNER_NPC && is_annual(Account::Merchant(row as i32)))
         .expect("annual NPC merchant");
-    assert!(is_annual(Account::Merchant(merchant as i32)));
     let world = &mut sim.context_mut().world;
+    world.get_mut::<Discontent>().figure.fill(0); // all of the tax is collected
     let books = world.get_mut::<IncomeTaxState>();
     books.facility_start[gain] = 1_000;
     books.facility_dividends[gain] = 5_000;
@@ -288,7 +288,7 @@ fn tax_royal_house_and_nobles_take_their_shares_before_the_state() {
         1000,
         TransferKind::Seeding,
     );
-    collect_tax(&mut ctx.world, nodes, banks, config, v, payer, 1000);
+    collect_tax(&mut ctx.world, &ctx.services, v, payer, 1000);
     let state = ctx.world.get::<NobleState>();
     let cash = |n: i32| state.cash[n as usize];
     assert_eq!(cash(nation), config.noble_royal_share.mul_int(1000));

@@ -88,7 +88,7 @@ Not amended: V05, V11, V34 for claims nobody takes over, V51, P6, P7, 4a L7, T4 
 | Kind | Liability | Stake | When |
 |---|---|---|---|
 | General partnership | All unlimited | Closed | **This package.** Every trading company and carrier. |
-| Limited partnership | Mixed | Closed | With the manor and patronage design (stage 3, a draft): a noble or patron as silent investor. "The employer puts in capital and takes a share by contract" is this form. |
+| Limited partnership | Mixed | Closed | With the manor and patronage design (stage 3, a draft): a noble or patron as silent investor. "The employer puts in capital and takes a share by contract" is this form. **The first one is built (DEC-158, G6):** a noble house founds a farm run by a private enterprise of its place and holds 400 permille of its closed shares. |
 | Limited liability company | All limited | Closed | With the era research, after M3 |
 | Joint-stock company | All limited | Traded | After the unified stock market package, as a design of its own |
 

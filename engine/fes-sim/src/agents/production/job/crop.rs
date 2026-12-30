@@ -83,6 +83,7 @@ impl ProductionJob<'_> {
             return false;
         }
         self.set_store_caps(f);
+        self.names.begin_batch();
         let owner = Account::Facility(f as i32);
         let group = self.group_of(owner);
         let tax_group = group.filter(|&group| in_company_tax(owner, group));

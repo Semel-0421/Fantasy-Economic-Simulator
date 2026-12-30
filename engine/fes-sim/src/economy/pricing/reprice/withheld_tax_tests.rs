@@ -16,11 +16,11 @@ use crate::schedule::TierSchedule;
 use std::sync::Arc;
 
 /// What a company paid for a unit, in the currency of the market.
-const COST: i64 = 7;
+pub(super) const COST: i64 = 7;
 
 impl MarketFixture {
     /// Puts a seller under company tax at home.
-    fn tax(&mut self, seller: Account) {
+    pub(super) fn tax(&mut self, seller: Account) {
         let Account::Group(group) = seller else {
             unreachable!("a company");
         };
@@ -43,7 +43,7 @@ impl MarketFixture {
     }
 
     /// A company with so many units on the shelf.
-    fn company(&mut self, foreign: bool, units: i32) -> Account {
+    pub(super) fn company(&mut self, foreign: bool, units: i32) -> Account {
         let seller = self.seller(foreign, units, 20);
         self.tax(seller);
         let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
@@ -56,7 +56,7 @@ impl MarketFixture {
         seller
     }
 
-    fn charge(&mut self, commission_permille: i32, storage_permille: i32) {
+    pub(super) fn charge(&mut self, commission_permille: i32, storage_permille: i32) {
         let ctx = self.sim.context_mut();
         let config = &mut Arc::make_mut(&mut ctx.services.database).config;
         config.market_commission_permille = commission_permille;
@@ -66,7 +66,7 @@ impl MarketFixture {
         markets.storage_permille_per_week = storage_permille;
     }
 
-    fn close_books(&mut self) {
+    pub(super) fn close_books(&mut self) {
         let ctx = self.sim.context_mut();
         accrue_week(&mut ctx.world, ctx.services.get::<NodeTable>());
     }
@@ -84,14 +84,14 @@ impl MarketFixture {
             .collect()
     }
 
-    fn fees(&self, seller: Account) -> Vec<i64> {
+    pub(super) fn fees(&self, seller: Account) -> Vec<i64> {
         let fees = self.entries(seller).into_iter();
         fees.filter(|(kind, _)| *kind == TaxEntryKind::Fee)
             .map(|(_, coins)| coins)
             .collect()
     }
 
-    fn taxable(&self, seller: Account) -> i64 {
+    pub(super) fn taxable(&self, seller: Account) -> i64 {
         let signed = |(kind, coins): (TaxEntryKind, i64)| match kind.is_revenue() {
             true => coins,
             false => -coins,

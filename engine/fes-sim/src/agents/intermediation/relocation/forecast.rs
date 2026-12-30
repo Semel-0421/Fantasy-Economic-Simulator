@@ -4,6 +4,7 @@ use crate::agents::intermediation::expected_profit::{
     expected_profit, ExpectedProfit, ProfitForecast,
 };
 use crate::agents::intermediation::tax::{quarterly_taxpayer, NationalTaxRate, TaxAmount};
+use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::agents::seeding::{OperatingRow, RelocationOpportunities};
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
@@ -138,7 +139,7 @@ pub(super) fn moving_rows(
     rows.into_iter()
         .filter(|&row| {
             let old_home = agents.home[row as usize];
-            let cash = agents.cash[row as usize];
+            let cash = own_coins(&ctx.world, row as usize);
             let stays = OperatingRow {
                 row,
                 home: old_home,
@@ -203,12 +204,13 @@ pub(super) fn net_gain(ctx: &SimContext, group: i32, plan: &MoveForecast<'_>) ->
         source,
         group_interrupted,
         rows.iter()
-            .filter_map(|&row| interrupted_row(agents, plan, row)),
+            .filter_map(|&row| interrupted_row(ctx, plan, row)),
     );
     let old_rows = rows.iter().map(|&row| OperatingRow {
         row,
         home: agents.home[row as usize],
-        cash: agents.cash[row as usize].saturating_add(*plan.locked_cash.get(&row).unwrap_or(&0)),
+        cash: own_coins(&ctx.world, row as usize)
+            .saturating_add(*plan.locked_cash.get(&row).unwrap_or(&0)),
         projected_home: plan.underway && plan.committed_rows.contains(&row),
     });
     let staying = opportunities.quarter(
@@ -248,18 +250,18 @@ pub(super) fn net_gain(ctx: &SimContext, group: i32, plan: &MoveForecast<'_>) ->
     move_profit.net_of(stay_profit)
 }
 
-fn interrupted_row(agents: &AgentTable, plan: &MoveForecast<'_>, row: i32) -> Option<OperatingRow> {
+fn interrupted_row(ctx: &SimContext, plan: &MoveForecast<'_>, row: i32) -> Option<OperatingRow> {
     if plan.committed_rows.contains(&row) {
         return None;
     }
     let cash = if plan.moving_rows.contains(&row) {
         0
     } else {
-        agents.cash[row as usize]
+        own_coins(&ctx.world, row as usize)
     };
     Some(OperatingRow {
         row,
-        home: agents.home[row as usize],
+        home: ctx.world.get::<AgentTable>().home[row as usize],
         cash,
         projected_home: false,
     })

@@ -101,6 +101,7 @@ fn fill_shelf(
                 lot.basis,
                 lot.basis_currency,
             ));
+            markets.lots.seal_last(shelf, lot.mark);
         }
     }
     Ok(())

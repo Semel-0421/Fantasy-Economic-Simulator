@@ -1,12 +1,10 @@
 //! Selling a load (C# `DetailedMerchantJob`: `SellOrCarry`, `ValueHere`, `SellHere`,
-//! `SellToHouseholds`, `SellForCoins`, `ClaimCover`, `BuyCover`, `BookSale`,
+//! `SellToHouseholds`, `SellForCoins`, `ClaimCover`, `BookSale`,
 //! `CountImport`; DEC-093, DEC-097, DEC-098, DEC-099, DEC-124).
 use super::job::{u, DetailedJob, SOLD};
 use crate::agents::cargo::CargoLot;
-use crate::agents::private_banks::lender::cover_seller;
 use crate::economy::{markets::InventoryBasis, MarketStore};
 use crate::stats::{Account, GoodsRecord, TransferKind};
-use fes_core::Fx;
 
 /// What each lot of a load sold to a dealer shares with the others.
 struct ResoldLot {
@@ -146,43 +144,6 @@ impl DetailedJob<'_> {
         self.x.trip_stats[19] += paid;
     }
 
-    /// A group covers a load when the fall it fears, weighed by its loss aversion, is worth more
-    /// than the fee (DEC-099).
-    pub(super) fn buy_cover(&mut self, a: usize, destination: i32, offer: i64, chance_raw: i64) {
-        if self.r.hedge_fee_raw <= 0 || self.s.hedge[a] > 0 || self.abroad(a, destination) {
-            return;
-        }
-        let nation = self.p.node_float[u(self.g.home[a])];
-        let Some(&room) = self.x.hedge_room.get(u(nation)) else {
-            return;
-        };
-        let Some(bank) = cover_seller(self.p.banks.of_nation(nation), room) else {
-            return;
-        };
-        let fee = Fx::mul_int_clamped(offer, self.r.hedge_fee_raw);
-        if fee <= 0 || self.s.cash[a] < fee {
-            return;
-        }
-        let floor = Fx::mul_int_clamped(offer, self.r.hedge_floor_raw);
-        let would_lose =
-            offer - Fx::mul_int_clamped(offer, self.r.hedge_fall_raw) < self.s.load_cost[a];
-        let aversion = i64::from(self.g.traits.loss_aversion[usize::from(self.g.trait_id[a])]);
-        let fear =
-            Fx::mul_int_clamped(offer - floor, chance_raw) * if would_lose { aversion } else { 1 };
-        if fear <= fee {
-            return;
-        }
-        let fee = self.pay(
-            Self::merchant(a),
-            Account::Group(bank),
-            fee,
-            TransferKind::Premium,
-        );
-        self.s.hedge[a] = floor;
-        self.s.hedge_bank[a] = bank;
-        self.x.trip_stats[18] += fee;
-    }
-
     fn book_sale(&mut self, a: usize, units: i64, proceeds: i64, carried: &mut i64) {
         let cost = self.s.load_cost[a] * units / *carried;
         self.s.load_cost[a] -= cost;
@@ -257,6 +218,7 @@ impl DetailedJob<'_> {
                 lot.basis,
                 lot.basis_currency
             ));
+            self.s.lots.seal_last(c, lot.mark);
             self.observe_unload(node, good, lot);
         }
         self.s.deposited_owned[c] = self.s.deposited_owned[c].saturating_add(units as i32);
@@ -471,6 +433,7 @@ impl DetailedJob<'_> {
                 .lots
                 .consign_at(ctx.cell, ctx.buyer, lot.units, price),
         });
+        self.s.lots.seal_last(ctx.cell, lot.mark);
         self.observe_unload(ctx.node, ctx.good, lot);
         self.note_inventory_sale_cost(ctx.merchant, ctx.buyer, home, lot.basis);
         self.s.journal.record_goods_in_currency(

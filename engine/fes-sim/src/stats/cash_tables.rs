@@ -55,6 +55,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (MetalPurchase, "주화용 금속 매입", Ordinary),
     (SiteGoods, "건설 자재 매입", Ordinary),
     (RouteFee, "운송 경로 이용료", Ordinary),
+    (MakersPart, "이름난 상품의 생산자 몫", Ordinary),
     (EscortFee, "호위비", Ordinary),
     (MarketCommission, "위탁 판매 수수료", Ordinary),
     (StorageFee, "보관료", Ordinary),
@@ -87,6 +88,12 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Mint, "주조", Adjustment),
     (WriteOff, "상각", Adjustment),
 ];
+
+/// Whether coins of this kind are lent, saved, invested or paid back.
+pub(crate) fn is_financing(kind: TransferKind) -> bool {
+    let line = LINES.iter().find(|&&(of, ..)| of == kind);
+    line.is_some_and(|&(.., class)| class == Financing)
+}
 
 fn turnover(flows: &Flows) -> BTreeMap<(TransferKind, Sector), CashTurnover> {
     let mut cash = BTreeMap::<_, CashTurnover>::new();

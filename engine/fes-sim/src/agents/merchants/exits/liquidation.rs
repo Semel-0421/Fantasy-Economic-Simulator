@@ -15,6 +15,7 @@ use crate::agents::intermediation::hiring::Conversion;
 use crate::agents::intermediation::partnership::{split::split, week::vehicle_sold};
 use crate::agents::intermediation::{custody, tax_books};
 use crate::agents::merchant_vehicles::{vehicle_good, PACK};
+use crate::agents::merchants::coins_at_bank::bring_home;
 use crate::agents::private_banks::lender::LenderId;
 use crate::agents::{AgentTable, CargoTable, ContractTable, NpcLoanTable};
 use crate::economy::markets::LotFill;
@@ -30,8 +31,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// Settles the row's bankruptcy. It carries no goods of others any more and stands at a node;
-/// `titled` says whether it has goods on a shelf. No debt of the row is left.
+/// `titled` says whether it has goods on a shelf. No debt of the row is left. Its coins at the bank
+/// and under way by post are in the estate.
 pub(crate) fn settle_bankruptcy(ctx: &mut SimContext, row: i32, titled: bool) {
+    bring_home(&mut ctx.world, row);
     Liquidation::of(ctx, row).run(titled);
 }
 

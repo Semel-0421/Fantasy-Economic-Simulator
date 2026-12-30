@@ -197,6 +197,7 @@ impl Purses {
             merchant_group: &[],
             facility_group: &[],
             sovereign: &mut Default::default(),
+            names: &Default::default(),
         };
         let mut job = job;
         job.execute_recording(&mut Journal::default(), 1, None, owners);

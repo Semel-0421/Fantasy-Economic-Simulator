@@ -1,5 +1,5 @@
 //! One lot of a shelf: its stored record, its bytes, and the part of it that a buyer picks.
-use super::{decode_owner, owner_key, InventoryBasis};
+use super::{decode_owner, owner_key, sovereign, InventoryBasis, LotMark, SEALED};
 use crate::stats::Account;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
@@ -16,6 +16,7 @@ pub struct LotFill {
     pub agency: Option<ShelfCustody>,
     /// Goods the player bought where they were on order (`CargoLot::on_order`).
     pub on_order: bool,
+    pub mark: Option<LotMark>,
 }
 
 /// The signed agency and its custodian. The lot's owner remains the consignor.
@@ -96,21 +97,54 @@ pub(super) struct StoredLot {
     pub(super) basis: Option<InventoryBasis>,
     pub(super) basis_currency: KnownCurrency,
     pub(super) on_order: bool,
+    pub(super) mark: StoredMark,
 }
 
-/// A currency or none, in four bytes: -1 for none, as in a save.
+/// A currency or none, in one byte: -1 for none, as in a save.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct KnownCurrency(i32);
+pub(super) struct KnownCurrency(i8);
 
 impl From<Option<i32>> for KnownCurrency {
     fn from(currency: Option<i32>) -> Self {
-        Self(currency.unwrap_or(-1))
+        Self(currency.map_or(-1, |c| i8::try_from(c).expect("few currencies")))
     }
 }
 
 impl KnownCurrency {
+    /// One no world has is refused.
+    pub(super) fn saved(currency: Option<i32>) -> Result<Self, IoError> {
+        let is_known = currency.is_none_or(|c| i8::try_from(c).is_ok());
+        is_known
+            .then(|| currency.into())
+            .ok_or(IoError::InvalidLength)
+    }
+
     pub(super) fn get(self) -> Option<i32> {
-        (self.0 >= 0).then_some(self.0)
+        (self.0 >= 0).then_some(i32::from(self.0))
+    }
+}
+
+/// A seal or none, in six bytes: maker -1 for none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(Rust, packed(2))]
+pub(super) struct StoredMark {
+    maker: i32,
+    name: u16,
+}
+
+impl From<Option<LotMark>> for StoredMark {
+    fn from(mark: Option<LotMark>) -> Self {
+        Self {
+            maker: mark.map_or(-1, |mark| mark.maker),
+            name: mark.map_or(0, |mark| mark.name),
+        }
+    }
+}
+
+impl StoredMark {
+    pub(super) fn get(self) -> Option<LotMark> {
+        let Self { maker, name } = self;
+        (maker >= 0).then_some(LotMark { name, maker })
     }
 }
 
@@ -123,14 +157,29 @@ impl StoredLot {
         matches!(owner, Account::Player(_))
     }
 
-    /// The owner and the mark out of the owner's kind and id; every other bit is refused.
-    pub(super) fn read_owner(r: &mut DotNetReader) -> Result<(Account, bool), IoError> {
+    /// The owner and the marks out of the owner's kind and id; every other bit is refused, and the
+    /// seal before version 16.
+    pub(super) fn read_owner(
+        r: &mut DotNetReader,
+        version: i32,
+    ) -> Result<(Account, bool, Option<LotMark>), IoError> {
         let (kind, id) = (r.read_u8()?, r.read_i32()?);
-        let (owner, on_order) = (decode_owner(kind & !ON_ORDER, id)?, kind & ON_ORDER != 0);
+        let bits = if version >= 16 {
+            ON_ORDER | SEALED
+        } else {
+            ON_ORDER
+        };
+        let (owner, on_order) = (decode_owner(kind & !bits, id)?, kind & ON_ORDER != 0);
         if on_order && !Self::may_be_marked(owner) {
             return Err(IoError::InvalidLength);
         }
-        Ok((owner, on_order))
+        Ok((owner, on_order, LotMark::read(kind, r)?))
+    }
+
+    /// Ordinary buyers take the lower rank first: goods without a seal, and among each kind those
+    /// of households.
+    pub(super) fn rank(&self) -> u8 {
+        2 * u8::from(self.mark.get().is_some()) + u8::from(!sovereign::first_rank(self.owner))
     }
 
     pub(super) fn pass_to(&mut self, owner: Account) {
@@ -146,14 +195,16 @@ impl StoredLot {
     ) {
         let (tag, id) = owner_key(self.owner).expect("a real goods owner");
         w.write_u64(self.sequence).unwrap();
-        w.write_u8(tag | if self.on_order { ON_ORDER } else { 0 })
+        let on_order = if self.on_order { ON_ORDER } else { 0 };
+        w.write_u8(tag | on_order | LotMark::bit(self.mark.get()))
             .unwrap();
         w.write_i32(id).unwrap();
+        LotMark::write(self.mark.get(), w);
         w.write_i32(self.units).unwrap();
         w.write_i32(self.intake_price).unwrap();
         InventoryBasis::write(self.basis, w);
         if self.basis.is_some() {
-            w.write_i32(self.basis_currency.0).unwrap();
+            w.write_i32(i32::from(self.basis_currency.0)).unwrap();
         }
         ShelfCustody::write_lot(self.fill(custody).agency, w, version);
     }
@@ -168,6 +219,7 @@ impl StoredLot {
             basis_currency: self.basis_currency.get(),
             agency: custody.and_then(|entries| entries.get(&self.sequence).copied()),
             on_order: self.on_order,
+            mark: self.mark.get(),
         }
     }
 }

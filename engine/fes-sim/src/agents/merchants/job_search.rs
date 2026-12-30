@@ -197,13 +197,14 @@ impl DetailedJob<'_> {
         self.x.node_values = memo;
     }
 
-    /// A group with no cargo takes its best request when that beats its best free load.
+    /// A group with no cargo takes its best request when that beats its best free load, which has
+    /// a price to fear for.
     fn took_a_request(&mut self, a: usize, search: &TripSearch) -> bool {
         if self.has_cargo(a) {
             return false;
         }
         match self.weigh_requests_with(a, search) {
-            Some(pick) if pick.score > search.score => self.take_request(a, &pick),
+            Some(pick) if pick.score > self.score_at_risk(a, search) => self.take_request(a, &pick),
             _ => false,
         }
     }
@@ -613,7 +614,8 @@ impl DetailedJob<'_> {
         run.remaining_units -= units;
         let basis = self.purchase_basis(merchant, fill, book, charge, here, home);
         let basis = self.acquisition_tax_basis(seller, merchant, book + charge, basis);
-        self.add_cargo(a, goods.good, CargoLot::loaded(fill.units, basis, node));
+        let lot = CargoLot::loaded(fill.units, basis, node).sealed(fill.mark);
+        self.add_cargo(a, goods.good, lot);
     }
 
     fn purchase_basis(

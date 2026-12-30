@@ -132,12 +132,23 @@ impl MarketStore {
         units: i32,
         eligible: impl Fn(Account) -> bool,
     ) -> Vec<LotFill> {
+        self.quote_open_lots(cell, buyer, units, |lot| eligible(lot.owner))
+    }
+
+    /// `quote_open_where` by lot.
+    pub(crate) fn quote_open_lots(
+        &self,
+        cell: usize,
+        buyer: Account,
+        units: i32,
+        eligible: impl Fn(&LotFill) -> bool,
+    ) -> Vec<LotFill> {
         let book = &self.lots;
         book.select(cell, units, book.next_sequence, |lot| {
             lot.agency.is_none()
                 && lot.owner != buyer
                 && book.local_sale(cell, lot.owner)
-                && eligible(lot.owner)
+                && eligible(lot)
         })
     }
 

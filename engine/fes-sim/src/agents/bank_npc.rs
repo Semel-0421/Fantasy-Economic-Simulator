@@ -14,6 +14,7 @@ use super::private_banks::lender::{
     LenderId,
 };
 use super::production::bankruptcy::{seize_facility_in, NpcLoanDefaulted};
+use crate::agents::merchants::coins_at_bank::{own_coins, top_up};
 use crate::agents::merchants::exits::credit::{note_credit_loss, Refusals};
 use crate::agents::merchants::exits::dealer_sale::DealerSale;
 use crate::economy::{markets::InventoryBasis, MarketStore};
@@ -223,6 +224,7 @@ impl Bank<'_> {
         let loans = self.world.get_mut::<NpcLoanTable>();
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
         let (due, owed) = (loans.due[l], loans.owed(l));
+        top_up(self.world, borrower_account(borrower), due);
         let payment = take_repayment(self.world, owed, borrower_account(borrower), due);
         let paid = payment.balance;
         repaid.add(self.world, nation, paid);
@@ -453,6 +455,7 @@ impl Bank<'_> {
             Some(basis) => market.consign_owned_with_basis(ctx.cell, ctx.buyer, lot.units, basis),
             None => market.consign_owned(ctx.cell, ctx.buyer, lot.units),
         });
+        market.seal_last(ctx.cell, lot.mark);
         if let Some(source) = lot.freight_source().filter(|&source| {
             source == crate::stats::freight::UNKNOWN_SOURCE || (source as usize) < ctx.market_count
         }) {
@@ -530,9 +533,9 @@ impl Bank<'_> {
         let refusals = Refusals::of(self.world, config);
         let agents = self.world.get::<AgentTable>();
         for a in 0..agents.count() {
-            let cash = agents.cash[a];
+            let coins = own_coins(self.world, a);
             let shortfall =
-                super::credit::working_cash_shortfall(cash, Account::Merchant(a as i32), &wages);
+                super::credit::working_cash_shortfall(coins, Account::Merchant(a as i32), &wages);
             if shortfall <= 0
                 || agents.owner[a] != OWNER_NPC
                 || refusals.contain(self.world, a as i32)

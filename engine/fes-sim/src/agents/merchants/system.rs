@@ -3,6 +3,7 @@
 //! the aggregate flow.
 use super::aggregate::{run_flow, FlowInputs, Pool};
 use super::bankrupt::{go_bankrupt_all, MERCHANT_HOLDER_BASE};
+use super::coins_at_bank::{take_back, Teller};
 use super::exits::{
     dormancy::{is_dormant, revive_dormant},
     estate::pay_estates,
@@ -19,12 +20,14 @@ use super::needs::refresh_needs;
 use super::statics::Statics;
 use super::traits::MerchantTraitTable;
 use super::AgentTable;
+use crate::agents::discontent::Discontent;
 use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::custody;
 use crate::agents::intermediation::relocation::row_is_committed;
 use crate::agents::intermediation::tax_books::company_period;
 use crate::agents::local_rule::toll::refresh_tolls;
 use crate::agents::private_banks::resolution::resting;
+use crate::agents::regional_guilds::names::law::NameLaw;
 use crate::agents::regional_guilds::{guild_region, GuildIndex};
 use crate::agents::requests::Request;
 use crate::agents::travel_costs::TravelCosts;
@@ -382,6 +385,7 @@ impl MerchantSystem {
     /// trait table it used.
     pub fn run_detailed(&mut self, ctx: &mut SimContext) -> MerchantTraitTable {
         ctx.timed("merchants/refresh_tolls", refresh_tolls);
+        take_back(ctx);
         let build = ctx.services.get::<RoadDistances>().generation();
         let built = |statics: &Statics| statics.routes_build == build;
         if !self.statics.as_ref().is_some_and(built) {
@@ -442,7 +446,9 @@ impl MerchantSystem {
         });
         let mark = ctx.world.probe().timer();
         let company = crate::agents::contract_system::company_job_bookings(ctx);
+        let teller = Teller::open(ctx);
         let mut state = JobState::take_from(&mut ctx.world);
+        state.teller = teller;
         state.supply_intake = crate::agents::contract_system::SupplyIntake::read(
             &ctx.world,
             ctx.services.database.config.contract_deposit_share,
@@ -465,7 +471,8 @@ impl MerchantSystem {
             let guild_of = |facility: i32| guilds.member_of(&ctx.world, data, facility as usize);
             let order_tax = |q: &Request, coins| q.luxury_tax(&ctx.world, &ctx.services, coins);
             let orders = (&guild_of as _, &order_tax as _);
-            let groups = groups_of(ctx, statics, traits, &in_company_tax, orders);
+            let names = NameLaw::read(&ctx.world, &ctx.services);
+            let groups = groups_of(ctx, (statics, traits), &in_company_tax, orders, &names);
             DetailedJob {
                 r: &rules,
                 p: &places,
@@ -480,7 +487,9 @@ impl MerchantSystem {
         ctx.world.probe().set(Counter::CarriageProgress, progress);
         let mark = ctx.world.probe().timer();
         let arrivals = std::mem::take(&mut state.supply_arrivals);
+        let teller = std::mem::take(&mut state.teller);
         state.restore(&mut ctx.world);
+        teller.book(ctx);
         ctx.world.probe().stop("merchants/restore_job_state", mark);
         ctx.timed("merchants/accept_supply_arrivals", |ctx| {
             crate::agents::contract_system::accept_supply_arrivals(ctx, arrivals)
@@ -781,6 +790,7 @@ fn places<'a>(ctx: &'a SimContext, statics: &'a Statics, caches: &'a Caches) -> 
         licensed: &ctx.world.get::<PolicyState>().licensed,
         dealer: &caches.dealer,
         node_float: &ctx.world.get::<PurseState>().node_float,
+        swing: &ctx.world.get::<Discontent>().swing,
         banks: ctx.world.get(),
         continent_index: &caches.continent_index,
         node_port: &statics.node_port,
@@ -889,7 +899,8 @@ fn job_rules(ctx: &SimContext) -> JobRules {
         hedge_floor_raw: c.hedge_floor.raw(),
         hedge_fee_raw: c.hedge_fee.raw(),
         hedge_fall_raw: c.hedge_fall.raw(),
-        hedge_chance_raw: c.hedge_fall_chance.raw(),
+        hedge_swing_factor: c.regional.hedge_swing_factor,
+        hedge_chance_max_permille: c.regional.hedge_chance_max_permille,
         guard_cost_share_raw: c.guard_cost_share.raw(),
         guard_reduction_raw: c.guard_reduction.raw(),
         insurance_premium_raw: c.insurance_premium.raw(),
@@ -901,10 +912,10 @@ fn job_rules(ctx: &SimContext) -> JobRules {
 
 fn groups_of<'a>(
     ctx: &'a SimContext,
-    statics: &'a Statics,
-    traits: &'a MerchantTraitTable,
+    (statics, traits): (&'a Statics, &'a MerchantTraitTable),
     in_company_tax: &'a dyn Fn(Account, i32) -> bool,
     (guild_of, order_tax): (GuildOf<'a>, OrderTax<'a>),
+    names: &'a NameLaw,
 ) -> JobGroups<'a> {
     let agents = ctx.world.get::<AgentTable>();
     let facilities = ctx.world.get::<crate::agents::FacilityTable>();
@@ -920,6 +931,7 @@ fn groups_of<'a>(
         in_company_tax,
         guild_of,
         order_tax,
+        names,
         association: &agents.association,
         mode: &agents.mode,
         scale: &agents.scale,

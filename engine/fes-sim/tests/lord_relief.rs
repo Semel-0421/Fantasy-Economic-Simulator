@@ -4,7 +4,8 @@ use crate::common::fiscal::{systems_of, turn_records, wallet};
 use crate::common::land::{node, LandMap, EAST, MIDDLE, VILLAGE, WEST};
 use crate::common::metals::set_turn;
 use fes_core::RouteTerrain;
-use fes_data::config::DispositionRules;
+use fes_data::config::{DispositionRules, RegionalRules};
+use fes_sim::agents::discontent::Discontent;
 use fes_sim::agents::dispositions::{Dispositions, Ruling};
 use fes_sim::agents::intermediation::Debt;
 use fes_sim::agents::local_rule::relief::{relief_move, relieved, ReliefFacts};
@@ -14,7 +15,7 @@ use fes_sim::agents::{ContractTable, FacilityTable, IncomeTaxState, NobleState};
 use fes_sim::economy::{HouseholdCash, HouseholdState};
 use fes_sim::stats::{Account, Record, TransferKind};
 use fes_sim::testing::run_alone;
-use fes_sim::world::{NodeBanks, NodeTable, RouteTable};
+use fes_sim::world::RouteTable;
 use fes_sim::{Simulation, WorldState};
 
 const IMPROVER: u8 = 0;
@@ -34,8 +35,8 @@ const INCOME: i64 = 52_000;
 const KEEP: i64 = 39_000;
 
 /// Six places, each with a house; West City and East City belong to their kings.
-struct Fief {
-    sim: Simulation,
+pub(crate) struct Fief {
+    pub(crate) sim: Simulation,
 }
 
 impl Fief {
@@ -46,7 +47,7 @@ impl Fief {
     }
 
     /// Of one type, every place in need.
-    fn of(kind: u8) -> Self {
+    pub(crate) fn of(kind: u8) -> Self {
         let mut fief = Self::new(&[]);
         fief.world().get_mut::<Dispositions>().ruling.fill(kind);
         fief.rule_mut().income_last.fill(INCOME);
@@ -57,19 +58,19 @@ impl Fief {
         fief
     }
 
-    fn at(&self, place: &str) -> i32 {
+    pub(crate) fn at(&self, place: &str) -> i32 {
         node(&self.sim, place)
     }
 
-    fn world(&mut self) -> &mut WorldState {
+    pub(crate) fn world(&mut self) -> &mut WorldState {
         &mut self.sim.context_mut().world
     }
 
-    fn rule_mut(&mut self) -> &mut LocalRule {
+    pub(crate) fn rule_mut(&mut self) -> &mut LocalRule {
         self.world().get_mut::<LocalRule>()
     }
 
-    fn purses(&mut self, coins: i64) {
+    pub(crate) fn purses(&mut self, coins: i64) {
         self.world().get_mut::<NobleState>().cash.fill(coins);
     }
 
@@ -83,7 +84,7 @@ impl Fief {
         PLACES.map(|place| steps[self.at(place) as usize])
     }
 
-    fn review(&mut self) -> [i8; 6] {
+    pub(crate) fn review(&mut self) -> [i8; 6] {
         set_turn(&mut self.sim, 52);
         run_alone(&mut LocalRuleSystem, self.sim.context_mut()).unwrap();
         self.steps()
@@ -95,10 +96,8 @@ impl Fief {
         self.world().get_mut::<HouseholdCash>().cash[place as usize] += 10_000;
         let first = self.sim.world().journal.records().len();
         let ctx = self.sim.context_mut();
-        let s = &ctx.services;
-        let (nodes, banks) = (s.get::<NodeTable>(), s.get::<NodeBanks>());
-        let (config, payer) = (&s.database.config, Account::Households(place));
-        let paid = collect_tax(&mut ctx.world, nodes, banks, config, place, payer, 1_000);
+        let payer = Account::Households(place);
+        let paid = collect_tax(&mut ctx.world, &ctx.services, place, payer, 1_000);
         let records = &self.sim.world().journal.records()[first..];
         assert_eq!(records.iter().map(|r| r.amount).sum::<i64>(), paid);
         let rows = records.iter().filter(|r| r.payer == payer);
@@ -158,6 +157,7 @@ fn the_kings_share_everywhere_is_untouched() {
 fn each_ruler_moves_by_need() {
     let facts = ReliefFacts {
         supply_permille: 899,
+        figure: 0,
         covers_keep: true,
         own: 1,
         neighbours: (0, 0),
@@ -183,10 +183,10 @@ fn each_ruler_moves_by_need() {
         (Ruling::Matcher, beside((1, 2)), -1),
         (Ruling::Matcher, facts, 0),
     ];
-    let rules = DispositionRules::default();
+    let (rules, regional) = (DispositionRules::default(), RegionalRules::default());
     for (kind, facts, moved) in rows {
         assert_eq!(
-            relief_move(kind, facts, &rules),
+            relief_move(kind, facts, &rules, &regional),
             moved,
             "{kind:?} {facts:?}"
         );
@@ -389,6 +389,9 @@ fn trading_companies_pay_as_before() {
         for _ in 0..14 {
             sim.step().unwrap();
             paid.extend(turn_records(&sim));
+            // Relief also lowers the figure of discontent, by which more of a tax is collected.
+            let world = &mut sim.context_mut().world;
+            world.get_mut::<Discontent>().figure.fill(0);
         }
         use TransferKind::{CompanyTax, CompanyTaxDistribution};
         paid.retain(|r| matches!(r.kind, CompanyTax | CompanyTaxDistribution));

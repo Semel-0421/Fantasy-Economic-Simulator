@@ -2,6 +2,7 @@
 use super::least::enter;
 use super::settle::{pay_seller, sweep};
 use super::{NewRequest, Poster, RequestBoard};
+use crate::agents::discontent::Discontent;
 use crate::agents::purses_systems::settle_spending;
 use crate::economy::household_cash::ConsumptionSale;
 use crate::economy::{HouseholdCash, MarketStore};
@@ -198,4 +199,52 @@ fn an_order_that_ends_unfilled_pays_none() {
         sweep(&mut ctx.world, &mut ctx.events, 8);
     });
     assert_eq!((got, taxes, place.cash()), (0, vec![], WORTH));
+}
+
+#[test]
+fn luxury_tax_of_the_place_is_cut_and_the_seller_keeps_it() {
+    let whole = Fx::mul_int_clamped(WORTH, rate());
+    let mut shop = Place::new(false);
+    let mut board = Place::new(false);
+    let all = [(board.households(), WORTH)];
+    for place in [&mut shop, &mut board] {
+        let node = place.households().node(place.sim.world()) as usize;
+        let world = &mut place.sim.context_mut().world;
+        world.get_mut::<Discontent>().figure[node] = 1_000;
+    }
+    let cut = |paid: Paid| (paid.0, paid.1.iter().map(|tax| tax.1).sum::<i64>());
+    let halved = (WORTH - whole / 2, whole / 2);
+    assert_eq!(cut(shop.paid(Place::buy)), halved);
+    let by_order = board.paid(|place| {
+        let r = place.order(&all);
+        place.fill(r);
+    });
+    assert_eq!(cut(by_order), halved);
+}
+
+/// Each lot is rounded for itself, so a unit of a hundred can bear more than a single one.
+#[test]
+fn no_lot_bears_more_than_a_unit_is_weighed_by() {
+    let mut place = Place::new(false);
+    let all = [(place.households(), WORTH)];
+    let r = place.order(&all);
+    let node = place.households().node(place.sim.world()) as usize;
+    let mut close = false;
+    for figure in [0, 1, 333, 410, 999, 1_000] {
+        let world = &mut place.sim.context_mut().world;
+        world.get_mut::<Discontent>().figure[node] = figure;
+        for reward in (1..60).chain(1_000..1_060) {
+            let ctx = place.sim.context();
+            let mut q = ctx.world.get::<RequestBoard>().requests()[r];
+            (q.open, q.reward) = (150, reward);
+            (q.escrow, q.purse_part) = (150 * reward, 150 * reward);
+            let unit = q.tax_of_unit(&ctx.world, &ctx.services);
+            for units in 1..=q.open {
+                let tax = q.luxury_tax(&ctx.world, &ctx.services, units * reward).0;
+                assert!(tax <= units * unit, "{units} at {reward}, figure {figure}");
+                close |= tax > units * (unit - 1);
+            }
+        }
+    }
+    assert!(close, "a coin less would be too little");
 }

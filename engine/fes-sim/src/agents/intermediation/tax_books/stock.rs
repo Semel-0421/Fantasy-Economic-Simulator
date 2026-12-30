@@ -409,7 +409,7 @@ mod tests {
             tax: None,
         };
         assert_eq!(
-            board.send_flight_with_basis(request, 1, node, 2, Some(basis)),
+            board.send_flight_with_basis(request, 1, (node, 2), Some(basis), (false, None)),
             Some(60)
         );
         enter_company_tax(&mut world, TRADER);
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(board.flights()[0].basis, Some(basis.with_tax(TRADER, 0)));
 
         assert_eq!(
-            board.send_flight_with_basis(request, 1, node, 2, Some(basis)),
+            board.send_flight_with_basis(request, 1, (node, 2), Some(basis), (false, None)),
             Some(60)
         );
         assert_eq!(

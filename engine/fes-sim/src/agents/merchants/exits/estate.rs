@@ -9,6 +9,7 @@ use crate::agents::intermediation::state::{saved_record, Reader, Wire, Writer};
 use crate::agents::intermediation::{custody, Debt};
 use crate::agents::production::lines::find_nearest_market;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
+use crate::economy::markets::{unseal, LotMark};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, MarketStore};
 use crate::probe::Counter;
@@ -409,6 +410,26 @@ impl Estates {
     fn of_group(&mut self, group: i32) -> Option<&mut MerchantEstate> {
         self.by_row.get_mut(self.row_of.get(&group)?)
     }
+
+    /// Every seal on goods that wait for shelf room or for their client, with the good.
+    pub(crate) fn seals(&self) -> impl Iterator<Item = (i32, LotMark)> + '_ {
+        self.by_row.values().flat_map(|estate| {
+            let stored = estate.stored.iter().map(|goods| (goods.good, goods.lot));
+            let client = estate.client.iter().map(|goods| (goods.good, goods.lot));
+            let lots = stored.chain(client);
+            lots.filter_map(|(good, lot)| lot.mark.map(|mark| (good, mark)))
+        })
+    }
+
+    pub(crate) fn unseal(&mut self, lost: impl Fn(u16) -> bool) {
+        for estate in self.by_row.values_mut() {
+            let stored = estate.stored.iter_mut().map(|goods| &mut goods.lot);
+            let client = estate.client.iter_mut().map(|goods| &mut goods.lot);
+            stored
+                .chain(client)
+                .for_each(|lot| unseal(&mut lot.mark, &lost));
+        }
+    }
 }
 
 impl Deref for Estates {
@@ -798,6 +819,7 @@ fn shelve_lot(
     if !markets.consign_owned_at(cell, owner, units, lot.basis, currency) {
         return None;
     }
+    markets.seal_last(cell, lot.mark);
     settle_abroad(markets, nodes, cell, account);
     if let Some(source) = source {
         let (turn, units) = (ctx.world.get::<SimClock>().turn, i64::from(units));

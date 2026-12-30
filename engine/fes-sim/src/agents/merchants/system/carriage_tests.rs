@@ -20,6 +20,8 @@ mod carriage_delivery_tests;
 mod detailed_freight_tests;
 #[path = "gate_tests.rs"]
 mod gate_tests;
+#[path = "maker_tests.rs"]
+mod maker_tests;
 #[path = "payment_tests.rs"]
 mod payment_tests;
 #[path = "purse_tests.rs"]
@@ -112,7 +114,8 @@ impl Rig {
                 .is_some()
         };
         let orders: (GuildOf, OrderTax) = (&|_| None, &|_, _| (0, Account::Genesis));
-        let groups = groups_of(ctx, statics, &traits, &in_company_tax, orders);
+        let names = NameLaw::read(&ctx.world, &ctx.services);
+        let groups = groups_of(ctx, (statics, &traits), &in_company_tax, orders, &names);
         let scratch = &mut self.system.scratch;
         scratch.rows = vec![0];
         let mut job = DetailedJob {

@@ -49,6 +49,7 @@ const RULING: &str = "agents.dispositions.ruling";
 const WHOLESALER: &str = "agents.dispositions.wholesaler";
 const BANK: &str = "agents.dispositions.bank";
 const GUILD: &str = "agents.dispositions.guild";
+const CRAFT: &str = "agents.dispositions.craft";
 const FIRM: &str = "agents.dispositions.firm";
 /// A firm that no merchant of this world founded: cautious, normal and bold by thirds.
 const THIRDS: [i64; 3] = [333, 334, 333];
@@ -63,9 +64,14 @@ pub fn draw(seed: u64, stream: &str, row: i32, shares: &[i64]) -> u8 {
     ends.take_while(|&end| roll >= end).count() as u8
 }
 
-/// The stream and the shares a kind of group is drawn by; `None` for a kind without a choice.
-fn choice(kind: u8, rules: &DispositionRules) -> Option<(&'static str, &[i64])> {
-    match kind {
+/// The stream and the shares a group is drawn by; `None` for a kind without a choice.
+fn choice<'a>(
+    groups: &GroupTable,
+    group: usize,
+    rules: &'a DispositionRules,
+) -> Option<(&'static str, &'a [i64])> {
+    match groups.kind[group] {
+        _ if groups.is_craft_guild(group) => Some((CRAFT, &rules.craft)),
         KIND_WHOLESALER => Some((WHOLESALER, &rules.wholesaler)),
         KIND_TRADE_BANK => Some((BANK, &rules.bank)),
         KIND_GUILD => Some((GUILD, &rules.guild)),
@@ -94,8 +100,8 @@ pub struct Dispositions {
     /// Per node: how that house rules.
     pub ruling: Vec<u8>,
     /// Per group: thin or stock for a wholesaler; expander, prudent or matcher for a trade bank;
-    /// undercutter or cartel for a merchant guild, none for a craft guild; cautious, normal or bold
-    /// for a trading company or carrier.
+    /// undercutter or cartel for a merchant guild; open or closed for a craft guild; cautious, normal
+    /// or bold for a trading company or carrier.
     pub style: Vec<u8>,
 }
 
@@ -128,8 +134,7 @@ impl Dispositions {
     /// Whether every group has a style its kind knows, or none; asked after a load.
     pub(crate) fn styles_are_sound(&self, groups: &GroupTable) -> bool {
         let known = |(group, &style): (usize, &u8)| {
-            let chosen = !groups.is_craft_guild(group) && style < types_of(groups.kind[group]);
-            style >= UNDRAWN || chosen
+            style >= UNDRAWN || style < types_of(groups.kind[group])
         };
         self.style.len() <= groups.count() && self.style.iter().enumerate().all(known)
     }
@@ -147,9 +152,8 @@ impl Dispositions {
         self.style.resize(groups.count(), UNDRAWN);
         for (group, style) in self.style.iter_mut().enumerate() {
             if *style == UNDRAWN {
-                let choice = choice(groups.kind[group], rules);
-                let free = groups.is_player[group] == 0 && !groups.is_craft_guild(group);
-                *style = match choice.filter(|_| free) {
+                let choice = choice(groups, group, rules);
+                *style = match choice.filter(|_| groups.is_player[group] == 0) {
                     Some((stream, shares)) => draw(seed, stream, group as i32, shares),
                     None => NO_TYPE,
                 };

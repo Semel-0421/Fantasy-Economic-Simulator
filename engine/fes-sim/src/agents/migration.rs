@@ -31,6 +31,17 @@ impl MigrationState {
     }
 }
 
+impl MigrationState {
+    /// Whether all people of a node are free, as those of a town are.
+    pub(crate) fn is_free(&self, node: i32) -> bool {
+        self.free_share[node as usize] >= Fx::ONE_RAW
+    }
+
+    pub(crate) fn all_free(&self) -> impl Iterator<Item = bool> + '_ {
+        (0..self.free_share.len() as i32).map(|node| self.is_free(node))
+    }
+}
+
 impl Component for MigrationState {
     fn key(&self) -> &'static str {
         "agents.migration"

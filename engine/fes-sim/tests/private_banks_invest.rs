@@ -7,14 +7,15 @@ use common::banks::assert_full_reserve;
 use common::fiscal::turn_records;
 use common::{assert_conserved, assert_saved_and_loaded, build_sample};
 use fes_sim::agents::bond_desk::{group_holder, offers_of, raise};
-use fes_sim::agents::credit::{BondOffers, BondTable};
+use fes_sim::agents::credit::{draw_bill, BillTerms, BondOffers, BondTable};
 use fes_sim::agents::private_banks::deposits::deposit;
 use fes_sim::agents::private_banks::fund::{fund_holder, subscribe, FundTable};
 use fes_sim::agents::private_banks::invest::{liquidity_floor, sell_for_liquidity, weekly_offer};
 use fes_sim::agents::private_banks::term::open_deposit;
 use fes_sim::agents::production::upkeep::pay_holders;
 use fes_sim::agents::{FacilityTable, GroupTable, IncomeTaxState, ShareTable};
-use fes_sim::economy::HouseholdCash;
+use fes_sim::clock::WEEKS_PER_QUARTER;
+use fes_sim::economy::{HouseholdCash, MarketStore};
 use fes_sim::stats::{Account, TransferKind};
 use fes_sim::world::{NodeBanks, NodeTable};
 use fes_sim::Simulation;
@@ -85,27 +86,47 @@ fn customer_coins(sim: &Simulation) -> [i64; 4] {
     held
 }
 
+/// The postal bank takes a bill on the goods of a facility, and the trade bank guarantees it.
+fn draw_guaranteed_bill(sim: &mut Simulation, face: i64) {
+    let [postal, trade] = banks(sim);
+    let markets = sim.world().get::<MarketStore>();
+    let lots = markets.finance_candidates(|owner| matches!(owner, Account::Facility(_)));
+    let drawn = lots.into_iter().any(|(cell, borrower, units)| {
+        let terms = BillTerms {
+            units,
+            face,
+            recourse: true,
+            guarantor: trade,
+            payable_at: -1,
+        };
+        let lender = Account::Group(postal);
+        draw_bill(sim.context_mut(), cell, borrower, lender, terms).is_some()
+    });
+    assert!(drawn, "a facility of the nation with goods");
+}
+
 #[test]
 fn customer_accounts_are_never_invested() {
-    // A world whose first large bill comes well within the two years.
-    let mut sim = common::build(&common::sample_config(&["credit.bill_producers,1"]), 5);
+    let mut sim = build_sample(&[]);
     let [postal, _] = banks(&sim);
-    let savers = savers(&mut sim, 3, 10_000);
+    let savers = savers(&mut sim, 2, 10_000);
     deposit(&mut sim.context_mut().world, savers[0], postal, 10_000);
     with(&mut sim, |w, c| {
         open_deposit(w, c, savers[1], postal, 104, 10_000)
     });
-    let fund = sim
-        .world()
-        .get::<FundTable>()
-        .of_bank(postal)
-        .expect("a fund");
-    with(&mut sim, |w, _| subscribe(w, fund, savers[2], 10_000));
-    // Weeks run until a bill is guaranteed, so that all four customer accounts hold coins, and one
-    // more. The bank buys only with its own capital; a fund buys for its unit holders, not the bank.
-    let (mut all_four, mut issues) = (false, 0);
-    for _ in 0..104 {
-        let last = all_four;
+    // The first week brings goods to the shelves.
+    sim.step().expect("step");
+    // Each week starts with coins in all four customer accounts: the funds place theirs within the
+    // week, and a guarantee ends with its bill. The bank buys only with its own capital; a fund
+    // buys for its unit holders, not the bank.
+    let mut issues = 0;
+    for _ in 0..WEEKS_PER_QUARTER {
+        fill_funds(&mut sim, 10_000);
+        if customer_coins(&sim)[3] == 0 {
+            draw_guaranteed_bill(&mut sim, 10_000);
+        }
+        let held = customer_coins(&sim);
+        assert!(held.iter().all(|&coins| coins > 0), "{held:?}");
         sim.step().expect("step");
         for r in turn_records(&sim) {
             if !matches!(r.kind, TransferKind::BondIssue | TransferKind::ShareIssue) {
@@ -120,16 +141,7 @@ fn customer_accounts_are_never_invested() {
                 "{r:?}"
             );
         }
-        if last {
-            break;
-        }
-        // The funds may have placed all their coins this week.
-        if customer_coins(&sim)[3] > 0 {
-            fill_funds(&mut sim, 10_000);
-        }
-        all_four = customer_coins(&sim).iter().all(|&coins| coins > 0);
     }
-    assert!(all_four, "{:?}", customer_coins(&sim));
     assert!(issues > 0, "securities were issued");
     assert_full_reserve(&sim, "after the weeks");
     assert_conserved(&sim, "after the weeks");

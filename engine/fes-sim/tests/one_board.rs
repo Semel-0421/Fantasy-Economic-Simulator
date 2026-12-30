@@ -34,6 +34,7 @@ const QUIET: [&str; 1] = ["facility.dividend_permille,0"];
 
 /// An entry of last week with coins handed to its payer first; its index.
 fn post(sim: &mut Simulation, poster: Poster, node: i32, good: i32, deadline: i32) -> usize {
+    common::open_guilds(sim);
     let turn = sim.context().turn();
     let new = NewRequest {
         poster,
@@ -315,8 +316,8 @@ fn on_the_road_it_is_read_and_nothing_can_be_taken() {
     }
 }
 
-/// Takes the entry of a scene back and makes it again this week.
-fn post_again(sim: &mut Simulation, f: usize) {
+/// Takes the entry of a scene back and makes it again, dated `weeks` ago.
+pub(crate) fn post_again(sim: &mut Simulation, f: usize, weeks: i32) {
     let turn = sim.context().turn();
     let q = sim.world().get::<RequestBoard>().requests()[0];
     let ctx = sim.context_mut();
@@ -328,7 +329,7 @@ fn post_again(sim: &mut Simulation, f: usize) {
         min_grade: q.min_grade,
         quantity: q.open,
         reward: q.reward,
-        posted: turn,
+        posted: turn - weeks,
         deadline: q.deadline,
     };
     let paid = [(Account::Facility(f as i32), q.escrow)];
@@ -336,7 +337,7 @@ fn post_again(sim: &mut Simulation, f: usize) {
 }
 
 /// Whether somebody takes from the entry of a scene in one week.
-fn taken(mut sim: Simulation) -> bool {
+pub(crate) fn taken(sim: &mut Simulation) -> bool {
     let poster = sim.world().get::<RequestBoard>().requests()[0].poster;
     sim.step().expect("step");
     let mut rows = sim.world().get::<RequestBoard>().requests().iter();
@@ -349,14 +350,14 @@ fn nobody_takes_in_the_week_of_posting() {
     let detailed = || groups::scene(&[], 4_000, true);
     let aggregate = || flows::scene(&[], 20, 6, 1, 1);
     assert!(
-        taken(detailed().sim) && taken(aggregate().sim),
+        taken(&mut detailed().sim) && taken(&mut aggregate().sim),
         "last week's"
     );
     let (mut groups, mut flows) = (detailed(), aggregate());
-    post_again(&mut groups.sim, groups.f);
-    assert!(!taken(groups.sim), "merchants");
-    post_again(&mut flows.sim, flows.f);
-    assert!(!taken(flows.sim), "flows");
+    post_again(&mut groups.sim, groups.f, 0);
+    assert!(!taken(&mut groups.sim), "merchants");
+    post_again(&mut flows.sim, flows.f, 0);
+    assert!(!taken(&mut flows.sim), "flows");
 }
 
 #[test]

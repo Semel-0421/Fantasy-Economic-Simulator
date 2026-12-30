@@ -5,6 +5,8 @@ use crate::agents::groups::KIND_COMPANY;
 use crate::agents::intermediation::{
     CarriageIntake, CarriageProgress, CarriageTollArrear, Debt, DebtKind,
 };
+use crate::agents::private_banks::deposits::{deposit, CustodyTable};
+use crate::agents::private_banks::merchants_bank;
 use crate::agents::{AgentTable, CargoTable, ContractTable, GroupTable, MerchantSystem};
 use crate::economy::markets::InventoryBasis;
 use crate::economy::settlement::exchange::ExchangeBudget;
@@ -157,6 +159,19 @@ impl Solo {
         progress.toll_arrears.push(arrear);
         self.table_mut().carriage_progress.insert(7, progress);
         self
+    }
+
+    /// Puts coins in hand into the vault of the row's bank.
+    pub fn leave_at_bank(&mut self, coins: i64) {
+        let (row, account) = (self.row, self.debtor());
+        let world = self.world_mut();
+        let bank = merchants_bank(world, row).expect("a trade bank");
+        assert_eq!(deposit(world, account, bank, coins), coins);
+    }
+
+    pub fn at_bank(&self) -> i64 {
+        let claims = self.world().get::<CustodyTable>().claims_of(self.debtor());
+        claims.map(|(_, coins)| coins).sum()
     }
 
     /// (kind, week, outstanding) of the row's own debts.

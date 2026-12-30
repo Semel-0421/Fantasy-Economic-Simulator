@@ -7,7 +7,7 @@ use super::asset_prices::{
 use super::balance_sheet::{margin_shortfall, nation_continent};
 use super::bank_system::{Bank, CollateralKind, CollateralSeized};
 use super::banks::{AuctionTable, BankState};
-use super::cargo::{guild_hall_city, warehouse_holder, CargoTable, PLAYER_CART};
+use super::cargo::{guild_hall_city, warehouse_holder, CargoLot, CargoTable, PLAYER_CART};
 use super::facilities::{FacilityTable, MODE_AUTOMATED, OWNER_BANK, OWNER_PLAYER};
 use super::groups::GroupTable;
 use super::land::LandState;
@@ -536,19 +536,16 @@ impl Bank<'_> {
             .world
             .get_mut::<CargoTable>()
             .take_with_basis(holder, good, bid.units);
-        assert!(self
-            .world
-            .get_mut::<MarketStore>()
-            .consign_owned_with_basis(
-                cell,
-                bid.buyer,
-                bid.units,
-                crate::economy::markets::InventoryBasis {
-                    book: gross,
-                    group: None,
-                    tax: None
-                }
-            ));
+        let price = crate::economy::markets::InventoryBasis {
+            book: gross,
+            group: None,
+            tax: None,
+        };
+        let bought = CargoLot::new(bid.units, Some(price));
+        for lot in bought.by_seal(sold.iter().map(|lot| (lot.units, lot.mark))) {
+            let markets = self.world.get_mut::<MarketStore>();
+            assert!(markets.consign_cargo(cell, bid.buyer, lot));
+        }
         let sale = GoodsRecord {
             seller: Account::Player(here),
             buyer: bid.buyer,

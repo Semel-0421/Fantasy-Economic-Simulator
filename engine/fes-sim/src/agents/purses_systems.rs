@@ -1,12 +1,14 @@
 //! `agents.household_spending` and `agents.home_surplus` (C# `HouseholdSpendingSystem` and
 //! `HomeSurplusSystem`, `Agents/Purses.cs`): what households paid for consumption goes to the
 //! actual sellers, and what they made at home and did not eat goes to market.
+use super::discontent::collected_at;
 use super::intermediation::agency::{self, ShelfSale};
 use super::labor::LaborState;
 use super::money_ledger::state_account;
 use super::purses::PurseState;
 use crate::context::{Services, SimContext};
 use crate::economy::household_cash::ConsumptionSale;
+use crate::economy::name_demand::buy_names;
 use crate::economy::pricing::MarketReservations;
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
@@ -19,8 +21,9 @@ use crate::world::{NodeTable, WorldState};
 use fes_core::Fx;
 
 /// C# `HouseholdCash.LuxuryTax`: the tax on what the households of a node paid, in shops or for an
-/// order, beyond necessities, and the account that gets it.
+/// order, beyond necessities, as far as the place lets collect it, and the account that gets it.
 pub(crate) fn luxury_tax(
+    world: &WorldState,
     services: &Services,
     node: i32,
     spent: i64,
@@ -28,6 +31,7 @@ pub(crate) fn luxury_tax(
 ) -> (i64, Account) {
     let rate = services.database.config.luxury_tax.raw();
     let due = Fx::mul_int_clamped((spent - necessity).max(0), rate);
+    let due = collected_at(world, services, node, due);
     (due, state_account(services.get(), services.get(), node))
 }
 
@@ -52,19 +56,44 @@ impl System for HouseholdSpendingSystem {
         let cash = ctx.world.get_mut::<HouseholdCash>();
         cash.reach_in.fill(0);
         cash.reach_out.fill(0);
+        buy_names(ctx);
         Ok(())
     }
 }
 
-pub(crate) fn settle_spending(
+/// What the luxury tax is taken from of the coins that the households of a place spend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Taxed {
+    BeyondNecessities,
+    Whole,
+}
+
+pub(crate) fn settle_spending(ctx: &mut SimContext, reservations: Option<&mut MarketReservations>) {
+    settle_sales(ctx, reservations, Taxed::BeyondNecessities);
+}
+
+/// Pays the sellers of all consumption sales, their charges and the tax on them.
+pub(crate) fn settle_sales(
     ctx: &mut SimContext,
     mut reservations: Option<&mut MarketReservations>,
+    taxed: Taxed,
 ) {
     let turn = ctx.turn();
-    let cash = ctx.world.get_mut::<HouseholdCash>();
+    let cash = ctx.world.get::<HouseholdCash>();
     if cash.consumption_sales.is_empty() {
         return;
     }
+    let bought = (0..).zip(cash.spent.iter().zip(&cash.desired_necessity));
+    let dues: Vec<_> = bought
+        .map(|(node, (&all, &needed))| {
+            let needed = match taxed {
+                Taxed::BeyondNecessities => needed,
+                Taxed::Whole => 0,
+            };
+            luxury_tax(&ctx.world, &ctx.services, node, all, needed)
+        })
+        .collect();
+    let cash = ctx.world.get_mut::<HouseholdCash>();
     let mut spent = std::mem::take(&mut cash.spent);
     let sales = std::mem::take(&mut cash.consumption_sales);
     let mut local = Vec::with_capacity(spent.len());
@@ -74,8 +103,7 @@ pub(crate) fn settle_spending(
         cash.spent_year[node] += amount;
         let own = (amount - cash.reach_out[node]).max(0);
         local.push(own);
-        let necessity = cash.desired_necessity[node];
-        let (due, receiver) = luxury_tax(&ctx.services, node as i32, amount, necessity);
+        let (due, receiver) = dues[node];
         tax.push(due.clamp(0, own));
         receivers.push(receiver);
     }

@@ -293,6 +293,7 @@ fn close_public_books(ctx: &mut SimContext) {
     ctx.timed("finish:fiscal_week", crate::economy::fiscal::close_week);
     ctx.timed("finish:local_rule", crate::agents::local_rule::close_week);
     ctx.timed("finish:guild_books", guild_books::close_week);
+    ctx.timed("finish:discontent", crate::agents::discontent::close_week);
 }
 
 /// Close period statistics after the final dispatch while the clock still names this turn.
@@ -328,8 +329,9 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
             fee_rate: ctx.services.database.config.exchange_fee,
         };
         let fork = ctx.services.fork_join;
+        let rules = &ctx.services.database.config.regional;
         let tax = ctx.world.timed("finish:company_tax", |world| {
-            settle_weekly_company_tax(world, nodes, &mut conversion, fork)
+            settle_weekly_company_tax(world, nodes, &mut conversion, rules, fork)
         });
         if tax.is_ok() {
             ctx.world.timed("finish:operating_arrears", |world| {

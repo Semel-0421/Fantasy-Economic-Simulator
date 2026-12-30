@@ -54,10 +54,13 @@ mod basis;
 pub(super) mod cursor;
 mod intake;
 mod join;
+mod mark;
 mod pledges;
 mod queries;
 mod record;
 mod reservations;
+#[cfg(test)]
+mod restore_tests;
 mod shelf_view;
 mod sovereign;
 #[cfg(test)]
@@ -70,10 +73,12 @@ mod tests;
 mod trader_shelves;
 pub use basis::{InventoryBasis, LotTax};
 pub(crate) use join::join_deliveries;
+pub use mark::LotMark;
+pub(crate) use mark::{unseal, SEALED};
 pub use pledges::HeldLien;
 use pledges::Pledge;
 use queries::Holds;
-use record::{CellCustody, StoredLot};
+use record::{CellCustody, KnownCurrency, StoredLot};
 pub use record::{LotFill, ShelfCustody};
 use reservations::Reservation;
 pub(crate) use shelf_view::{player_consign_room, ShelfView};
@@ -191,6 +196,7 @@ impl MarketStore {
         if lot.on_order {
             self.lots.mark_last(cell);
         }
+        self.seal_last(cell, lot.mark);
         true
     }
 
@@ -478,6 +484,7 @@ impl MarketStore {
         assert!(self
             .lots
             .deposit(cell, buyer, fill.units, price, Some(basis), Some(currency)));
+        self.seal_last(cell, fill.mark);
         true
     }
 
@@ -569,7 +576,7 @@ impl MarketStore {
         self.withdraw_owned_with_basis(cell, owner, units)
             .into_iter()
             .map(|lot| {
-                CargoLot::in_currency(lot.units, lot.basis, lot.basis_currency)
+                CargoLot::of(lot)
                     .with_receipt(tags.get(&lot.sequence).copied())
                     .bought_on_order(lot.on_order)
             })
@@ -676,7 +683,7 @@ impl CellLots {
         let mut custody = CellCustody::new();
         for _ in 0..length {
             let sequence = r.read_u64()?;
-            let (owner, on_order) = StoredLot::read_owner(r)?;
+            let (owner, on_order, mark) = StoredLot::read_owner(r, version)?;
             let units = r.read_i32()?;
             let intake_price = if version >= 7 { r.read_i32()? } else { 0 };
             let basis = if version >= 8 {
@@ -716,8 +723,9 @@ impl CellLots {
                 units,
                 intake_price,
                 basis,
-                basis_currency: basis_currency.into(),
+                basis_currency: KnownCurrency::saved(basis_currency)?,
                 on_order,
+                mark: mark.into(),
             });
         }
         Ok((lots, custody))
@@ -832,6 +840,7 @@ impl LotBook {
             basis,
             basis_currency: basis_currency.into(),
             on_order: false,
+            mark: None.into(),
         });
         lots.units += units;
         self.traders.add(owner, cell);
@@ -965,11 +974,10 @@ impl LotBook {
             return fills;
         };
         let candidates = || lots.entries.iter().take_while(|lot| lot.sequence < cutoff);
-        let households = candidates().filter(|lot| sovereign::first_rank(lot.owner));
-        let ordinary = candidates().filter(|lot| !sovereign::first_rank(lot.owner));
+        let ranks = (0..4).take_while(|&rank| rank < 2 || self.has_seals(cell));
         let custody = self.custody.get(&cell);
         let holds = self.cell_holds(cell);
-        for lot in households.chain(ordinary) {
+        for lot in ranks.flat_map(|rank| candidates().filter(move |lot| lot.rank() == rank)) {
             if units <= 0 {
                 break;
             }
@@ -1002,7 +1010,7 @@ impl LotBook {
                 || !(1..=lot.units).contains(&fill.units)
                 || lot.allocate(fill.units).basis != fill.basis
                 || lot.basis_currency != fill.basis_currency
-                || lot.agency != fill.agency
+                || (lot.agency, lot.mark) != (fill.agency, fill.mark)
             {
                 return None;
             }
@@ -1058,8 +1066,8 @@ impl LotBook {
         match place {
             Ok(index) => {
                 let lot = &mut lots.entries[index];
-                let LotFill { owner, agency, .. } = lot.fill(custody);
-                if (owner, agency) != (fill.owner, fill.agency) {
+                let kept = lot.fill(custody);
+                if (kept.owner, kept.agency, kept.mark) != (fill.owner, fill.agency, fill.mark) {
                     return None;
                 }
                 lot.units += fill.units;
@@ -1075,6 +1083,7 @@ impl LotBook {
                     basis: fill.basis,
                     basis_currency: fill.basis_currency.into(),
                     on_order: fill.on_order,
+                    mark: fill.mark.into(),
                 },
             ),
         }
@@ -1178,34 +1187,5 @@ impl LotBook {
             return Err(IoError::InvalidLength);
         }
         Ok(book)
-    }
-}
-
-#[cfg(test)]
-mod restore_tests {
-    use super::*;
-
-    #[test]
-    fn restore_keeps_sequence() {
-        let (a, b) = (Account::Facility(0), Account::Facility(1));
-        let mut market = MarketStore::new(1, 1, 1);
-        market.price[0] = 20;
-        let known = |book| InventoryBasis {
-            book,
-            group: Some((2, book + 9)),
-            tax: None,
-        };
-        assert!(market.consign_owned_with_basis(0, a, 7, known(100).with_tax(0, 333)));
-        assert!(market.consign_owned_with_basis(0, b, 3, known(41)));
-        assert!(market.consign_owned_with_basis(0, a, 5, InventoryBasis::tax_only(1, 77)));
-        market.lots.next_sequence = u64::MAX;
-        let before = market.clone();
-        for units in [2, 7, 9, 12, 15] {
-            let quote = market.quote_owned(0, Account::Player(0), units);
-            let liens = market.hold_owned(0, &quote).unwrap();
-            market.restore_held(0, &quote, &liens);
-            assert_eq!(market, before, "{units} units");
-        }
-        assert!(!market.consign_owned(0, b, 1), "no sequence was free");
     }
 }

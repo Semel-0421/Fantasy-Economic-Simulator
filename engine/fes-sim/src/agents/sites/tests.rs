@@ -39,7 +39,7 @@ fn a_promise_is_neither_free_nor_a_target() {
     let work = ground.work(WorkKind::Harbour, tiles, holder, (place, place), 99);
     let price = services.database.config.state_harbor_cost;
     let ctx = sim.context_mut();
-    open_site(&mut ctx.world, &ctx.services.database, work);
+    open_site(&mut ctx.world, &ctx.services, work);
     let [excess, target, bill, floor] = before;
     let after = [excess - price, target, bill, floor + price];
     assert_eq!(seen(&mut sim), after);

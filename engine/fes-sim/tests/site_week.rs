@@ -127,7 +127,7 @@ impl Yard {
             START + 16,
         );
         let ctx = yard.sim.context_mut();
-        open_site(&mut ctx.world, &ctx.services.database, work);
+        open_site(&mut ctx.world, &ctx.services, work);
         yard.fund(FARM);
         yard
     }
@@ -199,7 +199,7 @@ impl Yard {
             ..self.work().unwrap().clone()
         };
         let ctx = self.sim.context_mut();
-        open_site(&mut ctx.world, &ctx.services.database, work);
+        open_site(&mut ctx.world, &ctx.services, work);
     }
 
     /// The bids for stone and lumber.

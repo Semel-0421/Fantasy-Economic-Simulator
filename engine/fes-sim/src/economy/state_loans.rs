@@ -6,15 +6,16 @@ use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::BondRate;
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::{self, permille};
-use crate::agents::local_rule::{held_back, LocalRule};
+use crate::agents::local_rule::{held_back, keep, LocalRule};
 use crate::agents::money_ledger::raw_state_excess;
 use crate::agents::private_banks::fund::coins_of;
 use crate::agents::{BankState, NobleState};
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::stats::{read_account_code, transfer, write_account_code, Account, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_data::SimulationConfig;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// One row for each nation, lender and form.
@@ -171,17 +172,17 @@ fn lacking(world: &WorldState, nation: i32, excess: i64) -> i64 {
 /// G14: what the king left lacking, as far as the treasury still lacks it, is shared by the nobles
 /// of one nation whose week it is, each up to its part (`part_for_state`), so that their order makes
 /// no difference. An extractor keeps its share for new bonds of the state, the others lend it
-/// without interest.
+/// without interest. `showing`: those that save for something that shows.
 pub(crate) fn help_state(
     world: &mut WorldState,
     offers: &mut BondOffers,
     Refs { db, nodes, banks }: Refs,
     (nation, houses): (i32, &[i32]),
+    showing: &BTreeSet<i32>,
 ) {
-    let excess = raw_state_excess(world, nodes, banks, &db.config, nation);
-    let left = world.get::<LocalRule>().short_after_king[nation as usize];
-    let short = left.min(lacking(world, nation, excess));
-    let part = |&house: &i32| part_for_state(world, &db.config, (nation, house));
+    let short = left_by_king(world, Refs { db, nodes, banks }, nation);
+    let part =
+        |&house: &i32| part_for_state(world, &db.config, (nation, house), showing.contains(&house));
     let parts: Vec<i64> = houses.iter().map(part).collect();
     for (&house, coins) in houses.iter().zip(split_by_sums(short, &parts)) {
         if world.get::<Dispositions>().ruler(house) == Ruling::Extractor {
@@ -192,20 +193,51 @@ pub(crate) fn help_state(
     }
 }
 
-/// The most a noble gives the state in a quarter, of what it has above its keep. The royal house
-/// gives through the king, and a matcher whose lord broke their contract nothing.
+/// What the king left lacking, as far as the treasury still lacks it.
+fn left_by_king(world: &WorldState, Refs { db, nodes, banks }: Refs, nation: i32) -> i64 {
+    let excess = raw_state_excess(world, nodes, banks, &db.config, nation);
+    let left = world.get::<LocalRule>().short_after_king[nation as usize];
+    left.min(lacking(world, nation, excess))
+}
+
+/// What a noble who saves for something that shows leaves in its purse for its state (building race
+/// design BC3): all it could be asked for in its week of the quarter.
+pub(crate) fn left_to_state(world: &WorldState, s: &Services, house: i32) -> i64 {
+    let r = Refs {
+        db: &s.database,
+        nodes: s.get(),
+        banks: s.get(),
+    };
+    let nation = r.banks.nation_of(r.nodes, house);
+    if nation < 0 {
+        return 0;
+    }
+    let part = part_for_state(world, &r.db.config, (nation, house), true);
+    part.min(left_by_king(world, r, nation))
+}
+
+/// The most a noble gives the state in a quarter, of what it has above its keep and has not set
+/// aside; what it saves for something that shows lowers the part only where nothing else is left.
+/// The royal house gives through the king, and a matcher whose lord broke their contract nothing.
 fn part_for_state(
     world: &WorldState,
     config: &SimulationConfig,
     (nation, house): (i32, i32),
+    shows: bool,
 ) -> i64 {
     let matches = world.get::<Dispositions>().ruler(house) == Ruling::Matcher;
     let broken = matches && !world.get::<NobleState>().contract_holds[house as usize];
     if broken || house == world.account_nation_node(nation) {
         return 0;
     }
-    let spare = coins_of(world, Account::Noble(house)) - held_back(world, config, house);
-    permille(spare.max(0), config.dispositions.lend_permille)
+    let coins = coins_of(world, Account::Noble(house));
+    let free = (coins - held_back(world, config, house)).max(0);
+    let base = if shows {
+        coins - keep(world, config, house)
+    } else {
+        free
+    };
+    permille(base.max(0), config.dispositions.lend_permille).min(free)
 }
 
 /// Whether the house wants its loans back before the others.

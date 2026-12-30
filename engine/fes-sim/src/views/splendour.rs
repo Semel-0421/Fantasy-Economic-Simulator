@@ -1,11 +1,11 @@
 //! The public ladder of splendour (splendour design SV7). Pace and zeal stay hidden: a firm's would
 //! tell its habit.
+use crate::agents::buildings::show::by_host;
 use crate::agents::splendour::ladder::{looks, peers, voiced};
 use crate::agents::splendour::{Host, Splendour};
 use crate::agents::CargoTable;
 use crate::context::Services;
 use crate::world::WorldState;
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 /// One host on the ladder of a nation.
@@ -15,6 +15,8 @@ pub struct Rung {
     pub host: Host,
     /// Of the last closed quarter.
     pub figure: i64,
+    /// What the buildings that count for it show now; in the figure they stand as they were then.
+    pub buildings: i64,
     /// Its part of what all who have a voice here showed in a year.
     pub share_permille: i32,
     /// The next above it among its peers, for a king abroad; for the first the second.
@@ -58,11 +60,6 @@ pub fn on_show(world: &WorldState) -> Vec<OnShow> {
     shown
 }
 
-/// The higher figure first, and of two alike the earlier host.
-fn standing(books: &Splendour, host: Host) -> (Reverse<i64>, Host) {
-    (Reverse(books.last(host)), host)
-}
-
 /// The ladder of a nation, by index, the highest first.
 pub fn ladder(world: &WorldState, services: &Services, nation: i32) -> Vec<Rung> {
     let books = world.get::<Splendour>();
@@ -78,16 +75,17 @@ pub fn ladder(world: &WorldState, services: &Services, nation: i32) -> Vec<Rung>
         false => i128::from(books.row(host).year()),
     };
     let said: i128 = hosts.iter().map(|&host| year(host)).sum();
-    hosts.sort_by_key(|&host| standing(books, host));
+    hosts.sort_by_key(|&host| books.standing(host));
+    let built = by_host(world, services);
     let rung = |host| {
         let rival = looks.get(&host).copied().flatten();
-        let above = rival.filter(|&rival| standing(books, rival) < standing(books, host));
         Rung {
             host,
             figure: books.last(host),
+            buildings: built.get(&host).copied().unwrap_or(0),
             share_permille: (year(host) * 1000).checked_div(said).unwrap_or(0) as i32,
             rival,
-            missing: above.map_or(0, |rival| books.last(rival) - books.last(host) + 1),
+            missing: books.missing(host, rival),
         }
     };
     hosts.into_iter().map(rung).collect()
@@ -99,8 +97,8 @@ pub(super) fn place_show(world: &WorldState, services: &Services, node: i32) -> 
     let sets = peers(world, services).into_iter();
     let mut sets = sets.filter(|peers| peers.contains(&place));
     let peers = sets.next().unwrap_or_else(|| vec![place]);
-    let mine = standing(books, place);
-    let above = peers.iter().filter(|&&peer| standing(books, peer) < mine);
+    let mine = books.standing(place);
+    let above = peers.iter().filter(|&&peer| books.standing(peer) < mine);
     PlaceShow {
         per_thousand: books.last(place),
         rank: above.count() as i32 + 1,

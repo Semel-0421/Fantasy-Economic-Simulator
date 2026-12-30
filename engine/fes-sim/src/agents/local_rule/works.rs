@@ -1,16 +1,19 @@
 //! What a house builds from its own purse (dispositions design G4 to G7 and G14, plan P-g and P-h;
-//! its coins: building race plan K-h). What it picks: `lists`.
+//! its coins: building race design BC3, plan K-h and K-v). What it picks: `lists`.
 use super::farm::FarmLand;
-use super::lists::rivals;
+use super::lists::{rivals, Choice};
 use super::{above_keep, toll, LocalRule};
 use crate::agents::development::DevelopmentState;
 use crate::agents::dispositions::{Dispositions, Ruling};
 use crate::agents::investing::permille;
 use crate::agents::places::project_kind;
 use crate::agents::sites::{can_supply, open_site, promised};
+use crate::agents::splendour::houses::waits_for_treasury;
+use crate::agents::splendour::{Host, Splendour};
 use crate::agents::NobleState;
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::{Services, SimContext};
+use crate::economy::state_loans::left_to_state;
 use crate::world::{
     LandSource, NodeTable, RouteTable, SettlementLand, TileCosts, TileGround, TileRoads, TileWorks,
     WorkHolder, WorkKind, WorldState,
@@ -18,6 +21,7 @@ use crate::world::{
 use crate::SimClock;
 use fes_core::WorldLevel;
 use fes_data::{RoadGrade, SimulationConfig};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,11 +52,10 @@ impl LocalWork {
     }
 }
 
-/// What the house builds next by its type, and the price. Nothing in a set whose tiles hold no
-/// roads.
-pub fn choose(world: &WorldState, s: &Services, house: i32) -> Option<(LocalWork, i64)> {
-    let copies = world.get::<Dispositions>().ruler(house) == Ruling::Matcher;
-    let rival = copies.then(|| rivals(world, s).get(&house).copied());
+/// What the house builds next by its type. Nothing in a set whose tiles hold no roads.
+pub fn choose(world: &WorldState, s: &Services, house: i32) -> Option<Choice> {
+    let looks = world.get::<Dispositions>().ruler(house) != Ruling::Improver;
+    let rival = looks.then(|| rivals(world, s).get(&house).copied());
     choose_beside(world, s, (house, rival.flatten()))
 }
 
@@ -61,7 +64,7 @@ fn choose_beside(
     world: &WorldState,
     s: &Services,
     (house, rival): (i32, Option<i32>),
-) -> Option<(LocalWork, i64)> {
+) -> Option<Choice> {
     Builder::of(world, s, house, rival)?.next()
 }
 
@@ -144,7 +147,7 @@ pub(super) struct Builder<'a> {
     pub config: &'a SimulationConfig,
     pub house: i32,
     pub place: i32,
-    /// The house it looks at, if it copies others.
+    /// The house it looks at.
     pub rival: Option<i32>,
 }
 
@@ -251,40 +254,114 @@ impl<'a> Builder<'a> {
     }
 }
 
-fn is_building(world: &WorldState, house: i32) -> bool {
-    let own = |works: &TileWorks| works.find_begun(|work| work.holder == WorkHolder::House(house));
-    world.try_get::<TileWorks>().and_then(own).is_some()
+/// The kind of the work it has under way.
+fn begun(world: &WorldState, house: i32) -> Option<WorkKind> {
+    let mut works = world.try_get::<TileWorks>()?.iter();
+    let own = works.find(|work| !work.finished && work.holder == WorkHolder::House(house));
+    own.map(|work| work.kind)
 }
 
 /// G14: an improver lends its state nothing while it has something to build.
 pub(crate) fn builds_first(world: &WorldState, s: &Services, house: i32) -> bool {
     world.get::<Dispositions>().ruler(house) == Ruling::Improver
-        && (is_building(world, house) || choose(world, s, house).is_some())
+        && (begun(world, house).is_some() || choose(world, s, house).is_some())
+}
+
+/// Those of the houses that save for something that shows: they help their state first (BC3).
+pub(crate) fn savers_for_show(
+    world: &WorldState,
+    s: &Services,
+    houses: impl Iterator<Item = i32>,
+) -> BTreeSet<i32> {
+    let mut houses = houses.peekable();
+    if houses.peek().is_none() {
+        return BTreeSet::new();
+    }
+    let rivals = rivals(world, s);
+    let shows = |&house: &i32| Goal::of(world, s, (house, rivals.get(&house).copied())).shows();
+    houses.filter(shows).collect()
+}
+
+/// By house, what each begins next, as its yearly step picks it; none for one that builds now.
+pub(crate) fn next_works(world: &WorldState, s: &Services) -> BTreeMap<i32, Choice> {
+    let rivals = rivals(world, s);
+    let next = |house| {
+        let goal = Goal::of(world, s, (house, rivals.get(&house).copied()));
+        Some((house, goal.next?))
+    };
+    let houses = world.get::<NobleState>().houses(s.get());
+    houses.filter_map(next).collect()
+}
+
+/// What a house saves for.
+struct Goal {
+    begun: Option<WorkKind>,
+    /// What it begins next, when it has nothing under way.
+    next: Option<Choice>,
+}
+
+impl Goal {
+    fn of(world: &WorldState, s: &Services, (house, rival): (i32, Option<i32>)) -> Self {
+        let begun = begun(world, house);
+        let next = begun
+            .is_none()
+            .then(|| choose_beside(world, s, (house, rival)));
+        Self {
+            begun,
+            next: next.flatten(),
+        }
+    }
+
+    fn shows(&self) -> bool {
+        let next = self.next.as_ref().map(|next| next.work.kind());
+        self.begun.or(next).is_some_and(WorkKind::is_for_show)
+    }
+}
+
+/// The part of what it has above its keep that a house sets aside in a year: for what shows the
+/// more, the closer its rival (BC3).
+pub fn saving_share(base_permille: i64, pace: i32, shows: bool) -> i64 {
+    if shows {
+        (base_permille * i64::from(pace) / 1000).min(1000)
+    } else {
+        base_permille
+    }
 }
 
 /// Once a year, after toll and relief. A house has one work at a time: it saves for the next one,
 /// or for what the open one still takes, and begins when it has the price. Without a work the sum is
-/// free again.
+/// free again. For what shows it saves from what its state leaves, and a king not at all while his
+/// treasury is short (BC3).
 pub(super) fn year(ctx: &mut SimContext, house: i32, rival: Option<i32>) {
     let db = Arc::clone(&ctx.services.database);
-    let (world, rules) = (&ctx.world, &db.config.dispositions);
-    let next = if is_building(world, house) {
-        None
-    } else {
-        choose_beside(world, &ctx.services, (house, rival))
-    };
-    let price = next.as_ref().map(|(_, price)| *price);
+    let (world, s, rules) = (&ctx.world, &ctx.services, &db.config.dispositions);
+    let goal = Goal::of(world, s, (house, rival));
+    let shows = goal.shows();
+    let above = above_keep(world, &db.config, house);
+    if shows && waits_for_treasury(world, s, house) {
+        let aside = &mut ctx.world.get_mut::<LocalRule>().set_aside[house as usize];
+        *aside = (*aside).min(above);
+        return;
+    }
+    let price = goal.next.as_ref().map(|next| next.price);
     let most = price.unwrap_or_else(|| {
-        let farm = FarmLand::of(world, &ctx.services, house);
+        let farm = FarmLand::of(world, s, house);
         promised(world, WorkHolder::House(house)) + farm.map_or(0, |farm| farm.still_takes())
     });
-    let spare = above_keep(world, &db.config, house);
-    let share = rules.work_permille[world.get::<Dispositions>().ruler(house) as usize];
+    let for_state = if shows {
+        left_to_state(world, s, house)
+    } else {
+        0
+    };
+    let spare = above - for_state;
+    let base = rules.work_permille[world.get::<Dispositions>().ruler(house) as usize];
+    let pace = world.get::<Splendour>().row(Host::House(house)).pace;
+    let share = saving_share(base, pace, shows);
     let had = world.get::<LocalRule>().set_aside[house as usize].min(spare);
     let aside = (had + permille(spare, share)).min(spare).min(most);
     ctx.world.get_mut::<LocalRule>().set_aside[house as usize] = aside;
-    if let Some((work, _)) = next.filter(|(_, price)| aside >= *price) {
-        begin(ctx, house, work);
+    if let Some(next) = goal.next.filter(|next| aside >= next.price) {
+        begin(ctx, house, next.work);
     }
 }
 
@@ -314,5 +391,5 @@ fn begin(ctx: &mut SimContext, house: i32, work: LocalWork) {
             ground.work(kind, vec![tile], holder, (seat, seat), due)
         }
     };
-    open_site(&mut ctx.world, &db, work);
+    open_site(&mut ctx.world, &ctx.services, work);
 }

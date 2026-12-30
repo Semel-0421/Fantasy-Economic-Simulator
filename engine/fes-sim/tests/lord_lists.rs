@@ -37,12 +37,12 @@ fn config(manor: &Manor) -> SimulationConfig {
 }
 
 impl Manor {
-    fn figure(&mut self, figure: i32) {
+    pub(crate) fn figure(&mut self, figure: i32) {
         self.world_mut::<Discontent>().figure.fill(figure);
     }
 
     /// What its house got from its place last year.
-    fn taxed(&mut self, coins: i64) {
+    pub(crate) fn taxed(&mut self, coins: i64) {
         let place = self.place as usize;
         self.world_mut::<BuildingState>().house_tax_last[place] = coins;
     }
@@ -58,19 +58,19 @@ impl Manor {
         finish(&mut self.sim, work);
     }
 
-    fn own(&self) -> WorkHolder {
+    pub(crate) fn own(&self) -> WorkHolder {
         WorkHolder::House(self.house)
     }
 
     /// The one that holds a place: in East City that is its king.
-    fn house_of(&self, place: &str) -> WorkHolder {
+    pub(crate) fn house_of(&self, place: &str) -> WorkHolder {
         let (ctx, place) = (self.sim.context(), node(&self.sim, place));
         let nodes = ctx.services.get::<NodeTable>();
         WorkHolder::House(ctx.world.get::<NobleState>().house_at(nodes, place))
     }
 
     /// A work of any kind that the house of a place, or a state, finished in week `turn`.
-    fn saw(&mut self, kind: WorkKind, holder: WorkHolder, place: &str, turn: i32) {
+    pub(crate) fn saw(&mut self, kind: WorkKind, holder: WorkHolder, place: &str, turn: i32) {
         let place = node(&self.sim, place);
         let work = level(&self.sim, kind, holder, place);
         let finished_by = turn;
@@ -159,13 +159,13 @@ fn a_wall_pays_in_an_angry_town_only() {
         manor.kind()
     };
     assert_eq!(kind(MIDDLE, 410, 3_000_000), Some(Wall));
-    assert_eq!(kind(MIDDLE, 60, 3_000_000), None);
+    assert_eq!(kind(MIDDLE, 60, 3_000_000), Some(Villa), "nothing pays");
     let late = "105,345 a year without its upkeep: over 8 years with it";
-    assert_eq!(kind(MIDDLE, 410, 2_000_000), None, "{late}");
+    assert_eq!(kind(MIDDLE, 410, 2_000_000), Some(Villa), "{late}");
     assert_ne!(kind(VILLAGE, 410, 3_000_000), Some(Wall));
     assert_eq!(
         kind(WEST, 410, 3_000_000),
-        None,
+        Some(Villa),
         "the state walls the king's"
     );
 }
@@ -197,8 +197,7 @@ fn an_extractor_takes_the_soonest_return() {
     assert_eq!(taken(&alike[..3]), Some(2), "the lower tile");
 }
 
-/// The first pays, and what shows comes after what pays; while nothing that shows can be built, the
-/// next pays as well.
+/// The first pays, and what shows comes after what pays.
 #[test]
 fn an_extractor_pays_and_shows_in_turns() {
     let mut manor = Manor::new(EXTRACTOR);
@@ -214,6 +213,8 @@ fn an_extractor_pays_and_shows_in_turns() {
     assert_eq!(turns, [true, false, true, false, true]);
     manor.figure(410);
     manor.taxed(3_000_000);
+    assert_eq!(manor.kind(), Some(Villa));
+    manor.saw(Villa, own, MIDDLE, 6);
     assert_eq!(manor.kind(), Some(Wall));
 }
 
@@ -223,7 +224,8 @@ fn the_checkpoint_stands_where_most_slips_by() {
     let choice = |place, kind, tolls: &[(u32, i64)]| {
         let mut manor = Manor::of(&LandMap::new(&[]), place, kind);
         manor.slipped(tolls);
-        manor.choice().map(|(work, _)| (work.kind(), work.tile()))
+        let choice = manor.choice().map(|(work, _)| (work.kind(), work.tile()));
+        choice.filter(|(kind, _)| *kind == Checkpoint)
     };
     let two = [(NORTH, 40_000), (SOUTH, 90_000)];
     let post = |tile| Some((Checkpoint, tile));
@@ -271,7 +273,7 @@ fn four_checkpoints_a_territory() {
     guard(&mut manor, WEST);
     assert_eq!(manor.kind(), Some(Checkpoint), "another's do not count");
     guard(&mut manor, MIDDLE);
-    assert_eq!(manor.kind(), None);
+    assert_eq!(manor.kind(), Some(Villa));
 }
 
 #[test]

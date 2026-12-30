@@ -78,6 +78,8 @@ fn the_view_shows_the_works_and_the_paving() {
         lost_when: WorkLoss::PavingGone,
         finished: true,
         finished_by: -1,
+        level: 0,
+        condition: 1_000,
     };
     assert_eq!(view.works, std::slice::from_ref(&of_map));
 
@@ -101,6 +103,8 @@ fn the_view_shows_the_works_and_the_paving() {
         lost_when: WorkLoss::Never,
         finished: false,
         finished_by: 9,
+        level: 0,
+        condition: 1_000,
     };
     let mine = MapWorkView {
         kind: WorkKind::Mine as u8,
@@ -112,6 +116,8 @@ fn the_view_shows_the_works_and_the_paving() {
         lost_when: WorkLoss::Never,
         finished: true,
         finished_by: 5,
+        level: 0,
+        condition: 1_000,
     };
     let view = land(&sim);
     assert_eq!(view.works, [of_map, road, mine]);

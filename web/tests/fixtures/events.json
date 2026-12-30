@@ -541,6 +541,27 @@
     }
   },
   {
+    "BuildingFinished": {
+      "kind": 6,
+      "place": 4,
+      "turn": 30
+    }
+  },
+  {
+    "BuildingLost": {
+      "kind": 6,
+      "place": 4,
+      "turn": 30
+    }
+  },
+  {
+    "WorkGivenUp": {
+      "kind": 6,
+      "from": 4,
+      "turn": 30
+    }
+  },
+  {
     "CommandApplied": {
       "command": "BuyShip",
       "turn": 3

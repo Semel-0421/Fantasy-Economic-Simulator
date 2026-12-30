@@ -9,6 +9,7 @@ use fes_core::Fx;
 use fes_sim::agents::asset_markets::{AssetMarketKind, MarketBurst, MarketHeated};
 use fes_sim::agents::bank_system::*;
 use fes_sim::agents::buildings::{BuildingFinished, BuildingLost};
+use fes_sim::agents::companies::{CompanyBankrupt, CompanyClosed, CompanyFounded, CompanyKind};
 use fes_sim::agents::contract_system::*;
 use fes_sim::agents::credit_system::*;
 use fes_sim::agents::finance_system::*;
@@ -51,6 +52,7 @@ use fes_sim::economy::pricing::market_view;
 use fes_sim::economy::recoinage::{RecoinageCompleted, RecoinageStarted};
 use fes_sim::economy::standard_coin::StandardCoinChanged;
 use fes_sim::economy::world_events::WorldEventStarted;
+use fes_sim::stats::Account;
 use fes_sim::{views, PlayerCommand as P, SimEventRecord as E};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -730,6 +732,31 @@ fn events_i() -> Vec<E> {
     ]
 }
 
+/// The events of founded companies.
+fn events_j() -> Vec<E> {
+    let company = 40;
+    vec![
+        E::CompanyFounded(CompanyFounded {
+            company,
+            kind: CompanyKind::LimitedPartnership,
+            node: 4,
+            facility: 12,
+            owners: vec![(Account::Noble(4), 60_000), (Account::Merchant(7), 50_000)],
+        }),
+        E::CompanyBankrupt(CompanyBankrupt {
+            company,
+            proceeds: 70_000,
+            paid: 75_000,
+            lost: 15_000,
+            by_members: 5_000,
+        }),
+        E::CompanyClosed(CompanyClosed {
+            company,
+            paid_out: 80_000,
+        }),
+    ]
+}
+
 fn events_d() -> Vec<E> {
     let cmd = Some(P::BuyShip);
     vec![
@@ -810,7 +837,7 @@ fn write_web_fixtures() {
     write("commands.json", &commands);
     let events = events();
     // The web contract omits PurchaseCancelled. CommandApplied has two samples.
-    assert_eq!(events.len(), 65 + 4 + 3 + 6);
+    assert_eq!(events.len(), 65 + 4 + 3 + 6 + 3);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -963,6 +990,7 @@ fn events() -> Vec<E> {
         events_f(),
         events_h(),
         events_i(),
+        events_j(),
         events_d(),
     ]
     .concat()

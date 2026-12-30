@@ -2,6 +2,7 @@
 //! its coins (era change R8).
 use super::houses::TERMS;
 use super::{price_of, Aim, Giver, House, NewHouse, Project, Research};
+use crate::agents::companies::keeps_out;
 use crate::agents::eras::{gain_of_node, usual_week, Habit, MethodShares};
 use crate::agents::groups::{group_start_cash, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE};
 use crate::agents::private_banks::postal::nation_at;
@@ -222,6 +223,7 @@ fn looks(world: &WorldState, group: i32, turn: i32) -> bool {
     is_week
         && matches!(groups.kind[g], KIND_COMPANY | KIND_PRIVATE_ENTERPRISE)
         && groups.is_player[g] == 0
+        && !keeps_out(world, group)
         && !world.get::<Research>().houses.of(group).any(is_at_work)
 }
 

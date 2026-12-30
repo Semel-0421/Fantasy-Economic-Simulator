@@ -14,6 +14,7 @@ use crate::economy::HouseholdCash;
 use crate::world::WorldState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Account {
     Households(i32),
     Merchant(i32),

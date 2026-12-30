@@ -6,6 +6,7 @@ use crate::agents::asset_prices::{
 };
 use crate::agents::bond_buyer::Buyer;
 use crate::agents::bond_desk::offers_of;
+use crate::agents::companies::owner_stopped;
 use crate::agents::credit::BondOffers;
 use crate::agents::credit_system::working_cash_need;
 use crate::agents::investing::holder_purse;
@@ -877,6 +878,7 @@ impl Desk<'_> {
         if facilities.group[f] < 0
             || facilities.owner[f] != crate::agents::facilities::OWNER_NPC
             || nation < 0
+            || owner_stopped(self.world, f).is_some()
         {
             return None;
         }

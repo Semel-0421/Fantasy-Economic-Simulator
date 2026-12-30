@@ -2,7 +2,9 @@
 use super::payroll_employer;
 use super::valuation::row_transfer_values;
 use crate::agents::facilities::OWNER_NPC;
-use crate::agents::groups::{KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_TRADING_COMPANY};
+use crate::agents::groups::{
+    KIND_CARRIER, KIND_PRIVATE_ENTERPRISE, KIND_STOPPED_COMPANY, KIND_TRADING_COMPANY,
+};
 use crate::agents::income_tax::close_annual_tax_window;
 use crate::agents::intermediation::carriage::{
     direct_hire_cost, hire_row_upkeep, CarriageLoad, CarriageMode, CarriageQuote,
@@ -921,7 +923,7 @@ fn release_row(
         && previous == employer
         && !matches!(
             ctx.world.get::<GroupTable>().kind[employer as usize],
-            KIND_TRADING_COMPANY | KIND_CARRIER
+            KIND_TRADING_COMPANY | KIND_CARRIER | KIND_STOPPED_COMPANY
         );
 
     if target.is_none() && same_owner {

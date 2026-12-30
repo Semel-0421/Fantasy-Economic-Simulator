@@ -1,9 +1,11 @@
 //! Statutory interest of late debts without an agreed rate (design 2026-12-26, 1.2 and 1.3): a
 //! claim that grows by the week, no coin.
 use super::{Debt, DebtKind};
+use crate::agents::companies::bankrupt_companies;
 use crate::agents::credit_system::BondRate;
 use crate::agents::finance_system::base_rate;
 use crate::agents::ContractTable;
+use crate::stats::Account;
 use crate::world::WorldState;
 use crate::SimClock;
 use fes_core::Fx;
@@ -89,9 +91,11 @@ impl Late<'_> {
 }
 
 /// Every debt left unpaid by an earlier week grows by one week of its rate. Runs once a week,
-/// before anything collects.
+/// before anything collects. What a bankrupt company owes stands still.
 pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig) {
     let week = world.get::<SimClock>().turn;
+    let bankrupt = bankrupt_companies(world);
+    let grows = |debtor| !matches!(debtor, Account::Group(group) if bankrupt.contains(&group));
     let Some(table) = world.try_get_mut::<ContractTable>() else {
         return;
     };
@@ -100,6 +104,7 @@ pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig)
         .intermediation
         .debts
         .iter_mut()
+        .filter(|debt| grows(debt.debtor))
         .partition(|debt| debt.kind == DebtKind::Tax);
     for debt in taxes {
         let interest = late.interest(LateDebt::CompanyTax, debt.accrual_turn, debt.outstanding);
@@ -111,13 +116,16 @@ pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig)
     let tolls = table.carriage_progress.values_mut();
     let tolls = tolls.flat_map(|progress| &mut progress.toll_arrears);
     let tolls = tolls.map(|arrear| (Some(arrear.dispatch), &mut arrear.debt));
+    let tolls = tolls.filter(|(_, debt)| grows(debt.debtor));
     late.grow_summed(summed.into_iter().map(|debt| (None, debt)).chain(tolls));
-    for claim in &mut table.custody.claims {
+    let claims = table.custody.claims.iter_mut();
+    for claim in claims.filter(|claim| grows(claim.debt.debtor)) {
         let debt = &claim.debt;
         let interest = late.interest(debt.kind.statutory(), debt.accrual_turn, claim.remaining());
         claim.debt.outstanding = grown(debt.outstanding, interest);
     }
-    for debt in &mut table.partnership.capital_debts {
+    let debts = table.partnership.capital_debts.iter_mut();
+    for debt in debts.filter(|debt| grows(debt.debtor)) {
         let kind = LateDebt::PartnerCapital;
         let interest = late.interest(kind, debt.due_since(), debt.outstanding);
         debt.outstanding = grown(debt.outstanding, interest);
@@ -126,9 +134,12 @@ pub(crate) fn grow_late_debts(world: &mut WorldState, config: &SimulationConfig)
         let Some(mut owed) = progress.late_liability else {
             continue;
         };
+        let terms = &table.intermediation.carriage[id];
+        if !grows(terms.carrier) {
+            continue;
+        }
         let value = table.detailed_carriage[id].deadline_value.as_ref();
-        let (damages, penalty) =
-            table.intermediation.carriage[id].unpaid_liability(value, progress);
+        let (damages, penalty) = terms.unpaid_liability(value, progress);
         let run_up = |due| late.run_up(LateDebt::ShipperDamages, owed.since, due);
         let damages = run_up((damages, owed.damages_interest));
         let penalty = run_up((penalty, owed.penalty_interest));

@@ -446,6 +446,7 @@ fn part15(c: &mut SimulationConfig) {
     c.state_bond_interest = Fx::from_permille(40);
     c.state_bond_weeks = 1040;
     c.company_debt_share = Fx::ZERO;
+    c.limited_debt_share = Fx::ZERO;
     c.company_bond_interest = Fx::from_permille(70);
     c.company_bond_weeks = 520;
     c.company_default_weeks = 26;

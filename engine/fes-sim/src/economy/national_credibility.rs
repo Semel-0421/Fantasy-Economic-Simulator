@@ -30,7 +30,7 @@ const MERCHANT_BASE: i32 = 1 << 28;
 pub fn entrusts_at(world: &WorldState, group: usize) -> Option<i32> {
     let groups = world.get::<GroupTable>();
     let kind = groups.kind[group];
-    if !group_buys(groups, group)
+    if !group_buys(world, group)
         || matches!(
             kind,
             KIND_STATE_ENTERPRISE | KIND_POSTAL_BANK | KIND_TRADE_BANK
@@ -175,6 +175,15 @@ fn take_out(world: &mut WorldState, group: usize, coins: i64) -> i64 {
     );
     change_group_claim(world, group, at, -paid);
     paid
+}
+
+/// All coins the group has in custody go home.
+pub(crate) fn empty_custody(world: &mut WorldState, group: usize) {
+    let bank = world.try_get::<BankState>();
+    let claim = bank.and_then(|bank| bank.group_custody.get(group).copied());
+    if let Some(claim) = claim.filter(|&claim| claim > 0) {
+        take_out(world, group, claim);
+    }
 }
 
 /// E2, E4, weekly, for every group that may entrust or holds a claim. `placing` is what

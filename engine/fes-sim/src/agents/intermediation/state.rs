@@ -271,7 +271,9 @@ saved_record!(Employment { employer: i32, pre_hire_group: Option<i32> });
 
 saved_enum!(
     /// Why a member is marked to leave its company.
-    DismissalCause { 0 => Wage, 1 => Loss, 2 => Stall, 3 => Idle, 4 => Loan, 5 => Bill }
+    DismissalCause {
+        0 => Wage, 1 => Loss, 2 => Stall, 3 => Idle, 4 => Loan, 5 => Bill, 6 => CompanyStopped,
+    }
 );
 saved_record!(
     /// V06/V53 arrears history and the latched obligation to release a row.

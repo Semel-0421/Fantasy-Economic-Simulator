@@ -36,16 +36,16 @@ const GEARS: i32 = 26;
 
 /// A city where only the workshops of `rows` work, beside empty shelves, in the week a year opens.
 /// One family there has coins, nobody else.
-struct Town {
-    sim: Simulation,
+pub(crate) struct Town {
+    pub(crate) sim: Simulation,
     rows: Vec<usize>,
-    node: i32,
+    pub(crate) node: i32,
     family: usize,
 }
 
 impl Town {
     /// Every nation knows era 2.
-    fn new(kinds: &[&str]) -> Self {
+    pub(crate) fn new(kinds: &[&str]) -> Self {
         let mut town = Self::unlearned(kinds);
         know_all(&mut town.sim, 2);
         town
@@ -76,7 +76,7 @@ impl Town {
         }
     }
 
-    fn table(&self) -> &FacilityTable {
+    pub(crate) fn table(&self) -> &FacilityTable {
         self.sim.world().get()
     }
 
@@ -86,13 +86,13 @@ impl Town {
         def.expect("a type").clone()
     }
 
-    fn nation(&self) -> usize {
+    pub(crate) fn nation(&self) -> usize {
         self.sim.world().get::<PurseState>().node_float[self.node as usize] as usize
     }
 
     /// Only what this type makes is asked for; ten weeks of what it takes in the first two eras are
     /// on the shelves of the place, and `gears`.
-    fn ready_for(&mut self, key: &str, gears: i32) {
+    pub(crate) fn ready_for(&mut self, key: &str, gears: i32) {
         let (db, def) = (db(&self.sim), self.def(key));
         let methods = def.methods_to(2).iter();
         let recipes: Vec<_> = methods.map(|m| &db.recipes[m.recipe]).collect();
@@ -147,7 +147,7 @@ impl Town {
     }
 
     /// Runs one system alone, every coin of the world on the books; the rows it opened.
-    fn run(&mut self, system: &mut dyn System) -> Vec<usize> {
+    pub(crate) fn run(&mut self, system: &mut dyn System) -> Vec<usize> {
         let before = self.table().count();
         self.settle();
         run_alone(system, self.sim.context_mut()).expect("a run");
@@ -279,7 +279,7 @@ fn a_second_toolsmith_is_founded_while_hand_tools_lie_unsold() {
 
 impl Town {
     /// The neediest place of its nation, which has coins and pays for what makes bread.
-    fn subsidise_bread(&mut self) {
+    pub(crate) fn subsidise_bread(&mut self) {
         let (node, nation) = (self.node as usize, self.nation());
         let bread = mid(&self.sim, "bread").0;
         let ctx = self.sim.context_mut();

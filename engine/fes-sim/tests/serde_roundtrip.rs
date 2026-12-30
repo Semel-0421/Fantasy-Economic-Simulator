@@ -263,6 +263,66 @@ fn event_records_round_trip() {
 }
 
 #[test]
+fn what_is_shown_of_companies_round_trips() {
+    use fes_sim::agents::companies::{
+        CompanyBankrupt, CompanyClosed, CompanyFounded, CompanyKind, CompanyState,
+    };
+    use fes_sim::stats::Account;
+    use views::{CompanyView, OwnerView};
+    let (company, node) = (40, 4);
+    let holders = [
+        Account::Noble(node),
+        Account::Merchant(7),
+        Account::Group(3),
+    ];
+    let kinds = [
+        CompanyKind::General,
+        CompanyKind::LimitedPartnership,
+        CompanyKind::LimitedCompany,
+        CompanyKind::JointStock,
+    ];
+    for kind in kinds {
+        round_trip(&SimEventRecord::CompanyFounded(CompanyFounded {
+            company,
+            kind,
+            node,
+            facility: 12,
+            owners: holders.map(|holder| (holder, 60_000)).to_vec(),
+        }));
+    }
+    round_trip(&SimEventRecord::CompanyBankrupt(CompanyBankrupt {
+        company,
+        proceeds: 7,
+        paid: 6,
+        lost: 5,
+        by_members: 4,
+    }));
+    let paid_out = 9;
+    round_trip(&SimEventRecord::CompanyClosed(CompanyClosed {
+        company,
+        paid_out,
+    }));
+    let states = [
+        CompanyState::Open,
+        CompanyState::WindingUp,
+        CompanyState::Bankrupt,
+    ];
+    for (state, price) in states.into_iter().zip([Some(12), None, None]) {
+        round_trip(&CompanyView {
+            node,
+            kind: CompanyKind::JointStock,
+            state,
+            owners: vec![OwnerView {
+                holder: holders[0],
+                amount: 500,
+                permille: 1_000,
+            }],
+            price,
+        });
+    }
+}
+
+#[test]
 fn what_is_shown_of_buildings_round_trips() {
     use fes_sim::agents::buildings::{BuildingFinished, BuildingLost};
     use fes_sim::agents::sites::WorkGivenUp;

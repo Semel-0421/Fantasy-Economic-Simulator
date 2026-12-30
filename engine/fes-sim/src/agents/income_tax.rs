@@ -2,12 +2,14 @@
 //! on what they measurably received and facilities and merchant groups on their profit; the
 //! money is split between the nobles and the state (DEC-076, DEC-107).
 use super::asset_prices::Refs;
+use super::companies::is_frozen;
 use super::credit::BondOffers;
 use super::facilities::closing::{
     can_close, close_after_harvest, close_facility, close_harvested, is_closing, wait_for_years_end,
 };
 use super::facilities::{FacilityTable, OWNER_BANK, OWNER_NPC};
 use super::finance::IncomeTaxState;
+use super::groups::KIND_CLOSED_COMPANY;
 use super::intermediation::hiring::{pay_from_unit, Conversion};
 use super::intermediation::tax::{defer_tax_fx_fee, quarterly_taxpayer, TaxAmount};
 use super::intermediation::{Debt, DebtKind};
@@ -448,7 +450,8 @@ impl Taxer<'_> {
     }
 
     /// Groups pay on what their rights brought in the calendar year just ended, less what they paid
-    /// for research, and pass on their share of the rest (era change S5).
+    /// for research, and pass on their share of the rest (era change S5). The last year of a closed
+    /// company was assessed at its end.
     fn collect_on_rights(&mut self) -> i64 {
         let year = self.world.get::<SimClock>().year() - 1;
         let research = self.world.try_get::<Research>();
@@ -456,6 +459,9 @@ impl Taxer<'_> {
         let mut taxed = 0;
         for (group, gain) in gains.into_iter().flatten() {
             let (groups, g) = (self.world.get::<GroupTable>(), group as usize);
+            if groups.kind[g] == KIND_CLOSED_COMPANY {
+                continue;
+            }
             let (node, npc) = (groups.node[g], groups.is_player[g] == 0);
             let paid = self.pay(Account::Group(group), node, gain, npc);
             taxed += paid;
@@ -468,8 +474,12 @@ impl Taxer<'_> {
         taxed
     }
 
-    /// C# `Pay`: as far as the payer's coins go; a merchant's bank pays for it from its claim.
+    /// C# `Pay`: as far as the payer's coins go; a merchant's bank pays for it from its claim. A
+    /// bankrupt company and its workshops pay no tax before its end.
     fn pay(&mut self, payer: Account, node: i32, profit: i64, npc: bool) -> i64 {
+        if is_frozen(self.world, payer) {
+            return 0;
+        }
         let config = &self.db.config;
         let due = config.tax_company.mul_int(profit.max(0));
         if let Account::Merchant(row) = payer {

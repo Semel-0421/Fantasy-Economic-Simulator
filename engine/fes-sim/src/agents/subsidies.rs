@@ -1,6 +1,7 @@
 //! `agents.subsidies` (C# `SubsidySystem`, DEC-074, DEC-128, DEC-135): with money above its reserve
 //! target a nation subsidises the dearest good it can make, and each year of a policy one more
 //! producer opens where necessities are shortest, staked from the reserve.
+use super::companies::is_founded;
 use super::development::{AidPolicy, DevelopmentState, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::eras::founding::{method_turn, NewWorkshop};
 use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
@@ -434,6 +435,7 @@ impl Opener<'_> {
                     && facilities.group[f] >= 0
                     && float[facilities.node[f] as usize] == nation
                     && facilities.owner[f] == OWNER_NPC
+                    && !is_founded(self.world, facilities.group[f])
             })
             .map_or(-1, |f| facilities.group[f])
     }

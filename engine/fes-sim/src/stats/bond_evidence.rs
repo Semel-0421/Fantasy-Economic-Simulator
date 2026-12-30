@@ -292,6 +292,23 @@ fn observe(world: &WorldState, period: &mut BondPeriod, opening: bool) {
     }
 }
 
+/// The last closed quarter shows what stands now, and adds up where its flows are booked.
+#[cfg(feature = "testing")]
+pub(crate) fn last_quarter_agrees(world: &WorldState) -> bool {
+    let Some(closed) = world.bond_evidence.quarters.back() else {
+        return false;
+    };
+    let mut now = BondPeriod::default();
+    observe(world, &mut now, false);
+    let stands = |key| now.nodes.get(key).map_or(0, |row| row.closing.local);
+    closed.nodes.iter().all(|(key, row)| {
+        let came = row.opening.local + row.issued.local + row.interest.local;
+        let flows = came - row.redeemed.local - row.written_off.local;
+        let adds_up = key.1 > PLAYER_LOANS || flows == row.closing.local;
+        adds_up && stands(key) == row.closing.local
+    })
+}
+
 pub(crate) fn begin(ctx: &mut SimContext) {
     let clock = ctx.clock();
     if clock.week() % WEEKS_PER_QUARTER != 0

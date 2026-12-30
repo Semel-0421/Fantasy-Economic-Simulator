@@ -1,4 +1,5 @@
 //! Phases, systems and the turn pipeline (C# `Core/Pipeline.cs`).
+use crate::agents::companies;
 use crate::agents::intermediation::carriage::utilisation;
 use crate::agents::intermediation::{hiring::Conversion, tax::settle_weekly_company_tax};
 use crate::agents::regional_guilds::books as guild_books;
@@ -307,6 +308,34 @@ fn clear_closed(ctx: &mut SimContext, contracts: bool) {
     crate::agents::buildings::forget_orderers(ctx);
 }
 
+/// The week's company tax, then what else is late.
+fn settle_company_debts(ctx: &mut SimContext) -> Result<(), SimError> {
+    let Some(nodes) = ctx.services.try_get::<NodeTable>() else {
+        return Ok(());
+    };
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let mut conversion = Conversion {
+        budget: &mut budget,
+        fee_rate: ctx.services.database.config.exchange_fee,
+    };
+    let fork = ctx.services.fork_join;
+    let config = &ctx.services.database.config;
+    let tax = ctx.world.timed("finish:company_tax", |world| {
+        settle_weekly_company_tax(world, nodes, &mut conversion, config, fork)
+    });
+    if tax.is_ok() {
+        ctx.world.timed("finish:operating_arrears", |world| {
+            crate::agents::intermediation::arrears::collect_operating_arrears(
+                world,
+                nodes,
+                &mut conversion,
+            )
+        });
+    }
+    budget.put_back(&mut ctx.world);
+    tax
+}
+
 /// Close period statistics after the final dispatch while the clock still names this turn.
 pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     ctx.timed("finish:consignments", |ctx| {
@@ -318,7 +347,6 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         "finish:write_offs",
         crate::agents::private_banks::lender::publish_write_offs,
     );
-    ctx.timed("finish:bond_evidence", crate::stats::bond_evidence::close);
     ctx.timed(
         "finish:accrue_storage",
         crate::economy::settlement::accrue_storage,
@@ -333,29 +361,12 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         let retained = crate::agents::intermediation::partnership::closing::pay_retained;
         ctx.timed("finish:retained_companies", retained);
     }
-    if let Some(nodes) = ctx.services.try_get::<NodeTable>().filter(|_| contracts) {
-        let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let mut conversion = Conversion {
-            budget: &mut budget,
-            fee_rate: ctx.services.database.config.exchange_fee,
-        };
-        let fork = ctx.services.fork_join;
-        let config = &ctx.services.database.config;
-        let tax = ctx.world.timed("finish:company_tax", |world| {
-            settle_weekly_company_tax(world, nodes, &mut conversion, config, fork)
-        });
-        if tax.is_ok() {
-            ctx.world.timed("finish:operating_arrears", |world| {
-                crate::agents::intermediation::arrears::collect_operating_arrears(
-                    world,
-                    nodes,
-                    &mut conversion,
-                )
-            });
-        }
-        budget.put_back(&mut ctx.world);
-        tax?;
+    if contracts {
+        settle_company_debts(ctx)?;
     }
+    let looked_after = ctx.timed("finish:companies", companies::week::close_week);
+    // It compares the closing balances, so what a company pays at its end comes before it.
+    ctx.timed("finish:bond_evidence", crate::stats::bond_evidence::close);
     ctx.timed(
         "finish:surplus_levy",
         crate::agents::labor_market::levy_surplus,
@@ -365,6 +376,7 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         ctx.timed("finish:merchant_week", close)?;
     }
     close_public_books(ctx);
+    companies::freeze::check(&ctx.world, looked_after);
     ctx.timed("finish:stats", crate::stats::finish_turn);
     if ctx.events.pending_len() > 0 {
         ctx.timed("finish:dispatch", dispatch_phase)?;

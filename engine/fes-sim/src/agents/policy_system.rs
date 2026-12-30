@@ -4,11 +4,13 @@
 //! policy whose balance passes a growing share of the nation's influence moves one step. The rates
 //! of the tolls are set anew after it.
 use super::asset_prices::facility_value;
+use super::companies::{company_is_open, keeps_out};
 use super::eras::is_known;
 use super::facilities::{FacilityTable, OWNER_BANK};
 use super::groups::{
     is_bank, GroupTable, HABIT_CALCULATING, HABIT_CUSTOMARY, KIND_CARRIER, KIND_CLOSED_COMPANY,
-    KIND_MERCHANT_ESTATE, KIND_STATE_ENTERPRISE, KIND_TRADING_COMPANY, KIND_WHOLESALER,
+    KIND_MERCHANT_ESTATE, KIND_STATE_ENTERPRISE, KIND_STOPPED_COMPANY, KIND_TRADING_COMPANY,
+    KIND_WHOLESALER,
 };
 use super::intermediation::tax::{CompanyTaxLedger, NationalTaxRate};
 use super::local_rule::toll::refresh_tolls;
@@ -265,7 +267,7 @@ impl<'a> Review<'a> {
         let money = facilities.cash[f] + self.world.get::<RequestBoard>().escrow_of(f as i32);
         let cash = money.max(0);
         worth[g as usize] += cash;
-        if nation < 0 {
+        if nation < 0 || !company_is_open(self.world, g) {
             return;
         }
         let value = facility_value(self.db, facilities, f);
@@ -301,7 +303,7 @@ impl<'a> Review<'a> {
             let cash = own_coins(self.world, a).max(0);
             worth[g as usize] += cash;
             let nation = self.nation_of(agents.home[a]);
-            if nation < 0 {
+            if nation < 0 || !company_is_open(self.world, g) {
                 continue;
             }
             let stake = capital_start(config, self.seed, a as i32);
@@ -343,13 +345,14 @@ impl<'a> Review<'a> {
             let kind = groups.kind[g];
             if matches!(
                 kind,
-                KIND_WHOLESALER | KIND_CLOSED_COMPANY | KIND_MERCHANT_ESTATE
+                KIND_WHOLESALER | KIND_CLOSED_COMPANY | KIND_MERCHANT_ESTATE | KIND_STOPPED_COMPANY
             ) || is_bank(kind)
             {
                 continue;
             }
             let (node, cash, player) = (groups.node[g], groups.cash[g], groups.is_player[g]);
-            let business_blocked = groups.blocks_new_business(g as i32);
+            let business_blocked =
+                groups.blocks_new_business(g as i32) || keeps_out(self.world, g as i32);
             let nation = self.nation_of(node);
             if nation < 0 {
                 continue;

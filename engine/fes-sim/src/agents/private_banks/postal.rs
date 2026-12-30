@@ -2,6 +2,7 @@
 //! N5): the income of the postal bank follows the people and the places its post serves.
 use super::PrivateBanks;
 use crate::agents::columns::{read_list, write_col};
+use crate::agents::companies::{is_bankrupt, is_frozen};
 use crate::agents::credit::SecuredBill;
 use crate::agents::facilities::OWNER_BANK;
 use crate::agents::{AgentTable, FacilityTable, GroupTable, PlayerState, PurseState};
@@ -204,7 +205,7 @@ fn units_by_group(world: &WorldState) -> Vec<i64> {
     units
 }
 
-/// Every household and every group pays the week's postage to its nation's postal bank, as far as
+/// Every household and every group that is not bankrupt pays the week's postage to its nation's postal bank, as far as
 /// its coins go (rule N3).
 pub fn collect_postage(world: &mut WorldState, config: &SimulationConfig) {
     let nations = world.get::<PrivateBanks>().postal.len();
@@ -219,7 +220,7 @@ pub fn collect_postage(world: &mut WorldState, config: &SimulationConfig) {
     let homes = &world.get::<PurseState>().node_float;
     for (group, units) in units_by_group(world).into_iter().enumerate() {
         let nation = homes[seats[group] as usize] as usize;
-        if nation < nations {
+        if nation < nations && !is_bankrupt(world, group as i32) {
             dues.push((nation, Account::Group(group as i32), units * per_unit));
         }
     }
@@ -367,7 +368,7 @@ pub(crate) fn charge_collection(
     collected: i64,
 ) {
     let nation = office_nation(world, bill.payable_at);
-    if nation >= 0 {
+    if nation >= 0 && !is_frozen(world, bill.borrower) {
         let post = postal_capital(world, nation);
         let fee = order_fee(config, collected);
         transfer(world, bill.borrower, post, fee, TransferKind::Fee);

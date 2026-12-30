@@ -1,7 +1,8 @@
 //! `agents.policy` (C# `PolicySystem`, DEC-058 to DEC-060): the yearly review. Every group's
 //! influence in each nation (assets, jobs, lobbying) weighs its stance on tolls, license prices
-//! and licensed goods, then the nobles and the king vote (`royal_vote`); a policy whose balance passes a growing share of the nation's
-//! influence moves one step. The rates of the tolls are set anew after it.
+//! and licensed goods, then the nobles, the splendid (`pot`) and the king vote (`royal_vote`); a
+//! policy whose balance passes a growing share of the nation's influence moves one step. The rates
+//! of the tolls are set anew after it.
 use super::asset_prices::facility_value;
 use super::eras::is_known;
 use super::facilities::{FacilityTable, OWNER_BANK};
@@ -19,7 +20,7 @@ use super::requests::RequestBoard;
 use super::ContractTable;
 use crate::agents::merchants::coins_at_bank::own_coins;
 use crate::clock::WEEKS_PER_QUARTER;
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::error::SimError;
 use crate::events::EventBus;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -32,6 +33,7 @@ use fes_data::defs::RecipeDef;
 use fes_data::SimulationConfig;
 use std::collections::{BTreeSet, HashMap};
 
+mod pot;
 mod royal_vote;
 pub use royal_vote::{stance, Stance, VoteFacts};
 
@@ -152,6 +154,7 @@ struct Review<'a> {
     config: &'a SimulationConfig,
     nodes: &'a NodeTable,
     banks: &'a NodeBanks,
+    services: &'a Services,
     world: &'a mut WorldState,
     events: &'a mut EventBus,
     seed: u64,
@@ -164,6 +167,10 @@ struct Review<'a> {
     known: Vec<bool>,
 }
 
+fn holding_key(group: i32, nation: i32) -> i64 {
+    (i64::from(group) << 32) | i64::from(nation as u32)
+}
+
 impl<'a> Review<'a> {
     fn new(ctx: &'a mut SimContext) -> Self {
         let seed = ctx.seed();
@@ -173,6 +180,7 @@ impl<'a> Review<'a> {
             config: &s.database.config,
             nodes: s.get::<NodeTable>(),
             banks: s.get::<NodeBanks>(),
+            services: s,
             guilds: GuildIndex::of(ctx.world.get::<GroupTable>()),
             known: (s.database.goods.iter().step_by(QualityGrade::COUNT))
                 .map(|good| is_known(&ctx.world, &s.database, good))
@@ -188,16 +196,23 @@ impl<'a> Review<'a> {
     }
 
     fn get(&mut self, group: i32, nation: i32) -> &mut Holding {
-        let key = (i64::from(group) << 32) | i64::from(nation as u32);
-        let i = *self.by_key.entry(key).or_insert_with(|| {
-            self.holdings.push(Holding {
-                group,
-                nation,
-                ..Holding::default()
+        let i = *self
+            .by_key
+            .entry(holding_key(group, nation))
+            .or_insert_with(|| {
+                self.holdings.push(Holding {
+                    group,
+                    nation,
+                    ..Holding::default()
+                });
+                self.holdings.len() - 1
             });
-            self.holdings.len() - 1
-        });
         &mut self.holdings[i]
+    }
+
+    fn holding_of(&self, group: i32, nation: i32) -> Option<&Holding> {
+        let row = self.by_key.get(&holding_key(group, nation))?;
+        Some(&self.holdings[*row])
     }
 
     fn nation_of(&self, node: i32) -> i32 {
@@ -376,37 +391,43 @@ impl<'a> Review<'a> {
         let mut home = vec![0; self.lobbied.len()];
         for h in &self.holdings {
             let influence = self.count_holding(h, &mut votes);
-            if self.is_home(h) {
+            if self.is_home(h.group, h.nation) {
                 home[h.group as usize] = influence;
             }
         }
-        self.world.get_mut::<PolicyState>().last_group_influence = home;
         let lobbying = self.world.get::<PolicyState>().lobbying.clone();
         for e in &lobbying {
             self.count_lobbying(e, &mut votes);
         }
-        self.count_rulers(&mut votes);
+        self.count_rulers(&mut votes, &mut home);
+        self.world.get_mut::<PolicyState>().last_group_influence = home;
         for n in 0..nations {
             self.decide_nation(n, year, &votes);
         }
     }
 
-    fn is_home(&self, h: &Holding) -> bool {
+    fn is_home(&self, group: i32, nation: i32) -> bool {
         let groups = self.world.get::<GroupTable>();
-        self.nation_of(groups.node[h.group as usize]) == h.nation
+        self.nation_of(groups.node[group as usize]) == nation
     }
 
     /// Counts what a holding wants and returns its influence.
     fn count_holding(&self, h: &Holding, votes: &mut Votes) -> i64 {
         let config = self.config;
-        let groups = self.world.get::<GroupTable>();
-        let g = h.group as usize;
         let mut influence =
             config.influence_asset_weight.mul_int(h.assets) + h.jobs * config.influence_per_job;
-        if self.is_home(h) {
-            influence += config.influence_lobby_weight.mul_int(self.lobbied[g]);
+        if self.is_home(h.group, h.nation) {
+            let lobbied = self.lobbied[h.group as usize];
+            influence += config.influence_lobby_weight.mul_int(lobbied);
         }
-        let n = h.nation as usize;
+        self.cast(h, influence, votes);
+        influence
+    }
+
+    /// Lays `influence` on what the holding wants.
+    fn cast(&self, h: &Holding, influence: i64, votes: &mut Votes) {
+        let groups = self.world.get::<GroupTable>();
+        let (g, n) = (h.group as usize, h.nation as usize);
         votes.total[n] += influence;
         votes.company_tax[n] += match groups.kind[g] {
             KIND_STATE_ENTERPRISE => influence,
@@ -418,7 +439,7 @@ impl<'a> Review<'a> {
             votes.tolls[n] += influence;
             votes.prices[n] += influence;
             votes.all_goods[n] += influence;
-            return influence;
+            return;
         }
         let tilt = self.tilt[g];
         let trade = h.output_value + h.input_value;
@@ -429,7 +450,6 @@ impl<'a> Review<'a> {
         } + tilt;
         votes.tolls[n] += Fx::from_raw(clamp(toll)).mul_int(influence);
         self.count_goods(h, tilt, influence, votes);
-        influence
     }
 
     fn count_goods(&self, h: &Holding, tilt: i64, influence: i64, votes: &mut Votes) {

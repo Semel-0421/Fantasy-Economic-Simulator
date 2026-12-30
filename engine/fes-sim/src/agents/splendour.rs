@@ -21,6 +21,7 @@ use fes_data::defs::GoodTags;
 pub mod houses;
 pub mod ladder;
 pub mod owners;
+pub mod voice;
 
 /// The pace of a host who follows nobody.
 pub const CALM: i32 = 1000;
@@ -79,6 +80,11 @@ impl Row {
         self.quarters[0] = nearest(i128::from(self.sum) * times, weeks);
         self.sum = 0;
         self.pace = CALM;
+    }
+
+    /// What it showed in the four closed quarters.
+    pub(crate) fn year(&self) -> i64 {
+        self.quarters.iter().sum()
     }
 
     fn is_sound(&self) -> bool {

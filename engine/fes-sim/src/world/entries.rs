@@ -35,6 +35,8 @@ pub struct LandEntry {
     pub tiles: Vec<u32>,
     /// In the order of the way, which starts in the region of `from`.
     pub gates: Vec<Gate>,
+    /// Where it enters another region without a gate, by the tile, and the toll of that region.
+    pub untolled: Vec<(u32, Levy)>,
 }
 
 /// The land entries by route id. The water routes come first; then both ways of each pair of
@@ -224,33 +226,94 @@ impl EntrySource<'_> {
                 search.run(&[(a, start)]);
                 from = a;
             }
-            let by_road = |tiles: &[u32]| {
-                let mut steps = tiles.windows(2);
-                steps.all(|w| self.costs.is_road(w[0] as usize, w[1] as usize))
-            };
             let found = search
                 .path_to(end)
-                .filter(|(_, tiles)| !dropped.contains(&(a, b)) || !by_road(tiles));
+                .filter(|(_, tiles)| !dropped.contains(&(a, b)) || !self.by_road(tiles));
             ways.extend(found.map(|(cost, tiles)| way((a, b), cost, tiles)));
         }
         // By time alone: a charge changes with the paving, and the pairs must not.
         let time = |way: &Trail| self.time_of(way);
         keep_first(&mut ways, self.config.trail_max_per_place as usize, time);
+        self.go_round(&mut ways, dropped);
         ways
+    }
+
+    fn by_road(&self, tiles: &[u32]) -> bool {
+        let mut steps = tiles.windows(2);
+        steps.all(|w| self.costs.is_road(w[0] as usize, w[1] as usize))
+    }
+
+    /// The step leads over a border that a checkpoint watches, one way or the other.
+    fn is_seen(&self, from: usize, to: usize) -> bool {
+        let watched = self.costs.watched();
+        (watched[from] || watched[to]) && self.holders.region(from) != self.holders.region(to)
+    }
+
+    /// The gates of a way, there and back.
+    fn gates_of(&self, way: &Trail) -> usize {
+        let mut back = way.tiles.clone();
+        back.reverse();
+        self.borders(way.a, &way.tiles).0.len() + self.borders(way.b, &back).0.len()
+    }
+
+    /// The ways that have a gate only because a checkpoint watches the border, by their ends.
+    fn seen<'w>(&self, ways: &'w mut [Trail]) -> Vec<&'w mut Trail> {
+        let is_seen = |way: &&mut Trail| {
+            let mut steps = way.tiles.windows(2);
+            steps.any(|w| {
+                let (a, b) = (w[0] as usize, w[1] as usize);
+                self.is_seen(a, b) && !self.costs.is_road(a, b)
+            })
+        };
+        let mut seen: Vec<&mut Trail> = ways.iter_mut().filter(is_seen).collect();
+        seen.sort_unstable_by_key(|way| (way.a, way.b));
+        seen
+    }
+
+    /// Building race plan K-r: a way under the eyes of a checkpoint is left for one with fewer gates
+    /// that takes at most `road.entry_detour_permille` longer. The pairs stay as they were.
+    fn go_round(&self, ways: &mut [Trail], dropped: &BTreeSet<(i32, i32)>) {
+        let seen = self.seen(ways);
+        if seen.is_empty() {
+            return;
+        }
+        let limit = WEEK * i64::from(self.config.trail_max_turns);
+        let unseen = |a: usize, b: usize| (!self.is_seen(a, b)).then(|| self.costs.step(a, b))?;
+        let mut search = Search::new(self.tiles, unseen, limit);
+        let longest = 1000 + i64::from(self.config.road_entry_detour_permille);
+        let mut from = -1;
+        for old in seen {
+            let ends = (old.a, old.b);
+            let (start, end) = (
+                old.tiles[0] as usize,
+                old.tiles[old.tiles.len() - 1] as usize,
+            );
+            if old.a != from {
+                search.run(&[(old.a, start)]);
+                from = old.a;
+            }
+            let Some((cost, tiles)) = search.path_to(end) else {
+                continue;
+            };
+            let is_near = cost.half_permille() * 1000 <= self.time_of(old) * longest;
+            let new = way(ends, cost, tiles);
+            let is_dropped = dropped.contains(&ends) && self.by_road(&new.tiles);
+            if is_near && !is_dropped && self.gates_of(&new) < self.gates_of(old) {
+                *old = new;
+            }
+        }
     }
 
     fn entry(&self, (from, to): (i32, i32), tiles: Vec<u32>) -> Result<LandEntry, SimError> {
         let cost = self.costs.way(&tiles).unwrap_or_default();
-        let mut last = LastRegion::at(self.nodes, from);
-        let (mut gates, mut steps_by_road) = (Vec::new(), 0);
+        let mut steps_by_road = 0;
         let mut arrives_by_road = false;
         for pair in tiles.windows(2) {
-            let (a, b) = (pair[0] as usize, pair[1] as usize);
-            let by_road = self.costs.is_road(a, b);
+            let by_road = self.costs.is_road(pair[0] as usize, pair[1] as usize);
             steps_by_road += usize::from(by_road);
             arrives_by_road = by_road;
-            gates.extend(last.step(self.nodes, self.holders, b, by_road));
         }
+        let (gates, untolled) = self.borders(from, &tiles);
         let base_fee = if steps_by_road > 0 {
             self.config.road_base_fee
         } else {
@@ -272,7 +335,26 @@ impl EntrySource<'_> {
             danger: cost.danger(),
             tiles,
             gates,
+            untolled,
         })
+    }
+
+    /// The gates of a way that starts at `from`, and the regions it enters without one.
+    fn borders(&self, from: i32, tiles: &[u32]) -> (Vec<Gate>, Vec<(u32, Levy)>) {
+        let mut last = LastRegion::at(self.nodes, from);
+        let (mut gates, mut untolled) = (Vec::new(), Vec::new());
+        for pair in tiles.windows(2) {
+            let (a, b) = (pair[0] as usize, pair[1] as usize);
+            let Some(gate) = last.enter(self.nodes, self.holders, b) else {
+                continue;
+            };
+            if self.costs.has_gate(a, b) {
+                gates.push(gate);
+            } else {
+                untolled.push((pair[1], Levy::of_region(self.nodes, gate.region)));
+            }
+        }
+        (gates, untolled)
     }
 }
 

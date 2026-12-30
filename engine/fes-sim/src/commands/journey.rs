@@ -51,6 +51,8 @@ pub struct PlannedWay {
     /// (node, coins in its coin): the regions entered by road in the order of the way, then the
     /// surcharge of the destination.
     pub tolls: Vec<(i32, i64)>,
+    /// (tile, coins): the tolls of regions entered without a gate, which nobody asks for.
+    pub untolled: Vec<(u32, i64)>,
     /// To the makers of named goods that leave their region, in the coin of `currency`.
     pub makers: Vec<MakersPart>,
     /// The danger of the tiles, raw `Fx`, and the chance of an encounter with this cart.
@@ -72,6 +74,7 @@ impl PlannedWay {
             guards: self.guards,
             insurance: self.insurance,
             tolls: self.tolls.iter().map(toll).collect(),
+            untolled: self.untolled.clone(),
             makers: self.makers.clone(),
         }
     }
@@ -255,6 +258,7 @@ impl<'a> Planner<'a> {
                 rules.charge(&mut bill, gate.region, rules.toll(gate.region));
                 licences.extend(rules.licence(gate));
             }
+            rules.note_untolled(&mut bill, &stride);
         }
         if by_road {
             let due = rules.surcharge(self.destination);
@@ -297,6 +301,7 @@ impl<'a> Planner<'a> {
             licences,
             affordable: rules.affordable(&[&bill]),
             tolls: bill.tolls.iter().map(|t| (t.node, t.coins)).collect(),
+            untolled: bill.untolled,
             makers: bill.makers,
         }
     }

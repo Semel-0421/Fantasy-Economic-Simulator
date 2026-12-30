@@ -48,6 +48,11 @@ impl Sample {
     }
 
     pub fn tables(&self) -> LandTables {
+        self.tables_past(&[])
+    }
+
+    /// With these tiles watched.
+    pub fn tables_past(&self, watched: &[bool]) -> LandTables {
         let source = LandSource {
             map: &self.map,
             tiles: self.tiles(),
@@ -57,7 +62,7 @@ impl Sample {
             land: &self.land,
             danger: &self.danger,
         };
-        source.build(&self.roads.counted()).unwrap()
+        source.build(&self.roads.counted(), watched).unwrap()
     }
 
     pub fn costs(&self) -> TileCosts {

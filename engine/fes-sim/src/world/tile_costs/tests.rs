@@ -25,6 +25,7 @@ fn tile(config: &SimulationConfig, terrain: TileTerrain, river: bool, road: Tile
 fn costs(tiles: &[TileCost]) -> TileCosts {
     TileCosts {
         tiles: tiles.iter().copied().map(Some).collect(),
+        watched: vec![false; tiles.len()],
     }
 }
 

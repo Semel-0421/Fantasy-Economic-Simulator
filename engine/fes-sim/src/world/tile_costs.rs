@@ -98,21 +98,36 @@ fn div_up(value: i64, by: i64) -> i64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileCosts {
     tiles: Vec<Option<TileCost>>,
+    /// By tile: whether a checkpoint watches it.
+    watched: Vec<bool>,
 }
 
 impl TileCosts {
+    /// An empty `watched` stands for a map without checkpoints.
     pub fn new(
         map: &TileMap,
-        roads: &[TileRoad],
+        (roads, watched): (&[TileRoad], &[bool]),
         holders: &TileHolders,
         danger: &RegionDanger,
         config: &SimulationConfig,
     ) -> Self {
-        let factor = |tile| danger.of(holders.region(tile));
-        let cost = |tile| Rates { config }.on(map, tile, roads[tile], factor(tile));
+        let size = map.terrain.len();
+        let watched: Vec<bool> = (0..size)
+            .map(|tile| watched.get(tile) == Some(&true))
+            .collect();
+        let cost = |tile: usize| {
+            let factor = danger.of(holders.region(tile));
+            Rates { config }.on(map, (tile, watched[tile]), roads[tile], factor)
+        };
         Self {
-            tiles: (0..map.terrain.len()).map(cost).collect(),
+            tiles: (0..size).map(cost).collect(),
+            watched,
         }
+    }
+
+    /// By tile, whether a checkpoint watches it.
+    pub fn watched(&self) -> &[bool] {
+        &self.watched
     }
 
     /// `None` on water.
@@ -124,6 +139,12 @@ impl TileCosts {
     pub fn is_road(&self, from: usize, to: usize) -> bool {
         let road = |tile: usize| self.tiles[tile].is_some_and(|t| t.road);
         road(from) && road(to)
+    }
+
+    /// Whoever enters a territory by this step passes its gate: by road or under the eyes of a
+    /// checkpoint (building race design BK4).
+    pub fn has_gate(&self, from: usize, to: usize) -> bool {
+        self.watched[to] || self.is_road(from, to)
     }
 
     /// The step between two neighbours, the mean of the two and a week at most (W20); `None` when
@@ -167,10 +188,24 @@ pub(super) struct Rates<'a> {
 }
 
 impl Rates<'_> {
-    /// `None` on water.
-    pub fn on(&self, map: &TileMap, tile: usize, road: TileRoad, factor: Fx) -> Option<TileCost> {
+    /// `None` on water. A watched tile is safer.
+    pub fn on(
+        &self,
+        map: &TileMap,
+        (tile, watched): (usize, bool),
+        road: TileRoad,
+        factor: Fx,
+    ) -> Option<TileCost> {
         let terrain = map.terrain[tile];
-        (terrain != TileTerrain::Water).then(|| self.tile(terrain, map.river[tile], road, factor))
+        if terrain == TileTerrain::Water {
+            return None;
+        }
+        let mut cost = self.tile(terrain, map.river[tile], road, factor);
+        if watched {
+            let left = 1000 - self.config.buildings.checkpoint_safety_permille;
+            cost.danger = cost.danger * left / 1000;
+        }
+        Some(cost)
     }
 
     fn tile(&self, terrain: TileTerrain, river: bool, road: TileRoad, factor: Fx) -> TileCost {

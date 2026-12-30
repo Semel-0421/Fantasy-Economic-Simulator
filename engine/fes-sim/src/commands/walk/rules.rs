@@ -25,7 +25,7 @@ fn refuse(code: Code, text: &str) -> RejectReason {
     RejectReason::new(code, &[], text)
 }
 
-/// A toll due on the way: that of a region entered by road, or the surcharge of a settlement.
+/// A toll due on the way: that of a region entered at a gate, or the surcharge of a settlement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Toll {
     pub node: i32,
@@ -43,6 +43,8 @@ pub struct Bill {
     /// For a planned journey only, which pays it apart.
     pub insurance: i64,
     pub tolls: Vec<Toll>,
+    /// Nobody asks for these: the tolls of regions entered without a gate, by the tile.
+    pub untolled: Vec<(u32, i64)>,
     /// To the makers of named goods that left their region.
     pub makers: Vec<MakersPart>,
 }
@@ -56,6 +58,8 @@ pub struct Stride {
     pub danger: Fx,
     pub by_road: bool,
     pub gate: Option<Gate>,
+    /// The region entered without a gate.
+    pub slips_into: Option<i32>,
     pub base_fee: i64,
 }
 
@@ -198,6 +202,7 @@ impl<'a> WalkRules<'a> {
             self.check_licence(gate)?;
             self.charge(&mut walker.bill, gate.region, self.toll(gate.region));
         }
+        self.note_untolled(&mut walker.bill, &stride);
         self.charge_makers(&mut walker.bill, (walker.place.region, stride.place.region));
         walker.bill.base_fee += stride.base_fee;
         let before = walker.week.charge();
@@ -222,7 +227,8 @@ impl<'a> WalkRules<'a> {
         let cost = self.costs.step(at, tile)?;
         let by_road = self.costs.is_road(at, tile);
         let mut last = LastRegion(from.region);
-        let gate = last.step(self.nodes, self.holders, tile, by_road);
+        let border = last.enter(self.nodes, self.holders, tile);
+        let has_gate = self.costs.has_gate(at, tile);
         let owes_fee = by_road && !from.fee_paid;
         Some(Stride {
             place: Walk {
@@ -233,7 +239,8 @@ impl<'a> WalkRules<'a> {
             cost,
             danger: cost.danger() * self.army(tile),
             by_road,
-            gate,
+            gate: border.filter(|_| has_gate),
+            slips_into: border.filter(|_| !has_gate).map(|border| border.region),
             base_fee: i64::from(self.config.road_base_fee) * i64::from(owes_fee),
         })
     }
@@ -311,6 +318,13 @@ impl<'a> WalkRules<'a> {
         let cart = self.sealed.as_ref().filter(|_| from != to && from >= 0);
         let parts = cart.map(|cart| cart.leaves((from, to), self.currency));
         bill.makers.extend(parts.into_iter().flatten());
+    }
+
+    /// The toll of a region entered without a gate.
+    pub fn note_untolled(&self, bill: &mut Bill, stride: &Stride) {
+        let entered = stride.slips_into.map(|region| self.toll(region));
+        let tile = stride.place.tile as u32;
+        bill.untolled.extend(entered.map(|coins| (tile, coins)));
     }
 
     pub fn charge(&self, bill: &mut Bill, node: i32, coins: i64) {

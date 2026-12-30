@@ -1,4 +1,4 @@
-use super::{u, Account, FlowJob, Fx, OwnedFlow, Record, Settlement, TransferKind};
+use super::{u, Account, Dues, FlowJob, Fx, OwnedFlow, Record, Settlement, TransferKind};
 use crate::agents::regional_guilds::names::carrying::MakersPart;
 use crate::economy::markets::LotFill;
 use crate::economy::settlement::funded_units;
@@ -13,8 +13,8 @@ struct ImportRoute {
     provider: i32,
     price: i64,
     rate: Fx,
-    /// A unit's tolls by the place that takes them, and their sum.
-    tolls: Vec<(i32, i64)>,
+    /// What a unit owes on the way, and the sum of its tolls.
+    dues: Dues,
     tariff: i64,
     freight_raw: i64,
     loss_raw: i64,
@@ -64,7 +64,7 @@ impl FlowJob<'_> {
         let there = self.continent[u(to)];
         let rate = Fx::from_raw(self.coin_rate[u(here * self.continent_count + there)]);
         let provider = ledger.household_core.map_or(from, |core| core[n]);
-        let tolls: Vec<_> = self.tolls_by(route, good).collect();
+        let dues = self.dues(route, good);
         let route = ImportRoute {
             from,
             from_cell,
@@ -75,8 +75,8 @@ impl FlowJob<'_> {
             provider,
             price,
             rate,
-            tariff: tolls.iter().map(|&(_, toll)| toll).sum(),
-            tolls,
+            tariff: dues.tolls.iter().map(|&(_, toll)| toll).sum(),
+            dues,
             freight_raw,
             loss_raw,
         };
@@ -237,7 +237,7 @@ impl FlowJob<'_> {
         );
         let tariff = trade.units * route.tariff;
         self.pay_tolls(
-            (&route.tolls, trade.units),
+            (&route.dues, trade.units),
             buyer,
             &mut owners.merchant_cash[trade.importer],
             turn,

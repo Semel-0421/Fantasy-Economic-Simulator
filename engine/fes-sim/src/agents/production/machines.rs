@@ -71,6 +71,12 @@ impl Machines {
         let cash = &mut world.get_mut::<FacilityTable>().cash[f];
         assert_eq!(*cash, 0, "the machines cost what they were quoted");
         *cash = rest;
+        world.note_era(crate::agents::eras::EraPosting::Machines {
+            node,
+            good: self.good.0,
+            units: self.units,
+            paid: coins,
+        });
         coins
     }
 }

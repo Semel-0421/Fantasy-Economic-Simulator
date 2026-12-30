@@ -273,6 +273,16 @@ pub fn take_back(world: &mut WorldState, h: Holder) -> i64 {
     total
 }
 
+/// Worked pieces still held, by item, units and local market price. Excludes consignments.
+pub fn kept_pieces(world: &WorldState, h: Holder) -> impl Iterator<Item = (i32, i64, i32)> + '_ {
+    let t = world.get::<Treasure>();
+    let stock = t.stock(h);
+    let m = world.get::<MarketStore>();
+    cells(world, h).filter_map(move |(i, c)| {
+        (t.melts[i] != 0 && stock[i] > 0).then_some((t.items[i], stock[i], m.price[c]))
+    })
+}
+
 /// W7: the stock and the unsold lots at the price of the holder's market.
 pub fn wealth(world: &WorldState, h: Holder) -> i64 {
     let stock = world.get::<Treasure>().stock(h);

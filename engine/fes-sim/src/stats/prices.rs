@@ -9,6 +9,11 @@ use fes_core::{Fx, WorldLevel};
 use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 
+/// Raw annual basket indices for measurement reports. A missing base has no index.
+pub fn annual_indices(ctx: &crate::SimContext, year: i32) -> BTreeMap<Scope, i128> {
+    super::office::price_index::second_year_indices(ctx, ctx.services.get::<NodeTable>(), (year, 0))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PriceCellTotals {
     /// Sum of positive end-of-week quotes, in the outlet's local coins.

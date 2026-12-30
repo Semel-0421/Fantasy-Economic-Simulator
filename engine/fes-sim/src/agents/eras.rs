@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 
 mod annual;
 pub(crate) use annual::base_output;
-pub use annual::{EraYear, ResearchYear};
+pub use annual::{by_method, EraPosting, EraYear, MethodTotal, ResearchYear};
 mod change;
 mod doors;
 pub(crate) mod founding;

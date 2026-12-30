@@ -666,6 +666,10 @@ impl<'a> Review<'a> {
     fn ask_for(&mut self, wish: Wish) {
         let is_planned = self.ctx.services.database.config.forecast_enabled;
         let world = &mut self.ctx.world;
+        world.note_era(super::EraPosting::Wish {
+            cell: wish.cell,
+            units: wish.units,
+        });
         let bid = &mut world.get_mut::<MarketStore>().input_bid[wish.cell];
         *bid = MarketStore::clamp_to_non_negative_int(i64::from(*bid) + wish.units);
         if is_planned {

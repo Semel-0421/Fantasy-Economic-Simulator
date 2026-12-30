@@ -579,6 +579,14 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Amendments: DEC-055, DEC-061, DEC-074, DEC-087.
 - Impact: SYS-INTEREST-GROUPS, SYS-BANKING, SYS-STATE-ECONOMY, 02_Data_Formats
 
+### DEC-161 Research and the adoption of new production methods
+- Date: 2026-12-31. The user approved the design on 2026-12-27. The build implements the decisions in [the era design](../superpowers/specs/2026-12-27-era-change-design.md), including the clarifications in sections 12 and 16.
+- Scope: Free mode selects the starting and last eras. A campaign keeps its prescribed catalogue. The saved span and the definition set must agree. The restriction to loading only era 1 in DEC-137 is superseded for free mode.
+- Knowledge: Each nation has its own tree. A company can fund a node or research quality in one trade. The state can contribute to a node from its surplus, subject to the private leader's protection. The largest qualifying contributor gets the right. If none qualifies, the method is free. A private holder can keep the patent or sell access. Contributors with a free share remain exempt. A foreign entry fee and a recurring royalty are separate payments. An unpaid royalty creates no debt. The right expires on its scheduled turn.
+- Production: A workshop changes its method within its trade. It needs the knowledge, the right to use it, materials and a viable return. The first toolsmith can start without gears. Later changes buy the machinery and can fall back when fuel fails. The material grade caps the result of quality research. Unavailable goods stay outside demand. The state retains strategic extraction under DEC-055. Food security precedes the first aether mine.
+- Closure: The general loss rule in DEC-120 stays off. X1 separately selects obsolete or weak workshops after repeated losses. A workshop finishes its existing obligations before closing. Under X2 a closed plot can be bought for a new workshop, with the price going to its previous owner. This amends DEC-128 for every kind of closure. Changing the use of a surviving workshop still requires the bankruptcy takeover in DEC-125.
+- Evidence: Annual shares use active workshop counts and installed output at base prices. The price and real output series link across changes of base. The research report measures settlements in each currency. Adoption, cost recovery and timing remain balancing targets. The build does not change the approved values in response to a run.
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).
@@ -689,6 +697,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-PRODUCTION, SYS-MARKETS, SYS-MERCHANTS, SYS-AUTOMATION
 
 ### DEC-137 Industry structure and the 98-good catalogue (free mode, era 1)
+- Superseded in part by DEC-161. The era 1 loading limit no longer applies to free mode. Campaigns retain their catalogue.
 - Amended by DEC-147. Raw solith and argen, jewellery and plate are treasure. Later smith recipes require more metal. Exclusive sites constrain primary mines only. Era 4 adds the transmutation works, which makes solith without a vein.
 - Date: 2026-11-15
 - Decision: [Confirmed] The industry structure (`docs/superpowers/specs/2026-11-14-industry-structure-design.md`) and the catalogue (`docs/superpowers/specs/2026-11-14-goods-and-tags-design.md`, approved 2026-11-14) replace the old goods and facilities. Free mode now carries 98 goods (53 at era 1; 16, 13 and 16 more at eras 2 to 4) and 81 facility types, with a recipe for every era (`recipe_e1` to `recipe_e4`: ladder x1, x1.5, x2.5, x4, power line at eras 3 and 4). Only era 1 is loaded into a world; later eras load in tests. Goods carry `stage`, `era` and `tags` (`consumer`, `capital`, `power`, `crop`, `precious`, `upgrade_part`, `licensed`, `made_to_order`). Facilities carry `terrain`: a primary facility stands only on a node with one of its tags, and a specialty raw only on its own `sp_<key>` tag. The `continent` rule and the continental spawn are gone.
@@ -786,6 +795,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-PRODUCTION, SYS-BANKING, 02_Data_Formats
 
 ### DEC-128 Land: plots per node, needed to build
+- Amended by DEC-161 (X2). After any closure the plot can be sold for the former owner and used for a new workshop.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 1 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history), which the owner chose with its assets (facility shares, ventures, land), bursts by published indicators that can be foreseen, reach by how far a market is shared, the player taking part and selling short under a condition, and new stock and property markets. Each node has plots; a facility stands on one, the player may hold some, and the node's households hold the rest and sell them. [Draft] 40 plots in a city and 12 in a village (10 at higher levels), never fewer than the facilities standing there at the start (`land.<level>.plots`). A plot's price is a value by level (city 1,500, village 500) times all the plots over those the households still sell (`land.<level>.value`), so it rises as land gets scarce. A group founding a facility needs a free plot and pays its price with the building, to the households; a subsidised state producer pays it from the reserve; a state land project opens a new plot. The player buys and sells plots where they stand, from and to the households there, at the price. A facility keeps its plot when it changes hands.
 - Reason: the owner's choice, to start the bubble work with land, measured before any speculation.

@@ -105,14 +105,22 @@ impl CompanyFigures {
     /// C of each partner. A deficit is shared by the stakes without calls.
     pub(crate) fn parts(&self, stakes: &[&Stake]) -> Vec<i64> {
         let gain = self.gain(stakes);
-        let weights: Vec<i64> = stakes
+        let changes = share_gain(gain, stakes.iter().map(|s| (s.stake, s.base)));
+        stakes
             .iter()
-            .map(|stake| if gain < 0 { stake.base } else { stake.stake })
-            .collect();
-        split(gain.abs(), &weights)
-            .into_iter()
-            .zip(stakes)
-            .map(|(part, stake)| stake.claim() + gain.signum() * part)
+            .zip(changes)
+            .map(|(s, delta)| s.claim() + delta)
             .collect()
     }
+}
+
+/// Gain follows the stake, losses follow the original base.
+pub(crate) fn share_gain(gain: i64, holdings: impl Iterator<Item = (i64, i64)>) -> Vec<i64> {
+    let weights: Vec<_> = holdings
+        .map(|(stake, base)| if gain < 0 { base } else { stake })
+        .collect();
+    split(gain.abs(), &weights)
+        .into_iter()
+        .map(|part| gain.signum() * part)
+        .collect()
 }

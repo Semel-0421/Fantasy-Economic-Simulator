@@ -1,7 +1,7 @@
 //! Sales and final payment at the weekly close of a founded company (NC11, NC26, NC31).
 use super::{
-    bonds, claims, entry, goods, holdings, liability, money, Companies, CompanyBankrupt,
-    CompanyState,
+    bonds, claims, entry, goods, holdings, liability, money, week, Companies, CompanyBankrupt,
+    CompanyClosed, CompanyState, Member,
 };
 use crate::agents::bank_npc::pay_npc_loan;
 use crate::agents::facilities::closing::has_open_contract;
@@ -9,7 +9,9 @@ use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_CLOSED_COMPANY;
 use crate::agents::intermediation::creditor_payment::CreditorPayment;
 use crate::agents::intermediation::hiring::{lifecycle, Conversion};
-use crate::agents::intermediation::partnership::{assets::AssetReader, split::split};
+use crate::agents::intermediation::partnership::{
+    assets::AssetReader, figures::share_gain, split::split,
+};
 use crate::agents::intermediation::{custody, tax};
 use crate::agents::loans::find_npc_loan;
 use crate::agents::merchants::exits::own_debts::{capital_payment, pay_capital_debts};
@@ -51,8 +53,8 @@ pub(super) fn step(ctx: &mut SimContext, group: i32, workshops: &[usize]) {
         release_unsold(ctx, group, limit);
         claims::pass(ctx, group);
     }
-    if state == CompanyState::Bankrupt && ready(ctx, group) {
-        finish(ctx, group);
+    if ready(ctx, group) {
+        finish(ctx, group, state);
     }
 }
 
@@ -266,15 +268,43 @@ fn write_off(ctx: &mut SimContext, group: i32) {
     custody::write_off_memberless_claims(ctx, group);
 }
 
-fn divide(ctx: &mut SimContext, group: i32) {
-    let left = coins(ctx, group);
+fn shares_at_end(coins: i64, members: &[Member]) -> Vec<i64> {
+    let gain = coins - members.iter().map(|m| m.stake).sum::<i64>();
+    let changes = share_gain(gain, members.iter().map(|m| (m.stake, m.base)));
+    let mut parts: Vec<_> = members
+        .iter()
+        .zip(changes)
+        .map(|(m, delta)| m.stake + delta)
+        .collect();
+    // Each round removes at least one member from the next loss.
+    while parts.iter().any(|&part| part < 0) {
+        let mut gap = 0;
+        let mut payers = Vec::new();
+        for (at, part) in parts.iter_mut().enumerate() {
+            if *part < 0 {
+                gap -= *part;
+                *part = 0;
+            } else if *part > 0 {
+                payers.push(at);
+            }
+        }
+        let bases: Vec<_> = payers.iter().map(|&at| members[at].base).collect();
+        for (at, loss) in payers.into_iter().zip(split(gap, &bases)) {
+            parts[at] -= loss;
+        }
+    }
+    parts
+}
+
+fn divide(ctx: &mut SimContext, group: i32, left: i64) {
     if left == 0 {
         return;
     }
     let members = &entry(&ctx.world, group)
         .expect("a company at its end")
         .members;
-    let (holders, weights): (Vec<_>, Vec<_>) = members.iter().map(|m| (m.holder, m.stake)).unzip();
+    let shares = shares_at_end(left, members);
+    let holders: Vec<_> = members.iter().map(|m| m.holder).collect();
     if holders.is_empty() {
         let homes = ctx.world.get::<GroupTable>().node[group as usize];
         transfer(
@@ -285,7 +315,7 @@ fn divide(ctx: &mut SimContext, group: i32) {
             TransferKind::Transfer,
         );
     }
-    for (holder, share) in holders.into_iter().zip(split(left, &weights)) {
+    for (holder, share) in holders.into_iter().zip(shares) {
         money::pay_owner(
             &mut ctx.world,
             &ctx.services.database.config,
@@ -297,7 +327,7 @@ fn divide(ctx: &mut SimContext, group: i32) {
     }
 }
 
-fn finish(ctx: &mut SimContext, group: i32) {
+fn finish(ctx: &mut SimContext, group: i32, state: CompanyState) {
     if ctx.world.try_get::<ContractTable>().is_some() {
         tax::assess_final_company_tax(ctx, group);
         // A refund too large for the treasury is still the company's property.
@@ -307,7 +337,17 @@ fn finish(ctx: &mut SimContext, group: i32) {
         money::assess_rights(&mut ctx.world, &ctx.services, group);
     }
     let proceeds = coins(ctx, group);
+    let mut bankrupt = state == CompanyState::Bankrupt;
+    if !bankrupt && proceeds < owed(ctx, group) {
+        week::stop(ctx, group, CompanyState::Bankrupt);
+        bankrupt = true;
+    }
     let first = pay_all(ctx, group);
+    if !bankrupt && first.open > 0 {
+        // An exchange shortfall can leave a foreign creditor unpaid.
+        week::stop(ctx, group, CompanyState::Bankrupt);
+        bankrupt = true;
+    }
     let mut paid = first.ranks + first.bonds;
     let mut lost = first.open;
     let by_members = liability::collect(ctx, group, lost);
@@ -320,7 +360,8 @@ fn finish(ctx: &mut SimContext, group: i32) {
     if ctx.world.try_get::<ContractTable>().is_some() {
         lifecycle::service_spin_off(ctx, group, &[], true);
     }
-    divide(ctx, group);
+    let paid_out = coins(ctx, group);
+    divide(ctx, group, paid_out);
     research::group_ended(&mut ctx.world, group);
     if let Some(table) = ctx.world.try_get_mut::<ContractTable>() {
         table.intermediation.groups.remove(&group);
@@ -328,11 +369,41 @@ fn finish(ctx: &mut SimContext, group: i32) {
     }
     ctx.world.get_mut::<Companies>().remove(group);
     ctx.world.get_mut::<GroupTable>().kind[group as usize] = KIND_CLOSED_COMPANY;
-    ctx.events.publish(CompanyBankrupt {
-        company: group,
-        proceeds,
-        paid,
-        lost,
-        by_members,
-    });
+    if bankrupt {
+        ctx.events.publish(CompanyBankrupt {
+            company: group,
+            proceeds,
+            paid,
+            lost,
+            by_members,
+        });
+    } else {
+        ctx.events.publish(CompanyClosed {
+            company: group,
+            paid_out,
+        });
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_second_shortfall_is_shared_only_by_those_with_coins_left() {
+    use crate::agents::intermediation::partnership::Liability;
+    let members = [(1, 100), (20, 10), (40, 0), (40, 0)]
+        .into_iter()
+        .enumerate()
+        .map(|(row, (stake, base))| Member {
+            holder: Account::Merchant(row as i32),
+            stake,
+            base,
+            liability: Liability::Limited,
+            estate_since: -1,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(shares_at_end(7, &members), [0, 0, 3, 4]);
+    for coins in 0..=203 {
+        let parts = shares_at_end(coins, &members);
+        assert!(parts.iter().all(|&part| part >= 0));
+        assert_eq!(parts.iter().sum::<i64>(), coins);
+    }
 }

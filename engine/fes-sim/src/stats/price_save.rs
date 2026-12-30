@@ -1,5 +1,5 @@
 use super::*;
-use crate::stats::prices::{PriceCellTotals, PriceEvidence, PricePeriod};
+use crate::stats::prices::{BasketYear, PriceCellTotals, PriceEvidence, PricePeriod};
 use crate::stats::production_accounts::{ProductionEvidence, ProductionPeriod, ProductionTotals};
 
 impl Wire for (i32, i32, i32, u8) {
@@ -103,6 +103,9 @@ wire_struct!(PricePeriod {
     year: i32, quarter: u8, weeks: u32, cells: Vec<PriceCellTotals>,
     deliveries: BTreeMap<(i32, i32, i32), i64>,
 });
+wire_struct!(BasketYear {
+    year: i32, period: PricePeriod, link: BTreeMap<Scope, i64>,
+});
 
 fn read_periods<T: Wire>(r: &mut Reader, limit: usize) -> Result<VecDeque<T>, SimError> {
     let count = read_count(r, T::MIN_BYTES)?;
@@ -186,7 +189,7 @@ impl Wire for LossEvidence {
 }
 
 impl Wire for PriceEvidence {
-    const MIN_BYTES: usize = PricePeriod::MIN_BYTES + 2 * usize::MIN_BYTES + 2;
+    const MIN_BYTES: usize = PricePeriod::MIN_BYTES + 3 * usize::MIN_BYTES + 1;
     fn write(&self, w: &mut Writer) -> io::Result<()> {
         self.current.write(w)?;
         for periods in [&self.quarters, &self.yearly] {
@@ -196,7 +199,7 @@ impl Wire for PriceEvidence {
             }
         }
         self.first_quarter.write(w)?;
-        self.second_year.write(w)
+        self.baskets.write(w)
     }
     fn read(r: &mut Reader) -> Result<Self, SimError> {
         Ok(Self {
@@ -204,7 +207,7 @@ impl Wire for PriceEvidence {
             quarters: read_periods(r, crate::stats::aggregate::QUARTER_HISTORY)?,
             yearly: read_periods(r, crate::stats::aggregate::YEAR_HISTORY)?,
             first_quarter: Option::read(r)?,
-            second_year: Option::read(r)?,
+            baskets: Vec::read(r)?,
         })
     }
 }

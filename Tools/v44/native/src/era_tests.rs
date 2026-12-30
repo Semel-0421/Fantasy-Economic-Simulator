@@ -10,7 +10,7 @@ fn send(s: &mut Session, op: &str, payload: Value) -> Value {
     })
 }
 
-fn request(s: &mut Session, op: &str, payload: Value) -> Value {
+pub(super) fn request(s: &mut Session, op: &str, payload: Value) -> Value {
     let reply = send(s, op, payload);
     assert_eq!(reply["ok"], true, "{op}: {}", reply["error"]);
     reply["value"].clone()
@@ -202,6 +202,58 @@ fn method_quotes_are_read_only_and_only_a_successful_change_advances() -> Result
 }
 
 #[test]
+fn kept_workshop_method_shows_the_weeks_left_on_its_local_patent() -> Result<(), String> {
+    use fes_sim::{
+        agents::{
+            facilities::{FacilityTable, OWNER_PLAYER},
+            research::{Giver, Research, Right},
+        },
+        commands::support::player,
+        world::NodeBanks,
+    };
+
+    let mut game = Game::free(false, 2)?;
+    let here = player(game.0.context()).node;
+    crate::region_tests::visit(&mut game, here, |ctx| {
+        let db = &ctx.services.database;
+        let sites = ctx.world.get_mut::<FacilityTable>();
+        let f = (0..sites.count())
+            .find(|&f| db.facilities[sites.def_index[f] as usize].key == "bakery")
+            .unwrap();
+        let def = &db.facilities[sites.def_index[f] as usize];
+        let nation = ctx
+            .services
+            .get::<NodeBanks>()
+            .nation_of(ctx.services.get(), sites.node[f]);
+        let holder = Giver::Group(i32::from(sites.group[f] == 0));
+        sites.owner[f] = OWNER_PLAYER;
+        sites.set_method(f, 1, -1);
+        let right = Right {
+            holder,
+            kept: true,
+            until: ctx.turn() + 217,
+            free: vec![holder],
+        };
+        ctx.world
+            .get_mut::<Research>()
+            .rights
+            .rows
+            .insert((nation, db.tech(def, 2).unwrap()), right);
+    })?;
+    let ctx = game.0.context();
+    let sites = ctx.world.get::<FacilityTable>();
+    let f = sites.owner.iter().position(|&o| o == OWNER_PLAYER).unwrap();
+    let view = crate::holdings::holdings(ctx, Some(sites.node[f]), true);
+    let rows = view["facilities"].as_array().unwrap();
+    let bakery = rows.iter().find(|r| r["id"] == f).unwrap();
+    let methods = bakery["methods"].as_array().unwrap();
+    let blocked = &methods.iter().find(|r| r["era"] == 2).unwrap()["blocked"];
+    assert_eq!(blocked["kind"], "patentKept");
+    assert_eq!(blocked["weeksLeft"], 216);
+    Ok(())
+}
+
+#[test]
 fn licence_and_policy_choices_include_only_known_goods() -> Result<(), String> {
     use fes_sim::commands::support::{known_good, nodes};
     use fes_sim::world::NodeBanks;
@@ -281,20 +333,32 @@ fn a_road_quote_does_not_promise_a_fixed_completion_date() -> Result<(), String>
 }
 
 #[test]
-fn change_method_is_listed_in_the_native_command_guides() {
+fn method_and_research_commands_are_listed_once_in_both_guides() {
     let csv = include_str!("../commands.csv");
     let links = include_str!("../command-links.ko.tsv");
-    assert_eq!(
-        csv.lines()
-            .filter(|line| line.starts_with("\"ChangeMethod\","))
-            .count(),
-        1
-    );
-    assert_eq!(
-        links
-            .lines()
-            .filter(|line| line.starts_with("ChangeMethod\t"))
-            .count(),
-        1
-    );
+    for command in [
+        "ChangeMethod",
+        "FoundResearchHouse",
+        "RaiseResearchHouse",
+        "StartResearch",
+        "StopResearch",
+        "SellRight",
+        "BuyUse",
+    ] {
+        assert_eq!(
+            csv.lines()
+                .filter(|line| line.split(',').next().unwrap().trim_matches('"') == command)
+                .count(),
+            1,
+            "{command}"
+        );
+        assert_eq!(
+            links
+                .lines()
+                .filter(|line| line.split('\t').next() == Some(command))
+                .count(),
+            1,
+            "{command}"
+        );
+    }
 }

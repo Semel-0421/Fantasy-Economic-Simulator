@@ -13,7 +13,7 @@ async function test(){
     await page.setContent(shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7))
     for (const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g))
       await page.addStyleTag({path:path.join(__dirname,'..',file)})
-    for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css','stalls.css'])await page.addStyleTag({path:path.join(__dirname,file)})
+    for(const file of ['desk.css','atlas7.css','story.css','insights.css','research.css','preferences.css','stalls.css'])await page.addStyleTag({path:path.join(__dirname,file)})
     await page.evaluate(()=>document.fonts.ready)
     const drawn=new Set()
     const checkLayout = async()=>{
@@ -86,8 +86,22 @@ async function test(){
           window.draft=payload
           return {title:'위탁',target:'상품 5',value:payload.value,field:'수량',before:'100'}
         }
+        if(op==='research')return {
+      company:3,cash:'40000000',currency:0,country:'Aurelia',nation:0,turn:40,weeks:52,pay:'20000',points:'150',royalty:25,upkeep:'1450',
+      trades:['tools','animal'],terms:[1,2,4,8].map(years=>({years,extra:years*10})),
+      techs:[
+        {tech:0,trade:0,era:2,finished:-1,open:true,before:[],points:'32000',of:'80000',worth_a_year:'512040',givers:[['State','19500'],[{Group:3},'12500']],opens:['mill']},
+        {tech:1,trade:1,era:2,finished:22,open:false,before:[0],points:'25000',of:'25000',worth_a_year:'40',givers:[],opens:['bakery'],right:{holder:{Group:3},until:312,kept:true}},
+        {tech:2,trade:0,era:3,finished:-1,open:false,before:[0,1],points:'0',of:'50000',worth_a_year:'20000',givers:[],opens:['mill']}
+      ],
+      offers:[{nation:1,country:'Borealis',tech:2,holder:'State',until:415,free:false,cost:'47000'}],
+      levels:[{trade:0,permille:26,best:57,limit:100},{trade:1,permille:0,best:12,limit:35}],
+      houses:[{slot:0,level:2,aim:null},{slot:1,level:1,aim:{Quality:0},paid_weeks:16,years:2,given:'2400',unpaid:0}]
+    }
         if(op==='previewBusiness'){
           window.draft=payload
+          if(['FoundResearchHouse','RaiseResearchHouse','StartResearch','StopResearch','SellRight','BuyUse'].includes(payload.kind))
+            return {...payload,companyFunds:true,cost:'47000',before:'40000000',balance:'39953000'}
           if(payload.kind==='ChangeMethod')return {...payload,cost:'4020',before:'5000',balance:'980',nextChangeWeek:157}
           return {...payload,cost:'0',balance:'100'}
         }
@@ -114,6 +128,7 @@ async function test(){
     },boards)
     for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js','places.js','neighbours.js','shop-talk.js','stalls.js']) await page.addScriptTag({path:path.join(__dirname,file)})
     await page.addScriptTag({path:path.join(__dirname,'company.js')})
+    await page.addScriptTag({path:path.join(__dirname,'research.js')})
     await page.addScriptTag({path:path.join(__dirname,'journey.js')})
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
     await page.addScriptTag({path:path.join(__dirname,'moments.js')})
@@ -469,6 +484,35 @@ async function test(){
       await checkLayout()
       await page.keyboard.press('Escape')
     }
+    await page.click('#research')
+    await page.waitForSelector('#researchAction')
+    assert.match(await page.innerText('#study'),/32,000.*80,000/)
+    assert.match(await page.innerText('#study'),/상회 #3.*12,500/)
+    await page.click('[data-tech="1"]')
+    assert.match(await page.innerText('#study'),/독점/)
+    await page.keyboard.press('Escape')
+    assert(await page.isVisible('#research:focus'))
+    await page.evaluate(()=>window.english=true)
+    await page.click('#research')
+    await page.waitForSelector('#researchAction')
+    assert.doesNotMatch((await page.innerText('#stage')).replaceAll('알더미어',''),/[가-힣]/)
+    const research=async (kind,fields={})=>{
+      await page.selectOption('#researchAction',kind)
+      await preview({kind,...fields})
+    }
+    await research('FoundResearchHouse')
+    await research('RaiseResearchHouse',{slot:0})
+    await page.selectOption('#researchAction','StartResearch')
+    await page.selectOption('#researchYears','8')
+    await preview({kind:'StartResearch',slot:0,tech:0,years:8})
+    await page.selectOption('#researchAim','q0')
+    await preview({kind:'StartResearch',slot:0,trade:0,years:8})
+    await research('StopResearch',{slot:1})
+    await research('SellRight',{nation:0,tech:1})
+    await research('BuyUse',{nation:1,tech:2})
+    await page.evaluate(()=>window.english=false)
+    await page.keyboard.press('Escape')
+    assert(await page.isVisible('#research:focus'))
     await page.click('#offers')
     await preview({kind:'BuyFacility',facility:7,axis:0,price:'9007199254740993'})
     await page.click('#claims')
@@ -517,8 +561,8 @@ async function test(){
       ]
       window.testView.holdings.facilities[1].methods=[
         {era:1,running:true,gain:'800',royaltyPermille:0,cost:null,blocked:null},
-        {era:2,running:false,gain:'4050',royaltyPermille:0,cost:null,blocked:{kind:'noMachines',name:'Mill gear',units:'26',missing:'17'}},
-        {era:3,running:false,gain:'-1003',royaltyPermille:25,cost:'4020',blocked:null},
+        {era:2,running:false,gain:'4050',royaltyPermille:0,cost:null,blocked:{kind:'noMachines',name:'Mill gear',units:'26',missing:'17',available:'9'}},
+        {era:3,running:false,gain:'-1003',royaltyPermille:25,cost:'4020',blocked:null,machines:{name:'Rune gears',units:'26'}},
         {era:4,running:false,gain:'9150',royaltyPermille:0,cost:null,blocked:{kind:'notOpen'}}
       ]
     })
@@ -542,10 +586,11 @@ async function test(){
     assert.match(await methodTerms.innerText(),/선택한 방식\s+-10 골드 3 실버/)
     assert.match(await methodTerms.innerText(),/2\.5%/)
     assert.match(await methodTerms.innerText(),/40 골드 20 실버/)
+    assert.match(await methodTerms.innerText(),/Rune gears · 필요 26개/)
     await checkLayout()
     assert.equal(await page.inputValue('#method'),'3')
     await page.press('#method','ArrowUp')
-    assert.match(await methodTerms.innerText(),/Mill gear · 필요 26개 · 부족 17개/)
+    assert.match(await methodTerms.innerText(),/Mill gear · 필요 26개 · 부족 17개 · 현지 구매 가능 9개/)
     assert(await page.isDisabled('#previewBusiness'))
     await checkLayout()
     await page.selectOption('#method','4')
@@ -570,7 +615,7 @@ async function test(){
       window.testView.settlement.nodeKey='aur_n1_r1_c1_v1'
       window.testView.settlement.places.push({key:'facility:1',kind:'facility',actions:[]})
       window.testView.holdings.facilities[1].key='grain_farm'
-      window.testView.holdings.facilities[1].methods.find(m=>m.era===4).blocked={kind:'patentKept'}
+      window.testView.holdings.facilities[1].methods.find(m=>m.era===4).blocked={kind:'patentKept',weeksLeft:217}
     })
     await page.click('#fac0')
     await page.click('#fac1')
@@ -579,7 +624,7 @@ async function test(){
     assert(await gradesFit(),'the farm counter must leave both grades visible')
     await page.selectOption('#operation','ChangeMethod')
     await page.selectOption('#method','4')
-    assert.match(await methodTerms.innerText(),/다른 상회의 독점 특허/)
+    assert.match(await methodTerms.innerText(),/다른 상회의 독점 특허입니다\. · 217주 남음/)
     assert(await page.isDisabled('#previewBusiness'))
     assert(await gradesFit(),'both grades must remain visible when changing production methods')
     assert(await page.locator('.firmDesk').evaluate(p=>p.scrollHeight<=p.clientHeight+1),

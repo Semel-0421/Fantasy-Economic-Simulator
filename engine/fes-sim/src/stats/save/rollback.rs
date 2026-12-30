@@ -256,6 +256,41 @@ fn a_restore_brings_back_what_a_save_leaves_out_of_the_journal() {
 
 /// The series are neither in the copy nor written by a restore.
 #[cfg(test)]
+fn seed_baskets(world: &mut WorldState, continents: usize) {
+    use crate::stats::aggregate::Scope;
+    use crate::stats::macro_accounts::real::ReferencePrices;
+    use crate::stats::prices::{price_cells, BasketYear, PricePeriod};
+
+    let cells = price_cells(world.get::<crate::economy::MarketStore>()).count();
+    for year in [2, 3] {
+        world.stats_series.references.push(ReferencePrices {
+            year,
+            good_q16: [(0, 1)].into(),
+            rate: vec![1; continents],
+            link: if year == 2 {
+                Default::default()
+            } else {
+                [(Scope::World, (2, 3))].into()
+            },
+        });
+        world.price_evidence.baskets.push(BasketYear {
+            year,
+            period: PricePeriod {
+                year,
+                weeks: crate::clock::WEEKS_PER_YEAR as u32,
+                cells: vec![Default::default(); cells],
+                ..Default::default()
+            },
+            link: if year == 2 {
+                Default::default()
+            } else {
+                [(Scope::World, 10500)].into()
+            },
+        });
+    }
+}
+
+#[cfg(test)]
 #[test]
 fn rollback_leaves_the_series_as_they_are() {
     let mut sim = crate::stats::journal_tests::seeded_fixture();
@@ -291,10 +326,7 @@ fn rollback_leaves_the_series_as_they_are() {
     let continents = world
         .get::<crate::economy::CurrencyState>()
         .continent_count();
-    world.stats_series.reference = crate::stats::macro_accounts::real::ReferencePrices {
-        good_q16: [(0, 1)].into(),
-        rate: vec![1; continents],
-    };
+    seed_baskets(world, continents);
     let mut period = crate::stats::macro_accounts::MacroPeriod {
         year: 9,
         quarter: 1,
@@ -327,7 +359,7 @@ fn rollback_leaves_the_series_as_they_are() {
     let series = world.stats_series.clone();
     assert!(!series.shares.price.is_empty() && series.rates.rate.contains_key(&-1));
     assert!(!series.boundary.current.rows.is_empty() && !series.public_wages.ranges.is_empty());
-    assert!(series.reference.is_set() && series.figures != Default::default());
+    assert!(series.references.len() == 2 && series.figures != Default::default());
     assert!(!series.prices.mean.is_empty() && !series.demand.is_empty());
     let saved = super::save_section(world);
     let rollback = StatsRollback::capture(world);

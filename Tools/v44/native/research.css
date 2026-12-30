@@ -1,0 +1,45 @@
+#desk #stage[data-view=research] {
+  display:grid;grid-template-columns:minmax(0,1.58fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  padding:24px 42px;gap:22px;background:linear-gradient(#31182155,#31182188),url(assets/scenes/ledger-pixel.png) center/cover
+}
+#desk :is(.researchBook,.researchDesk) {
+  min-height:0;padding:24px 30px;overflow:auto;scrollbar-gutter:stable;
+  font:22px/1.24 pixel;color:#462634;font-variant-numeric:tabular-nums
+}
+#desk :is(.researchBook,.researchDesk) :is(h2,h3,p) {margin:0}
+#desk :is(.researchBook,.researchDesk) h2 {font:33px pixel;color:#732f3a}
+#desk :is(.researchBook,.researchDesk) h3 {font:25px pixel;color:#733641}
+#desk .researchBook small {font:20px pixel;color:#63483a}
+#desk .researchBook {display:grid;grid-template-rows:auto minmax(180px,1fr) auto;gap:14px}
+#desk .techTree {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(230px,1fr);gap:16px;overflow:auto}
+#desk .techTree h3 {position:sticky;top:0;background:#4f2836;color:#fff0cc;padding:6px 12px;text-align:center}
+#desk .techTree button {
+  display:grid;grid-template-columns:48px 1fr auto;align-items:center;column-gap:8px;
+  background:#f4deb5;color:#492c31;border:2px solid #b89162;padding:6px 10px;margin:6px 2px;width:calc(100% - 4px);
+  text-align:left;font:21px pixel;cursor:pointer
+}
+#desk .techTree button:is(:hover,[aria-pressed=true]) {background:#ffeebf;border-color:#276259;box-shadow:inset 5px 0 #276259}
+#desk .techTree button:focus-visible {outline:3px solid #732f3a;outline-offset:-4px}
+#desk .techTree img {width:46px;height:46px;grid-row:span 2;image-rendering:pixelated}
+#desk .techTree progress {grid-column:2/-1;width:100%;height:12px;accent-color:#23635e}
+#desk #study {border-top:2px solid #a98462;padding-top:10px;max-height:280px;overflow:auto}
+#desk #study dl {display:grid;grid-template-columns:auto 1fr;gap:4px 24px;margin:6px 0}
+#desk #study dt {color:#6e3a35}
+#desk #study dd {margin:0;overflow-wrap:anywhere}
+#desk .researchDesk {display:flex;flex-direction:column}
+#desk .researchDesk :is(.labTitle,form,h3) {flex:none}
+#desk .researchDesk ul {max-height:128px;overflow:auto;flex:none}
+#desk .researchDesk .qualityLevels {min-height:58px;overflow:auto}
+#desk .researchDesk .qualityLevels thead {position:sticky;top:0}
+#desk .researchDesk .labTitle {word-break:keep-all;display:flex;align-items:center;gap:16px}
+#desk .researchDesk .labTitle img {width:94px;height:94px;object-fit:contain;image-rendering:pixelated}
+#desk .researchDesk ul {padding:5px 0;margin:5px 0;list-style:none;border-block:1px solid #b09172}
+#desk .researchDesk li {padding-block:4px}
+#desk .researchDesk form {width:100%;display:grid;gap:8px;margin:8px 0 12px}
+#desk .researchDesk label {display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px}
+#desk .researchDesk select {width:100%;font:22px pixel;padding:7px;background:#fff1cb;color:#4d2730;border:2px solid #97704d}
+#desk #researchChoices {display:grid;gap:8px}
+#desk .researchDesk table {width:100%;border-collapse:collapse;font:21px pixel;margin-top:8px}
+#desk .researchDesk :is(th,td) {padding:5px 6px;text-align:right;border-bottom:1px solid #ba9b70}
+#desk .researchDesk th:first-child {text-align:left}
+#desk .researchDesk thead {background:#63363c;color:#ffedc5}

@@ -110,6 +110,52 @@ impl Site {
     }
 }
 
+/// Value for a player even while every house is busy. NPCs use the same return.
+pub(crate) fn prospects(
+    world: &WorldState,
+    services: &Services,
+    group: i32,
+    home: i32,
+) -> Vec<i64> {
+    let db = &services.database;
+    if group < 0 || db.techs().is_empty() {
+        return vec![0; db.techs().len()];
+    }
+    let table = world.get::<FacilityTable>();
+    let own: Vec<_> = (0..table.count())
+        .filter(|&f| table.group[f] == group && table.level[f] > 0)
+        .collect();
+    let shares = MethodShares::of(world, services);
+    (0..db.techs().len())
+        .map(|id| node_gain(world, services, home, &own, &shares, id as TechId))
+        .collect()
+}
+
+/// Own workshops in the nation and royalties from the rest.
+fn node_gain(
+    world: &WorldState,
+    services: &Services,
+    home: i32,
+    workshops: &[usize],
+    shares: &MethodShares,
+    tech: TechId,
+) -> i64 {
+    let db = &services.database;
+    let (facilities, banks) = (world.get::<FacilityTable>(), services.get::<NodeBanks>());
+    let nation = |f: usize| banks.nation_of(services.get(), facilities.node[f]);
+    let (mut gain, mut others) = (0i64, shares.value(home, tech));
+    for &f in workshops {
+        let method = db.method_of(&db.facilities[facilities.def_index[f] as usize], tech);
+        let Some(method) = method.filter(|_| nation(f) == home) else {
+            continue;
+        };
+        gain = gain.saturating_add(gain_of_node(world, services, f, tech));
+        others -= usual_week(world, db, f, method);
+    }
+    let a_year = |a_week: i64| a_week.saturating_mul(YEAR);
+    a_year(gain).saturating_add(from_others(a_year(others.max(0)), &db.config.research))
+}
+
 /// An owner who looks for a project.
 struct Owner<'a> {
     world: &'a WorldState,
@@ -238,25 +284,15 @@ impl<'a> Owner<'a> {
         })
     }
 
-    /// The gain of its own workshops in the nation and the royalties of the others there.
     fn a_year(&self, shares: &MethodShares, tech: TechId) -> i64 {
-        let (world, db) = (self.world, &self.services.database);
-        let (facilities, banks) = (
-            world.get::<FacilityTable>(),
-            self.services.get::<NodeBanks>(),
-        );
-        let nation = |f: usize| banks.nation_of(self.services.get(), facilities.node[f]);
-        let (mut gain, mut others) = (0i64, shares.value(self.nation, tech));
-        for &f in &self.workshops {
-            let method = db.method_of(self.def(f), tech);
-            let Some(method) = method.filter(|_| nation(f) == self.nation) else {
-                continue;
-            };
-            gain = gain.saturating_add(gain_of_node(world, self.services, f, tech));
-            others -= usual_week(world, db, f, method);
-        }
-        let a_year = |a_week: i64| a_week.saturating_mul(YEAR);
-        a_year(gain).saturating_add(from_others(a_year(others.max(0)), self.rules()))
+        node_gain(
+            self.world,
+            self.services,
+            self.nation,
+            &self.workshops,
+            shares,
+            tech,
+        )
     }
 
     /// What brings most for a coin, if it is worth it and the owner can pay a year of it, and the

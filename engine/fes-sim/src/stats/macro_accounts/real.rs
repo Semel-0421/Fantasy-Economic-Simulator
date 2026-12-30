@@ -1,4 +1,4 @@
-//! Real GDP by double deflation at the prices of year 2, the year of the CPI's market basket.
+//! Real GDP by double deflation, linked when the CPI basket changes.
 use super::gdp::Production;
 use super::lines::{production_role, ProductionRole};
 use crate::stats::aggregate::{Scope, MAX_SUM_Q16};
@@ -9,13 +9,16 @@ use std::collections::BTreeMap;
 
 pub(crate) const REFERENCE_YEAR: i32 = 2;
 
-/// Set once, at the close of the reference year; a period closed before has no real figures.
+/// Captured at the close of a reference year. Earlier periods keep their original figures.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReferencePrices {
+    pub year: i32,
     /// By graded good: reference coins a unit, raw `Fx`, the world's mean.
     pub good_q16: BTreeMap<i32, i64>,
     /// By continent: reference coins a local coin, raw `Fx`; 0 for a continent without output.
     pub rate: Vec<i64>,
+    /// Old real GDP over new real GDP in this year, absent for scopes starting a series.
+    pub link: BTreeMap<Scope, (i64, i64)>,
 }
 
 /// The value and the quantity a price is the quotient of.
@@ -88,8 +91,10 @@ impl ReferencePrices {
             output.price().unwrap_or(0)
         };
         Self {
+            year: year.year,
             good_q16: good_q16.collect(),
             rate: (0..nodes.continent_count()).map(rate).collect(),
+            link: BTreeMap::new(),
         }
     }
 
@@ -97,21 +102,21 @@ impl ReferencePrices {
         !self.rate.is_empty()
     }
 
-    pub(crate) fn valid_for(&self, goods: i32, continents: usize) -> bool {
-        let shape = if self.is_set() {
-            self.rate.len() == continents
-        } else {
-            self.good_q16.is_empty()
-        };
-        shape
+    pub(crate) fn valid_for(&self, goods: i32, nodes: usize, continents: usize) -> bool {
+        self.is_set()
+            && self.rate.len() == continents
             && self.rate.iter().all(|&rate| rate >= 0)
+            && self
+                .link
+                .iter()
+                .all(|(&scope, &(old, new))| scope.exists(nodes, continents) && old > 0 && new > 0)
             && self
                 .good_q16
                 .iter()
                 .all(|(good, &price)| (0..goods).contains(good) && price > 0)
     }
 
-    /// The scope's year-2 rate, one for the world; none without output that year.
+    /// The scope's reference rate, one for the world; none without output that year.
     fn scope_rate(&self, nodes: &NodeTable, scope: Scope) -> Option<i64> {
         let rate = match scope.continent(nodes) {
             Some(continent) => *self.rate.get(usize::try_from(continent).ok()?)?,
@@ -121,7 +126,7 @@ impl ReferencePrices {
     }
 }
 
-/// Goods with a reference price, at the period's prices and at year 2's, in Q16 of the scope's
+/// Goods with a reference price, at the period's prices and the reference year's, in Q16 of the scope's
 /// coins.
 #[derive(Clone, Copy, Default)]
 struct Revalued {
@@ -168,7 +173,7 @@ pub fn real_goods_output(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Real {
-    /// Q16 of the scope's year-2 coins.
+    /// Q16 of the scope's coins at the start of its linked series.
     pub gdp: i128,
     /// Of gross goods output. Reference prices are the world's means, so below the world the level
     /// holds the scope's relative prices too.
@@ -206,9 +211,16 @@ pub fn real(
         nominal.market_output + nominal.own_account + nominal.government + nominal.construction;
     let made = output.real.checked_add(deflated(made - output.nominal)?)?;
     let used = deflated(nominal.intermediate - inputs.nominal)?.checked_add(inputs.real)?;
-    let gdp = made
-        .checked_sub(used)
-        .filter(|gdp| Real::HELD.contains(gdp))?;
+    let mut gdp = made.checked_sub(used)?;
+    if let Some(&(old, new)) = prices.link.get(&scope) {
+        let (old, new) = (i128::from(old), i128::from(new));
+        // Split off whole multiples so even a large GDP need not fit when multiplied by old.
+        let whole = gdp.checked_div(new)?.checked_mul(old)?;
+        gdp = whole.checked_add(gdp % new * old / new)?;
+    }
+    if !Real::HELD.contains(&gdp) {
+        return None;
+    }
     Some(Real {
         gdp,
         goods_deflator: ratio(output.nominal, output.real)?,

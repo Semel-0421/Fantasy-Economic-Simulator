@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 type Key = (i32, TechId);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Right {
     pub holder: Giver,
     /// Nobody else there may take up what the node opens. Only a group keeps its right.

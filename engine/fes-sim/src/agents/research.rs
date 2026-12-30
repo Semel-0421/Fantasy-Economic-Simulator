@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 mod abroad;
 mod choice;
+pub(crate) use choice::prospects;
 mod houses;
 mod patent;
 mod quality;
@@ -25,8 +26,8 @@ mod royalties;
 mod state;
 mod tree;
 pub use abroad::Offer;
-pub(crate) use houses::{extra_permille, NewHouse, NoHouse};
-pub use houses::{Aim, House, Project, ResearchHouses};
+pub use houses::{extra_permille, Aim, House, Project, ResearchHouses, TERMS};
+pub(crate) use houses::{NewHouse, NoHouse};
 pub(crate) use patent::sell;
 pub use patent::{PatentKept, RightSold};
 pub use quality::QualityLevels;

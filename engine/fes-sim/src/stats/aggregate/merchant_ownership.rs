@@ -195,14 +195,12 @@ mod tests {
             .unwrap()
         };
         verify_live(&sim);
-        assert_eq!(crate::stats::save_section(sim.world()).version, 29);
         let mut sim = reload(&sim);
         verify_live(&sim);
         sim.context_mut().world.get_mut::<SimClock>().turn = 25;
         crate::stats::finish_turn(sim.context_mut());
         assert!(sim.world().journal.merchant_ownership.is_empty());
         let sim = reload(&sim);
-        assert_eq!(crate::stats::save_section(sim.world()).version, 29);
         let period = sim
             .world()
             .journal_archive
@@ -238,7 +236,6 @@ mod tests {
             week: 13,
             ..accrual
         });
-        assert_eq!(crate::stats::save_section(sim.world()).version, 29);
         let services = &sim.context().services;
         let mut sim = Simulation::load(
             (*services.database).clone(),

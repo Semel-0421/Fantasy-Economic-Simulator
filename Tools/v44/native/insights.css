@@ -113,6 +113,16 @@
 #desk .trendGrid i {position:absolute;width:14px;height:14px;background:#fff5bf;border:4px solid var(--ink0);transform:translate(-50%,-50%)}
 #desk .trendGrid i:last-of-type {background:#ffc057;border-color:#79322f}
 #desk .trendGrid small {position:absolute;top:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap}
+#desk .eraLegend {display:flex;gap:24px;flex-wrap:wrap}
+#desk .eraLegend span::before {content:"";display:inline-block;width:32px;margin:0 8px 5px 0;border-top:4px solid var(--ink0)}
+#desk .eraLegend span:last-child::before {border-top:4px dashed var(--ink1)}
+#desk .eraPlot {min-height:158px;gap:28px;margin-right:36px}
+#desk .eraPlot .trendGrid line.output {stroke:var(--ink1);stroke-dasharray:8 5}
+#desk .eraPlot .trendGrid i.workshops {border-color:var(--ink0);background:#fff5bf}
+#desk .eraPlot .trendGrid i.output {width:10px;height:10px;border-radius:50%;background:var(--ink1);border:1px solid #fff5bf}
+#desk .eraStats section:last-child :is(td:last-child,th:last-child) {white-space:normal}
+#desk .eraStats section:last-child :is(td:nth-child(2),th:nth-child(2)) {width:38%}
+#desk .eraStats bdi {display:inline-block;max-width:100%;word-break:keep-all}
 #desk .wheelRow {display:flex;gap:24px;align-items:center;padding:6px 4px}
 #desk .wheelRow strong {display:block;margin:6px 0;font-size:26px;color:#154f49;overflow-wrap:anywhere}
 #desk .wheel {width:156px;aspect-ratio:1;position:relative;flex-shrink:0;border-radius:50%;box-shadow:0 0 0 2px #613747}

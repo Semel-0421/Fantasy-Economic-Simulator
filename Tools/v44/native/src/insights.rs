@@ -4,11 +4,12 @@ use fes_sim::{
     SimContext,
     stats::{
         aggregate::Scope,
+        news::ArticleKind::{EraEntered, NodeFinished, PatentKept, RightSold},
         office::{Period, Table, office_table},
         visibility::EconomicActor,
     },
     views,
-    world::NodeTable,
+    world::{NodeBanks, NodeTable},
 };
 use serde_json::{Value, json};
 
@@ -53,7 +54,11 @@ pub fn view(ctx: &SimContext) -> Value {
     let mut news = Vec::new();
     for issue in views::newspapers(ctx) {
         for a in issue.articles {
-            news.push(json!({"continent":issue.continent,"week":issue.turn+1,"paper":format!("{:?}",issue.paper),"subject":a.subject,"kind":format!("{:?}",a.kind),"tone":a.tone}));
+            let mut article = json!({"continent":issue.continent,"week":issue.turn+1,"paper":format!("{:?}",issue.paper),"subject":a.subject,"kind":format!("{:?}",a.kind),"tone":a.tone});
+            if matches!(a.kind, NodeFinished | EraEntered | PatentKept | RightSold) {
+                article["nation"] = json!(a.nation);
+            }
+            news.push(article);
         }
     }
     let history: Vec<_> = views::chronicle(ctx)
@@ -107,7 +112,7 @@ pub fn macro_reports(ctx: &SimContext) -> Value {
         ("nation", Scope::Nation(nation), Some(nation)),
         ("region", Scope::Region(region), Some(region)),
     ];
-    let reports = scopes
+    let mut reports: Vec<_> = scopes
         .into_iter()
         .filter(|(_, _, node)| node.is_none_or(|id| id >= 0))
         .map(|(kind, scope, node)| {
@@ -130,5 +135,27 @@ pub fn macro_reports(ctx: &SimContext) -> Value {
             json!({"kind":kind,"name":node.map(|id| nodes.name_of(id)),"releases":releases,"calendar":calendar})
         })
         .collect();
+    let last = ctx.services.database.last_era();
+    if last > 1 {
+        let banks = ctx.services.get::<NodeBanks>();
+        let nations: Vec<_> = (0..banks.nation_count(nodes))
+            .map(|n| {
+                let id = banks.nation_node(nodes, n);
+                json!({"name":nodes.name_of(id),"currency":nodes.continent[id as usize]})
+            })
+            .collect();
+        let eras = views::era_statistics(ctx);
+        let royalties: Vec<_> = eras
+            .royalties
+            .iter()
+            .map(|r| {
+                json!({"nation":r.nation,"year":r.year,
+                    "royalties_got":r.royalties_got.to_string(),"royalties_paid":r.royalties_paid.to_string()})
+            })
+            .collect();
+        // World is always the first scope. Fetch annual data only on opening the office.
+        reports[0]["eras"] = json!({"local":banks.nation_of(nodes,purse.node).max(0),"last":last,
+            "nations":nations,"curve":eras.curve,"royalties":royalties});
+    }
     Value::Array(reports)
 }

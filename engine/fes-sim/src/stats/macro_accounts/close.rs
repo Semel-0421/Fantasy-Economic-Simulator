@@ -1,7 +1,7 @@
 //! The figures of a closed period, from the evidence of the same period, for every scope at once.
 use super::gdp::{income, memo, production, Boundary};
 use super::money::{money, published_inflation, quantity_check, real_rates, RealRates};
-use super::real::real;
+use super::real::{real, ReferencePrices};
 use super::{MacroFigures, MacroPeriod};
 use crate::agents::FinanceState;
 use crate::economy::CurrencyState;
@@ -43,6 +43,43 @@ fn rows_by_scope(
     result
 }
 
+impl ReferencePrices {
+    /// Compare both bases on the same annual accounts. The older GDP already includes prior joins.
+    pub(crate) fn linked(
+        year: &ProductionPeriod,
+        paid: &Boundary,
+        nodes: &NodeTable,
+        old: &Self,
+    ) -> Self {
+        let mut next = Self::from_reference_year(year, nodes);
+        for (scope, ScopeRows { made, paid }) in rows_by_scope(nodes, year, paid) {
+            let output = production(&made, &paid, nodes, scope);
+            let gdp = |base| real(&made, &output, base, nodes, scope).map(|r| r.gdp);
+            if let Some((before, after)) = gdp(old).zip(gdp(&next)) {
+                next.link.insert(scope, link_ratio(before, after));
+            }
+        }
+        next
+    }
+}
+
+/// Preserve Q16 amounts when they fit, otherwise cancel common factors first.
+fn link_ratio(mut old: i128, mut new: i128) -> (i64, i64) {
+    if old.max(new) > i128::from(i64::MAX) {
+        let (mut a, mut b) = (old, new);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        old /= a;
+        new /= a;
+        // shortcut: a larger irreducible pair loses low bits, widen the save fields for exact ratios.
+        let shift = old.max(new).ilog2().saturating_sub(62);
+        old = (old >> shift).max(1);
+        new = (new >> shift).max(1);
+    }
+    (old as i64, new as i64)
+}
+
 /// None when a part of the period was not observed, as after a save of an older version.
 pub(super) fn figures(
     ctx: &SimContext,
@@ -64,6 +101,7 @@ pub(super) fn figures(
         return None;
     }
     let mut rows = rows_by_scope(nodes, made, paid);
+    let base = series.reference_for(year);
     let prices = second_year_indices(ctx, nodes, (year, quarter));
     let interest = Interest {
         ctx,
@@ -96,7 +134,7 @@ pub(super) fn figures(
             production: output,
             income: income(&output, &paid, nodes, scope),
             memo: memo(&made, &paid, nodes, scope),
-            real: real(&made, &output, &series.reference, nodes, scope),
+            real: base.and_then(|base| real(&made, &output, base, nodes, scope)),
             money: money(totals, held.weeks, output.gdp(), cpi, issuer),
             rates: interest.rates(scope),
         };
@@ -194,6 +232,14 @@ impl Interest<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_real_links_keep_positive_weights() {
+        let scale = 1_i128 << 95;
+        assert_eq!(link_ratio(3 * scale, 5 * scale), (3, 5));
+        let (old, new) = link_ratio(scale + 1, scale - 1);
+        assert!(old >= new && new > 0);
+    }
 
     /// Ten coins in one week of the quarter are a mean below one coin.
     #[test]

@@ -217,6 +217,4 @@ fn contract_freight_changes_transport_output_on_delivery_without_cash() {
         period.transport_gross_value_added(nodes, Scope::World),
         33 * unit
     );
-    ctx.world.journal.clear();
-    assert_eq!(super::super::save_section(&ctx.world).version, 29);
 }

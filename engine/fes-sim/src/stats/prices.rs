@@ -1,6 +1,5 @@
-//! Weekly price evidence. Neither choice of basket nor a missing-price imputation
-//! is fixed here. Outlet/grade pairs follow the immutable market layout in the save.
-use super::aggregate::QUARTER_HISTORY;
+//! Weekly price evidence. Outlet/grade pairs follow the immutable market layout in the save.
+use super::aggregate::{Scope, QUARTER_HISTORY};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER, WEEKS_PER_YEAR};
 use crate::economy::MarketStore;
 use crate::parallel::ForkJoin;
@@ -117,6 +116,11 @@ pub struct PricePeriod {
 }
 
 impl PricePeriod {
+    pub(super) fn complete_basket(&self) -> bool {
+        self.weeks == WEEKS_PER_YEAR as u32
+            && self.cells.iter().all(|cell| cell.opening_pending >= 0)
+    }
+
     fn add_later(&mut self, later: &Self) {
         self.weeks += later.weeks;
         for (total, next) in self.cells.iter_mut().zip(&later.cells) {
@@ -128,13 +132,21 @@ impl PricePeriod {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BasketYear {
+    pub year: i32,
+    pub period: PricePeriod,
+    /// Index in the previous basket at the join. Missing scopes start at 10,000.
+    pub link: BTreeMap<Scope, i64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PriceEvidence {
     pub current: PricePeriod,
     pub quarters: VecDeque<PricePeriod>,
     pub yearly: VecDeque<PricePeriod>,
     pub first_quarter: Option<PricePeriod>,
-    pub second_year: Option<PricePeriod>,
+    pub baskets: Vec<BasketYear>,
 }
 
 fn opening_demand(previous: Option<&PricePeriod>, index: usize, turn: i32) -> i32 {
@@ -245,17 +257,18 @@ impl PriceEvidence {
             for part in parts {
                 annual.add_later(part);
             }
-            if year == 2
-                && annual.weeks == WEEKS_PER_YEAR as u32
-                && annual.cells.iter().all(|cell| cell.opening_pending >= 0)
-            {
-                self.second_year = Some(annual.clone());
+            if year == 2 && annual.complete_basket() {
+                self.baskets.push(BasketYear {
+                    year,
+                    period: annual.clone(),
+                    link: BTreeMap::new(),
+                });
             }
             super::aggregate::push_year(&mut self.yearly, annual);
         }
     }
 
-    pub(crate) fn valid_for(&self, markets: Option<&MarketStore>) -> bool {
+    pub(crate) fn valid_for(&self, markets: Option<&MarketStore>, continents: usize) -> bool {
         let Some(markets) = markets else {
             return self == &Self::default();
         };
@@ -319,11 +332,29 @@ impl PriceEvidence {
             && self.first_quarter.as_ref().is_none_or(|p| {
                 valid(p, false) && key(p) == (1, 1) && p.weeks == WEEKS_PER_QUARTER as u32
             })
-            && self.second_year.as_ref().is_none_or(|p| {
-                valid(p, true)
-                    && p.year == 2
-                    && p.weeks == WEEKS_PER_YEAR as u32
-                    && p.cells.iter().all(|c| c.opening_pending >= 0)
+            && self.valid_baskets(markets.market_count(), continents, valid)
+    }
+
+    fn valid_baskets(
+        &self,
+        nodes: usize,
+        continents: usize,
+        valid: impl Fn(&PricePeriod, bool) -> bool,
+    ) -> bool {
+        self.baskets
+            .first()
+            .is_none_or(|b| b.year == 2 && b.link.is_empty())
+            && self
+                .baskets
+                .windows(2)
+                .all(|pair| pair[0].year < pair[1].year)
+            && self.baskets.iter().all(|b| {
+                b.year == b.period.year
+                    && valid(&b.period, true)
+                    && b.period.complete_basket()
+                    && b.link
+                        .iter()
+                        .all(|(&scope, &index)| index >= 0 && scope.exists(nodes, continents))
             })
     }
 }

@@ -15,6 +15,7 @@ use fes_sim::agents::local_rule::works::saving_share;
 use fes_sim::agents::local_rule::{keep, LocalRule, LocalRuleSystem};
 use fes_sim::agents::splendour::{figure, Host, Splendour};
 use fes_sim::agents::{BankState, NobleState};
+use fes_sim::stats::Account;
 use fes_sim::testing::run_alone;
 use fes_sim::world::{NodeTable, TileRoads, TileWorks, WorkHolder, WorkKind};
 use fes_sim::Simulation;
@@ -201,6 +202,7 @@ fn the_king_waits_for_his_treasury() {
     king.set_aside(4 * VILLA);
     assert_eq!(king.review(4 * VILLA), 4 * VILLA, "he keeps what he has");
     assert_eq!(king.begun(), None);
+    assert_eq!(king.review(VILLA), VILLA, "no more than he still holds");
     treasury(&mut king, 100_000_000);
     king.set_aside(0);
     assert_eq!(king.review(100_000), 40_000);
@@ -213,6 +215,8 @@ fn the_king_waits_for_his_treasury() {
     copies.saw(Temple, neighbour, MIDDLE, 51);
     treasury(&mut copies, 0);
     assert_eq!(copies.review(100_000), 50_000, "a temple is no show");
+    copies.saw(Villa, neighbour, MIDDLE, 103);
+    assert_eq!(copies.review(100_000), 50_000, "a villa is one");
 }
 
 /// A quarter of what the lord has above his keep is his state's before he saves for a villa; for a
@@ -224,13 +228,23 @@ fn help_for_the_state_comes_first() {
         let aside = manor.review(10_000);
         manor.invest();
         let offers = manor.sim.context().services.get::<BondOffers>();
-        (aside, offers.nobles_state[manor.house as usize])
+        let offered = offers.nobles_state[manor.house as usize];
+        // Who copies others lends at once.
+        let loans = &manor.sim.world().get::<LocalRule>().loans;
+        let own = loans
+            .iter()
+            .filter(|loan| loan.lender == Account::Noble(manor.house));
+        (aside, offered + own.map(|loan| loan.principal).sum::<i64>())
     };
     let of = |mut manor: Manor, lacks| year(&mut manor, lacks);
     assert_eq!(of(Manor::new(EXTRACTOR), 0), (4_000, 0));
     assert_eq!(of(Manor::new(EXTRACTOR), 50_000), (3_000, 2_500));
     assert_eq!(of(Manor::new(EXTRACTOR), 1_000), (3_600, 1_000));
     assert_eq!(of(Manor::taxing(), 50_000), (4_000, 1_500));
+    let mut copies = Manor::new(MATCHER);
+    let village = copies.house_of(VILLAGE);
+    copies.saw(Villa, village, VILLAGE, 51);
+    assert_eq!(of(copies, 50_000), (3_750, 2_500));
     let mut manor = Manor::new(EXTRACTOR);
     manor.set_aside(9_000);
     assert_eq!(year(&mut manor, 50_000), (9_000, 1_000), "nothing back");

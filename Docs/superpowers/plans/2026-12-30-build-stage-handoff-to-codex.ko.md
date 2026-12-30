@@ -19,7 +19,7 @@
 | `2026-12-27-splendour-and-voice.md` | 묶음 A–D, S1–S8 (마지막: `4b604c75`) | 없음 | S9는 맨 끝 |
 | `2026-12-27-building-race.md` | 묶음 A–E, K1–K10 (마지막: `7fc7760b`) | 없음 | K11은 맨 끝 |
 | `2026-12-27-era-change.md` | 묶음 A–D (D: 과제 13–17, `4b0fc0af`) | 없음 | 묶음 E–H |
-| `2026-12-30-npc-company-founding.md` | 문서만 (`fad3e8b8`). 계획 글은 한 번 검토받아 고쳤습니다(12-30) | 묶음 A(CF1–CF6): 12-30에 맡겼고 `claude/upbeat-brown-1057qd`에서 과제마다 커밋 하나로 짓는 중, 검토 전 | CF7–CF27, 묶음 B–F |
+| `2026-12-30-npc-company-founding.md` | 문서만 (`fad3e8b8`). 계획 글은 한 번 검토받아 고쳤습니다(12-30) | 묶음 A(CF1–CF6): 지었고 검토까지 끝났습니다. [PR 154](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/154)에서 PASS, 엔진 검사도 녹색입니다. `rust-port` 위에 옮긴 것이 `claude/npc-founding-moved`이며, A–D를 함께 합류하기로 해서 일부러 합치지 않았습니다. 묶음 B(CF7–CF11)와 A의 작은 수리: `claude/upbeat-brown-1057qd`에서 과제마다 커밋 하나로 짓는 중, 검토 전 | CF12–CF27, 묶음 C–F |
 
 묶음에 어떤 과제가 드는지는 각 계획의 "Packages" 표에 있습니다. 진행 중인 작업은 올라가 있는 브랜치에 있습니다(작업 브랜치는 커밋마다 올림). `git branch -r --sort=-committerdate`와 열려 있는 초안 검토 요청으로 찾습니다.
 
@@ -62,6 +62,7 @@
 
 최신이 위입니다. 날짜, 누가, 무엇을 합쳤거나 정했는지, 무엇이 열려 있는지 적습니다. Claude가 돌아오면 이 절을 읽습니다.
 
+- 12-30, Claude 조정 세션: NPC 회사 설립 A가 검토를 통과했습니다(PR 154, 사소한 지적 네 건은 B와 함께 고칩니다). B를 맡겼습니다. 묶음 C에서는 닫힌 회사의 `heir_of`(계획 C-m)를 빠뜨리지 않아야 합니다.
 - 12-30, Claude 조정 세션: NPC 회사 설립 묶음 A(CF1–CF6)를 맡겼습니다. 커밋은 `claude/upbeat-brown-1057qd`에서 `rust-port`를 병합한 뒤에 놓입니다. 묶음 A–D는 함께 합류하므로 D 전에는 `rust-port`에 들어가지 않습니다.
 - 12-30, Claude 조정 세션: 건축 경쟁 D와 E를 합쳤습니다(`7fc7760b`). 그 계획에서는 K11만 남았습니다. 다음은 NPC 회사 설립 계획 CF1부터이고, 아직 아무도 시작하지 않았습니다.
 - 12-30, Claude 조정 세션: 건축 경쟁 D와 E(K8–K10)를 다 지어 검토 요청 153 하나에 함께 올렸습니다. 합류한 다음은 NPC 회사 설립 계획 CF1부터이고, 아직 아무도 시작하지 않았습니다.

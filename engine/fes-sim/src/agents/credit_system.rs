@@ -340,6 +340,29 @@ pub fn weekly_accrual(
     BondRate::of(world, config, issuer).weekly(face)
 }
 
+/// What bond row `r` asks for this week: the new interest and the instalment.
+fn weekly_dues(world: &WorldState, config: &SimulationConfig, r: usize) -> (i64, i64) {
+    let bonds = world.get::<BondTable>();
+    let face = bonds.face[r];
+    // Unpaid interest bears interest, as with state bonds.
+    let accrued = weekly_accrual(world, config, bonds.issuer[r], face + bonds.interest[r]);
+    let principal = (face / i64::from(config.company_bond_weeks))
+        .max(fes_data::money::LEAST_COMPANY_PRINCIPAL)
+        .min(face.max(0));
+    (accrued, principal)
+}
+
+/// What the bonds of company `group` need this week, with interest it has not paid yet.
+pub(crate) fn due_this_week(world: &WorldState, config: &SimulationConfig, group: i32) -> i64 {
+    let bonds = world.get::<BondTable>();
+    let own = (0..bonds.count()).filter(|&r| bonds.issuer[r] == group);
+    own.map(|r| {
+        let (accrued, principal) = weekly_dues(world, config, r);
+        bonds.interest[r] + accrued + principal
+    })
+    .sum()
+}
+
 /// `agents.credit`. The scratch fields are refreshed at the start of the step that uses them.
 #[derive(Default)]
 pub struct CreditSystem {
@@ -515,17 +538,10 @@ impl Credit<'_> {
     }
 
     fn service_bond(&mut self, r: usize) {
-        let config = &self.db.config;
-        let bonds = self.world.get::<BondTable>();
-        let issuer = bonds.issuer[r];
-        let face = bonds.face[r];
-        // Unpaid interest bears interest, as with state bonds.
-        let accrued = weekly_accrual(self.world, config, issuer, face + bonds.interest[r]);
+        let issuer = self.world.get::<BondTable>().issuer[r];
+        let (accrued, principal) = weekly_dues(self.world, &self.db.config, r);
         let bonds = self.world.get_mut::<BondTable>();
         bonds.interest[r] += accrued;
-        let principal = (face / i64::from(config.company_bond_weeks))
-            .max(fes_data::money::LEAST_COMPANY_PRINCIPAL)
-            .min(face.max(0));
         let due = bonds.interest[r] + principal;
         let funds = self.world.get::<GroupTable>().cash[issuer as usize].max(0);
         let want = due.min(funds);

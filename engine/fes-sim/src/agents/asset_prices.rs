@@ -12,6 +12,7 @@ use super::land::LandState;
 use super::private_banks::fund::fund_bank;
 use super::private_banks::types::share_buyers;
 use super::requests::RequestBoard;
+use super::research::Dues;
 use super::securities::{AssetMarkets, ShareTable, ShortTable, VentureTable};
 use super::share_capital::{facility_debt, listing_room, outstanding, ShareIssuer};
 use super::share_income::{with_income, Holding};
@@ -198,8 +199,8 @@ pub fn facility_upkeep(db: &GameDatabase, facilities: &FacilityTable, f: usize) 
     db.config.facility_upkeep[tier] * i64::from(facilities.level[f])
 }
 
-/// C# `BuyFacilityCommand.WeeklyEarnings`: a week at the nearest prices, less wages, inputs, aids
-/// and upkeep.
+/// C# `BuyFacilityCommand.WeeklyEarnings`: a week at the nearest prices, less wages, inputs, aids,
+/// the royalty and upkeep.
 pub fn weekly_earnings(world: &WorldState, r: Refs, f: usize) -> i64 {
     let config = &r.db.config;
     let facilities = world.get::<FacilityTable>();
@@ -217,8 +218,11 @@ pub fn weekly_earnings(world: &WorldState, r: Refs, f: usize) -> i64 {
         })
         .sum();
     let outputs = worth(r, markets, node, &recipe.outputs);
+    let dues = Dues::of_workshop(world, r, f);
+    let royalty = dues.map_or(0, |dues| dues.on(markets.usual_worth(&recipe.outputs)));
     let week = outputs
         - wages
+        - royalty
         - worth(r, markets, node, &recipe.inputs)
         - worth(r, markets, node, &recipe.aids);
     let level = facilities.level[f];

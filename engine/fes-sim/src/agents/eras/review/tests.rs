@@ -7,6 +7,7 @@ use crate::Simulation;
 use fes_core::QualityGrade;
 use std::sync::Arc;
 
+mod abroad;
 mod way_back;
 
 fn rules() -> EraRules {
@@ -38,7 +39,7 @@ fn a_calculating_owner_changes_when_it_repays_in_eight_years() {
 fn a_thrifty_one_wants_two_years() {
     let pays = |cost| repays(Habit::Thrifty, 1_000, cost, &rules(), 8);
     assert_eq!([104_000, 104_001].map(pays), [true, false]);
-    assert_eq!(Habit::Thrifty.terms().aids, AidUse::Never);
+    assert_eq!(Habit::Thrifty.aids(), AidUse::Never);
 }
 
 #[test]

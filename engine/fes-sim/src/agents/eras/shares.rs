@@ -75,21 +75,12 @@ impl MethodShares {
     fn count(&mut self, world: &WorldState, db: &GameDatabase, f: usize, nation: i32) {
         let facilities = world.get::<FacilityTable>();
         let def = &db.facilities[facilities.def_index[f] as usize];
-        let (runs, scale) = (
-            facilities.method[f],
-            output_scale(facilities.level[f], &db.config),
-        );
-        let usual = &world.get::<MarketStore>().good_usual_price;
-        let worth = |method: &Method| -> i64 {
-            let outputs = db.recipes[method.recipe].outputs.iter();
-            let price = |good: fes_core::GoodId| i64::from(usual[good.0 as usize]);
-            outputs.map(|l| i64::from(l.quantity) * price(l.good)).sum()
-        };
-        for method in &def.methods {
+        let runs = facilities.method[f];
+        for &method in &def.methods {
             if let Some(tech) = db.tech(def, method.era) {
                 let key = (nation, tech);
                 self.used.entry(key).or_default().add(runs >= method.era);
-                *self.value.entry(key).or_default() += scale.mul_int(worth(method));
+                *self.value.entry(key).or_default() += usual_week(world, db, f, method);
             }
         }
         let (Some(trade), Some(newest)) = (db.trade(def), def.methods.last()) else {
@@ -120,6 +111,13 @@ impl MethodShares {
     pub fn value(&self, nation: i32, tech: TechId) -> i64 {
         self.value.get(&(nation, tech)).copied().unwrap_or(0)
     }
+}
+
+/// What workshop `f` would make a week by `method`, at full capacity and usual prices.
+pub(crate) fn usual_week(world: &WorldState, db: &GameDatabase, f: usize, method: Method) -> i64 {
+    let level = world.get::<FacilityTable>().level[f];
+    let outputs = &db.recipes[method.recipe].outputs;
+    output_scale(level, &db.config).mul_int(world.get::<MarketStore>().usual_worth(outputs))
 }
 
 /// The last shares counted and their week. A service: never saved.

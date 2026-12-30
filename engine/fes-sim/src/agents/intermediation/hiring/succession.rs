@@ -36,6 +36,7 @@ use crate::agents::intermediation::{
 use crate::agents::merchants::exits::dormancy::end_dormancy;
 use crate::agents::merchants::exits::estate::inherit_goods;
 use crate::agents::merchants::exits::rank_of;
+use crate::agents::research;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::economy::settlement::exchange::{
@@ -970,6 +971,7 @@ fn mark_closed(ctx: &mut SimContext, group: i32) {
     state.groups.remove(&group);
     state.company_estates.remove(&group);
     assert!(state.record_regime_boundary(group, turn, TaxRegime::Quarterly, TaxRegime::Annual));
+    research::group_ended(&mut ctx.world, group);
 }
 
 /// Drops the losses of earlier openings and the spin-off claims of closed companies: only the

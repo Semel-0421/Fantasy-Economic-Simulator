@@ -210,7 +210,7 @@ fn every_kind_has_a_decided_class() {
     );
     assert_eq!(
         kinds_classed(ReceiptClass::Crown, group),
-        [Interest, Dividend, CrownGrant]
+        [Interest, Dividend, CrownGrant, Royalty]
     );
     assert_eq!(
         kinds_classed(ReceiptClass::Sale, group),

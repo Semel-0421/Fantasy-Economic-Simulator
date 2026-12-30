@@ -1,6 +1,6 @@
 //! What the tests of the era change do to a world by hand.
 use crate::agents::eras::TradeState;
-use crate::agents::research::Research;
+use crate::agents::research::{Purse, Research, RoyaltyYear};
 use crate::agents::{FacilityTable, PurseState};
 use crate::economy::MarketStore;
 use crate::stats::prices::PricePeriod;
@@ -77,6 +77,12 @@ pub fn finish(world: &mut WorldState, nation: i32, tech: TechId) {
     let turn = world.get::<crate::SimClock>().turn;
     let research = world.get_mut::<Research>();
     research.tree.finish(nation, tech, turn);
+}
+
+/// Books what `group` got and paid for rights and research in `year`.
+pub fn book_royalties(world: &mut WorldState, year: i32, group: i32, entry: RoyaltyYear) {
+    let books = &mut world.get_mut::<Research>().rights.books;
+    books.book(year, Purse::Group(group), entry);
 }
 
 /// The index of the whole world, base 10000, of `year` against the basket of `base`.

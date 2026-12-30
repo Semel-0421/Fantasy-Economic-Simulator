@@ -7,21 +7,17 @@ use fes_core::Fx;
 use fes_sim::agents::asset_prices::Refs;
 use fes_sim::agents::credit_system::working_cash_need;
 use fes_sim::agents::demand_forecast::DemandForecastSystem;
-use fes_sim::agents::eras::{MethodReviewSystem, TradeState};
+use fes_sim::agents::eras::TradeState;
 use fes_sim::agents::groups::{
-    group_start_cash, HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL, KIND_COMPANY,
-    KIND_STATE_ENTERPRISE,
+    HABIT_CALCULATING, HABIT_CUSTOMARY, HABIT_FRUGAL, KIND_STATE_ENTERPRISE,
 };
 use fes_sim::agents::income_tax::IncomeTaxSystem;
 use fes_sim::agents::orders::RecipePlan;
-use fes_sim::agents::{
-    BondTable, DemandForecast, FacilityTable, GroupTable, IncomeTaxState, PurseState,
-};
+use fes_sim::agents::{DemandForecast, FacilityTable, GroupTable, IncomeTaxState, PurseState};
 use fes_sim::commands::method::ChangeMethod;
 use fes_sim::economy::mining_rights::{yearly_capacity, MiningRights, METAL_KEYS};
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::Account;
-use fes_sim::testing::run_alone;
 use fes_sim::world::WorldState;
 use fes_sim::{Simulation, System};
 
@@ -42,94 +38,6 @@ impl Place {
             place.set_owner(f, HABIT_CALCULATING, PLENTY);
         }
         place
-    }
-
-    /// Sets what every market asks for a good in any grade.
-    fn ask(&mut self, key: &str, price: i32) {
-        let base = mid(&self.sim, key).base_index();
-        let markets = self.sim.context_mut().world.get_mut::<MarketStore>();
-        let cells = markets.cell_good.iter().zip(&mut markets.price);
-        let of_good = cells.filter(|(&good, _)| fes_core::GoodId(good).base_index() == base);
-        of_good.for_each(|(_, asked)| *asked = price);
-    }
-
-    fn group(&self, f: usize) -> usize {
-        usize::try_from(self.table().group[f]).expect("a group")
-    }
-
-    /// What the owner of a workshop holds above its reserve.
-    fn purse(&self, f: usize) -> i64 {
-        let (groups, g) = (self.sim.world().get::<GroupTable>(), self.group(f));
-        let config = &db(&self.sim).config;
-        groups.cash[g] - group_start_cash(config, groups.kind[g])
-    }
-
-    /// Gives a workshop's owner a habit and exactly `coins` above its reserve.
-    fn set_owner(&mut self, f: usize, habit: u8, coins: i64) {
-        let g = self.group(f);
-        self.sim
-            .context_mut()
-            .world
-            .get_mut::<GroupTable>()
-            .aid_habit[g] = habit;
-        let more = coins - self.purse(f);
-        fund(&mut self.sim, g, more);
-    }
-
-    /// Goes on to the next week in which workshop `f` is due.
-    fn wait_for(&mut self, f: usize) {
-        let turn = self.sim.turn() + 1;
-        let wait = (-(turn + f as i32)).rem_euclid(52);
-        self.set_turn(turn + wait);
-    }
-
-    /// The looks of this week.
-    fn look(&mut self) {
-        run_alone(&mut MethodReviewSystem, self.sim.context_mut()).expect("the looks");
-    }
-
-    /// `look` in the next week workshop `f` is due, and nothing in the world moves.
-    fn look_changes_nothing(&mut self, f: usize, why: &str) {
-        self.wait_for(f);
-        let before = self.sim.save();
-        self.look();
-        assert!(self.sim.save() == before, "{why}");
-    }
-
-    /// `look` in the next week workshop `f` is due; its method and since when.
-    fn look_at(&mut self, f: usize) -> (u8, i32) {
-        self.wait_for(f);
-        self.look();
-        assert_conserved(&self.sim, "after the look");
-        self.method(f)
-    }
-
-    /// Another owner of the nation of the owner of `f`: a company.
-    fn other_company(&self, f: usize) -> usize {
-        let world = self.sim.world();
-        let (groups, float) = (
-            world.get::<GroupTable>(),
-            &world.get::<PurseState>().node_float,
-        );
-        let nation = |g: usize| float[groups.node[g] as usize];
-        let own = self.group(f);
-        let mut others = (0..groups.count()).filter(|&g| g != own);
-        let company = others.find(|&g| groups.kind[g] == KIND_COMPANY && nation(g) == nation(own));
-        company.expect("a company")
-    }
-
-    /// Lets that company put many coins into bonds.
-    fn add_saver(&mut self, f: usize) {
-        let saver = self.other_company(f);
-        fund(&mut self.sim, saver, 10_000_000_000);
-    }
-
-    fn debt(&self, f: usize) -> i64 {
-        let (bonds, issuer) = (self.sim.world().get::<BondTable>(), self.group(f) as i32);
-        let rows = bonds.issuer.iter().zip(&bonds.face);
-        rows.filter(|(&by, _)| by == issuer)
-            .map(|(_, face)| face)
-            .sum()
     }
 
     /// The machines owners asked for in vain at a cell: the week's bid and the forecast's wish.

@@ -307,6 +307,34 @@ fn clear_closed(ctx: &mut SimContext, contracts: bool) {
     crate::agents::buildings::forget_orderers(ctx);
 }
 
+/// The week's company tax, then what else is late.
+fn settle_company_debts(ctx: &mut SimContext) -> Result<(), SimError> {
+    let Some(nodes) = ctx.services.try_get::<NodeTable>() else {
+        return Ok(());
+    };
+    let mut budget = ExchangeBudget::take(&mut ctx.world);
+    let mut conversion = Conversion {
+        budget: &mut budget,
+        fee_rate: ctx.services.database.config.exchange_fee,
+    };
+    let fork = ctx.services.fork_join;
+    let config = &ctx.services.database.config;
+    let tax = ctx.world.timed("finish:company_tax", |world| {
+        settle_weekly_company_tax(world, nodes, &mut conversion, config, fork)
+    });
+    if tax.is_ok() {
+        ctx.world.timed("finish:operating_arrears", |world| {
+            crate::agents::intermediation::arrears::collect_operating_arrears(
+                world,
+                nodes,
+                &mut conversion,
+            )
+        });
+    }
+    budget.put_back(&mut ctx.world);
+    tax
+}
+
 /// Close period statistics after the final dispatch while the clock still names this turn.
 pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
     ctx.timed("finish:consignments", |ctx| {
@@ -333,28 +361,8 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         let retained = crate::agents::intermediation::partnership::closing::pay_retained;
         ctx.timed("finish:retained_companies", retained);
     }
-    if let Some(nodes) = ctx.services.try_get::<NodeTable>().filter(|_| contracts) {
-        let mut budget = ExchangeBudget::take(&mut ctx.world);
-        let mut conversion = Conversion {
-            budget: &mut budget,
-            fee_rate: ctx.services.database.config.exchange_fee,
-        };
-        let fork = ctx.services.fork_join;
-        let config = &ctx.services.database.config;
-        let tax = ctx.world.timed("finish:company_tax", |world| {
-            settle_weekly_company_tax(world, nodes, &mut conversion, config, fork)
-        });
-        if tax.is_ok() {
-            ctx.world.timed("finish:operating_arrears", |world| {
-                crate::agents::intermediation::arrears::collect_operating_arrears(
-                    world,
-                    nodes,
-                    &mut conversion,
-                )
-            });
-        }
-        budget.put_back(&mut ctx.world);
-        tax?;
+    if contracts {
+        settle_company_debts(ctx)?;
     }
     ctx.timed(
         "finish:surplus_levy",
@@ -365,6 +373,8 @@ pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
         ctx.timed("finish:merchant_week", close)?;
     }
     close_public_books(ctx);
+    #[cfg(feature = "testing")]
+    crate::agents::companies::freeze::check(&ctx.world, 0);
     ctx.timed("finish:stats", crate::stats::finish_turn);
     if ctx.events.pending_len() > 0 {
         ctx.timed("finish:dispatch", dispatch_phase)?;

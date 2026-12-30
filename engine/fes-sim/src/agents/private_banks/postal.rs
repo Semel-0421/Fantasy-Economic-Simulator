@@ -2,7 +2,7 @@
 //! N5): the income of the postal bank follows the people and the places its post serves.
 use super::PrivateBanks;
 use crate::agents::columns::{read_list, write_col};
-use crate::agents::companies::is_bankrupt;
+use crate::agents::companies::{is_bankrupt, is_frozen};
 use crate::agents::credit::SecuredBill;
 use crate::agents::facilities::OWNER_BANK;
 use crate::agents::{AgentTable, FacilityTable, GroupTable, PlayerState, PurseState};
@@ -368,7 +368,7 @@ pub(crate) fn charge_collection(
     collected: i64,
 ) {
     let nation = office_nation(world, bill.payable_at);
-    if nation >= 0 {
+    if nation >= 0 && !is_frozen(world, bill.borrower) {
         let post = postal_capital(world, nation);
         let fee = order_fee(config, collected);
         transfer(world, bill.borrower, post, fee, TransferKind::Fee);

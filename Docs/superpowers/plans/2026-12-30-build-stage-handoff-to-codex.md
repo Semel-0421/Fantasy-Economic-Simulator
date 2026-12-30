@@ -19,7 +19,7 @@
 | `2026-12-27-splendour-and-voice.md` | packages A to D, S1 to S8 (last: `4b604c75`) | none | S9 last |
 | `2026-12-27-building-race.md` | packages A to E, K1 to K10 (last: `7fc7760b`) | none | K11 last |
 | `2026-12-27-era-change.md` | packages A to D (D: Tasks 13 to 17, `4b0fc0af`) | none | packages E to H |
-| `2026-12-30-npc-company-founding.md` | documents only (`fad3e8b8`); the plan text is reviewed once and corrected (12-30) | none | CF1 to CF27, packages A to F |
+| `2026-12-30-npc-company-founding.md` | documents only (`fad3e8b8`); the plan text is reviewed once and corrected (12-30) | package A (CF1 to CF6): ordered 12-30, being built on `claude/upbeat-brown-1057qd`, one commit a task, not reviewed | CF7 to CF27, packages B to F |
 
 Which tasks a package holds: the table "Packages" of each plan. Work in flight lies on pushed branches (a work branch is pushed after every commit): `git branch -r --sort=-committerdate` and the open draft pull requests show them.
 
@@ -62,6 +62,7 @@ What the user reserved: publication, new or changed rules and values, long runs,
 
 Newest first: date, who, what was joined or decided, what is open. Claude reads this section when it comes back.
 
+- 12-30, Claude coordinator: NPC founding package A (CF1 to CF6) is ordered. Its commits lie on `claude/upbeat-brown-1057qd` after the merge of `rust-port`; packages A to D join together, so nothing of it goes to `rust-port` before D.
 - 12-30, Claude coordinator: building race D and E joined (`7fc7760b`). Of that plan only K11 is left. Next: the NPC founding plan from CF1; nobody has begun it.
 - 12-30, Claude coordinator: building race D and E (K8 to K10) are built and in one review (pull request 153). Next after their join: the NPC founding plan from CF1; nobody has begun it.
 - 12-30, Claude coordinator: building race C joined (`832c7605`); K8 to K10 are being built.

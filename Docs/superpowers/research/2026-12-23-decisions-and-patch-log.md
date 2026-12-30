@@ -870,6 +870,13 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Balancing]** Measure founding by kind, alone and together, the share of unaffordable projects now taken up, and how much houses can still invest after their works are set aside. Also measure merchant trading cash, household income, bankruptcies, auction proceeds, creditor recovery, member calls, workshop toll debts at seizure, time spent waiting on commitments, and how often the sale limit is reached and what remains. Long-run results are still open.
 - **[For the client's builder]** Group kind 12, `CompanyView` and its `OwnerView`, the events `CompanyFounded`, `CompanyBankrupt` and `CompanyClosed`, and merchant dismissal cause 6.
 
+#### NPC company founding E (2026-12-31 KST)
+
+- Joined CF21 and CF22 at `a8272ba8` after review #158. Engine and web checks passed.
+- If the local founders cannot afford a project, the region's craft guilds may bring together eligible private families of the same nation. Each family contributes once per trade. Try the smallest pool that works, starting with the two families with the most spare cash. The families hold limited stakes. The guild keeps its money, and a later loss of membership leaves the stakes in place.
+- Guild facts report the share of open member workshops held by companies and the largest share held by one owner, in permille. All the player's workshops count under one owner. A merchant guild or a guild with no workshops reports zero.
+- Existing caps and first costs remain. A two-town control checks smaller founding pools. Watch concentration and the availability of family savings during balancing. No parameters changed and no long economy run was made.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

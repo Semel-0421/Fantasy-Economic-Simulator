@@ -513,3 +513,17 @@ Used as they are: `groups.payout_permille` (500), `investment.payback_years` (8)
 | Trading-company partnership holds facilities too | leaving and closing exist | its stakes hang on merchant rows that work for the company; houses and families do not fit; it would change V10 and the quarterly tax |
 | All owners of all kinds in `share_capital` | one table for all owners | the exits design ruled it out for closed stakes (5.2): they have no price and are not traded |
 | An estate row for a bankrupt company, as for merchants (`merchants/exits/estate.rs`) or trading companies (`KIND_COMPANY_ESTATE`) | separates old debts from new business | both hang on merchant rows; a bankrupt company does no new business, so its own row is enough |
+
+## 16. After the approval: what the plan settled
+
+**[Lead 12-30, with the plan]** The rules stand as approved. What this design left to the plan is settled in the table "Decided in this plan" of `Docs/superpowers/plans/2026-12-30-npc-company-founding.md`. The points below narrow a sentence of this design and hold where the two differ.
+
+- **Exchange fee (NC32).** What a sale of the row's own goods withholds from its price includes the exchange fee of that sale, beside commission, storage owed on that shelf and the tax the sale books. The same holds for the fee on a payment it receives from abroad: the recipient pays it out of what comes in.
+- **Input from its own company (NC32).** A waiting facility may buy an input that its company has on a shelf, at the market's price like every purchase. The coins go from the facility to the row in exchange for goods; it is no payout.
+- **Guild dues (NC30, NC32).** A facility of a bankrupt company pays none, and no debt arises.
+- **Tolls in a facility's own name (NC25, NC31).** They do not make the company "behind". They pass to it at the seizure.
+- **Kind (NC2, NC20).** The kind of a company is saved, not worked out from the liabilities (C-b).
+- **Waiting facility (NC11, NC26).** It waits while `has_open_commitments` or an open contract holds (C-k).
+- **Closing for good (NC30).** A facility of a bankrupt company is not closed for good; it goes through the auction (C-l).
+
+The fault in the dividend sum that section 4 names is repaired in the code. The line numbers in this design are those of its older code state; the plan's are current.

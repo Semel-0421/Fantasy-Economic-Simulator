@@ -44,6 +44,16 @@ pub(crate) struct Seller {
     pub share_holder: i32,
 }
 
+impl Seller {
+    pub(crate) fn group(group: i32) -> Self {
+        Self {
+            account: Account::Group(group),
+            bond_holder: group_holder(group),
+            share_holder: group,
+        }
+    }
+}
+
 /// Sells `seller`'s bonds, by the player's path, then its shares, by the forced-sale path, until
 /// `need` coins came in (rule I2a). Returns the coins raised.
 pub(crate) fn sell_holdings(
@@ -67,7 +77,8 @@ pub(crate) fn sell_holdings(
             break;
         }
         let price = share_price(world, r, f as usize);
-        let wanted = ((need - raised + price - 1) / price).min(i64::from(count)) as i32;
+        // Round up a positive shortfall even when a liquidation asks for i64::MAX.
+        let wanted = (1 + (need - raised - 1) / price).min(i64::from(count)) as i32;
         let holder = (seller.share_holder, seller.account);
         raised += sell_shares_of(world, offers, r, turn, f as usize, holder, wanted, 1).coins();
     }
@@ -134,11 +145,7 @@ pub fn sell_for_liquidity(
     let need =
         liquidity_floor(world, &r.db.config, bank) - world.get::<GroupTable>().cash[bank as usize];
     if need > 0 {
-        let seller = Seller {
-            account: Account::Group(bank),
-            bond_holder: group_holder(bank),
-            share_holder: bank,
-        };
+        let seller = Seller::group(bank);
         sell_holdings(world, offers, (r, turn), seller, need);
     }
 }

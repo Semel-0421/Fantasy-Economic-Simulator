@@ -316,6 +316,8 @@ fn a_hired_merchant_goes_home_at_the_next_quarter() {
 #[test]
 fn a_winding_up_company_that_goes_bankrupt_keeps_its_week() {
     let mut firm = Firm::new();
+    // The employee keeps the company on the books until the next quarter.
+    firm.hire();
     firm.lose_workshop();
     let turn = firm.step();
     assert_eq!(firm.stands(), (WindingUp, turn, false));

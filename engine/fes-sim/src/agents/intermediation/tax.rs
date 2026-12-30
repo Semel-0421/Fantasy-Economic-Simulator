@@ -27,9 +27,9 @@ pub(crate) use scope::{
 pub(crate) use severance::settle_severance;
 pub(crate) use undo::LedgerUndo;
 pub(crate) use weekly::{
-    assess_closing_company_tax, assess_continuing_company_tax, defer_tax_fx_fee,
-    pay_company_refund, pay_company_tax, pending_assessment, pending_company_taxpayers,
-    retire_closings, settle_weekly_company_tax,
+    assess_closing_company_tax, assess_continuing_company_tax, assess_final_company_tax,
+    defer_tax_fx_fee, pay_company_refund, pay_company_tax, pending_assessment,
+    pending_company_taxpayers, retire_closings, settle_weekly_company_tax,
 };
 
 use crate::agents::discontent::TaxPart;

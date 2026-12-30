@@ -330,6 +330,12 @@ impl MerchantEstate {
 
     /// What may still come to `from` comes to `to`: claims, borne losses and goods kept for it.
     fn pass_rights(&mut self, from: Account, to: Account) {
+        // A lien on goods still waiting for a shelf is attached by lender when shelved.
+        for held in &mut self.stored {
+            if held.pledged_to == Some(from) {
+                held.pledged_to = Some(to);
+            }
+        }
         for held in self.client.iter_mut().filter(|held| held.owner == from) {
             held.owner = to;
         }
@@ -405,6 +411,10 @@ impl Estates {
 
     pub(crate) fn get_mut(&mut self, row: &i32) -> Option<&mut MerchantEstate> {
         self.by_row.get_mut(row)
+    }
+
+    pub(crate) fn merchant_of(&self, group: i32) -> Option<i32> {
+        self.row_of.get(&group).copied()
     }
 
     fn of_group(&mut self, group: i32) -> Option<&mut MerchantEstate> {
@@ -689,6 +699,14 @@ pub(crate) fn end_debts_to(world: &mut WorldState, row: i32, creditor: Account) 
     }
 }
 
+/// A former owner may still receive the surplus after the claims are paid.
+pub(crate) fn awaits_estate(table: &ContractTable, group: i32) -> bool {
+    let owner = Account::Group(group);
+    table.exits.estates.values().any(|estate| {
+        estate.batches.iter().any(|batch| batch.owner == group) || estate.payees().contains(&owner)
+    })
+}
+
 /// What the estates may still pay or return to an account that ends goes to its heir.
 pub(crate) fn pass_estate_rights(world: &mut WorldState, from: Account, to: Account) {
     let estates = &mut world.get_mut::<ContractTable>().exits.estates;
@@ -745,6 +763,9 @@ pub(crate) fn pay_estates(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
         .filter(|(_, estate)| estate.exists())
         .map(|(&row, _)| row)
         .collect();
+    if open.is_empty() {
+        return;
+    }
     // What each has left that no exchange waits for: too little to be paid out.
     let mut idle = BTreeMap::new();
     for row in open {
@@ -757,7 +778,10 @@ pub(crate) fn pay_estates(ctx: &mut SimContext, budget: &mut ExchangeBudget) {
         }
         put_estate(&mut ctx.world, row, estate);
     }
-    end_idle(&mut ctx.world, &idle);
+    let years = ctx.services.database.config.company.estate_years;
+    let through = i64::from(ctx.turn()) - years * i64::from(crate::clock::WEEKS_PER_YEAR);
+    let kept = crate::agents::companies::estates::pass_on(&mut ctx.world, through);
+    end_idle(&mut ctx.world, &idle, kept);
 }
 
 fn cash_of(world: &WorldState, estate: &MerchantEstate) -> i64 {
@@ -794,7 +818,7 @@ fn shelve(ctx: &mut SimContext, estate: &mut MerchantEstate) {
 }
 
 /// Puts what fits of the goods on the nearest shelf and leaves the rest in them.
-fn shelve_lot(
+pub(crate) fn shelve_lot(
     ctx: &mut SimContext,
     account: (i32, i32),
     goods: &mut StoredGoods,
@@ -834,10 +858,10 @@ fn shelve_lot(
 /// which lives on may pay or return goods to. Two that only owe each other end together. Their open
 /// claims end with them, because their loss is booked, and so does what they still owe for storage.
 /// Coins too few to buy one abroad stay with the group for the row's next batch.
-fn end_idle(world: &mut WorldState, idle: &BTreeMap<i32, i64>) {
+fn end_idle(world: &mut WorldState, idle: &BTreeMap<i32, i64>, mut collects: BTreeSet<Account>) {
     let table = world.get::<ContractTable>();
     let debts = table.partnership.capital_debts.iter();
-    let collects: BTreeSet<Account> = debts.map(|debt| debt.creditor).collect();
+    collects.extend(debts.map(|debt| debt.creditor));
     let live = table.exits.estates.iter().filter(|(_, own)| own.exists());
     let (ending, mut living): (Vec<_>, Vec<_>) = live.partition(|(row, own)| {
         !own.holds_goods()

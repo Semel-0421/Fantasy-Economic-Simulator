@@ -396,14 +396,14 @@ impl System for TreasureSystem {
     }
 }
 
-/// Whether the coins are not spent on living (P-m): fund units, bonds, what goes to the state as a
+/// Whether the coins are not spent on living (P-m): fund units, shares, bonds, what goes to the state as a
 /// loan or gift, and the price of a work: its material, on order too, haul and hands, and what a
 /// farm opens with.
 fn is_saved(paid: &Record) -> bool {
     use TransferKind::*;
     match paid.kind {
         Deposit => matches!(paid.payee, Account::BankFund(_)) || is_order_of_site(paid.payee),
-        BondIssue | BondSale | CrownLoan | CrownGrant => true,
+        ShareIssue | BondIssue | BondSale | CrownLoan | CrownGrant => true,
         SiteGoods | Fee | Construction | Seeding => true,
         _ => false,
     }
@@ -447,6 +447,21 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_house_invests_its_share_issue() {
+        let mut sim = crate::stats::journal_tests::fixture();
+        let world = &mut sim.context_mut().world;
+        let houses = world.get::<NobleState>().cash.len();
+        world.get_mut::<NobleState>().cash[0] = 100;
+        let before = noble_outflow(world, houses);
+        let (from, to) = (Account::Noble(0), Account::Group(0));
+        assert_eq!(
+            transfer(world, from, to, 100, TransferKind::ShareIssue),
+            100
+        );
+        assert_eq!(noble_outflow(world, houses), before);
     }
 
     #[test]

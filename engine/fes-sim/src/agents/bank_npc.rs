@@ -197,15 +197,16 @@ struct SeizedLot {
 }
 
 /// The same loan, tax and evidence entries whether paid from earnings or a rescue.
-pub(crate) fn pay_instalment(
+pub(crate) fn pay_npc_loan(
     world: &mut WorldState,
     config: &SimulationConfig,
     l: usize,
+    amount: i64,
     repaid: &mut NpcRepaid,
 ) -> i64 {
     let loans = world.get::<NpcLoanTable>();
-    let (borrower, due, owed) = (loans.borrower[l], loans.due[l], loans.owed(l));
-    let payment = take_repayment(world, owed, borrower_account(borrower), due);
+    let (borrower, owed) = (loans.borrower[l], loans.owed(l));
+    let payment = take_repayment(world, owed, borrower_account(borrower), amount);
     let paid = payment.balance;
     repaid.add(world, owed.lender.nation(world), paid);
     let books = world.get_mut::<IncomeTaxState>();
@@ -249,7 +250,7 @@ impl Bank<'_> {
         loans.due[l] = loans.balance[l].min(loans.due[l] + loans.weekly_payment[l]);
         let due = loans.due[l];
         top_up(self.world, borrower_account(borrower), due);
-        let paid = pay_instalment(self.world, &self.r.db.config, l, repaid);
+        let paid = pay_npc_loan(self.world, &self.r.db.config, l, due, repaid);
         if merchant {
             self.spent_loans += paid;
         }

@@ -2,11 +2,11 @@
 //! N5): the income of the postal bank follows the people and the places its post serves.
 use super::PrivateBanks;
 use crate::agents::columns::{read_list, write_col};
-use crate::agents::companies::{is_bankrupt, is_frozen};
+use crate::agents::companies::{is_bankrupt, liability, owner_is_bankrupt};
 use crate::agents::credit::SecuredBill;
 use crate::agents::facilities::OWNER_BANK;
 use crate::agents::{AgentTable, FacilityTable, GroupTable, PlayerState, PurseState};
-use crate::context::SimContext;
+use crate::context::{Services, SimContext};
 use crate::economy::HouseholdState;
 use crate::stats::{read_account_code, transfer, write_account_code, Account, TransferKind};
 use crate::world::{Component, WorldState};
@@ -205,9 +205,24 @@ fn units_by_group(world: &WorldState) -> Vec<i64> {
     units
 }
 
-/// Every household and every group that is not bankrupt pays the week's postage to its nation's postal bank, as far as
-/// its coins go (rule N3).
-pub fn collect_postage(world: &mut WorldState, config: &SimulationConfig) {
+/// The post charges the unlimited members of a bankrupt company directly and waives any remainder.
+fn charge(world: &mut WorldState, services: &Services, payer: Account, post: Account, due: i64) {
+    let group = match payer {
+        Account::Group(group) if is_bankrupt(world, group) => group,
+        Account::Facility(f) if owner_is_bankrupt(world, f as usize) => {
+            world.get::<FacilityTable>().group[f as usize]
+        }
+        _ => {
+            transfer(world, payer, post, due, TransferKind::Fee);
+            return;
+        }
+    };
+    liability::pay_from_members(world, services.get(), group, due, post, TransferKind::Fee);
+}
+
+/// Each nation's postal bank collects the week's postage from households and groups (rule N3).
+pub fn collect_postage(world: &mut WorldState, services: &Services) {
+    let config = &services.database.config;
     let nations = world.get::<PrivateBanks>().postal.len();
     let per_1000 = i64::from(config.post_postage_per_1000_people);
     let per_unit = i64::from(config.post_postage_per_unit);
@@ -220,13 +235,13 @@ pub fn collect_postage(world: &mut WorldState, config: &SimulationConfig) {
     let homes = &world.get::<PurseState>().node_float;
     for (group, units) in units_by_group(world).into_iter().enumerate() {
         let nation = homes[seats[group] as usize] as usize;
-        if nation < nations && !is_bankrupt(world, group as i32) {
+        if nation < nations {
             dues.push((nation, Account::Group(group as i32), units * per_unit));
         }
     }
     for (nation, payer, due) in dues.into_iter().filter(|&(_, _, due)| due > 0) {
         let post = postal_capital(world, nation as i32);
-        transfer(world, payer, post, due, TransferKind::Fee);
+        charge(world, services, payer, post, due);
     }
 }
 
@@ -363,21 +378,21 @@ pub(crate) fn call_back_orders(world: &mut WorldState, owner: Account) {
 /// (rule N5). What the issuer did not pay is not the postal bank's to make good.
 pub(crate) fn charge_collection(
     world: &mut WorldState,
-    config: &SimulationConfig,
+    services: &Services,
     bill: SecuredBill,
     collected: i64,
 ) {
     let nation = office_nation(world, bill.payable_at);
-    if nation >= 0 && !is_frozen(world, bill.borrower) {
+    if nation >= 0 {
         let post = postal_capital(world, nation);
-        let fee = order_fee(config, collected);
-        transfer(world, bill.borrower, post, fee, TransferKind::Fee);
+        let fee = order_fee(&services.database.config, collected);
+        charge(world, services, bill.borrower, post, fee);
     }
 }
 
 /// Takes postage and delivers the money orders due.
 pub(super) fn step(ctx: &mut SimContext) {
     let turn = ctx.turn();
-    collect_postage(&mut ctx.world, &ctx.services.database.config);
+    collect_postage(&mut ctx.world, &ctx.services);
     pay_out_orders(&mut ctx.world, turn, |_| true);
 }

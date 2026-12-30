@@ -1,8 +1,15 @@
 //! Companies founded by merchants, houses and families: an ordinary group row and an entry in the
 //! book, which says whose the company is and whether it still works (founding design NC2, NC30).
 //! A company without an entry has no owner and is older than the world in play, or the state's gift.
+mod bonds;
 mod book;
+mod claims;
+mod ends;
+pub(crate) mod estates;
 pub(crate) mod freeze;
+mod goods;
+mod holdings;
+pub(crate) mod liability;
 pub(crate) mod money;
 pub(crate) mod week;
 

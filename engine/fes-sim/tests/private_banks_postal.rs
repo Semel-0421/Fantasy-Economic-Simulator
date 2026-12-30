@@ -68,8 +68,8 @@ fn village_has_a_post_office_but_no_bank_branch() {
 #[test]
 fn postage_follows_population() {
     let mut sim = build_sample(&[]);
-    let config = sim.context().services.database.config.clone();
-    let world = &mut sim.context_mut().world;
+    let ctx = sim.context_mut();
+    let world = &mut ctx.world;
     let places = world.get::<PurseState>().nation_nodes.clone();
     let population = &mut world.get_mut::<HouseholdState>().population;
     population.fill(0);
@@ -82,7 +82,7 @@ fn postage_follows_population() {
     }
     world.get_mut::<HouseholdCash>().cash.fill(100_000_000);
     world.journal.clear();
-    collect_postage(world, &config);
+    collect_postage(world, &ctx.services);
     let postage = [0, 1].map(|nation| {
         let bank = Account::Group(world.get::<PrivateBanks>().postal[nation]);
         let records = world.journal.records().iter();
@@ -95,13 +95,13 @@ fn postage_follows_population() {
 #[test]
 fn postage_is_capped_by_what_the_payer_holds() {
     let mut sim = build_sample(&[]);
-    let config = sim.context().services.database.config.clone();
-    let world = &mut sim.context_mut().world;
+    let ctx = sim.context_mut();
+    let world = &mut ctx.world;
     world.get_mut::<HouseholdCash>().cash.fill(1);
     world.get_mut::<HouseholdState>().population.fill(5_000);
     world.get_mut::<GroupTable>().cash.fill(0);
     world.journal.clear();
-    collect_postage(world, &config);
+    collect_postage(world, &ctx.services);
     let records = world.journal.records();
     assert!(!records.is_empty());
     let one_coin = |r: &fes_sim::stats::Record| r.amount == 1 && r.kind == TransferKind::Fee;
@@ -188,8 +188,8 @@ fn order_fee_is_income_of_the_postal_bank() {
 #[test]
 fn groups_pay_postage_for_what_they_run() {
     let mut sim = build_sample(&[]);
-    let config = sim.context().services.database.config.clone();
-    let world = &mut sim.context_mut().world;
+    let ctx = sim.context_mut();
+    let world = &mut ctx.world;
     let group = world.get::<FacilityTable>().group[0];
     world.get_mut::<GroupTable>().cash[group as usize] = 1_000_000;
     let merchants = &world.get::<AgentTable>().group;
@@ -202,7 +202,7 @@ fn groups_pay_postage_for_what_they_run() {
             world.get_mut::<FacilityTable>().owner[0] = OWNER_BANK;
         }
         world.journal.clear();
-        collect_postage(world, &config);
+        collect_postage(world, &ctx.services);
         let records = world.journal.records().iter();
         let paid = records.filter(|r| r.payer == Account::Group(group));
         assert_eq!(paid.map(|r| r.amount).sum::<i64>(), 100 * units as i64);
@@ -279,5 +279,37 @@ fn bill_payable_at_the_post_is_collected_not_guaranteed() {
         let bills = &ctx.world.get::<BillRoom>().secured;
         let left = bills.iter().find(|bill| bill.id == id);
         assert_eq!(left.map_or(0, |bill| bill.balance), 100 - collected);
+    }
+}
+
+#[test]
+fn a_bankrupt_workshops_collection_fee_falls_on_unlimited_members_only() {
+    use common::companies::{plant, Plant};
+    use fes_sim::agents::companies::CompanyState::Bankrupt;
+    use fes_sim::agents::facilities::OWNER_NPC;
+    use fes_sim::agents::intermediation::partnership::Liability::{Limited, Unlimited};
+    use fes_sim::testing::companies::stand;
+
+    for (liability, fee) in [(Unlimited, 1), (Limited, 0)] {
+        let (mut s, _) = bill_at_the_post(200);
+        let Account::Facility(f) = s.borrower else {
+            unreachable!()
+        };
+        let member = Account::Group(s.buyer);
+        let seat = s.borrower.node(s.sim.world());
+        let company = Plant {
+            members: vec![(member, 100, liability)],
+            ..Plant::default()
+        };
+        let group = plant(&mut s.sim, seat, company);
+        let ctx = s.sim.context_mut();
+        stand(&mut ctx.world, group, (Bankrupt, false));
+        let facilities = ctx.world.get_mut::<FacilityTable>();
+        facilities.owner[f as usize] = OWNER_NPC;
+        facilities.group[f as usize] = group;
+        CreditSystem::default().execute(ctx).unwrap();
+        assert_eq!(s.borrower.spendable(&ctx.world), Some(100));
+        assert_eq!(member.spendable(&ctx.world), Some(120 - fee));
+        assert_eq!(s.bank.spendable(&ctx.world), Some(98 + fee));
     }
 }

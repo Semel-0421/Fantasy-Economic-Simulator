@@ -303,7 +303,9 @@ fn a_wage_worked_for_a_bankrupt_company_is_a_debt() {
 fn a_waiting_facility_pays_no_dividend_and_is_not_seized_or_closed() {
     let mut four = Four::with(0);
     four.fill_shops(RICH);
+    crate::company_bankruptcy::hold_title(&mut four.sim, four.shops[3]);
     four.step();
+    assert!(!four.seized()[3]);
     let got = four.cash().map(|coins| coins > 0);
     assert_eq!(got, [true, true, true, false], "a dividend");
     assert_eq!(
@@ -311,12 +313,9 @@ fn a_waiting_facility_pays_no_dividend_and_is_not_seized_or_closed() {
         [true, false, false, false]
     );
 
+    // Even without an open title, the ordinary bankruptcy pass must leave it alone.
+    let mut four = Four::with(0);
     four.fill_shops(0);
-    let groups = four.groups;
-    let table = four.world().get_mut::<GroupTable>();
-    for group in groups {
-        table.cash[group as usize] = 0;
-    }
     for shop in four.shops {
         go_bankrupt(four.sim.context_mut(), shop);
     }
@@ -351,6 +350,8 @@ fn a_lender_takes_neither_workshop_nor_claim_of_a_bankrupt_company() {
         }
         // The claims are of a week before the bankruptcy.
         set_turn(&mut four.sim, 1);
+        // An open title leaves this facility to the end-of-week company pass once it is free.
+        crate::company_bankruptcy::hold_title(&mut four.sim, four.shops[3]);
         four.step();
         let is_taken = claim == 0;
         assert_eq!(four.seized(), [is_taken, is_taken, is_taken, false]);
@@ -576,6 +577,8 @@ fn a_company_at_the_nation_node_is_no_association_and_no_investor_of_other_towns
 fn a_workshop_of_a_stopped_company_works_on() {
     let mut four = Four::with(0);
     four.fill_shops(RICH);
+    // A titled lot keeps the workshop operating until the company can sell it.
+    crate::company_bankruptcy::hold_title(&mut four.sim, four.shops[3]);
     let (seat, grain) = (four.seat as usize, mid(&four.sim, "grain"));
     shelve(&mut four.sim, seat, grain, 10_000);
     for _ in 0..3 {

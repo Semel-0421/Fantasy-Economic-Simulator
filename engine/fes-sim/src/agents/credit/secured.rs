@@ -758,8 +758,7 @@ pub(crate) fn service_bills(ctx: &mut SimContext) {
         if bill.recourse && ctx.turn() >= bill.due {
             let paid = pay_bill(&mut ctx.world, bill.borrower, bill, bill.balance);
             record_payment(ctx, row, paid);
-            let config = &ctx.services.database.config;
-            postal::charge_collection(&mut ctx.world, config, bill, paid);
+            postal::charge_collection(&mut ctx.world, &ctx.services, bill, paid);
         }
         if ctx.world.get::<BillRoom>().secured[row].balance > 0 {
             settle_collateral(ctx, row);

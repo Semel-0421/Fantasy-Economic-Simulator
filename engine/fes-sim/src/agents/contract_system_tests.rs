@@ -517,3 +517,41 @@ fn a_grain_contract_leaves_the_stock_until_the_next_harvest() {
     let [(kept, share, _), (whole, _, all)] = quantities;
     assert_eq!((kept, whole), (share, all));
 }
+
+#[test]
+fn left_behind_workshop_cannot_sign_as_seller_or_buyer() {
+    use crate::agents::groups::KIND_PRIVATE_ENTERPRISE;
+    use crate::seasons::crops::{Closing, StandingCrops};
+
+    with_signer(1, |s| {
+        let table = s.ctx.world.get::<FacilityTable>();
+        let f = (0..table.count())
+            .find(|&f| {
+                table.owner[f] == OWNER_NPC
+                    && table.group[f] >= 0
+                    && table.level[f] > 0
+                    && !table.recipe_of(s.db(), f).outputs.is_empty()
+            })
+            .unwrap();
+        let node = table.node[f];
+        let good = table.recipe_of(s.db(), f).outputs[0].good.0;
+        // Give this workshop its own group, rich enough to win the buyer's turn.
+        let group = s.ctx.world.get_mut::<GroupTable>().add(
+            KIND_PRIVATE_ENTERPRISE,
+            node,
+            -1,
+            i64::MAX,
+            false,
+        );
+        s.ctx.world.get_mut::<FacilityTable>().group[f] = group;
+        assert_eq!(s.seller_at(node, good), group);
+        assert_eq!(s.buyer_at(node, 1, -1), group);
+
+        s.ctx
+            .world
+            .get_mut::<StandingCrops>()
+            .set_closing(f, Closing::WhenFree);
+        assert_ne!(s.seller_at(node, good), group);
+        assert_ne!(s.buyer_at(node, 1, -1), group);
+    });
+}

@@ -396,14 +396,11 @@ fn stock(ctx: &SimContext) -> Vec<FacilityLot> {
     stock_with(ctx, &lines)
 }
 
-fn eligible_output(
-    facilities: &FacilityTable,
-    lines: &Lines,
-    facility: usize,
-    cell: usize,
-) -> bool {
+fn eligible_output(ctx: &SimContext, lines: &Lines, facility: usize, cell: usize) -> bool {
+    let facilities = ctx.world.get::<FacilityTable>();
     facilities.level[facility] > 0
         && facilities.mode[facility] == MODE_AUTOMATED
+        && !super::closing::is_leaving(&ctx.world, facility)
         && (lines.start[facility]..lines.start[facility + 1])
             .filter(|&line| lines.is_input[line] == 0)
             .any(|line| {
@@ -420,7 +417,7 @@ fn eligible_output(
 fn stock_with(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
     let markets = ctx.world.get::<MarketStore>();
     let facilities = ctx.world.get::<FacilityTable>();
-    let keep = |cell: usize, owner: Account| matches!(owner, Account::Facility(id) if eligible_output(facilities, lines, id as usize, cell));
+    let keep = |cell: usize, owner: Account| matches!(owner, Account::Facility(id) if eligible_output(ctx, lines, id as usize, cell));
     let mut stock = Vec::new();
     let mut origin = (usize::MAX, 0);
     markets.for_each_named_lot(keep, |cell, fill| {
@@ -469,7 +466,7 @@ fn stock_with_reference(ctx: &SimContext, lines: &Lines) -> Vec<FacilityLot> {
             continue;
         };
         let facility = id as usize;
-        if !eligible_output(facilities, lines, facility, cell) {
+        if !eligible_output(ctx, lines, facility, cell) {
             continue;
         }
         let Some(fill) = markets.quote_named_lot(cell, fill.owner, fill.sequence, fill.units)

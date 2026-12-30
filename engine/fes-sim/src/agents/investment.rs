@@ -12,7 +12,7 @@ use super::companies::{founding::Candidates, is_founded, keeps_out, reserve_of};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::eras::founding::{best_start, method_turn, NewWorkshop, Start};
-use super::facilities::closing::is_closing;
+use super::facilities::closing::is_leaving;
 use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE};
 use super::input_store::consign_unused_store;
@@ -490,7 +490,7 @@ impl Investor<'_> {
             }
             if facilities.group[f] != group
                 || facilities.owner[f] != OWNER_NPC
-                || is_closing(self.world, f)
+                || is_leaving(self.world, f)
             {
                 continue;
             }
@@ -543,7 +543,7 @@ impl Investor<'_> {
             let f = f as usize;
             if facilities.repurposable[f] == 0
                 || has_crop(self.world, f)
-                || is_closing(self.world, f)
+                || is_leaving(self.world, f)
                 || facilities.level[f] == 0
                 || facilities.group[f] != group
                 || facilities.owner[f] != OWNER_NPC

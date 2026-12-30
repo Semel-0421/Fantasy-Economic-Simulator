@@ -11,7 +11,7 @@ use crate::economy::fiscal::Fiscal;
 use crate::economy::hoards::{HouseholdHoards, PlayerHoards};
 use crate::economy::{HouseholdCash, MarketStore};
 use crate::scenario::rules::{OpeningBid, OpeningReserve};
-use crate::seasons::crops::StandingCrops;
+use crate::seasons::crops::{Closing, StandingCrops};
 use crate::{SimClock, WorldState};
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -731,6 +731,11 @@ pub(crate) fn set_facility_title(world: &mut WorldState, facility: usize, owner:
             accruals: journal.accruals.len(),
             goods: journal.goods.len(),
         });
+    }
+    if previous != owner && held_by == group {
+        if let Some(crops) = world.try_get_mut::<StandingCrops>() {
+            crops.set_closing(facility, Closing::NotDue);
+        }
     }
     set_facility_group(world, facility, group);
 }

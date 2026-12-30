@@ -4,6 +4,7 @@
 use super::asset_prices::Refs;
 use super::companies::money::pay_company_tax;
 use super::credit::BondOffers;
+use super::eras::{left_behind::mark_due, MethodShares};
 use super::facilities::closing::{
     can_close, close_after_harvest, close_facility, close_harvested, is_closing, wait_for_years_end,
 };
@@ -20,6 +21,7 @@ use super::money_ledger::{merchant_settles_at, state_account};
 use super::nobles::{collect_allotted_tax, collect_tax};
 use super::orders::MerchantTripStats;
 use super::production::upkeep::pay_out;
+use super::production::{lines::Lines, lines_cache::shared_lines};
 use super::requests::RequestBoard;
 use super::research::Research;
 use super::share_capital::Desk;
@@ -167,6 +169,8 @@ impl System for IncomeTaxSystem {
             return Ok(());
         }
         let year = ctx.clock().year() - 1;
+        let review = (ctx.services.database.last_era() > 1)
+            .then(|| (MethodShares::of_week(ctx), shared_lines(ctx)));
         let turn = ctx.turn();
         let mut offers = std::mem::take(ctx.services.get_mut::<BondOffers>());
         let mut t = Taxer {
@@ -177,7 +181,7 @@ impl System for IncomeTaxSystem {
             nodes: ctx.services.get::<NodeTable>(),
             turn,
         };
-        let (households, companies, spent) = t.collect(&mut offers);
+        let (households, companies, spent) = t.collect(&mut offers, review);
         *ctx.services.get_mut::<BondOffers>() = offers;
         // DEC-152: the year's tax on the player's share income, nation by nation.
         let nations = ctx.world.get::<super::BankState>().reserve.len() as i32;
@@ -377,36 +381,16 @@ impl Taxer<'_> {
     }
 
     /// Returns what households and companies paid, and what merchants paid.
-    fn collect(&mut self, offers: &mut BondOffers) -> (i64, i64, i64) {
+    fn collect(
+        &mut self,
+        offers: &mut BondOffers,
+        review: Option<(Arc<MethodShares>, Arc<Lines>)>,
+    ) -> (i64, i64, i64) {
         let books = self.world.get_mut::<IncomeTaxState>();
         books.last_households.fill(0);
         books.last_companies.fill(0);
         let households = self.collect_households();
-        let mut companies = 0i64;
-        let mut reopened_facilities = Vec::new();
-        for f in 0..self.world.get::<FacilityTable>().count() {
-            let facilities = self.world.get::<FacilityTable>();
-            if facilities.owner[f] == OWNER_BANK {
-                continue;
-            }
-            let node = facilities.node[f];
-            let npc = facilities.owner[f] == OWNER_NPC;
-            let money = facilities.cash[f] + self.world.get::<RequestBoard>().escrow_of(f as i32);
-            let profit = self.world.get::<IncomeTaxState>().facility_profit(f, money);
-            let actor = Account::Facility(f as i32);
-            let previous_company = quarterly_taxpayer(self.world, actor, self.turn - 1).is_some();
-            let current_company = quarterly_taxpayer(self.world, actor, self.turn).is_some();
-            match (previous_company, current_company) {
-                (false, false) => {
-                    companies += self.pay(actor, node, profit, npc);
-                    self.close_after_losses(offers, f, profit);
-                }
-                (true, false) => reopened_facilities.push(f),
-                (true, true) => self.close_after_losses(offers, f, profit),
-                // Stage 3 closed the annual facility window on pre-activity cash on entry.
-                (false, true) => (),
-            }
-        }
+        let (mut companies, reopened_facilities) = self.collect_facilities(offers, review);
         let mut spent = 0i64;
         let mut reopened_merchants = Vec::new();
         for a in 0..self.world.get::<AgentTable>().count() {
@@ -447,6 +431,64 @@ impl Taxer<'_> {
             )
         });
         (households, companies, spent)
+    }
+
+    fn collect_facilities(
+        &mut self,
+        offers: &mut BondOffers,
+        review: Option<(Arc<MethodShares>, Arc<Lines>)>,
+    ) -> (i64, Vec<usize>) {
+        let mut losses = Vec::new();
+        let mut companies = 0i64;
+        let mut reopened_facilities = Vec::new();
+        for f in 0..self.world.get::<FacilityTable>().count() {
+            let facilities = self.world.get::<FacilityTable>();
+            if facilities.owner[f] == OWNER_BANK {
+                continue;
+            }
+            let node = facilities.node[f];
+            let npc = facilities.owner[f] == OWNER_NPC;
+            let money = facilities.cash[f] + self.world.get::<RequestBoard>().escrow_of(f as i32);
+            let profit = self.world.get::<IncomeTaxState>().facility_profit(f, money);
+            let actor = Account::Facility(f as i32);
+            let previous_company = quarterly_taxpayer(self.world, actor, self.turn - 1).is_some();
+            let current_company = quarterly_taxpayer(self.world, actor, self.turn).is_some();
+            // Entry settled before activity. An exit reopens its annual book below.
+            if previous_company && !current_company {
+                reopened_facilities.push(f);
+            }
+            if previous_company != current_company {
+                continue;
+            }
+            if !current_company {
+                companies += self.pay(actor, node, profit, npc);
+            }
+            self.close_after_losses(offers, f, profit);
+            let facilities = self.world.get::<FacilityTable>();
+            if review.is_some()
+                && facilities.level[f] > 0
+                && facilities.loss_years[f] >= self.db.config.eras.left_loss_years
+            {
+                losses.push((f, profit));
+            }
+        }
+        let Some((shares, lines)) = review.filter(|_| !losses.is_empty()) else {
+            return (companies, reopened_facilities);
+        };
+        let rows = mark_due(
+            (self.world, self.events),
+            Refs::from(self.services),
+            &shares,
+            &lines,
+            &mut losses,
+            self.turn,
+        );
+        for f in rows {
+            if can_close(self.world, self.nodes, f) {
+                self.close(offers, f);
+            }
+        }
+        (companies, reopened_facilities)
     }
 
     /// Groups pay on what their rights brought in the calendar year just ended, less what they paid
@@ -536,6 +578,10 @@ impl Taxer<'_> {
             }
             return;
         }
+        self.close(offers, f);
+    }
+
+    fn close(&mut self, offers: &mut BondOffers, f: usize) {
         let mut desk = Desk {
             world: self.world,
             events: self.events,

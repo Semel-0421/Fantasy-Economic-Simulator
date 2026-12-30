@@ -432,6 +432,7 @@ impl Opener<'_> {
         (0..facilities.count())
             .find(|&f| {
                 facilities.def_index[f] == def_index
+                    && facilities.level[f] > 0
                     && facilities.group[f] >= 0
                     && float[facilities.node[f] as usize] == nation
                     && facilities.owner[f] == OWNER_NPC

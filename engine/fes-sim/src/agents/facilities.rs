@@ -44,6 +44,8 @@ native_table! {
     }
     since 6 { method: u8 = 1 }
     since 6 { method_turn: i32 = -1 }
+    since 6 { due: i32 = -1 }
+    since 6 { closed: i32 = -1 }
 }
 
 /// What a new facility starts with (the arguments of C# `FacilityTable.Add`).
@@ -146,6 +148,8 @@ impl FacilityTable {
         self.repurposable.push(0);
         self.method.push(new.method);
         self.method_turn.push(new.method_turn);
+        self.due.push(-1);
+        self.closed.push(-1);
         self.count() - 1
     }
 

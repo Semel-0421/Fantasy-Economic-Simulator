@@ -1,5 +1,5 @@
 //! A workshop takes up another method of its type (era change M3 to M5, M7, M8).
-use crate::agents::facilities::closing::is_closing;
+use crate::agents::facilities::closing::is_leaving;
 use crate::agents::facilities::OWNER_BANK;
 use crate::agents::finance::IncomeTaxState;
 use crate::agents::input_store::{consign_unused_store, InputStore};
@@ -285,7 +285,7 @@ pub(crate) fn changes_at(facilities: &FacilityTable, node: i32, turn: i32) -> i3
 /// Whether workshop `f` closes or is seized, or has bills, deliveries or storage fees open.
 fn is_tied_up(world: &WorldState, f: usize) -> bool {
     world.get::<FacilityTable>().owner[f] == OWNER_BANK
-        || is_closing(world, f)
+        || is_leaving(world, f)
         || has_open_commitments(world, f as i32)
         || !world
             .get::<MarketStore>()

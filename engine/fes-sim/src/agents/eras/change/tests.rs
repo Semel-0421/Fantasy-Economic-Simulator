@@ -64,7 +64,11 @@ fn a_workshop_that_pays_keeps_its_profit() {
 fn a_workshop_that_closes_takes_up_nothing() {
     let (mut sim, f) = toolsmith();
     assert!(quote(&sim, f).is_ok());
-    let crops = sim.context_mut().world.get_mut::<StandingCrops>();
-    crops.set_closing(f, Closing::AtYearEnd);
-    assert_eq!(quote(&sim, f), Err(NoChange::Busy));
+    for closing in [Closing::AtYearEnd, Closing::WhenFree] {
+        sim.context_mut()
+            .world
+            .get_mut::<StandingCrops>()
+            .set_closing(f, closing);
+        assert_eq!(quote(&sim, f), Err(NoChange::Busy));
+    }
 }

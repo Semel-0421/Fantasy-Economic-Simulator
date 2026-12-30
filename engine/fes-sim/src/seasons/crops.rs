@@ -105,10 +105,17 @@ pub enum Closing {
     AfterHarvest,
     /// The crop is in, but the facility was not free to close: asked again at the year's end.
     AtYearEnd,
+    /// A non-seasonal workshop can still produce while waiting to settle its obligations.
+    WhenFree,
 }
 
 impl Closing {
-    const ALL: [Self; 3] = [Self::NotDue, Self::AfterHarvest, Self::AtYearEnd];
+    const ALL: [Self; 4] = [
+        Self::NotDue,
+        Self::AfterHarvest,
+        Self::AtYearEnd,
+        Self::WhenFree,
+    ];
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,7 +157,10 @@ impl StandingCrops {
     }
 
     pub fn is_closing(&self, facility: usize) -> bool {
-        self.closing(facility) != Closing::NotDue
+        matches!(
+            self.closing(facility),
+            Closing::AfterHarvest | Closing::AtYearEnd
+        )
     }
 
     pub(crate) fn set_closing(&mut self, facility: usize, closing: Closing) {

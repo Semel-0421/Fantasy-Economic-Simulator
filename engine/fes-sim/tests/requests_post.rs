@@ -959,3 +959,17 @@ fn a_frugal_owner_asks_for_no_aid_unless_mandated() {
         "under a mandate it does"
     );
 }
+
+#[test]
+fn a_left_behind_workshop_posts_no_request() {
+    let mut sim = posting_sample(&[NO_DIVIDENDS]);
+    let (f, _, good, cell) = one_input_facility(&sim);
+    make_short(&mut sim, f, cell);
+    fes_sim::testing::eras::set_closing(
+        &mut sim.context_mut().world,
+        f,
+        fes_sim::seasons::crops::Closing::WhenFree,
+    );
+    sim.step().unwrap();
+    assert!(request_of(&sim, f, good).is_none());
+}

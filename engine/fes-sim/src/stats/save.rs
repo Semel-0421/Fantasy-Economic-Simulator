@@ -588,7 +588,7 @@ fn sections_before_the_series_are_refused() {
     let mut sim = super::journal_tests::fixture();
     let world = &mut sim.context_mut().world;
     let saved = save_section(world);
-    for version in [22, 23, 24, 25, 26] {
+    for version in 22..STATS_VERSION {
         assert_refused(world, version, &saved.bytes);
     }
 }

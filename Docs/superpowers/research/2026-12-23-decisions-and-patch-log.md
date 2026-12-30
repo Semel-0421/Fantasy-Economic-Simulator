@@ -833,6 +833,18 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Balancing] Notes.** A show costs nothing, has no limit and asks for no guild, so it is also a free store for treasure in any city or village. How far a player's show moves the vote in a running world is not measured.
 - **[Finding, not repaired]** The samples of the web client are older than the engine (short selling, travel and 13 of 34 views differ); only the new entries were added by hand. For the client's builder: screens for the two orders `ShowGoods` and `TakeBackTreasure`, a text for `GoodsShown`, the list `views::on_show`.
 
+#### Building race, package C: buildings that serve
+
+- **[Join 12-30] Building race package C (K4 to K7) is in `rust-port` as `832c7605`.** Temples calm a place and keep a chest for the poor; walls keep a part of the tax that discontent would cost; checkpoints take tolls from ways that go around the gates; lords and states choose their next work by payback and character. Reviewed on pull request 152 by Gemini: four findings in the first round (the chest could pay for luxuries; a lord who holds both ends of a road copied himself; the section of the buildings kept its version though its form had changed; one test expected an old version number), all right, repaired, passed in the second round. Engine check: 4693 tests green, slowest part 8 minutes 6 seconds.
+- **[Decision 12-30, builder] Upkeep and limits.** Upkeep of buildings is paid after the roads, the oldest level first, all or nothing, as wages to the place, by the house that holds the place today or by the state for its own. The level limit counts begun and finished levels of all holders and what a state has planned.
+- **[Decision 12-30, builder] The chest.** Its room is counted at base prices, not at today's. It helps the four lower fifths just before the sellers are paid, and pays into orders for necessities. A coin that does not divide goes to the households first (before: the lord).
+- **[Decision 12-30, builder] Back ways.** A back way is taken when it is at most a quarter longer and passes fewer gates there and back. It never enters a watched tile over a border; a site under way watches nothing.
+- **[Decision 12-30, builder] Lists.** Paybacks are compared in whole years, then the cheaper work first (before: exact, the road first). A state plans at most one building a year; a king copies one only if it is the very last work a neighbour state finished. A wall is weighed by the tax of its own place alone.
+- **[Balancing] Notes.** With rising prices the chest covers fewer weeks. In the small sample world no merchant took a back way over a border in 40 weeks at today's tolls, in the large one within 12, so checkpoints earn little there. The weighing of a checkpoint leaves out the discontent it brings. A wall costs 800,000 and needs about 116,000 more tax a year, so only rich and angry cities get one.
+- **[Finding, not repaired]** `HouseholdCash::settle` takes the lower of all spending and the wished necessities for bread, so in a week without bread on the shelf the poorer fifths are charged for a part of the luxuries the rich buy. The rule is older than this package; the chest no longer follows it.
+- **[Not measured]** How often lords and kings build in a running world, and the time of a week: the tests set their state directly.
+- **[For the client's builder]** Work kinds 6 to 10, state project kinds 5 to 7, the loss "building gone", the events of a building finished and lost, the account of the poor chest, the missed tolls of a planned way, gates that stand off the roads.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

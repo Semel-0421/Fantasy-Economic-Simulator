@@ -9,7 +9,16 @@ Nothing in the world reacts to the figure yet.
 1. **In the present data the people of a village show only their treasure.** Village markets carry Low and Mid alone (`market_profiles.csv`, both data sets), and a household asks further up only for goods its own market has a cell for. High and Best luxuries therefore never reach a village's households. The ladder among the villages of a region runs on treasure, and Task S6 (the wish for fine goods) will move little there. No rule was changed. If villages should race, the profile of village markets has to carry fine grades.
 2. **A household has more doors than the plan names.** Besides the shelf near and far and the names there are the orders of its place (brought by a maker, a detailed merchant, an aggregate flow or the player) and a merchant's sale of necessities at the door. All of them count, each where the sale is booked. A house and the king have one door for what they use up, `buy_for_house`; what they buy as treasure fills the treasure.
 3. **An order that a flow brings counts when the flow sets off**, because the sale is booked there. Goods that land later are not counted again.
-4. **Treasure a place orders is not kept, and so shows nothing.** By reading only, no test: a place may order a treasure good like any other, but `treasure::keep` is called only for a sale of the shelf and for the purchases of houses and the king. What an order brings is used up, and as treasure it is no purchase that counts either (S-e). This was so before. Proposal: keep it in the treasure of the households in `count_homes`, or let places order no treasure. Not done, because it changes the world.
+4. **Corrected after a run: treasure a place orders is not used up. It stands for sale on the place's own shelf, in the name of its households.** The first version of this point said "used up"; that was read, not run, and wrong. The run (argen, an order of a place filled by each door, then six more weeks):
+
+   | Door | Units the households bought by the order | In their treasure | Their own on the shelf, after six weeks |
+   |---|---|---|---|
+   | detailed merchant | 20 | 0 | 20 |
+   | aggregate flow | 20 | 0 | 20 |
+   | player | 12 | 0 | 12 |
+   | maker | 30 | 0 | 30 |
+
+   In the maker's case the households also bought 8 units from the shelf in those weeks, and these 8 joined their treasure. No unit was lost or doubled. The households never take their own treasure off a shelf (`withdraw_own_lots`: "its stock falls only by sale"), so it lies there as if they had offered it, until somebody else buys it. It is not in the figure, like all treasure on offer. Nothing was changed.
 
 ## S1. The figure
 

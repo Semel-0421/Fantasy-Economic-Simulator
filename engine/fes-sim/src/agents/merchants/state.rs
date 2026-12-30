@@ -3,6 +3,7 @@
 use super::exits::own_debts::debt_ages;
 use super::job::JobState;
 use super::AgentTable;
+use crate::agents::companies::bankrupt_companies;
 use crate::agents::credit::{Liens, PaidLot};
 use crate::agents::intermediation::carriage::carriages_by_row;
 use crate::agents::requests::RequestBoard;
@@ -97,6 +98,7 @@ impl JobState {
                 })
                 .collect();
         }
+        s.bankrupt = bankrupt_companies(world);
         s.supply_legs = supply_legs(world);
         s.aggregate_origin_ready = world
             .get::<crate::agents::ContractTable>()

@@ -1,6 +1,7 @@
 //! Services company bonds, sells state bonds and funds eligible facilities.
 use super::asset_prices::{facility_upkeep, Refs};
 use super::bond_desk::{allotment, offered, raise, state_buyers, CompanyRooms};
+use super::companies::{is_bankrupt, is_founded, keeps_out};
 use super::credit::{BillRoom, BondOffers, BondTable, CreditStats};
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::finance::event_kind::CREDIT_CRUNCH;
@@ -489,12 +490,14 @@ impl Credit<'_> {
     }
 
     /// C# `ServiceBonds` for company rows: a default restarts the scan. State rows are served by
-    /// `DebtServiceSystem` at the week's start, which also says who is behind.
+    /// `DebtServiceSystem` at the week's start, which also says who is behind. The bonds of a
+    /// founded company stay: its own bankruptcy pays them.
     fn service_bonds(&mut self) {
         let mut r = self.world.get::<BondTable>().count();
         while r > 0 {
             r -= 1;
-            if self.world.get::<BondTable>().issuer[r] >= 0 {
+            let issuer = self.world.get::<BondTable>().issuer[r];
+            if issuer >= 0 && !is_bankrupt(self.world, issuer) {
                 self.service_bond(r);
             }
         }
@@ -502,8 +505,8 @@ impl Credit<'_> {
         while r >= 0 {
             let bonds = self.world.get::<BondTable>();
             let i = r as usize;
-            if bonds.issuer[i] >= 0 && bonds.behind_weeks[i] >= self.db.config.company_default_weeks
-            {
+            let is_late = bonds.behind_weeks[i] >= self.db.config.company_default_weeks;
+            if bonds.issuer[i] >= 0 && is_late && !is_founded(self.world, bonds.issuer[i]) {
                 self.default_company(bonds.issuer[i]);
                 r = self.world.get::<BondTable>().count() as i64;
             }
@@ -725,6 +728,7 @@ fn tops_up(world: &WorldState, f: usize) -> bool {
     group >= 0
         && facilities.owner[f] == OWNER_NPC
         && world.get::<GroupTable>().is_player[group as usize] == 0
+        && !keeps_out(world, group)
 }
 
 /// Facilities per chunk of the working-need survey.

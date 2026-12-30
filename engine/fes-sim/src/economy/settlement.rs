@@ -1,6 +1,6 @@
 use super::markets::{lot_owner_currency, InventoryBasis, LotFill, WholesaleBids};
 use super::{CurrencyState, MarketStore};
-use crate::agents::groups::{business_blocked, KIND_TRADING_COMPANY};
+use crate::agents::groups::{work_blocked, KIND_TRADING_COMPANY};
 use crate::agents::intermediation::agency::{self, ShelfSale};
 use crate::agents::intermediation::tax::{quarterly_taxpayer, TaxAmount};
 use crate::agents::{FacilityTable, GroupTable, PurseState};
@@ -169,7 +169,7 @@ pub(crate) fn quote_with_funds(
     order: MarketOrder,
     funds: i64,
 ) -> Option<MarketOrderQuote> {
-    if business_blocked(&ctx.world, order.buyer) {
+    if work_blocked(&ctx.world, order.buyer) {
         return None;
     }
     quote_funded_order(ctx, order, funds, (false, false))
@@ -181,7 +181,7 @@ pub(crate) fn quote_direct(
     order: MarketOrder,
     funds: i64,
 ) -> Option<MarketOrderQuote> {
-    if business_blocked(&ctx.world, order.buyer) {
+    if work_blocked(&ctx.world, order.buyer) {
         return None;
     }
     quote_funded_order(ctx, order, funds, (false, true))

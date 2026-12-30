@@ -30,7 +30,7 @@ const MERCHANT_BASE: i32 = 1 << 28;
 pub fn entrusts_at(world: &WorldState, group: usize) -> Option<i32> {
     let groups = world.get::<GroupTable>();
     let kind = groups.kind[group];
-    if !group_buys(groups, group)
+    if !group_buys(world, group)
         || matches!(
             kind,
             KIND_STATE_ENTERPRISE | KIND_POSTAL_BANK | KIND_TRADE_BANK

@@ -5,6 +5,7 @@
 //! that hold facilities there, seated in the town or elsewhere, extend or change their own.
 use super::asset_prices::Refs;
 use super::bond_desk::{offered, raise, CompanyRooms};
+use super::companies::{is_founded, keeps_out};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::eras::founding::{best_start, method_turn, NewWorkshop, Start};
@@ -380,6 +381,9 @@ impl Investor<'_> {
 
     /// Carries out the best project of `group` at the node, if it can pay for one.
     fn invest_for(&mut self, group: i32, node: i32, scope: Scope) -> bool {
+        if keeps_out(self.world, group) {
+            return false;
+        }
         let g = group as usize;
         let db = self.db;
         let config = &db.config;
@@ -746,7 +750,8 @@ impl Investor<'_> {
         }
         for &g in &self.sys.groups_at[nation_node as usize] {
             let kind = groups.kind[g as usize];
-            if kind == KIND_COMPANY || kind == KIND_STATE_ENTERPRISE {
+            let is_public = kind == KIND_COMPANY && !is_founded(self.world, g);
+            if is_public || kind == KIND_STATE_ENTERPRISE {
                 best = richer_of(groups, best, g);
             }
         }

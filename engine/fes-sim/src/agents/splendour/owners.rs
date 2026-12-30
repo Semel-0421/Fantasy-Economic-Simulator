@@ -3,6 +3,7 @@
 use super::ladder::has_owner;
 use super::{shows_are_sound, Host, Splendour, MOST};
 use crate::agents::bank_npc::borrower_account;
+use crate::agents::companies::keeps_out;
 use crate::agents::intermediation::tax_books::account_currency;
 use crate::agents::requests::{poster_for_request_id, Poster};
 use crate::agents::{BondTable, GroupTable, NpcLoanTable};
@@ -32,6 +33,7 @@ pub fn owner_budget(cash: i64, year: i64, pace: i32, rules: &SplendourRules) -> 
 /// its debts in time.
 pub fn may_show(world: &WorldState, group: i32) -> bool {
     has_owner(world.get::<GroupTable>(), group)
+        && !keeps_out(world, group)
         && world.get::<Splendour>().year_of(group).is_some()
         && !is_in_arrears(world, group)
 }

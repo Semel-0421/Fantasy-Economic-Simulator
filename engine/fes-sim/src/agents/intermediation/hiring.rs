@@ -9,6 +9,7 @@ use super::partnership::call::{
 };
 use super::partnership::purse::{move_coins, Purpose, WorldPurse};
 use super::{carriage, Debt, DebtKind, Dismissal, DismissalCause, SettlementStatus};
+use crate::agents::companies::is_frozen;
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::{KIND_CARRIER, KIND_TRADING_COMPANY};
 use crate::agents::{AgentTable, ContractTable, GroupTable};
@@ -275,6 +276,7 @@ fn pay(
     converted + pay_from_holders(world, nodes, funding, (debt, due), kind)
 }
 
+/// What is paid of the wage of a row on a carriage; nothing for a bankrupt employer.
 fn pay_current_carriage_wage(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -285,6 +287,9 @@ fn pay_current_carriage_wage(
     let (Some(row), Account::Group(group)) = (debt.row, debt.debtor) else {
         return None;
     };
+    if is_frozen(world, debt.debtor) {
+        return Some(0);
+    }
     let table = world.get::<ContractTable>();
     let carriages = carriages.get(&row);
     #[cfg(feature = "testing")]
@@ -486,13 +491,14 @@ pub(crate) fn run_payroll(
     paid
 }
 
-/// The open wages by debtor, then the oldest first.
+/// The open wages by debtor, then the oldest first. A bankrupt company pays none.
 fn wage_order(world: &WorldState, debts: &[Debt]) -> Vec<usize> {
     let mut order: Vec<_> = debts
         .iter()
         .enumerate()
         .filter(|(_, d)| {
-            d.kind == DebtKind::Wage && d.outstanding > 0 && !owed_on_own_account(world, d)
+            let is_open = d.kind == DebtKind::Wage && d.outstanding > 0;
+            is_open && !owed_on_own_account(world, d) && !is_frozen(world, d.debtor)
         })
         .map(|(i, d)| (d.debtor, d.accrual_turn, d.row, i))
         .collect();

@@ -23,7 +23,7 @@ use super::credit::Liens;
 use super::development::{AidPolicy, SubsidyPolicy, AID_MANDATE, AID_SUBSIDY};
 use super::dispositions::draw_new;
 use super::facilities::OWNER_PLAYER;
-use super::groups::{business_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
+use super::groups::{work_blocked, HABIT_CALCULATING, HABIT_CUSTOMARY};
 use super::intermediation::tax_books::company_period;
 use super::local_rule::toll::unpaid_parts;
 use super::money_ledger::state_excess;
@@ -543,7 +543,7 @@ fn may_work<'a>(
     w: &'a WorldState,
     metal_allowance: &'a std::collections::BTreeMap<usize, i64>,
 ) -> impl Fn(usize) -> bool + 'a {
-    |f| metal_allowance.get(&f) != Some(&0) && !business_blocked(w, Account::Facility(f as i32))
+    |f| metal_allowance.get(&f) != Some(&0) && !work_blocked(w, Account::Facility(f as i32))
 }
 
 /// Books each facility's observations in the production accounts at its node.

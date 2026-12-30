@@ -18,6 +18,7 @@ use fes_data::config::SplendourRules;
 use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTags;
 
+pub mod houses;
 pub mod ladder;
 
 /// The pace of a host who follows nobody.
@@ -120,6 +121,8 @@ pub struct Splendour {
     pub owners: Vec<Row>,
     /// By nation.
     pub player: Vec<Row>,
+    /// By node: what its house paid this week because of a rival. Empty between weeks, not saved.
+    pub(crate) race: Vec<i64>,
 }
 
 impl Splendour {
@@ -129,6 +132,7 @@ impl Splendour {
             places: vec![Row::default(); nodes],
             owners: vec![Row::default(); groups],
             player: vec![Row::default(); nations],
+            race: vec![0; nodes],
         }
     }
 
@@ -194,6 +198,11 @@ pub fn shows(db: &GameDatabase, good: i32) -> bool {
         && luxury_share(&db.config, good) > Fx::ZERO
 }
 
+/// Whether a good shows once, by its purchase. Treasure counts from the stock instead (S-e).
+pub(crate) fn shows_in_use(db: &GameDatabase, good: i32) -> bool {
+    !db.good(GoodId(good)).tags.has(GoodTags::TREASURE) && shows(db, good)
+}
+
 /// What units of a graded good show, of which `share` is luxury.
 pub fn worth(units: i64, base_price: i64, share: Fx, named_permille: i64) -> i64 {
     let coins = i128::from(units) * i128::from(base_price);
@@ -214,7 +223,7 @@ fn nearest(value: i128, parts: i128) -> i64 {
     ((value + parts / 2) / parts).min(i128::from(i64::MAX)) as i64
 }
 
-/// The host uses up what it has bought. Treasure counts from the stock instead (S-e).
+/// The host uses up what it has bought.
 pub fn count(
     world: &mut WorldState,
     db: &GameDatabase,
@@ -223,10 +232,10 @@ pub fn count(
     units: i64,
     named: bool,
 ) {
-    let def = db.good(GoodId(good));
-    if def.tags.has(GoodTags::TREASURE) || !shows(db, good) {
+    if !shows_in_use(db, good) {
         return;
     }
+    let def = db.good(GoodId(good));
     let weight = if named {
         db.config.splendour.named_permille
     } else {
@@ -318,6 +327,7 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
     let is_quarter_end = ctx.clock().is_quarter_end();
     let rules = &ctx.services.database.config.splendour;
     let (books, people) = ctx.world.get2_mut::<Splendour, HouseholdState>();
+    books.race.fill(0);
     for (host, figure) in figures {
         let row = books.row_mut(host);
         row.close_week(figure, rules);

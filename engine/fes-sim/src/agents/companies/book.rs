@@ -1,12 +1,14 @@
 //! The book of founded companies (founding design NC2, NC12, NC18, NC19).
-use crate::agents::groups::{GroupTable, KIND_COMPANY, KIND_MERCHANT_ESTATE, KIND_STOPPED_COMPANY};
+use crate::agents::groups::{
+    GroupTable, KIND_COMPANY, KIND_MERCHANT_ESTATE, KIND_PRIVATE_ENTERPRISE, KIND_STOPPED_COMPANY,
+};
 use crate::agents::intermediation::partnership::{Liability, StakeForm};
 use crate::agents::intermediation::state::{saved_enum, saved_record, Reader, Wire, Writer};
 use crate::agents::{AgentTable, NobleState};
 use crate::stats::Account;
 use crate::world::{Component, WorldState};
 use fes_core::io::IoError;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 saved_enum!(
     /// Kept for life: a partnership whose heirs answer for nothing stays what it was.
@@ -80,6 +82,26 @@ impl Companies {
         let mut own = self.iter().filter(|(_, company)| is_in(company));
         own.next().map(|(group, _)| group)
     }
+
+    /// A purse is a member once and of one company only (NC3). An estate gets what its merchant had,
+    /// which can found again and fail again.
+    fn keeps_purses_apart(&self, groups: &GroupTable) -> bool {
+        let mut purses = BTreeSet::new();
+        self.iter().all(|(group, company)| {
+            let mut holders = company.members.iter().map(|own| own.holder);
+            holders.all(|holder| {
+                let is_estate = kind_of(groups, holder) == Some(KIND_MERCHANT_ESTATE);
+                purses.insert((is_estate.then_some(group), holder))
+            })
+        })
+    }
+}
+
+fn kind_of(groups: &GroupTable, holder: Account) -> Option<u8> {
+    match holder {
+        Account::Group(group) => groups.kind.get(group as usize).copied(),
+        _ => None,
+    }
 }
 
 impl Company {
@@ -89,7 +111,11 @@ impl Company {
             CompanyState::WindingUp | CompanyState::Bankrupt => KIND_STOPPED_COMPANY,
         };
         let row = group as usize;
-        groups.kind.get(row) == Some(&kind) && groups.is_player[row] == 0
+        let is_dated = match self.state {
+            CompanyState::Open => self.since == -1,
+            CompanyState::WindingUp | CompanyState::Bankrupt => self.since >= 0,
+        };
+        is_dated && groups.kind.get(row) == Some(&kind) && groups.is_player[row] == 0
     }
 
     /// Shares are not traded yet, so a joint-stock company is refused.
@@ -105,8 +131,10 @@ impl Member {
             Account::Merchant(row) => (row as usize) < world.get::<AgentTable>().count(),
             Account::Noble(house) => (house as usize) < world.get::<NobleState>().cash.len(),
             Account::Group(group) => {
-                let is_founded = world.get::<Companies>().get(group).is_some();
-                (group as usize) < groups.count() && !is_founded
+                let kind = kind_of(groups, self.holder);
+                kind.is_some_and(|kind| {
+                    kind == KIND_PRIVATE_ENTERPRISE || kind == KIND_MERCHANT_ESTATE
+                }) && groups.is_player[group as usize] == 0
             }
             _ => false,
         };
@@ -117,8 +145,7 @@ impl Member {
     fn may_answer(&self, groups: &GroupTable, kind: CompanyKind) -> bool {
         let is_shielded = match self.holder {
             Account::Noble(_) => true,
-            Account::Group(group) => groups.kind[group as usize] == KIND_MERCHANT_ESTATE,
-            _ => false,
+            holder => kind_of(groups, holder) == Some(KIND_MERCHANT_ESTATE),
         };
         self.liability == Liability::Limited
             || !(is_shielded || kind == CompanyKind::LimitedCompany)
@@ -132,18 +159,15 @@ pub(crate) fn companies_are_sound(world: &WorldState) -> bool {
         return true;
     };
     let is_sound = |(group, company): (i32, &Company)| {
-        let holders = company.members.iter().enumerate();
+        let mut members = company.members.iter();
         company.fits_row(groups, group)
             && company.has_known_form()
-            && holders.clone().all(|(at, own)| {
-                let earlier = &company.members[..at];
-                own.is_sound(world, company.kind)
-                    && earlier.iter().all(|other| other.holder != own.holder)
-            })
+            && members.all(|own| own.is_sound(world, company.kind))
     };
     let mut rows = (0..).zip(&groups.kind);
     rows.all(|(group, &kind)| kind != KIND_STOPPED_COMPANY || book.get(group).is_some())
         && book.iter().all(is_sound)
+        && book.keeps_purses_apart(groups)
 }
 
 impl Component for Companies {

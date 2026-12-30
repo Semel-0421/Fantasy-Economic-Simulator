@@ -297,6 +297,7 @@ const FAILURES: &[(&str, &str)] = &[
     ("credit.bill_weeks,0", "credit weeks must be >= 1."),
     ("credit.state_bond_weeks,0", "credit weeks must be >= 1."),
     ("credit.company_bond_weeks,0", "credit weeks must be >= 1."),
+    ("credit.company_default_weeks,0", "credit weeks must be >= 1."),
     ("merchants.cautious.range_level,Galaxy", "merchants.cautious.range_level 'Galaxy' is not a WorldLevel."),
     ("merchants.peddler.distance_power,3", "merchants.peddler.distance_power must be 0, 1 or 2."),
     ("facility.dividend_buffer_weeks,-1", "facility.dividend_buffer_weeks must be >= 0."),

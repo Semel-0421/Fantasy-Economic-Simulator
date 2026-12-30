@@ -4,7 +4,7 @@
 use super::{bankrupt_companies, is_frozen};
 use crate::agents::FacilityTable;
 use crate::clock::SimClock;
-use crate::stats::{Account, Record, TransferKind};
+use crate::stats::{Account, Journal, Record, TransferKind};
 use crate::world::WorldState;
 use std::collections::BTreeMap;
 
@@ -91,11 +91,27 @@ fn payer_of(kind: TransferKind) -> Payer {
     }
 }
 
-/// Luxury tax the week's sales withheld, by seller.
-fn withheld(world: &WorldState, turn: i32) -> BTreeMap<Account, i64> {
+/// How far into the journal a look went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Looked {
+    records: usize,
+    goods: usize,
+}
+
+impl Looked {
+    pub fn at(journal: &Journal) -> Self {
+        Self {
+            records: journal.records().len(),
+            goods: journal.goods().len(),
+        }
+    }
+}
+
+/// Luxury tax the week's sales withheld from the journal's sale `from` on, by seller.
+fn withheld(world: &WorldState, turn: i32, from: usize) -> BTreeMap<Account, i64> {
     let journal = &world.journal;
     let mut taxes = BTreeMap::new();
-    let goods = journal.goods().iter().enumerate().rev();
+    let goods = journal.goods().iter().enumerate().skip(from).rev();
     for (index, sale) in goods.take_while(|(_, sale)| sale.turn == turn) {
         *taxes.entry(sale.seller).or_default() += journal.withheld_tax(index).unwrap_or(0);
     }
@@ -119,18 +135,19 @@ fn is_on_receipt(before: Option<&Record>, fee: &Record) -> bool {
         && before.is_some_and(|before| (before.payer, before.payee) == (fee.payee, fee.payer))
 }
 
-/// Stops the run at a payment of this turn, from the journal's record `from` on, that a bankrupt
+/// Stops the run at a payment of this turn, after what `from` has looked at, that a bankrupt
 /// company or its workshop may not make. Returns where the next look begins.
-pub(crate) fn check(world: &WorldState, from: usize) -> usize {
-    let records = world.journal.records();
+pub(crate) fn check(world: &WorldState, from: Looked) -> Looked {
+    let looked = Looked::at(&world.journal);
     if !cfg!(feature = "testing") || bankrupt_companies(world).is_empty() {
-        return records.len();
+        return looked;
     }
     let turn = world.get::<SimClock>().turn;
     let week = world.journal.week_records(turn);
-    let first = records.len() - week.len();
-    let mut taxes = withheld(world, turn);
-    for (at, record) in week.iter().enumerate() {
+    let first = looked.records - week.len();
+    let mut taxes = withheld(world, turn, from.goods);
+    let seen = from.records.saturating_sub(first);
+    for (at, record) in week.iter().enumerate().skip(seen) {
         if !is_frozen(world, record.payer) {
             continue;
         }
@@ -151,7 +168,7 @@ pub(crate) fn check(world: &WorldState, from: usize) -> usize {
                 is_workshop || is_on_receipt(at.checked_sub(1).map(|i| &week[i]), record)
             }
         };
-        assert!(first + at < from || may_pay, "a frozen payer: {record:?}");
+        assert!(may_pay, "a frozen payer: {record:?}");
     }
-    records.len()
+    looked
 }

@@ -33,7 +33,13 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.company_bond_weeks = r.int("credit.company_bond_weeks", c.company_bond_weeks)?;
     c.company_default_weeks = r.int("credit.company_default_weeks", c.company_default_weeks)?;
     c.working_weeks = r.int("credit.working_weeks", c.working_weeks)?;
-    if c.bill_weeks < 1 || c.state_bond_weeks < 1 || c.company_bond_weeks < 1 {
+    let weeks = [
+        c.bill_weeks,
+        c.state_bond_weeks,
+        c.company_bond_weeks,
+        c.company_default_weeks,
+    ];
+    if weeks.iter().any(|&weeks| weeks < 1) {
         return Err(bad("config.csv: credit weeks must be >= 1."));
     }
     Ok(())

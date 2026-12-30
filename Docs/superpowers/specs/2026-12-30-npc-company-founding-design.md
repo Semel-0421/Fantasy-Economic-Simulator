@@ -521,6 +521,7 @@ Used as they are: `groups.payout_permille` (500), `investment.payback_years` (8)
 - **Exchange fee (NC32).** What a sale of the row's own goods withholds from its price includes the exchange fee of that sale, beside commission, storage owed on that shelf and the tax the sale books. The same holds for the fee on a payment it receives from abroad: the recipient pays it out of what comes in.
 - **Input from its own company (NC32).** A waiting facility may buy an input that its company has on a shelf, at the market's price like every purchase. The coins go from the facility to the row in exchange for goods; it is no payout.
 - **Guild dues (NC30, NC32).** A facility of a bankrupt company pays none, and no debt arises.
+- **Postage and collection fee (NC11, NC32) [Decision 12-30, user].** What a bankrupt company or its workshop cannot be charged is no debt of the company. The members with unlimited liability pay it in the week it arises, by the shares and the order of NC11, step 6; what they cannot pay is not owed. Where nobody has unlimited liability it is waived.
 - **Tolls in a facility's own name (NC25, NC31).** They do not make the company "behind". They pass to it at the seizure.
 - **Kind (NC2, NC20).** The kind of a company is saved, not worked out from the liabilities (C-b).
 - **Waiting facility (NC11, NC26).** It waits while `has_open_commitments` or an open contract holds (C-k).

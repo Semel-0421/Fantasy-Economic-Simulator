@@ -54,6 +54,7 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (MiningRight, "채굴권 요금", Ordinary),
     (MetalPurchase, "주화용 금속 매입", Ordinary),
     (SiteGoods, "건설 자재 매입", Ordinary),
+    (OwnerConsumption, "소유주 과시 소비", Ordinary),
     (RouteFee, "운송 경로 이용료", Ordinary),
     (MakersPart, "이름난 상품의 생산자 몫", Ordinary),
     (EscortFee, "호위비", Ordinary),

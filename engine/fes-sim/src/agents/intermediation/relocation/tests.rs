@@ -10,6 +10,7 @@ use crate::agents::intermediation::tax::prepare_company_tax_periods;
 use crate::agents::intermediation::{
     tax_books, CarriageTerms, Debt, DebtKind, Escrow, RiskTerms, SettlementStatus,
 };
+use crate::agents::splendour::Splendour;
 use crate::agents::{AgentTable, ContractTable, GroupTable};
 use crate::economy::settlement::exchange::ExchangeBudget;
 use crate::economy::CurrencyState;
@@ -679,6 +680,25 @@ fn a_relocating_company_keeps_its_figures() {
         assert_eq!((account.currency, stake.currency), (currency, currency));
         assert_eq!(balance(world, late), 314 - 3);
     }
+}
+
+/// What a year has cost is held against the coins of the firm, so it is told in the same coin.
+#[test]
+fn the_costs_of_the_year_move_with_the_seat() {
+    let mut fixture = Fixture::with_fee(1, 10_000, Fx::from_permille(10));
+    let journey = fixture.departure(150);
+    let world = &mut fixture.sim.context_mut().world;
+    let source = fixture.source_currency as usize;
+    world.get_mut::<CurrencyState>().exchange_rate[source] = Fx::from_int(2);
+    let firm = journey.company as usize;
+    let books = world.get_mut::<Splendour>();
+    books.costs.resize(firm + 1, [0; 5]);
+    let had = std::mem::replace(&mut books.costs[firm], [1, 10, 20, 0, 40]);
+    assert_eq!(had, [0; 5]);
+    fixture.opening(ARRIVAL);
+    fixture.assert_seat(&journey, fixture.destination);
+    let books = fixture.sim.world().get::<Splendour>();
+    assert_eq!(books.costs[firm], [2, 20, 40, 0, 80]);
 }
 
 /// The exchange lacks coins for two weeks while the row still receives some: every coin packed in

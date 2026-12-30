@@ -28,7 +28,7 @@ use fes_data::SimulationConfig;
 
 const MERCHANT_BASE: i32 = 1 << 28;
 
-fn borrower_account(borrower: i32) -> Account {
+pub(crate) fn borrower_account(borrower: i32) -> Account {
     if borrower >= MERCHANT_BASE {
         Account::Merchant(borrower - MERCHANT_BASE)
     } else {

@@ -183,6 +183,7 @@ fn register_systems(b: &mut SimBuilder) -> Result<(), SimError> {
     b.add_system(Box::new(super::eras::MethodReviewSystem))?;
     b.add_system(Box::new(super::income_tax::IncomeTaxSystem))?;
     b.add_system(Box::new(super::nobles::NobleSystem))?;
+    b.add_system(Box::new(super::splendour::owners::OwnerSystem))?;
     b.add_system(Box::new(super::migration_system::MigrationSystem::default()))?;
     b.add_system(Box::new(
         super::state_projects::StateProjectSystem::default(),

@@ -346,6 +346,8 @@ fn a_lender_takes_neither_workshop_nor_claim_of_a_bankrupt_company() {
             let row = loans.count() - 1;
             loans.overdue_weeks[row] = grace + 5;
         }
+        // The claims are of a week before the bankruptcy.
+        set_turn(&mut four.sim, 1);
         four.step();
         let is_taken = claim == 0;
         assert_eq!(four.seized(), [is_taken, is_taken, is_taken, false]);

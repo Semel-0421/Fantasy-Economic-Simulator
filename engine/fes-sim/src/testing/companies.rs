@@ -1,8 +1,9 @@
 //! Founded companies for tests: nothing in play founds one yet.
-use crate::agents::companies::{Companies, Company, CompanyKind, CompanyState, Member};
+use crate::agents::companies::{freeze, Companies, Company, CompanyKind, CompanyState, Member};
 use crate::agents::groups::{KIND_COMPANY, KIND_STOPPED_COMPANY};
 use crate::agents::intermediation::partnership::StakeForm;
 use crate::agents::GroupTable;
+use crate::stats::{Journal, Record};
 use crate::world::WorldState;
 
 pub fn enter(world: &mut WorldState, group: i32, company: Company) {
@@ -47,4 +48,18 @@ pub fn set_state(world: &mut WorldState, group: i32, state: CompanyState, since:
         CompanyState::Open => KIND_COMPANY,
         CompanyState::WindingUp | CompanyState::Bankrupt => KIND_STOPPED_COMPANY,
     };
+}
+
+/// Looks for payments of this turn that a bankrupt company may not make; panics at one.
+pub fn check_freeze(world: &WorldState, from: usize) -> usize {
+    freeze::check(world, from)
+}
+
+/// Pays by the buffer of a job that has no world, as production and trade do.
+pub fn pay_by_job(world: &mut WorldState, entry: Record) {
+    let mut job = Journal::default();
+    let (mut payer, mut payee) = (entry.amount, 0);
+    let paid = job.transfer_buffered(entry, &mut payer, &mut payee);
+    assert_eq!(paid, entry.amount);
+    world.journal.append(job);
 }

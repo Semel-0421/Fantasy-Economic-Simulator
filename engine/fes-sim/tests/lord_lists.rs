@@ -58,19 +58,19 @@ impl Manor {
         finish(&mut self.sim, work);
     }
 
-    fn own(&self) -> WorkHolder {
+    pub(crate) fn own(&self) -> WorkHolder {
         WorkHolder::House(self.house)
     }
 
     /// The one that holds a place: in East City that is its king.
-    fn house_of(&self, place: &str) -> WorkHolder {
+    pub(crate) fn house_of(&self, place: &str) -> WorkHolder {
         let (ctx, place) = (self.sim.context(), node(&self.sim, place));
         let nodes = ctx.services.get::<NodeTable>();
         WorkHolder::House(ctx.world.get::<NobleState>().house_at(nodes, place))
     }
 
     /// A work of any kind that the house of a place, or a state, finished in week `turn`.
-    fn saw(&mut self, kind: WorkKind, holder: WorkHolder, place: &str, turn: i32) {
+    pub(crate) fn saw(&mut self, kind: WorkKind, holder: WorkHolder, place: &str, turn: i32) {
         let place = node(&self.sim, place);
         let work = level(&self.sim, kind, holder, place);
         let finished_by = turn;

@@ -2,7 +2,7 @@
 //! pays its hands (building race design, BM2 to BM4).
 pub mod orders;
 use super::banks::{pay_from_deposit, BankState};
-use super::buildings::BuildingState;
+use super::buildings::{self, BuildingState};
 use super::development::DevelopmentState;
 use super::local_rule::toll::unpaid_parts;
 use super::local_rule::{above_keep, LocalRule};
@@ -39,25 +39,26 @@ pub struct WorkGivenUp {
 }
 
 /// What a work takes: at the price and weeks it was begun at, or those of today.
-pub fn bill(db: &GameDatabase, work: &Work) -> Bill {
-    let (config, def) = (&db.config, db.buildings.get(work.kind.key()));
-    let (price, weeks) = match (&work.site, work.holder) {
-        (Some(site), _) => (site.price, site.weeks),
-        _ if work.kind.is_building() => (def.price, def.weeks),
-        (None, holder) => {
-            let weeks = match holder {
-                WorkHolder::Player => config.road_build_weeks,
-                _ => config.state_project_weeks,
+pub fn bill(services: &Services, work: &Work) -> Bill {
+    let db = &services.database;
+    let def = db.buildings.get(work.kind.key());
+    let (price, weeks) = match &work.site {
+        Some(site) => (site.price, site.weeks),
+        None => {
+            let weeks = match work.holder {
+                _ if work.kind.is_building() => def.weeks,
+                WorkHolder::Player => db.config.road_build_weeks,
+                _ => db.config.state_project_weeks,
             };
-            (work.kind.price(config, work.tiles.len()), weeks)
+            (buildings::price(services, work), weeks)
         }
     };
     bill_of(db, def, price, weeks)
 }
 
 /// Begins a work that is paid week by week.
-pub fn open_site(world: &mut WorldState, db: &GameDatabase, mut work: Work) {
-    let bill = bill(db, &work);
+pub fn open_site(world: &mut WorldState, services: &Services, mut work: Work) {
+    let bill = bill(services, &work);
     let orderers = world.get::<BuildingState>();
     let is_kept = |id: i32| orderers.orderer(id).is_some();
     work.site = Some(Site {
@@ -140,13 +141,14 @@ impl System for SiteSystem {
         ORDER
     }
 
-    /// By place, then by number; a new site may have the number of one that is gone. Every kind of
-    /// today serves; BB1 puts those before the ones for show.
+    /// What serves before what shows (BB1), then by place and by number; a new site may have the
+    /// number of one that is gone.
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         ctx.world.get_mut::<BuildingState>().wages_week.fill(0);
         let sites = ctx.world.get::<TileWorks>().sites();
         let open = sites.filter(|(_, site)| !site.is_done());
-        let mut order: Vec<(i32, i32)> = open.map(|(work, site)| (work.from, site.id)).collect();
+        let turn_of = |(work, site): (&Work, &Site)| (work.kind.is_for_show(), work.from, site.id);
+        let mut order: Vec<_> = open.map(turn_of).collect();
         order.sort_unstable();
         if order.is_empty() {
             return Ok(());
@@ -154,7 +156,7 @@ impl System for SiteSystem {
         // No toll comes in while the sites buy.
         let unpaid = unpaid_parts(&ctx.world, &ctx.services);
         let mut lacks = Vec::new();
-        order.retain(|&(_, id)| {
+        order.retain(|&(.., id)| {
             let at = site_at(&ctx.world, id);
             let (idle, lacking) = SiteWeek::new(ctx, at, &unpaid).pass();
             let goes_on = idle < ctx.services.database.config.buildings.site_idle_weeks;
@@ -166,7 +168,7 @@ impl System for SiteSystem {
             goes_on
         });
         let pledged = leave_bids(ctx, &unpaid, lacks);
-        for (_, id) in order {
+        for (.., id) in order {
             let at = site_at(&ctx.world, id);
             Desk::new(ctx, at, &unpaid, &pledged).pass();
         }
@@ -311,7 +313,7 @@ impl<'a> SiteWeek<'a> {
         Self {
             place: work.from,
             payer: payer(nodes, work),
-            bill: bill(&ctx.services.database, work),
+            bill: bill(&ctx.services, work),
             world: &mut ctx.world,
             services: &ctx.services,
             nodes,

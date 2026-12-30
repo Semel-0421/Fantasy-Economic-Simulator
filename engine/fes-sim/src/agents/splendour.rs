@@ -1,6 +1,8 @@
-//! `agents.splendour`: how much fine goods and treasure each host shows (splendour design 8.1).
+//! `agents.splendour`: how much fine goods, treasure and buildings each host shows (splendour
+//! design 8.1, building race design BK5).
 //! What was bought counts in full in its week and then fades; a quarter closes on the mean of its
 //! weeks.
+use super::buildings::show;
 use super::cargo::CargoTable;
 use super::columns::{read_col, read_list, write_col, Elem};
 use super::groups::GroupTable;
@@ -232,7 +234,7 @@ pub fn faded(stock: i64, weeks: i64) -> i64 {
 }
 
 /// 0 where there is nothing to divide by.
-fn nearest(value: i128, parts: i128) -> i64 {
+pub(crate) fn nearest(value: i128, parts: i128) -> i64 {
     if parts <= 0 {
         return 0;
     }
@@ -297,6 +299,10 @@ pub(crate) fn record_shown_goods(
 
 /// What the host shows now; of a place, all its households together.
 pub fn figure(world: &WorldState, services: &Services, host: Host) -> i64 {
+    figure_of_goods(world, services, host) + show::shown(world, services, host)
+}
+
+fn figure_of_goods(world: &WorldState, services: &Services, host: Host) -> i64 {
     let row = world.get::<Splendour>().row(host);
     row.used + row.lasting + treasure_part(world, services, host)
 }
@@ -368,11 +374,13 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
         return;
     };
     books.fit(groups);
-    let hosts: Vec<Host> = ctx.world.get::<Splendour>().hosts().collect();
-    let figures = hosts.into_iter();
-    let figures: Vec<_> = figures
-        .map(|host| (host, figure(&ctx.world, &ctx.services, host)))
-        .collect();
+    let (world, services) = (&ctx.world, &ctx.services);
+    let built = show::by_host(world, services);
+    let figure = |host| {
+        let built = built.get(&host).copied().unwrap_or(0);
+        (host, figure_of_goods(world, services, host) + built)
+    };
+    let figures: Vec<_> = world.get::<Splendour>().hosts().map(figure).collect();
     let is_quarter_end = ctx.clock().is_quarter_end();
     let rules = &ctx.services.database.config.splendour;
     let (books, people) = ctx.world.get2_mut::<Splendour, HouseholdState>();

@@ -3,7 +3,7 @@
 //! Where the tiles hold the roads a stretch takes the place of a route (tile territory, spec 7.3).
 //! The buildings of the places are kept after them (building race design BM5).
 use super::banks::BankState;
-use super::buildings::{upkeep_week, BuildingFinished, BuildingLost, BuildingState};
+use super::buildings::{price, upkeep_week, BuildingFinished, BuildingLost, BuildingState};
 use super::player::PlayerState;
 use super::NobleState;
 use crate::agents::banks::pay_from_deposit;
@@ -187,7 +187,7 @@ impl Keeper<'_> {
         let work = self.world.get::<TileWorks>().get(at);
         let (place, holder) = (work.from, work.holder);
         let db = &self.services.database;
-        let price = db.buildings.get(work.kind.key()).price;
+        let price = price(self.services, work);
         let coins = upkeep_week(price, db.config.buildings.building_upkeep_permille);
         let is_paid = match holder {
             WorkHolder::House(_) => {

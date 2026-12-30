@@ -314,5 +314,5 @@ fn begin(ctx: &mut SimContext, house: i32, work: LocalWork) {
             ground.work(kind, vec![tile], holder, (seat, seat), due)
         }
     };
-    open_site(&mut ctx.world, &db, work);
+    open_site(&mut ctx.world, &ctx.services, work);
 }

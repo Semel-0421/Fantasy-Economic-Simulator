@@ -647,7 +647,7 @@ fn a_number_in_the_books_is_not_given_again() {
     };
     let begin = |yard: &mut Yard| {
         let ctx = yard.sim.context_mut();
-        open_site(&mut ctx.world, &ctx.services.database, work.clone());
+        open_site(&mut ctx.world, &ctx.services, work.clone());
         yard.goods().last().unwrap().0
     };
     assert_eq!(yard.site().id, 0);

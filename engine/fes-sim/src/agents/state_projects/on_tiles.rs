@@ -156,7 +156,7 @@ impl Planner<'_> {
         let ends = (p.node, if p.to < 0 { p.node } else { p.to });
         let holder = WorkHolder::Nation(p.nation);
         let work = ground.work(kind, p.tiles.clone(), holder, ends, finished_by);
-        open_site(self.world, self.db, work);
+        open_site(self.world, self.services, work);
     }
 
     /// The week a begun project was built; `None` before that.

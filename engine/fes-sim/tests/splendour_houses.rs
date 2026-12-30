@@ -356,7 +356,7 @@ fn what_was_promised_to_a_site_is_left_alone() {
         let mut manor = Manor::new(EXTRACTOR);
         let work = manor.paving(WorkHolder::House(manor.house), manor.place, &WAY, 0);
         let ctx = manor.sim.context_mut();
-        open_site(&mut ctx.world, &ctx.services.database, work);
+        open_site(&mut ctx.world, &ctx.services, work);
         let promised = manor.promised();
         assert!(promised > 0);
         manor.set_aside(if aside > 0 { promised + aside } else { 0 });

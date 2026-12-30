@@ -1,6 +1,6 @@
 //! Where one turn's postings start in each journal lane, so a weekly reader skips the rows
 //! of earlier weeks. Derived from the rows themselves and never saved.
-use super::{Account, Accrual, GoodsRecord, Journal, Record, TransferKind};
+use super::{Account, Accrual, ForeignFlow, GoodsRecord, Journal, Record, TransferKind};
 use std::collections::BTreeMap;
 
 /// A journal row dated by the turn it belongs to.
@@ -110,6 +110,25 @@ impl Journal {
     /// The payments of `turn`, the last turn that posted any.
     pub(crate) fn week_records(&self, turn: i32) -> &[Record] {
         last_turn(&self.records, turn)
+    }
+
+    /// The payments among them that cross a border, each with who gets the coins on the other side.
+    pub(crate) fn week_across(&self, turn: i32) -> BTreeMap<usize, Account> {
+        let first = self.records.len() - self.week_records(turn).len();
+        let is_of_week = |flow: &&ForeignFlow| {
+            let mut legs = flow.paid.iter().chain(&flow.received);
+            legs.next().is_some_and(|&leg| leg >= first)
+        };
+        let flows = self.foreign_flows().iter().rev().take_while(is_of_week);
+        let legs = flows.flat_map(|flow| flow.paid.iter().map(move |&paid| (flow, paid)));
+        legs.filter_map(|(flow, paid)| Some((paid - first, self.receiver(flow, paid)?)))
+            .collect()
+    }
+
+    fn receiver(&self, flow: &ForeignFlow, paid: usize) -> Option<Account> {
+        let kind = self.records[paid].kind;
+        let mut legs = flow.received.iter().map(|&leg| &self.records[leg]);
+        legs.find(|leg| leg.kind == kind).map(|leg| leg.payee)
     }
 
     /// The accruals of `turn`, the last turn that posted any.

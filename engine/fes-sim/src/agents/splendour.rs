@@ -20,6 +20,7 @@ use fes_data::defs::GoodTags;
 
 pub mod houses;
 pub mod ladder;
+pub mod owners;
 
 /// The pace of a host who follows nobody.
 pub const CALM: i32 = 1000;
@@ -121,6 +122,10 @@ pub struct Splendour {
     pub owners: Vec<Row>,
     /// By nation.
     pub player: Vec<Row>,
+    /// By group: what its business cost in this quarter, then in the last four (S-k).
+    pub costs: Vec<[i64; 5]>,
+    /// By group: the quarters it has closed, up to those of a year.
+    pub closed: Vec<u8>,
     /// By node: what its house paid this week because of a rival. Empty between weeks, not saved.
     pub(crate) race: Vec<i64>,
 }
@@ -132,6 +137,8 @@ impl Splendour {
             places: vec![Row::default(); nodes],
             owners: vec![Row::default(); groups],
             player: vec![Row::default(); nations],
+            costs: vec![[0; 5]; groups],
+            closed: vec![0; groups],
             race: vec![0; nodes],
         }
     }
@@ -182,6 +189,8 @@ impl Splendour {
     fn fit(&mut self, groups: usize) {
         let rows = self.owners.len().max(groups);
         self.owners.resize(rows, Row::default());
+        self.costs.resize(rows, [0; 5]);
+        self.closed.resize(rows, 0);
     }
 
     /// Whether every owner is a group; asked after a load.
@@ -338,6 +347,7 @@ pub(crate) fn close_week(ctx: &mut SimContext) {
             });
         }
     }
+    owners::close_week(ctx);
     if is_quarter_end {
         ladder::set_paces(ctx);
     }
@@ -356,12 +366,18 @@ impl Component for Splendour {
         for rows in [&self.houses, &self.places, &self.owners, &self.player] {
             write_col(w, rows);
         }
+        write_col(w, &self.costs);
+        write_col(w, &self.closed);
     }
 
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         read_col(r, &mut self.houses)?;
         read_col(r, &mut self.places)?;
         read_list(r, &mut self.owners)?;
-        read_col(r, &mut self.player)
+        read_col(r, &mut self.player)?;
+        read_list(r, &mut self.costs)?;
+        read_list(r, &mut self.closed)?;
+        let is_sound = owners::are_sound(&self.costs, &self.closed, self.owners.len());
+        is_sound.then_some(()).ok_or(IoError::InvalidLength)
     }
 }

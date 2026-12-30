@@ -9,6 +9,7 @@ use crate::agents::private_banks::fund::coins_of;
 use crate::agents::regional_guilds::names::is_named;
 use crate::agents::splendour::{count, shows_in_use, Host};
 use crate::context::Services;
+use crate::stats::inventory::owner_group;
 use crate::stats::{Account, GoodsRecord, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
@@ -137,9 +138,11 @@ impl<'a> Buyer<'a> {
             return coins;
         }
         let nodes = services.get::<NodeTable>();
+        let firm = owner_group(world, self.table.payer);
         let lots = markets.quote_open_lots(cell, self.table.payer, units, |lot| {
             lot.mark.map(|mark| mark.name) == name
                 && lot_owner_currency(world, nodes, lot.owner) == Some(self.currency)
+                && (firm.is_none() || owner_group(world, lot.owner) != firm)
         });
         if lots.is_empty() {
             return coins;

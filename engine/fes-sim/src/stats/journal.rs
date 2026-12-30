@@ -32,10 +32,8 @@ pub enum TransferKind {
     Rent,
     /// Taxes and compulsory levies.
     Tax,
-    /// Subsidies.
     Subsidy,
     Interest,
-    /// Dividends.
     Dividend,
     /// Issuance of shares.
     ShareIssue,
@@ -126,6 +124,8 @@ pub enum TransferKind {
     MakersPart,
     /// What a workshop pays for its method to the holder of the right.
     Royalty,
+    /// What the owner of a private firm uses up himself (splendour design SR4).
+    OwnerConsumption,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

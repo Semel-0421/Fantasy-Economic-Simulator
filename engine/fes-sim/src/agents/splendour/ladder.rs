@@ -63,7 +63,7 @@ fn nation_of(world: &WorldState, services: &Services, host: Host) -> Option<i32>
 
 /// A private firm that does business; one that closes changes its kind. The player shows in a row of
 /// his own.
-fn has_owner(groups: &GroupTable, group: i32) -> bool {
+pub(super) fn has_owner(groups: &GroupTable, group: i32) -> bool {
     let kinds = [
         KIND_COMPANY,
         KIND_PRIVATE_ENTERPRISE,

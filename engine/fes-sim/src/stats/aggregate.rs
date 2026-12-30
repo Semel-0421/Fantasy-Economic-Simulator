@@ -1105,10 +1105,7 @@ fn closing_sales(
         .rev()
         .take_while(|(_, r)| r.turn == ctx.turn())
     {
-        if !matches!(
-            record.kind,
-            TransferKind::Purchase | TransferKind::MetalPurchase | TransferKind::SiteGoods
-        ) {
+        if !super::disclosure::SALES.contains(&record.kind) {
             continue;
         }
         if let Some(g) = fold

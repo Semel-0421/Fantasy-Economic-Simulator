@@ -196,4 +196,12 @@ fn a_damaged_show_is_refused() {
     assert!(refused(|books| {
         books.houses.pop();
     }));
+    assert!(refused(|books| books.costs[0][4] = -1));
+    assert!(refused(|books| books.closed[0] = 5));
+    assert!(refused(|books| {
+        books.costs.pop();
+    }));
+    assert!(refused(|books| {
+        books.closed.pop();
+    }));
 }

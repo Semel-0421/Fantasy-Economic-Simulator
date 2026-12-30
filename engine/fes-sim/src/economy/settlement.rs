@@ -607,12 +607,22 @@ pub(crate) fn settle_market_purchase(
     goods: GoodsRecord,
     lot: LotFill,
 ) {
+    settle_table_purchase(world, cell, TransferKind::Purchase, goods, lot);
+}
+
+/// A lot somebody rich bought for his table, booked as `kind`.
+pub(crate) fn settle_table_purchase(
+    world: &mut WorldState,
+    cell: usize,
+    kind: TransferKind,
+    goods: GoodsRecord,
+    lot: LotFill,
+) {
     debug_assert!(
         lot.agency.is_none(),
         "agency fills require the shelf settlement"
     );
-    let payment = (goods.buyer, TransferKind::Purchase);
-    settle_market_fill(world, cell, payment, goods, lot);
+    settle_market_fill(world, cell, (goods.buyer, kind), goods, lot);
 }
 
 /// A lot of coin metal the mint bought, booked as `MetalPurchase` (Plan 4m P3, P3a).

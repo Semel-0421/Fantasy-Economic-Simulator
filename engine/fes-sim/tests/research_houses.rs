@@ -4,12 +4,14 @@ use crate::common;
 use common::eras::{build_in, build_with, db, know_one};
 use common::research::{Lab, ERAS, PLENTY};
 use common::{assert_conserved, assert_saved_and_loaded, coin_gap};
+use fes_core::WorldLevel;
 use fes_sim::agents::land::LandState;
 use fes_sim::agents::research::{group_ended, Aim, EraEntered, Giver, NodeFinished, Research};
 use fes_sim::agents::{FacilityTable, GroupTable, PurseState};
 use fes_sim::stats::news::ArticleKind;
 use fes_sim::stats::Account;
-use fes_sim::PlayerCommand;
+use fes_sim::world::NodeTable;
+use fes_sim::{PlayerCommand, SimError, Simulation};
 
 #[test]
 fn a_week_of_a_house_costs_20_000_and_gives_100_points() {
@@ -419,4 +421,30 @@ fn a_project_comes_back_from_a_save() {
         lab.sim.save()
     };
     assert!(run(1) == run(8));
+}
+
+#[test]
+fn a_house_outside_every_nation_is_refused() {
+    let (mut lab, owner) = Lab::first();
+    let key = lab.put_up(owner, 0, 1);
+    let (home, continent, beyond) = {
+        let nodes = lab.sim.context().services.get::<NodeTable>();
+        let continent = nodes.level_start(WorldLevel::Continent);
+        let home = lab.house(key).expect("a house").node;
+        (home, continent, nodes.count() as i32)
+    };
+    let mut refused = |node: i32| {
+        lab.research().houses.rows.get_mut(&key).unwrap().node = node;
+        let services = &lab.sim.context().services;
+        let (db, map) = ((*services.database).clone(), (*services.map).clone());
+        match Simulation::load(db, map, &lab.sim.save()) {
+            Ok(_) => None,
+            Err(SimError::Invalid(why)) => Some(why),
+            Err(other) => panic!("{other:?}"),
+        }
+    };
+    let why = Some("invalid saved research".to_string());
+    assert_eq!(refused(home), None);
+    assert_eq!(refused(continent), why, "a continent");
+    assert_eq!(refused(beyond), why, "no such node");
 }

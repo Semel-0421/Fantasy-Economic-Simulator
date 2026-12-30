@@ -11,10 +11,12 @@ use super::orders::{DemandForecast, OrderTable, RecipePlan};
 use super::production::lines::{input_cells, output_cells, Lines};
 use super::purses::PurseState;
 use super::requests::post::fillable_units;
+use super::splendour::{place_pace, shows};
 use crate::context::{Services, SimContext};
 use crate::economy::markets::ShelfView;
 use crate::economy::pricing::demand::{cell_base, weekly, DemandParams, WeeklyWish};
 use crate::economy::pricing::fresh::FreshGroups;
+use crate::economy::pricing::luxury::luxury_weights;
 use crate::economy::pricing::luxury_share;
 use crate::economy::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
 use crate::error::SimError;
@@ -685,16 +687,8 @@ pub(crate) fn weekly_wish(
         demand_mul,
         value.raw(),
     );
-    let weekly_income = Fx::mul_int_clamped(
-        population.population[node],
-        population.income_per_head[node],
-    );
-    let wealth = cash.luxury_wealth_mul(
-        node,
-        weekly_income,
-        config.luxury_wealth_per_year.raw(),
-        config.luxury_wealth_cap.raw(),
-    );
+    let pace = place_pace(world, node);
+    let luxury = luxury_weights(cash, population, node, level, pace, config);
     let params = DemandParams::from_config(config);
     let grouped = world.get::<FreshGroups>().wish(cell, &params, None, price);
     let own = || {
@@ -705,7 +699,7 @@ pub(crate) fn weekly_wish(
             anchor,
             luxury_share(config, &services.database.goods[good]).raw(),
             population.necessity_weight(node, level, config).raw(),
-            (population.luxury_weight(node, level, config) * Fx::from_raw(wealth)).raw(),
+            luxury.of(shows(&services.database, good as i32)),
         )
     };
     grouped.unwrap_or_else(own)

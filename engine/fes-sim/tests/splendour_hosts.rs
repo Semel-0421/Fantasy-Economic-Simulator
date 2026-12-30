@@ -39,7 +39,7 @@ use std::sync::Arc;
 const VILLAGE: &str = "aur_n1_r2_c1_v1";
 const PLENTY: i64 = 1_000_000_000;
 
-fn item(sim: &Simulation, key: &str, grade: QualityGrade) -> i32 {
+pub(crate) fn item(sim: &Simulation, key: &str, grade: QualityGrade) -> i32 {
     GoodId::from(mid(sim, key).base_index(), grade).0
 }
 
@@ -329,7 +329,7 @@ fn assert_ordered_goods_show(
 }
 
 /// The city sells the good in fine grade.
-fn refine(sim: &mut Simulation, city: i32, good: i32, units: i32) -> i32 {
+pub(crate) fn refine(sim: &mut Simulation, city: i32, good: i32, units: i32) -> i32 {
     let (from, fine) = (city as usize, fine(good));
     let markets = sim.context_mut().world.get_mut::<MarketStore>();
     let cells = [good, fine].map(|good| markets.try_find_cell(from, good).expect("a shelf"));
@@ -339,7 +339,7 @@ fn refine(sim: &mut Simulation, city: i32, good: i32, units: i32) -> i32 {
     fine
 }
 
-fn terms(sim: &Simulation) -> (i64, i64) {
+pub(crate) fn terms(sim: &Simulation) -> (i64, i64) {
     let q = sim.world().get::<RequestBoard>().requests()[0];
     (q.open, q.reward)
 }

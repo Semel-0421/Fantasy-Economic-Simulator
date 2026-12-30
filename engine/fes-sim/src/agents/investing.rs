@@ -15,6 +15,7 @@ use super::private_banks::fund::{
 use super::private_banks::invest::{sell_bonds, Seller};
 use super::private_banks::PrivateBanks;
 use super::purses::PurseState;
+use super::splendour::houses::coming_extra;
 use super::{AssetMarkets, NobleState, ShareTable};
 use crate::clock::{SimClock, WEEKS_PER_QUARTER};
 use crate::context::SimContext;
@@ -27,7 +28,7 @@ use fes_core::Fx;
 use fes_data::config::DispositionRules;
 use fes_data::SimulationConfig;
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,13 +391,23 @@ fn at_desk(ctx: &mut SimContext, deal: impl FnOnce(&mut UnitDesk)) {
     *ctx.services.get_mut::<BondOffers>() = offers;
 }
 
-/// The houses whose week it is and that build before they help the state (G14).
+/// The houses whose week it is.
+fn houses_of_week(ctx: &SimContext) -> impl Iterator<Item = i32> + '_ {
+    let (nodes, turn) = (ctx.services.get::<NodeTable>(), ctx.turn());
+    let houses = ctx.world.get::<NobleState>().houses(nodes);
+    houses.filter(move |&house| is_week_of(turn, house))
+}
+
+/// Those that build before they help the state (G14).
 fn builders_of(ctx: &SimContext) -> BTreeSet<i32> {
-    let (world, s, turn) = (&ctx.world, &ctx.services, ctx.turn());
-    let houses = world.get::<NobleState>().houses(s.get::<NodeTable>());
-    houses
-        .filter(|&house| is_week_of(turn, house) && builds_first(world, s, house))
-        .collect()
+    let builds = |&house: &i32| builds_first(&ctx.world, &ctx.services, house);
+    houses_of_week(ctx).filter(builds).collect()
+}
+
+/// What each will add to its table this week because of a rival (S-g).
+fn races_of(ctx: &SimContext) -> BTreeMap<i32, i64> {
+    let extra = |house| (house, coming_extra(&ctx.world, &ctx.services, house));
+    houses_of_week(ctx).map(extra).collect()
 }
 
 /// The houses and crowns whose week it is; the households went before, with the funds. First the
@@ -404,7 +415,7 @@ fn builders_of(ctx: &SimContext) -> BTreeSet<i32> {
 /// house gives back, so the trades do not hang on the order of the nodes (C3). A crown never sells
 /// to fill its own purse (P-q).
 pub fn step(ctx: &mut SimContext) {
-    let builders = builders_of(ctx);
+    let (builders, races) = (builders_of(ctx), races_of(ctx));
     at_desk(ctx, |desk| {
         let Refs { db, nodes, banks } = desk.r;
         let seats: Vec<i32> = desk.world.get::<NobleState>().houses(nodes).collect();
@@ -423,7 +434,8 @@ pub fn step(ctx: &mut SimContext) {
         }
         for (node, house) in &houses {
             let for_state = desk.offers.nobles_state[*node as usize];
-            desk.place(house, held_back(desk.world, &db.config, *node) + for_state);
+            let kept = held_back(desk.world, &db.config, *node) + races[node];
+            desk.place(house, kept + for_state);
         }
         for nation in 0..banks.nation_count(nodes) {
             if desk.is_week_of(nation) {

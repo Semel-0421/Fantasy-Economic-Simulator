@@ -414,7 +414,7 @@ impl DetailedJob<'_> {
         let coins = self.s.board.deliver(lot.request, units);
         let delivered = self.remove_cargo(a, q.good, units);
         if matches!(q.poster, Poster::Town(_)) {
-            self.consign_to_town(q.node, q.good, &delivered);
+            self.hand_to_town(q.node, q.good, &delivered);
         }
         let merchant = Self::merchant(a);
         let paid = self.pay_seller(&q, merchant, coins);
@@ -472,19 +472,27 @@ impl DetailedJob<'_> {
         self.note_home_goods(buyer, good, lot);
     }
 
-    /// How much of a delivery the shelf of a town has room for.
+    /// How much of a delivery a town has room for: on its shelf, unless its households lay it by.
     pub(super) fn town_room(&self, node: i32, good: i32, deliverable: i64) -> i64 {
+        if self.p.treasure.has(good) {
+            return deliverable;
+        }
         match self.find_cell(node, good) {
             cell if cell >= 0 => deliverable.min(i64::from(self.s.lots.consign_room(u(cell)))),
             _ => 0,
         }
     }
 
-    /// Puts what a town asked for on its shelf, which has room for it: a lot for each seal.
-    pub(super) fn consign_to_town(&mut self, node: i32, good: i32, lots: &[CargoLot]) {
+    /// Puts what a town asked for on its shelf, which has room for it: a lot for each seal. Its
+    /// households have treasure from the end of the job.
+    pub(super) fn hand_to_town(&mut self, node: i32, good: i32, lots: &[CargoLot]) {
         let units = lots.iter().map(|lot| lot.units).sum::<i32>();
         if units == 0 {
             return;
+        }
+        if self.p.treasure.has(good) {
+            let bought = (node, good, i64::from(units));
+            return self.s.treasure_deliveries.push(bought);
         }
         let c = u(self.find_cell(node, good));
         let owner = self.household(node);

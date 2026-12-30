@@ -7,6 +7,7 @@ pub mod demand;
 mod exchange_setup;
 mod foreign;
 pub mod fresh;
+pub mod luxury;
 pub mod reprice;
 mod titles;
 mod wish_survey;
@@ -14,8 +15,10 @@ mod wish_survey;
 use self::consumption::{Books, Scratch};
 use self::demand::{CurveMemo, DemandParams};
 pub(crate) use self::foreign::{ExchangeRoom, ForeignFill, MarketReservations};
+use self::luxury::{luxury_weights, LuxuryWeights};
 use self::reprice::{PriceParams, Reprice};
 use super::{CurrencyState, HouseholdCash, HouseholdState, MarketFlows, MarketStore};
+use crate::agents::splendour::{place_pace, shows};
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -285,7 +288,7 @@ fn run(
 }
 
 /// Settles every node's households and derives the per-node weights and budgets of this turn.
-fn scratch<'a>(
+pub(crate) fn scratch<'a>(
     services: &'a crate::Services,
     world: &crate::WorldState,
     turn: i32,
@@ -307,7 +310,7 @@ fn scratch<'a>(
         level: &nodes.level,
         anchor_mul: vec![0; count],
         necessity_weight: vec![0; count],
-        luxury_weight: vec![0; count],
+        luxury_weight: vec![LuxuryWeights::default(); count],
         budget: vec![0; count],
         luxury_budget: vec![0; count],
         good_luxury_share: db
@@ -315,6 +318,7 @@ fn scratch<'a>(
             .iter()
             .map(|g| luxury_share(config, g).raw())
             .collect(),
+        good_shows: db.goods.iter().map(|g| shows(db, g.id.0)).collect(),
         level_weight: config.level_demand_weight.iter().map(|w| w.raw()).collect(),
         modifier_mul: &flows.multipliers,
         reach_start: Vec::with_capacity(count + 1),
@@ -341,20 +345,8 @@ fn scratch<'a>(
         s.anchor_mul[n] = currency.price_index[nodes.continent[n] as usize].raw();
         s.necessity_weight[n] = households.necessity_weight(n, level, config).raw();
         cash.settle(n, &config.quintile_income_share);
-        let weekly_income =
-            Fx::mul_int_clamped(households.population[n], households.income_per_head[n]);
-        let wealth = cash.luxury_wealth_mul(
-            n,
-            weekly_income,
-            config.luxury_wealth_per_year.raw(),
-            config.luxury_wealth_cap.raw(),
-        );
-        s.luxury_weight[n] = Fx::round_shift(
-            households
-                .luxury_weight(n, level, config)
-                .raw()
-                .wrapping_mul(wealth),
-        );
+        let pace = place_pace(world, n);
+        s.luxury_weight[n] = luxury_weights(cash, households, n, level, pace, config);
         s.budget[n] = cash.necessity_budget_factor(
             n,
             config.household_budget_weeks,

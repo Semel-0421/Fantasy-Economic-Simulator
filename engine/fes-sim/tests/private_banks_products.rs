@@ -1,12 +1,12 @@
 //! What the private banks sell from their own capital (Plan 4a Task 4): advances on bills and price
 //! cover for merchants. The national bank sells neither.
-use crate::common;
 use crate::consignment_bills::scene;
+use crate::price_risk::{Road, UNITS, WILD};
 
-use common::{assert_conserved, build_sample};
 use fes_sim::agents::credit::issue_bill;
+use fes_sim::agents::merchants::traits::AGGRESSIVE;
 use fes_sim::agents::private_banks::lender::cover_seller;
-use fes_sim::agents::{BankState, BillRoom, CustodyTable, PrivateBanks};
+use fes_sim::agents::{AgentTable, BankState, BillRoom, CustodyTable, PrivateBanks};
 use fes_sim::stats::{Account, TransferKind};
 
 /// The national wallet discounts no bill: every secured bill has a bank group as lender. Runs each
@@ -36,35 +36,44 @@ fn bill_advance_leaves_the_banks_capital() {
     assert_eq!(ctx.world.get::<CustodyTable>().vault, vault);
 }
 
+/// A bold merchant covers its load in a wild market; before it arrives the price falls.
 #[test]
 fn cover_premium_and_claim_use_bank_capital() {
-    let mut sim = build_sample(&[
-        "lod.mode,1",
-        "merchants.hedge_swing_factor,1000",
-        "merchants.hedge_chance_max_permille,1000",
-    ]);
-    let (mut premiums, mut claims) = (0, 0);
-    for _ in 0..104 {
-        sim.step().expect("step");
-        let world = sim.world();
-        let banks = world.get::<PrivateBanks>();
-        let of_bank = |account| matches!(account, Account::Group(g) if banks.nation_of(g) >= 0);
-        for posting in world.journal.records() {
-            match posting.kind {
-                TransferKind::Premium => {
-                    assert!(!matches!(posting.payee, Account::BankReserve(_)));
-                    premiums += i64::from(of_bank(posting.payee));
-                }
-                TransferKind::Claim => {
-                    assert!(!matches!(posting.payer, Account::BankReserve(_)));
-                    claims += i64::from(of_bank(posting.payer));
-                }
-                _ => {}
-            }
-        }
-    }
-    assert!(premiums > 0 && claims > 0, "{premiums} and {claims}");
-    assert_conserved(&sim, "104 turns of price cover");
+    let mut road = Road::from_place(None, AGGRESSIVE, WILD, &[]);
+    let own = Account::Merchant(road.merchant as i32);
+    road.go();
+    let agents = road.sim.world().get::<AgentTable>();
+    let (floor, seller) = (
+        agents.hedge_floor[road.merchant],
+        agents.hedge_bank[road.merchant],
+    );
+    assert!(floor > 0, "the load is covered");
+    assert!(road.sim.world().get::<PrivateBanks>().nation_of(seller) >= 0);
+    let bank = Account::Group(seller);
+    let paid = |road: &Road, kind| {
+        let records = road.sim.world().journal.records().iter();
+        let of_row = records.filter(|r| r.kind == kind && [r.payer, r.payee].contains(&own));
+        let of_row = of_row.map(|r| (r.payer, r.payee, r.amount));
+        of_row.collect::<Vec<_>>()
+    };
+    let [(payer, payee, premium)] = paid(&road, TransferKind::Premium)[..] else {
+        panic!("one premium");
+    };
+    assert_eq!((payer, payee), (own, bank));
+    assert!(premium > 0);
+
+    let price = floor / UNITS / 2;
+    let reserve = road.sim.world().get::<BankState>().reserve.clone();
+    let vault = road.sim.world().get::<CustodyTable>().vault.clone();
+    let covered = road.weeks_to_the_sale(price as i32, bank);
+    let [(payer, payee, claim)] = paid(&road, TransferKind::Claim)[..] else {
+        panic!("one claim");
+    };
+    assert_eq!((payer, payee), (bank, own));
+    assert!((1..=floor).contains(&claim), "{claim} of {floor}");
+    assert_eq!(covered - bank.spendable(road.sim.world()).unwrap(), claim);
+    assert_eq!(road.sim.world().get::<BankState>().reserve, reserve);
+    assert_eq!(road.sim.world().get::<CustodyTable>().vault, vault);
 }
 
 #[test]

@@ -73,21 +73,35 @@ impl RoadPlan {
     }
 }
 
+/// The kind of project by which a state builds such a work; `None` for what no state plans.
+pub fn project_of(work: WorkKind) -> Option<u8> {
+    Some(match work {
+        WorkKind::Farmland => project_kind::FARMLAND,
+        WorkKind::Mine => project_kind::MINE,
+        WorkKind::Harbour => project_kind::HARBOR,
+        WorkKind::Highway => project_kind::HIGHWAY,
+        WorkKind::Road | WorkKind::Paving => project_kind::ROAD,
+        WorkKind::Temple => project_kind::TEMPLE,
+        WorkKind::Wall => project_kind::WALL,
+        WorkKind::Checkpoint => project_kind::CHECKPOINT,
+        WorkKind::Villa | WorkKind::Castle => return None,
+    })
+}
+
 impl StateProject {
     /// The work on the tiles that this project has begun.
     pub fn is_of(&self, work: &Work) -> bool {
-        let kind = match work.kind {
-            WorkKind::Farmland => project_kind::FARMLAND,
-            WorkKind::Mine => project_kind::MINE,
-            WorkKind::Harbour => project_kind::HARBOR,
-            WorkKind::Highway => project_kind::HIGHWAY,
-            WorkKind::Road | WorkKind::Paving => project_kind::ROAD,
-            _ => return false,
-        };
-        self.kind == kind
+        project_of(work.kind) == Some(self.kind)
             && work.holder == WorkHolder::Nation(self.nation)
             && work.tiles == self.tiles
             && (work.kind == WorkKind::Paving) == self.paves
+    }
+
+    /// The building it is a level of; `None` for the older kinds of project.
+    pub fn building(&self) -> Option<WorkKind> {
+        let kinds = [WorkKind::Temple, WorkKind::Wall, WorkKind::Checkpoint];
+        let mut kinds = kinds.into_iter();
+        kinds.find(|&kind| project_of(kind) == Some(self.kind))
     }
 }
 
@@ -163,7 +177,10 @@ fn projects_fit(works: &TileWorks, development: &DevelopmentState, size: usize) 
     let of_state = |work: &Work| matches!(work.holder, WorkHolder::Nation(_));
     let state = |work: &&Work| !work.finished && of_state(work);
     let begun = development.projects.iter().filter(|p| p.done_turn >= 0);
-    let on_map = |p: &StateProject| p.tiles.iter().all(|&tile| (tile as usize) < size);
+    let on_map = |p: &StateProject| {
+        (p.node as usize) < development.land_level.len()
+            && p.tiles.iter().all(|&tile| (tile as usize) < size)
+    };
     begun.clone().count() == works.iter().filter(state).count()
         && begun
             .clone()

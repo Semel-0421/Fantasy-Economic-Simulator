@@ -1,5 +1,6 @@
 //! The public ladder of splendour (splendour design SV7). Pace and zeal stay hidden: a firm's would
 //! tell its habit.
+use crate::agents::buildings::show::by_host;
 use crate::agents::splendour::ladder::{looks, peers, voiced};
 use crate::agents::splendour::{Host, Splendour};
 use crate::agents::CargoTable;
@@ -14,6 +15,8 @@ pub struct Rung {
     pub host: Host,
     /// Of the last closed quarter.
     pub figure: i64,
+    /// What the buildings that count for it show now; in the figure they stand as they were then.
+    pub buildings: i64,
     /// Its part of what all who have a voice here showed in a year.
     pub share_permille: i32,
     /// The next above it among its peers, for a king abroad; for the first the second.
@@ -73,11 +76,13 @@ pub fn ladder(world: &WorldState, services: &Services, nation: i32) -> Vec<Rung>
     };
     let said: i128 = hosts.iter().map(|&host| year(host)).sum();
     hosts.sort_by_key(|&host| books.standing(host));
+    let built = by_host(world, services);
     let rung = |host| {
         let rival = looks.get(&host).copied().flatten();
         Rung {
             host,
             figure: books.last(host),
+            buildings: built.get(&host).copied().unwrap_or(0),
             share_permille: (year(host) * 1000).checked_div(said).unwrap_or(0) as i32,
             rival,
             missing: books.missing(host, rival),

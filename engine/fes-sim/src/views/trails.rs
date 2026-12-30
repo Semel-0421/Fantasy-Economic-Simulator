@@ -1,10 +1,11 @@
 //! The tile map and the trails over it, for the front end (hex trails, spec 8).
 use crate::world::{
     NodeBanks, NodeTable, RouteTable, TileCosts, TileHolders, TileRoads, TileWorks, TrailPaths,
-    WorkDuty, WorkHolder, WorkLoss,
+    Work, WorkDuty, WorkHolder, WorkLoss,
 };
-use crate::SimContext;
+use crate::{Services, SimContext};
 use fes_data::{TileMap, TileTerrain};
+use std::collections::BTreeMap;
 
 /// The tile grid of the map data. The lists hold one entry per tile, row by row: tile
 /// `r * cols + column`, where the tile `(q, r)` stands in column `q + r / 2`.
@@ -73,6 +74,10 @@ pub struct MapWorkView {
     pub finished: bool,
     /// The week it is due, or was; -1 for a work of the map data.
     pub finished_by: i32,
+    /// Of a building: its number among those of its kind at the place, from 1. 0 for the others.
+    pub level: i32,
+    /// 0 to 1,000; what nobody keeps falls to 0 and is gone.
+    pub condition: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,26 +156,38 @@ fn bodies_of_water(tiles: &TileMap) -> Vec<i32> {
     body
 }
 
-fn works(ctx: &SimContext) -> Vec<MapWorkView> {
-    let nodes = ctx.services.get::<NodeTable>();
-    let banks = ctx.services.get::<NodeBanks>();
-    let holder = |holder| match holder {
-        WorkHolder::Nation(nation) => MapWorkHolder::Nation(banks.nation_node(nodes, nation)),
+pub(super) fn holder(services: &Services, holder: WorkHolder) -> MapWorkHolder {
+    match holder {
+        WorkHolder::Nation(nation) => {
+            let banks = services.get::<NodeBanks>();
+            MapWorkHolder::Nation(banks.nation_node(services.get(), nation))
+        }
         WorkHolder::House(house) => MapWorkHolder::House(house),
         WorkHolder::Player => MapWorkHolder::Player,
         WorkHolder::Nobody => MapWorkHolder::Nobody,
+    }
+}
+
+fn works(ctx: &SimContext) -> Vec<MapWorkView> {
+    let mut levels = BTreeMap::new();
+    let mut level = |work: &Work| {
+        let levels = levels.entry((work.from, work.kind as u8)).or_insert(0);
+        *levels += i32::from(work.kind.is_building());
+        *levels
     };
     let works = ctx.world.get::<TileWorks>().iter();
     let row = works.map(|work| MapWorkView {
         kind: work.kind as u8,
         tiles: work.tiles.iter().map(|&tile| tile as i32).collect(),
         granted_by: work.granted_by.clone(),
-        holder: holder(work.holder),
+        holder: holder(&ctx.services, work.holder),
         duty: work.duty(),
         term: work.term(),
         lost_when: work.lost_when(),
         finished: work.finished,
         finished_by: work.finished_by,
+        level: level(work),
+        condition: work.condition,
     });
     row.collect()
 }

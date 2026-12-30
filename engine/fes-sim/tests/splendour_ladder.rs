@@ -334,6 +334,7 @@ fn the_ladder_shows_no_pace_and_no_type() {
     let Rung {
         host: _,
         figure: _,
+        buildings: _,
         share_permille: _,
         rival: _,
         missing: _,

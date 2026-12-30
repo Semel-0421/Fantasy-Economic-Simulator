@@ -77,7 +77,7 @@ impl Planner<'_> {
         let mut roads = roads_between(self.routes, nation_of);
         let near = roads.remove(&nation)?;
         let by = |holder| matches!(holder, WorkHolder::Nation(other) if other != nation && near.contains(&other));
-        let last = finished_last(self.world.get(), by, year_ago(self.world))?;
+        let last = finished_last(self.world.get(), by, year_ago(self.world))?.kind;
         let (place, tile) = match last {
             WorkKind::Temple | WorkKind::Wall => {
                 let (place, tile, _) = self.angriest(nation, last, -1)?;

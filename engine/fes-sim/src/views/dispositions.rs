@@ -1,10 +1,13 @@
 //! What is known of the participants' dispositions (dispositions design 7.13): their types and how
 //! far each has gone.
+use super::buildings::NextWork;
 use super::guilds::{GuildFacts, GuildRolls};
 use crate::agents::dispositions::Dispositions;
 use crate::agents::groups::{
     KIND_CARRIER, KIND_GUILD, KIND_TRADE_BANK, KIND_TRADING_COMPANY, KIND_WHOLESALER,
 };
+use crate::agents::local_rule::lists::Choice;
+use crate::agents::local_rule::works::next_works;
 use crate::agents::local_rule::{toll, LocalRule};
 use crate::agents::private_banks::shares::{controller_is_player, policy};
 use crate::agents::trade_books::{margin_permille, TradeBooks};
@@ -12,6 +15,7 @@ use crate::agents::{GroupTable, NobleState};
 use crate::context::{Services, SimContext};
 use crate::economy::state_loans::owed;
 use crate::world::{NodeBanks, NodeTable, TileWorks, WorkHolder, WorldState};
+use std::collections::BTreeMap;
 
 /// The house seated at a node; the king's stands at his nation's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +32,8 @@ pub struct HouseLine {
     pub relief_step: i8,
     /// What it builds now.
     pub work: Option<HouseWork>,
+    /// What it saves for while it builds nothing.
+    pub next: Option<NextWork>,
 }
 
 /// A work a house has begun.
@@ -93,6 +99,7 @@ struct Known<'a> {
     groups: &'a GroupTable,
     types: &'a Dispositions,
     guilds: GuildRolls<'a>,
+    next: BTreeMap<i32, Choice>,
 }
 
 impl<'a> Known<'a> {
@@ -105,6 +112,7 @@ impl<'a> Known<'a> {
             groups: ctx.world.get(),
             types: ctx.world.get(),
             guilds: GuildRolls::of(ctx),
+            next: next_works(&ctx.world, &ctx.services),
         }
     }
 
@@ -112,6 +120,7 @@ impl<'a> Known<'a> {
         let rule = self.world.get::<LocalRule>();
         let land = toll::territory_of(self.nodes, self.nobles, node);
         let seat = self.nobles.seat_of(self.nodes, node);
+        let next = self.next.get(&node);
         HouseLine {
             node,
             investing: Some(self.types.house[node as usize]),
@@ -119,6 +128,7 @@ impl<'a> Known<'a> {
             toll_step: land.map(|region| rule.toll_step[region as usize]),
             relief_step: seat.map_or(0, |seat| rule.relief_step[seat as usize]),
             work: self.work(node),
+            next: next.map(|next| NextWork::of(next, rule.set_aside[node as usize])),
         }
     }
 

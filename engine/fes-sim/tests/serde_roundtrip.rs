@@ -263,6 +263,60 @@ fn event_records_round_trip() {
 }
 
 #[test]
+fn what_is_shown_of_buildings_round_trips() {
+    use fes_sim::agents::buildings::{BuildingFinished, BuildingLost};
+    use fes_sim::agents::sites::WorkGivenUp;
+    use views::{ChestView, MapWorkHolder, NextWork, Rest, SiteView, Why};
+    let (kind, place, turn) = (6, 4, 30);
+    let finished = BuildingFinished { kind, place, turn };
+    round_trip(&SimEventRecord::BuildingFinished(finished));
+    round_trip(&SimEventRecord::BuildingLost(BuildingLost {
+        kind,
+        place,
+        turn,
+    }));
+    let from = place;
+    round_trip(&SimEventRecord::WorkGivenUp(WorkGivenUp {
+        kind,
+        from,
+        turn,
+    }));
+    for rest in [Rest::Coins, Rest::Material, Rest::None] {
+        round_trip(&SiteView {
+            kind,
+            place,
+            holder: MapWorkHolder::House(3),
+            steps: 2,
+            weeks: 16,
+            lacks: vec![(12, 40), (15, 7)],
+            rest,
+        });
+    }
+    round_trip(&ChestView {
+        coins: 70,
+        room: 500,
+        given: 90,
+        paid: 20,
+    });
+    let reasons = [
+        Why::Hunger(899),
+        Why::Discontent(410),
+        Why::Payback(6),
+        Why::Copies(17),
+        Why::Rival(250_000),
+        Why::Road,
+    ];
+    for why in reasons {
+        round_trip(&NextWork {
+            kind,
+            saved: 1_234,
+            price: 500_000,
+            why,
+        });
+    }
+}
+
+#[test]
 fn views_of_a_running_world_round_trip() {
     let mut sim = build_sample(&[]);
     let report = sim.step().expect("step");
@@ -280,4 +334,8 @@ fn views_of_a_running_world_round_trip() {
     round_trip(&views::shares(ctx));
     round_trip(&views::licences(ctx));
     round_trip(&views::statement(ctx));
+    round_trip(&views::dispositions(ctx));
+    round_trip(&views::map_tiles(ctx));
+    round_trip(&views::settlement(&sim).expect("at a node"));
+    round_trip(&views::sites(ctx));
 }

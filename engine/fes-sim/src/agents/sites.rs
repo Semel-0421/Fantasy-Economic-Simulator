@@ -38,6 +38,18 @@ pub struct WorkGivenUp {
     pub turn: i32,
 }
 
+/// What an open site waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Rest {
+    /// Its builder cannot pay a unit it lacks, or the week's hands.
+    Coins,
+    /// Nobody offers it for what a site pays.
+    Material,
+    /// Last week it moved.
+    None,
+}
+
 /// What a work takes: at the price and weeks it was begun at, or those of today.
 pub fn bill(services: &Services, work: &Work) -> Bill {
     let db = &services.database;
@@ -257,6 +269,42 @@ fn fund(
     world.get::<PlayerState>().coins[continent as usize] >= coins
 }
 
+/// Why each open site did not move last week, by the coins and prices of now.
+pub(crate) fn rests(ctx: &SimContext) -> Vec<(&Work, &Site, Rest)> {
+    let (world, services) = (&ctx.world, &ctx.services);
+    let Some(works) = world.try_get::<TileWorks>() else {
+        return Vec::new();
+    };
+    let unpaid = unpaid_parts(world, services);
+    let rest = |(work, site)| (work, site, rest_of(world, services, &unpaid, (work, site)));
+    works.sites().map(rest).collect()
+}
+
+fn rest_of(
+    world: &WorldState,
+    services: &Services,
+    unpaid: &[i64],
+    (work, site): (&Work, &Site),
+) -> Rest {
+    if site.idle == 0 {
+        return Rest::None;
+    }
+    let bill = bill(services, work);
+    let builder = (payer(services.get(), work), work.from);
+    let purse = purse_left(world, services, unpaid, builder);
+    let lacking = (0..bill.goods.len()).filter(|&i| site.got[i] < bill.needed(i, site.steps + 1));
+    let cheapest = |i: usize| {
+        let sources = sources(world, services, work.from, bill.goods[i].0);
+        sources.iter().map(Source::cost).min()
+    };
+    let is_dear = lacking.filter_map(cheapest).any(|cost| cost > purse);
+    if is_dear || bill.can_step(site) {
+        Rest::Coins
+    } else {
+        Rest::Material
+    }
+}
+
 /// The work goes with its orders, and so does what was to stand there: the project of the state or
 /// a house's farm.
 fn give_up(ctx: &mut SimContext, at: usize) {
@@ -288,6 +336,27 @@ impl Source {
     fn cost(&self) -> i64 {
         self.price + self.haul
     }
+}
+
+/// The cells a workshop of a place buys from, as far as price and haul stay under the cap.
+fn sources(world: &WorldState, services: &Services, place: i32, good: i32) -> Vec<Source> {
+    let cap = price_cap(&services.database, good);
+    let good = GoodId::from(good, QualityGrade::Mid);
+    let markets = world.get::<MarketStore>();
+    let roads = services.get::<RoadDistances>();
+    let source = |(_, cell, _): (i32, usize, i32)| {
+        let market = markets.market_for_cell(cell);
+        Source {
+            cell,
+            market,
+            price: i64::from(markets.price[cell]),
+            // A workshop hauls free from its nearest market; a site pays every road.
+            haul: roads.cost(place, market).map_or(0, i64::from),
+        }
+    };
+    let sources = input_sources(services.get(), markets, roads, place, good);
+    let sources = sources.into_iter().map(source);
+    sources.filter(|s| s.price > 0 && s.cost() <= cap).collect()
 }
 
 /// One site in its week.
@@ -395,25 +464,8 @@ impl<'a> SiteWeek<'a> {
         units - site.got[i] - coming.min(i64::from(units)) as i32
     }
 
-    /// The cells a workshop of the place buys from, as far as price and haul stay under the cap.
     fn sources(&self, good: i32) -> Vec<Source> {
-        let cap = price_cap(&self.services.database, good);
-        let good = GoodId::from(good, QualityGrade::Mid);
-        let markets = self.world.get::<MarketStore>();
-        let roads = self.services.get::<RoadDistances>();
-        let source = |(_, cell, _): (i32, usize, i32)| {
-            let market = markets.market_for_cell(cell);
-            Source {
-                cell,
-                market,
-                price: i64::from(markets.price[cell]),
-                // A workshop hauls free from its nearest market; a site pays every road.
-                haul: roads.cost(self.place, market).map_or(0, i64::from),
-            }
-        };
-        let sources = input_sources(self.nodes, markets, roads, self.place, good);
-        let sources = sources.into_iter().map(source);
-        sources.filter(|s| s.price > 0 && s.cost() <= cap).collect()
+        sources(self.world, self.services, self.place, good)
     }
 
     /// Up to `wanted` units that others offer there.

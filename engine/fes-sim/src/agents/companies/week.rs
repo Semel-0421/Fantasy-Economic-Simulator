@@ -1,7 +1,7 @@
 //! The weekly look at every founded company, after the week's debts were collected: a company that
 //! could pay has paid (founding design NC30, NC31).
 use super::freeze::{self, Looked};
-use super::{Companies, CompanyState};
+use super::{ends, Companies, CompanyState};
 use crate::agents::facilities::OWNER_NPC;
 use crate::agents::groups::KIND_STOPPED_COMPANY;
 use crate::agents::intermediation::partnership::marks::mark;
@@ -14,9 +14,9 @@ use crate::SimContext;
 use std::collections::BTreeMap;
 
 /// What the week's tables say of a company.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Default)]
 struct Standing {
-    working: u32,
+    workshops: Vec<usize>,
     /// The week its oldest late debt fell due.
     oldest_debt: Option<i32>,
     /// Of the bond that is longest behind.
@@ -24,11 +24,11 @@ struct Standing {
 }
 
 impl Standing {
-    fn is_behind(self) -> bool {
+    fn is_behind(&self) -> bool {
         self.behind_weeks > 0 || self.oldest_debt.is_some()
     }
 
-    fn is_behind_for(self, weeks: i32, turn: i32) -> bool {
+    fn is_behind_for(&self, weeks: i32, turn: i32) -> bool {
         let oldest = self.oldest_debt.is_some_and(|since| turn - since >= weeks);
         self.behind_weeks >= weeks || oldest
     }
@@ -54,9 +54,9 @@ impl Standings {
     fn count_workshops(&mut self, facilities: &FacilityTable) {
         let works =
             |&(f, _): &(usize, &i32)| facilities.owner[f] == OWNER_NPC && facilities.level[f] > 0;
-        for (_, group) in facilities.group.iter().enumerate().filter(works) {
+        for (f, group) in facilities.group.iter().enumerate().filter(works) {
             if let Some(company) = self.0.get_mut(group) {
-                company.working += 1;
+                company.workshops.push(f);
             }
         }
     }
@@ -101,12 +101,13 @@ pub(crate) fn close_week(ctx: &mut SimContext) -> Looked {
     freeze::check(&ctx.world, Looked::default());
     let turn = ctx.turn();
     for (group, standing) in Standings::of(&ctx.world, turn).0 {
-        judge(ctx, group, standing);
+        judge(ctx, group, &standing);
+        ends::step(ctx, group, &standing.workshops);
     }
     Looked::at(&ctx.world.journal)
 }
 
-fn judge(ctx: &mut SimContext, group: i32, standing: Standing) {
+fn judge(ctx: &mut SimContext, group: i32, standing: &Standing) {
     let turn = ctx.turn();
     let weeks = ctx.services.database.config.company_default_weeks;
     let book = ctx.world.get_mut::<Companies>();
@@ -120,7 +121,7 @@ fn judge(ctx: &mut SimContext, group: i32, standing: Standing) {
     }
     if standing.is_behind_for(weeks, turn) {
         stop(ctx, group, CompanyState::Bankrupt);
-    } else if standing.working == 0 {
+    } else if standing.workshops.is_empty() {
         stop(ctx, group, CompanyState::WindingUp);
     }
 }

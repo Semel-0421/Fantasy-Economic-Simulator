@@ -69,15 +69,27 @@ impl ContractTable {
 
     /// Whether `account` still owes or is owed coins under any agreement, ended or not.
     pub(crate) fn has_open_claim(&self, account: Account) -> bool {
+        self.has_claim(account, false)
+    }
+
+    pub(crate) fn has_retained_claim(&self, account: Account) -> bool {
+        self.has_claim(account, true)
+    }
+
+    fn has_claim(&self, account: Account, passing_debts: bool) -> bool {
         let names = |debt: &Debt| [debt.debtor, debt.creditor].contains(&account);
+        let stays = |debt: &Debt| {
+            debt.outstanding > 0
+                && (debt.creditor == account || (!passing_debts && debt.debtor == account))
+        };
         let mut tolls = self
             .carriage_progress
             .values()
             .flat_map(|progress| &progress.toll_arrears);
         let mut claims = self.custody.claims.iter();
         let mut debts = self.intermediation.debts.iter();
-        debts.any(|debt| debt.outstanding > 0 && names(debt))
-            || tolls.any(|toll| toll.debt.outstanding > 0 && names(&toll.debt))
+        debts.any(stays)
+            || tolls.any(|toll| stays(&toll.debt))
             || claims.any(|claim| claim.remaining() > 0 && names(&claim.debt))
     }
 

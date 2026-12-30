@@ -1,6 +1,6 @@
 //! The money between a founded company and its owners (founding design NC9).
 use super::{company_is_open, entry, is_bankrupt, is_founded, keeps_out};
-use crate::agents::bank_npc::pay_instalment;
+use crate::agents::bank_npc::pay_npc_loan;
 use crate::agents::buildings::wall::count_tax;
 use crate::agents::credit_system::due_this_week;
 use crate::agents::discontent::collected_at;
@@ -122,7 +122,7 @@ pub(crate) fn rescue(
         .get_mut::<IncomeTaxState>()
         .move_facility_capital(f, fund);
     if let Some(l) = loan {
-        pay_instalment(desk.world, &desk.r.db.config, l, repaid);
+        pay_npc_loan(desk.world, &desk.r.db.config, l, due, repaid);
         let loans = desk.world.get_mut::<NpcLoanTable>();
         if loans.balance[l] == 0 {
             loans.remove_row_swap_back(l);

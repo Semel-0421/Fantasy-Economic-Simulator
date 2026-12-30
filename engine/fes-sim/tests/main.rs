@@ -31,6 +31,7 @@ mod coinage_mint;
 mod coinage_policy;
 mod coinage_split;
 mod coinage_views;
+mod company_bankruptcy;
 mod company_book;
 mod company_freeze;
 mod company_money;

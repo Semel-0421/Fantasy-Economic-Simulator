@@ -351,6 +351,8 @@ fn a_lender_takes_neither_workshop_nor_claim_of_a_bankrupt_company() {
         }
         // The claims are of a week before the bankruptcy.
         set_turn(&mut four.sim, 1);
+        // An open title leaves this facility to the end-of-week company pass once it is free.
+        crate::company_bankruptcy::hold_title(&mut four.sim, four.shops[3]);
         four.step();
         let is_taken = claim == 0;
         assert_eq!(four.seized(), [is_taken, is_taken, is_taken, false]);

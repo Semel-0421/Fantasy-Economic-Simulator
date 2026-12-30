@@ -7,6 +7,7 @@ mod aid;
 mod asset_markets;
 mod bank_rates_and_finance;
 mod buildings;
+mod company;
 mod contracts_and_associations;
 mod cores_hedges_and_forecast;
 mod credibility;
@@ -59,6 +60,7 @@ use reader::Reader;
 use std::collections::BTreeMap;
 
 pub use buildings::BuildingRules;
+pub use company::CompanyRules;
 pub use dispositions::{
     DispositionRules, INVEST_SHARE_BOUNDS, LOAN_OFFSET_BOUNDS, TERM_MARGIN_BOUNDS,
 };

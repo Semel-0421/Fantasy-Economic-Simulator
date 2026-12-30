@@ -706,6 +706,10 @@ fn a_bakery_that_changes_hands_goes_on_and_pays() {
     abroad.grant(NEAR, Giver::Group(holders[1]), true);
     assert_eq!(payees(&mut abroad), [], "nobody sells to it");
     assert_eq!(abroad.place.method(f).0, 2);
+    abroad.grant(ISLE, Giver::Group(holders[0]), false);
+    abroad.place.hand_over(f, 0);
+    let told = abroad.place.view(f)[1].royalty_permille;
+    assert_eq!(told, 50, "the player sees it");
 }
 
 /// The player's company needs no workshop for it.

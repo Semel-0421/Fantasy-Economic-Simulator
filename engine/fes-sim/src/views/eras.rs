@@ -1,7 +1,9 @@
 //! The methods a workshop of the player's can work by (era change C2).
+use crate::agents::asset_prices::Refs;
 use crate::agents::eras::{MethodChange, NoChange};
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use crate::agents::recipe_profit::{RecipeSite, Terms};
+use crate::agents::research::{terms_of, Dues};
 use crate::clock::WEEKS_PER_YEAR;
 use crate::context::SimContext;
 use fes_data::defs::Method;
@@ -30,14 +32,20 @@ pub fn method_view(ctx: &SimContext, facility: i32) -> Vec<MethodView> {
         return Vec::new();
     };
     let def = &db.facilities[facilities.def_index[f] as usize];
+    let refs = Refs {
+        db,
+        nodes: ctx.services.get(),
+        banks: ctx.services.get(),
+    };
     let row = |method: &Method| {
+        let terms = terms_of(Dues::by_method(&ctx.world, refs, (f, method.era)));
         let running = method.era == facilities.method[f];
         let quote = MethodChange::quote(&ctx.world, &ctx.services, f, method.era);
         MethodView {
             era: method.era,
             running,
-            gain: weekly_gain(ctx, f, *method) * i64::from(WEEKS_PER_YEAR),
-            royalty_permille: 0, // every open method is free as yet
+            gain: weekly_gain(ctx, f, *method, terms) * i64::from(WEEKS_PER_YEAR),
+            royalty_permille: terms.royalty_permille,
             cost: quote.ok().map(|change| change.total()),
             blocked: quote.err().filter(|_| !running),
         }
@@ -45,11 +53,11 @@ pub fn method_view(ctx: &SimContext, facility: i32) -> Vec<MethodView> {
     def.methods.iter().map(row).collect()
 }
 
-/// What workshop `f` would earn a week by `method`, its upkeep paid.
-fn weekly_gain(ctx: &SimContext, f: usize, method: Method) -> i64 {
+/// What workshop `f` would earn a week by `method` on these `terms`, its upkeep paid.
+fn weekly_gain(ctx: &SimContext, f: usize, method: Method, terms: Terms) -> i64 {
     let (db, facilities) = (&ctx.services.database, ctx.world.get::<FacilityTable>());
     let recipe = &db.recipes[method.recipe];
     let site = RecipeSite::after_change((&ctx.world, &ctx.services), (f, recipe));
     let def = &db.facilities[facilities.def_index[f] as usize];
-    site.weekly_gain(def, recipe, facilities.level[f], Terms::PLAIN)
+    site.weekly_gain(def, recipe, facilities.level[f], terms)
 }

@@ -21,9 +21,10 @@ pub mod way_search;
 pub mod works;
 
 use crate::agents::{
-    dispositions::Dispositions, eras::TradeState, local_rule::LocalRule,
-    regional_guilds::books::books_are_sound, splendour::Splendour, trade_books::TradeBooks,
-    AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable, PlayerState, PurseState,
+    companies::companies_are_sound, dispositions::Dispositions, eras::TradeState,
+    local_rule::LocalRule, regional_guilds::books::books_are_sound, splendour::Splendour,
+    trade_books::TradeBooks, AgentTable, CargoTable, ContractTable, FacilityTable, GroupTable,
+    PlayerState, PurseState,
 };
 use crate::economy::mining_rights::MiningRights;
 use crate::economy::{CurrencyState, HouseholdCash, MarketStore};
@@ -665,6 +666,7 @@ impl WorldState {
                 self.count_older_mining_year();
                 self.validate_market_cells()?;
                 self.validate_dispositions()?;
+                self.validate_companies()?;
                 self.validate_hq_relocations()
             }
         }
@@ -748,6 +750,13 @@ impl WorldState {
             }
             _ => Ok(()),
         }
+    }
+
+    fn validate_companies(&self) -> Result<(), SimError> {
+        let message = "invalid saved book of a founded company";
+        companies_are_sound(self)
+            .then_some(())
+            .ok_or_else(|| SimError::Invalid(message.into()))
     }
 
     fn read_component(&mut self, index: usize, version: i32, bytes: &[u8]) -> Result<(), SimError> {

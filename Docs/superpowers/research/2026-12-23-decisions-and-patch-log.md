@@ -877,6 +877,14 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - Guild facts report the share of open member workshops held by companies and the largest share held by one owner, in permille. All the player's workshops count under one owner. A merchant guild or a guild with no workshops reports zero.
 - Existing caps and first costs remain. A two-town control checks smaller founding pools. Watch concentration and the availability of family savings during balancing. No parameters changed and no long economy run was made.
 
+#### NPC company founding F (2026-12-31 KST)
+
+- Joined CF23 to CF27 at `ae07f6f9` after the automated review on #159 and the engine and web checks. This completes the NPC company founding plan.
+- A town that cannot finance a workshop locally or through its guild can now form a joint-stock company. The founders buy whole shares first and must cover the minimum fraction. Willing funds of the same nation can cover the rest. An incomplete subscription moves no money. A family with the largest founding holding passes its habit on to the company.
+- The company has its own listed shares. Its workshops stay off the exchange. The player buys from households and then funds, and sells to households. All trading stops when the company stops. A fund and a player then value the holding at its share of nonnegative net worth. Estates may pass unsold shares on without creating a second founding stake.
+- A paying project can issue more shares for the shortfall after cash and bonds. The same fund cannot spend a coin twice. The price must protect existing holders, and no issue is allowed at a premium under one, while in arrears or for working cash. It settles that week without a player right of first refusal under NC22. A save with a foreign fund on the register is rejected.
+- At balancing, check how often local and guild projects give way to share subscriptions, the available cash in national funds, rounding balances and the frequency of later issues. No economic settings changed.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

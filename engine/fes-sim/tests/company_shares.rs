@@ -143,6 +143,20 @@ fn the_shares_come_back_from_a_save_and_bad_ones_are_refused() {
 }
 
 #[test]
+fn a_foreign_fund_cannot_hold_a_domestic_company_in_a_save() {
+    let mut f = Firm::new(100);
+    let banks = f.sim.world().get::<PrivateBanks>();
+    let (home, foreign) = (
+        banks.of_nation(f.nation)[0],
+        banks.of_nation(i32::from(f.nation == 0))[0],
+    );
+    f.put(fund_holder(home), 1);
+    assert_saved_and_loaded(&f.sim);
+    f.put(fund_holder(foreign), 1);
+    f.refuses();
+}
+
+#[test]
 fn a_save_without_the_group_share_register_is_refused() {
     let sim = build_sample(&[]);
     let (header, mut sections) = fes_save::read_save(&sim.save()).unwrap();

@@ -16,7 +16,7 @@ use crate::agents::share_capital::{
 use crate::agents::share_income::{close, Holding};
 use crate::agents::{
     AgentTable, AssetMarkets, BankState, BondTable, FacilityTable, GroupTable, NobleState,
-    PurseState, ShareTable,
+    PrivateBanks, ShareTable,
 };
 use crate::economy::fiscal::Fiscal;
 use crate::stats::{Account, TransferKind};
@@ -108,7 +108,7 @@ pub(crate) fn founder(holder: i32) -> Option<Account> {
     }
 }
 
-fn valid_holder(world: &WorldState, holder: i32, since: i32) -> bool {
+fn valid_holder(world: &WorldState, group: i32, holder: i32, since: i32) -> bool {
     if holder >= 0 {
         let groups = world.get::<GroupTable>();
         let g = holder as usize;
@@ -122,9 +122,14 @@ fn valid_holder(world: &WorldState, holder: i32, since: i32) -> bool {
         return false;
     }
     if let Some(bank) = fund_bank(holder) {
-        return world
-            .try_get::<FundTable>()
-            .is_some_and(|funds| funds.of_bank(bank).is_some());
+        let home = nation(world, group);
+        return home >= 0
+            && world
+                .try_get::<PrivateBanks>()
+                .is_some_and(|banks| banks.nation_of(bank) == home)
+            && world
+                .try_get::<FundTable>()
+                .is_some_and(|funds| funds.of_bank(bank).is_some());
     }
     if let Some(nation) = holder_nation(holder) {
         return world
@@ -157,7 +162,10 @@ pub(super) fn valid(world: &WorldState, book: &Companies) -> bool {
         let Some(sum) = totals.get_mut(&group) else {
             return false;
         };
-        if n < 1 || !seen.insert((group, holder)) || !valid_holder(world, holder, table.since[r]) {
+        if n < 1
+            || !seen.insert((group, holder))
+            || !valid_holder(world, group, holder, table.since[r])
+        {
             return false;
         }
         if table.inherited[r] != 0 && (table.inherited[r] != 1 || holder < 0 || table.since[r] >= 0)
@@ -264,7 +272,7 @@ pub(crate) fn holdings(world: &WorldState, holder: i32) -> impl Iterator<Item = 
 
 pub(crate) fn nation(world: &WorldState, group: i32) -> i32 {
     let node = world.get::<GroupTable>().node[group as usize];
-    world.get::<PurseState>().node_float[node as usize]
+    crate::agents::private_banks::postal::nation_at(world, node)
 }
 
 /// What the national funds can subscribe after paying for this project's bonds (NC22).

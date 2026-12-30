@@ -7,19 +7,23 @@ use crate::common::future::same_future;
 use crate::common::metals::set_turn;
 use crate::common::{assert_conserved, build_sample, on_own_account, saved_and_loaded};
 use crate::company_kinds::{cost, found, fund, town};
+use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
 use fes_sim::agents::bank_system::BankSystem;
 use fes_sim::agents::bond_desk::group_holder;
+use fes_sim::agents::companies::shares::CompanyShareTable;
 use fes_sim::agents::companies::{
     Companies,
-    CompanyKind::{General, LimitedCompany, LimitedPartnership},
+    CompanyKind::{General, JointStock, LimitedCompany, LimitedPartnership},
     CompanyState::{Bankrupt, WindingUp},
 };
 use fes_sim::agents::groups::{KIND_CLOSED_COMPANY, KIND_PRIVATE_ENTERPRISE};
+use fes_sim::agents::intermediation::partnership::StakeForm;
 use fes_sim::agents::intermediation::{
     partnership::Liability::{Limited, Unlimited},
     Debt, DebtKind,
 };
 use fes_sim::agents::merchants::traits::{trait_of, CAUTIOUS, LOCAL, NORMAL};
+use fes_sim::agents::private_banks::fund::fund_holder;
 use fes_sim::agents::private_banks::term::{mature, open_deposit, TermDeposits};
 use fes_sim::agents::production::upkeep::pass_on_dividends;
 use fes_sim::agents::{
@@ -29,7 +33,7 @@ use fes_sim::agents::{
 use fes_sim::economy::MarketStore;
 use fes_sim::stats::{transfer, Account, TransferKind};
 use fes_sim::testing::{
-    companies::{stand, stop},
+    companies::{entry_mut, stand, stop},
     merchant_exits::settle_bankruptcy,
     run_alone,
 };
@@ -37,6 +41,39 @@ use fes_sim::world::{node_currency, NodeBanks};
 use fes_sim::{Simulation, TurnPipeline};
 use std::sync::Arc;
 use Account::{Group, Households, Merchant, Noble};
+
+fn share_companies(sim: &mut Simulation, place: i32) -> [i32; 4] {
+    let services = &sim.context().services;
+    let nation = services.get::<NodeBanks>().nation_of(services.get(), place);
+    let bank = sim.world().get::<PrivateBanks>().of_nation(nation)[0];
+    STANDINGS.map(|standing| {
+        let open = standing.0 == fes_sim::agents::companies::CompanyState::Open;
+        let group = plant(
+            sim,
+            place,
+            Plant {
+                kind: JointStock,
+                cash: 500,
+                facilities: usize::from(open),
+                members: vec![],
+            },
+        );
+        let ctx = sim.context_mut();
+        let firm = entry_mut(&mut ctx.world, group);
+        firm.form = StakeForm::Traded;
+        firm.shares = 1000;
+        let holdings = ctx.world.get_mut::<CompanyShareTable>();
+        holdings.add(group, households_holder(nation), 500);
+        holdings.add(group, fund_holder(bank), 400);
+        holdings.add(group, PLAYER_HOLDER, 100);
+        if open {
+            stand(&mut ctx.world, group, standing);
+        } else {
+            stop(ctx, group, standing.0);
+        }
+        group
+    })
+}
 
 fn year_end() -> Simulation {
     let mut sim = build_sample(&[]);
@@ -61,6 +98,7 @@ fn year_end() -> Simulation {
         );
         stand(&mut sim.context_mut().world, group, standing);
     }
+    share_companies(&mut sim, place);
     assert_conserved(&sim, "each state planted");
     sim
 }
@@ -87,7 +125,16 @@ fn a_save_in_each_state_continues_the_same() {
         .iter()
         .map(|(_, c)| (c.state, c.behind))
         .collect::<Vec<_>>();
-    assert_eq!(states, STANDINGS);
+    assert_eq!(states, STANDINGS.repeat(2));
+    let shares = sim.world().get::<CompanyShareTable>();
+    for (g, firm) in sim
+        .world()
+        .get::<Companies>()
+        .iter()
+        .filter(|(_, c)| c.kind == JointStock)
+    {
+        assert_eq!(shares.holders(g).map(|(_, n)| n).sum::<i64>(), firm.shares);
+    }
     let mut copy = saved_and_loaded(&sim);
     same_future(&mut sim, &mut copy, 3).unwrap();
     let mut copy = saved_and_loaded(&sim);
@@ -209,6 +256,7 @@ fn coins_are_the_same_through_every_step_of_a_company() {
     let place = agents.home[row as usize];
     let family = agents.group[row as usize];
     let owner = Merchant(row);
+    let [_, _, winding, failed] = share_companies(&mut sim, place);
     let group = plant(
         &mut sim,
         place,
@@ -258,6 +306,8 @@ fn coins_are_the_same_through_every_step_of_a_company() {
         fes_sim::agents::facilities::OWNER_NPC
     );
     assert_conserved(&sim, "bankrupt company");
+    assert_closed(&sim, winding);
+    assert_closed(&sim, failed);
 }
 
 #[test]
@@ -267,6 +317,7 @@ fn no_closed_row_has_coins_custody_deposits_goods_or_bonds() {
         set_turn(&mut sim, 8);
         let family = families(&sim).next().unwrap();
         let seat = sim.world().get::<GroupTable>().node[family as usize];
+        let [_, _, winding, failed] = share_companies(&mut sim, seat);
         let group = plant(
             &mut sim,
             seat,
@@ -310,6 +361,8 @@ fn no_closed_row_has_coins_custody_deposits_goods_or_bonds() {
             .advance(sim.context_mut())
             .unwrap();
         assert_closed(&sim, group);
+        assert_closed(&sim, winding);
+        assert_closed(&sim, failed);
     }
 }
 
@@ -321,6 +374,7 @@ fn assert_closed(sim: &Simulation, group: i32) {
         KIND_CLOSED_COMPANY
     );
     assert!(world.get::<Companies>().get(group).is_none());
+    assert_eq!(world.get::<CompanyShareTable>().holders(group).count(), 0);
     assert_eq!(row.spendable(world), Some(0));
     assert_eq!(claim(sim, group as usize).0, 0);
     assert!(!world.get::<TermDeposits>().holder.contains(&row));

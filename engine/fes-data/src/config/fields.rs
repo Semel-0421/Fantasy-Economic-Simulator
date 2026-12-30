@@ -2,7 +2,7 @@
 
 use super::{
     BuildingRules, DispositionRules, EraRules, MerchantExits, RegionalRules, ResearchRules,
-    StatutoryShares, TierCadence, WorldLevel,
+    SplendourRules, StatutoryShares, TierCadence, WorldLevel,
 };
 use fes_core::Fx;
 use std::collections::BTreeMap;
@@ -234,6 +234,7 @@ config_fields! {
     state_highway_bonus: Fx,
     state_facility_levy: Fx,
     buildings: BuildingRules,
+    splendour: SplendourRules,
     policy_step: Fx,
     policy_company_tax_step_permille: i32,
     policy_max_steps: i32,

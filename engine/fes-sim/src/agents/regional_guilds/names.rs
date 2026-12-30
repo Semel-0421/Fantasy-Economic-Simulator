@@ -11,6 +11,7 @@ use crate::agents::money_ledger::state_account;
 use crate::agents::places::allowed;
 use crate::agents::research::usable;
 use crate::context::{Services, SimContext};
+use crate::economy::markets::LotMark;
 use crate::stats::freight::FreightEvidence;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{NodeBanks, NodeSpecialties, NodeTable, WorldState};
@@ -44,6 +45,14 @@ impl Name {
     pub fn is_held(&self) -> bool {
         self.lost < 0
     }
+}
+
+/// Whether the seal on a lot is of a name in force.
+pub(crate) fn is_named(world: &WorldState, mark: Option<LotMark>) -> bool {
+    mark.is_some_and(|mark| {
+        let books = world.try_get::<GuildBooks>();
+        books.is_some_and(|books| books.names[usize::from(mark.name)].is_held())
+    })
 }
 
 /// What a recipe takes in that counts for the origin of its goods: the base goods of all lines but

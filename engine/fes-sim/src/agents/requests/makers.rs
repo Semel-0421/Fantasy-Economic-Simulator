@@ -12,12 +12,13 @@ use crate::agents::production::lines::Lines;
 use crate::agents::regional_guilds::names::law::proves_origin;
 use crate::agents::regional_guilds::GuildIndex;
 use crate::agents::sites;
+use crate::agents::splendour::record_shown_goods;
 use crate::context::{Services, SimContext};
 use crate::economy::markets::{LotFill, MarketStore};
 use crate::economy::settlement::{acquisition_basis, note_inventory_sale_cost};
 use crate::error::SimError;
 use crate::pipeline::{SimPhase, System};
-use crate::stats::{record_goods, Account, GoodsRecord, TransferKind};
+use crate::stats::{Account, GoodsRecord, TransferKind};
 use crate::world::{NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::{Fx, GoodId, QualityGrade};
@@ -170,7 +171,7 @@ fn sell(
     settle_liens(world, lot.owner, PaidLot::whole(cell, &lot, value));
     let continent = nodes.continent[q.node as usize];
     note_inventory_sale_cost(world, sale, continent, lot.basis);
-    record_goods(world, sale);
+    record_shown_goods(world, &services.database, sale, lot.mark);
 }
 
 /// The plan with what an order adds: its open units over the weeks it has left, as a part of what

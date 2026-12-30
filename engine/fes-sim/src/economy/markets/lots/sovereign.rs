@@ -344,3 +344,10 @@ impl LotBook {
         Ok(())
     }
 }
+
+// Settlement records only sovereign owners; the save reader validates the owner kind.
+const _: fn(&SovereignFill) = |SovereignFill {
+                                   owner: _,
+                                   cell: _,
+                                   units: _,
+                               }| {};

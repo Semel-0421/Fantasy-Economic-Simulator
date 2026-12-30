@@ -52,6 +52,12 @@ impl LotBook {
     }
 }
 
+// The pending intake map is indexed by cell, with space counted in units.
+const _: fn(&PendingIntake) = |PendingIntake {
+                                   units: _,
+                                   sequences: _,
+                               }| {};
+
 #[cfg(test)]
 mod tests {
     use super::LotBook;

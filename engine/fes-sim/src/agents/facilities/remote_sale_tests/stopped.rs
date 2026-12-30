@@ -40,3 +40,29 @@ fn a_hired_merchant_on_a_trip_goes_home_after_it() {
     open_at(&mut rig, OPENING + 2 * WEEKS_PER_QUARTER);
     assert_eq!(hired(&rig), [None, None]);
 }
+
+#[test]
+fn left_behind_workshop_neither_hires_nor_ships_its_stock() {
+    use crate::seasons::crops::{Closing, StandingCrops};
+
+    for employed in [false, true] {
+        let mut rig = SaleRig::new(1, 5_000_000);
+        let row = rig.add_row(employed);
+        if !employed {
+            let request = opening_hire_request(&rig, row);
+            queue_quarter_hire(rig.sim.context_mut(), request).unwrap();
+        }
+        let ctx = rig.sim.context_mut();
+        ctx.world
+            .get_mut::<StandingCrops>()
+            .set_closing(rig.facility as usize, Closing::WhenFree);
+        begin_turn(ctx).unwrap();
+        assert_eq!(
+            payroll_employer(rig.sim.world(), row),
+            employed.then_some(rig.employer)
+        );
+        rig.finance();
+        assert_eq!(rig.shelf(rig.cell), UNITS);
+        assert_eq!(rig.direct_units(), 0);
+    }
+}

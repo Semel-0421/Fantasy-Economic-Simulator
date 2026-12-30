@@ -4,6 +4,29 @@
 mod save;
 mod site;
 mod start;
+
+impl TileWorks {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self { size: _, works } = self;
+        for Work {
+            kind: _,
+            tiles: _,
+            granted_by: _,
+            holder: _,
+            from: _,
+            to: _,
+            finished_by: _,
+            finished: _,
+            condition: _,
+            site: _,
+            facility,
+        } in works
+        {
+            crate::agents::facilities::rows::mark(used, *facility);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
 use super::extras::NodeBanks;
@@ -134,6 +157,8 @@ pub struct Work {
     pub condition: i32,
     /// `None` for a finished work and for one that was paid whole when it began (K-m).
     pub site: Option<Site>,
+    /// The facility opened on this tile, or -1 for other works and older saves.
+    pub facility: i32,
 }
 
 impl Work {
@@ -193,7 +218,7 @@ impl Work {
     }
 }
 
-/// Every work, begun or finished. Section `world.works`, version 2; only where the tiles hold the
+/// Every work, begun or finished. Section `world.works`, version 3; only where the tiles hold the
 /// roads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileWorks {
@@ -271,6 +296,15 @@ impl TileWorks {
     pub fn sites(&self) -> impl Iterator<Item = (&Work, &Site)> {
         let works = self.works.iter();
         works.filter_map(|work| Some((work, work.site.as_ref()?)))
+    }
+
+    /// A closed workshop's tile is released when its plot changes hands.
+    pub(crate) fn remove_facility(&mut self, facility: i32) -> bool {
+        if let Some(at) = self.works.iter().position(|w| w.facility == facility) {
+            self.works.remove(at);
+            return true;
+        }
+        false
     }
 
     /// A begun work is given up.
@@ -399,6 +433,7 @@ impl<'a> TileGround<'a> {
             finished: false,
             condition: MAX_CONDITION,
             site: None,
+            facility: -1,
         }
     }
 
@@ -414,6 +449,16 @@ impl TileWorks {
     /// Whether loaded works fit the loaded roads and the places of the map: a tile has one work that
     /// takes it and one stretch, and its paving is that of its stretch.
     pub fn fits(&self, ground: TileGround, roads: &TileRoads) -> bool {
+        self.fits_renewing(ground, roads, &BTreeSet::new())
+    }
+
+    /// A farm being rebuilt shares its tile with the site of its replacement.
+    pub(crate) fn fits_renewing(
+        &self,
+        ground: TileGround,
+        roads: &TileRoads,
+        renewing: &BTreeSet<i32>,
+    ) -> bool {
         let nodes = ground.nodes.count() as i32;
         let nations = ground.banks.nation_count(ground.nodes);
         let place = |node: i32| (0..nodes).contains(&node);
@@ -429,7 +474,9 @@ impl TileWorks {
             let granted = grantors.all(|g| g >= 0 && work.granted_by.contains(&g));
             let alone = work.tiles.iter().all(|&tile| {
                 let paved = &mut paving[tile as usize];
-                (!work.kind.takes_a_tile() || taken.insert(tile))
+                (!work.kind.takes_a_tile()
+                    || renewing.contains(&work.facility)
+                    || taken.insert(tile))
                     && (!work.is_stretch() || std::mem::replace(paved, work.quarters()) == 0)
             });
             held && place(work.from) && place(work.to) && granted && alone

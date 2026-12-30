@@ -139,3 +139,24 @@ fn a_subsidised_mine_opens_with_its_right() {
         opener(site.sim.context_mut(), |o| o.open_producer(&policy));
     });
 }
+
+#[test]
+fn a_closed_workshop_is_no_producer_to_subsidise() {
+    let mut sim = crate::testing::eras::four_eras();
+    opener(sim.context_mut(), |o| {
+        let t = o.world.get::<FacilityTable>();
+        let f = (0..t.count())
+            .find(|&f| {
+                t.owner[f] == OWNER_NPC && t.group[f] >= 0 && !is_founded(o.world, t.group[f])
+            })
+            .unwrap();
+        let nation = o.world.get::<PurseState>().node_float[t.node[f] as usize];
+        let (def, group) = (t.def_index[f], t.group[f]);
+        let t = o.world.get_mut::<FacilityTable>();
+        t.level.fill(0);
+        t.level[f] = 1;
+        assert_eq!(o.existing_producer(nation, def), group);
+        o.world.get_mut::<FacilityTable>().level[f] = 0;
+        assert_eq!(o.existing_producer(nation, def), -1);
+    });
+}

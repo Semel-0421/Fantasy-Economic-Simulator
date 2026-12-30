@@ -223,6 +223,7 @@ mod tests {
                 finished: true,
                 condition: 900,
                 site: None,
+                facility: -1,
             });
         }
         let parishes = Parish::all(world, &config);

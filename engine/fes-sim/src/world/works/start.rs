@@ -128,6 +128,7 @@ impl Walk<'_> {
             finished: true,
             condition: MAX_CONDITION,
             site: None,
+            facility: -1,
             tiles,
         }
     }

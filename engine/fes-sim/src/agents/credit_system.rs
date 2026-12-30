@@ -745,7 +745,9 @@ fn tops_up(world: &WorldState, f: usize) -> bool {
     let facilities = world.get::<FacilityTable>();
     let group = facilities.group[f];
     group >= 0
+        && facilities.level[f] > 0
         && facilities.owner[f] == OWNER_NPC
+        && !crate::agents::facilities::closing::is_leaving(world, f)
         && world.get::<GroupTable>().is_player[group as usize] == 0
         && !keeps_out(world, group)
 }

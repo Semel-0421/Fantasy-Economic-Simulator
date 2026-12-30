@@ -20,6 +20,8 @@ fn a_state_looks_only_at_mines_it_knows() {
     let mine = db.facilities.iter().find(|d| d.key == "aether_mine");
     let tech = db.tech(mine.unwrap(), 3).expect("a node of era 3");
     finish(&mut ctx.world, 0, tech);
+    assert_eq!(looked_at(ctx, 0), (true, false), "not on sale yet");
+    ctx.world.get_mut::<MarketStore>().good_in_trade[stone.0 as usize] = 1;
     assert_eq!(looked_at(ctx, 0), (true, true));
     assert_eq!(looked_at(ctx, 1), (false, false), "its neighbour has not");
 }

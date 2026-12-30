@@ -396,3 +396,19 @@ pub(super) fn step(ctx: &mut SimContext) {
     collect_postage(&mut ctx.world, &ctx.services);
     pay_out_orders(&mut ctx.world, turn, |_| true);
 }
+
+impl MoneyOrders {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self {
+            from,
+            to_node: _,
+            amount: _,
+            due_turn: _,
+            transit: _,
+            under_way: _,
+        } = self;
+        for &a in from {
+            crate::agents::facilities::rows::mark_account(used, a);
+        }
+    }
+}

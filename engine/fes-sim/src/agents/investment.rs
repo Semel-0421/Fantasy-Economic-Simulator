@@ -12,7 +12,7 @@ use super::companies::{founding::Candidates, is_founded, keeps_out, reserve_of};
 use super::credit::{BondOffers, CreditStats};
 use super::development::DevelopmentState;
 use super::eras::founding::{best_start, method_turn, NewWorkshop, Start};
-use super::facilities::closing::is_closing;
+use super::facilities::closing::is_leaving;
 use super::facilities::{founding, FacilityTable, NewFacility, MODE_AUTOMATED, OWNER_NPC};
 use super::groups::{GroupTable, KIND_COMPANY, KIND_PRIVATE_ENTERPRISE, KIND_STATE_ENTERPRISE};
 use super::input_store::consign_unused_store;
@@ -269,7 +269,9 @@ impl InvestmentSystem {
         self.groups_at.iter_mut().for_each(Vec::clear);
         let facilities = world.get::<FacilityTable>();
         for f in 0..facilities.count() {
-            self.facilities_at[facilities.node[f] as usize].push(f as i32);
+            if facilities.level[f] > 0 {
+                self.facilities_at[facilities.node[f] as usize].push(f as i32);
+            }
         }
         self.used = GoodsUsed::of(db, facilities);
         self.groups_listed = 0;
@@ -490,7 +492,7 @@ impl Investor<'_> {
             }
             if facilities.group[f] != group
                 || facilities.owner[f] != OWNER_NPC
-                || is_closing(self.world, f)
+                || is_leaving(self.world, f)
             {
                 continue;
             }
@@ -543,7 +545,7 @@ impl Investor<'_> {
             let f = f as usize;
             if facilities.repurposable[f] == 0
                 || has_crop(self.world, f)
-                || is_closing(self.world, f)
+                || is_leaving(self.world, f)
                 || facilities.level[f] == 0
                 || facilities.group[f] != group
                 || facilities.owner[f] != OWNER_NPC
@@ -898,18 +900,17 @@ pub(crate) fn found_facility(
     }
     let config = &db.config;
     let payer = Account::Group(group);
+    let kind = TransferKind::Construction;
+    let for_plot = take_plot(world, (services.get(), config), plot, node, payer, kind)?;
     if family_at_node(world, node) < 0 {
         stake_family(world, config, node, payer);
     }
     let tier = db.facilities[project.def_index as usize].tier as usize;
     let start = config.facility_start_cash[tier];
-    let kind = TransferKind::Construction;
-    let for_plot = take_plot(world, plot, node, payer, kind);
     let building = project.cost - start;
     let paid = transfer(world, payer, Account::Households(node), building, kind);
     let turn = world.get::<crate::SimClock>().turn;
-    let id = founding::found(world, services, project.row(db, turn));
-    world.get_mut::<FacilityTable>().group[id] = group;
+    let id = founding::found(world, services, project.row(db, turn), group);
     // A partial payment has no allocation.
     if (for_plot, paid) == (plot.cost(), building) {
         let value = config.facility_value[tier];
@@ -922,7 +923,7 @@ pub(crate) fn found_facility(
         start + first.total(),
         TransferKind::Seeding,
     );
-    let right = first.buy(world, (db, services), id, project.opens);
+    let right = first.buy_at_founding(world, (db, services), id, project.opens);
     events.publish(FacilityFounded {
         facility: id as i32,
         group,

@@ -123,6 +123,7 @@ impl<'a> Liquidation<'a> {
             .partnership
             .capital_debts;
         if lots.iter().any(remains)
+            || crate::agents::plots::holds_plot(&self.ctx.world, self.account)
             || capital.iter().any(|debt| debt.creditor == self.account)
             || !self.claims.is_empty()
             || !self.unsold.is_empty()

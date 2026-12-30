@@ -15,7 +15,7 @@ pub(crate) struct NewLand<'a> {
 impl<'a> NewLand<'a> {
     /// Whether the place, with its live `facilities`, takes one more (DEC-135). What a house builds
     /// there has its room already.
-    pub fn has_room(self, place: i32, facilities: i32) -> bool {
+    pub fn has_room(self, place: i32, facilities: i32, renewing: bool) -> bool {
         let config = &self.services.database.config;
         let development = self.world.get::<DevelopmentState>();
         let of_house = |work: &&Work| {
@@ -27,7 +27,15 @@ impl<'a> NewLand<'a> {
             on_land.filter(of_house).count() as i32
         });
         let coming = begun + development.land_projects_at(place);
-        development.land_level[place as usize] + coming < config.state_land_max
+        let replacing = self
+            .world
+            .get::<LandState>()
+            .closed
+            .iter()
+            .filter(|p| p.node == place && p.reserved)
+            .count() as i32;
+        (renewing
+            || development.land_level[place as usize] + coming - replacing < config.state_land_max)
             && facilities + coming < config.state_max_per_node
     }
 
@@ -89,12 +97,13 @@ pub(crate) struct Opening {
     pub payer: Account,
     pub kind: TransferKind,
     pub first: FirstCosts,
+    pub plot: Option<plots::Plot>,
 }
 
 impl Opening {
     /// Its starting cash, its first costs, and the stake of a family where the place has none.
     pub fn coins(&self, world: &WorldState, db: &GameDatabase) -> i64 {
-        self.cash(db) + self.stake(world, db)
+        self.cash(db) + self.stake(world, db) + self.plot.map_or(0, plots::Plot::cost)
     }
 
     fn stake(&self, world: &WorldState, db: &GameDatabase) -> i64 {
@@ -118,10 +127,12 @@ impl Opening {
         turn: i32,
     ) -> usize {
         let (db, node) = (&services.database, self.node as usize);
-        world.get_mut::<DevelopmentState>().land_level[node] += 1;
-        let land = world.get_mut::<LandState>();
-        land.plots[node] += 1; // new land is opened for it (DEC-128)
-        land.used[node] += 1;
+        if self.plot.is_none() {
+            world.get_mut::<DevelopmentState>().land_level[node] += 1;
+            let land = world.get_mut::<LandState>();
+            land.plots[node] += 1; // new land is opened for it (DEC-128)
+            land.used[node] += 1;
+        }
         let family = self.family(world, db);
         let new = NewFacility {
             node: self.node,
@@ -134,11 +145,13 @@ impl Opening {
             method: self.method.era,
             method_turn: method_turn(&db.facilities[self.def as usize], self.method, turn),
         };
-        let id = founding::found(world, services, new);
-        world.get_mut::<FacilityTable>().group[id] = self.owner.unwrap_or(family);
+        let id = founding::found(world, services, new, self.owner.unwrap_or(family));
         let (row, cash) = (Account::Facility(id as i32), self.cash(db));
         transfer(world, self.payer, row, cash, self.kind);
-        if let Some(right) = self.first.buy(world, (db, services), id, turn + 1) {
+        if let Some(right) = self
+            .first
+            .buy_at_founding(world, (db, services), id, turn + 1)
+        {
             events.publish(right);
         }
         id

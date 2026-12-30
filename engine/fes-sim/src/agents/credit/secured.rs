@@ -324,6 +324,10 @@ pub fn draw_bill(
     lender: Account,
     terms: BillTerms,
 ) -> Option<u64> {
+    if matches!(borrower,Account::Facility(f) if crate::agents::facilities::closing::is_leaving(&ctx.world,f as usize))
+    {
+        return None;
+    }
     let BillTerms { units, face, .. } = terms;
     let (nation, group) = jurisdiction(ctx, cell, borrower)?;
     let n = nation as usize;

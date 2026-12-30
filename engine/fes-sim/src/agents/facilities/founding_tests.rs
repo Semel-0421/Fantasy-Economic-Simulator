@@ -124,6 +124,7 @@ impl NewTrade {
         let ctx = self.sim.context_mut();
         let db = &ctx.services.database;
         let opening = Opening {
+            plot: None,
             node: self.cities[0],
             def: self.def,
             method: db.facilities[self.def as usize].method(db.era()),

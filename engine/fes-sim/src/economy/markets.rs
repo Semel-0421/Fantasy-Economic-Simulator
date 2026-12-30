@@ -1,5 +1,6 @@
 //! Sparse structure-of-arrays market state (section `economy.markets`, versions 1–16)
 //! and the per-market multiplier table (C# `MarketFlows`, not saved).
+mod facility_rows;
 use super::{read_i32s, read_i64s, write_i32s, write_i64s};
 use crate::agents::demand_forecast::{RetailPrice, RetailProjection, RetailQueue};
 use crate::agents::intermediation::expected_profit::{marginal_bid, WholesaleMargin};

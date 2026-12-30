@@ -117,6 +117,7 @@ impl Work {
         let _ = w.write_i32(self.condition);
         let _ = w.write_u8(u8::from(self.site.is_some()));
         self.site.iter().for_each(|site| site.write(w));
+        let _ = w.write_i32(self.facility);
     }
 
     fn read(r: &mut DotNetReader, size: usize, version: i32) -> Result<Self, IoError> {
@@ -139,10 +140,13 @@ impl Work {
             } else {
                 None
             },
+            facility: if version >= 3 { r.read_i32()? } else { -1 },
         };
         let one_tile = work.kind.is_on_road() || work.tiles.len() == 1;
         let whole = work.is_stretch() || work.is_standing() || work.condition == MAX_CONDITION;
         let fits = !work.tiles.is_empty()
+            && (work.facility == -1
+                || work.facility >= 0 && work.finished && work.kind.is_on_land())
             && one_tile
             && whole
             && (work.is_stretch() || work.holder != WorkHolder::Nobody)
@@ -171,7 +175,7 @@ impl Component for TileWorks {
     }
 
     fn version(&self) -> i32 {
-        2
+        3
     }
 
     /// An open work of version 1 was paid whole: it has no site and ends in its week (K-m).
@@ -190,8 +194,12 @@ impl Component for TileWorks {
         if usize::try_from(r.read_i32()?) != Ok(self.size) {
             return Err(IoError::InvalidLength);
         }
-        // Kind, a tile, a grantor, holder, both places, the week, finished, condition; the site.
-        let bytes_each = if version >= 2 { 39 } else { 38 };
+        // Kind, a tile, a grantor, holder, both places, the week, finished, condition, site and facility.
+        let bytes_each = match version {
+            1 => 38,
+            2 => 39,
+            _ => 43,
+        };
         self.works = (0..read_count(r, bytes_each)?)
             .map(|_| Work::read(r, self.size, version))
             .collect::<Result<_, _>>()?;

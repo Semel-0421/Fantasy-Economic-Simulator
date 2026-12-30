@@ -944,3 +944,51 @@ impl Component for MiningRights {
         }
     }
 }
+
+impl MiningRights {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool], turn: i32) {
+        let Self {
+            facility,
+            nation: _,
+            metal: _,
+            expires_turn: _,
+            share: _,
+            share_weeks: _,
+            share_from_week: _,
+            dug: _,
+            dug_last_year: _,
+            quota: _,
+            open_quota: _,
+            open_capacity: _,
+            capital_cell: _,
+            price_sum: _,
+            price_weeks: _,
+        } = self;
+        for (r, &f) in facility.iter().enumerate() {
+            if self.is_valid(r, turn) {
+                crate::agents::facilities::rows::mark(used, f);
+            }
+        }
+    }
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        if let Some(r) = self.row(f) {
+            self.remove_row(r);
+        }
+    }
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        format!(
+            "{:?}",
+            self.row(f).map(|i| (
+                self.nation[i],
+                self.metal[i],
+                self.expires_turn[i],
+                self.share[i],
+                self.share_weeks[i],
+                self.share_from_week[i],
+                self.dug[i],
+                self.dug_last_year[i]
+            ))
+        )
+    }
+}

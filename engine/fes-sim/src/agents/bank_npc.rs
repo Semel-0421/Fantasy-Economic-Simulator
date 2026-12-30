@@ -83,6 +83,11 @@ impl NpcLoanTable {
 /// the config share of what its lender has to lend; when none can lend the whole amount, the one
 /// with the most lends what it can. Returns what was lent.
 pub fn lend(world: &mut WorldState, r: Refs, borrower: i32, nation: i32, amount: i64) -> i64 {
+    if borrower < MERCHANT_BASE
+        && crate::agents::facilities::closing::is_leaving(world, borrower as usize)
+    {
+        return 0;
+    }
     let config = &r.db.config;
     let term = config.npc_loan_term_weeks;
     let last_week = Some(world.get::<crate::clock::SimClock>().turn + term);
@@ -552,7 +557,11 @@ impl Bank<'_> {
             let cash = facilities.cash[f];
             let shortfall =
                 super::credit::working_cash_shortfall(cash, Account::Facility(f as i32), &wages);
-            if shortfall <= 0 || facilities.owner[f] != OWNER_NPC {
+            if shortfall <= 0
+                || facilities.owner[f] != OWNER_NPC
+                || facilities.level[f] == 0
+                || crate::agents::facilities::closing::is_leaving(self.world, f)
+            {
                 continue;
             }
             let nation = self.r.banks.nation_of(self.r.nodes, facilities.node[f]);

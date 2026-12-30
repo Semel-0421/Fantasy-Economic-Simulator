@@ -3,7 +3,7 @@
 //! 2026-12-26), and the machines of a method newer than its type's first (era change M4).
 use super::machines::Machines;
 use super::seed::{buy_seed, seed_cost, SeedSite, SeedTaken};
-use crate::agents::FacilityTable;
+use crate::agents::{FacilityTable, IncomeTaxState};
 use crate::context::Services;
 use crate::economy::mining_rights::{
     first_fee, grant_first, mined_metal, Founder, MiningRightGranted,
@@ -66,6 +66,20 @@ impl FirstCosts {
 
     pub fn total(self) -> i64 {
         self.seed + self.fee + self.machines.map_or(0, |(_, coins)| coins)
+    }
+
+    /// On a reused row the tax books already exist. Open them on the stake after purchases.
+    pub fn buy_at_founding(
+        self,
+        world: &mut WorldState,
+        data: (&GameDatabase, &Services),
+        f: usize,
+        opens: i32,
+    ) -> Option<MiningRightGranted> {
+        let right = self.buy(world, data, f, opens);
+        let cash = world.get::<FacilityTable>().cash[f];
+        super::bankruptcy::restart_facility(world.get_mut::<IncomeTaxState>(), f, cash);
+        right
     }
 
     /// Facility `f` buys them from its own cash, as quoted; `opens` is the first turn it works in.

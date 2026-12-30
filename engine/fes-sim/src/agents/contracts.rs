@@ -1,4 +1,5 @@
 //! Standing supply contracts and the versioned intermediation extension.
+mod rows;
 use super::cargo::{merchant_holder, TitledCargoLot};
 use super::columns::{read_col, read_list, write_col};
 use super::intermediation::carriage::settlement::deadline_damages;
@@ -14,12 +15,14 @@ use super::merchants::exits::ExitBook;
 use crate::stats::Account;
 use crate::world::{Component, PartialUndo, RollbackRegion};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
+pub(crate) use rows::FacilityRefs;
 use std::collections::BTreeMap;
 
 pub(crate) mod finished;
 mod settlement_undo;
 
-const BOOKS_VERSION: i32 = 19;
+const BOOKS_VERSION: i32 = 20;
+const BEFORE_PLOTS: i32 = 19;
 /// The parts of the company tax were kept in millionths.
 const BEFORE_WALLS: i32 = 18;
 /// Before the parts of the company tax that discontent cities let collect.
@@ -179,6 +182,7 @@ impl ContractTable {
         self.exits.write_all(writer);
         self.write_late_weeks(writer);
         self.company_tax.write_parts(writer);
+        self.exits.estates.write_plots(writer);
     }
 
     fn write_late_weeks(&self, writer: &mut DotNetWriter<Vec<u8>>) {
@@ -471,6 +475,9 @@ impl Component for ContractTable {
         if version > BEFORE_TAX_PARTS {
             let in_millionths = version <= BEFORE_WALLS;
             table.company_tax.read_parts(reader, in_millionths)?;
+        }
+        if version > BEFORE_PLOTS {
+            table.exits.estates.read_plots(reader)?;
         }
         if reader.remaining() != 0
             || (!table.custody.is_empty() && !table.custody.valid(&table))

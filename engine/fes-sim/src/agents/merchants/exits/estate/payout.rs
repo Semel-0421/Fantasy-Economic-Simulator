@@ -59,14 +59,31 @@ impl<'a> Payout<'a> {
         let spare = self.cash() - sold;
         let mut unsold = BTreeMap::<LotKey, i32>::new();
         for receipt in &receipts {
-            let there = unsold.entry(receipt.lot());
-            *there.or_insert_with(|| self.on_shelf(receipt.lot())) += receipt.units;
+            if let Some(lot) = receipt.lot() {
+                let there = unsold.entry(lot);
+                *there.or_insert_with(|| self.on_shelf(lot)) += receipt.units;
+            }
         }
         for receipt in receipts {
-            let there = unsold.get_mut(&receipt.lot()).expect("a counted lot");
-            let before = *there;
-            *there -= receipt.units;
-            self.pay_receipt(receipt, before);
+            match receipt.sold {
+                super::Sold::Lot { cell, sequence } => {
+                    let key = (cell, sequence);
+                    let there = unsold.get_mut(&key).expect("a counted lot");
+                    let before = *there;
+                    *there -= receipt.units;
+                    self.pay_receipt(receipt, key, before);
+                }
+                super::Sold::Plot { week, .. } => {
+                    let batch = self
+                        .estate
+                        .batches
+                        .iter()
+                        .position(|b| b.week == week)
+                        .expect("a sold plot has its batch");
+                    let coins = receipt.net;
+                    self.pay_sale(receipt, batch, coins);
+                }
+            }
         }
         // Coins from outside a sale belong to the last bankruptcy.
         let waits = spare > 0 && self.pay_batches(self.estate.batches.len() - 1, spare) > 0;
@@ -85,8 +102,7 @@ impl<'a> Payout<'a> {
     }
 
     /// A sale out of a lot of `there` units: the free ones went first.
-    fn pay_receipt(&mut self, receipt: Receipt, there: i32) {
-        let key = receipt.lot();
+    fn pay_receipt(&mut self, receipt: Receipt, key: LotKey, there: i32) {
         let batches = &self.estate.batches;
         let batch = batches.iter().position(|batch| batch.lots.contains(&key));
         let batch = batch.expect("a sold lot has its batch");
@@ -115,7 +131,11 @@ impl<'a> Payout<'a> {
                 self.hold((batch, at), receipt.for_pledged(units, held));
             }
         }
-        let left = self.pay_batches(batch, left);
+        self.pay_sale(receipt, batch, left);
+    }
+
+    fn pay_sale(&mut self, receipt: Receipt, batch: usize, coins: i64) {
+        let left = self.pay_batches(batch, coins);
         if left > 0 {
             self.estate.receipts.push(Receipt {
                 units: 0,
@@ -138,7 +158,7 @@ impl<'a> Payout<'a> {
     fn keep_pledged(&mut self) {
         for (batch, at, rest) in std::mem::take(&mut self.waiting) {
             let liens = &mut self.estate.batches[batch].claims[at].liens;
-            let lien = liens.iter_mut().find(|lien| lien.lot() == rest.lot());
+            let lien = liens.iter_mut().find(|lien| Some(lien.lot()) == rest.lot());
             lien.expect("a pledged lot").units += rest.units;
             self.estate.receipts.push(rest);
         }
@@ -303,7 +323,9 @@ impl<'a> Payout<'a> {
         let markets = self.ctx.world.get::<MarketStore>();
         let mut waiting = BTreeMap::<LotKey, i32>::new();
         for receipt in &self.estate.receipts {
-            *waiting.entry(receipt.lot()).or_default() += receipt.units;
+            if let Some(lot) = receipt.lot() {
+                *waiting.entry(lot).or_default() += receipt.units;
+            }
         }
         let left = |key: &LotKey| {
             markets.lot_units(key.0 as usize, key.1) + waiting.get(key).copied().unwrap_or(0)

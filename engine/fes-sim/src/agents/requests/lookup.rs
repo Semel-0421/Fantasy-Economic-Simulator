@@ -237,3 +237,11 @@ impl RequestBoard {
         }
     }
 }
+
+// These maps are derived from the board's request vector.
+const _: fn(&RequestIndex) = |RequestIndex {
+                                  open: _,
+                                  live: _,
+                                  posters: _,
+                                  ordered: _,
+                              }| {};

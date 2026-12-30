@@ -378,3 +378,152 @@ impl Trip {
             && self.paid_through < self.arrival
     }
 }
+
+use crate::agents::contracts::FacilityRefs;
+
+fn movement_refs(movement: &Move, refs: &mut FacilityRefs<'_>) {
+    let Move {
+        origin: _,
+        destination: _,
+        decided: _,
+        ready_turn: _,
+        cap: _,
+        fixed_cost: _,
+        outward_weeks: _,
+        return_weeks: _,
+        wallet: _,
+        returning: _,
+        moving_home: _,
+        parked: _,
+        trips: _,
+        manifest,
+        last_dispatch: _,
+    } = movement;
+    for ManifestItem {
+        cash_owner,
+        stock,
+        unit_value: _,
+        total,
+        waiting: _,
+        arrived: _,
+        returned,
+    } in manifest
+    {
+        // Arrived stock stays locked until the movement closes.
+        if total <= returned {
+            continue;
+        }
+        if let Some(owner) = cash_owner {
+            refs.account(*owner, "relocations.moves.manifest.cash_owner");
+        }
+        if let Some(Stock {
+            owner,
+            good: _,
+            source_cell: _,
+            source_holder,
+            locked_holder,
+        }) = stock
+        {
+            refs.account(*owner, "relocations.moves.manifest.stock.owner");
+            if let Some(holder) = source_holder {
+                refs.holder(*holder, "relocations.moves.manifest.stock.source_holder");
+            }
+            refs.holder(
+                *locked_holder,
+                "relocations.moves.manifest.stock.locked_holder",
+            );
+        }
+    }
+}
+
+impl Relocations {
+    pub(crate) fn visit_facility_refs(&self, refs: &mut FacilityRefs<'_>) {
+        let Self {
+            moves,
+            returns: _, // Merchant courier returns with empty manifests.
+            wallets: _, // Company and origin IDs.
+            history: _, // Cleared by account when the facility row is used again.
+            next_stock: _,
+        } = self;
+        for movement in moves.values() {
+            movement_refs(movement, refs);
+        }
+    }
+
+    pub(crate) fn clear_facility_history(&mut self, row: i32) {
+        self.history.remove(&Account::Facility(row));
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_history_dump(&self, row: i32) -> String {
+        let history = self.history.get(&Account::Facility(row));
+        format!("relocations.history[f]={history:?}")
+    }
+}
+
+#[cfg(test)]
+mod facility_rows_tests {
+    use super::*;
+    use crate::agents::cargo::warehouse_holder;
+    use crate::agents::ContractTable;
+
+    #[test]
+    fn only_unreturned_manifest_stock_holds_its_owner_and_warehouse() {
+        let mut table = ContractTable::default();
+        table.relocations.note_location(Account::Facility(0), 1, 2);
+        table.relocations.note_location(Account::Group(0), 1, 2);
+        table.relocations.moves.insert(
+            0,
+            Move {
+                origin: 0,
+                destination: 1,
+                decided: 1,
+                ready_turn: 2,
+                cap: 5,
+                fixed_cost: 0,
+                outward_weeks: 1,
+                return_weeks: 1,
+                wallet: 0,
+                returning: true,
+                moving_home: vec![],
+                parked: vec![],
+                trips: vec![],
+                manifest: vec![ManifestItem {
+                    cash_owner: None,
+                    stock: Some(Stock {
+                        owner: Account::Facility(0),
+                        good: 0,
+                        source_cell: None,
+                        source_holder: Some(warehouse_holder(1)),
+                        locked_holder: HOLDER_BASE,
+                    }),
+                    unit_value: 1,
+                    total: 2,
+                    waiting: 1,
+                    arrived: 0,
+                    returned: 1,
+                }],
+                last_dispatch: None,
+            },
+        );
+        let mut used = [false; 2];
+        table.referred_facilities(&mut used);
+        assert_eq!(used, [true, true]);
+
+        let stock = &mut table.relocations.moves.get_mut(&0).unwrap().manifest[0];
+        stock.waiting = 0;
+        stock.returned = stock.total;
+        used.fill(false);
+        table.referred_facilities(&mut used);
+        assert_eq!(used, [false, false]);
+
+        let clean = ContractTable::default().facility_dump(0);
+        assert_ne!(table.facility_dump(0), clean);
+        table.clear_facility(0);
+        assert_eq!(table.facility_dump(0), clean);
+        assert_eq!(
+            table.relocations.node_after_period(Account::Group(0), 0),
+            Some(2)
+        );
+    }
+}

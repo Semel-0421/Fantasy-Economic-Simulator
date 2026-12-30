@@ -141,7 +141,7 @@ impl LandState {
         n: usize,
     ) -> i64 {
         config.land_value[usize::from(nodes.level[n])] * i64::from(self.plots[n])
-            / i64::from(self.free(n).max(1))
+            / i64::from(self.offered(n).max(1))
             + i64::from(config.land_rent_years) * self.year_rent(households, config, n)
     }
 }
@@ -153,14 +153,26 @@ pub fn land_price(
     config: &SimulationConfig,
     n: usize,
 ) -> i64 {
-    let land = world.get::<LandState>();
-    let fundamental = land.fundamental(nodes, world.get::<HouseholdState>(), config, n);
-    let premium = world
-        .get::<AssetMarkets>()
-        .property_premium(nodes, n as i32);
-    premium
-        .mul_int(fundamental)
-        .max(fes_data::money::LEAST_LAND_PRICE)
+    world.get::<LandState>().price(world, nodes, config, n)
+}
+
+impl LandState {
+    /// Also used with the remaining sites of a projected prehistory batch.
+    pub(super) fn price(
+        &self,
+        world: &WorldState,
+        nodes: &NodeTable,
+        config: &SimulationConfig,
+        n: usize,
+    ) -> i64 {
+        let fundamental = self.fundamental(nodes, world.get::<HouseholdState>(), config, n);
+        let premium = world
+            .get::<AssetMarkets>()
+            .property_premium(nodes, n as i32);
+        premium
+            .mul_int(fundamental)
+            .max(fes_data::money::LEAST_LAND_PRICE)
+    }
 }
 
 /// C# `LandState.SellForPlayer`: plots sold one at a time to the node's households, as far as they

@@ -159,3 +159,30 @@ fn unsold_stock_owes_storage_before_bonds_and_leaves_no_fee_account() {
         .filter(|a| a.payer == keeper && a.payee == seller && a.kind == TransferKind::WriteOff);
     assert_eq!(losses.count(), 0);
 }
+
+#[test]
+fn an_unsold_plot_follows_the_other_goods_at_the_limit() {
+    use fes_sim::agents::land::{ClosedPlot, LandState};
+    let (mut sim, group, seat) = stopped(40);
+    let n = seat as usize;
+    let land = sim.context_mut().world.get_mut::<LandState>();
+    land.used[n] += 1;
+    land.plots[n] += 1;
+    land.closed.push(ClosedPlot {
+        node: seat,
+        since: STOP,
+        owner: Account::Group(group),
+        facility: -1,
+        reserved: false,
+        estate_week: -1,
+    });
+    step(&mut sim);
+    assert!(sim.world().get::<Companies>().get(group).is_some());
+    set_turn(&mut sim, LIMIT);
+    step(&mut sim);
+    closed(&sim, group);
+    assert_eq!(
+        sim.world().get::<LandState>().closed[0].owner,
+        Account::Households(seat)
+    );
+}

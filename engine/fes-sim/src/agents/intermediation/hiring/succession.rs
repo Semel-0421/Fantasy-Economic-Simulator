@@ -729,6 +729,7 @@ pub(super) fn close_with_member(
 }
 
 pub(super) fn retain_estate(ctx: &mut SimContext, group: i32, row: i32, receiver: i32) {
+    research::houses_ended(&mut ctx.world, group);
     ctx.world.get_mut::<GroupTable>().kind[group as usize] = KIND_COMPANY_ESTATE;
     ctx.world
         .get_mut::<ContractTable>()
@@ -972,6 +973,10 @@ fn mark_closed(ctx: &mut SimContext, group: i32) {
     state.company_estates.remove(&group);
     assert!(state.record_regime_boundary(group, turn, TaxRegime::Quarterly, TaxRegime::Annual));
     research::group_ended(&mut ctx.world, group);
+    debug_assert!(!crate::agents::plots::holds_plot(
+        &ctx.world,
+        Account::Group(group)
+    ));
 }
 
 /// Drops the losses of earlier openings and the spin-off claims of closed companies: only the

@@ -94,3 +94,10 @@ pub fn price_index(sim: &mut Simulation, [base, year]: [PricePeriod; 2]) -> Opti
     let nodes = ctx.services.get::<NodeTable>();
     crate::stats::office::world_price_index(ctx, nodes, period)
 }
+
+/// Give a fixture a workshop waiting for its commitments to end.
+pub fn set_closing(world: &mut WorldState, f: usize, state: crate::seasons::crops::Closing) {
+    world
+        .get_mut::<crate::seasons::crops::StandingCrops>()
+        .set_closing(f, state);
+}

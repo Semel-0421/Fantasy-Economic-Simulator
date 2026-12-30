@@ -727,6 +727,8 @@ impl Signer<'_> {
             if f.node[i] != node
                 || f.owner[i] != OWNER_NPC
                 || f.group[i] < 0
+                || f.level[i] <= 0
+                || crate::agents::facilities::closing::is_leaving(&self.ctx.world, i)
                 || groups.blocks_new_business(f.group[i])
             {
                 continue;
@@ -773,7 +775,12 @@ impl Signer<'_> {
         let groups = self.ctx.world.get::<GroupTable>();
         let mut best = -1i32;
         for i in rows {
-            if f.node[i] != node || f.owner[i] != OWNER_NPC || f.group[i] < 0 {
+            if f.node[i] != node
+                || f.owner[i] != OWNER_NPC
+                || f.group[i] < 0
+                || f.level[i] <= 0
+                || crate::agents::facilities::closing::is_leaving(&self.ctx.world, i)
+            {
                 continue;
             }
             let g = f.group[i];

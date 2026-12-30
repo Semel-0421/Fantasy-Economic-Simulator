@@ -375,3 +375,6 @@ fn a_reserved_road_that_others_laid_does_not_turn_into_paving() {
     let (_, projects, begun) = overtaken(|tiles| tiles);
     assert_eq!((projects, begun), (Vec::new(), Vec::new()));
 }
+
+#[path = "plot_tests.rs"]
+mod plots;

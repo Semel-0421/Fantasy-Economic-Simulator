@@ -13,6 +13,36 @@ use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use std::collections::BTreeMap;
 
 mod codec;
+
+impl ReceiptBook {
+    /// Closed receipts refer to their original trade forever. Only an open purchase may be undone.
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        use super::facilities::rows::{mark, mark_account};
+        let Self {
+            next: _,
+            receipts: _,
+            requests: _,
+        } = self;
+        let lots = self.open().flat_map(|receipt| {
+            let fills = receipt.fills.iter().filter_map(|fill| fill.source);
+            let orders = receipt
+                .escrow
+                .iter()
+                .flat_map(|e| e.quote.fills.iter().copied());
+            fills.chain(orders)
+        });
+        for lot in lots {
+            mark_account(used, lot.owner);
+            if let Some(agency) = lot.agency {
+                mark_account(used, agency.custodian);
+            }
+            if let Some(seal) = lot.mark {
+                mark(used, seal.maker);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod lien_tests;
 mod requests;

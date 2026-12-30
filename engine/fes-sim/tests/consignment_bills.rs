@@ -585,3 +585,20 @@ fn a_facility_sale_preserves_the_sellers_stock_and_refuses_encumbered_title() {
         5
     );
 }
+
+#[test]
+fn left_behind_workshop_cannot_pledge_its_stock_for_a_new_bill() {
+    use fes_sim::seasons::crops::Closing;
+
+    let mut s = scene();
+    let Account::Facility(f) = s.borrower else {
+        unreachable!()
+    };
+    let ctx = s.sim.context_mut();
+    let mut issue = |state| {
+        fes_sim::testing::eras::set_closing(&mut ctx.world, f as usize, state);
+        issue_bill(ctx, s.cell, s.borrower, s.bank, 10, 100, true)
+    };
+    assert_eq!(issue(Closing::WhenFree), None);
+    assert!(issue(Closing::NotDue).is_some());
+}

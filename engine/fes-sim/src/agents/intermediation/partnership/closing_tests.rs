@@ -192,17 +192,44 @@ fn client_pays(firm: &mut Firm) {
 #[test]
 fn example_15_goods_and_debts_stay_together() {
     let mut firm = example_15();
+    leave_company_plot(&mut firm);
     client_pays(&mut firm);
     opening(&mut firm);
     assert_eq!(kind(&firm), KIND_CLOSED_COMPANY);
     assert_eq!(firm.shelf_units(member(&firm, 0)), 10);
     assert_eq!(debts_of(&firm, member(&firm, 0)), [(DebtKind::Wage, 70)]);
     assert_eq!(write_offs(&firm), 0);
+    let (node, company) = (firm.home, Account::Group(firm.company));
+    let heir = member(&firm, 0);
+    let plots = &firm.world().get::<LandState>().closed;
+    assert!(plots.iter().all(|plot| plot.owner != company));
+    assert!(plots
+        .iter()
+        .any(|plot| plot.node == node && plot.owner == heir));
+
+    let (buyer, plot) = company_plot_buyer(&mut firm);
+    let price = plot.cost();
+    let before = firm.cash(0);
+    let ctx = firm.ctx_mut();
+    let place = (ctx.services.get(), &ctx.services.database.config);
+    assert_eq!(
+        take_plot(
+            &mut ctx.world,
+            place,
+            plot,
+            node,
+            buyer,
+            TransferKind::Construction
+        ),
+        Some(price)
+    );
+    assert_eq!(firm.cash(0) - before, price);
 }
 
 #[test]
 fn example_15_with_a_bankrupt_heir() {
     let mut firm = example_15();
+    leave_company_plot(&mut firm);
     let (row, company) = (firm.rows[0], firm.company);
     at(&mut firm, OPENING + 1);
     fall(&mut firm, 0);
@@ -213,6 +240,12 @@ fn example_15_with_a_bankrupt_heir() {
     assert_eq!(claims, [(PayRank::Wage, 70)]);
     assert_eq!(debts_of(&firm, member(&firm, 0)), []);
     assert_eq!(firm.shelf_units(Account::Group(group)), 10);
+    let former_company = Account::Group(company);
+    let plots = &firm.world().get::<LandState>().closed;
+    assert!(plots.iter().all(|plot| plot.owner != former_company));
+    assert!(plots
+        .iter()
+        .any(|plot| plot.node == firm.home && plot.owner == Account::Group(group)));
     assert!(firm.reload().save() == firm.sim.save());
 
     let owner = firm.world().get::<AgentTable>().group[row as usize];
@@ -801,4 +834,73 @@ fn a_last_member_that_cannot_leave_yet_keeps_everything() {
         assert!(state.pending_company_exits.remove(&row).is_some());
         assert!(firm.world().sections() == before);
     }
+}
+
+use crate::agents::land::LandState;
+use crate::agents::plots::{plot_closed, plot_for, take_plot, Plot};
+
+fn leave_company_plot(firm: &mut Firm) {
+    let (node, company) = (firm.home, Account::Group(firm.company));
+    let n = node as usize;
+    let world = firm.world_mut();
+    let land = world.get_mut::<LandState>();
+    land.used[n] = land.used[n].max(1);
+    land.plots[n] = land.used[n] + land.player_plots[n];
+    plot_closed(world, node, company, -1);
+}
+
+fn company_plot_buyer(firm: &mut Firm) -> (Account, Plot) {
+    let node = firm.home;
+    let groups = firm.world_mut().get_mut::<GroupTable>();
+    let buyer = Account::Group(groups.add(KIND_COMPANY, node, -1, 1_000_000_000, false));
+    let plot = plot_for(firm.world(), (firm.nodes(), firm.config()), node, buyer)
+        .expect("the closed workshop plot");
+    (buyer, plot)
+}
+
+#[test]
+fn an_estate_of_a_company_sells_and_pays_its_debts() {
+    let mut firm = Firm::trading().partner(0, 100, 0, 0);
+    let (node, company) = (firm.home, Account::Group(firm.company));
+    leave_company_plot(&mut firm);
+    block(&mut firm);
+    dismiss(&mut firm, 0);
+    assert_eq!(kind(&firm), KIND_COMPANY_ESTATE);
+    assert_eq!(firm.company_cash(), 0);
+
+    let (buyer, plot) = company_plot_buyer(&mut firm);
+    let price = plot.cost();
+    let creditor = Account::Group(1);
+    let mut firm =
+        firm.owes(DebtKind::Commission, creditor, price)
+            .owes(DebtKind::Claim, creditor, 5);
+    assert!(price > 5);
+    let ctx = firm.ctx_mut();
+    let place = (ctx.services.get(), &ctx.services.database.config);
+    assert_eq!(
+        take_plot(
+            &mut ctx.world,
+            place,
+            plot,
+            node,
+            buyer,
+            TransferKind::Construction
+        ),
+        Some(price)
+    );
+    assert_eq!(firm.company_cash(), price);
+    firm.world_mut().journal.clear();
+    pay_retained(firm.ctx_mut());
+
+    assert_eq!(debts_of(&firm, company), [(DebtKind::Commission, 5)]);
+    assert_eq!(firm.company_cash(), 0);
+    let paid = firm.world().journal.records().iter();
+    let paid: Vec<_> = paid.map(|entry| (entry.kind, entry.amount)).collect();
+    assert_eq!(
+        paid,
+        [
+            (TransferKind::Claim, 5),
+            (TransferKind::AgencyCommission, price - 5)
+        ]
+    );
 }

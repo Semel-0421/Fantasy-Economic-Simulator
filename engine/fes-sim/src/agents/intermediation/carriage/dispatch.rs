@@ -741,7 +741,9 @@ pub(crate) fn validate_intake(
     let facility_at_destination = |facility: i32| {
         let facilities = ctx.world.get::<FacilityTable>();
         let id = facility as usize;
-        facilities.node.get(id) == Some(&destination) && facilities.level[id] > 0
+        facilities.node.get(id) == Some(&destination)
+            && facilities.level[id] > 0
+            && !crate::agents::facilities::closing::is_leaving(&ctx.world, id)
     };
     let has_cell = match intake {
         CarriageIntake::FacilityInput(facility) => {

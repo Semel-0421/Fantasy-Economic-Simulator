@@ -10,6 +10,7 @@
 //! `settle::sweep` (in the production phase, before merchants and the player act), so an id read
 //! during a turn is valid until the next turn's sweep. A request that ends unfilled keeps its
 //! entry with `open = reserved = 0` until that sweep.
+mod facility_rows;
 pub mod flights;
 pub mod least;
 mod lookup;

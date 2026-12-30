@@ -517,3 +517,50 @@ impl Component for GuildBooks {
         self.is_sound().then_some(()).ok_or(IoError::InvalidLength)
     }
 }
+
+impl GuildBooks {
+    pub(crate) fn referred_facilities(&self, used: &mut [bool]) {
+        let Self {
+            entries: _,
+            units: _,
+            spent_year: _,
+            right_off: _,
+            sales_year: _,
+            dues_year: _,
+            dues_to: _,
+            published: _,
+            names: _,
+            made: _,
+            made_now: _,
+            aboard,
+        } = self;
+        for SealedCargo {
+            venture: _,
+            good: _,
+            name: _,
+            maker,
+            units: _,
+        } in aboard
+        {
+            crate::agents::facilities::rows::mark(used, *maker);
+        }
+    }
+    pub(crate) fn clear_facility(&mut self, f: usize) {
+        if f < self.sales_year.len() {
+            self.sales_year[f] = 0;
+            self.dues_year[f] = 0;
+            self.dues_to[f] = -1;
+        }
+    }
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn facility_dump(&self, f: usize) -> String {
+        format!(
+            "{:?}",
+            (
+                self.sales_year.get(f).copied().unwrap_or(0),
+                self.dues_year.get(f).copied().unwrap_or(0),
+                self.dues_to.get(f).copied().unwrap_or(-1)
+            )
+        )
+    }
+}

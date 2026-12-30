@@ -5,9 +5,9 @@ use crate::agents::regional_guilds::found_craft_guild;
 use crate::context::Services;
 use crate::world::WorldState;
 
-/// Returns the new row.
-pub fn found(world: &mut WorldState, services: &Services, new: NewFacility) -> usize {
-    let f = world.get_mut::<FacilityTable>().push(new);
+/// Returns the new or reopened row, already held by its founding group.
+pub fn found(world: &mut WorldState, services: &Services, new: NewFacility, group: i32) -> usize {
+    let f = super::rows::open_row(world, services, new, group);
     found_craft_guild(world, services, f);
     f
 }

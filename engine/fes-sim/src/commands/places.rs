@@ -7,7 +7,7 @@ use crate::agents::asset_prices::land_price;
 use crate::agents::cargo::{guild_hall_holder, CargoCapacity, CargoTable, PLAYER_CART};
 use crate::agents::groups::{GroupTable, GuildMembershipTable, KIND_GUILD};
 use crate::agents::land::LandState;
-use crate::agents::plots::{plot_for, Plot};
+use crate::agents::plots::{plot_for, take_plot, Plot};
 use crate::agents::regional_guilds::{guild_region, halls_of};
 use crate::agents::road_works::RoadPlan;
 use crate::agents::sites::{can_supply, open_site, orders::promised};
@@ -216,7 +216,7 @@ fn plot_on_sale(ctx: &SimContext, node: i32) -> Option<Plot> {
     plot_for(&ctx.world, (nodes(ctx), config), node, buyer)
 }
 
-/// Buys a plot from the households where the player stands (C# `BuyPlotCommand`, DEC-128).
+/// Buys an offered plot where the player stands (C# `BuyPlotCommand`, DEC-128).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuyPlot;
 
@@ -242,14 +242,24 @@ impl Command for BuyPlot {
             return;
         };
         let payer = Account::Player(local_continent(ctx) as i32);
-        transfer(
-            &mut ctx.world,
-            payer,
-            Account::Households(n),
-            plot.cost(),
-            TransferKind::Purchase,
+        let place = (
+            ctx.services.get::<NodeTable>(),
+            &ctx.services.database.config,
         );
-        ctx.world.get_mut::<LandState>().player_plots[n as usize] += 1;
+        if take_plot(
+            &mut ctx.world,
+            place,
+            plot,
+            n,
+            payer,
+            TransferKind::Purchase,
+        )
+        .is_some()
+        {
+            let land = ctx.world.get_mut::<LandState>();
+            land.used[n as usize] -= 1;
+            land.player_plots[n as usize] += 1;
+        }
     }
 }
 

@@ -3,6 +3,7 @@
 //! `NpcLending.SeizeFacility`).
 use crate::agents::asset_prices::Refs;
 use crate::agents::cargo::warehouse_holder;
+use crate::agents::companies::{company_is_open, owner_is_bankrupt};
 use crate::agents::facilities::{MODE_AUTOMATED, OWNER_BANK, OWNER_NPC, OWNER_PLAYER};
 use crate::agents::loans::find_npc_loan;
 use crate::agents::private_banks::lender::LenderId;
@@ -73,9 +74,10 @@ fn start_cash(ctx: &SimContext, f: usize) -> i64 {
 }
 
 /// A new NPC operator takes over the same row, so facility ids stay stable. The facility's unsold
-/// shelf lots stay in its name; a bill it owes or a request in flight waits first.
+/// shelf lots stay in its name; a bill it owes or a request in flight waits first. The workshops of
+/// a bankrupt company wait for its sale.
 pub fn go_bankrupt(ctx: &mut SimContext, f: usize) {
-    if !has_open_commitments(&ctx.world, f as i32) {
+    if !has_open_commitments(&ctx.world, f as i32) && !owner_is_bankrupt(&ctx.world, f) {
         take_over(ctx, f);
     }
 }
@@ -121,6 +123,7 @@ fn take_over(ctx: &mut SimContext, f: usize) {
     let group = facilities.group[f];
     let needed = start_cash(ctx, f).saturating_sub(facilities.cash[f]).max(0);
     let refilled = group >= 0
+        && company_is_open(&ctx.world, group)
         && find_npc_loan(&ctx.world, f as i32).is_none()
         && with_desk(ctx, |desk| desk.refill_as_paid_issue(f, group, needed));
     if !refilled {

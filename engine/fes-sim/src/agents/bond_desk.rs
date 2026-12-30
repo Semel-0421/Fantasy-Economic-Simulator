@@ -3,6 +3,7 @@
 //! of a turn rebuilds them, later askers draw down what is left (see `plan4-audit.md`).
 use super::asset_prices::facility_value;
 use super::bond_buyer::{fund_buyers, purse_buyers, Buyer};
+use super::companies::keeps_out;
 use super::credit::{BondOffers, BondTable};
 use super::credit_system::BOND_PLAYER_HOLDER;
 use super::facilities::{FacilityTable, OWNER_NPC};
@@ -50,7 +51,7 @@ pub fn offers_of(
     for g in 0..groups.count() {
         offers.groups[g] = if is_bank(groups.kind[g]) {
             invest::weekly_offer(world, config, g as i32)
-        } else if group_buys(groups, g) {
+        } else if group_buys(world, g) {
             group_spare(config, groups, g)
         } else {
             0
@@ -59,14 +60,16 @@ pub fn offers_of(
 }
 
 /// Whether group `g` buys bonds by the groups' rule: no player's group, no wholesaler, trading
-/// company or carrier, nothing that blocks new business.
-pub(crate) fn group_buys(groups: &GroupTable, g: usize) -> bool {
+/// company or carrier, nothing that blocks new business and no company that pays its debts late.
+pub(crate) fn group_buys(world: &WorldState, g: usize) -> bool {
+    let groups = world.get::<GroupTable>();
     groups.is_player[g] == 0
         && !groups.blocks_new_business(g as i32)
         && !matches!(
             groups.kind[g],
             KIND_WHOLESALER | KIND_TRADING_COMPANY | KIND_CARRIER
         )
+        && !keeps_out(world, g as i32)
 }
 
 fn group_spare(config: &SimulationConfig, groups: &GroupTable, g: usize) -> i64 {
@@ -96,7 +99,7 @@ pub(crate) fn depositors(
             }
         }
     }
-    for g in (0..groups.count()).filter(|&g| group_buys(groups, g)) {
+    for g in (0..groups.count()).filter(|&g| group_buys(world, g)) {
         let nation = purses.node_float[groups.node[g] as usize];
         let amount = group_spare(config, groups, g);
         if amount >= LEAST_DEPOSIT && (nation as usize) < purses.nation_count {
@@ -540,6 +543,10 @@ fn give_rest(parts: &mut [(Buyer, i64)], rooms: &[i64], mut rest: i64) {
     }
 }
 
+fn borrows_nothing(world: &WorldState, issuer: i32) -> bool {
+    world.get::<GroupTable>().blocks_new_business(issuer) || keeps_out(world, issuer)
+}
+
 /// Who would take how much of a sale of `amount`, in the order they pay: the postal bank first
 /// for a new issue of its own state (rule N6), up to what it can pay, then every buyer by the
 /// share of its offer, each 0 or at least `LEAST_BOND_PART`. On a resale the rest goes to buyers
@@ -554,7 +561,7 @@ fn subscription(
     resale: bool,
 ) -> Vec<(Buyer, i64)> {
     // Under one gold nobody takes a part.
-    let blocked = !resale && world.get::<GroupTable>().blocks_new_business(issuer);
+    let blocked = !resale && borrows_nothing(world, issuer);
     if blocked || amount < LEAST_BOND_PART {
         return Vec::new();
     }
@@ -650,7 +657,7 @@ fn raise_as(
     from: Option<usize>,
 ) -> i64 {
     let resale = from.is_some();
-    if !resale && world.get::<GroupTable>().blocks_new_business(issuer) {
+    if !resale && borrows_nothing(world, issuer) {
         return 0;
     }
     offers_of(offers, world, config, turn);

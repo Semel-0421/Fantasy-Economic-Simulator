@@ -4,6 +4,7 @@ use super::{
     assess_scaled_profit, quarterly_taxpayer, CompanyTaxLedger, PendingTaxFxFee, PendingTaxQuarter,
     SettledAccruals, TaxAccrual, TaxAmount, TaxEntryKind, TaxPeriodKey, TaxQuarterKey,
 };
+use crate::agents::companies::{is_bankrupt, is_frozen};
 use crate::agents::discontent::TaxPart;
 use crate::agents::intermediation::arrears::{collect_arrears, collect_claims};
 use crate::agents::intermediation::carriage::utilisation::headquarters_in;
@@ -438,7 +439,7 @@ fn prepay(
         };
         let ledger = &world.get::<ContractTable>().company_tax;
         let (record, due) = (ledger.periods()[&period], ledger.collected(key, profit));
-        if due == 0 {
+        if due == 0 || is_frozen(world, period.taxpayer) {
             continue;
         }
         let obligation = tax_debt(period.taxpayer, record.nation, record.currency, week, due);
@@ -568,6 +569,7 @@ fn assess_pending(
     (final_inventory, rank_tax): (bool, bool),
     Pass { retire, services }: Pass,
 ) -> Vec<(i32, i128)> {
+    let rank_tax = rank_tax || is_bankrupt(world, group);
     let taxpayer = Account::Group(group);
     let open_week = world.get::<SimClock>().turn;
     let ledger = &world.get::<ContractTable>().company_tax;

@@ -5,6 +5,7 @@ use super::names::{seals::seals_are_sound, Name, WEAK_YEARS};
 use super::types::{craft_style, gives_up, CLOSED};
 use super::GuildIndex;
 use crate::agents::columns::{read_list, write_col, Elem};
+use crate::agents::companies::owner_is_bankrupt;
 use crate::agents::facilities::closing::heir_of;
 use crate::agents::facilities::FacilityTable;
 use crate::agents::groups::{GroupTable, KIND_GUILD};
@@ -228,7 +229,7 @@ impl GuildBooks {
         let guilds = GuildIndex::of(world.get());
         for (f, &sales) in self.sales_year.iter().enumerate() {
             let due = dues(sales, db.config.regional.guild_dues_permille);
-            if due == 0 {
+            if due == 0 || owner_is_bankrupt(world, f) {
                 continue;
             }
             let Some(guild) = guilds.member_of(world, (nodes, &db), f) else {

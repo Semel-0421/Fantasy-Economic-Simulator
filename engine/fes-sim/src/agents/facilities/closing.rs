@@ -2,6 +2,7 @@
 //! its owner.
 use super::{FacilityTable, OWNER_NPC};
 use crate::agents::cargo::warehouse_holder;
+use crate::agents::companies::owner_is_bankrupt;
 use crate::agents::income_tax::{close_annual_tax_window, FacilityClosed};
 use crate::agents::input_store::{consign_store, local_market};
 use crate::agents::intermediation::tax::quarterly_taxpayer;
@@ -37,11 +38,13 @@ pub(crate) fn heir_of(world: &WorldState, f: usize) -> Account {
 /// loan, a bill, an open contract, an unpaid claim, goods on the way, a claim on its warehouse or goods
 /// of others in it. A market of its continent must take everything it stores, and its owner must
 /// be paid in its currency and able to pay what it lacks. It does not wait for a merchant's estate,
-/// which has no time limit: what that may still pay or return passes to the owner.
+/// which has no time limit: what that may still pay or return passes to the owner. The workshops of
+/// a bankrupt company are auctioned.
 pub(crate) fn can_close(world: &WorldState, nodes: &NodeTable, f: usize) -> bool {
     let facilities = world.get::<FacilityTable>();
     let (row, heir) = (Account::Facility(f as i32), heir_of(world, f));
     facilities.owner[f] == OWNER_NPC
+        && !owner_is_bankrupt(world, f)
         && facilities.warehouse_claim_until[f] < 0
         && !has_crop(world, f)
         && find_npc_loan(world, f as i32).is_none()

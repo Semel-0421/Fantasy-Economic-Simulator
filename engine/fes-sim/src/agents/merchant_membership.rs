@@ -2,6 +2,7 @@
 //! an association may join the merchant guild of its home's region, else the richest company of its
 //! nation. Members pay a yearly fee on cash above their starting cash, and the association tops up
 //! a member running short from a share of its own cash.
+use super::companies::Companies;
 use super::facilities::OWNER_NPC;
 use super::finance::IncomeTaxState;
 use super::groups::{GroupTable, KIND_COMPANY, KIND_GUILD};
@@ -51,7 +52,7 @@ impl System for MerchantMembershipSystem {
         let year = ctx.clock().is_new_year();
         let world = &mut ctx.world;
         if year && enabled {
-            self.list_open_groups(world.get::<GroupTable>(), nodes.count());
+            self.list_open_groups(world, nodes.count());
         }
         let stream = det_hash::of("agents.merchant_join");
         let mut fees = 0i64;
@@ -121,14 +122,16 @@ impl MerchantMembershipSystem {
         of_kind.max_by_key(|&g| (groups.cash[g as usize], std::cmp::Reverse(g)))
     }
 
-    fn list_open_groups(&mut self, groups: &GroupTable, node_count: usize) {
+    /// A founded company is no association: its coins are its owners'.
+    fn list_open_groups(&mut self, world: &WorldState, node_count: usize) {
+        let (groups, companies) = (world.get::<GroupTable>(), world.get::<Companies>());
         self.open_at.resize_with(node_count, Vec::new);
         for list in &mut self.open_at {
             list.clear();
         }
         for g in 0..groups.count() {
             let joined = groups.is_merchant_guild(g) || groups.kind[g] == KIND_COMPANY;
-            if groups.is_player[g] == 0 && joined {
+            if groups.is_player[g] == 0 && joined && companies.get(g as i32).is_none() {
                 self.open_at[groups.node[g] as usize].push(g as i32);
             }
         }

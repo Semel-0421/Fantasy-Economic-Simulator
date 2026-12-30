@@ -69,6 +69,9 @@ flowchart LR
   output's value out of 30% of the excess a year. Each year of a policy one producer opens at the node shortest of
   necessities, under a group already making the good or a newly founded company; a guild is founded where the site's city
   has none of that trade. Player facilities get no subsidy (open, see 04_Roadmap).
+- [Confirmed] The state hands no workshop to a founded company, open or stopped: it has owners, and the gift would be
+  theirs. Where no other group makes the good, a company without owners is staked. A strategic grant (DEC-087) goes by
+  workshops, so an open founded company gets it like every owner, a stopped one does not (DEC-160).
 
 ## Nobles and royal houses
 - [Confirmed] Noble and royal houses manage villages and cities; the royal blood collects tax first; lord and vassal owe each

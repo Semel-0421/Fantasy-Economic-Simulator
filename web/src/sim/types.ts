@@ -82,6 +82,9 @@ const tripQuote = obj({
   encounter_chance: num,
 });
 
+const companyKind = lit('General', 'LimitedPartnership', 'LimitedCompany', 'JointStock');
+/** Who can own a founded company: a house, a family or an estate, a merchant. */
+const companyOwner = tag({ Noble: num, Group: num, Merchant: num });
 const poster = tag({ Facility: num, Town: num, Site: num });
 const take = tag({ Now: null, MembersFirst: num, TooFar: num, NoWay: null });
 const edgeTurn = obj({ from: num, to: num, turn: num });
@@ -100,6 +103,9 @@ export const simEventSchema = tag({
   BuildingLost: obj({ kind: num, place: num, turn: num }),
   CargoMoved: obj({ facility: num, good: num, to_warehouse: bool, requested: num, moved: num }),
   CoinsExchanged: obj({ from_continent: num, to_continent: num, paid: num, received: num, fee: num }),
+  CompanyBankrupt: obj({ company: num, proceeds: num, paid: num, lost: num, by_members: num }),
+  CompanyClosed: obj({ company: num, paid_out: num }),
+  CompanyFounded: obj({ company: num, kind: companyKind, node: num, facility: num, owners: arr(tup(companyOwner, num)) }),
   ConsignmentChanged: consignmentChanged,
   PlayerConsignmentSettled: obj({ market: num, good: num, filled: num, proceeds: num, operator_fee: num, continent: num, turn: num }),
   CollateralSeized: obj({ nation_node: num, kind: collateralKind, facility: num, value: num, turn: num }),

@@ -2,6 +2,7 @@
 //! built from the components that own the data, and holds no reference into the world.
 mod buildings;
 mod coinage;
+mod companies;
 mod credibility;
 mod dispositions;
 mod eras;
@@ -11,6 +12,7 @@ mod metals;
 pub use buildings::{sites, ChestView, NextWork, Rest, SiteView, Why};
 pub(crate) use coinage::current_supply;
 pub use coinage::{CoinageView, ContinentCoinage, IssuedRow, NationCoinage};
+pub use companies::{CompanyView, OwnerView};
 pub use credibility::{
     buy_hoard_quote, credibility, sell_hoard_quote, ContinentMoney, CredibilityView, HoardCounter,
     HoardQuote, HoardRow, MoneyRow, NationCredibility,

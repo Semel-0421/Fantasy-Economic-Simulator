@@ -562,6 +562,43 @@
     }
   },
   {
+    "CompanyFounded": {
+      "company": 40,
+      "kind": "LimitedPartnership",
+      "node": 4,
+      "facility": 12,
+      "owners": [
+        [
+          {
+            "Noble": 4
+          },
+          60000
+        ],
+        [
+          {
+            "Merchant": 7
+          },
+          50000
+        ]
+      ]
+    }
+  },
+  {
+    "CompanyBankrupt": {
+      "company": 40,
+      "proceeds": 70000,
+      "paid": 75000,
+      "lost": 15000,
+      "by_members": 5000
+    }
+  },
+  {
+    "CompanyClosed": {
+      "company": 40,
+      "paid_out": 80000
+    }
+  },
+  {
     "CommandApplied": {
       "command": "BuyShip",
       "turn": 3

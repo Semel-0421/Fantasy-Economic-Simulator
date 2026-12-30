@@ -10,11 +10,13 @@ use std::collections::BTreeMap;
 
 saved_enum!(
     /// Kept for life: a partnership whose heirs answer for nothing stays what it was.
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
     CompanyKind { 0 => General, 1 => LimitedPartnership, 2 => LimitedCompany, 3 => JointStock }
 );
 saved_enum!(
     /// It goes one way only.
     #[derive(PartialOrd)]
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
     CompanyState { 0 => Open, 1 => WindingUp, 2 => Bankrupt }
 );
 

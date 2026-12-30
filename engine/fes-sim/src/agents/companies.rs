@@ -14,6 +14,39 @@ use crate::stats::Account;
 use crate::world::WorldState;
 use std::collections::BTreeSet;
 
+/// A company was founded; its owners with their stakes or shares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CompanyFounded {
+    pub company: i32,
+    pub kind: CompanyKind,
+    pub node: i32,
+    pub facility: i32,
+    pub owners: Vec<(Account, i64)>,
+}
+
+/// A bankrupt company has paid what it could and is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CompanyBankrupt {
+    pub company: i32,
+    /// What its property brought.
+    pub proceeds: i64,
+    /// What its creditors got, and what they lost.
+    pub paid: i64,
+    pub lost: i64,
+    /// What members who answer beyond their stake paid of it.
+    pub by_members: i64,
+}
+
+/// A company paid all it owed and gave its owners the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CompanyClosed {
+    pub company: i32,
+    pub paid_out: i64,
+}
+
 /// False only for a company that winds up or is bankrupt.
 pub(crate) fn company_is_open(world: &WorldState, group: i32) -> bool {
     let groups = world.try_get::<GroupTable>();

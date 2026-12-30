@@ -172,15 +172,15 @@ fn the_chest_is_on_the_page_of_the_town() {
     (player.node, player.travel_destination) = (town, -1);
     world.get_mut::<HouseholdCash>().necessity_at_base[town as usize] = 1_250;
     let books = world.get_mut::<BuildingState>();
+    books.chest[town as usize] = 70;
     books.chest_given[town as usize] = 90;
     books.chest_paid[town as usize] = 20;
-    assert_eq!(settlement(&sim).unwrap().chest, None, "no temple");
+    let chest = settlement(&sim).unwrap().chest;
+    assert_eq!(chest, None, "what a lost temple left");
 
     let mut temple = level(&sim, Temple, WorkHolder::Nation(0), town);
     temple.condition = 500;
     finish(&mut sim, temple);
-    let world = &mut sim.context_mut().world;
-    world.get_mut::<BuildingState>().chest[town as usize] = 70;
     let weeks = sim
         .context()
         .services

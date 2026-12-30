@@ -286,6 +286,13 @@ stateDiagram-v2
 - Player where there is no branch: no deposit or withdrawal there until reaching a core town (DEC-104).
 - Player on another continent without that continent's coins: must reach the international bank first, or
   sell goods for local coins.
+- A founded company behind on a debt (DEC-160) takes its coins out of national custody and keeps no reserve
+  until it has paid; it buys no bonds and makes no deposits.
+- A founded company that winds up pays its bonds and debts as before, but gets no new loan and sells no bond.
+- A bankrupt founded company pays nobody until its end: its bonds and late debts bear no interest, so all
+  claims stay in proportion, and its bonds are not written off as those of other companies are. A workshop of
+  it goes on paying its own loan, is not seized for it, and its lender does not set the loan off against custody.
+- Time deposits of a stopped company come back at their date.
 
 ## Engine notes (Plan 4a)
 The rules of DEC-145 live in `engine/fes-sim/src/agents/private_banks/`: `deposits` (custody and demand vaults),

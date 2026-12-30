@@ -52,7 +52,7 @@ macro_rules! event_records {
             pub fn of(e: &dyn SimEvent) -> Self {
                 let any = e.as_any();
                 $(if let Some(x) = any.downcast_ref::<$ty>() {
-                    return Self::$variant(*x);
+                    return Self::$variant(Clone::clone(x));
                 })*
                 if let Some(x) = any.downcast_ref::<CommandApplied>() {
                     return Self::CommandApplied {
@@ -101,6 +101,9 @@ event_records! {
     CargoMoved => crate::commands::trade::CargoMoved,
     CoinsExchanged => crate::commands::bank::CoinsExchanged,
     CollateralSeized => crate::agents::bank_system::CollateralSeized,
+    CompanyBankrupt => crate::agents::companies::CompanyBankrupt,
+    CompanyClosed => crate::agents::companies::CompanyClosed,
+    CompanyFounded => crate::agents::companies::CompanyFounded,
     ConsignmentChanged => crate::commands::trade::ConsignmentChanged,
     CurrencyMinted => crate::economy::currency_system::CurrencyMinted,
     EmancipationEnacted => crate::agents::migration_system::EmancipationEnacted,

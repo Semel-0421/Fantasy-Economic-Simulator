@@ -555,6 +555,30 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Amendments: DEC-016, DEC-055, DEC-057, DEC-079, DEC-099, DEC-138, DEC-143.
 - Impact: SYS-INTEREST-GROUPS, SYS-MARKETS, SYS-MERCHANTS, SYS-STATE-ECONOMY, SYS-BANKING, SYS-PRODUCTION, 02_Data_Formats
 
+### DEC-160 Founded companies: a legal person in four kinds
+- Date: 2026-12-30 (approved by the user; built in packages from 2026-12-30)
+- Context: spec `Docs/superpowers/specs/2026-12-30-npc-company-founding-design.md`, whose rule numbers are used below; plan `Docs/superpowers/plans/2026-12-30-npc-company-founding.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-30] NPC merchants, the noble house of a place and its family business found companies that own workshops, alone where one can pay and together where none can. A founded company is a legal person: it owns its workshops, coins, goods and securities and owes its debts; its members own stakes in it, not its things. Every number is [Draft].
+  1. **Four kinds** (NC19), kept for life:
+
+     | Kind | Who answers for its debts | Stake |
+     |---|---|---|
+     | General partnership | all members, without limit | closed |
+     | Limited partnership | merchants and families without limit, the house only with its stake | closed |
+     | Limited company | nobody beyond the stake | closed |
+     | Joint-stock company | nobody beyond the shares | traded |
+  2. **Creditors** are paid from the company's property first. Only what is then missing is asked of members who answer without limit.
+  3. **One company at a time** (NC3): who has a stake in one founds and joins no other until it has ended.
+  4. **Three states** (NC30), in one direction: *open*; *winding up*, once no workshop works for it; *bankrupt*, once one of its debts is `credit.company_default_weeks` late. The week's last step judges it, after the late debts were collected.
+  5. **Behind** (NC11): from the first week in which it owes something late, an open company keeps no reserve, takes its coins out of national custody and entrusts, deposits, buys, lobbies, invests and pays out nothing.
+  6. **The freeze** (NC32): from the week a company is bankrupt until its last payment no coin leaves its account, and its workshops pay only what they need to go on working. So no creditor is better off by chance.
+  7. **Companies of the opening world** and those the state stakes have no owner and stay as they are (L9): their payout goes to households.
+- Built: the values, the book of companies, the passes that leave out a stopped company, the freeze, the weekly judgement, the view and the events. To come, in the order of the plan: payout, tax and rescue of a workshop; the end of a company; the founding itself; shares. Until the founding is built no company of this kind arises in play.
+- Planner's decisions: C-a to C-ac of the plan.
+- Limits: a member cannot leave or sell a closed stake; the player is no member.
+- Amendments: DEC-055, DEC-061, DEC-074, DEC-087.
+- Impact: SYS-INTEREST-GROUPS, SYS-BANKING, SYS-STATE-ECONOMY, 02_Data_Formats
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).
@@ -1077,6 +1101,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: the state grants part of its money to groups producing important national resources, to grow those industries. Supply contracts run person to person, group to person and group to group: the unit price scales with volume, below market, and the buyer must buy for the whole term.
 - Reason: the user's decision; part of the safety-net proposal was accepted, so merchant bodies get no state money
 - [Draft] Details by Claude, numbers placeholders. Strategic: mines, smelters, smithy, cartwright, wagonworks (facilities.csv `strategic`); 20% a year of the reserve above target, by facility levels. Contracts: up to 8 a year per nation on the widest gaps between a market with 200 or more in stock and the settled price (the anchor, or less) of one with less; weekly volume is the lesser of stock over 26 weeks and half what the buyer's market takes; 52 weeks; discount off the settled price 5%, plus 0.1% per unit, to 25%, never below the seller's price; the buyer must hold 8 weeks of the bill to sign. Each week the seller buys from its market, the buyer pays the contract price and sells into its own. A buyer unable to pay breaks the contract, with no further penalty. Delivery has no transit time, toll or risk.
+- Changed by: DEC-160 (an open founded company gets the grant like every owner; one that winds up or is bankrupt gets none and signs no supply contract)
 - Impact: SYS-STATE-ECONOMY, SYS-MERCHANTS, SYS-INTEREST-GROUPS, 02_Data_Formats
 
 ### DEC-086 Fewer merchants in associations
@@ -1199,6 +1224,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   most 60%. Up to 3 projects are planned a year, 16 weeks each; those not started by the next plan are dropped.
   Population: 0.8% at full supply (Europe's rate, from memory, not checked), at most 1.3% (England and Wales 1851-1901,
   births 35 and deaths 22 per thousand, checked), at most -4% in a famine (Ireland, from memory).
+- Changed by: DEC-160 (the producer a subsidy opens never goes to a founded company)
 - Impact: SYS-MARKETS, SYS-PRODUCTION, SYS-ROUTE-HAZARDS, SYS-INFRASTRUCTURE
 
 ### DEC-073 (number unused)
@@ -1348,6 +1374,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   (rejected) · nation purses only (rejected as the end state; kept as the first step) · dividends to
   groups only, or none (rejected) · market payouts from nothing (rejected) · no state spending (rejected)
   · household cash per nation (rejected) · small starting household cash (rejected)
+- Changed by: DEC-160 (a founded company pays its owners in place of the households)
 - Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), [SYS-BANKING](systems/SYS_BANKING.md),
   [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md),
   [SYS-MERCHANTS](systems/SYS_MERCHANTS.md), [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md)
@@ -1422,6 +1449,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: asset owners only (rejected) · political forces only (rejected) · some NPC businesses left
   independent (rejected)
 - Changed by: DEC-159 (guilds are associations of a region: one craft guild for each trade, its workshops as members, and one merchant guild with the insurance and the halls)
+- Changed by: DEC-160 (merchants, noble houses and families found companies that are legal persons, in four kinds)
 - Impact: [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md); open: Q-033, Q-034
 
 ### DEC-054 Paved roads

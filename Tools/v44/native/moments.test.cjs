@@ -89,7 +89,7 @@ async function test(){
       sim.river=river
       sim.story=story
       localStorage.setItem('v44-plan4-options',JSON.stringify(saved))
-      localStorage.setItem('v44-plan4-opening-seen','1')
+      localStorage.setItem('v44-plan4-opening-r5-seen','1')
     },[saved,story,river,own])
     await page.goto('http://v44.test/')
     await page.waitForSelector('#start:enabled')
@@ -231,6 +231,8 @@ async function test(){
     await depart(page,1)
     await page.waitForSelector('#trip')
     assert.match(await page.innerText('#trip'),/목적지 · 항구/)
+    const receipt=page.locator('#trip small').filter({hasText:'출발 비용'})
+    assert.match(await receipt.innerText(),/^2주차 · 1주 남음 · 출발 비용 6 실버 · 통행증 3 실버$/)
     assert(!await page.isVisible('dialog'),'the quote must not cover the road')
     const widths=await page.locator('#trip img').evaluateAll(images=>Promise.all(images.map(async img=>{
       await img.decode()
@@ -256,8 +258,6 @@ async function test(){
       return frames.size
     })
     assert.equal(positions,8,'every walking pose is reachable')
-    await page.waitForTimeout(1500)
-    assert.match(await page.innerText('#trip small'),/^2주차 · 1주 남음 · 출발 비용 6 실버 · 통행증 3 실버$/)
     await shot(page,'trip')
     let took=await travelTime(page)
     assert(took>=2950&&took<4200,'first way '+took)

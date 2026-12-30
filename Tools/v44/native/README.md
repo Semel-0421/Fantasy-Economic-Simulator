@@ -14,7 +14,9 @@ This M3 client builds on the isolated integration of M2 480d61a4 and V44 b805224
 
 ## Windows
 
-For the opening, place the approved 45-second game file at `Tools/opening/out/opening.webm` or set `FES_OPENING_WEBM` to its local path. Use FFmpeg on PATH and fetch the LFS originals in `Tools/opening/public/title` and `Tools/opening/public/fonts/grenzegotisch`. The UI build copies the film and extracts its last frame. A source export includes the captions, font and title art. Supply the film separately.
+For the opening, put the approved `FES-opening-48s-R5.mp4` in `Tools/opening/out/` or set `FES_OPENING_MP4` to its local path. The R5 renderer is in `Tools/opening/promo` in the full checkout. Fetch the menu logo from Git LFS and put FFmpeg and ffprobe on PATH. The build copies the 1600×900 film with its stereo mix unchanged and takes the menu map at 40.5 seconds, before the pen, lettering and title. Supply the video separately for a source export.
+
+R5 plays once per profile, including profiles that have seen the old 45-second film. Reduced motion skips playback. Press Escape, Enter or Space, or click to skip. English lettering and the animated logo are in the film. Korean subtitles appear below them when Korean is selected.
 
 Without the file, the default development build warns and keeps the earlier title for source previews. An explicitly configured missing file fails the build. Run `node smoke.cjs <debug-executable> opening` to check the embedded opening in a temporary Windows profile. This check requires the film.
 

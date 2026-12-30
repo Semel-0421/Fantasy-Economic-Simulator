@@ -665,27 +665,27 @@ impl FundUnits {
 
     pub(crate) fn clear_facility(&mut self, f: usize) {
         let Self {
-            fund,
+            fund: fund_ids,
             holder,
             units,
             rows: _,
         } = self;
         let facility = Account::Facility(f as i32);
         let mut kept = 0;
-        for row in 0..fund.len() {
+        for row in 0..fund_ids.len() {
             if holder[row] == facility {
                 assert_eq!(units[row], 0, "facility still holds fund units");
                 continue;
             }
             if kept != row {
-                fund[kept] = fund[row];
+                fund_ids[kept] = fund_ids[row];
                 holder[kept] = holder[row];
                 units[kept] = units[row];
             }
             kept += 1;
         }
-        if kept < fund.len() {
-            fund.truncate(kept);
+        if kept < fund_ids.len() {
+            fund_ids.truncate(kept);
             holder.truncate(kept);
             units.truncate(kept);
             self.index();

@@ -238,8 +238,9 @@ impl Planner<'_> {
         if self.ground.is_some() {
             let (works, roads) = self.world.get2_mut::<TileWorks, TileRoads>();
             if let Some(at) = works.find_begun(|work| p.is_of(work)) {
-                works.finish(at, roads);
+                // Paving can remove old stretches, so the index is only valid before finish.
                 works.get_mut(at).facility = facility.map_or(-1, |f| f as i32);
+                works.finish(at, roads);
             }
         }
         if let Some(kind) = p.building() {

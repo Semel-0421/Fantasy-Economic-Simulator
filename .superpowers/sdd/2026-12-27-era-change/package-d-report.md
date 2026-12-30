@@ -10,15 +10,14 @@
 
 Base: `5e25a9d9`, guild package G as of `be38efc8` merged into this branch. Model: Opus. No rule and no value of the plan or the spec was changed.
 
-## Joining it into `rust-port`
+## On the present `rust-port`
 
-I have merged nothing since; I wait for your word. A trial merge with `rust-port` at `a0a66e95` (not kept, not built) gives **one conflict, in a comment**:
+`rust-port` at `7210420f` (guild package H, building race B) is merged in `0b79d0c3`. What follows from it:
 
-- `agents/production/upkeep.rs`, above `pass_on_dividends`. This branch moved the part about the kept share and the state down to the new `pay_out`, so
-  its two lines are the right ones: "Every group passes on its part of the week's dividends. `group_dividend`: what its outside holders left each group".
-- **Statistics section:** 28 here, 27 on `rust-port`. No collision as it stands.
-- **`views/eras.rs`** (lines 40 and 54 on `rust-port`) shows `royalty_permille: 0` and counts with `Terms::PLAIN`. Rights cost something now, so what the
-  view shows is wrong as soon as one is sold. I did not touch it, as ordered.
+- **Statistics section 29** (`593b5e7e`), since building race B took 28.
+- **The view of the methods** (`fde9cbbd`) shows the royalty the workshop really pays and takes it off the gain.
+
+The text of the last commit, "Report of the merge of era package D", has the details and the tests.
 
 ## Your points
 
@@ -55,7 +54,7 @@ The lists stand in the five reports. These change what a player sees:
 - Own tests of each task passed; fmt and clippy (all targets, all features) are clean on `859ed285`.
 - With neighbours: 173 of 173 (13), 1450 of 1451 (14), 544 of 544 (15), 1027 of 1027 (16), 1280 of 1281 (17).
 - **The one failure**, both times: `stats::write_guard_tests::cash_fields_have_no_direct_runtime_writes`, at `agents/regional_guilds/names/carrying.rs:73`.
-  It is guild package G's; the repair `82b45551` is on `rust-port`. I have not seen it pass together with this package.
+  It is guild package G's; the repair came with the merge, and the test passes together with this package.
 - Rules broken on purpose: 6, 9, 10 and 23 in Tasks 13, 14, 16 and 17. In 16 and 17 each one is caught by a test; in 13 and 14 they were broken in one run.
   In Task 15 none was broken; its eight world tests failed before the code.
 - In Tasks 13 and 14 the tests were not written strictly before the code.

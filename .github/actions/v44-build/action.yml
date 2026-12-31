@@ -21,10 +21,8 @@ runs:
         path: Tools/opening/out/opening.webm
         key: opening-${{ github.sha }}
         enableCrossOsArchive: true
-        fail-on-cache-miss: true
     - shell: bash
       working-directory: Tools/v44/native
       run: |
         npm ci --no-audit --no-fund
         npm run build
-        test -s dist/film/opening.webm

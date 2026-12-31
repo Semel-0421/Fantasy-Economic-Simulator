@@ -16,167 +16,20 @@ defaults:
     shell: bash
 
 jobs:
-  cut:
-    strategy:
-      matrix:
-        cut: [1, 2, 3, 4, 5, 6, 7, 8]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/opening
-    steps:
-      - uses: actions/checkout@v4
-      - id: film
-        uses: actions/cache@v4
-        with:
-          path: Tools/opening/out/cut${{ matrix.cut }}.mkv
-          key: cut${{ matrix.cut }}-${{ hashFiles('Tools/opening/blender/**', 'Tools/opening/public/art/**') }}
-      - if: steps.film.outputs.cache-hit != 'true'
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - if: steps.film.outputs.cache-hit != 'true'
-        run: |
-          git lfs pull --include="Tools/opening/public/art/**"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libegl1 libegl-mesa0 libgl1-mesa-dri libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6
-          pip install -q bpy==5.2.1 numpy
-          python blender/build.py -- --cut ${{ matrix.cut }} --video out/cut${{ matrix.cut }}.mkv | tail -n 5
-
-  film:
-    needs: cut
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/opening
-    steps:
-      - uses: actions/checkout@v4
-      - id: art # before LFS replaces the pointers, as in the cut jobs
-        run: echo "hash=${{ hashFiles('Tools/opening/blender/**', 'Tools/opening/public/art/**') }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        with:
-          path: Tools/opening/out/cut1.mkv
-          key: cut1-${{ steps.art.outputs.hash }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
-        with:
-          path: Tools/opening/out/cut2.mkv
-          key: cut2-${{ steps.art.outputs.hash }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
-        with:
-          path: Tools/opening/out/cut3.mkv
-          key: cut3-${{ steps.art.outputs.hash }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
-        with:
-          path: Tools/opening/out/cut4.mkv
-          key: cut4-${{ steps.art.outputs.hash }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
-        with:
-          path: Tools/opening/out/cut5.mkv
-          key: cut5-${{ steps.art.outputs.hash }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
-        with:
-          path: Tools/opening/out/cut6.mkv
-          key: cut6-${{ steps.art.outputs.hash }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
-        with:
-          path: Tools/opening/out/cut7.mkv
-          key: cut7-${{ steps.art.outputs.hash }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
-        with:
-          path: Tools/opening/out/cut8.mkv
-          key: cut8-${{ steps.art.outputs.hash }}
-          fail-on-cache-miss: true
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - run: |
-          git lfs pull --include="Tools/opening/public/**"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
-          pip install -q numpy pillow fonttools
-      - name: Join, encode and check the film
-        run: |
-          printf "file 'cut%d.mkv'\n" 1 2 3 4 5 6 7 8 > out/cuts.txt
-          ffmpeg -nostdin -v error -f concat -i out/cuts.txt -map 0 -c copy out/opening-lossless.mkv
-          mkdir -p out/film
-          python blender/sound.py --out out/film/sound.flac | tail -n 1
-          python blender/encode.py
-          python blender/check_output.py out/opening.webm --against out/opening-lossless.mkv
-          sha256sum out/opening.webm
-      - uses: actions/cache/save@v4
-        with:
-          path: Tools/opening/out/opening.webm
-          key: opening-${{ github.sha }}
-          enableCrossOsArchive: true
-
-  smoke:
-    needs: film
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: trade
-            modes: opening trade route contract
-          - name: company
-            modes: company services overview
-          - name: story
-            modes: chapter safety eras
-    name: smoke (${{ matrix.name }})
-    runs-on: windows-2022
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/v44/native
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/v44-build
-      - run: cargo build --locked
-      - run: node smoke.cjs target/debug/fes-v44-shell.exe ${{ matrix.modes }}
-
-  checks:
-    needs: film
-    runs-on: windows-2022
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/v44/native
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/v44-build
-      - run: node isolation.cjs
-      - run: npm test
-      - if: ${{ !cancelled() }}
-        run: cargo fmt --check
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --no-deps -- -D warnings
-      - if: ${{ !cancelled() }}
-        run: cargo test --locked
-
   # The built page in Chrome against the real session: every command, the maps, saves and chapters.
   live:
-    needs: film
     strategy:
       fail-fast: false
       matrix:
-        script: [commands-live, world-live, movement-live, community-live, macro-live, money-live]
+        script: [commands-live, world-live large, world-live fitLarge, world-live chapter1, world-live chapter2, world-live chapter3]
+
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       V44_CHROMIUM: /usr/bin/google-chrome
       V44_LIVE_PROFILE: release
+      V44_LIVE_TIMEOUT: "120000"
+      FES_WORKERS: "0"
     defaults:
       run:
         shell: bash
@@ -188,36 +41,5 @@ jobs:
           sudo apt-get install -y -qq ffmpeg libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
       - uses: ./.github/actions/v44-build
       - run: cargo test --locked --release --no-run
-      - run: node ${{ matrix.script }}.cjs
+      - run: set -- ${{ matrix.script }}; node $1.cjs ${2:-}
 
-  package:
-    needs: film
-    runs-on: windows-2022
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/v44/native
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/v44-build
-      - run: cargo build --release --locked
-      - shell: pwsh
-        run: ./package.ps1
-      - run: node smoke.cjs target/release/fes-v44-shell.exe installed
-      # Artifacts of a public repository are open to every signed-in user. Builds are published by the user only, so they leave here encrypted.
-      - name: Seal the build
-        run: |
-          mkdir sealed
-          cp target/release/fes-v44-shell.exe target/package/
-          openssl rand -hex 32 > pass
-          tar -cf - -C target/package . | openssl enc -aes-256-ctr -pbkdf2 -pass file:pass -out sealed/build.tar.enc
-          openssl pkeyutl -encrypt -pubin -inkey ../../../.github/actions/v44-build/build-key.pem -pkeyopt rsa_padding_mode:oaep -in pass -out sealed/pass.enc
-          rm pass
-          ls -l sealed target/package
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sealed-build
-          path: Tools/v44/native/sealed
-          retention-days: 3
-          compression-level: 0

@@ -322,5 +322,229 @@ window.v44Statistics=(()=>{
         'Select a published period to view its figures.')+'</small></section>'
   }
 
-  return {composition,trend,change,tradeBars,figures,basis,calendar,eraFigures}
+  const postingLabels={
+    Purchase:['매입·판매','Purchases and sales'],Wage:['임금','Wages'],Rent:['임대료','Rent'],Tax:['세금','Taxes'],
+    Subsidy:['보조금','Subsidies'],Interest:['이자','Interest'],Dividend:['배당','Dividends'],ShareIssue:['주식 발행','Share issues'],
+    BondIssue:['채권 발행','Bond issues'],BondRedeem:['채권 상환','Bond redemptions'],Loan:['대출','Loans'],Repay:['대출 상환','Loan repayments'],
+    Deposit:['예치','Deposits'],Withdraw:['인출','Withdrawals'],Premium:['보험료','Insurance premiums'],Claim:['보험금','Insurance claims'],
+    Fee:['수수료','Fees'],Seizure:['압류 처분','Seizure'],Transfer:['기타 이전','Transfers'],Seeding:['초기 자본','Opening capital'],
+    Mint:['주조','Coin issue'],WriteOff:['상각','Write-offs'],Construction:['건설','Construction'],StorageFee:['보관료','Storage fees'],
+    MarketCommission:['시장 수수료','Market commissions'],FxFee:['환전 수수료','Foreign exchange fees'],
+    ShipperToll:['운송 통행세','Freight levies'],LobbyFee:['청원 비용','Petition fees'],RouteFee:['경로 이용료','Route fees'],
+    EscortFee:['호위 비용','Escort fees'],Upkeep:['유지비','Upkeep'],SurplusLevy:['잉여금 부담금','Surplus levies'],
+    WeeklyWage:['주간 임금','Weekly wages'],StolenCash:['현금 도난','Cash stolen'],CollateralSeizure:['담보 처분','Collateral seizure'],
+    InternalFunding:['내부 자금 조달','Internal funding'],CarriageFreight:['운송료','Freight'],CarriageDamages:['운송 배상','Freight damages'],
+    DelayPenalty:['지연 위약금','Delay penalties'],CompanyTax:['법인세','Company tax'],CompanyTaxRefund:['법인세 환급','Company tax refunds'],
+    AgencyCommission:['대리 판매 수수료','Agency commissions'],AgencyPenalty:['대리 판매 위약금','Agency penalties'],
+    StorageReimbursement:['보관료 환급','Storage reimbursements'],CompanyTaxDistribution:['법인세 배분','Company tax distribution'],
+    MiningRight:['광업권','Mining rights'],MetalPurchase:['금속 매입','Metal purchases'],CrownGrant:['왕실 지원금','Crown grants'],
+    RoadToll:['도로 통행료','Road tolls'],ProfitShare:['이익 배분','Profit shares'],PartnerDistribution:['동업자 분배','Partner distributions'],
+    EstateRecovery:['파산재단 회수','Estate recoveries'],BondSale:['채권 매매','Bond sales'],CrownLoan:['왕실·귀족 대여금','Crown and noble loans'],
+    TollPart:['통행료 배분','Toll shares'],SiteGoods:['공사 자재비','Worksite materials'],MakersPart:['생산자 몫','Makers’ share'],
+    Royalty:['로열티','Royalties'],OwnerConsumption:['소유자 소비','Owner consumption']
+  }
+
+  function publicReport(data,index,{number,area,safe}){
+    const t=language
+    const missing=t('공시 없음','Undisclosed')
+    const empty=t('공시된 항목 없음','No entries reported')
+    const coin=value=>value==null?missing:window.v44Money.columns(value)
+    const qty=value=>value==null?missing:number(value)
+    const yesNo=value=>value==null?missing:value?t('예','Yes'):t('아니요','No')
+    const week=value=>t(value+'주차','Week '+value)
+    const year=value=>t(value+'년','Year '+value)
+    const thousandth=value=>{
+      if(value==null)return missing
+      const n=BigInt(value),amount=abs(n)
+      return (n<0n?'-':'')+number(String(amount/10n))+(amount%10n?'.'+amount%10n:'')+'%'
+    }
+    const fixed=(value,asPercent)=>{
+      if(value==null)return missing
+      const n=BigInt(value)
+      const scaled=(abs(n)*(asPercent?1_000_000n:10_000n)+32768n)/65536n
+      const decimal=String(scaled%10000n).padStart(4,'0').replace(/0+$/,'')
+      return (n<0n && scaled?'-':'')+number(String(scaled/10000n))+(decimal?'.'+decimal:'')+(asPercent?'%':'')
+    }
+    const rate=value=>fixed(value,true)
+    const measure=(title,fields,record)=>table(title,[t('항목','Item'),t('값','Value')],
+      record==null?null:fields.map(([key,ko,en,format=coin])=>[t(ko,en),format(record[key])]))
+    function table(title,headers,rows){
+      if(!rows?.length)return '<section><h3>'+title+'</h3><p>'+ (rows?empty:missing)+'</p></section>'
+      return '<table><caption>'+title+'</caption><thead><tr>'+headers.map(h=>'<th scope="col">'+h+'</th>').join('')+
+        '</tr></thead><tbody>'+rows.map(([first,...rest])=>'<tr><th scope="row">'+first+'</th>'+
+        rest.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+    }
+    const currency=row=>t('통화 ','Currency ')+area(0,row.continent)
+    const note=text=>'<p class="reportBasis">'+text+'</p>'
+    const info=t('공개 자료가 없습니다.','No public figures are available.')
+    const row=data.nations?.[index]
+    let content=info
+    if(data.kind==='fiscal' && row){
+      const p=row.published
+      const arrears=value=>value==null?missing:value?t('체납','In arrears'):t('체납 없음','No arrears')
+      const cover=value=>value==null?t('상환할 채무 없음','No debt service due'):thousandth(value)
+      const basis=p?year(Number(p.year)+1)+(Number(p.year)===0 && data.week<=52?
+        t(' · 첫 13주 기준',' · Based on the first 13 weeks'):''):null
+      content=note(currency(row))+
+        measure(week(data.week)+t(' 현재',' · Current'),[
+          ['fund_now','채무 상환 기금','Debt service fund'],['crown_now','왕실 자금','Crown purse'],
+          ['behind_now','체납 상태','Arrears status',arrears]
+        ],row)+
+        measure(t('최근 공표 재정','Latest fiscal publication')+(basis?' · '+basis:''),[
+          ['receipts','세입','Tax receipts'],['expected','예상 연간 세입','Expected annual receipts'],
+          ['service_due','연체 포함 향후 52주 원리금','Debt service due over 52 weeks including arrears'],
+          ['arrears','공표 기준 연체액','Arrears at publication'],['weeks_behind','연체 주수','Weeks behind',qty],
+          ['tax_cover','세입 상환 충당률','Debt service coverage',cover],['debt_ratio','채무 비율','Debt ratio',thousandth],
+          ['fund','공표 기준 상환 기금','Debt service fund at publication'],['pledge_cap','세입 담보 한도','Tax pledge cap'],
+          ['room','추가 국채 인수 가능액','Remaining bond purchase capacity']
+        ],p)+measure(t('상환 재원과 왕실 자금','Debt service sources and crown purse'),[
+          ['paid_from_fund','상환 기금에서 지급','Paid from debt service fund'],
+          ['paid_from_excess','초과 준비금에서 지급','Paid from excess reserves'],
+          ['paid_under_target','목표 이하 준비금에서 지급','Paid below reserve target'],
+          ['crown_received','왕실 유입','Crown receipts'],['crown_granted','왕실 지원','Crown grants'],
+          ['crown_spent','왕실 지출','Crown spending']
+        ],p)
+    }else if(data.kind==='finance' && row){
+      const c=data.continents.find(c=>c.continent===row.continent)
+      const published=data.publishedYear
+      const national=published==null?null:{...row,postal:row.lenders[0],trade:row.lenders[1],national:row.lenders[2]}
+      content=note(currency(row)+(published==null?'':' · '+year(published)))+
+        measure(t('국가 금융계정','National financial accounts'),[
+          ['total','통화량','Money total'],['reserveRatio','준비율','Reserve ratio',rate],
+          ['loanRate','대출 금리','Loan rate',rate],
+          ['postal','우편은행 대출 잔액','Postal bank loans outstanding'],
+          ['trade','무역은행 대출 잔액','Trade bank loans outstanding'],
+          ['national','국립은행 대출 잔액','National bank loans outstanding'],
+          ['capital','민간은행 자기자본','Private bank capital'],['deposits','정기예금 잔액','Time deposits outstanding'],
+          ['fund','펀드 가치','Fund value']
+        ],national)+measure(t('대륙 금융계정','Continental financial accounts'),[
+          ['total','통화량','Money total'],['priceIndex','물가 지수','Price index',n=>fixed(n,false)],
+          ['inflation','물가 상승률','Inflation',rate]
+        ],published==null?null:c)+note(t('통화량은 공표된 분기 말의 해당 주차에 기록됩니다.',
+          'Money totals are recorded at the published quarter-end weeks.'))+
+        table(t('국가별 통화 이력','National money history'),[t('기록 주차','Recorded week'),t('통화량','Money total')],
+          data.records.map(record=>[week(record.week),coin(record.totals[row.nation])]))
+    }else if(data.kind==='credit' && row){
+      const emergency=value=>({
+        0:t('없음','None'),1:t('전쟁','War'),2:t('재해','Disaster')
+      })[value]??missing
+      const emergencyYear=value=>value==null?missing:Number(value)===0?'—':t(value+'년차','Year '+value)
+      const fineness=value=>value==null?missing:qty(value)+'‰'
+      const last=data.year>0?row:null
+      content=note(currency(row))+
+        measure(week(data.week)+t(' 현재',' · Current'),[
+          ['coin','주화 신용','Coin credibility',rate],['bonus','신용 가산','Clean record bonus',rate],
+          ['fiscal','재정 신용','Fiscal credibility',rate],['fiscal_score','재정 건전성 점수','Fiscal health score',rate],
+          ['national','국가 신용','National credibility',rate],['custody_share','보관금 운용 가능 비중','Custody placement share',rate],
+          ['spread_before_relief','감면 전 국채 가산금리','Bond spread before relief',rate],
+          ['bond_spread','적용 국채 가산금리','Effective bond spread',rate],['fineness','주화 순도','Coin fineness',fineness],
+          ['debased_this_year','올해 순도 인하','Debased this year',yesNo],['recoining','재주조 중','Recoinage under way',yesNo],
+          ['recoinage_paused','재주조 중단','Recoinage paused',yesNo],
+          ['emergency_kind','비상사태','Emergency',emergency],['emergency_year','비상사태 경과','Emergency year',emergencyYear]
+        ],row)+measure(t('국립은행 보관금·채무','National bank custody and debt')+(last?' · '+year(data.year):''),[
+          ['net_yield','보관금 순수익률','Net custody yield',rate],['loss_rate','보관금 손실률','Custody loss rate',rate],
+          ['behind_weeks','연체 주수','Weeks in arrears',qty],['group_custody','기업 보관금 주간 평균','Weekly average company custody'],
+          ['player_custody','플레이어 보관금 주간 평균','Weekly average player custody'],
+          ['placeable','운용 가능 보관금 주간 평균','Weekly average placeable custody'],
+          ['player_cut','플레이어 보관금 차감','Player custody reduction'],['debt_netted','상계된 채무','Debt netted']
+        ],last)+measure(t('비상 지출과 재주조','Emergency expenditure and recoinage')+(last?' · '+year(data.year):''),[
+          ['bill_from_excess','초과 준비금 조달','Funded by excess reserves'],['bill_from_grant','왕실 지원금 조달','Funded by crown grants'],
+          ['bill_from_bonds','국채 조달','Funded by bonds'],['bill_from_wallet','국고 현금 조달','Funded by state cash'],
+          ['bill_dropped','미지급 비상 지출','Unpaid emergency expenditure'],['metal_receipts','금속·귀중품 처분 수입','Metal and valuables proceeds'],
+          ['remint_gain_year','재주조 손익','Recoinage gain or loss'],['recoin_metal_year','재주조에 쓴 금속 평가액','Par value of metal used in recoinage'],
+          ['sold_solith','처분한 솔리스 (순금속 단위)','Solith sold (fine units)',qty],
+          ['sold_argen','처분한 아르젠 (순금속 단위)','Argen sold (fine units)',qty],
+          ['sold_pieces','처분한 귀중품 수','Valuables sold',qty]
+        ],last)+measure(t('누적 재주조 내역','Cumulative recoinage'),[
+          ['remint_gain','누적 재주조 손익','Cumulative recoinage gain or loss'],
+          ['recoin_metal','재주조에 쓴 금속 누적 평가액','Cumulative par value of metal used']
+        ],row)
+    }else if(data.kind==='metals'){
+      const labels=[t('항목','Item'),t('솔리스','Solith'),t('아르젠','Argen')]
+      const scope=[null,...data.continents,...data.nations][index]
+      const caption=data.year?year(data.year):week(data.week??1)+t(' 기준',' to date')
+      const pair=(title,fields,items)=>table(title,labels,fields.map(([key,ko,en,format=qty])=>
+        [t(ko,en),format(items?.[key]?.[0]),format(items?.[key]?.[1])]))
+      const global=fields=>table(t('세계 귀금속 수지 · 순금속 천분 단위','World precious metal balances · Thousandths of fine metal'),
+        labels,fields.map(([key,ko,en])=>[t(ko,en),...['0','1'].map(m=>qty(data.world.find(r=>String(r.metal)===m)?.[key]))]))
+      const world=global([
+        ['start','초기 순금속','Opening fine metal'],['dug','채굴 순금속','Fine metal mined'],
+        ['made','생산 순금속','Fine metal produced'],['outside_coins','주화 이외 순금속','Fine metal outside coinage'],
+        ['working_loss','가공 손실','Working loss'],['melt_loss','용해 손실','Melting loss'],
+        ['other_out','기타 유출','Other outflows'],['struck','주화에 투입','Metal struck into coin']
+      ])
+      const continental=c=>pair(t('대륙 간 이동 · 순금속 천분 단위','Intercontinental flows · Thousandths of fine metal'),[
+        ['brought_in','유입','Inflows'],['taken_out','유출','Outflows']
+      ],c)
+      if(scope==null)content=note(caption)+world
+      else if(scope.nation==null)content=note(caption+' · '+currency(scope))+continental(scope)+world
+      else content=note(caption+' · '+currency(scope))+
+        pair(t('광업권과 원광 수량','Mining rights and ore quantities'),[
+          ['rights','유효 광업권','Active rights'],['quota','채굴 할당','Mining quota'],['dug','채굴 실적','Ore mined']
+        ],scope)+
+        pair(t('광산에서 주화까지 · 순금속 천분 단위','Mining to coinage · Thousandths of fine metal'),[
+          ['opening','기초 금속량','Opening fine metal'],['dug_fine','채굴 순금속','Fine metal mined'],
+          ['preempted','국가 우선 매입','Priority purchases'],['released','시장 공급','Released to market'],
+          ['bought','주조소 시장 매입','Mint purchases from market'],['melted','용해로 회수','Recovered by melting'],
+          ['sold','국가 판매','State sales'],['struck','주화에 투입','Metal struck into coin'],['carry','이월 잔량','Fraction carried forward']
+        ],scope)+pair(t('금속 재고 · 순금속 온전 단위','Metal stocks · Whole fine units'),[
+          ['bullion','보유 금속','Bullion held'],['offered','판매 제시','Offered for sale']
+        ],scope)+measure(t('주화 액면과 주조 손익','Coin face value and mint result'),[
+          ['minted_coins','발행 주화 액면','Face value of coins minted'],['spent_on_metal','금속 매입 지출','Metal purchases'],
+          ['mint_gain','주조 손익','Mint gain or loss'],['bullion_target','금속 보유 목표액','Bullion target value']
+        ],scope)+continental(data.continents.find(r=>r.continent===scope.continent))+world
+    }else if(data.kind==='filing'){
+      const s=data.statement
+      const ledger=(key,ko,en)=>table(t(ko,en),[t('항목','Item'),t('금액','Amount')],
+        s.income?.[key]?.map(([kind,amount])=>[postingLabels[kind]?t(...postingLabels[kind]):safe(kind),coin(amount)]))
+      const inventory=(title,rows,includeSales)=>{
+        const detail=includeSales?[t('내부 마진','Internal margin'),t('판매 입증 수량','Evidenced units sold'),t('입증된 매출원가','Evidenced cost of sales')]:[]
+        return table(title,[t('통화','Currency'),t('확인 수량','Known units'),t('미확인 수량','Unknown units'),t('그룹 원가','Group cost'),...detail],
+          rows?.map(r=>[area(0,r.continent),qty(r.known_units),qty(r.unknown_units),coin(r.group_cost),
+            ...(includeSales?[coin(r.internal_margin),qty(r.evidenced_sale_units),coin(r.evidenced_cost_of_sales)]:[])]))
+      }
+      const shareKinds=[t('은행','Bank'),t('시설','Facility'),t('벤처','Venture'),t('기업','Company')]
+      const changes=['',t('유상 발행','Paid issue'),t('무상 발행','Bonus issue'),t('병합','Consolidation'),
+        t('자사주 매입','Buyback'),t('상각','Write-off')]
+      const shares=t('주식 수 변동','Share count changes')
+      const shareRows=data.shares?.length?'<section><h3>'+shares+'</h3>'+data.shares.map(r=>
+        '<details><summary>'+week(Number(r.turn)+1)+' · '+(shareKinds[r.issuer_kind]??t('발행인','Issuer'))+
+        ' #'+qty(r.issuer)+' · '+(changes[r.change]||t('변동','Change'))+' · '+qty(r.shares)+'</summary>'+
+        measure(t('변동 내역','Change details'),[
+          ['shares','주식 수 증감','Share count change',qty],['coins','발행인 순수령액','Net proceeds to issuer'],
+          ['proceeds','처분 수입','Proceeds'],['loan_repaid','상환 대출','Loans repaid'],
+          ['residual','잔여 재산','Residual value'],['price_before','처분 전 주가','Price before disposal'],
+          ['holders_loss','보유자 손실','Holders’ loss'],['short_shares','공매도 주식 수','Shares shorted',qty],
+          ['short_gain','공매도 손익','Short gain'],['short_realised','공매도 실현손익','Realised short gain']
+        ],r)+'</details>').join('')+'</section>':table(shares,[],data.shares)
+      content=note(t('재무제표 금액은 결산 시점의 기업 소재지 통화입니다. 재고와 손실은 표의 통화별로 표시합니다.',
+        'Statements use the company’s seat currency at the close. Inventory and losses use the currencies shown in their tables.'))+
+        measure(t('재무상태','Balance sheet'),[
+          ['cash','현금','Cash'],['inputs','재고','Inventory'],['receivables','채권·미수금','Receivables'],
+          ['ventures','벤처 투자','Venture stakes'],['facilities','시설','Facilities'],['bond_holdings','보유 채권','Bonds held'],
+          ['contract_advances','지급 계약 선급금','Contract prepayments made'],
+          ['loans','대출 잔액','Loans outstanding'],['bonds','발행 채권','Bonds issued'],
+          ['claims_due','미지급 청구액','Claims due'],['advances_received','수취 계약 선급금','Contract prepayments received'],
+          ['equity','자기자본','Equity'],['outside_equity','외부 주주 지분','Outside equity']
+        ],s.balance)+ledger('accrued_income','발생주의 수익','Accrued income')+
+        ledger('accrued_expense','발생주의 비용','Accrued expense')+
+        measure(t('현금흐름','Cash flow'),[
+          ['operating','영업','Operating'],['investing','투자','Investing'],['financing','재무','Financing'],['unclassified','미분류','Unclassified']
+        ],s.cash_flow)+ledger('cash_received','현금 수입 내역','Cash receipts')+ledger('cash_paid','현금 지급 내역','Cash payments')+
+        measure(t('공시 위험 신호','Filing risk indicators'),[
+          ['receivables_outrun_revenue','미수금 증가가 매출 증가를 추월','Receivables outpace revenue',yesNo],
+          ['input_turnover_falling','재고 회전율 하락','Inventory turnover falling',yesNo],
+          ['quarter_end_spike','분기 말 급증','Quarter-end spike',yesNo]
+        ],s.flags)
+      if(data.quarter!==0)content+=inventory(t('재고와 매출 근거','Inventory and sales evidence'),data.inventory,true)+
+        inventory(t('재고 손실 근거','Inventory loss evidence'),data.losses,false)+
+        measure(t('내부거래 대사','Intragroup reconciliation'),[
+          ['unmatched','대응 기록 없음','Unmatched entries',qty],['missing_basis','조정 근거 없음','Missing basis',qty]
+        ],data.reconciliation)+shareRows
+    }
+    return '<div class="publicReport releaseCalendar" tabindex="0" role="region" aria-label="'+
+      t('보고서 본문','Report contents')+'">'+content+'</div>'
+  }
+
+  return {composition,trend,change,tradeBars,figures,basis,calendar,eraFigures,publicReport}
 })()

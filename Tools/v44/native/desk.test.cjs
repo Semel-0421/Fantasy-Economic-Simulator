@@ -42,7 +42,7 @@ async function test(){
       const view = {node:0,atlas,board:{requests,lot:null},journey:{active:false,wallets:[100],localContinent:0},week:1,balance:100,city:'수도',goods,ledger:[]}
       view.holdings={company:null,companyCash:null,uses:['mill'],cart:[{good:1,name:'곡물',qty:'4'}],
         facilities:goods.map(g=>({id:g.good,node:0,key:'mill',level:1,owned:true,cash:'10',mode:0,requests:true,stock:[{good:2,name:'목재',qty:'3'}]}))}
-      view.holdings.facilities.push({id:6,node:0,key:'mill',level:1,owned:false,claim:true,ask:null,stock:[{good:1,name:'곡물',qty:'3'}]},
+      view.holdings.facilities.push({id:6,node:0,key:'mill',level:1,owned:false,claim:true,claimThrough:27,ask:null,stock:[{good:1,name:'곡물',qty:'3'}]},
         {id:7,node:0,key:'mill',level:2,owned:false,ask:'9007199254740993'})
       view.insights={reports:[],news:[],economy:[],history:[],routes:[]}
       view.actions=['ConsignGoods','WithdrawConsignment','JoinGuild','MoveGuildHallCargo'].map((op,i)=>({
@@ -75,7 +75,8 @@ async function test(){
           const buy=payload.receipt===17
           return {id:payload.receipt,good:5,week:buy?2:3,side:buy?'buy':'sell',
             status:buy?(window.receiptClosed?'closed':'open'):'closed',requested:2,filled:2,
-            fills:[{units:2,unitPrice:10}],gross:'20',buyerCosts:buy?'1':'0',
+          fills:[{units:2,unitPrice:10,currency:0}],gross:'20',buyerCosts:buy?'1':'0',
+          wallet:buy?[{currency:0,amount:'-21'},{currency:1,amount:'3'}]:[],basis:buy?{amount:'21',currency:0}:null,
             sellerCharges:buy?'0':'1',tax:buy?'0':'3',net:buy?'-21':'16',deposit:'0'}
         }
         if(op==='tradeBoard'){
@@ -105,7 +106,10 @@ async function test(){
           if(payload.kind==='ChangeMethod')return {...payload,cost:'4020',before:'5000',balance:'980',nextChangeWeek:157}
           return {...payload,cost:'0',balance:'100'}
         }
-        if(op==='previewTravel') return {to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
+        if(op==='previewTravel'){
+          const trip={to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
+          return window.twoWays?{choices:[{...trip,way:'land'},{...trip,way:'water',passage:41}]}:trip
+        }
         if(op==='previewTake') return {...requests[payload.request],qty:payload.qty,bond:'2'}
         const {good,qty} = payload
         const selling=payload.side==='sell'
@@ -126,7 +130,7 @@ async function test(){
         throw Error(op)
       }}
     },boards)
-    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js','places.js','neighbours.js','shop-talk.js','stalls.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+    for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','banking.js','counter-audit.js','counter.js','settlements.js','listing.js','places.js','neighbours.js','shop-talk.js','stalls.js']) await page.addScriptTag({path:path.join(__dirname,file)})
     await page.addScriptTag({path:path.join(__dirname,'company.js')})
     await page.addScriptTag({path:path.join(__dirname,'research.js')})
     await page.addScriptTag({path:path.join(__dirname,'community.js')})
@@ -528,8 +532,10 @@ async function test(){
     await page.keyboard.press('Escape')
     assert(await page.isVisible('#research:focus'))
     await page.click('#offers')
+    assert.match(await page.innerText('.firmDesk'),/고정가 매입/)
     await preview({kind:'BuyFacility',facility:7,axis:0,price:'9007199254740993'})
     await page.click('#claims')
+    assert.match(await page.innerText('.firmDesk'),/27주차.*마감/)
     assert.equal(await page.locator('#direction').count(),0)
     await preview({kind:'MoveCargo',facility:6,good:1,to_warehouse:false,quantity:'1'})
     await page.evaluate(()=>window.testView.holdings.facilities[0].crops=[
@@ -727,6 +733,15 @@ async function test(){
     assert.doesNotMatch(await page.innerText('dialog'),/조우 확률|undefined|NaN/)
     await checkLayout()
     await page.keyboard.press('Escape')
+    await page.evaluate(()=>{window.twoWays=true})
+    await page.click('#depart')
+    await page.waitForSelector('#travel-water')
+    assert.equal(await page.locator('dialog').evaluate(d=>d.scrollTop),0)
+    assert.equal(await page.locator('.directWays').evaluate(d=>d.scrollHeight<=d.clientHeight+1),true)
+    assert.equal(await page.locator('#travel-land:enabled,#travel-water:enabled').count(),2)
+    await checkLayout()
+    await page.keyboard.press('Escape')
+    await page.evaluate(()=>{window.twoWays=false})
     await page.evaluate(()=>{window.blockTrip=true})
     await page.click('#depart')
     await page.waitForSelector('#travel:disabled')
@@ -966,6 +981,9 @@ async function test(){
     await page.click('#receiptRow17')
     await page.waitForSelector('#cancelPurchase')
     assert.match(await page.innerText('dialog'),/-21 실버/)
+    assert.equal(await page.locator('dialog .walletDelta').count(),2)
+    assert.match(await page.innerText('dialog .walletDelta >> nth=1'),/\+3 실버/)
+    assert.match(await page.innerText('dialog'),/취득 원가\s+알더미어 21 실버/)
     assert.match(await page.innerText('dialog'),/환불액은 21 실버/)
     await checkLayout()
     await page.click('#cancel')
@@ -1038,7 +1056,7 @@ async function test(){
     assert.equal(await page.textContent('#notice'),'Salt & <Tea> · 중급 2개를 팔아 +16 실버')
     await page.click('#ledger')
     await page.click('#receiptRow18')
-    assert.deepEqual(await prices.allTextContents(),['2개 × 10 실버'])
+    assert.deepEqual(await prices.allTextContents(),['2개 × 알더미어 10 실버'])
     assert.match(await page.innerText('dialog'),/세금\s+3/)
     assert.equal(await page.locator('#cancelPurchase').count(),0)
     await page.click('#cancel')

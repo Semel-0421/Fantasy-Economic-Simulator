@@ -44,3 +44,59 @@ fn a_promise_is_neither_free_nor_a_target() {
     let after = [excess - price, target, bill, floor + price];
     assert_eq!(seen(&mut sim), after);
 }
+
+#[test]
+fn a_road_counts_paid_escrow_once_and_refunds_separately() {
+    use crate::agents::requests::request_id;
+    use crate::stats::Record;
+    let mut sim = tile_sim(2);
+    let ctx = sim.context_mut();
+    let turn = ctx.turn();
+    let road = PlayerRoadWeek {
+        from: 0,
+        to: 1,
+        continent: 0,
+        paid: 7,
+        reserved: 0,
+        estimate: 100,
+        remaining: 80,
+        steps: 1,
+        weeks: 5,
+        given_up: false,
+        staged: true,
+        turn,
+    };
+    let j = &mut ctx.world.journal;
+    j.player_roads.insert(4, (38, road));
+    let mut balance = 100;
+    let mut recipient = 0;
+    for (site, kind, amount) in [
+        (4, TransferKind::SiteGoods, 16),
+        (4, TransferKind::Tax, 4),
+        (4, TransferKind::Withdraw, 18),
+        (5, TransferKind::SiteGoods, 6),
+    ] {
+        let payer = Account::RequestEscrow(request_id(Poster::Site(site), 1));
+        let payee = if kind == TransferKind::Withdraw {
+            Account::Player(0)
+        } else {
+            Account::Households(0)
+        };
+        j.transfer_buffered(
+            Record {
+                payer,
+                payee,
+                amount,
+                kind,
+                turn,
+            },
+            &mut balance,
+            &mut recipient,
+        );
+    }
+    finish_player_roads(ctx);
+    let mut payments = ctx.events.pending_since::<PlayerRoadWeek>(0);
+    let paid = payments.next().unwrap();
+    assert_eq!((paid.paid, paid.reserved, paid.remaining), (27, -38, 80));
+    assert!(payments.next().is_none());
+}

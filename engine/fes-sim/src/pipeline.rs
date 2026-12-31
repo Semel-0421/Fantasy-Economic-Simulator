@@ -338,6 +338,7 @@ fn settle_company_debts(ctx: &mut SimContext) -> Result<(), SimError> {
 
 /// Close period statistics after the final dispatch while the clock still names this turn.
 pub(crate) fn finish_turn(ctx: &mut SimContext) -> Result<(), SimError> {
+    crate::agents::sites::finish_player_roads(ctx);
     ctx.timed("finish:consignments", |ctx| {
         for sale in ctx.world.journal.player_consignments.drain(..) {
             ctx.events.publish(sale);

@@ -1,4 +1,4 @@
-//! The peddler the player controls (C# `PlayerState` in `AgentTables.cs`, `agents.player`, version 3).
+//! The peddler the player controls (C# `PlayerState` in `AgentTables.cs`, `agents.player`, versions 3–4).
 use super::columns::{read_items, write_col};
 use crate::error::SimError;
 use crate::world::{Component, NodeTable, WayCost};
@@ -15,6 +15,17 @@ pub struct Walk {
     pub region: i32,
     /// The base fee of the road is paid since the last settlement.
     pub fee_paid: bool,
+}
+
+/// Even the fastest tile takes one permille of a week.
+pub(crate) const MAX_WALK_STEPS: i32 = 1000;
+
+/// Only the stops on an immediate walk may hold purchases during the open week.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WalkPath {
+    pub start: Walk,
+    /// Tile and whether the order ended in a settlement here.
+    pub steps: Vec<(i32, bool)>,
 }
 
 /// The way of a planned journey (tile territory, spec 7.4).
@@ -65,8 +76,9 @@ pub struct PlayerState {
     /// This week's travel is decided: the player set off or waits. Never saved; only a running
     /// week sets it, and `TravelSystem` clears it.
     pub(crate) week_spent: bool,
-    /// Never saved, as `week_spent`.
+    /// Persist a walk between immediate moves until TravelSystem closes the week.
     pub(crate) week: WalkWeek,
+    pub(crate) week_path: Option<WalkPath>,
 }
 
 impl PlayerState {
@@ -82,6 +94,7 @@ impl PlayerState {
             journey: None,
             week_spent: false,
             week: WalkWeek::default(),
+            week_path: None,
         }
     }
 
@@ -111,6 +124,13 @@ impl PlayerState {
 }
 
 impl PlayerState {
+    fn write_place(&self, w: &mut DotNetWriter<Vec<u8>>, walk: Walk) {
+        let _ = w.write_i32(self.tile_count);
+        let _ = w.write_i32(walk.tile);
+        let _ = w.write_i32(walk.region);
+        let _ = w.write_bool(walk.fee_paid);
+    }
+
     /// Another number of tiles than this map's is `IoError::InvalidLength`.
     fn read_walk(&self, r: &mut DotNetReader) -> Result<Option<Walk>, IoError> {
         if self.tile_count == 0 {
@@ -182,7 +202,15 @@ impl Component for PlayerState {
     }
 
     fn version(&self) -> i32 {
-        3
+        if self.week_path.is_some() {
+            4
+        } else {
+            3
+        }
+    }
+
+    fn reads_version(&self, version: i32) -> bool {
+        matches!(version, 3 | 4)
     }
 
     fn write(&self, w: &mut DotNetWriter<Vec<u8>>) {
@@ -196,10 +224,7 @@ impl Component for PlayerState {
                 region: -1,
                 fee_paid: false,
             });
-            let _ = w.write_i32(self.tile_count);
-            let _ = w.write_i32(walk.tile);
-            let _ = w.write_i32(walk.region);
-            let _ = w.write_bool(walk.fee_paid);
+            self.write_place(w, walk);
             let journey = self.journey.as_ref();
             let _ = w.write_i32(journey.map_or(0, |journey| journey.weeks));
             let tiles = journey.map_or(&[][..], |journey| &journey.tiles);
@@ -208,9 +233,20 @@ impl Component for PlayerState {
                 let _ = w.write_i32(tile);
             }
         }
+        if let Some(path) = &self.week_path {
+            self.write_place(w, path.start);
+            let _ = w.write_i32(path.steps.len() as i32);
+            for &(tile, stop) in &path.steps {
+                let _ = w.write_i32(tile);
+                let _ = w.write_bool(stop);
+            }
+            self.week.way.write_walk(w);
+            let _ = w.write_i64(self.week.danger.raw());
+            let _ = w.write_bool(self.week.guards);
+        }
     }
 
-    fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
+    fn read(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         let node = r.read_i32()?;
         let destination = r.read_i32()?;
         if node < 0 || node >= self.node_count || destination < -1 || destination >= self.node_count
@@ -222,6 +258,7 @@ impl Component for PlayerState {
         self.arrival_turn = r.read_i32()?;
         self.week_spent = false;
         self.week = WalkWeek::default();
+        self.week_path = None;
         let count = r.read_i32()?;
         if count < 0 || count as usize != self.coins.len() {
             return Err(IoError::InvalidLength);
@@ -229,6 +266,33 @@ impl Component for PlayerState {
         read_items(r, &mut self.coins)?;
         self.walk = self.read_walk(r)?;
         self.journey = self.read_journey(r)?;
+        if version == 3 {
+            return Ok(());
+        }
+        if self.travel_destination >= 0 || self.journey.is_some() {
+            return Err(IoError::InvalidLength);
+        }
+        let start = self.read_walk(r)?.ok_or(IoError::InvalidLength)?;
+        let count = r.read_i32()?;
+        if !(1..=MAX_WALK_STEPS).contains(&count) {
+            return Err(IoError::InvalidLength);
+        }
+        let mut steps = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            let tile = r.read_i32()?;
+            if !(0..self.tile_count).contains(&tile) {
+                return Err(IoError::InvalidLength);
+            }
+            steps.push((tile, r.read_bool()?));
+        }
+        self.week_path = Some(WalkPath { start, steps });
+        self.week.way = WayCost::read_walk(r)?;
+        let danger = r.read_i64()?;
+        if danger < 0 {
+            return Err(IoError::InvalidLength);
+        }
+        self.week.danger = Fx::from_raw(danger);
+        self.week.guards = r.read_bool()?;
         Ok(())
     }
 }
@@ -256,6 +320,7 @@ mod tests {
             }),
             week_spent: false,
             week: WalkWeek::default(),
+            week_path: None,
         }
     }
 

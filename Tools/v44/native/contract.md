@@ -1,8 +1,8 @@
-# V44 native shell: JSON contract for the current engine (task S0)
+# V44 native shell JSON contract
 
-Engine ref: `origin/claude/plan4a-impl` at `f814cf83`. Plan: `Docs/superpowers/plans/2026-12-20-v44-client-migration.md`, sections 3 to 6. Consumers: Codex tasks C2 to C4 and C6 (shell), Codex tasks S1 to S8 (screens). Mock replies are in `fixtures/` (see `fixtures/README.md`).
+Original S0 baseline: `origin/claude/plan4a-impl` at `f814cf83`. Plan: `Docs/superpowers/plans/2026-12-20-v44-client-migration.md`, sections 3 to 6. Consumers: Codex tasks C2 to C4 and C6 (shell), Codex tasks S1 to S8 (screens). Mock replies are in `fixtures/` (see `fixtures/README.md`).
 
-Codex owns this client contract and its mock replies. Anything marked **not verified** was not checked at the ref.
+The S0 fixtures illustrate the baseline. Later sections describe the native implementation in source. They do not certify a test run. Section 5 records checks missing at the original ref.
 
 ### Free play and workshop methods
 
@@ -10,7 +10,7 @@ Codex owns this client contract and its mock replies. Anything marked **not veri
 
 An active owned facility exposes `method` in free play. At its location, `methods` lists the engine's `era`, `running`, annual `gain`, `royaltyPermille`, `cost` and `blocked`. Gain and cost are decimal silver strings. Cost is null for the current or a blocked method. The optional block gives a `kind`, plus `untilWeek` for a waiting period or `name`, `units` and `missing` for a machine shortage. `previewBusiness` and `business` take `{"kind":"ChangeMethod","facility":21,"method":1}`. Only the latter queues the change and advances one week.
 
-On M3, the shell also handles `trade_on_continent` and `unified_exchange_only`. Free play quotes the engine's default way for a destination. Chapters with tile roads quote a planned journey with the engine's default criterion order and use the same destination confirmation. M3 writes separate `*-p4-v2.slot` files. When a v2 slot is absent, an M2 slot is discoverable and loading it returns `old_save`.
+On M3, the shell also handles `trade_on_continent` and `unified_exchange_only`. For a direct free-play leg with both land and water routes, the player must choose one (§3.4). Chapters with tile roads quote a planned journey with the engine's default criterion order and use the same destination confirmation. M3 writes separate `*-p4-v2.slot` files. When a v2 slot is absent, an M2 slot is discoverable and loading it returns `old_save`.
 
 ### Territory, public records and company shares
 
@@ -25,8 +25,8 @@ On M3, the shell also handles `trade_on_continent` and `unified_exchange_only`. 
 - **Naming style.** Op names and every key the shell writes into a reply or the view are **lowerCamelCase** (`previewTravel`, `storyStart`, `arrivalWeek`, `departureCost`, `localContinent`, `minGrade`). New ops and new keys follow it. Engine snake_case fields are renamed one to one (`buy_max` → `buyMax`, `fee_currency` → `feeCurrency`). Payload keys of the old `counter` and `business` ops stay as they are (they use engine names such as `to_warehouse`); new ops use camelCase payload keys.
 - **Enum values** the shell writes are lowercase camelCase strings (`"buy"`, `"open"`, `"buyFacility"`), as `trade::Side` already does with `rename_all = "lowercase"`.
 - **Refusal codes** are the engine's wire names from `RejectCode::as_str` (`"no_funds"`), not the serde form of `RejectCode` (which would be `"NoFunds"`).
-- **Weeks.** The engine counts `turn` from 0; the shell shows `week = turn + 1` (`trade.rs` `"week": turn()+1`, `journey.rs` `arrivalWeek: arrival_turn+1`). Every engine field named `turn` or `*_turn` becomes `week` / `*Week` with `+1`. Counts of weeks (`weeks`, `weeksAgo`, `baseWeeks`) are not shifted.
-- **Money.** Every `i64` amount goes through `trade::amount`: a JSON number, or a decimal string when `|n| > 2^53 − 1`. Screens must accept both. `i32` values (prices, units, ids) are plain numbers.
+- **Weeks.** The engine counts turns from 0. The shell shows `week = turn + 1` and `arrivalWeek = arrival_turn + 1`. Durations stay unchanged. The research read exposes raw `turn` and `idle_since` for computing idle time.
+- **Money.** `trade::amount` returns a number or a decimal string when `|n| > 2^53 − 1`. Some views always use decimal strings, including settlement amounts. Screens must accept both.
 - **Tuples.** Engine tuples become objects with the names given in the engine's doc comment (for example `cancellable: Vec<(ReceiptId, i32, i64)>` → `{receipt, units, refund}`).
 - **Absent values.** `Option::None` → `null`; empty `Vec` → `[]`. A key is never omitted.
 - **Currencies** are continent indices (`i32`), as `PurseView.coins` uses them.
@@ -78,7 +78,7 @@ Mirrors `engine/fes-sim/src/commands/reject.rs::{RejectCode, RejectReason}` and 
 | `remote_node` | `{}` | `CancelPurchase` of a purchase made elsewhere; `settlement` while travelling. |
 | `not_travelling` | `{}` | `WaitOnRoad` when not on the road. |
 | `carrying_goods` | `{}` | `WaitOnRoad` with goods in the cart (D12). |
-| `week_spent` | `{}` | `WaitOnRoad` a second time, or in the departure week. |
+| `week_spent` | `{}` | `WaitOnRoad` a second time or in the departure week, or starting `Travel` or `PlannedJourney` after walking this week. |
 | `needs_company` | `{}` | National bank used by a player without a company (`bank.rs:81`). |
 | `not_offered` | `{}` | Reserved: no engine site at the ref (A6 private banks). |
 | `other` | `{}` | Uncoded `Error`, unknown good, unknown destination, no route, scenario opening limit, and shell-made errors. |
@@ -131,7 +131,7 @@ Request: `{"receipt": u64}`. Reply `value` (mirrors `views/receipt.rs::ReceiptVi
 | `wallet` | `[{currency: i32, amount}]` | | Cash change per currency; zero entries dropped. |
 | `deposit` | amount | coins | Drawn from the deposit to pay. |
 | `basis` | `{amount, currency: i32}` \| null | | Book cost of bought goods; `null` on a sale. |
-| `status` | `"open"` \| `"cancelled"` \| `"closed"` | | `ReceiptStatus` (no serde). `open`: counterparty settlement pending; cancellable this window. |
+| `status` | `"open"` \| `"cancelled"` \| `"closed"` | | An open purchase awaits settlement. Cancellation requires the original market and all purchased units in the cart in the same input window. |
 
 ### 3.3 Immediate trades: `buy`, `sell`, `counter` (`ConsignGoods`, `WithdrawConsignment`), `business` (`MoveCargo`), `cancelPurchase`
 
@@ -158,12 +158,13 @@ Events kept in full by the engine for immediate trades (`agents/receipts/request
 | `cargoMoved` | `facility, good, toWarehouse: bool, requested, moved` | `commands/trade.rs::CargoMoved` |
 | `commandApplied` | `week` | `SimEventRecord::CommandApplied` (the command itself is left out: the screen sent it) |
 
-Other events are dropped from `outcome.events`. Refusals: section 2 (`week_not_open`, `queue_not_empty`, `cancel_instead`, `receipt_*`, …). The ledger row `finish()` appends gains `receipt` (u64 | null).
+Other events are dropped from `outcome.events`. See section 2 for refusals. The ledger row appended by `finish()` includes `receipt` (u64 | null).
 
 ### 3.4 `previewTravel` → trip quote (changed read op)
 
-Request unchanged: `{"destination": i32, "guards": bool, "insurance": bool}`.
-Reply `value` mirrors `views/trip_quote.rs::TripQuoteView` (serde derive present), plus two shell keys:
+`previewTravel` and `travel` take `destination`, `guards`, `insurance` and optional `way` (`"land"` or, in free play, `"water"`). When both direct routes exist in free play and `way` is omitted, the preview returns `{choices: [landQuote, waterQuote]}`. Each choice adds `way`, `insurable` and `ownShip` to the fields below. Commit requires an explicit choice for that leg.
+
+Otherwise the preview returns one quote.
 
 | Field | Type | Unit | Meaning |
 |---|---|---|---|
@@ -172,9 +173,11 @@ Reply `value` mirrors `views/trip_quote.rs::TripQuoteView` (serde derive present
 | `weeks` | i32 | weeks | Weeks `Travel` uses. |
 | `fee`, `passage`, `guards`, `insurance` | amount | coins in `feeCurrency` | Costs. `guards`/`insurance` are 0 when not chosen. Note: in the reply these are costs, in the request they are flags. |
 | `feeCurrency` | i32 | continent | |
+| `makers` | amount | coins in `feeCurrency` | Makers’ share for protected goods. |
+| `insurer` | i32 \| null | guild | Insurance provider, if any. |
 | `toll` | amount | coins in `tollCurrency` | Travel pass: paid at departure, never refunded (DEC-151). |
 | `tollCurrency` | i32 | continent | |
-| `affordable` | bool | | Wallets cover fee + toll. |
+| `affordable` | bool | | Whether the player can pay the quoted costs. |
 | `arrivalWeek` | i32 | week | Shell: `turn + weeks + 1`, as the old quote. |
 | `refusal` | `{code, args, text}` \| null | | Shell: `sim.preview(&Travel).reject()`, so the screen can show the quote and why departure is refused. |
 
@@ -210,25 +213,26 @@ Mirrors `views/settlement.rs::SettlementView` (serde derive present). `null` whi
 | `places` | `[{key, kind, ownedByPlayer, actions}]` | `key`: `"bank:<nation>"`, `"facility:<id>"`, `"guild:<id>"`, `"land"`. `kind`: `"bank" \| "facility" \| "guild" \| "land"`. |
 | `places[].actions` | `[{action, code}]` | `action`: `"deposit" \| "withdraw" \| "buyFacility" \| "joinGuild" \| "buyPlot" \| "sellPlot"`; `code`: refusal code \| null (`null`: would apply now). |
 
-### 3.8 `view.purse` (new view key; loans by lender)
+### 3.8 Accounts and bank orders
 
-Mirrors `views.rs::PurseView` and `LoanView` (serde derive present). Travel fields are left out (`view.journey` has them).
+The live shell reads the engine purse into `view.accounts` display rows, `view.journey.wallets` and `view.journey.localContinent`. Free-play loan rows include the lender ID as the fourth entry. `loanMargin` exposes an active shortfall and `saleWeek`. `ship.dock` identifies the port when known.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `node` | i32 | |
-| `localContinent` | i32 | |
-| `coins` | `[amount]` | Per continent. |
-| `deposits` | `[amount]` | Per nation's bank, **free** deposit (minus open purchases). |
-| `loans` | `[{lender, nation, balance, weeklyPayment, due, overdueWeeks}]` | `lender`: `LenderId` (≥ 0: national bank of that nation; < 0: private bank of group `!lender`, i.e. `-1 - lender`). Amounts are `amount`. |
-| `bonds` | `[{issuer: i32, face: amount}]` | |
+`privateBanks` entries expose `mainAccount`, `capitalReport`, `equity`, optional fund data and eligible `orders`. `previewCounter` and `counter` resolve a bank order from `bank` and `index`.
 
-`view.accounts` (display rows) stays; S7 reads `view.purse.loans`.
+- `SetMainBank` takes only those two keys. The selected order supplies the eligible account ID for a deposit, fund or national custody. Custody requires a company.
+- For `BuyBankShare` and `SellBankShare`, send the share count as a positive decimal string in `value`. The order’s `stockTrade.market` is `local` or `unified`. A unified exchange can offer a bank with no local branch. A sale offer's `stockTrade.destination` describes the intended account. On preview and execution use `audit` for the actual proceeds, including any fund purchase and wallet remainder.
+- `SetBankPolicy` adds `policy`, an array of four canonical decimal integer strings in permille. In order they set term margin, loan rate offset, dividend rate and investment share. `current`, `min` and `max` use the same order. One confirmation advances one week and records `bankPolicy.before` and `bankPolicy.after`.
 
-### 3.9 Changed views with no new screen in the first release
+### 3.9 Holdings, orders and weekly results
 
-- `views::shares` `HoldingView` gains `outstanding` (i64), `change` (u8 `ShareChange`), `right` (i64), `right_price` (raw `Fx`). If the shell exposes them: `outstanding`, `change`, `right`, `rightPrice` (raw integer). Rights screens are later.
-- `views::exchange` `ListingView.room` now from `share_capital::outside_cap`; shape unchanged.
+- `shareHoldings` exposes facility and fleet positions, `outstanding`, `change`, `history` and `rights`. Share counts are decimal strings. History rows include `week`, `change`, `shares`, `before` and `after`.
+- A free-play `board.lot` includes `eligible` and `barred` as decimal strings. Goods bought at the posting market while the request was open are excluded.
+- `SetFacilityControl` and `SetFacilityRequests` require the player to be at a settlement. The owned facility may be elsewhere. `BuyFacility.price` must match the seller’s current asking price. `research.offers` can include home patents for foreign workshops.
+- Service previews and receipts can include `audit` for guild cargo, repayment, ship purchases, exchange, bank and company share sales and road construction. Use the receipt to distinguish actual transfers and payments from the amount requested. For `SellCompanyShare` and `SellBankShare`, `filled` is the executed count, `coins` the proceeds and `destination` one of `none`, `wallet`, `national`, `bank` or `fund`. A fund subscription includes `fundUnits` and `fundAmount`.
+- When a command closes a week, its ledger row may include `settlements` for `orderWeek`. Event kinds are `request`, `consignment`, `loan`, `short`, `cover`, `seizure`, `auction`, `bankruptcy`, `expiry` and `road`. Warehouse claims show the last recovery week as `claimThrough` when available.
+- For a staged player road, `paid` includes the week's direct costs and paid material orders. `reserved` is the signed change in escrow through the end of the week, including refunds. Adding these fields gives the net outflow. `remaining` is the base estimate for unfinished work less closing escrow. It does not predict the final price.
+
+`macroReports` with `{}` returns the world and local reports. The first entry’s `scopes` lists all selectable keys. Request `{scope: key}` for a single report or `section` for `news`, `filing`, `fiscal`, `finance`, `credit` or `metals`. A filing also requires `group`, `year` and `quarter` (0 for annual). Unknown selections return `{kind: "unavailable"}`.
 
 ### 3.10 `lastReply` (renamed op)
 
@@ -244,7 +248,7 @@ On `load` (free slot) or `storyResume` (story slot) of an older format: `{"ok": 
 2. **No serde at the baseline:** `ReceiptView`, `receipts::Side`, `ReceiptStatus` (C5), `ApplyOutcome`. The shell maps them by hand to the shapes above.
 3. **Serde forms differ from this contract:** `RejectCode` serde gives `"NoFunds"` (contract: `as_str`); `args` serde gives `[["room",0]]` (contract: object); tuples serialize as arrays (contract: named objects); field names are snake_case (contract: camelCase). Passing serde output through unchanged is not enough.
 4. **`SimEventRecord::CommandRejected`** skips `code` and `args` in serde. The shell reads the Rust event fields directly before serialization to retain the refusal code and arguments.
-5. **Reply shapes.** immediate trades reply `{outcome, view}`; `previewTravel` adds `arrivalWeek` and `refusal` and drops `encounterPercent`; `journey.waitLimit`; `settlement: null` while travelling; `receipt` returns `null` for an unknown id instead of a refusal; `commandApplied` without the command; `purse` leaves out travel fields.
+5. **Reply shapes.** Immediate trades return `{outcome, view}`. `walkTiles` returns the updated view. `previewTravel` returns a quote or `choices` (§3.4). `settlement` is null while travelling. `receipt` returns null for an unknown ID.
 6. **Trade limits.** `buyLimit` is a code without args, while `sellLimit` is a full refusal (engine shape). Kept as the engine has it.
 7. `not_offered` has no site at the ref; `NotOffered` is kept in the table for A6.
 
@@ -256,16 +260,16 @@ On `load` (free slot) or `storyResume` (story slot) of an older format: `{"ok": 
 - The `HoldingView.change` value set (`ShareChange`).
 - Nothing was compiled or run (`cargo` and `npm` were out of scope).
 
-### Free-mode tile travel
+## 6. Free-mode tile travel
 
-- Free-mode territory views add journey.place with tile, region, road status, and automatic
-  journey destination, route and elapsed weeks when active. An open tile has no arrival
-  week. Journey.roadCargo lists discardable cart contents there.
-- previewPlannedJourney takes destination, guards, insurance and an optional order.
+- `journey.place` includes tile, region, travel status and movement left this week (`leftPermille`).
+  `queuedSteps` and `queuedLeftPermille` describe the engine queue. An open tile has no arrival week.
+  `journey.roadCargo` lists goods you may discard there.
+- `previewPlannedJourney` takes `destination`, `guards`, `insurance` and an optional `order`.
   The order must list cost, time and safety once each. Older callers default to that
   order. The reply includes the order, the three ways and the engine recommendation.
-  plannedJourney takes the same options and the selected way. Legacy water uses travel.
-- tilesInReach takes guards and returns paths, prices, and time used and left in permille.
-  walkTiles takes tiles and guards, and leaveGoods takes good and quantity. Both advance
-  the week after validation. There is no separate public remaining allowance or a
-  walking queue across requests.
+  `plannedJourney` takes the same options and the selected criterion as `way`. Direct legs use `travel` (§3.4).
+- `tilesInReach` takes `guards` and returns paths, costs, `timePermille` and `leftPermille`.
+  `walkTiles` takes `tiles` and `guards` and applies the walk immediately. The week stays open for further walks and settlement trades.
+  Use `advance` to close it before starting a full journey. The next week restores the movement allowance.
+  `leaveGoods` takes `good` and `quantity` and still advances the week.

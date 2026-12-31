@@ -304,6 +304,18 @@ impl Command for TakeLoan {
     }
 }
 
+/// The repayment made by the player's order, before any subsequent debt service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlayerLoanPayment {
+    pub lender: i32,
+    pub continent: i32,
+    pub requested: i64,
+    pub before: i64,
+    pub paid: i64,
+    pub after: i64,
+}
+
 /// Pays off part or all of the loan of a lender with a branch here (C# `RepayLoanCommand`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepayLoan {
@@ -341,7 +353,8 @@ impl Command for RepayLoan {
             return;
         };
         let owed = loans.owed(r);
-        let player = Account::Player(local_continent(ctx) as i32);
+        let continent = local_continent(ctx) as i32;
+        let player = Account::Player(continent);
         let paid = take_repayment(&mut ctx.world, owed, player, self.amount);
         let db = std::sync::Arc::clone(&ctx.services.database);
         reduce_loan::<LoanTable>(&mut ctx.world, &db.config, r, paid);
@@ -350,6 +363,14 @@ impl Command for RepayLoan {
             loans.overdue_weeks[r] = 0;
         }
         let left = loans.balance[r];
+        ctx.events.publish(PlayerLoanPayment {
+            lender: self.lender,
+            continent,
+            requested: self.amount,
+            before: owed.balance,
+            paid: paid.balance,
+            after: left,
+        });
         record_player_loan(&mut ctx.world, nation as i32, 0, 0, paid.balance, 0);
         if left > 0 {
             return;

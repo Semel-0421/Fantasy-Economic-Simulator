@@ -163,6 +163,36 @@ fn a_shop_and_an_order_send_the_same_tax_to_the_same_purse() {
 }
 
 #[test]
+fn player_delivery_reports_the_tax_paid_from_escrow() {
+    use super::player::{deliver_player_lot, PLAYER_GROUP};
+    use crate::agents::cargo::{CargoTable, PLAYER_CART};
+    use crate::agents::player::PlayerState;
+
+    let mut place = Place::new(false);
+    let r = place.order(&[(place.households(), WORTH)]);
+    let ctx = place.sim.context_mut();
+    let currency = ctx.services.get::<NodeTable>().continent[place.node as usize];
+    ctx.world.get_mut::<PlayerState>().node = place.node;
+    let cargo = ctx.world.get_mut::<CargoTable>();
+    cargo.clear(PLAYER_CART);
+    cargo.change(PLAYER_CART, place.good, UNITS as i32);
+    assert!(ctx
+        .world
+        .get_mut::<RequestBoard>()
+        .take_lot(r, PLAYER_GROUP, UNITS, 0, currency));
+    let first = ctx.world.journal.records().len();
+    let settled = deliver_player_lot(&mut ctx.world, &ctx.services, 0).unwrap();
+    let payments = &ctx.world.journal.records()[first..];
+    let tax: i64 = payments
+        .iter()
+        .filter(|r| r.kind == TransferKind::Tax)
+        .map(|r| r.amount)
+        .sum();
+    assert!(tax > 0);
+    assert_eq!((settled.gross, settled.tax), (WORTH, tax));
+}
+
+#[test]
 fn an_ordered_necessity_pays_none() {
     assert_eq!(Place::new(true).paid(Place::buy).1, []);
     let mut place = Place::new(true);

@@ -664,6 +664,213 @@ fn queued(walk: &Traveller) -> (Vec<i32>, i32, i32) {
     (place.queued_steps, left.0, left.1)
 }
 
+#[test]
+fn immediate_walk_preserves_the_budget_and_costs_across_save_and_preview() {
+    let mut walk = Traveller::loaded(&["road.base_fee,200", "road.cost_reduction_permille,500"]);
+    walk.sim.open_week().unwrap().unwrap();
+    let path = walk.row(ROAD, [1, 2, 3, 4, 5]);
+    let mut paid = Vec::new();
+    for &tile in &path[1..] {
+        let cmd = PlayerCommand::WalkTiles {
+            tiles: vec![tile],
+            guards: true,
+        };
+        let before = walk.player().clone();
+        assert!(walk
+            .sim
+            .preview_queued(cmd.clone().into_command().as_ref())
+            .error
+            .is_none());
+        assert_eq!(walk.player(), &before);
+        let out = walk.sim.apply_now(cmd, None).unwrap();
+        out.result.unwrap();
+        paid.extend(fees(&out.events));
+        let loaded = common::saved_and_loaded(&walk.sim);
+        assert_eq!(loaded.world().get::<PlayerState>(), walk.player());
+        walk.sim = loaded;
+    }
+    assert_eq!(
+        paid.iter().map(|p| p.0).sum::<i64>(),
+        i64::from(UNITS) * walk.charge(&path)
+    );
+    assert_eq!(paid.iter().map(|p| p.1).sum::<i64>(), 400);
+    assert_eq!(paid.iter().filter(|p| p.2 > 0).count(), 1);
+    assert!(queued(&walk).1 < 1000);
+    walk.sim.step().unwrap();
+    assert_eq!(queued(&walk).1, 1000);
+    common::assert_saved_and_loaded(&walk.sim);
+}
+
+#[test]
+fn immediate_walk_remembers_prices_only_at_market_stops() {
+    use fes_sim::views::known_quotes;
+
+    let mut walk = traveller(&[]);
+    walk.stand(walk.tile(ROAD, 2), "x_n1_r1");
+    walk.sim.open_week().unwrap().unwrap();
+    let village = walk.tile(ROAD, 3);
+    let road = walk.tile(ROAD, 4);
+    let go = |sim: &mut Simulation, tiles| {
+        let cmd = PlayerCommand::WalkTiles {
+            tiles,
+            guards: false,
+        };
+        sim.apply_now(cmd, None).unwrap().result.unwrap();
+    };
+
+    go(&mut walk.sim, vec![village, road]);
+    assert!(known_quotes(&walk.sim).is_empty());
+    go(&mut walk.sim, vec![village]);
+    let seen = known_quotes(&walk.sim);
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].node, node(&walk.sim, VILLAGE));
+    assert!(!seen[0].prices.is_empty());
+
+    go(&mut walk.sim, vec![road]);
+    assert_eq!(known_quotes(&walk.sim), seen);
+    assert_eq!(known_quotes(&common::saved_and_loaded(&walk.sim)), seen);
+}
+
+#[test]
+fn immediate_walk_retry_replays_the_order_toll_and_arrival_after_load() {
+    let mut walk = traveller(&[]);
+    walk.load(walk.traded_good(true), UNITS);
+    walk.sim.open_week().unwrap().unwrap();
+    let cmd = PlayerCommand::WalkTiles {
+        tiles: walk.row(ROAD, [2, 3]),
+        guards: true,
+    };
+    let first = walk.sim.apply_now(cmd.clone(), Some(7)).unwrap();
+    assert_eq!(first.result, Ok(None));
+    assert_eq!(tolls(&first.events).len(), 1);
+    assert!(first
+        .events
+        .iter()
+        .any(|e| matches!(e, E::PlayerArrived(_))));
+    let mut loaded = common::saved_and_loaded(&walk.sim);
+    let before = loaded.world_hash();
+    let retry = loaded.apply_now(cmd, Some(7)).unwrap();
+    assert!(retry.replayed && !retry.events_expired);
+    assert_eq!((retry.result, retry.events), (first.result, first.events));
+    assert_eq!(loaded.world_hash(), before);
+}
+
+#[test]
+fn immediate_walk_rejects_forged_saved_costs_and_route() {
+    use fes_save::{read_save, write_save};
+    let mut walk = traveller(&[]);
+    walk.sim.open_week().unwrap().unwrap();
+    let cmd = PlayerCommand::WalkTiles {
+        tiles: walk.row(ROAD, [2, 3]),
+        guards: false,
+    };
+    walk.sim.apply_now(cmd, None).unwrap().result.unwrap();
+    let services = &walk.sim.context().services;
+    let (header, clean) = read_save(&walk.sim.save()).unwrap();
+    // After the last tile and stop flag come time, carriage, raw and adjusted danger, guards.
+    for offset in [38, 34, 33, 25, 17, 9] {
+        let mut sections = clean.clone();
+        let player = sections
+            .iter_mut()
+            .find(|s| s.key == "agents.player")
+            .unwrap();
+        assert_eq!(player.version, 4);
+        let at = player.bytes.len() - offset;
+        player.bytes[at] ^= 1;
+        let saved = write_save(&header, &sections);
+        assert!(
+            Simulation::load(
+                (*services.database).clone(),
+                (*services.map).clone(),
+                &saved
+            )
+            .is_err(),
+            "offset {offset}"
+        );
+    }
+}
+
+#[test]
+fn immediate_walk_receipts_follow_only_visited_markets() {
+    use common::trade_market::Market;
+    use fes_save::{read_save, write_save};
+    let mut walk = traveller(&[]);
+    walk.sim.open_week().unwrap().unwrap();
+    let (west, village) = (node(&walk.sim, WEST), node(&walk.sim, VILLAGE));
+    let good = walk
+        .sim
+        .context()
+        .services
+        .database
+        .try_get_good("produce", fes_core::QualityGrade::Mid)
+        .unwrap()
+        .0;
+    let cell = |sim: &Simulation, town: i32| {
+        sim.world()
+            .get::<MarketStore>()
+            .try_find_cell(town as usize, good)
+            .unwrap()
+    };
+    let origin = cell(&walk.sim, west);
+    common::set_market_offer(&mut walk.sim, origin, 3);
+    let tiles = walk.row(ROAD, [2, 3]);
+    let mut m = Market {
+        sim: walk.sim,
+        good,
+        cell: origin,
+        node: west,
+    };
+    let id = m.buy(3);
+    m.now(PlayerCommand::WalkTiles {
+        tiles,
+        guards: false,
+    })
+    .unwrap();
+    assert_eq!(m.sim.world().get::<PlayerState>().node, village);
+    m.node = village;
+    m.cell = cell(&m.sim, village);
+    let (facility, warehouse) = m.warehouse();
+    m.carry(facility, 1, true);
+    m.consign(1);
+    let mut loaded = m.copy();
+    assert_eq!(
+        (
+            loaded.tagged(PLAYER_CART, id),
+            loaded.tagged(warehouse, id),
+            loaded.consigned(id)
+        ),
+        (1, 1, 1)
+    );
+    loaded.sim.step().unwrap();
+
+    // Replace the player by a valid walker who came to the same village without visiting West.
+    let mut other = traveller(&[]);
+    other.stand(other.tile(ROAD, 4), "x_n1_r1");
+    other.sim.open_week().unwrap().unwrap();
+    let cmd = PlayerCommand::WalkTiles {
+        tiles: other.row(ROAD, [3]),
+        guards: false,
+    };
+    other.sim.apply_now(cmd, None).unwrap().result.unwrap();
+    common::assert_saved_and_loaded(&other.sim);
+    let (header, mut sections) = read_save(&m.sim.save()).unwrap();
+    let (_, different) = read_save(&other.sim.save()).unwrap();
+    *sections
+        .iter_mut()
+        .find(|s| s.key == "agents.player")
+        .unwrap() = different
+        .into_iter()
+        .find(|s| s.key == "agents.player")
+        .unwrap();
+    let services = &m.sim.context().services;
+    assert!(Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &write_save(&header, &sections)
+    )
+    .is_err());
+}
+
 fn queue(walk: &mut Traveller, tiles: &[i32], guards: bool) {
     let tiles = tiles.to_vec();
     let order = PlayerCommand::WalkTiles { tiles, guards };

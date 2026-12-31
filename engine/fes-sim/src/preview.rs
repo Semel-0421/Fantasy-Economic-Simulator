@@ -165,6 +165,24 @@ impl Simulation {
     /// world, the services commands touch (the bond-offer cache included) and the event queue are
     /// put back.
     pub fn preview_queued(&mut self, cmd: &dyn Command) -> CommandPreview {
+        self.preview_queued_impl(cmd, None)
+    }
+
+    /// Like `preview_queued`, also reporting exact receipts caused by the new counter order.
+    pub fn preview_counter(
+        &mut self,
+        cmd: &dyn Command,
+    ) -> (CommandPreview, Vec<crate::event_record::SimEventRecord>) {
+        let mut receipts = Vec::new();
+        let view = self.preview_queued_impl(cmd, Some(&mut receipts));
+        (view, receipts)
+    }
+
+    fn preview_queued_impl(
+        &mut self,
+        cmd: &dyn Command,
+        receipts: Option<&mut Vec<crate::event_record::SimEventRecord>>,
+    ) -> CommandPreview {
         let ctx = &mut self.ctx;
         // Previewed transactions belong to the hypothetical run.
         let journal = std::mem::take(&mut ctx.world.journal);
@@ -203,6 +221,21 @@ impl Simulation {
         out.trades = ctx.events.pending_since(trade_start).copied().collect();
         out.consignment_changes = ctx.events.pending_since(trade_start).copied().collect();
         out.share_sales = ctx.events.pending_since(trade_start).copied().collect();
+        if let Some(outcomes) = receipts {
+            use crate::event_record::SimEventRecord as Event;
+            macro_rules! collect {
+                ($($variant:ident),+ $(,)?) => {
+                    $(outcomes.extend(ctx.events.pending_since(trade_start).copied().map(Event::$variant));)+
+                };
+            }
+            collect!(
+                CoinsExchanged,
+                GuildHallCargoMoved,
+                PlayerLoanPayment,
+                ShipBought,
+                PlayerEquitySale
+            );
+        }
         for s in &world {
             ctx.world
                 .load_section(s)

@@ -209,6 +209,9 @@ impl Game {
             view["startEra"] = json!(db.era());
             view["onTheRoad"] = json!(current.purse.on_the_road);
             view["shortBook"] = crate::invest::short_book(ctx);
+            view["shareHoldings"] = crate::invest::holdings(ctx);
+            view["loanMargin"] = crate::bank::loan_margin(ctx);
+            view["ship"] = crate::region::ship_status(ctx);
             view["bankHere"] = crate::counter::bank_here(&private_banks.here);
             view["shareIncome"] = json!(views::share_income(ctx).iter().map(|r|
                 json!({"nation":r.nation,"income":r.year_income.to_string(),"tax":r.tax.to_string()})).collect::<Vec<_>>());

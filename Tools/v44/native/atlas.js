@@ -43,10 +43,16 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   function matching(choices,edges){
     return choices.findIndex(p=>samePath(p.edges,edges))
   }
-  const routeAllowed=(edge,story)=>!story || (edge.terrain!==2 && edge.terrain!==3)
+  const byWater=terrain=>terrain===2 || terrain===3
+  const routeAllowed=(edge,story)=>!story || !byWater(edge.terrain)
+  function confirmedEdge(v,r){
+    if(!v.journey?.active||r.from!==v.node||r.to!==v.journey.destination)return true
+    const trip=v.ledger?.findLast(x=>x.action==='travel'||x.action==='plannedJourney')
+    return !trip?.way || trip.action!=='travel' || byWater(r.terrain)===(trip.way==='water')
+  }
   function savedEdges(v){
     const stops=itinerary.stops
-    return stops.slice(1).map((to,i)=>v.atlas.routes.findIndex(r=>r.from===stops[i]&&r.to===to&&routeAllowed(r,v.story)))
+    return stops.slice(1).map((to,i)=>v.atlas.routes.findIndex(r=>r.from===stops[i]&&r.to===to&&routeAllowed(r,v.story)&&confirmedEdge(v,r)))
   }
   function resume(v){
     if(!itinerary)return
@@ -274,7 +280,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(plans[criterion])return plans[criterion].edges.map(i=>atlas.routes[i])
     const outgoing=new Map()
     for(const edge of atlas.routes){
-      if(!routeAllowed(edge,story))continue
+      if(!routeAllowed(edge,story)||!confirmedEdge(view,edge))continue
       if(!outgoing.has(edge.from)) outgoing.set(edge.from,[])
       outgoing.get(edge.from).push(edge)
     }
@@ -321,8 +327,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const tile=here?.terrain ?? (here?'plains':sea?'water':['pasture','forest','hills','plains'][(col*3+row)%4])
       tiles.push('<img alt="" style="left:'+(22+col*107+Math.abs(row%2)*53)+'px;top:'+(28+row*93)+'px" src="assets/map/terrain/'+tile+'.png">')
     }
-    const edges=new Set(atlas.routes.map(r=>r.from+':'+r.to))
-    const chosen=new Set(tradeLegs.map(l=>l.from+':'+l.to))
+    const edgeKey=(from,to,terrain)=>from+':'+to+':'+byWater(terrain)
+    const edges=new Map(atlas.routes.map(r=>[edgeKey(r.from,r.to,r.terrain),r]))
+    const chosen=new Set(tradeLegs)
     const ports=new Set([...atlas.routes.filter(r=>r.terrain===3).flatMap(r=>[r.from,r.to]),...(geography?.nodes??[]).filter(n=>n.port).map(n=>n.id)])
     const lines=[],highlight=[]
     let pathMissing=false
@@ -341,15 +348,16 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     }
     for(const [index,r] of atlas.routes.entries()){
       if(!points.has(r.from)||!points.has(r.to))continue
-      const paired=edges.has(r.to+':'+r.from)
-      const active=chosen.has(r.from+':'+r.to)
+      const reverse=edges.get(edgeKey(r.to,r.from,r.terrain))
+      const paired=!!reverse
+      const active=chosen.has(r)
       if(!world && local){
         if(r.from!==node)continue
-      }else if(paired && !active && (r.from>=r.to || chosen.has(r.to+':'+r.from)))continue
+      }else if(paired && !active && (r.from>=r.to || chosen.has(reverse)))continue
       const from=points.get(r.from),to=points.get(r.to)
       const path=geography?.route_tiles?.[index]
       const route=world?.routePoint && path?.map(world.routePoint)
-      if(!path?.length && (geography?.map_tiles || path && (r.terrain===2 || r.terrain===3))){
+      if(!path?.length && (geography?.map_tiles || path && byWater(r.terrain))){
         if(active)pathMissing=true
         continue
       }
@@ -384,7 +392,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const fee=geography?.baseFees?.[atlas.routes.indexOf(l)]
       const currency=geography?.nodes[l.from]?.continent
       if(!moving && fee!=null)fees.set(currency,(fees.get(currency)??0n)+BigInt(fee))
-      return `<p><img alt="" src="assets/map/caravans/${l.terrain===3?'boat':'cart'}.png">
+      return `<p><img alt="" src="assets/map/caravans/${byWater(l.terrain)?'boat':'cart'}.png">
         <span>${place(all.get(l.to).name)}</span><b>${['도로','산길','강','바다',window.english?'Trail':'오솔길'][l.terrain]} · ${l.turns}주
         ${moving||fee==null?'':'<br>기본 '+money(fee)}</b></p>`
     })

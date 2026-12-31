@@ -138,3 +138,26 @@
 #desk .key1 {background:var(--ink1)}
 #desk .key2 {background:var(--ink2)}
 #desk .key3 {background:var(--ink3)}
+
+#desk .reportIntro {display:grid;gap:6px;min-width:0}
+#desk .reportIntro .macroControls {gap:6px}
+#desk .reportIntro .btn {min-height:40px;white-space:normal;font-size:20px}
+#desk .filings .reportRows>div {grid-template-columns:1.45fr repeat(3,minmax(0,1fr))}
+#desk .filings .reportRows button {width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#desk .reportDetail .macroControls {justify-content:space-between}
+#desk .reportDetail .macroControls select {max-width:min(48vw,540px)}
+#desk .reportDetail .publicReport {scrollbar-gutter:stable;overscroll-behavior:contain}
+#desk .publicReport > :is(table,section) {margin:0 0 20px}
+#desk .publicReport caption,#desk .publicReport h3 {
+  margin:0;padding:8px 0;text-align:left;color:#743137;font:26px/1.15 pixel
+}
+#desk .publicReport :is(th,td) {padding:6px 10px}
+#desk .publicReport th {text-align:left}
+#desk .publicReport td:nth-child(2) {text-align:right}
+#desk .publicReport td bdi {display:inline-block;max-width:100%}
+#desk .publicReport .reportBasis {margin-bottom:12px;color:#63434a}
+#desk .publicReport details {padding:6px 8px;border-bottom:1px solid #ba8851}
+#desk .publicReport summary {cursor:pointer}
+#desk .publicReport:focus-visible,#desk .publicReport summary:focus-visible {
+  outline:3px solid #175953;outline-offset:-3px
+}

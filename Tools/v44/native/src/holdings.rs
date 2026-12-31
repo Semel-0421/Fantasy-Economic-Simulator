@@ -95,6 +95,10 @@ pub fn holdings(ctx: &SimContext, here: Option<i32>, show_details: bool) -> Valu
             "mode":if owned { i32::from(sites.mode[f]) } else { -1 },
             "requests":owned && board.is_opted_in(f as i32), "stock":stock
         });
+        if show_details && claim {
+            // Commands precede warehouse expiry on the cutoff turn.
+            site["claimThrough"] = json!(sites.warehouse_claim_until[f] + 1);
+        }
         if show_details && owned && sites.level[f] > 0 {
             site["method"] = json!(sites.method[f]);
             if Some(sites.node[f]) == here {

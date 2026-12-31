@@ -30,6 +30,63 @@ window.v44Banking=(()=>{
       .filter(({item})=>!postOnly || item.op==='SendMoneyOrder')
   }
 
+  const policyNames=[
+    ['정기예금 마진','Term deposit margin'],['대출금리 조정','Loan rate adjustment'],
+    ['배당률','Dividend rate'],['투자 비중','Investment share']
+  ]
+  const policyName=i=>language(...policyNames[i])
+  function policyFields(item){
+    return '<div class="bankPolicyFields">'+item.current.map((value,i)=>
+      '<label>'+policyName(i)+' <small>'+item.min[i]+'‰ ~ '+item.max[i]+'‰</small>'+
+      '<input id="bankPolicy'+i+'" type="text" maxlength="11" pattern="-?[0-9]+" value="'+value+'" required></label>'
+    ).join('')+'</div>'
+  }
+
+  function policyChanges(policy,compact=false){
+    if(!policy)return ''
+    const changes=policy.before.map((value,i)=>[policyName(i),value+'‰ → '+policy.after[i]+'‰'])
+    return compact?changes.map(row=>row.join(' ')).join(' · '):
+      '<dl class="bankPolicyChanges">'+changes.map(([name,value])=>'<dt>'+name+'</dt><dd>'+value+'</dd>').join('')+'</dl>'
+  }
+
+  function accountLabel(account){
+    if(!account)return '—'
+    const bank=(account.postal?name('postal'):name('trade'))+' #'+account.bank
+    switch(account.kind){
+      case 'national':return language('국립은행 보관금','National bank custody')
+      case 'fund':return bank+' · '+language('펀드','Fund')
+      case 'deposit':return bank+' · '+language('보통예금','Demand deposit')
+      case 'wallet':return language('현금 지갑','Cash wallet')
+    }
+    return '—'
+  }
+
+  function accountNote(account){
+    return [
+      language('해당 국가의 배당과 이 계좌로 배정되는 수입을 받습니다.',
+        'This account receives dividends and other income assigned to it in this nation.'),
+      account.kind==='fund'?language('수입으로 정수 좌수를 자동 매수합니다. 한 좌도 살 수 없으면 전액이 해당 대륙 지갑에 남고, 한 좌 이상 사면 잔돈도 펀드에 들어갑니다.',
+        'Income buys whole fund units automatically. If it covers no whole unit, it stays in that continent’s wallet. Otherwise, the fund receives the full amount.'):
+        account.kind==='national'?language('국립은행 보관금은 상회가 있어야 이용할 수 있습니다.',
+          'National bank custody requires a company.'):''
+    ].filter(Boolean).join(' ')
+  }
+
+  function stockTrade(route,area,sale=Boolean(route?.destination)){
+    if(!route)return ''
+    const market=route.market==='unified'?language('통합 거래소','Unified exchange'):
+      language('같은 대륙 은행 지점','Bank branch on the listing continent')
+    const listing=language('상장 통화','Listing currency')+' '+area(0,route.listingContinent)
+    const billing=language(sale?'수령 통화':'결제 통화',sale?'Proceeds currency':'Payment currency')+' '+
+      area(0,route.paymentContinent)
+    const destination=route.destination?language('수령 계좌','Proceeds account')+' '+accountLabel(route.destination):''
+    const conversion=route.listingContinent!==route.paymentContinent?
+      language('매수 대금은 상장 통화로 환전됩니다.','Purchase funds are converted to the listing currency.'):''
+    const fund=route.destination?.kind==='fund'?
+      language('한 좌도 살 수 없으면 대금은 지갑에 남습니다. 한 좌 이상 사면 잔돈도 펀드에 들어갑니다.','Proceeds stay in your wallet if they cover no whole unit. Otherwise, the fund receives the full amount.'):''
+    return [market,listing,billing,destination,conversion,fund].filter(Boolean).join(' · ')
+  }
+
   function withdrawal(item,margin){
     if(item.op!=='PrivateBankTransfer'||item.arg!==-1)return null
     if(margin?.margin==null||margin.marginRequired==null)return {
@@ -126,5 +183,5 @@ window.v44Banking=(()=>{
     }
   }
 
-  return {offices,sign:key=>symbol(key)+name(key),tickets,fill,directory,withdrawal,shareSearch,bindSearch}
+  return {offices,policyFields,policyChanges,accountLabel,accountNote,stockTrade,sign:key=>symbol(key)+name(key),tickets,fill,directory,withdrawal,shareSearch,bindSearch}
 })()

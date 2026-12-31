@@ -3,11 +3,20 @@ use crate::session::Refusal;
 use fes_sim::{
     PlayerCommand, SimContext, SimEventRecord, Simulation,
     agents::{
+        asset_prices::{PLAYER_HOLDER, households_holder},
+        balance_sheet::{margin_shortfall, nation_continent},
+        banks::MarginState,
         groups::KIND_POSTAL_BANK,
-        private_banks::{BankPolicy, fund::FundTable, shares::controller_is_player},
+        private_banks::{
+            BankPolicy, PrivateBanks,
+            deposits::MAIN_NATIONAL,
+            fund::{FundTable, fund_bank, fund_holder},
+            shares::{HOLDER_TREASURY, controller_is_player},
+        },
         share_capital::ShareCapital,
+        trade_place::{TradePlace, trade_place},
     },
-    commands::support::local_coins,
+    commands::support::{local_coins, player_has_company, refs},
     views::{self, BankHere, BankView},
     world::NodeTable,
 };
@@ -57,12 +66,131 @@ fn policy_values(p: BankPolicy) -> [i32; 4] {
     ]
 }
 
+pub fn loan_margin(ctx: &SimContext) -> Value {
+    let Some(state) = ctx
+        .world
+        .try_get::<MarginState>()
+        .filter(|m| m.called_turn >= 0)
+    else {
+        return json!([]);
+    };
+    let loans = views::purse(ctx).loans;
+    let Some(first) = loans.first() else {
+        return json!([]);
+    };
+    let refs = refs(ctx);
+    let continent = nation_continent(refs, first.nation);
+    let shortfall = margin_shortfall(&ctx.world, refs, continent).max(0);
+    json!([{
+        "continent":continent,
+        "shortfall":shortfall.to_string(),
+        "saleWeek":state.called_turn + refs.db.config.margin_call_weeks + 1
+    }])
+}
+
+fn account(ctx: &SimContext, nation: i32, id: i32) -> Value {
+    let banks = ctx.world.get::<PrivateBanks>();
+    let fund = fund_bank(id);
+    let bank = fund.unwrap_or(id);
+    let continent = nation_continent(refs(ctx), nation);
+    if id == MAIN_NATIONAL && player_has_company(&ctx.world) {
+        json!({"kind":"national","nation":nation,"continent":continent})
+    } else if id == MAIN_NATIONAL {
+        json!({"kind":"deposit","nation":nation,"continent":continent,
+            "bank":banks.of_nation(nation)[0],"postal":true})
+    } else if fund.is_some() && ctx.world.get::<FundTable>().of_bank(bank).is_some() {
+        json!({"kind":"fund","nation":nation,"continent":continent,"bank":bank,
+            "postal":banks.postal.contains(&bank)})
+    } else if id >= 0 {
+        json!({"kind":"deposit","nation":nation,"continent":continent,"bank":bank,
+            "postal":banks.postal.contains(&bank)})
+    } else {
+        json!({"kind":"wallet","nation":nation,"continent":continent})
+    }
+}
+
+fn main_bank(ctx: &SimContext, nation: i32) -> i32 {
+    ctx.world.get::<PrivateBanks>().player_main_bank[nation as usize]
+}
+
+pub fn enrich(ctx: &SimContext, b: &BankView, base: &mut Value) {
+    let world = &ctx.world;
+    let enabled = world.get::<FundTable>().of_bank(b.bank).is_some();
+    base["mainAccount"] = account(ctx, b.nation, main_bank(ctx, b.nation));
+    base["fund"] = enabled.then(|| json!({
+        "units":b.fund_units.to_string(),"unitPriceE4":b.unit_value.mul_int(10_000).to_string()
+    })).into();
+    let buckets: Vec<_> = b
+        .buckets
+        .iter()
+        .map(|&(end, idle, lent)| json!([end, idle.to_string(), lent.to_string()]))
+        .collect();
+    base["capitalReport"] = json!({
+        "bookCapital":b.book_capital.to_string(),"demandDeposits":b.demand_deposits.to_string(),
+        "buckets":buckets,"guaranteeReserve":b.guarantee_reserve.to_string(),
+        "guaranteedFace":b.guaranteed_face.to_string()
+    });
+    let holders: Vec<_> = b
+        .holders
+        .iter()
+        .map(|&(id, count)| {
+            let count = count.to_string();
+            match id {
+                PLAYER_HOLDER => json!({"kind":"player","count":count}),
+                HOLDER_TREASURY => json!({"kind":"treasury","nation":b.nation,"count":count}),
+                id if id == households_holder(b.nation) => {
+                    json!({"kind":"households","nation":b.nation,"count":count})
+                }
+                _ => json!({"kind":"other","count":count}),
+            }
+        })
+        .collect();
+    base["equity"] = json!({
+        "outstanding":b.shares_outstanding.to_string(),"limit":b.share_cap.to_string(),
+        "remaining":b.share_cap.saturating_sub(b.player.shares).max(0).to_string(),
+        "holders":holders
+    });
+}
+
+fn stock_orders(ctx: &SimContext, b: &BankView) -> Vec<Value> {
+    use PlayerCommand::{BuyBankShare, SellBankShare};
+    let continent = nation_continent(refs(ctx), b.nation);
+    let Ok(place) = trade_place(ctx, continent) else {
+        return Vec::new();
+    };
+    let (market, home) = match place {
+        TradePlace::Local => ("local", continent),
+        TradePlace::Unified { home, .. } => ("unified", home),
+    };
+    let bank = b.bank;
+    let valid = |cmd: PlayerCommand| cmd.into_command().validate(ctx).reject().is_none();
+    let mut orders = Vec::new();
+    if valid(BuyBankShare { bank, count: 1 }) {
+        orders.push(
+            json!({"op":"BuyBankShare","title":"은행주 매수","field":"매수 수량","arg":0,
+                "stockTrade":{"market":market,"listingContinent":continent,"paymentContinent":home}
+            }),
+        );
+    }
+    if valid(SellBankShare { bank, count: 1 }) {
+        let destination = if place == TradePlace::Local {
+            account(ctx, b.nation, -1)
+        } else {
+            account(ctx, b.nation, main_bank(ctx, b.nation))
+        };
+        orders.push(json!({"op":"SellBankShare","title":"은행주 매도","field":"매도 신청 수량","arg":0,
+            "stockTrade":{"market":market,"listingContinent":continent,"paymentContinent":continent,
+                "destination":destination}
+        }));
+    }
+    orders
+}
+
 pub fn orders(
     ctx: &SimContext,
     here: &BankHere,
     b: &BankView,
     branch: bool,
-    is_main: bool,
     debt: i64,
 ) -> Vec<Value> {
     if here.on_the_road {
@@ -105,10 +233,6 @@ pub fn orders(
                 add("RedeemFundUnits", "펀드 환매", "신청 좌수", 0);
             }
         }
-        add("BuyBankShare", "은행주 매수", "매수 수량", 0);
-        if b.player.shares > 0 {
-            add("SellBankShare", "은행주 매도", "매도 신청 수량", 0);
-        }
     }
     if b.bank == here.postal && here.post_office {
         for &to in &here.order_destinations {
@@ -122,30 +246,52 @@ pub fn orders(
             );
         }
     }
-    if !is_main {
-        add("SetMainBank", "주거래은행 지정", "", b.nation);
-    }
     if b.player.right > 0 {
         add("TakeUpRight", "신주인수권 행사", "청약 수량", 0);
     }
-    if b.kind != KIND_POSTAL_BANK && controller_is_player(&ctx.world, b.bank) {
-        let current = policy_values(b.policy);
-        let min = policy_values(b.policy_min);
-        let max = policy_values(b.policy_max);
-        for (i, name) in ["정기예금 마진", "대출금리 조정", "배당률", "투자 비중"]
-            .iter()
-            .enumerate()
+    items.extend(stock_orders(ctx, b));
+    let current = main_bank(ctx, b.nation);
+    let fund = ctx.world.get::<FundTable>().of_bank(b.bank).is_some();
+    let main_targets = [
+        (b.bank, true, "예금 계좌"),
+        (fund_holder(b.bank), fund, "펀드"),
+        (
+            MAIN_NATIONAL,
+            player_has_company(&ctx.world),
+            "국립은행 보관금",
+        ),
+    ];
+    for (id, available, name) in main_targets {
+        if available
+            && id != current
+            && (PlayerCommand::SetMainBank {
+                nation: b.nation,
+                bank: id,
+            })
+            .into_command()
+            .validate(ctx)
+            .reject()
+            .is_none()
         {
             items.push(
-                json!({"op":"SetBankPolicy","title":format!("{name} 변경 · 현재 {}‰",current[i]),
-                "field":"변경값(‰)","arg":i,"current":current,"min":min[i],"max":max[i]}),
+                json!({"op":"SetMainBank","title":format!("주거래 계좌 지정 · {name}"),
+                "field":"","arg":b.nation,"accountId":id,"account":account(ctx,b.nation,id)}),
             );
         }
+    }
+    if b.kind != KIND_POSTAL_BANK && controller_is_player(&ctx.world, b.bank) {
+        items.push(json!({"op":"SetBankPolicy","title":"은행 정책 변경","field":"","arg":0,
+            "current":policy_values(b.policy),"min":policy_values(b.policy_min),"max":policy_values(b.policy_max)}));
     }
     items
 }
 
-fn command(bank: i32, item: &Value, amount: i64) -> Result<PlayerCommand, &'static str> {
+fn command(
+    bank: i32,
+    item: &Value,
+    amount: i64,
+    policy: Option<BankPolicy>,
+) -> Result<PlayerCommand, &'static str> {
     use PlayerCommand::*;
     let arg = i32::try_from(item["arg"].as_i64().ok_or(INVALID)?).map_err(|_| INVALID)?;
     Ok(match item["op"].as_str().ok_or(INVALID)? {
@@ -166,7 +312,10 @@ fn command(bank: i32, item: &Value, amount: i64) -> Result<PlayerCommand, &'stat
             lender: arg,
             amount,
         },
-        "SetMainBank" => SetMainBank { nation: arg, bank },
+        "SetMainBank" => SetMainBank {
+            nation: arg,
+            bank: i32::try_from(item["accountId"].as_i64().ok_or(INVALID)?).map_err(|_| INVALID)?,
+        },
         "SendMoneyOrder" => SendMoneyOrder {
             to_node: arg,
             amount,
@@ -192,29 +341,37 @@ fn command(bank: i32, item: &Value, amount: i64) -> Result<PlayerCommand, &'stat
             issuer: bank,
             count: amount,
         },
-        "SetBankPolicy" => {
-            let mut values: [i32; 4] =
-                serde_json::from_value(item["current"].clone()).map_err(|_| INVALID)?;
-            *values.get_mut(arg as usize).ok_or(INVALID)? =
-                i32::try_from(amount).map_err(|_| INVALID)?;
-            let [
-                term_margin_permille,
-                loan_rate_offset_permille,
-                dividend_permille,
-                invest_share_permille,
-            ] = values;
-            SetBankPolicy {
-                bank,
-                policy: BankPolicy {
-                    term_margin_permille,
-                    loan_rate_offset_permille,
-                    dividend_permille,
-                    invest_share_permille,
-                },
-            }
-        }
+        "SetBankPolicy" => SetBankPolicy {
+            bank,
+            policy: policy.ok_or(INVALID)?,
+        },
         _ => return Err(INVALID),
     })
+}
+
+fn policy_input(value: &Value) -> Result<BankPolicy, &'static str> {
+    let values = value
+        .as_array()
+        .filter(|items| items.len() == 4)
+        .ok_or(INVALID)?;
+    let read = |i: usize| {
+        let raw = values[i]
+            .as_str()
+            .filter(|s| s.len() <= 11)
+            .ok_or(INVALID)?;
+        let number = raw.parse::<i32>().map_err(|_| INVALID)?;
+        (raw == number.to_string()).then_some(number).ok_or(INVALID)
+    };
+    let policy = BankPolicy {
+        term_margin_permille: read(0)?,
+        loan_rate_offset_permille: read(1)?,
+        dividend_permille: read(2)?,
+        invest_share_permille: read(3)?,
+    };
+    policy
+        .in_bounds()
+        .then_some(policy)
+        .ok_or("정책 범위를 확인하세요.")
 }
 
 fn prepare(
@@ -232,7 +389,8 @@ fn prepare(
     let index = usize::try_from(p["index"].as_u64().ok_or(INVALID)?).map_err(|_| INVALID)?;
     let item = bank["orders"].get(index).ok_or(INVALID)?;
     let has_value = item["field"] != "";
-    if p.as_object().ok_or(INVALID)?.len() != if has_value { 3 } else { 2 } {
+    let is_policy = item["op"] == "SetBankPolicy";
+    if p.as_object().ok_or(INVALID)?.len() != if has_value || is_policy { 3 } else { 2 } {
         return Err(INVALID.into());
     }
     let amount = if has_value {
@@ -251,8 +409,9 @@ fn prepare(
     } else {
         0
     };
-    let requested = command(id, item, amount)?;
-    let preview = game.preview_queued(requested.clone().into_command().as_ref());
+    let policy = is_policy.then(|| policy_input(&p["policy"])).transpose()?;
+    let requested = command(id, item, amount, policy)?;
+    let (preview, receipts) = game.preview_counter(requested.clone().into_command().as_ref());
     if let Some(reason) = preview.error {
         return Err(reason.into());
     }
@@ -269,9 +428,27 @@ fn prepare(
         "무역은행"
     };
     let nation = bank["nation"].as_i64().ok_or(INVALID)?;
-    let row = json!({"kind":item["op"], "title":item["title"], "field":item["field"],
+    let mut row = json!({"kind":item["op"], "title":item["title"], "field":item["field"],
         "target":format!("국가 {nation} · {name} #{id}"), "bank":id, "value":p["value"],
         "before":local_coins(game.context()).to_string(), "projection":changes});
+    if let Some(policy) = policy {
+        row["bankPolicy"] = json!({"before":item["current"],"after":policy_values(policy)});
+    }
+    if let Some(route) = item.get("stockTrade") {
+        row["stockTrade"] = route.clone();
+        // The order lists the intended account. The receipt records where the proceeds went.
+        row["stockTrade"]
+            .as_object_mut()
+            .ok_or(INVALID)?
+            .remove("destination");
+    }
+    if let Some(account) = item.get("account") {
+        row["mainAccount"] = account.clone();
+    }
+    if crate::counter::audit::has_receipt(&requested) {
+        row["audit"] = crate::counter::audit::receipt(&requested, &receipts)
+            .ok_or("은행 업무의 처리 금액을 확인할 수 없습니다.")?;
+    }
     Ok((requested, row))
 }
 
@@ -286,13 +463,15 @@ pub fn execute(
         return Ok(row);
     }
     let turn = game.turn();
-    let report = crate::counter::run_week(game, requested)?;
+    let report = crate::counter::run_week(game, requested.clone())?;
+    if crate::counter::audit::has_receipt(&requested) {
+        row["audit"] = crate::counter::audit::report_receipt(&requested, &report.events)
+            .ok_or("은행 업무의 처리 금액을 확인할 수 없습니다.")?;
+    }
     match row["kind"].as_str() {
         Some("RedeemFundUnits") => row["detail"] = json!("신청 좌수 전액 환매"),
-        Some("SetMainBank") => row["detail"] = json!("해당 국가의 주거래은행 지정"),
         Some("SendMoneyOrder") => row["detail"] = json!("우편환 발송 · 목적지 우체국에서 수령"),
         Some("OpenTermDeposit") => row["detail"] = json!("정기예금 가입 · 만기 시 지급"),
-        Some("SetBankPolicy") => row["detail"] = json!("정책 변경 명령 적용"),
         _ => {}
     }
     for event in report.events {
@@ -356,4 +535,31 @@ pub fn settle(row: &mut Value, previous: &Value, next: &Value) {
     let from = before[key].as_str().unwrap_or("—");
     let to = after[key].as_str().unwrap_or("—");
     row["position"] = json!(format!("주간 정산 기준 {label} {from} → {to}"));
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+
+    #[test]
+    fn policy_requires_four_canonical_i32_values_inside_engine_bounds() {
+        for policy in [
+            fes_sim::agents::private_banks::shares::POLICY_MIN,
+            fes_sim::agents::private_banks::shares::POLICY_MAX,
+        ] {
+            let input = json!(policy_values(policy).map(|x| x.to_string()));
+            assert_eq!(policy_input(&input), Ok(policy));
+        }
+        for rejected in [
+            json!({"policy":["1","2","3","4"]}),
+            json!(["0", "0", "0"]),
+            json!(["0", "0", "0", "0", "0"]),
+            json!(["0", "0", 0, "0"]),
+            json!(["0", "-0", "0", "0"]),
+            json!(["0", "0", "1001", "0"]),
+            json!(["2147483648", "0", "0", "0"]),
+        ] {
+            assert!(policy_input(&rejected).is_err(), "{rejected}");
+        }
+    }
 }

@@ -33,10 +33,13 @@ pub struct FacilityBankrupt {
 }
 
 /// The claim on a lost warehouse ran out (C# `LostWarehouseCleared`; no subscriber).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LostWarehouseCleared {
     pub facility: i32,
+    /// Untitled goods removed from the former owner's stock (good, units).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub lost: Vec<(i32, i32)>,
     pub turn: i32,
 }
 
@@ -287,8 +290,12 @@ pub fn expire_warehouse_claims(ctx: &mut SimContext) {
         let holder = warehouse_holder(f as i32);
         let cargo = ctx.world.get_mut::<CargoTable>();
         let mut lost = Vec::new();
+        let mut removed = Vec::new();
         for (good, _) in cargo.collect(holder) {
             let left = cargo.untitled_quantity(holder, good);
+            if left > 0 {
+                removed.push((good, left));
+            }
             let lots = cargo.take_untitled(holder, good, left);
             lost.extend(lots.into_iter().map(|lot| (good, lot)));
         }
@@ -309,6 +316,7 @@ pub fn expire_warehouse_claims(ctx: &mut SimContext) {
         }
         ctx.events.publish(LostWarehouseCleared {
             facility: f as i32,
+            lost: removed,
             turn,
         });
     }

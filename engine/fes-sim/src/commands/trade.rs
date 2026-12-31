@@ -142,7 +142,7 @@ impl BuyGoods {
         deposit: Option<(Account, i64)>,
     ) -> MarketOrderQuote {
         if let Some((account, amount)) = deposit {
-            draw_deposit(ctx, account, amount);
+            draw_deposit(ctx, account, order.buyer, amount);
         }
         clear_direct_order(ctx, order).expect("validated and funded player purchase")
     }
@@ -305,13 +305,17 @@ impl Command for BuyGoods {
     }
 }
 
-/// Pays `amount` of the player's deposit in `account` out in coins; returns what was paid.
-pub(crate) fn draw_deposit(ctx: &mut SimContext, account: Account, amount: i64) -> i64 {
-    let player = Account::Player(local_continent(ctx) as i32);
+/// The buyer's currency is fixed when the order is placed, even if the player walks away.
+pub(crate) fn draw_deposit(
+    ctx: &mut SimContext,
+    account: Account,
+    buyer: Account,
+    amount: i64,
+) -> i64 {
     pay_from(
         &mut ctx.world,
         account,
-        player,
+        buyer,
         amount,
         TransferKind::Withdraw,
     )

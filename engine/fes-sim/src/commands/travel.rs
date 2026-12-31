@@ -412,6 +412,13 @@ impl Command for Travel {
         if p.is_travelling() {
             return fail_code(Code::Travelling, &[], "Already travelling.");
         }
+        if p.week.way.half_permille() > 0 {
+            return fail_code(
+                Code::WeekSpent,
+                &[],
+                "A full week is needed to depart after walking.",
+            );
+        }
         if let Err(refused) = check_trips(ctx) {
             return CommandResult::Rejected(refused);
         }

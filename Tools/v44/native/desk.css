@@ -64,6 +64,14 @@
 #desk dl {display:grid;grid-template-columns:1fr 1fr;margin:0 0 16px;line-height:1.45}
 #desk dd {margin:0;text-align:right}
 #desk dialog.paper {width:610px;height:fit-content;max-height:96vh;color:#452435;font:22px pixel;overflow:auto}
+#desk dialog:has(.directWays)[open] {width:min(1170px,94vw);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto}
+#desk .directWays {display:grid;overflow:auto;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr))}
+#desk dialog:has(.directWays) h2 {margin:0 0 8px}
+#desk .wayTerms,#desk .directWays p {font:20px/1.2 pixel;margin:4px 0 8px;word-break:keep-all}
+#desk .directWays section {border:2px solid #a16a43;padding:10px 14px;display:flex;flex-direction:column}
+#desk .directWays h3 {margin:4px 0;font-size:23px}
+#desk .directWays dl {font:20px/1.15 pixel;margin-block:8px}
+#desk .directWays .btn {margin-top:auto}
 #desk dialog::backdrop {background:#1b0b1ac4}
 #desk .bookDesk {grid-column:1/-1;min-height:0;overflow:auto}
 #desk table {border-collapse:collapse;width:100%;text-align:right}
@@ -322,10 +330,17 @@
 #desk .legs p b {white-space:nowrap}
 #desk #stage[data-view=board] {
   background:linear-gradient(#21142555,#21142599),url(art/consign.png) center/cover;
-  display:grid;grid-template-columns:1.62fr 1fr;gap:20px;padding:32px 46px
+  display:grid;grid-template-columns:1.62fr 1fr;grid-template-rows:minmax(0,1fr);gap:20px;padding:32px 46px
 }
 #desk header {gap:15px}
 #desk header span {margin-right:8px}
+#desk .weekJournal {border-block:3px double #945c39;margin:10px 0 16px;max-height:310px;overflow:auto}
+#desk .weekJournal h3 {display:inline-block;margin:10px 0;color:#174d46}
+#desk .weekJournal summary {cursor:pointer;padding:7px 12px;background:#ecc88f;color:#592838}
+#desk .weekJournal summary:focus-visible {outline:3px solid #175953;outline-offset:-3px}
+#desk .weekJournal ul {margin:4px 0 10px;padding:0}
+#desk .weekJournal li {display:grid;grid-template-columns:minmax(170px,21%) 1fr;gap:14px;padding:9px 12px;border-bottom:1px solid #aa744d66;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
+#desk .weekJournal b:not(.urgent) {color:#13534c}
 #desk .goodsList small {display:block;font-size:19px}
 #desk #routeBook .legs {height:244px}
 #desk .tripOptions {display:flex;justify-content:space-around;margin:12px 0 18px}
@@ -348,7 +363,11 @@
 #desk dialog:has(#travel) {width:min(720px,94vw)}
 html[lang=en] #desk dialog:has(#travel) {width:min(820px,94vw)}
 #desk dialog:has(#travel) dl {grid-template-columns:auto 1fr;font-size:20px;margin-bottom:8px}
-#desk #stage[data-view=board] .orderDesk {font-size:21px}
+#desk #stage[data-view=board] .orderDesk {min-height:0;display:flex;flex-direction:column;font-size:21px}
+#desk #stage[data-view=board] .requestTerms {min-height:0;flex:1;overflow:auto;overflow-wrap:anywhere}
+#desk #stage[data-view=board] .orderDesk > :is(form,hr,button) {flex-shrink:0}
+#desk #stage[data-view=board] .orderDesk > hr {width:100%;margin:6px 0}
+#desk #stage[data-view=board] #destination {align-self:start}
 #desk #stage[data-view=board] .orderDesk dl {grid-template-columns:1fr 1.7fr}
 #desk #stage[data-view=company] {
   background:linear-gradient(#25162b77,#27142a99),url(art/town.png) center/cover;
@@ -484,9 +503,16 @@ html[lang=en] #desk dialog:has(#travel) {width:min(820px,94vw)}
 #desk .bankDetails dl {font:21px/1.2 pixel;border-block:3px double #a16a43;margin-block:14px}
 #desk .bankDetails :is(dd,dt) {padding:6px;border-bottom:1px solid #ab77484f}
 #desk .bankDetails dd {color:#134d47;margin:0}
-#desk #securitiesBoard {margin-block:12px}
-#desk .bankDetails summary,#desk #securitiesBoard summary {padding:11px 8px;background:#eac58e;color:#592838;cursor:pointer}
-#desk .bankDetails summary:focus-visible,#desk #securitiesBoard summary:focus-visible {outline:3px solid #175953;outline-offset:-3px}
+#desk :is(#securitiesBoard,.shareHoldings) {margin-block:12px}
+#desk .bankDetails summary,#desk :is(#securitiesBoard,.shareHoldings) summary {padding:11px 8px;background:#eac58e;color:#592838;cursor:pointer}
+#desk .bankDetails summary:focus-visible,#desk :is(#securitiesBoard,.shareHoldings) summary:focus-visible {outline:3px solid #175953;outline-offset:-3px}
+#desk .bankPolicyFields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:10px}
+#desk .bankPolicyFields label {min-width:0;font:20px/1.2 pixel}
+#desk .bankPolicyFields input {min-width:0;width:100%;box-sizing:border-box}
+#desk .shareHoldings article {overflow-wrap:anywhere;padding:10px 4px;border-bottom:1px solid #ab774877}
+#desk .shareHoldings :is(h3,h4,strong) {color:#134d47;font-size:22px}
+#desk .loanMargin {padding:10px 12px;border-left:5px solid #9c3826;color:#73261d;background:#f9d3a3}
+#desk .walletDelta {color:#134d47;font-weight:bold}
 #desk .bankDetails label {font-size:21px}
 #desk .bankDetails #previewCounter:enabled {background:#f0bc63;color:#432334;border:3px solid #8b4c31;box-shadow:0 3px #713744}
 #desk .shareFill {display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:7px 0;color:#144f49;font-weight:bold}

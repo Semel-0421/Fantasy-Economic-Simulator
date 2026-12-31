@@ -3,6 +3,7 @@ use super::Account;
 use crate::agents::buildings::BuildingState;
 use crate::agents::private_banks::fund::FundTable;
 use crate::agents::private_banks::term::TermBuckets;
+use crate::agents::sites::PlayerRoadWeek;
 use crate::agents::{
     AgentTable, BankState, BillRoom, ContractTable, CustodyTable, FacilityTable, GroupTable,
     MoneyOrders, NobleState, PlayerState, PrivateBanks, RequestBoard, VentureTable,
@@ -264,6 +265,8 @@ pub struct Journal {
     pub(crate) external_inventory_costs: Vec<super::inventory::ExternalInventoryCost>,
     pub(super) player_sale_costs: BTreeMap<usize, Vec<PlayerSaleCost>>,
     pub(crate) player_consignments: Vec<PlayerConsignmentSettled>,
+    /// Construction site ID to opening escrow and work done, pending request settlement.
+    pub(crate) player_roads: BTreeMap<i32, (i64, PlayerRoadWeek)>,
     pub(super) records: Vec<Record>,
     pub(super) carriage_links: BTreeMap<usize, Vec<(i32, i32)>>,
     pub(super) goods: Vec<GoodsRecord>,
@@ -541,6 +544,7 @@ impl Journal {
     pub(crate) fn append(&mut self, mut other: Self) {
         self.player_consignments
             .append(&mut other.player_consignments);
+        self.player_roads.append(&mut other.player_roads);
         let offset = self.records.len();
         let goods_offset = self.goods.len();
         let accrual_offset = self.accruals.len();
@@ -673,6 +677,7 @@ impl Journal {
         self.player_sale_costs.clear();
         self.external_inventory_costs.clear();
         self.player_consignments.clear();
+        self.player_roads.clear();
         self.records.clear();
         self.carriage_links.clear();
         self.goods.clear();

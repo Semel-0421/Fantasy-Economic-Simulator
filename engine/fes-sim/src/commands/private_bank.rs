@@ -9,7 +9,7 @@ use crate::agents::banks::BankState;
 use crate::agents::companies::shares::{self, trade};
 use crate::agents::credit::BondOffers;
 use crate::agents::private_banks::deposits::{
-    deposit, free_in, pay_player, withdraw, MAIN_NATIONAL,
+    deposit, free_in, route_player_payment, withdraw, MAIN_NATIONAL,
 };
 use crate::agents::private_banks::fund::{
     fund_holder, raise_coins, redeem_counted, subscribe, units_for, units_held, worth_of, FundTable,
@@ -22,7 +22,7 @@ use crate::agents::private_banks::shares::{
 use crate::agents::private_banks::term::open_deposit;
 use crate::agents::private_banks::{BankPolicy, PrivateBanks};
 use crate::agents::securities::AssetMarkets;
-use crate::agents::share_capital::with_desk;
+use crate::agents::share_capital::{with_desk, ShareIssuer};
 use crate::agents::share_income::{with_income, Holding};
 use crate::agents::trade_place::{bring_across, far_purchase_check, trade_place, TradePlace};
 use crate::commands::{Command, CommandResult, RejectCode as Code};
@@ -464,6 +464,51 @@ impl Command for BuyCompanyShare {
     }
 }
 
+/// The player's exact bank or company share fill and the destination of the proceeds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlayerEquitySale {
+    /// With `issuer`, a `ShareIssuer::code`.
+    pub issuer_kind: u8,
+    pub issuer: i32,
+    pub requested: i64,
+    pub filled: i64,
+    pub continent: i32,
+    pub coins: i64,
+    pub account: Account,
+    pub credited: i64,
+    /// (Bank, units, coins) purchased by the player's automatic fund subscription.
+    pub fund: Option<(i32, i64, i64)>,
+}
+
+fn settle_sale(
+    ctx: &mut SimContext,
+    (place, purse): (TradePlace, Account),
+    issuer: ShareIssuer,
+    nation: i32,
+    requested: i64,
+    filled: i64,
+    coins: i64,
+) {
+    let (account, credited, fund) = if coins > 0 && matches!(place, TradePlace::Unified { .. }) {
+        route_player_payment(&mut ctx.world, nation, purse, coins, TransferKind::Transfer)
+    } else {
+        (purse, coins, None)
+    };
+    let (issuer_kind, issuer) = issuer.code();
+    ctx.events.publish(PlayerEquitySale {
+        issuer_kind,
+        issuer,
+        requested,
+        filled,
+        continent: purse_continent(purse),
+        coins,
+        account,
+        credited,
+        fund,
+    });
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SellCompanyShare {
     pub company: i32,
@@ -494,6 +539,12 @@ impl Command for SellCompanyShare {
         let Ok((place, purse, _)) = company_quote(ctx, self.company, self.count) else {
             return;
         };
+        let held = |ctx: &SimContext| {
+            ctx.world
+                .get::<shares::CompanyShareTable>()
+                .held(self.company, PLAYER_HOLDER)
+        };
+        let before = held(ctx);
         let coins = with_desk(ctx, |d| {
             trade::sell(
                 d.world,
@@ -505,14 +556,20 @@ impl Command for SellCompanyShare {
                 1,
             )
         });
-        if coins <= 0 {
-            return;
+        let filled = before - held(ctx);
+        if coins > 0 {
+            trade_started(ctx, purse_continent(purse));
         }
-        trade_started(ctx, purse_continent(purse));
-        if matches!(place, TradePlace::Unified { .. }) {
-            let nation = shares::nation(&ctx.world, self.company);
-            pay_player(&mut ctx.world, nation, purse, coins, TransferKind::Transfer);
-        }
+        let nation = shares::nation(&ctx.world, self.company);
+        settle_sale(
+            ctx,
+            (place, purse),
+            ShareIssuer::Company(self.company),
+            nation,
+            self.count,
+            filled,
+            coins,
+        );
     }
 }
 
@@ -568,27 +625,24 @@ impl Command for SellBankShare {
         });
         // M4: at a unified exchange the proceeds go on to the player's account in the bank's nation.
         let proceeds = purse.spendable(&ctx.world).unwrap_or(0) - before;
+        let bank = self.bank;
+        let nation = ctx.world.get::<PrivateBanks>().nation_of(bank);
         // A share sold below one coin is still a trade (tax basis, licence clock).
         if sold > 0 {
             trade_started(ctx, purse_continent(purse));
-            let (bank, nation) = (
-                self.bank,
-                ctx.world.get::<PrivateBanks>().nation_of(self.bank),
-            );
             with_income(&mut ctx.world, |s| {
                 s.closed(Holding::Bank(bank), sold, held, proceeds, nation);
             });
         }
-        if matches!(place, TradePlace::Unified { .. }) && proceeds > 0 {
-            let nation = ctx.world.get::<PrivateBanks>().nation_of(self.bank);
-            pay_player(
-                &mut ctx.world,
-                nation,
-                purse,
-                proceeds,
-                TransferKind::Transfer,
-            );
-        }
+        settle_sale(
+            ctx,
+            (place, purse),
+            ShareIssuer::Bank(bank),
+            nation,
+            self.count,
+            sold,
+            proceeds,
+        );
     }
 }
 

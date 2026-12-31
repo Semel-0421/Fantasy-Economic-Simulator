@@ -4,7 +4,7 @@
 //! poster when the lot is not delivered; coins that cannot reach their owner inside the board wait
 //! in `owed` until `settle::pay_owed` credits them.
 use super::purse::split_back;
-use super::{poster_of_save, Poster, RequestBoard};
+use super::{poster_of_save, PlayerRequestStatus, Poster, RequestBoard};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 /// The lot a merchant group holds on a request. A group holds at most one. The player holds lots
@@ -209,8 +209,18 @@ impl RequestBoard {
 
     /// Ends every lot on request `r` with the bond going to the poster (`forfeit`) or back to the
     /// groups; the units are not released (the caller is ending the request).
-    pub(super) fn drop_lots_of(&mut self, r: usize, forfeit: bool) {
+    pub(super) fn drop_lots_of(
+        &mut self,
+        r: usize,
+        forfeit: bool,
+    ) -> Option<(Lot, PlayerRequestStatus)> {
         let q = self.requests[r];
+        let mut player_lot = None;
+        let status = if forfeit {
+            PlayerRequestStatus::Expired
+        } else {
+            PlayerRequestStatus::Withdrawn
+        };
         let mut i = 0;
         while i < self.lots.len() {
             if self.lots[i].request != r {
@@ -218,6 +228,9 @@ impl RequestBoard {
                 continue;
             }
             let lot = self.lots.remove(i);
+            if lot.group == super::player::PLAYER_GROUP {
+                player_lot = Some((lot, status));
+            }
             if forfeit {
                 self.forfeit_to_poster(r, lot.bond);
                 continue;
@@ -235,6 +248,7 @@ impl RequestBoard {
                 });
             }
         }
+        player_lot
     }
 
     /// Lots follow their requests when the sweep removes entries.

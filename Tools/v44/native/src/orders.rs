@@ -21,6 +21,15 @@ fn lot(ctx: &SimContext, l: views::LotView) -> Value {
     value["qty"] = json!(l.quantity.to_string());
     value["bond"] = json!(l.bond.to_string());
     value["barred"] = json!(l.barred.to_string());
+    if ctx
+        .services
+        .try_get::<fes_sim::scenario::ScenarioRules>()
+        .is_none()
+    {
+        use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
+        let cart = ctx.world.get::<CargoTable>();
+        value["eligible"] = json!(cart.filling_quantity(PLAYER_CART, l.good).to_string());
+    }
     value
 }
 

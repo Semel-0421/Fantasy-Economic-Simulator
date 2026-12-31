@@ -174,6 +174,13 @@ pub struct SetFacilityRequests {
 
 impl Command for SetFacilityRequests {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if player(ctx).is_travelling() {
+            return super::support::fail_code(
+                crate::RejectCode::Travelling,
+                &[],
+                "Facility settings require a settlement.",
+            );
+        }
         let facilities = ctx.world.get::<FacilityTable>();
         if self.facility < 0 || self.facility as usize >= facilities.count() {
             return fail("Unknown facility.");

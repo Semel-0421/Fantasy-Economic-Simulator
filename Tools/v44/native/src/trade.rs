@@ -179,6 +179,8 @@ impl Game {
         } else {
             let money = crate::money::view(ctx);
             if at_settlement {
+                // Keep new listings out of the scenario's saved replay view.
+                crate::invest::add_company_actions(ctx, &mut actions);
                 actions.push(crate::bank::company_rights(ctx));
                 actions.extend(crate::money::actions(&money, &private_banks.here));
             }

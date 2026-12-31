@@ -88,15 +88,17 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     return arrival
   }
   let world=null, fallback=false, camera=null
-  let geography=null,playerPlace=null,landStamp=''
+  let geography=null,playerPlace=null,landStamp='',territory=null
   async function prepare(view,port){
     geography=null
+    territory=null
     playerPlace=null
     landStamp=''
     world=null
     fallback=false
     try{
       geography=await port.rpc('geography')
+      if(typeof territoryIndex==='function')territory=territoryIndex(geography.map_tiles,geography.nodes)
       playerPlace=geography.player_place
       landStamp=JSON.stringify(geography.map_tiles?.land??null)
       if(typeof generateWorldMap!=='function'){fallback=true;return}
@@ -111,7 +113,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   // Without a level, i is a node id.
   function area(level,i){
     const nodes=level==null?geography?.nodes:geography?.nodes.filter(n=>n.level===level)
-    const name=nodes?.[i]?.name
+    const name=nodes?.[i]?.name||nodes?.[i]?.key
     if(name)return place(name)
     const continent=level===0
     const fallback=window.english?(continent?'Continent':'Nation'):kindLabel[continent?'continent':'nation']
@@ -187,6 +189,9 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const name=town?.name?place(town.name):''
     return name || grounds[tiles?.terrain[index]] || '위치 미확인'
   }
+  const workName=kind=>(window.english?
+    ['Farmland','Mine','Harbour','Road','Paving','Highway','Temple','Wall','Checkpoint','Villa','Castle']:
+    ['농지','광산','항구','도로 공사','포장 공사','간선도로 공사','사원','성벽','검문소','별장','성채'])[kind]??(window.english?'Works':'시설')
   function tileDetails(id,compact=false){
     const tiles=geography?.map_tiles
     const tile=tiles?.node.indexOf(id)
@@ -200,12 +205,14 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       holder?place(holder.name||holder.key):'',grade?['','도로','포장도로','간선도로'][grade]:'',
       grade>=2 && paving!=null?'포장 '+paving+'/4':''].filter(Boolean)
     const works=(land?.works??[]).filter(work=>work.tiles.includes(tile)).map(work=>{
-      const name=['농지','광산','항구','도로 공사','포장 공사','간선도로 공사'][work.kind]
+      const name=workName(work.kind)
       const ownerNode=geography.nodes[work.holder?.Nation??work.holder?.House]
       const owner=ownerNode?place(ownerNode.name||ownerNode.key):work.holder==='Player'?'플레이어':'권리자 없음'
       return '<li>'+name+' · '+(work.finished?'완공':'공사 중 · 빨라도 '+(work.finished_by+1)+'주차 완공')+' · '+owner+
         (work.term==null?'':' · '+work.term+'주차까지')+(work.duty==='Upkeep'?' · 유지비 의무':'')+
-        (work.lost_when==='PavingGone'?' · 포장 소실 시 권리 종료':'')+'</li>'
+        (work.lost_when==='PavingGone'?' · 포장 소실 시 권리 종료':'')+
+        (work.level>0?' · '+(window.english?'Level ':'등급 ')+work.level:'')+
+        (work.kind>=6 && work.condition!=null?' · '+(window.english?'Condition ':'상태 ')+work.condition/10+'%':'')+'</li>'
     })
     const list='<ul>'+works.join('')+'</ul>'
     const projects=!works.length?'':compact?'<details><summary>시설과 공사</summary>'+list+'</details>':'<h4>시설과 공사</h4>'+list
@@ -478,6 +485,11 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       chart.onpointerleave=()=>update()
       chart.addEventListener('focusout',()=>update())
       update()
+      if(territory && world.tilePoint)bindTerritories({
+        chart,world,territory,nodes:geography.nodes,tiles:geography.map_tiles,reach:geography.reach,name:id=>area(null,id),
+        centre:points.get(destination)?.tile??playerPlace?.tile??points.get(node)?.tile,
+        pan:p=>position(p),story:view.story
+      })
     }else if(fallback){
       stage.insertAdjacentHTML('beforeend','<div class="mapFallback" role="status">지형 생성 실패 · 경로 개략도 표시 중</div>')
     }
@@ -671,6 +683,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
   return {place,area,map,city,scenery,prepare,details,wallet,refresh,select,
     pin,resume,follow,clearTrip,tileName,
     get harvest(){return harvest},
+    workName,
+    get districts(){return {territory,world,nodes:geography?.nodes??[],tiles:geography?.map_tiles,reach:geography?.reach}},
     drawWalk:(canvas,tiles)=>drawWalkMap(canvas,world,tiles),
     products:id=>geography?.nodes[id]?.specialties??[],
     isMine:key=>(geography?.mines??['solith_mine','argen_mine']).includes(key),

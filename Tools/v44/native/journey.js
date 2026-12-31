@@ -7,7 +7,18 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
   const cash=window.v44Money.cash
   const site=(v,id)=>atlas.place(v.atlas.nodes.find(n=>n.id===id)?.name ?? '위치 미확인')
   const line=(title,value)=>`<dt>${title}</dt><dd>${value}</dd>`
-  const grade=['하급','중급','상급','최상급']
+  const words=(ko,en)=>window.english?en:ko
+  const grade=()=>window.english?['Low','Mid','High','Best']:['하급','중급','상급','최상급']
+  const guild=id=>words('길드 #','Guild #')+id
+  const movingNotice=()=>words('이동 중에는 수락할 수 없습니다.','Requests cannot be accepted while travelling.')
+  function refusal(reason){
+    const messages={
+      'The members of the guild come first.':words('길드 회원이 먼저 수락할 수 있습니다.','Guild members have first right.'),
+      'The request is too far away.':words('납품처가 너무 멉니다.','The delivery destination is too far away.'),
+      'No way leads to the request.':words('납품처까지 갈 수 있는 경로가 없습니다.','No route leads to the delivery destination.')
+    }
+    return messages[reason]??words('현재 위치에서는 수락할 수 없습니다.','You cannot accept this request from here.')
+  }
   // Accepting takes a week, and so does the stop at each town on the way: a leg costs its turns plus one.
   function earliest(v){
     const best=new Map([[v.node,v.week]]), queue=[v.node]
@@ -33,41 +44,51 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
       ${deadline(v,r)}
       <p>기한 안에 납품처에서 계약 수량을 모두 갖추면 주간 처리 때 자동 납품을 시도합니다.</p>`
   }
-  let weeks,shown
+  let weeks,shown,guildFilter=null
   const requests=createListing({button,rowId:'rq',pageIds:['boardPrev','boardNext'],hint:'상품 · 납품처 검색',most:6,
-    text:q=>label(q)+' · '+atlas.place(q.city),empty:()=>'현재 조회할 수 있는 의뢰가 없습니다.',
+    text:q=>label(q)+' · '+atlas.place(q.city)+(Number.isSafeInteger(q.guild)&&q.guild>=0?' · '+guild(q.guild):''),empty:()=>'현재 조회할 수 있는 의뢰가 없습니다.',
     columns:[['상품',q=>label(q).split(' · ')[0]],['잔여량',q=>q.open],['개당 보수',q=>q.reward],['기한',q=>q.deadline]],
     row:(q,on)=>`<button class="columns" id="rq${q.id}" data-request="${q.id}" aria-pressed="${on}">
-      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${window.v44Money.columns(q.reward)}</span><span>${q.deadline}주차${late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
+      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${window.v44Money.columns(q.reward)}</span><span>${q.deadline}주차${!canTake(q)?`<small>${words('열람만','Read only')}</small>`:late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
   function board(v,focus){
     const {lot}=v.board
     shown=v
     weeks=earliest(v)
     const moving=!inSettlement(v)
-    const list=requests.html(moving?[]:[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks)))
+    const available=[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
+    const locked=(v.board.elsewhere??[]).map(row=>({...row,locked:true}))
+    const list=requests.html([...available,...locked].filter(row=>guildFilter===null || row.guild===guildFilter))
     const terms=()=>{
       const r=requests.chosen()
+      const details=r?`<h3>${goodsIcon?.(r)??''}${label(r)} · ${words('의뢰','Request')} ${r.id}</h3><dl>
+        ${line(words('의뢰인','Posted by'),(window.english?['Facility','Settlement','Building site']:['시설','정착지','건설 현장'])[r.posterKind]??words('미확인','Unknown'))}
+        ${line(words('납품처','Delivery'),atlas.place(r.city))}
+        ${line(words('거리','Distance'),r.turnsAway<0?words('경로 없음','No route'):words(r.turnsAway+'주',r.turnsAway+(r.turnsAway===1?' week':' weeks')))}
+        ${line(words('최소 등급','Minimum grade'),grade()[r.minGrade]??words('미확인','Unknown'))}
+        ${Number.isSafeInteger(r.guild)&&r.guild>=0?line(words('접수 길드','Receiving guild'),guild(r.guild)):''}
+        ${line(words('개당 보수','Reward per unit'),money(r.reward))}${line(words('기한','Deadline'),words(r.deadline+'주차','Week '+r.deadline))}</dl>`:''
+      const status=moving?`<p role="status">${movingNotice()}</p>`:''
       return `<h2>${lot?'진행 중인 계약':'의뢰 조건'}</h2>
       ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.holdings?.cart?v.holdings.cart.find(g=>g.good===lot.good)?.qty??0:v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>
-        <p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>`:
-        moving?'<p role="status">이동 중에는 수락할 수 없습니다.</p>':r?`<h3>${goodsIcon?.(r)??''}${label(r)} · 의뢰 ${r.id}</h3><dl>
-        ${line('의뢰인',['시설','정착지','건설 현장'][r.posterKind]??'미확인')}${line('납품처',atlas.place(r.city))}
-        ${line('거리',r.turnsAway+'주')}${line('최소 등급',grade[r.minGrade]??'미확인')}
-        ${line('개당 보수',money(r.reward))}${line('기한',r.deadline+'주차')}</dl>
-        ${deadline(v,r)}<p class="pledge">수락하면 한 주가 흐릅니다. 미리보기에서 보증금을 확인하세요.</p><form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`:'수락 가능한 의뢰가 없습니다.'}
-      <hr>${r||lot?button('destination','납품처 지도'):''}`
+        <p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>`:''}
+      ${details}${status}${r?.locked?`<p role="status">${refusal(r.refusal)}</p>`:''}
+      ${!lot&&!moving&&!r?`<p>${words('조회할 의뢰를 선택하세요.','Choose a request to see its terms.')}</p>`:''}
+      ${canTake(r)?`${deadline(v,r)}<p class="pledge">수락하면 한 주가 흐릅니다. 미리보기에서 보증금을 확인하세요.</p><form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`:''}
+      <hr>${r||lot?button('destination',lot?words('계약 납품처 지도','Map contract destination'):'납품처 지도'):''}`
     }
     stage.innerHTML=`<section class="paper listings"><h2>${icon('ledger')} 납품 의뢰</h2>
+      ${guildFilter!==null?`<p>${guild(guildFilter)} ${button('boardClearGuild',words('모든 의뢰 보기','Show all requests'))}</p>`:''}
       ${list}</section>
       <section class="paper orderDesk">${terms()}</section>`
     requests.bind(stage.querySelector('.listings'),()=>{stage.querySelector('.orderDesk').innerHTML=terms()})
     ;(byId(focus)??byId(lot?'destination':'rq'+requests.chosen()?.id)??byId('map')).focus()
   }
+  const canTake=r=>r && !r.locked && !r.refusal && !shown.board.lot && inSettlement(shown)
   // The engine resolves arrival during the last travel week, then opens the next one.
   const timing=week=>'<span>'+week+'주차 말 도착</span> · <span>'+(week+1)+'주차부터 행동</span>'
   function fare(v,q){
     const wallet=i=>atlas.wallet(v,i)
-    const cost=[q.fee,q.passage,q.guards,q.insurance].reduce((sum,x)=>sum+BigInt(x),0n)
+    const cost=[q.fee,q.passage,q.guards,q.insurance,q.makers??0].reduce((sum,x)=>sum+BigInt(x),0n)
     const payment=new Map([[q.feeCurrency,cost]])
     if(BigInt(q.toll))payment.set(q.tollCurrency,(payment.get(q.tollCurrency)??0n)+BigInt(q.toll))
     const totals=[...payment].map(([i,debit])=>{
@@ -79,7 +100,8 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
     return `<h3>첫 구간 · ${site(v,v.node)} → ${site(v,q.to)} · ${q.weeks}주</h3><dl>
       ${line('기본 소요 시간',q.baseWeeks+'주')}${line('이동 일정',timing(q.arrivalWeek))}
       ${line('수수료',money(q.fee))}${line('뱃삯',money(q.passage))}
-      ${line('호위',money(q.guards))}${line('보험',money(q.insurance))}
+      ${line('호위',money(q.guards))}${line('보험',money(q.insurance)+(q.insurer!=null?' · '+guild(q.insurer):''))}
+      ${BigInt(q.makers??0)?line(words('생산자 몫','Makers’ share'),money(q.makers)):''}
       ${line('출발 비용 소계',wallet(q.feeCurrency)+' '+money(cost))}
       ${line('통행료 (통행증)',wallet(q.tollCurrency)+' '+money(q.toll))}${totals}</dl>
       <p>출발지 지갑 · ${cash(v.journey.wallets[q.feeCurrency])}${q.tollCurrency!==q.feeCurrency?' / 통행증 지갑 · '+cash(v.journey.wallets[q.tollCurrency]):''}</p>
@@ -87,8 +109,14 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
       ${reason?'<p class="urgent">'+reason+'</p>':'<p>출발하면 한 주가 진행됩니다.</p>'}`
   }
   const chance=raw=>(raw*100/65536).toLocaleString('en-US')+'%'
+  function makerFees(row){
+    const notes=[]
+    if(BigInt(row.makers??0))notes.push(words('생산자 몫','Makers’ share')+' '+money(row.makers))
+    if(row.insurer!=null)notes.push(words('보험 제공','Insured by')+' '+guild(row.insurer))
+    return notes.length?' · '+notes.join(' · '):''
+  }
   function charges(v,row,separator=' / '){
-    const fare=BigInt(row.carriage)+BigInt(row.baseFee)+BigInt(row.guards)+BigInt(row.insurance??0)
+    const fare=BigInt(row.carriage)+BigInt(row.baseFee)+BigInt(row.guards)+BigInt(row.insurance??0)+BigInt(row.makers??0)
     const total=new Map([[row.currency,fare]])
     for(const fee of row.tolls)total.set(fee.currency,(total.get(fee.currency)??0n)+BigInt(fee.coins))
     const amount=(i,n)=>atlas.wallet(v,i)+' '+money(n)
@@ -129,6 +157,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
         line('이동 시간',row.timePermille/10+'%')+line('남은 시간',row.leftPermille/10+'%')+risk+
         line('출발 비용 소계',currency+money(fare))+
         (guards?line('포함된 호위 비용',currency+money(row.guards)):'')+
+        (BigInt(row.makers??0)?line(words('생산자 몫','Makers’ share'),currency+money(row.makers)):'')+
         line('통행료',tolls||'없음')+line('지불 합계',paid)+'</dl>'
       atlas.drawWalk(byId('walkMap'),steps)
     }
@@ -141,7 +170,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
   }
   function summary(v,r,arrivalAnnounced=false){
     let text=r.action==='take'?label(r)+' '+number(r.qty)+'개 계약 · 보증금 '+money(r.bond):
-      ['travel','plannedJourney'].includes(r.action)?'출발 · '+site(v,r.destination)+' · 출발 비용 '+money(r.departureCost)+' · 통행증 '+money(r.toll):
+      ['travel','plannedJourney'].includes(r.action)?'출발 · '+site(v,r.destination)+' · 출발 비용 '+money(r.departureCost)+' · 통행증 '+money(r.toll)+makerFees(r):
       r.action==='walkTiles'?'도보 이동':r.action==='leaveGoods'?'화물 버리기':r.action==='wait'?'이동 중 한 주 대기':r.action==='advance'?(window.english?'A week passed':'한 주 경과'):(r.side==='sell'?'매도':'매입')
     for(const event of r.events??[]){
       if(event.kind==='arrival') text=(arrivalAnnounced?'':'도착 · ')+site(v,event.destination)
@@ -151,8 +180,9 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
   }
   return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,timing,summary,site,walk,walkStatus,charges,chance,
     select(id){requests.choose(id)},
-    reset(){requests.reset()},
+    reset(id){guildFilter=Number.isSafeInteger(id)&&id>=0?id:null;requests.reset()},
+    makerFees,
     target(v){return v.board.lot?.node??requests.chosen()?.node},
-    payload(){return {request:requests.chosen()?.id,qty:byId('qty').value}}
+    payload(){const r=requests.chosen();return canTake(r)?{request:r.id,qty:byId('qty').value}:null}
   }
 }

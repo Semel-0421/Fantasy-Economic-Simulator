@@ -229,6 +229,34 @@ fn stage(ctx: &mut SimContext, step: &Value) {
         "lendable" => {
             ctx.world.get_mut::<FundVentureShares>().shares.fill(0);
         }
+        "listedCompany" => {
+            use fes_sim::{
+                agents::{
+                    asset_prices::households_holder,
+                    companies::{CompanyKind, shares::CompanyShareTable},
+                    groups::KIND_COMPANY,
+                    intermediation::partnership::StakeForm,
+                },
+                testing::companies::{enter, open},
+            };
+            let place = player(ctx).node;
+            let nation = ctx.services.get::<NodeBanks>().nation_of(nodes(ctx), place);
+            let shop = local_facility(ctx, |f| {
+                ctx.world.get::<FacilityTable>().owner[f] == OWNER_NPC && improvable(ctx, f)
+            });
+            let seed = ctx.world.get::<fes_sim::SimClock>().seed;
+            let groups = ctx.world.get_mut::<GroupTable>();
+            let id = groups.add(KIND_COMPANY, place, -1, WEALTH, false);
+            groups.draw_habits(seed, &ctx.services.database.config);
+            ctx.world.get_mut::<FacilityTable>().group[shop] = id;
+            let mut firm = open(CompanyKind::JointStock, Vec::new());
+            firm.form = StakeForm::Traded;
+            firm.shares = 1000;
+            enter(&mut ctx.world, id, firm);
+            ctx.world
+                .get_mut::<CompanyShareTable>()
+                .add(id, households_holder(nation), 1000);
+        }
         "companyRights" => {
             let away = step["abroad"] == true;
             let map = nodes(ctx);

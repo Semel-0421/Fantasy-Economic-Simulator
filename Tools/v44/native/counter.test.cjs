@@ -447,3 +447,66 @@ test('share sale preview and ledger distinguish buyers and leave the unfilled sh
     assert.match(output,/Kept 3 shares unsold · Per share 10 gold 6 silver · Continent 0 proceeds 50 gold 30 silver/)
   }
 })
+
+test('company publications show owners and stopped holdings, and link only available orders',async()=>{
+  const {counter,view,fields}=setup(1,true,async()=>({
+    markets:[{continent:0,tradable:1,phase:0,facilities:[]}],exchanges:[],
+    companies:[
+      {company:6,node:8,continent:0,kind:'JointStock',state:'Open',price:'105',held:'3',bondFace:'0',venue:true,
+        owners:[{holder:{Merchant:4},amount:'9007199254740993',permille:750}]},
+      {company:7,node:9,continent:0,kind:'JointStock',state:'WindingUp',price:null,held:'4',bondFace:'300',venue:false,owners:[]}
+    ]
+  }))
+  view.actions.push({op:'BuyCompanyShare',title:'상회 주식 매수',options:[{args:{company:9}},{args:{company:6}},{args:{company:7}}]})
+  const body={}
+  fields.securitiesBoard={open:true,isConnected:true,querySelector:()=>body}
+  for(const id of ['securitiesMarket','marketPublication','marketOrderListing','companyPublication','companyListing','companyOffer'])fields[id]={}
+  counter.reset(5)
+  counter.render(view)
+  await fields.securitiesBoard.ontoggle()
+  assert.match(fields.companyPublication.innerHTML,/Companies.*Company #6.*Company #7/s)
+  assert.match(fields.companyOffer.innerHTML,/Merchant #4.*9,007,199,254,740,993 shares.*75%/s)
+  assert.match(fields.companyOffer.innerHTML,/data-task="BuyCompanyShare" data-index="1"/)
+  fields.companyListing.value='1'
+  fields.companyListing.onchange()
+  assert.match(fields.companyOffer.innerHTML,/Winding up.*Trading stopped.*4 shares.*3 gold/s)
+  assert.doesNotMatch(fields.companyOffer.innerHTML,/data-task/)
+})
+
+test('company orders preserve exact quantities and label post-settlement holdings',()=>{
+  const {counter,view,fields,stage}=setup(1,true)
+  const amount='9007199254740993'
+  for(const op of ['BuyCompanyShare','SellCompanyShare']){
+    const title=op.startsWith('Buy')?'상회 주식 매수':'상회 주식 매도'
+    const target='상회 #6 · 주당 105 · 보유 9007199254740993주'
+    view.actions.push({op,title,note:'',input:{key:'count',label:'수량(주)',min:1},options:[{label:target,args:{company:6}}]})
+    fields.choice={value:'0',focus(){}}
+    fields.selection={}
+    fields.units={value:amount}
+    counter.click({dataset:{task:op,index:'0'}})
+    counter.render(view)
+    assert.match(stage.innerHTML,/<label>Number of shares<input/)
+    assert.deepEqual({...counter.payload()},{op,index:0,value:amount})
+    const row={kind:op,title,target,args:{company:6},value:amount,before:'900',field:'수량(주)'}
+    assert.match(counter.receipt(row,false),/Requested.*9,007,199,254,740,993 shares.*advance one week/s)
+    const outcome={...row,companyTrade:{company:6,requested:amount,before:amount,after:'1'}}
+    assert.match(counter.summary(outcome),/Holdings before and after weekly settlement.*9,007,199,254,740,993 shares → 1 share/)
+    assert.doesNotMatch(counter.summary(outcome),/Filled/)
+  }
+})
+
+test('company quote uses signed engine cash movements across currencies',()=>{
+  const {counter}=setup(0,true)
+  const row={kind:'SellCompanyShare',target:'상회 #6 · 주당 105 · 보유 9주',value:'2',before:'500',
+    companyQuote:{unitPrice:'105',priceContinent:1,cashAfter:'500',cashContinent:0,includesQueued:false,
+      changes:[{continent:1,coins:'9007199254740993'}]}}
+  const shown=counter.receipt(row,false)
+  assert.match(shown,/Per share.*Continent 1.*1 gold 5 silver/s)
+  assert.match(shown,/Projected proceeds.*Continent 1.*90,071,992,547,409 gold 93 silver/s)
+  assert.match(shown,/Projected cash after order.*Continent 0.*5 gold/s)
+  const queued=counter.receipt({...row,companyQuote:{...row.companyQuote,unitPrice:null,includesQueued:true,changes:[]}},false)
+  assert.match(queued,/Projected cash after queued orders/)
+  assert.doesNotMatch(queued,/Projected proceeds|Filled/)
+  const buy=counter.receipt({...row,kind:'BuyCompanyShare',companyQuote:{...row.companyQuote,changes:[{continent:0,coins:'-205'}]}},false)
+  assert.match(buy,/Projected debit.*Continent 0.*2 gold 5 silver/s)
+})

@@ -2,7 +2,7 @@
 function desktopAdapter(invoke, timeout = 600000) {
   const reason = '엔진 연결 대기 중'
   let session, version = 0, id = 0, pending = false, uncertain
-  const writes = new Set(['greet','buy','sell','cancelPurchase','travel','plannedJourney','walkTiles','leaveGoods','wait','advance','take','storyStart','storyResume','contract','business','counter','start','load','startLarge','loadLarge','save'])
+  const writes = new Set(['greet','buy','sell','cancelPurchase','travel','plannedJourney','walkTiles','leaveGoods','wait','advance','take','storyStart','storyResume','contract','business','counter','show','start','load','startLarge','loadLarge','save'])
 
   async function send(op, payload) {
     const req = {session, version, id:++id, op, payload}
@@ -79,6 +79,12 @@ function desktopAdapter(invoke, timeout = 600000) {
     }
     if (travel && code === 'travelling' && text === 'A journey is planned in a settlement.')
       return '정착지에서 여정을 계획하세요.'
+    if (op === 'show' || op === 'previewShow') {
+      if (code === 'no_stock') return '수레와 현지 전시품의 수량을 확인하세요.'
+      if (code === 'other') return '전시할 품목과 수량, 남은 전시 공간을 확인하세요.'
+    }
+    if (payload?.op === 'SellCompanyShare' && code === 'no_funds' && text === 'You do not hold that many shares.')
+      return '보유한 상회 주식 수량을 초과했습니다.'
     let notice = '요청이 거절되었습니다.'
     if (code !== 'other') {
       if (!Object.hasOwn(notices, code)) return notice
@@ -126,6 +132,9 @@ function desktopAdapter(invoke, timeout = 600000) {
         if(silver!=null)return `발행인은 ${window.v44Money.format(silver,false)}까지만 더 빚질 수 있습니다.`
       }
       const messages = new Map([
+        ['This company is not traded.', '거래할 수 없는 상회 주식입니다.'],
+        ['The households and funds do not hold that many shares.', '가계와 펀드가 보유한 주식 수량을 초과했습니다.'],
+        ['The order is too large.', '주문 수량을 줄이세요.'],
         ['The company has no such research house.', '해당 연구소를 소유하고 있지 않습니다.'],
         ['The player has no company.', '먼저 상회를 설립하세요.'],
         ['There is no research in this world.', '연구가 없는 세계입니다.'],
@@ -152,7 +161,8 @@ function desktopAdapter(invoke, timeout = 600000) {
         ['Those units are worth no coin.', '신청한 좌수로는 환매 대금이 발생하지 않습니다.'],
         ['The households do not hold that many shares.', '현지 가계가 보유한 은행주 수량을 초과했습니다.'],
         ['No one may hold more than half of the postal bank.', '우편은행 주식은 절반까지만 보유할 수 있습니다.'],
-        ['No one here buys the shares this week.', '이번 주에는 이곳에서 은행주를 매도할 수 없습니다.'],
+        ['No one here buys the shares this week.', payload?.op==='SellCompanyShare'
+          ? '이번 주에는 이곳에 매수자가 없습니다.':'이번 주에는 이곳에서 은행주를 매도할 수 없습니다.'],
         ['The bank has no coins left to lend.', '은행의 대출 여력이 부족합니다.'],
         ['Not enough collateral.', '담보가 부족합니다.'],
         ['The account does not hold that much.', '예금 잔액이 부족합니다.'],

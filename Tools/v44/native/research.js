@@ -16,7 +16,8 @@ function createResearch({stage,button,byId,safe,number,atlas}){
     SellRight:tr('독점 특허 개방','Open a patent'),BuyUse:tr('외국 기술 사용권 매입','Buy a foreign licence')
   })
   let data,selected
-  const trade=id=>trades[data.trades[id]]?.[window.english?1:0]??safe(data.trades[id])
+  const tradeName=key=>trades[key]?.[window.english?1:0]??safe(key)
+  const trade=id=>tradeName(data.trades[id])
   const era=n=>tr(n+'시대','Era '+n)
   const years=n=>tr(n+'년',n===1?'1 year':n+' years')
   const owner=g=>g==='State'?tr('국가','State'):tr('상회 #','Company #')+g.Group
@@ -162,5 +163,5 @@ function createResearch({stage,button,byId,safe,number,atlas}){
     selected=data.techs.find(t=>t.open)?.tech??0
   }
   const summary=r=>actions()[r.kind]+' · '+money(r.cost)
-  return {show,render,payload,receipt,summary}
+  return {show,render,payload,receipt,summary,tradeName}
 }

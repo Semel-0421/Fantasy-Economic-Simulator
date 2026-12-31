@@ -2,6 +2,46 @@
 use fes_sim::{context::SimContext, views};
 use serde_json::{Value, json};
 
+// Partition only land already assigned to a region. The engine's distance handles world wrap.
+fn settlement_tiles(
+    ctx: &SimContext,
+    nodes: &[views::MapNodeView],
+    tiles: &views::MapTilesView,
+) -> Option<Vec<Vec<usize>>> {
+    let land = tiles.land.as_ref()?;
+    let map = ctx.services.map.tiles.as_ref()?;
+    let config = &ctx.services.database.config;
+    let mut seats = vec![Vec::new(); nodes.len()];
+    for (at, &id) in tiles.node.iter().enumerate() {
+        if id < 0 || land.holder[at] < 0 {
+            continue;
+        }
+        let radius = match nodes[id as usize].level {
+            3 => config.tile_city_range,
+            4 => config.tile_village_range,
+            _ => continue,
+        };
+        seats[land.holder[at] as usize].push((at, id, radius));
+    }
+    let mut result = vec![Vec::new(); nodes.len()];
+    for (tile, &owner) in land.holder.iter().enumerate() {
+        if owner < 0 || nodes[owner as usize].level != 2 {
+            continue;
+        }
+        let nearest = seats[owner as usize]
+            .iter()
+            .filter_map(|&(at, id, radius)| {
+                let distance = map.distance(tile, at);
+                (distance <= radius).then_some((distance, id))
+            })
+            .min();
+        if let Some((_, id)) = nearest {
+            result[id as usize].push(tile);
+        }
+    }
+    Some(result)
+}
+
 // Sent separately so map presentation never changes the saved scenario replay digest.
 pub fn geography(ctx: &SimContext) -> Value {
     use fes_sim::world::{NodeBanks, NodePorts, NodeSpecialties, NodeTable, RouteTable};
@@ -24,6 +64,10 @@ pub fn geography(ctx: &SimContext) -> Value {
         .collect();
     let goods: Vec<_> = db.goods.iter().map(|g| g.key()).collect();
     let map = views::map(ctx);
+    let tiles = views::map_tiles(ctx);
+    let by_settlement = tiles
+        .as_ref()
+        .and_then(|t| settlement_tiles(ctx, &map.nodes, t));
     let route_tiles: Vec<_> = map.routes.into_iter().map(|route| route.tiles).collect();
     let nodes: Vec<_> = map
         .nodes
@@ -45,7 +89,8 @@ pub fn geography(ctx: &SimContext) -> Value {
         .collect();
     // Same directed edge order as views::map. Variable charges require a live trip quote.
     json!({"nodes":nodes,"goods":goods,"baseFees":routes.base_fee,"mines":mines,
-        "map_tiles":views::map_tiles(ctx),"route_tiles":route_tiles,
+        "reach":{"city":db.config.tile_city_range,"village":db.config.tile_village_range,"bySettlement":by_settlement},
+        "map_tiles":tiles,"route_tiles":route_tiles,
         "player_place":views::player_place(ctx),"seed":ctx.world.get::<fes_sim::SimClock>().seed.to_string()})
 }
 
@@ -367,6 +412,26 @@ mod tests {
         assert_eq!(state["land"], graph["map_tiles"]["land"]);
         let tiles = views::map_tiles(game.0.context()).unwrap();
         let land = tiles.land.unwrap();
+        let assigned = graph["reach"]["bySettlement"].as_array().unwrap();
+        let mut claimed = HashSet::new();
+        for (id, cells) in assigned.iter().enumerate() {
+            let cells = cells.as_array().unwrap();
+            if cells.is_empty() {
+                continue;
+            }
+            let at = tiles.node.iter().position(|&v| v == id as i32).unwrap();
+            assert!(cells.contains(&json!(at)));
+            for index in cells {
+                let tile = index.as_u64().unwrap() as usize;
+                assert!(claimed.insert(tile));
+                assert_eq!(land.holder[tile], land.holder[at]);
+            }
+        }
+        let district_tiles = land
+            .holder
+            .iter()
+            .filter(|&&id| id >= 0 && graph_nodes[id as usize]["level"] == 2);
+        assert_eq!(claimed.len(), district_tiles.count());
         assert_eq!(state["land"]["road_joins"], json!(land.road_joins));
         assert_eq!(state["land"]["water"], json!(land.water));
         assert!(snapshot["atlas"].get("route_tiles").is_none());

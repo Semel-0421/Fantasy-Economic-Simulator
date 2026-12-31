@@ -18,6 +18,9 @@ tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 
+[dev-dependencies]
+fes-sim = { path = "../../../engine/fes-sim", features = ["testing"] }
+
 [profile.dev.package.fes-sim]
 opt-level = 2
 

@@ -190,7 +190,7 @@ pub fn reachable(ctx: &SimContext, payload: &Value) -> Result<Value, crate::sess
     Ok(Value::Array(rows.into_iter().map(|r| json!({
         "tile":r.way.last(),"way":r.way,"timePermille":r.time_permille,
         "leftPermille":r.left_permille,"carriage":amount(r.carriage),"baseFee":amount(r.base_fee),
-        "guards":amount(r.guards),"currency":r.currency,"tolls":toll_rows(ctx, &r.tolls),
+        "guards":amount(r.guards),"makers":amount(r.makers),"currency":r.currency,"tolls":toll_rows(ctx, &r.tolls),
         "danger":r.danger,"affordable":r.affordable
     })).collect()))
 }
@@ -294,6 +294,7 @@ pub fn planned(
         "way":criterion_name(w.by),"tiles":w.tiles,"weeks":w.weeks,
         "arrivalWeek":ctx.turn()+w.weeks+1,"carriage":amount(w.carriage),"baseFee":amount(w.base_fee),
         "guards":amount(w.guards),"insurance":amount(w.insurance),"currency":w.currency,
+        "makers":amount(w.makers.iter().map(|part| part.coins).sum()),"insurer":w.insurer,
         "tolls":toll_rows(ctx, &w.tolls),"danger":w.danger,"encounterChance":w.encounter_chance,
         "insurable":w.insurable,"licences":w.licences,"affordable":w.affordable
     })).collect();
@@ -311,9 +312,34 @@ fn quote_reply(
         "to":quote.to,"baseWeeks":quote.base_weeks,"weeks":quote.weeks,
         "fee":amount(quote.fee),"passage":amount(quote.passage),"guards":amount(quote.guards),
         "insurance":amount(quote.insurance),"feeCurrency":quote.fee_currency,
+        "makers":amount(quote.makers),"insurer":quote.insurer,
         "toll":amount(quote.toll),"tollCurrency":quote.toll_currency,"affordable":quote.affordable,
         "arrivalWeek":arrival_turn+1,"refusal":refusal
     })
+}
+
+fn departure_details(
+    mut receipt: Value,
+    scenario: bool,
+    makers: i64,
+    insurer: Option<i32>,
+    total: i64,
+) -> Value {
+    // Scenario saves replay the existing ledger format when there is no makers' payment.
+    if !scenario || makers != 0 {
+        receipt["makers"] = amount(makers);
+        receipt["insurer"] = json!(insurer);
+        receipt["departureCost"] = amount(total);
+        if let Some(departure) = receipt["events"]
+            .as_array_mut()
+            .and_then(|events| events.iter_mut().find(|event| event["kind"] == "departure"))
+        {
+            departure["makers"] = amount(makers);
+            departure["insurer"] = json!(insurer);
+            departure["departureCost"] = amount(total);
+        }
+    }
+    receipt
 }
 
 fn travel_by_plan(
@@ -371,7 +397,7 @@ fn travel_by_plan(
     sim.queue(Box::new(cmd));
     let report = step(sim)?;
     let log = events(&report);
-    let departure_cost = amount(quote.fee + quote.passage + quote.guards + quote.insurance);
+    let event_cost = quote.fee + quote.passage + quote.guards + quote.insurance;
     if criterion.is_some() {
         let paid_tolls = report.events.iter().filter_map(|event| match event {
             SimEventRecord::TollPaid(row) => Some((row.node, row.coins)),
@@ -392,19 +418,27 @@ fn travel_by_plan(
         event["kind"] == "departure"
             && event["destination"] == destination
             && event["arrivalWeek"] == arrival + 1
-            && event["departureCost"] == departure_cost
+            && event["departureCost"] == amount(event_cost)
             && event["toll"] == amount(quote.toll)
     }) {
         return Err("실제 출발 내역이 견적과 일치하지 않습니다.".into());
     }
-    Ok(json!({
+    let receipt = json!({
         "messages":crate::story::messages(&report),"events":log,"destination":destination,
         "guards":guards,"insurance":insurance,"turns":quote.weeks,"arrivalWeek":arrival+1,
         "fee":amount(quote.fee),"passage":amount(quote.passage),"guardCost":amount(quote.guards),
-        "insuranceCost":amount(quote.insurance),"departureCost":departure_cost,
+        "insuranceCost":amount(quote.insurance),"departureCost":amount(event_cost),
         "feeContinent":quote.fee_currency,"toll":amount(quote.toll),"tollContinent":quote.toll_currency,
         "week":sim.turn()+1
-    }))
+    });
+    // JourneyStarted confirms the departure and base charges. The accepted plan also pays makers.
+    Ok(departure_details(
+        receipt,
+        sim.is_scenario(),
+        quote.makers,
+        quote.insurer,
+        event_cost + quote.makers,
+    ))
 }
 
 pub fn travel(
@@ -450,14 +484,21 @@ pub fn travel(
     }
     let messages = crate::story::messages(&report);
     let log = events(&report);
-    Ok(json!({
+    let receipt = json!({
         "messages":messages,"destination":destination,"guards":guards,"insurance":insurance,"turns":quote.weeks,
         "arrivalWeek":arrival_turn+1,"fee":amount(q.fee),"passage":amount(q.passage),
         "guardCost":amount(q.guards),"insuranceCost":amount(q.insurance),
         "departureCost":amount(q.departure_cost()),"feeContinent":q.fee_continent,
         "toll":amount(q.toll),"tollContinent":q.toll_continent,
         "week":sim.turn()+1,"events":log
-    }))
+    });
+    Ok(departure_details(
+        receipt,
+        sim.is_scenario(),
+        q.makers,
+        q.insurer,
+        q.departure_cost(),
+    ))
 }
 
 #[cfg(test)]
@@ -478,14 +519,19 @@ mod tests {
         payload["destination"] = json!(route.to);
         let before = view(sim.context());
         let quote = travel(sim, &payload, false)?;
+        assert_eq!(quote["makers"], 0);
+        assert_eq!(quote.get("insurer"), Some(&Value::Null));
         assert_eq!(view(sim.context()), before);
         assert_eq!(sim.turn(), start);
         assert_eq!(quote["arrivalWeek"], start + 1 + route.turns);
         let receipt = travel(sim, &payload, true)?;
         assert_eq!(receipt["events"][0]["kind"], "departure");
+        assert_eq!(receipt["makers"], quote["makers"]);
+        assert_eq!(receipt["insurer"], quote["insurer"]);
+        assert_eq!(receipt["events"][0]["makers"], receipt["makers"]);
         assert_eq!(
             receipt["events"][0]["departureCost"],
-            ["fee", "passage", "guards", "insurance"]
+            ["fee", "passage", "guards", "insurance", "makers"]
                 .iter()
                 .map(|k| quote[*k].as_i64().unwrap())
                 .sum::<i64>()

@@ -41,7 +41,7 @@
     if(detail)detail.textContent=text
   }
   const loadOps=['start','load','startLarge','loadLarge','storyStart','storyResume']
-  const weekOps=['advance','travel','wait','take','business','counter','contract']
+  const weekOps=['advance','travel','wait','take','business','counter','show','contract']
   // Short waits never flash the screen; once shown it stays long enough to read.
   function loadingScreen(op){
     const load=loadOps.includes(op)
@@ -122,6 +122,8 @@
     portrait:id=>extras.portrait('button',id)})
   const trips=createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId})
   const research=createResearch({stage,button,byId,safe,number,atlas})
+  const community=createCommunity({stage,atlas,byId,button,number,label,goodsIcon,tradeName:research.tradeName})
+  let communityOrigin
   const firm=createCompany({stage,button,label,number,byId,safe,trips,isMine:atlas.isMine,stalls})
   const counter=createCounter({stage,button,byId,safe,number,label,atlas,stalls})
   const bankOrder=row=>row.kind==='SendMoneyOrder'?'우편환':'은행 주문'
@@ -325,6 +327,7 @@
     if(screen==='services') return counter.render(view,focus)
     if(screen==='company') return firm.render(view,focus)
     if(screen==='research') return research.render(focus)
+    if(screen==='community') return community.render(focus)
     if(screen==='board') return trips.board(view,focus)
     if(screen==='map'){
       const drawn=atlas.map(view,focus)
@@ -350,6 +353,7 @@
           <label for="roadQty">수량</label><input id="roadQty" type="number" min="1" step="1" value="1">
           ${button('discardRoad','화물 버리기')}`:''
       ].join(''))
+      if(focus==='areaReport')byId(focus)?.focus()
       if(focus && ['previewPlannedJourney','tilesInReach','waitRoad','discardRoad'].includes(focus))byId(focus)?.focus()
       return drawn
     }
@@ -366,7 +370,7 @@
           Number.isSafeInteger(r.receipt)?button('receiptRow'+r.receipt,cancelled.has(r.receipt)?'취소됨':'#'+r.receipt):'—'].join('</td><td>')+'</td></tr>').join('')}</tbody></table>
         ${trades.length?'':'<p>거래 내역이 없습니다.</p>'}
         ${history.length?`<hr><h2>이동 · 계약 · 상회 · 금융</h2><table class="activityBook"><thead><tr><th>처리 주</th><th>내역</th><th>처리 후 현지 현금</th></tr></thead>
-        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?(window.v44Banking?.fill(r,false)??'')+counter.summary(r):r.action==='business'?(r.companyFunds?research:firm).summary(r):trips.summary(view,r)}</td><td>${cash(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
+        <tbody>${[...history].reverse().map(r=>`<tr><td>${r.orderWeek}</td><td>${r.action==='cancelPurchase'?'매입 취소 #'+r.cancelledReceipt+' · 환불 '+money(r.refund):r.action==='contract'?'시나리오 계약 수락':r.action==='counter'?(window.v44Banking?.fill(r,false)??'')+counter.summary(r):r.action==='business'?(r.companyFunds?research:firm).summary(r):r.action==='show'?community.summary(r):trips.summary(view,r)}</td><td>${cash(r.balance)}</td></tr>`).join('')}</tbody></table>`:''}</section>`
       byId('back').focus()
       return
     }
@@ -490,7 +494,20 @@
     notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':'처리 중…')
     try {
       await quiet
-      if(op==='research'){
+      if(op==='community'){
+        community.open(await port.rpc(op),args.region)
+        communityOrigin=screen
+        screen='community'
+        root.inert=false
+        render()
+      } else if(op==='previewShow'){
+        const payload=community.payload()
+        const row=await port.rpc(op,payload)
+        quote=payload
+        notice('')
+        root.inert=false
+        confirmAction(community.action(row.kind),community.receipt(row),button('show',window.english?'Confirm and advance':'확정 후 다음 주로'),'previewShow')
+      } else if(op==='research'){
         research.show(await port.rpc(op))
         screen='research'
         root.inert=false
@@ -530,7 +547,7 @@
             '<p><b>'+names[row.way]+'</b> · <strong><span>지불 합계</span> '+paid+'</strong>'+
             (row.way===plan.recommended?' · <strong>추천</strong>':'')+'<br>'+row.weeks+'주 · '+trips.timing(row.arrivalWeek)+
             (row.encounterChance==null?'':' · <span>조우 확률 '+trips.chance(row.encounterChance)+'</span>')+
-            '<br>'+atlas.wallet(view,row.currency)+' · '+fees+(tolls?'<br>통행료 '+tolls:'')+
+            '<br>'+atlas.wallet(view,row.currency)+' · '+fees+trips.makerFees(row)+(tolls?'<br>통행료 '+tolls:'')+
             (!row.affordable?'<br>잔액 부족':'')+
             (payload.insurance&&!row.insurable?'<br>이 경로는 보험에 가입할 수 없습니다.':'')+
             '</p>'+button('journey-'+row.way,'이 경로로 출발',!enabled)+'</section>'
@@ -585,6 +602,7 @@
       } else if(op==='previewTravel'||op==='previewTake'){
         const travel=op==='previewTravel'
         const payload=travel?{destination:atlas.firstLeg(view),guards:byId('guards').checked,insurance:byId('insurance').checked}:trips.payload()
+        if(!payload){notice('');return}
         const result=await port.rpc(op,payload)
         quote=payload
         notice('')
@@ -603,7 +621,7 @@
         confirmAction(direction(row)+' 미리보기',receipt(row,true)+(order.payFromDeposit?'<p>현금 부족분은 예금에서 지불합니다.</p>':'')+(view.story?'<p>주문하면 다음 주로 넘어갑니다.</p>':'<p>이번 주에 바로 거래합니다.</p>'),button(side,view.story?'주문 후 다음 주로':'주문 확정'),'preview')
       } else {
         const previousEvents=view?.story?.events.length??0
-        const payload=op==='save'?{itinerary:atlas.itinerary()}:['buy','sell','travel','take','business','counter'].includes(op)?quote:args
+        const payload=op==='save'?{itinerary:atlas.itinerary()}:['buy','sell','travel','take','business','counter','show'].includes(op)?quote:args
         const before={cash:view?.balance,rows:view?.ledger.length}
         const known=view?.journey.active && visited(view.journey.destination)
         const reply = await port.rpc(op,payload)
@@ -634,7 +652,14 @@
           screen='company'
           firm.reset()
         } else if(op==='business')firm.after(view,last)
-        const status=op==='walkTiles'?'이동을 장부에 기록했습니다.':op==='leaveGoods'?'버린 화물을 장부에 기록했습니다.':op==='counter'&&last.shareSale?counter.saleNotice(last.shareSale):op==='counter'&&last.bank!=null?bankOrder(last)+' 처리 결과를 장부에 기록했습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?(last.companyFunds?research:firm).summary(last):last && (['take','travel','plannedJourney','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last,Boolean(arrival)):''
+        let status=op==='show'?community.summary(last):op==='counter'&&last.companyTrade?counter.companyNotice(last.companyTrade):op==='walkTiles'?'이동을 장부에 기록했습니다.':op==='leaveGoods'?'버린 화물을 장부에 기록했습니다.':op==='counter'&&last.shareSale?counter.saleNotice(last.shareSale):op==='counter'&&last.bank!=null?bankOrder(last)+' 처리 결과를 장부에 기록했습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?(last.companyFunds?research:firm).summary(last):last && (['take','travel','plannedJourney','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last,Boolean(arrival)):''
+        if(op==='show'){
+          try{community.refresh(await port.rpc('community'))}
+          catch{
+            screen='city'
+            status+=window.english?' · Reopen the report for new figures.':' · 지역 현황을 다시 열어 최신 수치를 확인하세요.'
+          }
+        }
         if(op==='save'){
           if(view.story)hasStory=true
           else if(view.large)hasLarge=true
@@ -679,14 +704,14 @@
       if(invalid){
         invalid.setAttribute('aria-errormessage','notice')
         invalid.focus()
-      }else byId(({previewTake:'qty',previewTravel:'depart',wait:'waitRoad',previewCounter:'previewCounter',counter:'previewCounter',preview:'qty',buy:'preview',sell:'preview'})[op] ?? op)?.focus()
+      }else byId(({previewShow:'exhibitUnits',show:'previewShow',previewTake:'qty',previewTravel:'depart',wait:'waitRoad',previewCounter:'previewCounter',counter:'previewCounter',preview:'qty',buy:'preview',sell:'preview'})[op] ?? op)?.focus()
     } finally {
       loadingView.clear()
       busy = false
       root.inert = false
     }
   }
-  root.onsubmit = event=>{event.preventDefault();request(screen==='services'?'previewCounter':['company','research'].includes(screen)?'previewBusiness':screen==='board'?'previewTake':'preview')}
+  root.onsubmit = event=>{event.preventDefault();request(screen==='community'?'previewShow':screen==='services'?'previewCounter':['company','research'].includes(screen)?'previewBusiness':screen==='board'?'previewTake':'preview')}
   document.onkeydown = event=>{
     if(event.defaultPrevented||event.isComposing||event.keyCode===229||busy||stage.querySelector('dialog[open]'))return
     if(event.repeat && ['Enter','Escape','F1','F2','F10'].includes(event.key)){event.preventDefault();return}
@@ -701,6 +726,7 @@
     else if(screen==='services' && counter.back?.(!!serviceOrigin))render('','localBanks')
     else if(screen==='services' && serviceOrigin){screen='city';render('',serviceOrigin)}
     else if(screen==='ledger') {screen=returnTo;render('','ledger')}
+    else if(screen==='community')byId('returnCommunity').click()
     else if(screen==='research') {screen='company';render('','research')}
     else if(screen==='company' && doorOrigin) {screen=doorOrigin.screen;render('',doorOrigin.id)}
     else if(screen==='map' && atlas.destination()!=null && !view.journey.active){atlas.select(null);render('','siteSearch')}
@@ -816,6 +842,8 @@
       render()
       return
     }
+    if((id==='community'||id==='areaReport')&&!view.story){request('community',{region:Number(target.dataset.region)});return}
+    if(id==='returnCommunity'){screen=communityOrigin;render('',screen==='city'?'community':'areaReport');return}
     if(id==='research' && screen==='company' && !view.story){request('research');return}
     if(id==='insights'){if(screen!=='insights'){reportOrigin=screen;reportFocus=id}screen='insights';reports.reset();render();return}
     if(screen==='insights'&&reports.click(target)){render();return}
@@ -851,10 +879,10 @@
     } else if(id==='nextWeek'||id==='continueTrip'){
       confirmAction('한 주 진행',`<p>${view.week}주차를 마칩니다. 이동과 납품, 계약 기한이 처리됩니다.</p>`,button('advance','진행 확정'),id)
     } else if(id==='depart') request('previewTravel')
-    else if(id==='board'){
+    else if(id==='board'||id==='boardClearGuild'||target.hasAttribute('data-requests-for')){
       screen='board'
-      trips.reset()
-      render()
+      trips.reset(Number(target.dataset.requestsFor))
+      render('',id==='boardClearGuild'?'listSearch':undefined)
     } else if(target.hasAttribute('data-request')){
       trips.select(Number(target.dataset.request))
       render('','qty')
@@ -866,8 +894,9 @@
       if(id!==view.node) return request('mapRoutes',{destination:id})
       render()
     } else if(target.hasAttribute('data-node')){
-      atlas.remember(target.id)
+      if(screen==='map')atlas.remember(target.id)
       const site=Number(target.dataset.node)
+      screen='map'
       if(site===view.node && inSettlement(view)) screen='city'
       else return request('mapRoutes',{destination:site})
       render()
@@ -898,6 +927,6 @@
     } else if (id==='cancel') cancel()
     else if (id==='save' && (view.story?hasStory:view.large?hasLarge:hasSlot)===null) notice('저장 칸을 확인할 수 없어 저장하지 않았습니다.')
     else if (id==='save' && (view.story?hasStory:view.large?hasLarge:hasSlot)) confirmAction('저장 기록을 덮어쓸까요?','<p>통합판 '+(view.story?'시나리오':view.large?'대형 자유':'일반 자유')+' 기록이 교체됩니다.</p>',button('replace','덮어쓰기'))
-    else if (['load','loadLarge','buy','sell','travel','take','wait','advance','business','counter','save','replace','view'].includes(id)) request(id==='replace'?'save':id)
+    else if (['load','loadLarge','buy','sell','travel','take','wait','advance','business','counter','show','save','replace','view'].includes(id)) request(id==='replace'?'save':id)
   }
 })()

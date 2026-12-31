@@ -6,9 +6,9 @@
 
 The com.fes.v44.plan4 app keeps free, large and story slots and its lock under plan4-v1 in app-local data. Continue legacy games in the old app. Do not copy old slots into this profile. Species and preferences are separate. FES_V44_TEST_DIR overrides the parent directory in debug builds only.
 
-[한국어](README.ko.md) · [M2 UI routes for 52 commands](command-links.ko.tsv) · [Historical evidence for 39 commands](commands.csv)
+[한국어](README.ko.md) · [UI routes for 68 player commands](command-links.ko.tsv) · [Timing and evidence for 50 commands](commands.csv)
 
-The design review covers all 57 variants of `PlayerCommand`. The five outside the M2 table are `PlannedJourney`, `WalkTiles`, `LeaveGoods`, `BuyHoard` and `SellHoard`. See `Docs/superpowers/research/2026-12-27-v44-design-inventory.md` in the full repository for the screen assignments.
+The route index covers all 68 variants of `PlayerCommand`, including planned journeys, walking, discarding cargo, hoard purchases and sales. The earlier [design inventory](../../../Docs/superpowers/research/2026-12-27-v44-design-inventory.md) covered the 57 commands available at the time.
 
 This M3 client builds on the isolated integration of M2 480d61a4 and V44 b8052246. The last column of commands.csv gives free-mode timing. Earlier columns are historical. Purchase cancellation and waiting on the road are separate commands.
 
@@ -44,11 +44,21 @@ Open the request board, choose a quantity, then check the bond and deadline. Acc
 
 Manual slots also retain travel and contract history. The node smoke.cjs check uses separate profiles and restarts for trading, travel and contracts, isolated from player saves.
 
+## Territory and region reports
+
+Turn on **Territories** at the foot of the world map. Select a region to centre the map on it. Point to a settlement or focus it with the keyboard to see its assigned tiles in orange. Cities reach two tiles and villages one. The nearer eligible settlement in the same nation wins an overlap, with the lower settlement number breaking ties. Land beyond their reach remains crown waste. This overlay does not change the size of the world.
+
+In free play, open **Region report** from the map or town. The small map shows the district and its settlements. Pick a town to see it on the route map. Welfare shows the current settlement’s last-quarter discontent, this quarter’s pressures, tax collection, temple relief, splendour and protected goods. The other pages show public building plans, work in progress, missing supplies, rights and maintenance, carriage records and bank policies.
+
+Choose **Guilds → Requests** to see deliveries handled by one guild. Distant and member-priority requests show why they are unavailable. **Show all requests** clears the filter. Travel and walking estimates include the makers’ share when protected goods leave their region. The insurance quote names the guild when one provides cover.
+
+**My exhibits** lists treasure on display across the world. Exhibit or reclaim goods at the current settlement. Purchases become eligible next week. Exhibiting consumes luxury goods. Return to the same place to reclaim a treasure. Compare the quantity requested with the projected quantity. Confirming advances one week and records the result in the ledger.
+
 ## Starting era and production methods in free play
 
 Choose a starting era from 1 to 4 before starting either free world. Era 1 is the default. Continue uses the saved era and scenarios stay in Era 1. The engine reads the opening supply for the selected era from the world's configuration. Later changes of method do not issue money.
 
-With Change method, the route list now has 53 entries and the command log has 40. The native invalid-selection test covers 47 commands. It excludes road waiting, purchase cancellation and nine bank-specific commands.
+The native test for invalid selections checks that rejection leaves the game unchanged. It covers the commands in the evidence table plus mining rights, subscription rights, hoard trades, planned journeys, walking and discarding cargo. It excludes road waiting, purchase cancellation and nine bank commands.
 
 ## Company, facilities and warehouses
 
@@ -62,11 +72,15 @@ Press Escape to cancel a preview. In free play, a cargo transfer takes effect im
 
 Open 업무·금융 to browse consignments, guild services, banking, land and ships, licences, policy, auctions, disclosures, bonds, stocks and short positions. Select a category, command and local target. Targets are paged in groups of five. The accounts page separates currencies, deposits, loans, bills, securities, licences and consigned inventory. Options depend on the location, assets and current engine rules.
 
+Under **Services → Bonds and shares**, open **Securities market releases** and select a market and a company. The listing shows the seat, state, disclosed owners, price, shares held and bond exposure. In free play, eligible joint-stock companies offer buy and sell controls. The preview separates expected cash movements by currency. Households may buy only part of a sale. The ledger shows the amount requested and positions before and after weekly settlement.
+
 When more than five listings are eligible, enter the facility or fleet number and press Enter to select the listing. A buy preview shows the quote currency, local debit and projected cash if the order can be isolated. A facility sale reports the actual company and household fills. The ledger marks holdings at order entry. For fleet sales and short positions the weekly change may include effects of settlement.
 
 The session resolves a selection against its own versioned list. The preview validates the command without advancing time. Free-play consignments and withdrawals from consignment take effect immediately. Other counter orders advance one week. The client checks the command event before replacing the live snapshot. A displayed price is indicative. Current trading and settlement timing still follows the existing engine. The ledger shows submitted terms, available event details and cash after weekly processing. A submitted bid or lobbying payment does not guarantee the outcome.
 
-The M2 source audit covers 52 commands. At a settlement the general service catalog lists 30 actions in free play and 27 in scenarios, including actions whose conditions are unmet. Run `node smoke.cjs target/debug/fes-v44-shell.exe services` to compare all the free-play service controls with the catalog and restart after consignment. The bank test supplies the required location and funds.
+The M2 source audit covers 52 commands. The base service catalog lists 30 actions in free play and 27 in scenarios. Eligible companies add share orders. Run `node smoke.cjs target/debug/fes-v44-shell.exe services` to compare all the free-play service controls with the catalog and restart after consignment. The bank test supplies the required location and funds.
+
+Run `node community-live.cjs` to check territory, public records, guild filtering, share orders and ledger restoration. The test gives a temporary profile a listed company and funds.
 
 ## Phase 5 scenarios
 

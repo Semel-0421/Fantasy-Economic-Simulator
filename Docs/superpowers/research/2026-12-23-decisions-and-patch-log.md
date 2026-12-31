@@ -956,6 +956,10 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Lead]** Show realized fills, receipt currency and destination, collateral, auction outcomes, road costs and warehouse settlements. The library provides published foreign and regional figures. Keep unpublished amounts distinct from zero and retain the free-play disclosure adjustment lock.
 - **[Measured]** Two walks in week 27 left 66.8% both before and after reload. Week 28 restored 100%. From the same large-map save, land travel took one week and sea travel took two after confirming departure.
 
+### 2026-12-31 · V44 open requests on the road, repaired
+
+- **[Lead]** `1cb0fbbe` had brought back one line and one check from before `ebfedbaa`, so the request board hid nearby requests while travelling. Joined at `c19a8eb6` after [Gemini review #167](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/167) and the engine checks. The board is readable in transit again and acceptance requires a settlement.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

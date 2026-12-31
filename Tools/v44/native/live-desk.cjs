@@ -9,6 +9,9 @@ const assert = require('node:assert/strict')
 const {chromium} = require('playwright-core')
 
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp'}
+// How long one action may take (ms). Test builds check their books every week, so the large world and the
+// chapters may need more. Preparing a new world gets 40 times as long.
+const patience = Number(process.env.V44_LIVE_TIMEOUT)||15000
 
 class Bridge {
   static async start(env={},dir=fs.mkdtempSync(path.join(os.tmpdir(),'v44-live-'))){
@@ -17,7 +20,6 @@ class Bridge {
     bridge.log = []
     bridge.waiting = []
     // The five-continent world is slow in a debug build. V44_LIVE_PROFILE=release speeds it up.
-    // Test builds check their books every week, so its weeks may also need a longer V44_LIVE_TIMEOUT (ms).
     const profile = process.env.V44_LIVE_PROFILE==='release'?['--release']:[]
     bridge.proc = spawn('cargo',['test','--locked',...profile,'bridge_tests::serve','--','--ignored','--nocapture'],
       {cwd:__dirname,env:{...process.env,V44_BRIDGE_DIR:dir,...env},stdio:['ignore','pipe','pipe']})
@@ -62,7 +64,7 @@ class Desk {
     desk.bridge = bridge
     desk.browser = await chromium.launch({executablePath:process.env.V44_CHROMIUM})
     const page = desk.page = await desk.browser.newPage({viewport:size})
-    page.setDefaultTimeout(Number(process.env.V44_LIVE_TIMEOUT)||15000)
+    page.setDefaultTimeout(patience)
     desk.errors = []
     page.on('pageerror',error=>desk.errors.push(error.message))
     page.on('console',m=>{if(m.type()==='error')desk.errors.push(m.text().slice(0,200))})
@@ -92,7 +94,7 @@ class Desk {
   dialog(){ return this.page.locator('#stage dialog[open]') }
   async begin(id){
     await this.page.click('#'+id)
-    await this.page.waitForSelector('#ledger',{timeout:600000})
+    await this.page.waitForSelector('#ledger',{timeout:40*patience})
     await this.idle()
   }
   // A staged save goes through the same load button as any other.
@@ -138,4 +140,4 @@ class Desk {
   }
   async close(){ await this.browser.close() }
 }
-module.exports = {Bridge,Desk}
+module.exports = {Bridge,Desk,patience}

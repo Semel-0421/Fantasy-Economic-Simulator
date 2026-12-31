@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const {Bridge,Desk} = require('./live-desk.cjs')
+const {Bridge,Desk,patience} = require('./live-desk.cjs')
 const {Trial} = require('./commands-live.cjs')
 const {format:money} = require('./money.js')
 
@@ -238,7 +238,7 @@ class Chapter {
   async open(){
     await this.page.click('#stories')
     await this.page.click('[data-story="'+this.id+'"]')
-    await this.page.waitForSelector('.storyPages',{timeout:600000})
+    await this.page.waitForSelector('.storyPages',{timeout:40*patience})
     await this.page.evaluate(()=>document.fonts.ready.then(()=>{}))
     const fits=await this.page.locator('.storyPages>div').evaluateAll(panes=>
       panes.map(p=>p.scrollWidth<=p.clientWidth+1 && p.scrollHeight<=p.clientHeight+1))
@@ -311,7 +311,7 @@ class Chapter {
     await desk.title()
     await page.click('#stories')
     await page.click('#storyResume')
-    await page.waitForSelector('.storyPages',{timeout:600000})
+    await page.waitForSelector('.storyPages',{timeout:40*patience})
     assert.deepEqual(await desk.view(),before)
   }
   async finish(weeks){
@@ -348,12 +348,16 @@ async function fit(desk,large){
   await trial.go(destination,{record:true})
   await trial.arrive()
   assert.equal((await desk.view()).node,destination)
+  // Buyers bid only for what they lack and can pay for, so a quiet market may need another week.
   let sale
-  for(const g of cargo){
-    const board = await atlas.rpc('tradeBoard',{good:g.good}).catch(()=>null)
-    if(board?.saleable>0){ sale=await trial.trade('sell',g.good,1,{bad:false}); break }
+  for(;;){
+    for(const g of cargo){
+      const board = sale?null:await atlas.rpc('tradeBoard',{good:g.good}).catch(()=>null)
+      if(board?.saleable>0) sale=await trial.trade('sell',g.good,1,{bad:false})
+    }
+    if((await desk.view()).week>=opening.week+4) break
+    await desk.nextWeek()
   }
-  while((await desk.view()).week<opening.week+4) await desk.nextWeek()
   await desk.keep()
   const before = await desk.view()
   const enter = async()=>{

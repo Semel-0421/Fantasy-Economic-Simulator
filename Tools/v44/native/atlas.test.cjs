@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 
-function atlasFixture(withLand,project){
+function atlasFixture(withLand,project,world={}){
   const element = {
     dataset:{},style:{},classList:{toggle(){}},insertAdjacentHTML(_,html){this.legend=html},
     addEventListener(type,callback){if(type==='pointerover')this.pointerover=callback},
@@ -21,7 +21,7 @@ function atlasFixture(withLand,project){
       width:400,height:300,period:0,canvas:{},boundaries:{},seed:'fixture',
       points:new Map(view.atlas.nodes.map(n=>[n.id,{...n,x:100+n.id*20,y:100}])),
       tilePoint:project??(withLand?tile=>Number.isInteger(tile)?{x:100+tile*20,y:100}:null:null),
-      routePoint:withLand?([x,y])=>({x,y}):null
+      routePoint:withLand?([x,y])=>({x,y}):null,...world
     }),
     worldSegments:(a,b)=>[[a,b]],
     routeArt:()=>''
@@ -92,16 +92,73 @@ async function refreshesRoutes(withLand, failOnce=false){
   assert.deepEqual(calls,failOnce?['geography','atlasState','atlasState']:['geography','atlasState'])
 }
 
+async function voyageFrame(){
+  const nodes=[{id:0,name:'Start',kind:'city',x:500,y:380},{id:1,name:'Harbor',kind:'city',x:2600,y:970}]
+  const {atlas,stage,element}=atlasFixture(true,undefined,{width:3400,height:2200,points:new Map(nodes.map(n=>[n.id,n]))})
+  const routes=[{from:0,to:1,terrain:3,turns:4}]
+  const view={node:0,city:'Start',board:{},journey:{active:false},atlas:{nodes,routes}}
+  const frame=()=>element.style.transform.match(/-?[\d.]+/g).map(Number)
+  for(const path of [[],[[500,380],[1400,1720],[2600,970]]]){
+    atlas.reset()
+    view.journey={active:false}
+    await atlas.prepare(view,{rpc:async()=>({nodes,route_tiles:[path]})})
+    atlas.select(1)
+    atlas.map(view)
+    const preview=frame()
+    view.journey={active:true,destination:1,remaining:4,arrivalWeek:44,waitLimit:null}
+    atlas.map(view)
+    const [x,y,scale]=frame()
+    for(const p of [...nodes,...path.map(([x,y])=>({x,y}))]){
+      const left=x+p.x*scale,top=y+p.y*scale
+      assert(left>446 && left<1600 && top>0 && top<661,'both ports and the known route must fit above the map key')
+    }
+    assert.deepEqual(frame(),preview,'departure must not jump back to the origin')
+    view.journey.place={way:[90,91],tile:90}
+    atlas.map(view)
+    const [left,,factor]=frame()
+    assert(nodes.every(n=>left+n.x*factor>446 && left+n.x*factor<1600),'unpublished tile paths still have endpoints')
+    assert.doesNotMatch(stage.innerHTML,/road\d chosen/)
+    delete view.journey.place
+    atlas.map(view)
+    assert.equal(stage.innerHTML.includes('road3 chosen'),!!path.length,'never guess a missing sea route')
+    atlas.scale(.5)
+    atlas.map(view,'larger')
+    assert(frame()[2]>scale,'manual zoom remains available')
+    atlas.reset()
+    atlas.map(view,'locate')
+    assert.equal(frame()[2],1,'origin button returns to local detail')
+    view.journey={active:false}
+    const plans=[{edges:[0]}]
+    atlas.select(1,plans)
+    atlas.map(view)
+    atlas.scale(.5)
+    atlas.map(view,'larger')
+    const enlarged=frame()
+    atlas.updatePlans(view,plans,{destination:1,guards:true})
+    atlas.map(view,'guards')
+    assert.deepEqual(frame(),enlarged,'repricing the same leg keeps manual zoom')
+  }
+}
+
 async function transport(){
   const {atlas,stage}=atlasFixture(true)
   const nodes=[{id:0,name:'Start',kind:'city'},{id:1,name:'Ferry',kind:'village'},{id:2,name:'Port',kind:'city'}]
-  const routes=[{from:0,to:1,turns:3,terrain:2},{from:0,to:2,turns:2,terrain:3},{from:0,to:2,turns:1,terrain:0}]
+  const routes=[{from:0,to:1,turns:3,terrain:2},{from:0,to:2,turns:2,terrain:3},{from:0,to:2,turns:1,terrain:0},
+    {from:1,to:2,turns:3,terrain:3}]
   const view={node:0,city:'Start',board:{},journey:{active:false,localContinent:0},atlas:{nodes,routes}}
   const port={rpc:async()=>({nodes,nonDefaultRoutes:[1],route_tiles:routes.map(()=>[[100,100],[120,100]])})}
   await atlas.prepare(view,port)
   atlas.select(1)
   atlas.map(view)
-  assert.match(stage.innerHTML,/caravans\/boat\.png">\s*<span>Ferry/, 'a river crossing uses a boat')
+  assert.match(stage.innerHTML,/scenes\/river-barge\.png">\s*<span>Ferry/, 'preview the barge used at the crossing')
+  atlas.select(1,[{edges:[0],nextCost:'200',cost:'200'}])
+  atlas.map(view)
+  assert.match(stage.innerHTML,/Start → Ferry/)
+  assert.doesNotMatch(stage.innerHTML,/남은 전체/,'a one-leg quote already displays its full cost')
+  assert.match(stage.innerHTML,/1구간 · 3주 · 200/)
+  atlas.select(2,[{edges:[0,3]}])
+  atlas.map(view)
+  assert.match(stage.innerHTML,/river-barge\.png"[\s\S]*caravans\/boat\.png"/,'later legs have no confirmed ship yet')
   atlas.select(2,[{edges:[2]}])
   atlas.map(view)
   assert.match(stage.innerHTML,/road0 chosen/)
@@ -112,7 +169,7 @@ async function transport(){
   await atlas.follow(view,port,true)
   atlas.map(view)
   assert.equal(atlas.travelLeg(view),routes[2],'restore the executable leg even if the sea edge is listed first')
-  assert.match(stage.innerHTML,/caravans\/cart\.png">\s*<span>Port/)
+  assert.match(stage.innerHTML,/scenes\/covered-cart\.png">\s*<span>Port/)
   atlas.clearTrip()
   view.journey={active:true,destination:1,remaining:2}
   atlas.map(view)
@@ -284,6 +341,7 @@ function roadMasks(){
   try{await marksCurrentSettlement()}catch(error){failed++;console.error(error.stack)}
   try{
     await transport()
+    await voyageFrame()
     await refreshesRoutes(true)
     await refreshesRoutes(false)
     await refreshesRoutes(false,true)

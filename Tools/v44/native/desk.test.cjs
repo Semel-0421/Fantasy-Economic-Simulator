@@ -91,7 +91,7 @@ async function test(){
           if(payload.kind==='ChangeMethod')return {...payload,cost:'4020',before:'5000',balance:'980',nextChangeWeek:157}
           return {...payload,cost:'0',balance:'100'}
         }
-        if(op==='previewTravel') return {to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
+        if(op==='previewTravel') return {to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:window.blockTrip?1:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
         if(op==='previewTake') return {...requests[payload.request],qty:payload.qty,bond:'2'}
         const {good,qty} = payload
         const selling=payload.side==='sell'
@@ -683,12 +683,15 @@ async function test(){
     assert.doesNotMatch(await page.innerText('dialog'),/조우 확률|undefined|NaN/)
     await checkLayout()
     await page.keyboard.press('Escape')
-    await page.evaluate(()=>{window.blockTrip=true})
+    await page.evaluate(()=>{window.blockTrip=true;window.testView.journey.wallets.push(0)})
     await page.click('#depart')
     await page.waitForSelector('#travel:disabled')
     assert.match(await page.innerText('dialog'),/부족/)
+    assert(await page.locator('dialog').evaluate(d=>d.scrollHeight<=d.clientHeight+1),
+      'Keep the two-currency fare and refusal in one view')
     await checkLayout()
     await page.keyboard.press('Escape')
+    await page.evaluate(()=>window.testView.journey.wallets.pop())
     assert.equal(await page.evaluate(()=>document.activeElement.id),'depart')
     await page.keyboard.press('Escape')
     // Accepted in week 1, a two-week leg delivers in week 4. A further one-week leg delivers in week 6.
@@ -860,7 +863,23 @@ async function test(){
     assert.equal(await page.inputValue('#listSearch'),'')
     assert.equal((await heads())[1],'ascending')
     assert.deepEqual(await listed(),[3])
+    assert.equal(await page.innerText('#sort0'),'현지 취급품')
+    const savedCart=await page.evaluate(()=>{
+      const {goods,holdings}=window.testView
+      goods[3].holding=0
+      const cart=holdings.cart
+      holdings.cart=[{good:50,name:'원목',qty:'1'}]
+      return cart
+    })
+    await page.click('#sellMode')
+    assert.equal(await page.innerText('.goodsList'),'이 장터는 수레에 실린 상품을 취급하지 않습니다.')
+    assert.equal(await page.locator('#preview').count(),0)
+    await page.evaluate(()=>{window.testView.holdings.cart=[]})
+    await page.click('#sellMode')
+    assert.equal(await page.innerText('.goodsList'),'수레에 보유한 상품이 없습니다.')
+    await page.evaluate(cart=>{window.testView.holdings.cart=cart;window.testView.goods[3].holding=4},savedCart)
     await page.click('#buyMode')
+    assert.equal(await page.innerText('#sort0'),'상품')
     await open()
     assert.deepEqual(await heads(),Array(4).fill('none'))
     await terms(1)

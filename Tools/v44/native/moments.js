@@ -232,12 +232,11 @@ function createMoments({root,byId,number,safe,chime}){
     else source.addEventListener('load',paint,{once:true})
   }
   // Move inside one illustration. The edges of these paintings never need to tile.
-  function trip({name,terrain,ownShip,week,first,from,to}){
+  function trip({name,terrain,boat,week,first,from,to}){
     const length=first?feel.firstTrip:feel.trip
     const waiting=from===to
-    const boat=terrain===2?'river-barge':terrain===3?(ownShip?'merchant-sail':'coastal-sail'):''
     const view=scene('trip',`<i class="far"></i>
-      <div class="ride">${boat?`<img alt="" src="assets/scenes/${boat}.png">`:wagon(waiting)+'<span class="draft"></span>'}<i></i></div>
+      <div class="ride">${boat?`<img alt="" src="${boat}">`:wagon(waiting)+'<span class="draft"></span>'}<i></i></div>
       <p><b>${waiting?'한 주 대기':'목적지'} · ${safe(name)}</b><small>${number(week)}주차</small></p>`)
     view.box.classList.add(terrain===2?'river':terrain===3?'sea':terrain===4?'trail':'land')
     view.box.classList.toggle('paused',waiting)
@@ -255,12 +254,12 @@ function createMoments({root,byId,number,safe,chime}){
     }
     return view
   }
-  async function arrive({name,week,first,backdrop}){
+  async function arrive({name,week,next,first,backdrop}){
     chime([[523,.12,0],[659,.12,.12],[784,.3,.24]])
     if(still())return
-    const view=scene('arrival',`<b>${safe(name)}</b><small>${week}주차 · 도착</small>`,backdrop)
+    const view=scene('arrival',`<b>${safe(name)}</b><small>${tripTiming(week,next)}</small>`,backdrop)
     await view.until(first?feel.firstArrival:feel.arrival)
     view.clear()
   }
-  return {still,stop,trade,wagon,trip,arrive,refuse:()=>chime([[196,.16,0],[147,.24,.14]])}
+  return {still,stop,trade,trip,arrive,refuse:()=>chime([[196,.16,0],[147,.24,.14]])}
 }

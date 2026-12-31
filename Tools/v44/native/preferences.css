@@ -99,9 +99,11 @@ body:not(.still) #desk #stage.greet > section.orderDesk:not(.cityPanel):not(#rou
 #desk .wagon {position:absolute;isolation:isolate}
 #desk .wagon img {display:block;width:100%;height:auto;image-rendering:auto}
 #desk .wagon.rolling {
-  background:linear-gradient(#74302c 0 74%,#321a28 74%) 40% 61%/60% 8% no-repeat
+  /* A painted axle avoids compiling a gradient on the first rolling frame. */
+  background:url(data:image/svg+xml,%3Csvg%20xmlns=%22http%3A%2F%2Fwww.w3.org/2000/svg%22%20width=%22230%22%20height=%2222%22%3E%3Cpath%20fill=%22%2374302c%22%20d=%22M0%200h230v22H0z%22/%3E%3Cpath%20fill=%22%23321a28%22%20d=%22M0%2016h230v6H0z%22/%3E%3C/svg%3E) 40% 61%/60% 8% no-repeat
 }
 #desk .wagon.rolling img {
+  will-change:transform;
   /* The moving cart is 384px wide. Cut out only the space between each hub and rim. */
   clip-path:path(evenodd,"M0 0H384V271H0Z M59 192a39 39 0 1 0 78 0a39 39 0 1 0 -78 0Z M86 192a12 12 0 1 0 24 0a12 12 0 1 0 -24 0Z M217 197a30.5 30.5 0 1 0 61 0a30.5 30.5 0 1 0 -61 0Z M238 197a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0Z")
 }
@@ -118,17 +120,16 @@ body:not(.still) #desk #stage.greet > section.orderDesk:not(.cityPanel):not(#rou
   background:#180d1ec9;color:#fff2ce;text-shadow:2px 3px #2a1527;cursor:progress
 }
 #desk #loading:is(.harbor,.returning) {
-  justify-content:flex-start;padding-top:752px;image-rendering:auto;
-  background:linear-gradient(transparent 64%,#27142a80 78%,#241226f2 97%),var(--scene) center/cover #291829
+  justify-content:flex-start;padding-top:752px;image-rendering:auto;overflow:hidden;
+  background:linear-gradient(transparent 64%,#27142a80 78%,#241226f2 97%),var(--scene) #291829
 }
-#desk #loading.harbor {--scene:url(assets/scenes/cart-pixel.png)}
-#desk #loading.returning {--scene:url(assets/scenes/varn-pasture.png)}
-#desk #loading .wagon {left:calc(50% - 168px);bottom:176px;width:336px}
-#desk #loading .wagon::before,#desk #trip .ride::before {
+/* Prepare the road under the new game's opaque painting. */
+#desk #loading.harbor {--scene:url(assets/scenes/cart-pixel.png) center/cover,url(assets/scenes/trade-road.webp) center 75%/cover}
+#desk #loading.returning {--scene:url(assets/scenes/ledger-pixel.png) center/cover}
+#desk #trip .ride::before {
   content:"";position:absolute;left:0;width:96%;height:30px;bottom:-16px;z-index:-1;
   background:radial-gradient(ellipse,#412330bf 12%,transparent 70%)
 }
-#desk #loading .wagon::before {bottom:10px}
 #desk #loading b {display:flex;align-items:center;gap:26px;font-size:38px;line-height:1.2}
 #desk #loading small:empty {display:none}
 #desk #loading small {color:#ffdf9b;font-size:24px;line-height:1.2}
@@ -165,12 +166,23 @@ html[lang=en] #desk #routeBook .legs p {font-size:20px;letter-spacing:-.5px;gap:
 #desk #trip,#desk #arrival {position:absolute;inset:0;z-index:20;overflow:hidden;color:#fff2ce;text-shadow:2px 3px #2a1527;cursor:pointer;image-rendering:auto}
 #desk #trip {
   --strides:6;--scroll:192;--travel:422;--beat:calc(var(--leg) * var(--strides) * 1turn);
-  --scene:url(assets/scenes/trade-road.webp);background:#382639
+  background:#382639
 }
-#desk #trip.trail {--scene:url(assets/scenes/stone-trail.webp)}
-#desk #trip.river {--scene:url(assets/scenes/river-bank.webp)}
-#desk #trip.sea {--scene:url(assets/scenes/open-sea.webp)}
-#desk #trip .far {position:absolute;top:0;left:0;width:1792px;height:100%;background:var(--scene) center 75%/cover no-repeat;translate:calc(-1px * var(--scroll) * var(--leg))}
+#desk #loading:is(.harbor,.returning)::before,#desk #trip .far {
+  position:absolute;top:0;left:0;width:1792px;height:100%;background:center 75%/cover no-repeat
+}
+/* Fixed URLs let WebView2 move the scenery without repainting it on every change of --leg. */
+#desk #trip.land .far {background-image:url(assets/scenes/trade-road.webp)}
+#desk #trip.trail .far {background-image:url(assets/scenes/stone-trail.webp)}
+#desk #trip.river .far {background-image:url(assets/scenes/river-bank.webp)}
+/* Keep the sea behind the opaque play area even on a long inland trip. */
+body[data-scene]:not([data-scene=start]) #desk,
+#desk #loading:is(.harbor,.returning)::before,#desk #trip.sea .far {background-image:url(assets/scenes/open-sea.webp)}
+#desk:has(#routeBook .legs img[src$="/river-barge.png"]) {
+  background-image:url(assets/scenes/river-bank.webp),url(assets/scenes/open-sea.webp)
+}
+#desk #loading:is(.harbor,.returning)::before {content:"";z-index:-2;mask-image:linear-gradient(transparent 70%,#000);opacity:.35}
+#desk #trip .far {translate:calc(-1px * var(--scroll) * var(--leg))}
 #desk #trip .ride {position:absolute;left:396px;bottom:208px;width:384px;translate:calc(1px * var(--travel) * var(--leg));isolation:isolate}
 #desk #trip:is(.land,.trail) .ride {left:272px}
 #desk #trip .wagon {width:100%;bottom:-29px}
@@ -199,16 +211,21 @@ html[lang=en] #desk #routeBook .legs p {font-size:20px;letter-spacing:-.5px;gap:
   position:absolute;bottom:-23px;width:100%;height:auto;image-rendering:auto;transform-origin:50% 92%;
   transform:translateY(calc(var(--rise) * var(--swell))) rotate(var(--roll))
 }
+#desk #trip:is(.river,.sea) .far,#desk #trip:is(.river,.sea) .ride>img {will-change:transform}
 #desk #trip.sea .ride {width:432px;bottom:228px;--rise:4px;--pitch:.95deg}
 #desk #trip.sea .ride:has(img[src$="merchant-sail.png"]) {--rise:3px;--pitch:.6deg}
 #desk #trip.sea .ride img {bottom:-13px}
 #desk #trip.sea .ride img[src$="merchant-sail.png"] {bottom:-8px}
 #desk #trip:is(.river,.sea) .ride::before {background:radial-gradient(ellipse,#092951cc 28%,transparent 70%);width:106%;left:-3%;height:24px;bottom:-13px}
+#desk #loading:is(.harbor,.returning)::after,#desk #trip:is(.river,.sea) .ride i {
+  position:absolute;height:48px;background:url(assets/scenes/bow-foam.png) center/100% auto no-repeat;
+  will-change:transform;transform-origin:62% 50%
+}
+#desk #loading:is(.harbor,.returning)::after {
+  content:"";z-index:-1;left:50%;bottom:17px;width:458px;opacity:.58;transform:translateX(-50%) rotate(.42deg)
+}
 #desk #trip:is(.river,.sea) .ride i {
-  position:absolute;left:-12%;bottom:-19px;width:106%;height:48px;
-  background:url(assets/scenes/bow-foam.png) center/100% auto no-repeat;
-  will-change:transform;
-  opacity:calc(.88 + .12 * var(--swell));transform-origin:62% 50%;
+  left:-12%;bottom:-19px;width:106%;opacity:calc(.88 + .12 * var(--swell));
   transform:translate(calc(-4px - 5px * cos(var(--beat))),calc(var(--rise) * var(--swell) * .65)) rotate(calc(.7 * var(--roll))) scaleX(calc(1 + .02 * var(--swell)))
 }
 #desk #trip.sea .ride i {left:-16%}
@@ -216,8 +233,9 @@ html[lang=en] #desk #routeBook .legs p {font-size:20px;letter-spacing:-.5px;gap:
 #desk #trip.paused .ride img {transform:none}
 #desk #trip.paused:is(.river,.sea) .ride i {display:block;transform:none;animation:ripple .7s ease-in-out infinite alternate;clip-path:inset(30% 7% 25% 12%)}
 @keyframes ripple {from{opacity:.32}to{opacity:.86}}
+/* Composite the static caption separately from the scrolling landscape. */
 #desk #trip p {
-  position:absolute;left:0;right:0;bottom:0;margin:0;padding:72px 20px 30px;display:flex;flex-direction:column;
+  will-change:transform;position:absolute;left:0;right:0;bottom:0;margin:0;padding:72px 20px 30px;display:flex;flex-direction:column;
   align-items:center;gap:8px;font-size:38px;background:linear-gradient(transparent,#27142acd 43%,#241226f5)
 }
 #desk #trip small {font-size:26px;color:#ffe6b0}

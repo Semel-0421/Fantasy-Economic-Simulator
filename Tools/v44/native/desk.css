@@ -62,7 +62,11 @@
 #desk hr {margin:26px 0;border:1px solid #b67c4f}
 #desk dl {display:grid;grid-template-columns:1fr 1fr;margin:0 0 16px;line-height:1.45}
 #desk dd {margin:0;text-align:right}
-#desk dialog.paper {width:610px;height:fit-content;max-height:96vh;color:#452435;font:22px pixel;overflow:auto}
+#desk dialog.paper {
+  width:610px;height:fit-content;max-height:96vh;color:#452435;font:22px pixel;overflow:auto;
+  /* Avoid filtering the entire dialog on first paint. */
+  filter:none;box-shadow:0 6px #31162970
+}
 #desk dialog::backdrop {background:#1b0b1ac4}
 #desk .bookDesk {grid-column:1/-1;min-height:0;overflow:auto}
 #desk table {border-collapse:collapse;width:100%;text-align:right}
@@ -346,7 +350,8 @@
 #desk dialog:has(#business) h3 {word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
 #desk dialog:has(#travel) {width:min(720px,94vw)}
 html[lang=en] #desk dialog:has(#travel) {width:min(820px,94vw)}
-#desk dialog:has(#travel) dl {grid-template-columns:auto 1fr;font-size:20px;margin-bottom:8px}
+#desk dialog:has(#travel) dl {grid-template-columns:auto 1fr;font-size:20px;line-height:1.25;margin-bottom:8px}
+#desk dialog:has(#travel) p {margin-block:8px;text-wrap:balance}
 #desk #stage[data-view=board] .orderDesk {font-size:21px}
 #desk #stage[data-view=board] .orderDesk dl {grid-template-columns:1fr 1.7fr}
 #desk #stage[data-view=company] {

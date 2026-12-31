@@ -44,6 +44,14 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     return choices.findIndex(p=>samePath(p.edges,edges))
   }
   const water=edge=>edge.terrain===2 || edge.terrain===3
+  // Use the same ship for the quote and the journey.
+  function vessel(v,terrain){
+    if(terrain===2)return 'assets/scenes/river-barge.png'
+    if(terrain!==3)return ''
+    // A ship waiting at the far port does not cancel a fare already paid.
+    const own=v.journey.shipAtPort && (!v.journey.active || v.ledger.findLast(r=>r.action==='travel')?.passage===0)
+    return own?'assets/scenes/merchant-sail.png':'assets/scenes/coastal-sail.png'
+  }
   // Restore the same connection the engine quotes for each pair of saved stops.
   const routeAllowed=(edge,story,index)=>!(story && water(edge)) && !geography?.nonDefaultRoutes?.includes(index)
   const directEdge=(v,from,to)=>v.atlas.routes.findIndex((r,i)=>r.from===from && r.to===to && routeAllowed(r,v.story,i))
@@ -328,7 +336,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const chosen=new Set(tradeLegs)
     const reverse=new Set(tradeLegs.map(r=>link(r.to,r.from,r.terrain)))
     const ports=new Set([...atlas.routes.filter(r=>r.terrain===3).flatMap(r=>[r.from,r.to]),...(geography?.nodes??[]).filter(n=>n.port).map(n=>n.id)])
-    const lines=[],highlight=[]
+    const lines=[],highlight=[],course=[]
     let pathMissing=false
     function drawRoute(chain,terrain,active,paired){
       const segments=chain.slice(1).flatMap((b,i)=>world?worldSegments(chain[i],b,world.period):[[chain[i],b]])
@@ -353,6 +361,11 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       const from=points.get(r.from),to=points.get(r.to)
       const path=geography?.route_tiles?.[index]
       const route=world?.routePoint && path?.map(world.routePoint)
+      // Frame the booked leg even when the engine withholds its tile path.
+      if(active && (!moving || !way && r===legs[0])){
+        course.push(from,to)
+        for(const p of route??[])course.push(p)
+      }
       if(!path?.length && (geography?.map_tiles || path && (r.terrain===2 || r.terrain===3))){
         if(active)pathMissing=true
         continue
@@ -363,8 +376,13 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     }
     const mapped=way && way[0]===points.get(node)?.tile &&
       way.at(-1)===points.get(view.journey.destination)?.tile && walkPoints(world,way).length>1
-    if(mapped)drawRoute(way.map(world.tilePoint),0,true,false)
-    else if(way)pathMissing=true
+    if(mapped){
+      for(const index of way)course.push(world.tilePoint(index))
+      drawRoute(course,0,true,false)
+    }else if(way){
+      pathMissing=true
+      if(points.has(node) && points.has(view.journey.destination))course.push(points.get(node),points.get(view.journey.destination))
+    }
     lines.push(...highlight)
     const width=world?.width??1600,height=world?.height??745
     const currentTile=world?.tilePoint?.(playerPlace?.tile)
@@ -384,11 +402,13 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       limit==='week_spent'?'이번 주에는 이미 이동 또는 대기를 선택했습니다.':
       limit==='scenario_unsupported'?'시나리오에서는 대기할 수 없습니다.':''
     const fees=new Map()
-    const steps=tradeLegs.map(l=>{
+    const steps=tradeLegs.map((l,i)=>{
       const fee=geography?.baseFees?.[atlas.routes.indexOf(l)]
       const currency=geography?.nodes[l.from]?.continent
       if(!moving && fee!=null)fees.set(currency,(fees.get(currency)??0n)+BigInt(fee))
-      return `<p><img alt="" src="assets/map/caravans/${water(l)?'boat':'cart'}.png">
+      const image=!way && i===0 ? vessel(view,l.terrain)||'assets/scenes/covered-cart.png'
+        : 'assets/map/caravans/'+(water(l)?'boat':'cart')+'.png'
+      return `<p><img alt="" src="${image}">
         <span>${place(all.get(l.to).name)}</span><b>${['도로','산길','강','바다',window.english?'Trail':'오솔길'][l.terrain]} · ${l.turns}주
         ${moving||fee==null?'':'<br>기본 '+money(fee)}</b></p>`
     })
@@ -404,6 +424,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
         (mapped?distance:'타일 경로 미공개')+'</b></span></p>')
     }
     const selectedPlan=plans[criterion]
+    const oneFare=!moving && !following && legs.length===1 && selectedPlan?.cost!=null && selectedPlan.cost===selectedPlan.nextCost
     const comparison=plans.map((plan,i)=>{
       if(plan.cost==null)return ''
       if(matching(plans,plan.edges)!==i)return ''
@@ -419,21 +440,21 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       </div><div class="tripControls">${button('closeRoute','장부 닫기')}</div></aside>`:selected?`<aside id="routeBook" class="paper">
       <div class="routeBody" tabindex="0" role="region" aria-label="이동 경로">
       <h2>${icon('compass')} 이동 경로</h2>
-      <p>${arrival&&following?arrival:'출발'} · ${place(view.city)}</p><h3>최종 목적지 · ${place(selected.name)}</h3>
-      ${next?`<div class="nextStop" role="status" tabindex="-1" id="nextStop">${moving?'이동 중':following?'다음 구간':'첫 구간'} → ${next}
-        ${moving?'':selectedPlan?.nextCost!=null?'<br><span>다음 '+money(selectedPlan.nextCost)+'</span><span>남은 전체 '+money(selectedPlan.cost)+'</span>':' · 예상액 미확인'}</div>`:''}
+      ${oneFare?'':`<p>${arrival&&following?arrival:'출발'} · ${place(view.city)}</p><h3>최종 목적지 · ${place(selected.name)}</h3>`}
+      ${next?`<div class="nextStop" role="status" tabindex="-1" id="nextStop">${oneFare?place(view.city):moving?'이동 중':following?'다음 구간':'첫 구간'} → ${next}
+        ${moving||oneFare?'':selectedPlan?.nextCost!=null?'<br><span>다음 '+money(selectedPlan.nextCost)+'</span><span>남은 전체 '+money(selectedPlan.cost)+'</span>':' · 예상액 미확인'}</div>`:''}
       <div class="siteLinks">${infoButton(selected.id)} ${prices}</div>
       ${!moving?`<div class="tripOptions"><label><input type="checkbox" id="guards" ${guards?'checked':''}> 호위</label><label><input type="checkbox" id="insurance" ${insurance?'checked':''}> 보험</label></div>`:''}
-      ${legs.length&&!moving?`<div class="routeChoices" role="group" aria-label="경로 비교">${comparison || (following?'기존 경로 유지 · 비용 재조회 필요':'경로 비교 불가 · 최소 구간 표시 중')}</div>
-        <p class="routeSummary">${comparison?wallet(view,view.journey.localContinent)+' 환산 · 현재 화물·선박·환율 기준':legs.length+'구간 · '+legs.reduce((sum,l)=>sum+l.turns,0)+'주'}
-        ${totals.length?'<br>기본 운임 · '+totals.join(' / '):''}</p>`:''}
+      ${legs.length&&!moving?`<div class="routeChoices" role="group" aria-label="경로 비교">${comparison || (following?'기존 경로 유지 · 비용 재조회 필요':'경로 비교 불가 · 최소 구간 표시 중')}</div>`:''}
       <div class="legs" tabindex="0" role="region" aria-label="이동 구간">${steps.join('')||'경로 없음'}</div>
+      ${legs.length&&!moving?`<p class="routeSummary">${comparison?wallet(view,view.journey.localContinent)+' 환산 · 현재 화물·선박·환율 기준':legs.length+'구간 · '+legs.reduce((sum,l)=>sum+l.turns,0)+'주'}
+        ${totals.length && !(oneFare && fees.has(view.journey.localContinent))?'<br>기본 운임 · '+totals.join(' / '):''}</p>`:''}
       ${moving?`<p>이동 중 · ${view.journey.remaining}주 남음</p>
-      <p>${view.journey.arrivalWeek}주차 처리 후 도착</p>
+      <p>${tripTiming(view.journey.arrivalWeek)}</p>
       <div class="tripControls">${button('continueTrip','한 주 이동')}${button('waitRoad','한 주 대기',limit!==null)}</div>
       ${waitReason?'<p>'+waitReason+'</p>':''}
       ${mapped?'<canvas id="confirmedPath" width="340" height="190" aria-hidden="true"></canvas>':''}</div>`:
-      `<p>${legs.length?'뱃삯·통행료·선택 비용 포함 · 한 구간씩 출발합니다.':''}</p>
+      `<p>${oneFare?'뱃삯·통행료·선택 비용 포함':legs.length?'뱃삯·통행료·선택 비용 포함 · 한 구간씩 출발합니다.':''}</p>
       </div>
       <div class="tripControls">
         ${following&&guards===itinerary.guards&&insurance===itinerary.insurance?
@@ -576,7 +597,22 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     const left=446
     const viewport=world?745-(stage.querySelector('.mapKey')?.offsetHeight||84):745
     const fit=Math.min((1600-left)/width,viewport/height)
-    const scale=world?Math.max(fit,zoom):zoom*0.72
+    const zooming=focus==='larger' || focus==='smaller'
+    const manual=!!world && !!camera && (zooming ||
+      camera.manual && camera.destination===destination && samePath(legs,camera.legs))
+    let scale=world?Math.max(fit,manual && !zooming?camera.scale:zoom):zoom*0.72
+    let frame
+    if(world && !manual && focus!=='locate' && course.length){
+      let west=width,east=0,north=height,south=0
+      for(const p of course){
+        west=Math.min(west,p.x)
+        east=Math.max(east,p.x)
+        north=Math.min(north,p.y)
+        south=Math.max(south,p.y)
+      }
+      scale=Math.max(fit,Math.min(scale,(1600-left-144)/Math.max(1,east-west),(viewport-124)/Math.max(1,south-north)))
+      frame={x:(west+east)/2,y:(north+south)/2}
+    }
     const draggable=world?scale>fit:zoom>1
     chart.classList.toggle('overview',!!world && scale<0.7)
     let x,y,drag
@@ -586,12 +622,12 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
       x=min>=max?(min+max)/2:Math.max(min,Math.min(max,dx))
       y=bottom>=0?bottom/2:Math.max(bottom,Math.min(0,dy))
       chart.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')'
-      camera={x:((1600+left)/2-x)/scale,y:(viewport/2-y)/scale}
+      camera={x:((1600+left)/2-x)/scale,y:(viewport/2-y)/scale,scale,destination,legs,manual:manual||!!drag}
     }
     const position=p=>pan((1600+left)/2-p.x*scale,viewport/2-p.y*scale)
     const centre=world?(!moving?points.get(destination):null)??currentTile??points.get(node):
       points.get(local?node:(moving?view.journey.destination:destination))??points.get(node)
-    position(restore?.camera??(world && camera && ['larger','smaller'].includes(focus)?camera:centre))
+    position(restore?.camera??(manual?camera:frame??centre))
     // Moving the map under a mouse press would lose the click.
     let pressed=Boolean(restore)
     chart.addEventListener('pointerdown',()=>{pressed=true;setTimeout(()=>{pressed=false})})
@@ -710,9 +746,12 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     reset(){camera=null;browsing=null;select(null);for(const k in filters)filters[k]='';zoom=1;directory=0;query='';resultPage=ringPage=0},
 
 
-    travelLeg,
+    travelLeg,vessel,
     firstLeg(view){return path(view)[0]?.to},
-    scale(delta){zoom=Math.max(world?0:1,Math.min(2,zoom+delta))},
+    scale(delta){
+      const current=world && camera?camera.scale:zoom
+      zoom=Math.max(world?0:1,Math.min(2,current+delta))
+    },
     page(delta){directory+=delta}
   }
 }

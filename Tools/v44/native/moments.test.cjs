@@ -212,11 +212,21 @@ async function test(){
     assert.equal(now.delta,'-6 실버','the figure beside it is the trade alone')
     await page.close()
   }
-  async function depart(page,to){
+  async function depart(page,to,vehicle){
     if(!await page.isVisible('#site'+to))await page.click('#map')
     await page.evaluate(to=>document.querySelector('[data-node="'+to+'"]').click(),to)
     await page.click('#depart')
     await page.waitForSelector('#travel')
+    assert.equal(await page.locator('dialog:has(#travel)').evaluate(el=>getComputedStyle(el).filter),'none')
+    if(vehicle){
+      // WebView2 repaints an inherited scene URL on every change of --leg.
+      await page.addStyleTag({content:'#trip .far {--scene:none}'})
+      const icon=page.locator('#routeBook .legs img').first()
+      assert.equal(await icon.getAttribute('src'),'assets/scenes/'+vehicle)
+      assert.equal(await page.locator('#desk').evaluate(el=>getComputedStyle(el).backgroundImage.includes('river-bank.webp')),vehicle==='river-barge.png')
+      assert.equal(await icon.evaluate(el=>getComputedStyle(el).imageRendering),'auto')
+      assert.equal(await page.locator('#trip').count(),0,'prepare the vehicle before the player accepts the fare')
+    }
     await page.evaluate(()=>watch())
     await page.click('#travel')
   }
@@ -228,7 +238,8 @@ async function test(){
   }
   async function journeys(){
     const page=await open()
-    await depart(page,1)
+    assert.match(await page.locator('#desk').evaluate(el=>getComputedStyle(el).backgroundImage),/open-sea\.webp/)
+    await depart(page,1,'covered-cart.png')
     await page.waitForSelector('#trip')
     assert.match(await page.innerText('#trip'),/목적지 · 항구/)
     const receipt=page.locator('#trip small').filter({hasText:'출발 비용'})
@@ -243,7 +254,9 @@ async function test(){
     assert.match(await page.locator('#trip .far').evaluate(el=>getComputedStyle(el).backgroundImage),/trade-road\.webp/)
     assert.match(await page.locator('#trip .ride img').getAttribute('src'),/covered-cart\.png$/)
     await page.locator('#trip .wagon').evaluate(async wagon=>{
-      if(getComputedStyle(wagon.querySelector('img')).clipPath==='none')throw Error('hidden spokes')
+      const paint=getComputedStyle(wagon.querySelector('img'))
+      if(paint.clipPath==='none'||paint.willChange!=='transform')throw Error('check the rolling wagon layer')
+      if(!getComputedStyle(wagon).backgroundImage.includes('image/svg+xml'))throw Error('check the painted axle')
       const spokes=new Image()
       spokes.src=getComputedStyle(wagon,'::before').backgroundImage.slice(5,-2)
       await spokes.decode()
@@ -289,11 +302,12 @@ async function test(){
     let took=await travelTime(page)
     assert(took>=2950&&took<4200,'first way '+took)
     assert.equal((await seen(page)).arrival,0,'setting out is no arrival')
+    assert.match(await page.innerText('#routeBook'),/2주차 말 도착 · 3주차부터 행동/)
     // The week that arrives: a short road, then the town.
     await week(page)
     await page.waitForSelector('#arrival')
     assert(!await page.isVisible('dialog'))
-    assert.equal(await page.innerText('#arrival'),'항구\n2주차 · 도착')
+    assert.equal(await page.innerText('#arrival'),'항구\n2주차 말 도착 · 3주차부터 행동')
     assert.equal(await page.evaluate(()=>sim.view.week),3)
     await page.waitForTimeout(700)
     await shot(page,'arrival')
@@ -360,19 +374,20 @@ async function test(){
   }
   async function crossing(){
     const page=await open({river:true})
-    await depart(page,2)
+    await depart(page,2,'river-barge.png')
     await page.waitForSelector('#trip')
     assert.equal(await page.locator('#trip.river').count(),1)
     assert.match(await page.locator('#trip .ride img').getAttribute('src'),/river-barge\.png$/)
     assert.equal(await page.locator('#trip .ride img').evaluate(el=>getComputedStyle(el).imageRendering),'auto')
     assert.match(await page.locator('#trip .far').evaluate(el=>getComputedStyle(el).backgroundImage),/river-bank\.webp/)
+    assert.equal(await page.locator('#trip p').evaluate(el=>getComputedStyle(el).willChange),'transform')
     assert.match(await page.locator('#trip .ride i').evaluate(el=>getComputedStyle(el).backgroundImage),/bow-foam\.png/)
     assert.equal(await page.locator('#trip .draft').count(),0)
     await checkWaves(page)
     await page.waitForTimeout(320)
     await page.keyboard.press('Space')
     await idle(page)
-    assert.match(await page.locator('#routeBook .legs img').first().getAttribute('src'),/boat\.png$/)
+    assert.match(await page.locator('#routeBook .legs img').first().getAttribute('src'),/river-barge\.png$/)
     await page.click('#waitRoad')
     await page.click('#wait')
     await page.waitForSelector('#trip')
@@ -406,8 +421,11 @@ async function test(){
       // A ship waiting at the destination still costs passage from this port.
       const page=await open({own})
       const ship=own?'merchant-sail.png':'coastal-sail.png'
-      await depart(page,2)
+      await page.waitForFunction(name=>performance.getEntriesByType('resource').some(e=>e.name.endsWith('/'+name)),ship)
+      await depart(page,2,ship)
       await page.waitForSelector('#trip.sea img[src$="'+ship+'"]')
+      const layers=page.locator('#trip.sea .far,#trip.sea .ride>img')
+      assert.deepEqual(await layers.evaluateAll(items=>items.map(el=>getComputedStyle(el).willChange)),['transform','transform'])
       await checkWaves(page)
       await page.waitForTimeout(490)
       if(own)await shot(page,'ship')

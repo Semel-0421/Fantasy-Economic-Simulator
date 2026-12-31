@@ -587,6 +587,16 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Closure: The general loss rule in DEC-120 stays off. X1 separately selects obsolete or weak workshops after repeated losses. A workshop finishes its existing obligations before closing. Under X2 a closed plot can be bought for a new workshop, with the price going to its previous owner. This amends DEC-128 for every kind of closure. Changing the use of a surviving workshop still requires the bankruptcy takeover in DEC-125.
 - Evidence: Annual shares use active workshop counts and installed output at base prices. The price and real output series link across changes of base. The research report measures settlements in each currency. Adoption, cost recovery and timing remain balancing targets. The build does not change the approved values in response to a run.
 
+### DEC-162 Splendour and a voice in the national review
+- Date: 2026-12-31. See [Splendour and voice](../superpowers/specs/2026-12-27-splendour-and-voice-design.md) D21–D23 and the [build decisions](../superpowers/plans/2026-12-27-splendour-and-voice.md) S-a to S-r.
+- Houses, private owners and the rich of a place can spend more to catch a rival. The pace is bounded between 1,000 and 2,000 permille. The player can put goods on show. Consumed goods fade, lasting goods wear and treasure counts while held for show. A protected name increases the weight of eligible goods.
+- The last four quarters divide a national pool among those with a voice. The draft pool is 300 permille of influence before the pool and the king's weight. The public ladder shows last quarter's figure, annual share, rival and gap. Pace and zeal stay private. DEC-058 and DEC-127 are amended. The money rule stays separate.
+
+### DEC-163 The building race and weekly construction
+- Date: 2026-12-31. See [The building race](../superpowers/specs/2026-12-27-building-race-design.md) D24 and the [build decisions](../superpowers/plans/2026-12-27-building-race.md) K-a to K-v.
+- A house chooses works according to its disposition. A site buys materials and pays wages as it progresses. An idle site can be abandoned. Finished works add the fourth part of splendour at listed price, weighted by kind and condition. The state earns no splendour. Saving for a villa or castle follows the race after state aid.
+- Temples calm the place and keep a chest for relief within DEC-127. Walls protect tax receipts and add to discontent. A checkpoint can subject a watched entry to toll and licence checks. A building gives no direct change to interest, credit limits, debasement or issuance. Weights, prices, upkeep and thresholds remain draft values.
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).
@@ -803,6 +813,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-PRODUCTION, SYS-MARKETS, 02_Data_Formats
 
 ### DEC-127 The rich pay alms, spend with their wealth, and pay a tax on luxuries
+- Amended by DEC-162 and DEC-163. The fourfold cap applies to the wealth factor alone. The pace then scales the luxury share of High and Best demand. Within the weekly 2% limit, ordinary alms come first. A temple can receive at most the unused allowance, 5 permille of top-fifth holdings or the space in its chest, whichever is least.
 - Date: 2026-11-03
 - Decision: [Confirmed] DEC-115's 80% income share stays. Directions B and D of PROPOSAL_REDISTRIBUTION_2026-11-03 (removed 2026-11-09; see git history), and luxury purchases carry a tax. Alms: what the lower quintiles of a node cannot pay of their fifths of the week's necessities, its top quintile pays. Wealth: luxury demand grows with what the top quintile holds. Tax: what households pay beyond the week's necessities pays a share to the state. [Draft] Alms up to 2% of the top's holdings a week (`households.alms_permille`), taken from whoever holds money as the settlement does (DEC-115). Luxury demand +100% for each year of the node's income the top holds, at most four times (`households.luxury_wealth_permille`, `households.luxury_wealth_cap_permille`). The tax is 10% of what households pay beyond the week's deliverable necessities (`households.luxury_tax_permille`), to the nation's reserve, or the continent's international bank outside any nation; the traders get the rest.
 - Reason: the owner's choice. Every coin a node earns is split 80% to the top again, so only money sent to the lower quintiles directly reaches them; in the trial, villages were fed and population rose by 0.6 to 1.1M, while level 3 did not move as its markets lack goods.
@@ -1422,6 +1433,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Changed by: DEC-060 (groups other than state enterprises now oppose minting when prices rise)
 
 ### DEC-058 Policy influence: yearly weighted review
+- Amended by DEC-162. Splendour adds a fourth source of influence before the king’s weight is applied. The review stays yearly, weighted and one step at a time.
 - DEC-146 removes minting from policy review and lobbying.
 - Date: 2026-10-27
 - Decision: interest groups can move toll and specialty surcharge rates, which goods need licenses and

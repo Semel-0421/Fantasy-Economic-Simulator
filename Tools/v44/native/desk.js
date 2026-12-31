@@ -131,7 +131,8 @@
     columns:[['상품',r=>labelText(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
     row:(r,on)=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${on}" class="columns${soldOut(r)?' noTarget':''}">
       <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${window.v44Money.columns(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
-  const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas})
+  const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas,
+    openLadder:nation=>request('splendour',{nation})})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const moments=createMoments({root,byId,number,safe,chime:extras.chime})
   let hasLarge=false,hasStory=false,reportOrigin='map',reportFocus='insights'
@@ -494,6 +495,10 @@
         screen='research'
         root.inert=false
         render()
+      } else if(op==='splendour'){
+        reports.showLadder(await port.rpc(op,args))
+        root.inert=false
+        render()
       } else if(op==='macroReports'){
         reports.showMacro(await port.rpc(op),args?.charts)
         root.inert=false
@@ -814,6 +819,7 @@
     if(id==='research' && screen==='company' && !view.story){request('research');return}
     if(id==='insights'){if(screen!=='insights'){reportOrigin=screen;reportFocus=id}screen='insights';reports.reset();render();return}
     if(screen==='insights'&&reports.click(target)){render();return}
+    if(screen==='insights' && id==='splendourStatistics'){request('splendour');return}
     if(screen==='insights'&&(id==='macroReports'||id==='statistics')){request('macroReports',{charts:id==='statistics'});return}
     if(id==='services'||screen==='city' && target.closest('.localStops')){
       serviceOrigin=id==='services'?null:id

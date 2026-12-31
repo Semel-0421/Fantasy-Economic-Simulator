@@ -92,6 +92,11 @@
 #desk .releaseCalendar [aria-current] :is(th,td) {background:#175953;color:#fff2d7}
 #desk .releaseCalendar [aria-current] th::before {content:"✓ " / ""}
 #desk .releaseCalendar small {display:block;margin-top:12px}
+#desk .standings p {margin:0 0 12px;font-size:20px;line-height:1.35;word-break:keep-all}
+#desk .standings :is(th,td) {padding:9px 10px}
+#desk .standings :is(th,td):nth-child(6) {text-align:left}
+#desk .standings :is(th,td):is(:nth-child(3),:nth-child(4),:nth-child(7)) {white-space:nowrap}
+#desk .standings tbody tr:nth-child(even) {background:#a7704612}
 #desk .outputBars {width:100%;display:grid;gap:12px}
 #desk .outputBars>div {display:grid;grid-template-columns:110px 1fr 42%;align-items:center;gap:6px}
 #desk .outputBars bdi {text-align:right;overflow-wrap:anywhere}

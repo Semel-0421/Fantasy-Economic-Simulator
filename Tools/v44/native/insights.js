@@ -1,4 +1,4 @@
-function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
+function createInsights({stage,button,byId,safe,number,label,trips,atlas,openLadder}){
   const money=value=>window.v44Money.format(value,Boolean(window.english))
   const tabs=['주간','월간','연간','현지 거래가','지역 비교','경제 지표','기업 공시','신문','연대기','상단 이동']
   const macroLabels={
@@ -97,7 +97,7 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
   let tab=0,page=0,focusId='',marketId=null
   const stats=window.v44Statistics
   let macro=null,macroScope=0,macroPeriod=0,charts=false,metric='gdp',origin=null,includeZero=false
-  let eras=null,eraNation=null,eraMethod=1
+  let eras=null,eraNation=null,eraMethod=1,ladder=null
   function period(week){
     const year=Math.floor((week-1)/52)+1,w=(week-1)%52
     const quarter=Math.floor(w/13),inQuarter=w%13
@@ -204,8 +204,28 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     return status==='Running'||status==='Compiling'?
       language(week+'주차 공표 예정','Scheduled release: week '+week):language(week+'주차 공표','Released in week '+week)
   }
+  function standings(close){
+    const host=h=>!h?'—':h.owner!=null?language('상회 #','Company #')+number(h.owner):
+      h.player!=null?language('플레이어','Player'):h.house!=null?
+      atlas.place(h.house)+language(' 가문',' house'):atlas.place(h.place)
+    const names=options(ladder.nations,ladder.nation,n=>atlas.place(n))
+    const controls=`<div class="macroControls">${close}
+      <label>${language('국가','Nation')} <select id="ladderNation">${names}</select></label>
+      <strong>${language('위엄 순위','Splendour standings')}</strong></div>`
+    const setting=language('소비는 미덕이고, 회의장은 이 말을 글자 그대로 받아들입니다. 한 해에 한 번 나라마다 통행세와 면허를 검토하는 자리가 열립니다. 자리는 위엄으로 정합니다. 더 많이 보여 준 사람이 더 가까이 앉아 더 오래 말합니다. 그 돈이 어디서 났는지는 아무도 묻지 않습니다.',
+      'Consumption is a virtue, and the hall takes it literally. Once a year each nation holds its review of tolls and licences. Seats are given by splendour: who has shown more sits nearer and speaks longer. Nobody asks where the money came from.')
+    const headers=language(['순위','참여자','지난 분기 위엄','현재 건축물 위엄','연간 몫','경쟁 상대','추월까지'],
+      ['Rank','Participant','Last quarter','Buildings now','Yearly share','Rival','Needed to pass'])
+    const rows=ladder.rows.map((r,i)=>`<tr><td>${i+1}</td><th scope="row">${host(r.host)}</th>
+      <td>${number(r.figure)}</td><td>${number(r.buildings)}</td><td>${(r.share/10).toFixed(1)}%</td>
+      <td>${host(r.rival)}</td><td>${r.rival?number(r.missing):'—'}</td></tr>`).join('')
+    return [controls,[],`<div class="releaseCalendar standings" tabindex="0" role="region" aria-label="${language('위엄 순위','Splendour standings')}">
+      <p>${setting}</p><table><thead><tr>${headers.map(h=>'<th scope="col">'+h+'</th>').join('')}</tr></thead>
+      <tbody>${rows}</tbody></table></div>`]
+  }
   function macroContents(){
     const close=button('closeMacroReports',language('자료실로','Back to library'))
+    if(ladder)return standings(close)
     if(eraNation!==null){
       const nations=options(eras.nations,eraNation,n=>atlas.place(n.name))
       const methods=Array.from({length:eras.last},(_,i)=>i+1).map(m=>
@@ -243,7 +263,9 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     const [hint,rows,figures]=published?macroContents():contents(v)
     const bureau=language('통계청','Statistics office')
     const report=language('공표 보고서','Published reports')
-    const eraToggle=charts && eras?.nations.length?button('eraStatistics',eraNation===null?
+    const ladderToggle=charts && eraNation===null?button('splendourStatistics',ladder?
+      language('경제 지표','Economic indicators'):language('위엄 순위','Splendour standings')):''
+    const eraToggle=charts && !ladder && eras?.nations.length?button('eraStatistics',eraNation===null?
       language('생산 방식과 로열티','Methods and royalties'):language('경제 지표','Economic indicators')):''
     const pages=Math.max(1,Math.ceil(rows.length/5))
     page=Math.min(page,pages-1)
@@ -251,19 +273,19 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
     const chartIcon='<img src="assets/ui/icons/chart.png" alt="">'
     if(figures)stage.innerHTML=`<section class="paper statistics">
       <div class="statTitle"><h2>${chartIcon}${bureau}</h2>
-      <span>${language(v.week+'주차 열람','Viewed in week '+v.week)}</span>${eraToggle}${eraNation===null?button('macroSource',report):''}</div>
+      <span>${language(v.week+'주차 열람','Viewed in week '+v.week)}</span>${ladderToggle}${eraToggle}${!ladder && eraNation===null?button('macroSource',report):''}</div>
       ${hint}${figures}</section>`
     else stage.innerHTML=`<section class="paper insights">
       <nav aria-label="자료 선택">${tabs.map((t,i)=>button('reportTab'+i,'<img alt="" src="assets/ui/icons/'+icons[i]+'.png">'+t)).join('')}</nav>
       <h2>${published?report:tabs[tab]}${tab<3?' 거래 요약':''} <small>${number(rows.length)}건</small>
       ${tab===7?window.v44Places?.harvestLink(v,button,atlas.harvest)??'':''}
-      ${eraToggle}${stats?button('statistics',chartIcon+bureau):''}</h2>
+      ${ladderToggle}${eraToggle}${stats?button('statistics',chartIcon+bureau):''}</h2>
       ${published?hint:`<p>${hint} ${tab===5?button('macroReports',language('공표 보고서','Published reports')):''}</p>`}
       <div class="reportRows${tab<3&&stats?' balances':''}">${rows.slice(page*5,page*5+5).map(row=>'<div>'+row.map(cell=>'<span>'+cell+'</span>').join('')+'</div>').join('')||`<p>${published?language('공표된 보고서가 없습니다.','No reports have been published.'):'아직 열람할 수 있는 기록이 없습니다.'}</p>`}</div>
       <div class="reportPages">${button('reportPrev','이전',page===0)} ${page+1} / ${pages} ${button('reportNext','다음',page+1===pages)}</div>
     </section>`
     if(published){
-      for(const id of ['macroScope','macroPeriod','statMetric','eraNation','eraMethod']){
+      for(const id of ['macroScope','macroPeriod','statMetric','eraNation','eraMethod','ladderNation']){
         const field=byId(id)
         if(!field)continue
         if(field.selectedOptions?.length)field.title=field.selectedOptions[0].textContent
@@ -275,6 +297,7 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
               previous && p.year===previous.year && p.quarter===previous.quarter))
           }
           else if(id==='statMetric')metric=decodeURIComponent(field.value)
+          else if(id==='ladderNation')return openLadder(Number(field.value))
           else if(id==='eraNation')eraNation=Number(field.value)
           else if(id==='eraMethod')eraMethod=Number(field.value)
           else macroPeriod=Number(field.value)
@@ -308,6 +331,7 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
       focusId=charts?'macroSource':'statistics'
       return true
     }
+    else if(charts && ladder && id==='splendourStatistics')ladder=null
     else if(charts && id==='eraStatistics')eraNation=eraNation===null?eras.local:null
     else if(charts && id==='statZero')includeZero=!includeZero
     else if(id==='reportPrev') page=Math.max(0,page-1)
@@ -318,7 +342,9 @@ function createInsights({stage,button,byId,safe,number,label,trips,atlas}){
   }
   return {render,click,
     market(id){selectTab(4,id);focusId='reportTab4'},
+    showLadder(data){ladder=data;focusId='ladderNation'},
     showMacro(releases,openCharts=false){
+      ladder=null
       includeZero=false
       eras=releases.find(s=>s.kind==='world')?.eras
       eraNation=null;eraMethod=1

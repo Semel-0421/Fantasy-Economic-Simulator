@@ -17,6 +17,7 @@ class Bridge {
     bridge.log = []
     bridge.waiting = []
     // The five-continent world is slow in a debug build. V44_LIVE_PROFILE=release speeds it up.
+    // Test builds check their books every week, so its weeks may also need a longer V44_LIVE_TIMEOUT (ms).
     const profile = process.env.V44_LIVE_PROFILE==='release'?['--release']:[]
     bridge.proc = spawn('cargo',['test','--locked',...profile,'bridge_tests::serve','--','--ignored','--nocapture'],
       {cwd:__dirname,env:{...process.env,V44_BRIDGE_DIR:dir,...env},stdio:['ignore','pipe','pipe']})
@@ -61,7 +62,7 @@ class Desk {
     desk.bridge = bridge
     desk.browser = await chromium.launch({executablePath:process.env.V44_CHROMIUM})
     const page = desk.page = await desk.browser.newPage({viewport:size})
-    page.setDefaultTimeout(15000)
+    page.setDefaultTimeout(Number(process.env.V44_LIVE_TIMEOUT)||15000)
     desk.errors = []
     page.on('pageerror',error=>desk.errors.push(error.message))
     page.on('console',m=>{if(m.type()==='error')desk.errors.push(m.text().slice(0,200))})

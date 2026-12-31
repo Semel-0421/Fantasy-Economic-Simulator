@@ -15,10 +15,10 @@ runs:
     - shell: bash
       run: git lfs pull --include="Tools/v44/**,Tools/opening/public/**"
     - shell: bash
-      run: command -v ffmpeg || choco install ffmpeg --no-progress -y
+      run: command -v ffprobe || choco install ffmpeg --no-progress -y
     - uses: actions/cache/restore@v4
       with:
-        path: Tools/opening/out/opening.webm
+        path: Tools/opening/out/FES-opening-48s-R5.mp4
         key: opening-${{ github.sha }}
         enableCrossOsArchive: true
         fail-on-cache-miss: true
@@ -27,4 +27,4 @@ runs:
       run: |
         npm ci --no-audit --no-fund
         npm run build
-        test -s dist/film/opening.webm
+        test -s dist/film/opening-r5.mp4

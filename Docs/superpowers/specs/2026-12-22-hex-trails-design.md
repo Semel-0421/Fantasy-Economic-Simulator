@@ -1,6 +1,6 @@
 # Hex trails: crossing tiles beside the road network (design)
 
-Status: draft for the user's approval. Section 5.5 holds the user's decision of 2026-12-22 that a trail avoids tariffs and licence checks. Approach chosen by the user on 2026-12-22 ("샛길 방식"). Korean copy: `2026-12-22-hex-trails-design.ko.md`.
+Status: draft for the user's approval. Section 5.5 holds the user's decision of 2026-12-22 that a trail avoids tariffs and licence checks, with the later checkpoint rule for tile maps in the same section. Approach chosen by the user on 2026-12-22 ("샛길 방식"). Korean copy: `2026-12-22-hex-trails-design.ko.md`.
 
 ## 1. Intent
 
@@ -117,15 +117,15 @@ Because a trail is a route, `RoadDistances`, the merchant search, carriage, the 
 
 ### 5.5 A trail is a back way (user, 2026-12-22)
 
-The user's direction: a trail is a backdoor to a neighbour that has no direct connection, and what the traveller bears for it should feel like smuggling. A trail has no gate and no keeper, so:
+The user's direction for the original route-based design was that a trail should feel like smuggling when it connects neighbours with no direct route. The original Trail route had no gate or keeper.
 
 - **No tariff and no specialty toll.** Goods that arrive at a place by a Trail route pay neither the node's tariff nor its specialty surcharge. Every other charge of arrival and departure stays.
 - **No licence check.** The check of the trade licence between nations (`license_row` in `may_go`, and the same check for the player) is skipped for a Trail route. The range limits of a group (`in_range`, the anchor) stay. Continents are never crossed by a trail (5.3).
 - **Most dangerous way.** The Trail entry of `terrain_danger` is above every other terrain (placeholder: twice the Mountain value).
 - **No insurance.** Insurance cannot be bought for a trip over a Trail route. Guards can.
 - **Dear to carry.** The charge floor of 5.4 stays.
-- The player may take a trail with `Travel` like any direct route, on these terms. **[amended 2026-12-25, approved by the user]** From the tile map on this rule stays and is told by step, not by route: a toll and the licence check apply when a road leads into a territory or across a border, while land off the road pays nothing, needs no licence, cannot be insured and runs the highest danger (tile design, 7.4 to 7.6).
-- NPC merchants and carriers weigh a trail by the same numbers, so trade leaks onto trails where tariffs are high. This lowers the tariff income of states and is intended.
+- The player may take a trail with `Travel` like any direct route. **[Amended 2026-12-25, approved by the user]** Tile maps apply the rule by step (tile design 7.4 to 7.6). **[Building race BK4 and K6]** A checkpoint watches its own tile and the adjacent tiles in the same region. An off-road step onto a watched tile that enters a region different from the last one visited pays that region's toll. If the region is in another nation, cargo needs the trade licence of the nation being left. The last region is recorded even on an unwatched entry, and crown waste leaves that record alone. Walking farther within the same region has no additional toll. Unwatched off-road entries remain toll-free and need no licence. The checkpoint lowers danger on watched tiles by a quarter. Off-road steps still use the off-road insurance and cost rules, and a watched step alone triggers no specialty surcharge.
+- NPC merchants and carriers weigh a trail by the same numbers, so trade leaks onto unwatched trails where tariffs are high. This lowers the tariff income of states and is intended.
 - Not built here: being caught, fines, confiscation, patrols, a state closing a trail. A later package if wanted.
 
 Where a journey is priced over several routes at once (carriage quotes over `AggregateRoute`, requests, remote sales), the tariff rule is applied by the route of arrival at each place where a tariff is charged today; the builder lists each such place in the section 7 check.
@@ -144,7 +144,7 @@ Checks (mechanical, short; no recorded numbers as gates):
 - Loader: a good file loads; each kind of bad file is refused with its error.
 - Trails: both directions exist with equal turns and charge; no path crosses water; turns >= 1; no place has more than `trail.max_per_place`; no trail longer than `trail.max_turns`; no trail when the file is absent; same result on a second build.
 - Property tests with the engine's seeded generator on random small tile maps: a trail's cost equals a brute-force cheapest path; the land of a place is connected; a trail's time is never above the time of any other passable path between its two tiles; both directions are equal.
-- Back way: goods arriving by a trail pay no tariff and no specialty toll, the same goods by a road pay both; a group with no licence may cross a nation border by a trail and not by a road; insurance on a trail trip is refused; the Trail danger is the highest of the terrains.
+- Original route-based back way (tile-map gates are covered in tile design 7.5): goods arriving by a trail pay no tariff and no specialty toll, the same goods by a road pay both; a group with no licence may cross a nation border by a trail and not by a road; insurance on a trail trip is refused; the Trail danger is the highest of the terrains.
 - Consumers: a merchant on a two-village sample with only a trail between the villages carries goods over it; the player travels it; `BuildRoad` on it is refused; coins and goods are conserved over a trail trip.
 - Size: the builder reports, for both shipped maps, the number of trails, the ways out per place (mean and most), the tile length of trails, and the time of the trail build at load.
 - Cost: the time of the merchant step on `data/fullscale` before and after. This is a timed run, so it is taken at the M3 join with the other benches, or earlier only with the user's yes.

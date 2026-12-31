@@ -443,11 +443,11 @@ pub fn choose(world: &WorldState, s: &Services, house: i32) -> Option<(LocalWork
 pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or begins; after toll and relief
 ```
 
-- 한 해에 한 번 떼어 두기: 남겨 둘 돈을 넘는 금액의 유형별 몫(800/400/500)을 공사비까지 `set_aside`에 더합니다. `choose`가 `None`이면 그 돈을 풉니다. 마을의 의뢰는 지금처럼 지갑을 다 쓸 수 있습니다. 그래서 한 해의 검토는 `set_aside = min(set_aside, max(0, 지갑 - keep))`로 시작합니다. `set_aside`가 공사비를 채우고 가문에 진행 중인 공사가 없으면 시작합니다. 국가가 자기 공사에 내는 것처럼(`TransferKind::Purchase`) 지갑에서 그 장소의 가계로 냅니다. 국가의 공사 기간이 지나면 끝납니다.
+- 통행세와 감세를 검토한 뒤 한 해에 한 번 떼어 두기. 남겨 둘 돈을 넘는 금액의 유형별 몫(800/400/500)을 공사비까지 `set_aside`에 더합니다. `choose`가 `None`이면 그 돈을 풉니다. 마을의 의뢰는 지금처럼 지갑을 다 쓸 수 있습니다. 그래서 한 해의 검토는 `set_aside = min(set_aside, max(0, 지갑 - keep))`로 시작합니다. `set_aside`가 공사비를 채우고 가문에 진행 중인 공사가 없으면 `sites::open_site`로 현장을 엽니다. [건축 경쟁 계획](2026-12-27-building-race.ko.md)의 과제 K1과 K2에 따라 매주 현장에서 자재비와 품삯을 냅니다. 지급액만큼 `set_aside`를 줄이고 의뢰에서 돌려받은 금액을 다시 더합니다(K-h). 현장의 기간과 진척도 조건을 채우면 도로가 완공됩니다. 유지비는 완공 뒤부터 냅니다.
 - 육성형: 공급이 `lord.relief_need_permille`(900) 아래이고 빈 타일이 있으면 농지, 아니면 도로. 징수형: 농지와 도로 가운데 본전을 빨리 뽑는 쪽(P-h). 맞대응형: 이웃이 지난 52주 안에 가장 늦게 끝낸 공사의 종류. 같은 주에 둘이면 번호가 작은 노드.
 - 타일 도로가 없으면(`TileGround::of`가 `None`) 가문은 아무것도 짓지 않습니다.
 - 과제 10 전까지 `choose`는 농지를 내놓지 않습니다.
-- **`2026-12-27-building-race.ko.md`가 바꾼 것. 그 계획의 과제 K1과 K2가 먼저입니다:** 공사는 `sites::open_site`로 시작하고, 시작할 때 한꺼번에가 아니라 `set_aside`에서 매주 냅니다(그 계획의 K-h). `world.works`는 이미 버전 2이므로 보유자의 코드만 더하고, 여기서 버전 1을 읽지 않습니다.
+- 과제 K1과 K2가 먼저입니다. 두 과제로 `world.works`가 이미 버전 2가 되었으므로 그 형식에 보유자 코드를 더합니다. 위 선택 규칙은 K7과 K9가 공사 후보를 늘리기 전의 단계에 적용합니다.
 
 - [ ] **1단계: 실패하는 시험**, `common::on_tiles::build` 위에서: `a_house_saves_until_it_can_pay_and_then_builds`, `a_request_that_took_the_coins_puts_the_work_off`, `three_tiles_at_most_all_in_its_own_land`, `the_house_pays_the_upkeep_to_the_place`, `an_unpaid_road_decays_and_is_lost`, `the_state_plans_first_and_only_a_road_may_cross_a_farm_tile`, `an_extractor_paves_only_where_it_takes_the_toll`, `no_work_frees_the_sum`, `a_work_of_a_house_loads_again`, `without_tiles_nothing_is_built`.
 - [ ] **2단계:** `cargo nextest run -p fes-sim --all-features lord_works`가 실패합니다. **3단계:** 구현합니다. **4단계:** `works`, `roads::tile_tests`와 함께 통과합니다. **5단계:** 커밋 "Houses pave their own roads".
@@ -458,9 +458,9 @@ pub(crate) fn year(ctx: &mut SimContext, house: i32);    // sets aside, frees or
 
 **인터페이스, 만드는 것:** `pub(crate) fn open_farm(ctx: &mut SimContext, house: i32, tile: u32, def: i32) -> i32; pub fn is_lords_farm(world: &WorldState, f: usize) -> bool; // a share row held by a house`
 
-- 공사비는 과제 9처럼 현장을 거칩니다(`2026-12-27-building-race.ko.md`). 나머지는 농지를 열 때 냅니다. 가문이 `set_aside`에서 내는 것: 공사비, 시작 현금, 종자, 그리고 `family_at_node`가 아무도 찾지 못하면 새 개인사업체의 출자금. 시설의 소유자는 그 사업체이고 `OWNER_NPC`입니다. 주식 행 하나: `house_holder(house)`, 발행 주식의 천분율 400.
+- 가문은 농지 조성비와 농장 개장 비용을 떼어 둡니다. 과제 9와 같이 매주 현장을 거쳐 농지 조성에 드는 자재비와 품삯을 냅니다. 농지가 준비되면 시작 자금과 종자 비용을 농장을 열 때 내고, `family_at_node`가 아무도 찾지 못한 경우 새 개인사업체의 출자금도 그때 냅니다. 개장하려면 남겨 둘 돈 외에 충분한 자금이 있어야 하며, 지급액만큼 떼어 둔 돈을 줄입니다. 시설의 소유자는 그 사업체이고 `OWNER_NPC`입니다. 주식 행 하나: `house_holder(house)`, 발행 주식의 천분율 400.
 - `is_lords_farm`인 동안 `listing_room`은 0이고 `buy_back`은 가문의 행을 건너뜁니다. 가문은 그 행을 팔지 않습니다. 시설이 닫히거나 경매로 새 주인에게 가면 행을 지웁니다. 주주에게 남은 돈은 다른 주주처럼 `pay_share_holder`로 줍니다.
-- 농지가 본전을 뽑는 때(징수형): 공사비가, 같은 장소의 같은 종류에서 `agents/investment.rs`가 기대하는 한 해 이익의 천분율 400의 8배 이하.
+- 징수형은 농지 조성비와 개장 비용의 합이 예상 이익 가운데 가문이 8년 동안 받을 몫 이내인지 봅니다. 한 해 몫은 `agents/investment.rs`가 같은 장소의 같은 유형에서 기대하는 연간 이익의 400천분율입니다.
 
 - [ ] **1단계: 실패하는 시험:** `the_family_owns_and_the_house_holds_four_tenths`, `a_place_without_a_family_gets_one`, `dividends_reach_the_house`(1_000을 나누면 400이 `Account::Noble`로), `the_farm_lists_no_shares_and_buys_none_back`, `a_failed_farm_takes_the_row_with_it`(폐쇄, 경매, 파산), `the_house_loses_no_more_than_it_put_in`, `coins_are_conserved_when_a_farm_opens`.
 - [ ] **2단계:** `cargo nextest run -p fes-sim --all-features lord_farm`이 실패합니다. **3단계:** 구현합니다. **4단계:** `share_capital`, `state_projects`와 함께 통과합니다. **5단계:** 커밋 "Houses found farms with a family of the place".

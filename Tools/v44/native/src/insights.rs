@@ -96,6 +96,41 @@ pub(crate) fn local_harvest(ctx: &SimContext) -> Vec<Value> {
         .collect()
 }
 
+/// Read the public standing for one nation only when its ladder is opened.
+pub fn splendour(ctx: &SimContext, payload: &Value) -> Result<Value, &'static str> {
+    use fes_sim::agents::splendour::Host;
+    const INVALID: &str = "국가를 확인하세요.";
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let count = banks.nation_count(nodes);
+    let fields = payload.as_object().ok_or(INVALID)?;
+    let nation = match fields.get("nation") {
+        None if fields.is_empty() => banks.nation_of(nodes, views::purse(ctx).node).max(0),
+        Some(id) if fields.len() == 1 => id
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or(INVALID)?,
+        _ => return Err(INVALID),
+    };
+    if !(0..count).contains(&nation) {
+        return Err(INVALID);
+    }
+    let nations: Vec<_> = (0..count)
+        .map(|i| nodes.name_of(banks.nation_node(nodes, i)))
+        .collect();
+    let name = |host| match host {
+        Host::House(node) => json!({"house":nodes.name_of(node)}),
+        Host::Owner(group) => json!({"owner":group}),
+        Host::Place(node) => json!({"place":nodes.name_of(node)}),
+        Host::Player(id) => json!({"player":id}),
+    };
+    let rows:Vec<_>=views::ladder(&ctx.world,&ctx.services,nation).into_iter().map(|r|{
+        json!({"host":name(r.host),"figure":r.figure.to_string(),"buildings":r.buildings.to_string(),
+            "share":r.share_permille,"rival":r.rival.map(name),"missing":r.missing.to_string()})
+    }).collect();
+    Ok(json!({"nation":nation,"nations":nations,"rows":rows}))
+}
+
 pub fn macro_reports(ctx: &SimContext) -> Value {
     let nodes = ctx.services.get::<NodeTable>();
     let purse = views::purse(ctx);

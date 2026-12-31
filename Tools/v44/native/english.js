@@ -6,6 +6,7 @@
   if(!window.english)return
   document.documentElement.lang='en'
   const table={
+    '국가를 확인하세요.':'Select a valid nation.',
     '시나리오에서는 연구소를 이용할 수 없습니다.':'Research houses are unavailable in campaigns.',
     '해당 연구소를 소유하고 있지 않습니다.':'The company has no such research house.',
     '먼저 상회를 설립하세요.':'The player has no company.',

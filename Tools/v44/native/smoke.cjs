@@ -92,7 +92,7 @@ async function run(saved,mode='trade'){
         await page.focus('#start')
       }
       if(mode==='installed'){
-        assert.match(await page.locator('#stage').evaluate(el=>getComputedStyle(el).backgroundImage),/film\/last\.png/)
+        assert.match(await page.locator('#stage').evaluate(el=>getComputedStyle(el).backgroundImage),/film\/map\.png/)
         await page.click('#start')
         await ready()
         const opening=await read()

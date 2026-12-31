@@ -107,7 +107,7 @@ async function test(){
           return {...payload,cost:'0',balance:'100'}
         }
         if(op==='previewTravel'){
-          const trip={to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
+          const trip={to:1,arrivalWeek:3,baseWeeks:1,weeks:2,fee:3,passage:0,guards:2,insurance:1,feeCurrency:0,toll:2,tollCurrency:window.blockTrip?1:0,affordable:!window.blockTrip,refusal:window.blockTrip?{code:'no_funds',args:{},text:'Not enough coins for the trip.'}:null}
           return window.twoWays?{choices:[{...trip,way:'land'},{...trip,way:'water',passage:41}]}:trip
         }
         if(op==='previewTake') return {...requests[payload.request],qty:payload.qty,bond:'2'}
@@ -166,6 +166,13 @@ async function test(){
         atlas.city(view)
         const image=()=>getComputedStyle(stage).backgroundImage
         const scene=image().match(/([\w-]+\.(?:png|webp))/)?.[1]
+        const arrival=document.createElement('div')
+        arrival.id='arrival'
+        stage.parentElement.append(arrival)
+        atlas.scenery(view,arrival)
+        const backdrop=getComputedStyle(arrival).backgroundImage
+        if(!backdrop.includes(scene) || backdrop.match(/url\(/g)?.length!==1)throw Error('Arrival must show only '+scene)
+        arrival.remove()
         if(scene==='k0n0r0-v2-river-timber.webp'){
           // Company and town desks can open without entering the town screen first.
           stage.style.removeProperty('--square')
@@ -185,7 +192,13 @@ async function test(){
         stage.firstElementChild.innerHTML='<img class="tradeSign" alt="">'
         if(outside()!=='none')throw Error('An office window hides the workbench')
         stage.dataset.view='market'
-        return [scene,image().includes('parcel.png')]
+        stage.innerHTML='<div class="shopFront" style="--interior:url(art/shop.png)"></div>'
+        const front=stage.firstElementChild
+        for(const background of [image(),getComputedStyle(front).backgroundImage]){
+          if(background.match(/url\(/g)?.length!==1)throw Error('Keep just the shop interior in '+scene)
+        }
+        if(getComputedStyle(front,'::before').content!=='none')throw Error('Unexpected sample shelf in '+scene)
+        return scene
       }
       const paths=window.files
       const grove='assets/scenes/regions/k0n0r0-v2-river-timber.webp'
@@ -231,21 +244,21 @@ async function test(){
       stage.replaceChildren()
       return results
     }),[
-      ['luneth-yard.png',true],['varn-pasture.png',false],['net-mending.png',false],
-      ['stone-quay.png',false],['shaded-pier.png',false],['town.png',false],
-      ['argen-yard.png',false],['woodland-lane.png',false],['forest-pixel.png',false],
-      ['meadow-pixel.png',false],['meadow-pixel.png',false],['forest-pixel.png',false],
-      ['coast-pixel.png',false],['meadow-pixel.png',false],
-      ['solith-hills.png',false],['solith-pass.png',false],
-      ['highland-pixel.png',false],['highland-pixel.png',false],
-      ['highland-pixel.png',false],['highland-pixel.png',false],
-      ['bread-gate.png',false],['flatbread-oven.png',false],
-      ['tidal-lane.png',false],['town.png',false],
-      ['saffra-beds.png',false],['meadow-pixel.png',false],['meadow-pixel.png',false],
-      ['argen-wedge.png',false],['argen-slate.png',false],
-      ['elowen-cove.png',false],['coast-pixel.png',false],
-      ['k0n0r0-v2-river-timber.webp',false],['forest-pixel.png',false],['forest-pixel.png',false],
-      ['forest-pixel.png',false],['k0n0r0-v2-river-timber.webp',false],['bread-gate.png',false]
+      'luneth-yard.png','varn-pasture.png','net-mending.png',
+      'stone-quay.png','shaded-pier.png','town.png',
+      'argen-yard.png','woodland-lane.png','forest-pixel.png',
+      'meadow-pixel.png','meadow-pixel.png','forest-pixel.png',
+      'coast-pixel.png','meadow-pixel.png',
+      'solith-hills.png','solith-pass.png',
+      'highland-pixel.png','highland-pixel.png',
+      'highland-pixel.png','highland-pixel.png',
+      'bread-gate.png','flatbread-oven.png',
+      'tidal-lane.png','town.png',
+      'saffra-beds.png','meadow-pixel.png','meadow-pixel.png',
+      'argen-wedge.png','argen-slate.png',
+      'elowen-cove.png','coast-pixel.png',
+      'k0n0r0-v2-river-timber.webp','forest-pixel.png','forest-pixel.png',
+      'forest-pixel.png','k0n0r0-v2-river-timber.webp','bread-gate.png'
     ])
     // Keep the exact suffix when today's three recommendations all bypass it.
     assert.deepEqual(await page.evaluate(async()=>{
@@ -360,6 +373,8 @@ async function test(){
     await page.selectOption('#startEra','4')
     await page.press('#start','Enter')
     await page.waitForSelector('#loading')
+    assert.match(await page.locator('#loading').evaluate(el=>getComputedStyle(el).backgroundImage),/cart-pixel\.png/)
+    assert.equal(await page.locator('#loading img').count(),0,'the painted harbor already has a wagon')
     assert.deepEqual(await page.evaluate(()=>window.startArgs),{op:'start',payload:{startEra:4}})
     await page.waitForSelector('#loading',{state:'detached'})
     assert(await page.evaluate(()=>!document.querySelector('#desk').inert && !document.querySelector('#desk.waiting')))
@@ -742,12 +757,15 @@ async function test(){
     await checkLayout()
     await page.keyboard.press('Escape')
     await page.evaluate(()=>{window.twoWays=false})
-    await page.evaluate(()=>{window.blockTrip=true})
+    await page.evaluate(()=>{window.blockTrip=true;window.testView.journey.wallets.push(0)})
     await page.click('#depart')
     await page.waitForSelector('#travel:disabled')
     assert.match(await page.innerText('dialog'),/부족/)
+    assert(await page.locator('dialog').evaluate(d=>d.scrollHeight<=d.clientHeight+1),
+      'Keep the two-currency fare and refusal in one view')
     await checkLayout()
     await page.keyboard.press('Escape')
+    await page.evaluate(()=>window.testView.journey.wallets.pop())
     assert.equal(await page.evaluate(()=>document.activeElement.id),'depart')
     await page.keyboard.press('Escape')
     // Accepted in week 1, a two-week leg delivers in week 4. A further one-week leg delivers in week 6.
@@ -919,7 +937,23 @@ async function test(){
     assert.equal(await page.inputValue('#listSearch'),'')
     assert.equal((await heads())[1],'ascending')
     assert.deepEqual(await listed(),[3])
+    assert.equal(await page.innerText('#sort0'),'현지 취급품')
+    const savedCart=await page.evaluate(()=>{
+      const {goods,holdings}=window.testView
+      goods[3].holding=0
+      const cart=holdings.cart
+      holdings.cart=[{good:50,name:'원목',qty:'1'}]
+      return cart
+    })
+    await page.click('#sellMode')
+    assert.equal(await page.innerText('.goodsList'),'이 장터는 수레에 실린 상품을 취급하지 않습니다.')
+    assert.equal(await page.locator('#preview').count(),0)
+    await page.evaluate(()=>{window.testView.holdings.cart=[]})
+    await page.click('#sellMode')
+    assert.equal(await page.innerText('.goodsList'),'수레에 보유한 상품이 없습니다.')
+    await page.evaluate(cart=>{window.testView.holdings.cart=cart;window.testView.goods[3].holding=4},savedCart)
     await page.click('#buyMode')
+    assert.equal(await page.innerText('#sort0'),'상품')
     await open()
     assert.deepEqual(await heads(),Array(4).fill('none'))
     await terms(1)

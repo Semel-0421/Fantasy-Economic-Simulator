@@ -10,6 +10,8 @@ function load(language){
 assert.equal(load('ko').translateEnglish,undefined)
 assert.equal(load(undefined).english,false)
 const t=load('en').translateEnglish
+assert.equal(t('현지 취급품'),'Traded here')
+assert.equal(t('이 장터는 수레에 실린 상품을 취급하지 않습니다.'),'This market does not trade the goods in your cart.')
 for(const [korean,english] of [
   ['빨라도 4주차 완공','Completion in week 4 at the earliest'],
   ['자유 모드 시작 시대','Starting era for free play'],

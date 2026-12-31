@@ -2,6 +2,10 @@ function inSettlement(v){
   return !(v.onTheRoad??v.board?.onTheRoad??v.bankHere?.onTheRoad??(v.journey.active||v.journey.place?.onTheRoad))
 }
 
+function tripTiming(week,next=week+1){
+  return '<span>'+week+'주차 말 도착</span> · <span>'+next+'주차부터 행동</span>'
+}
+
 function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
   const money=value=>window.v44Money.format(value,Boolean(window.english))
   const cash=window.v44Money.cash
@@ -90,7 +94,6 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
   }
   const canTake=r=>r && !r.locked && !r.refusal && !shown.board.lot && inSettlement(shown)
   // The engine resolves arrival during the last travel week, then opens the next one.
-  const timing=week=>'<span>'+week+'주차 말 도착</span> · <span>'+(week+1)+'주차부터 행동</span>'
   const passNotice='지불 합계에 통행료가 포함됩니다. 구매한 통행증은 환불되지 않습니다.'
   const departureNotice='출발하면 한 주가 진행됩니다.'
   function fare(v,q,comparing=false){
@@ -107,7 +110,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
       q.refusal&&q.insurable===false&&q.refusal.text==='No insurance on a trail.'?words('오솔길에서는 보험을 선택할 수 없습니다.','Trails do not offer insurance.'):
       !q.affordable?'이동 비용을 낼 잔액이 부족합니다.':q.refusal?'적재량과 출발 조건을 확인하세요.':''
     return `<h3>첫 구간 · ${site(v,v.node)} → ${site(v,q.to)} · ${q.weeks}주</h3><dl>
-      ${line('기본 소요 시간',q.baseWeeks+'주')}${line('이동 일정',timing(q.arrivalWeek))}
+      ${line('기본 소요 시간',q.baseWeeks+'주')}${line('이동 일정',tripTiming(q.arrivalWeek))}
       ${line('수수료',money(q.fee))}${line('뱃삯',money(q.passage))}
       ${line('호위',money(q.guards))}${line('보험',money(q.insurance)+(q.insurer!=null?' · '+guild(q.insurer):''))}
       ${BigInt(q.makers??0)?line(words('생산자 몫','Makers’ share'),money(q.makers)):''}
@@ -196,7 +199,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
     }
     return text+(r.closedLot!=null?' · 계약 종료 #'+r.closedLot:'')
   }
-  return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,compare,timing,summary,site,walk,walkStatus,charges,chance,
+  return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,compare,summary,site,walk,walkStatus,charges,chance,
     visited(v,node,before=v.ledger.length){
       return v.ledger.some((r,i)=>i<before && r.events?.some(e=>e.kind==='arrival' && e.destination===node))
     },

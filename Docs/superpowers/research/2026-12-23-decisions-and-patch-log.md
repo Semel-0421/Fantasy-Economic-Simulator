@@ -941,6 +941,13 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 | K-r, K-s | Prefer an unwatched entry within the detour limit. Record forgone tolls at actual entry tiles. |
 | K-t, K-u, K-v | The extractor alternates paying works and display. Compare net payback within eight years. Aid to the state precedes setting money aside for villas and castles. |
 
+### 2026-12-31 · V44 settlement territory and regional economy
+
+- **[User]** Show settlement land on the world map and expose the implemented economic features through the desktop client. Joined at `2fd69002` after [Gemini review #165](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/165) and the engine checks.
+- **[Lead]** Territories partition only tiles assigned to each region by the engine. City reach is two tiles and village reach is one. The smaller node ID wins a distance tie. The free-mode region report covers local welfare and relief, guild requests, houses and works, traders and banks, and exhibits. The Works and Houses tabs show the same earliest week as the map, with the first turn displayed as week one. The public request board remains readable in transit. Acceptance requires a settlement.
+- **[Lead]** Confirming an exhibit, treasure recovery or a company share order advances a week. The client shows the quantity that can be exhibited and whether the item can be reclaimed. Share receipts separate the requested count from holdings before and after settlement. Route and walking quotes include maker charges and keep tolls separate.
+- **[Measured]** Large free play has 4,811 land tiles with 4,069 in 50 regions and 742 in crown waste. Map dimensions and economic rules are unchanged by this work. The screen index covers 68 player commands. A staged issuer and exhibits exercise the UI without measuring how often they arise or their profitability.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

@@ -504,6 +504,11 @@ async function test(){
     await research('RaiseResearchHouse',{slot:0})
     await page.selectOption('#researchAction','StartResearch')
     await page.selectOption('#researchYears','8')
+    assert(await page.locator('.researchDesk ul').evaluate(list=>list.scrollHeight<=list.clientHeight+1),
+      'Show both research houses and their progress')
+    assert(await page.locator('.qualityLevels').evaluate(box=>
+      box.querySelector('tbody tr').getBoundingClientRect().bottom<=box.getBoundingClientRect().bottom+1),
+      'Show the first quality row below the research term')
     await preview({kind:'StartResearch',slot:0,tech:0,years:8})
     await page.selectOption('#researchAim','q0')
     await preview({kind:'StartResearch',slot:0,trade:0,years:8})

@@ -26,19 +26,20 @@
 #desk #study dl {display:grid;grid-template-columns:auto 1fr;gap:4px 24px;margin:6px 0}
 #desk #study dt {color:#6e3a35}
 #desk #study dd {margin:0;overflow-wrap:anywhere}
-#desk .researchDesk {display:flex;flex-direction:column}
+#desk .researchDesk {display:flex;flex-direction:column;padding:18px 20px}
 #desk .researchDesk :is(.labTitle,form,h3) {flex:none}
-#desk .researchDesk ul {max-height:128px;overflow:auto;flex:none}
-#desk .researchDesk .qualityLevels {min-height:58px;overflow:auto}
+#desk .researchDesk ul {max-height:110px;overflow:auto;flex:none}
+/* Keep the sticky headings and the first quality row in view. */
+#desk .researchDesk .qualityLevels {min-height:92px;overflow:auto}
 #desk .researchDesk .qualityLevels thead {position:sticky;top:0}
 #desk .researchDesk .labTitle {word-break:keep-all;display:flex;align-items:center;gap:16px}
 #desk .researchDesk .labTitle img {width:94px;height:94px;object-fit:contain;image-rendering:pixelated}
 #desk .researchDesk ul {padding:5px 0;margin:5px 0;list-style:none;border-block:1px solid #b09172}
 #desk .researchDesk li {padding-block:4px}
-#desk .researchDesk form {width:100%;display:grid;gap:8px;margin:8px 0 12px}
+#desk .researchDesk form {width:100%;display:grid;gap:4px;margin:4px 0 6px}
 #desk .researchDesk label {display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px}
-#desk .researchDesk select {width:100%;font:22px pixel;padding:7px;background:#fff1cb;color:#4d2730;border:2px solid #97704d}
-#desk #researchChoices {display:grid;gap:8px}
+#desk .researchDesk select {width:100%;font:22px pixel;padding:5px 7px;background:#fff1cb;color:#4d2730;border:2px solid #97704d}
+#desk #researchChoices {display:grid;gap:4px}
 #desk .researchDesk table {width:100%;border-collapse:collapse;font:21px pixel;margin-top:8px}
 #desk .researchDesk :is(th,td) {padding:5px 6px;text-align:right;border-bottom:1px solid #ba9b70}
 #desk .researchDesk th:first-child {text-align:left}

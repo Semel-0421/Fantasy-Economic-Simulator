@@ -50,7 +50,7 @@ function createResearch({stage,button,byId,safe,number,atlas}){
     const tree=[...new Set(d.techs.map(x=>x.era))].map(n=>`<section><h3>${era(n)}</h3>
       ${d.techs.filter(x=>x.era===n).map(card).join('')}</section>`).join('')
     const projects=d.houses.map(h=>`<li><b>${house(h)}</b> · ${h.aim?
-      aim(h)+' · '+h.paid_weeks+'/'+h.years*d.weeks+tr('주',' w')+(h.unpaid?' · '+tr('미납 ','Unpaid ')+h.unpaid:''):tr('대기 중','Idle')}</li>`).join('')
+      aim(h)+' · '+h.paid_weeks+'/'+h.years*d.weeks+tr('주','&nbsp;w')+(h.unpaid?' · '+tr('미납 ','Unpaid ')+h.unpaid:''):tr('대기 중','Idle')}</li>`).join('')
     stage.innerHTML=`<section class="paper researchBook">
       <h2>${tr('기술 계보','Technology tree')} <small>${d.country?atlas.place(d.country):''}</small></h2>
       <div class="techTree">${tree}</div>

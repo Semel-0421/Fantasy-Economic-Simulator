@@ -24,8 +24,9 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
       run: |
-        gh release download "${GITHUB_REF_NAME#release/}" --repo "$GITHUB_REPOSITORY" --pattern opening.webm --dir Tools/opening/out
+        # Without the film the screens build with a warning; package.ps1 refuses to package them.
+        gh release download "${GITHUB_REF_NAME#release/}" --repo "$GITHUB_REPOSITORY" --pattern opening.webm --dir Tools/opening/out ||
+          echo "::warning::The draft release has no opening.webm"
         cd Tools/v44/native
         npm ci --no-audit --no-fund
         npm run build
-        test -s dist/film/opening.webm

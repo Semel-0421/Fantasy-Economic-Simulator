@@ -58,7 +58,7 @@ Choose **Guilds → Requests** to see deliveries handled by one guild. Distant a
 
 Choose a starting era from 1 to 4 before starting either free world. Era 1 is the default. Continue uses the saved era and scenarios stay in Era 1. The engine reads the opening supply for the selected era from the world's configuration. Later changes of method do not issue money.
 
-With Change method, the route list now has 53 entries and the command log has 40. The native invalid-selection test covers 47 commands. It excludes road waiting, purchase cancellation and nine bank-specific commands.
+The native test for invalid selections checks that rejection leaves the game unchanged. It covers the commands in the evidence table plus mining rights, subscription rights, hoard trades, planned journeys, walking and discarding cargo. It excludes road waiting, purchase cancellation and nine bank commands.
 
 ## Company, facilities and warehouses
 

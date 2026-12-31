@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [world-live saves]
+        script: [world-live fitLarge, world-live chapter3, world-live saves]
 
     runs-on: ubuntu-24.04
     timeout-minutes: 150

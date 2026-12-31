@@ -133,7 +133,7 @@ fn settle(ctx: &mut SimContext, id: ReceiptId) {
     markets.sell_held_liens(&liens);
     let recorder = ReceiptRecorder::start(ctx);
     if let Some((account, amount)) = deposit {
-        let drawn = crate::commands::trade::draw_deposit(ctx, account, amount);
+        let drawn = crate::commands::trade::draw_deposit(ctx, account, order.buyer, amount);
         assert_eq!(drawn, amount, "the reserved deposit is paid in full");
     }
     // Credits are checked by the journal: a balance above `i64::MAX` panics there.

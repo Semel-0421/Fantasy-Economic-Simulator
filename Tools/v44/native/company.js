@@ -128,7 +128,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine,stalls}
       const code=offer?.actions?.find(a=>a.action==='buyFacility')?.code
       blocked=!!code
       const terms=blocked?safe(window.gamePort?.reasonText?.(code)??'현재 이용할 수 없습니다.'):'매도 조건은 확인 시 심사합니다.'
-      hint=overview?'출자금은 개인 지갑에서 상회로 이전됩니다.':'요구액 '+price(f.ask)+' · '+terms
+      hint=overview?'출자금은 개인 지갑에서 상회로 이전됩니다.':(window.english?'Fixed price · ':'고정가 매입 · 요구액 ')+price(f.ask)+' · '+terms
     } else if(kind==='MoveFacilityCash'){
       fields=select('cashFlow','방향',[['in','시설에 입금'],['out','시설에서 인출']])+amount('amount','금액',1)
       hint='납부할 세금을 제외한 금액만 인출할 수 있습니다.'
@@ -155,6 +155,10 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine,stalls}
     }
     const counter=local?stalls?.render(v,'facility',f.id):''
     stage.querySelector('.firmDesk').innerHTML=`${counter??''}<h2>${f?title(f):overview?'상회 운영':'시설 관리'}</h2>
+      ${!inTown&&!reclaim?'<p role="status">'+(window.english?'Visit a settlement to change facility management or request posting.':'이동 중에는 운영 방식과 납품 의뢰 게시 여부를 바꿀 수 없습니다. 정착지에서 변경하세요.')+'</p>':''}
+      ${reclaim&&f?.claimThrough!=null?`<p class="urgent">${window.english?
+        'Collect before the end of week '+number(f.claimThrough)+'. Weeks left including this one · '+number(Math.max(0,f.claimThrough-v.week+1))+'. Any goods left will be lost.':
+        number(f.claimThrough)+'주차 마감 전까지 회수하세요. 이번 주 포함 '+number(Math.max(0,f.claimThrough-v.week+1))+'주 뒤에 남은 물품은 소멸합니다.'}</p>`:''}
       ${f?.owned?`<p>${modes[f.mode]??'방식 미확인'} · 의뢰 ${f.requests?'허용':'중단'} · 창고 ${f.stock.length}종</p>
       ${cropTable(f.crops)}
       ${isMine(f.key)&&!v.story?`<p>광업권 ${f.rightThrough==null?'없음':(f.rightThrough<v.week?number(f.rightThrough+1)+'주차에 만료':number(f.rightThrough)+'주차까지 유효')}</p>`:''}
@@ -201,7 +205,7 @@ function createCompany({stage,button,label,number,byId,safe,trips,isMine,stalls}
     const detail=()=>{
       switch(r.kind){
         case 'FoundCompany': return axes[r.focus]+' · 출자 '+money(r.cost)
-        case 'BuyFacility': return axes[r.axis]+' · '+money(r.price)
+        case 'BuyFacility': return (window.english?'Fixed price · ':'고정가 매입 · ')+axes[r.axis]+' · '+money(r.price)
         case 'MoveFacilityCash': {
           const withdrawal=r.amount.startsWith('-')
           return withdrawal?'인출 '+money(r.amount.slice(1)):'입금 '+money(r.amount)

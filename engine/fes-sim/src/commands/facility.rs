@@ -128,6 +128,13 @@ pub struct SetFacilityControl {
 
 impl Command for SetFacilityControl {
     fn validate(&self, ctx: &SimContext) -> CommandResult {
+        if player(ctx).is_travelling() {
+            return fail_code(
+                crate::RejectCode::Travelling,
+                &[],
+                "Facility settings require a settlement.",
+            );
+        }
         if !valid_facility(ctx, self.facility) {
             return fail("Unknown facility.");
         }

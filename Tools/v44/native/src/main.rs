@@ -24,6 +24,7 @@ mod region_tests;
 mod research;
 mod services;
 mod session;
+mod settlements;
 #[cfg(test)]
 mod share_sale_tests;
 mod slot;

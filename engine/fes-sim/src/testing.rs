@@ -133,6 +133,7 @@ pub fn cut_is_empty(sim: &Simulation) -> bool {
         && ctx.commands.is_empty()
         && ctx.world.contract_cash.is_empty()
         && ctx.world.journal.player_consignments.is_empty()
+        && ctx.world.journal.player_roads.is_empty()
         && components::empty(sim)
         && services::empty(sim)
 }

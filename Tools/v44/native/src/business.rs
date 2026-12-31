@@ -204,6 +204,20 @@ pub fn operate(
     if let Some(reason) = game.preview(cmd.as_ref()).reject() {
         return Err(reason.into());
     }
+    if let PlayerCommand::BuyFacility {
+        facility, price, ..
+    } = requested
+    {
+        let ctx = game.context();
+        let ask = fes_sim::agents::asset_prices::asking_price(
+            &ctx.world,
+            fes_sim::commands::support::refs(ctx),
+            facility as usize,
+        );
+        if price != ask {
+            return Err("시설은 매도자의 요구액으로만 매입할 수 있습니다.".into());
+        }
+    }
     let research = fes_sim::commands::research::quote(game.context(), &requested);
     if game.is_scenario() && research.is_some() {
         return Err(INVALID.into());
@@ -395,6 +409,10 @@ mod tests {
             .map(|s| json!({"kind":"BuyFacility","facility":s["id"],"price":s["ask"],"axis":0}))
             .find(|p| operate(&mut game.0, p, false).is_ok())
             .expect("one eligible local facility");
+        let mut excess = buy.clone();
+        excess["price"] =
+            json!((buy["price"].as_str().unwrap().parse::<i64>().unwrap() + 1).to_string());
+        assert!(operate(&mut game.0, &excess, false).is_err());
         operate(&mut game.0, &buy, true)?;
         let id = &buy["facility"];
         // Exercise immediate moves on an independent candidate, then the weekly path below.

@@ -9,15 +9,20 @@ use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_PLAYER};
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::requests::least::open_entry;
-use fes_sim::agents::requests::{request_id, NewRequest, Poster, RequestBoard};
+use fes_sim::agents::requests::{
+    request_id, settle::withdraw_facility, NewRequest, PlayerRequestSettled, PlayerRequestStatus,
+    Poster, RequestBoard,
+};
 use fes_sim::agents::InputStore;
 use fes_sim::commands::journey::PlannedJourney;
-use fes_sim::commands::requests::SetFacilityRequests;
+use fes_sim::commands::requests::{SetFacilityRequests, TakeRequest};
 use fes_sim::economy::{markets::InventoryBasis, MarketStore};
 use fes_sim::stats::{Account, PlayerSaleCost};
 use fes_sim::testing::requests::post_funded;
 use fes_sim::world::{Criterion, NodeTable};
-use fes_sim::{views, Command, CommandResult, PlayerCommand, Simulation};
+use fes_sim::{
+    views, Command, CommandResult, PlayerCommand, SimEventRecord, Simulation, TurnReport,
+};
 
 pub(crate) const UNITS: i64 = 12;
 /// Above the least reward, so the weekly step leaves it.
@@ -145,6 +150,17 @@ fn bond() -> i64 {
     RequestBoard::bond_for(100, REWARD, UNITS)
 }
 
+fn settlements(report: &TurnReport) -> Vec<PlayerRequestSettled> {
+    report
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            SimEventRecord::PlayerRequestSettled(e) => Some(*e),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn player_takes_and_delivers_a_request() {
     let mut s = scene(UNITS as i32, false);
@@ -164,7 +180,23 @@ fn player_takes_and_delivers_a_request() {
     cargo.change(PLAYER_CART, s.good, UNITS as i32 - 3);
     let coins0 = coins(&s);
     take(&mut s, UNITS);
-    s.sim.step().expect("step");
+    let report = s.sim.step().expect("step");
+    assert_eq!(
+        settlements(&report),
+        [PlayerRequestSettled {
+            request: id(&s),
+            node: s.node,
+            good: s.good,
+            currency: continent,
+            units: UNITS,
+            gross: REWARD * UNITS,
+            tax: 0,
+            returned: bond(),
+            forfeited: 0,
+            turn: report.turn,
+            status: PlayerRequestStatus::Delivered,
+        }]
+    );
     // Taken at the start of the week, delivered by the weekly board step: the store has the
     // goods, the escrow paid the player, the bond came back and the entry left the board.
     assert_eq!(s.sim.world().get::<InputStore>().held(s.f, s.good), UNITS);
@@ -262,7 +294,7 @@ fn player_late_loses_bond() {
     let mut s = scene(0, false);
     let coins0 = coins(&s);
     take(&mut s, UNITS);
-    s.sim.step().expect("step");
+    assert!(settlements(&s.sim.step().expect("step")).is_empty());
     assert_eq!(coins(&s), coins0 - bond());
 
     // The deadline comes with the player's goods still on the road.
@@ -270,7 +302,23 @@ fn player_late_loses_bond() {
     let r = s.sim.world().get::<RequestBoard>().find_id(id(&s)).unwrap();
     let board = s.sim.context_mut().world.get_mut::<RequestBoard>();
     board.set_deadline(r, turn);
-    s.sim.step().expect("step");
+    let report = s.sim.step().expect("step");
+    assert_eq!(
+        settlements(&report),
+        [PlayerRequestSettled {
+            request: id(&s),
+            node: s.node,
+            good: s.good,
+            currency: s.sim.context().services.get::<NodeTable>().continent[s.node as usize],
+            units: UNITS,
+            gross: 0,
+            tax: 0,
+            returned: 0,
+            forfeited: bond(),
+            turn,
+            status: PlayerRequestStatus::Expired,
+        }]
+    );
     let board = s.sim.world().get::<RequestBoard>();
     assert!(board.player_lot().is_none(), "the lot ended");
     assert_eq!(board.bond_coins(), 0);
@@ -293,6 +341,44 @@ fn player_late_loses_bond() {
         .sum();
     assert_eq!(refunds, REWARD * UNITS + bond());
     assert_money(&s, "after the deadline");
+}
+
+#[test]
+fn same_week_withdrawal_reports_only_the_players_part() {
+    let mut s = scene(0, true);
+    let coins0 = coins(&s);
+    let units = UNITS - 2;
+    TakeRequest {
+        request: id(&s),
+        quantity: units,
+    }
+    .apply(s.sim.context_mut());
+    let ctx = s.sim.context_mut();
+    let turn = ctx.turn();
+    let board = ctx.world.get_mut::<RequestBoard>();
+    let lot = *board.player_lot().unwrap();
+    assert_eq!(lot.request, 1);
+    assert!(board.take_lot(lot.request, 0, 1, 0, 0));
+    withdraw_facility(&mut ctx.world, &mut ctx.events, turn, s.f);
+    assert_eq!(coins(&s), coins0);
+    assert_money(&s, "after withdrawal");
+    let report = s.sim.step().expect("step");
+    assert_eq!(
+        settlements(&report),
+        [PlayerRequestSettled {
+            request: id(&s),
+            node: s.node,
+            good: s.good,
+            currency: lot.source,
+            units,
+            gross: 0,
+            tax: 0,
+            returned: lot.bond,
+            forfeited: 0,
+            turn,
+            status: PlayerRequestStatus::Withdrawn,
+        }]
+    );
 }
 
 #[test]

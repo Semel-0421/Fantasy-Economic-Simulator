@@ -1,12 +1,14 @@
 //! Save format of request records: payload, turn, the receipt made, and the events returned.
 //!
-//! Only successes are stored, so the result is `Ok(Option<ReceiptId>)`. Immediate trades publish
-//! `GoodsTraded`, `CargoMoved`, `ConsignmentChanged`, `PurchaseCancelled` and `CommandApplied`;
-//! those are saved in full.
+//! Only successes are stored, so the result is `Ok(Option<ReceiptId>)`. Immediate trades and
+//! walks save their events in full for a retry after loading.
 //! Any other event keeps its name only (`SimEventRecord::Other`).
 use super::{ReceiptId, RequestRecord};
+use crate::agents::player::MAX_WALK_STEPS;
+use crate::agents::travel::PlayerArrived;
 use crate::commands::player_command::PlayerCommand;
 use crate::commands::trade::{CargoMoved, ConsignmentChanged, GoodsTraded, PurchaseCancelled};
+use crate::commands::walk::{PlayerWalked, TollPaid};
 use crate::event_record::SimEventRecord;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
@@ -58,7 +60,13 @@ fn write_command(w: &mut W, cmd: &Option<PlayerCommand>) {
             w.write_u8(6).unwrap();
             w.write_u64(receipt.0).unwrap();
         }
-        // Only immediate trades are stored; any other command is kept as unknown.
+        Some(P::WalkTiles { tiles, guards }) => {
+            w.write_u8(7).unwrap();
+            w.write_i32(tiles.len() as i32).unwrap();
+            ints(w, tiles);
+            w.write_bool(*guards).unwrap();
+        }
+        // Only immediate commands are stored; any other command is kept as unknown.
         _ => w.write_u8(0).unwrap(),
     }
 }
@@ -93,6 +101,17 @@ fn read_command(r: &mut DotNetReader) -> Result<Option<PlayerCommand>, IoError> 
         6 => P::CancelPurchase {
             receipt: ReceiptId(r.read_u64()?),
         },
+        7 => {
+            let count = r.read_i32()?;
+            if !(1..=MAX_WALK_STEPS).contains(&count) {
+                return bad();
+            }
+            let tiles = (0..count).map(|_| r.read_i32()).collect::<Result<_, _>>()?;
+            P::WalkTiles {
+                tiles,
+                guards: r.read_bool()?,
+            }
+        }
         _ => return bad(),
     }))
 }
@@ -128,6 +147,24 @@ fn write_event(w: &mut W, e: &SimEventRecord) {
             ints(w, &[c.market, c.good, c.units]);
             w.write_i64(c.refund).unwrap();
             ints(w, &[c.currency, c.turn]);
+        }
+        SimEventRecord::PlayerWalked(p) => {
+            w.write_u8(6).unwrap();
+            ints(w, &[p.from, p.to]);
+            w.write_i64(p.carriage).unwrap();
+            w.write_i64(p.base_fee).unwrap();
+            w.write_i64(p.guards).unwrap();
+            ints(w, &[p.currency, p.turn]);
+        }
+        SimEventRecord::TollPaid(t) => {
+            w.write_u8(7).unwrap();
+            w.write_i32(t.node).unwrap();
+            w.write_i64(t.coins).unwrap();
+            ints(w, &[t.currency, t.turn]);
+        }
+        SimEventRecord::PlayerArrived(a) => {
+            w.write_u8(8).unwrap();
+            ints(w, &[a.node, a.turn]);
         }
         other => {
             w.write_u8(0).unwrap();
@@ -182,6 +219,25 @@ fn read_event(r: &mut DotNetReader) -> Result<SimEventRecord, IoError> {
             units: r.read_i32()?,
             refund: r.read_i64()?,
             currency: r.read_i32()?,
+            turn: r.read_i32()?,
+        }),
+        6 => SimEventRecord::PlayerWalked(PlayerWalked {
+            from: r.read_i32()?,
+            to: r.read_i32()?,
+            carriage: r.read_i64()?,
+            base_fee: r.read_i64()?,
+            guards: r.read_i64()?,
+            currency: r.read_i32()?,
+            turn: r.read_i32()?,
+        }),
+        7 => SimEventRecord::TollPaid(TollPaid {
+            node: r.read_i32()?,
+            coins: r.read_i64()?,
+            currency: r.read_i32()?,
+            turn: r.read_i32()?,
+        }),
+        8 => SimEventRecord::PlayerArrived(PlayerArrived {
+            node: r.read_i32()?,
             turn: r.read_i32()?,
         }),
         _ => return bad(),

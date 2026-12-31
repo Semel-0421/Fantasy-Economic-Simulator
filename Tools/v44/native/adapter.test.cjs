@@ -50,6 +50,9 @@ test('disabled actions and refusals share Korean and English reasons for every M
   }
   assert.equal(reasonText({code:'scenario_unsupported',text:stopText},'preview'),reasonText('scenario_unsupported'))
   assert.equal(reasonText({code:'travelling',text:settlementText},'preview'),reasonText('travelling'))
+const spent=reasonText({code:'week_spent',text:'A full week is needed to depart after walking.'},'previewPlannedJourney')
+assert.match(spent,/도보 이동 후에는 주간 마감/)
+assert.match(translateEnglish(spent),/End this week of walking/)
   const margin = reasonText({code:'other',text:'The deposit at this bank does not cover the margin.'},'previewCounter')
   assert.equal(translateEnglish(margin),'Your deposit at this bank does not cover the short-sale margin.')
   const rejectedSale={code:'no_bidder',text:'Nobody can pay for a share this week.'}

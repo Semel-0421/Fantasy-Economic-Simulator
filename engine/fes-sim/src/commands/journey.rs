@@ -179,6 +179,12 @@ impl<'a> Planner<'a> {
             let text = "A journey is planned in a settlement.";
             return Err(refuse(Code::Travelling, text));
         }
+        if player(ctx).week.way.half_permille() > 0 {
+            return Err(refuse(
+                Code::WeekSpent,
+                "A full week is needed to depart after walking.",
+            ));
+        }
         rules.check_load()?;
         let nodes = ctx.services.get::<NodeTable>();
         let known = (0..nodes.count() as i32).contains(&destination);

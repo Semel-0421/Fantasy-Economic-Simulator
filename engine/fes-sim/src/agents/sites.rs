@@ -38,6 +38,25 @@ pub struct WorkGivenUp {
     pub turn: i32,
 }
 
+/// The player's material, freight and labor payments for one road this week.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlayerRoadWeek {
+    pub from: i32,
+    pub to: i32,
+    pub continent: i32,
+    pub paid: i64,
+    /// Net newly reserved for material requests, or negative if released.
+    pub reserved: i64,
+    pub estimate: i64,
+    pub remaining: i64,
+    pub steps: i32,
+    pub weeks: i32,
+    pub given_up: bool,
+    pub staged: bool,
+    pub turn: i32,
+}
+
 /// What an open site waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -137,6 +156,69 @@ fn deposit(world: &WorldState, services: &Services, place: i32) -> Option<(i32, 
     held.map(|&coins| (nation, coins))
 }
 
+fn road_payment(ctx: &SimContext, work: &Work, first: usize, goes_on: bool) -> PlayerRoadWeek {
+    let site = work.site.as_ref().expect("an open site");
+    let continent = ctx.services.get::<NodeTable>().continent[work.from as usize];
+    let paid = ctx.world.journal.records()[first..]
+        .iter()
+        .filter(|entry| {
+            entry.payer == Account::Player(continent)
+                && matches!(
+                    entry.kind,
+                    TransferKind::SiteGoods
+                        | TransferKind::Fee
+                        | TransferKind::Construction
+                        | TransferKind::MarketCommission
+                        | TransferKind::StorageFee
+                )
+        })
+        .map(|entry| entry.amount)
+        .sum();
+    PlayerRoadWeek {
+        from: work.from,
+        to: work.to,
+        continent,
+        paid,
+        reserved: 0,
+        estimate: site.price,
+        remaining: if goes_on { site.promised() } else { 0 },
+        steps: site.steps,
+        weeks: site.weeks,
+        given_up: !goes_on,
+        staged: true,
+        turn: ctx.turn(),
+    }
+}
+
+/// Requests can be filled, refunded or expire after construction. Close the receipt only
+/// after those transfers, so spending plus the change in escrow is the net outflow.
+pub(crate) fn finish_player_roads(ctx: &mut SimContext) {
+    let mut roads = std::mem::take(&mut ctx.world.journal.player_roads);
+    if roads.is_empty() {
+        return;
+    }
+    for entry in ctx.world.journal.records() {
+        let Account::RequestEscrow(request) = entry.payer else {
+            continue;
+        };
+        if !matches!(entry.kind, TransferKind::SiteGoods | TransferKind::Tax) {
+            continue;
+        }
+        if let Poster::Site(id) = super::requests::poster_for_request_id(request) {
+            if let Some((_, payment)) = roads.get_mut(&id) {
+                payment.paid += entry.amount;
+            }
+        }
+    }
+    let board = ctx.world.get::<RequestBoard>();
+    for (id, (before, mut payment)) in roads {
+        let held = board.held_for(Poster::Site(id));
+        payment.reserved = held - before;
+        payment.remaining = (payment.remaining - held).max(0);
+        ctx.events.publish(payment);
+    }
+}
+
 /// `agents.sites`.
 pub struct SiteSystem;
 
@@ -170,8 +252,15 @@ impl System for SiteSystem {
         let mut lacks = Vec::new();
         order.retain(|&(.., id)| {
             let at = site_at(&ctx.world, id);
+            let first = ctx.world.journal.records().len();
             let (idle, lacking) = SiteWeek::new(ctx, at, &unpaid).pass();
             let goes_on = idle < ctx.services.database.config.buildings.site_idle_weeks;
+            let work = ctx.world.get::<TileWorks>().get(at);
+            if work.holder == WorkHolder::Player && work.kind.is_on_road() {
+                let held = ctx.world.get::<RequestBoard>().held_for(Poster::Site(id));
+                let payment = road_payment(ctx, work, first, goes_on);
+                ctx.world.journal.player_roads.insert(id, (held, payment));
+            }
             if goes_on {
                 lacks.extend(lacking);
             } else {

@@ -188,6 +188,8 @@ pub struct Refund {
     /// The coins of these that go to the chest for the poor.
     pub chest_part: i64,
     pub units: i64,
+    /// Only the player's reservation, retained until upkeep announces its refunds.
+    pub player_lot: Option<(Lot, PlayerRequestStatus)>,
 }
 
 /// The saved board.
@@ -377,19 +379,23 @@ impl RequestBoard {
             if turn < q.deadline || q.is_done() {
                 continue;
             }
-            if has {
-                self.drop_lots_of(r, true);
+            let player_lot = if has {
+                self.drop_lots_of(r, true)
             } else {
                 #[cfg(feature = "testing")]
                 assert!(
                     self.lots.iter().all(|lot| lot.request != r),
                     "request {r} skipped lot drop but holds a lot"
                 );
-            }
+                None
+            };
             if q.unpaid() > 0 {
                 self.tally.entry(q.guild, tally::RAN_OUT);
             }
-            out.push(self.end_entry(r));
+            out.push(Refund {
+                player_lot,
+                ..self.end_entry(r)
+            });
         }
         out
     }
@@ -416,8 +422,10 @@ impl RequestBoard {
         let mut out = Vec::new();
         for r in self.index.rows_of(poster).to_vec() {
             if self.requests[r].is_live() {
-                self.drop_lots_of(r, false);
-                out.push(self.end_entry(r));
+                out.push(Refund {
+                    player_lot: self.drop_lots_of(r, false),
+                    ..self.end_entry(r)
+                });
             }
         }
         out
@@ -683,4 +691,32 @@ pub struct RequestExpired {
     pub units: i64,
     pub refunded: i64,
     pub turn: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum PlayerRequestStatus {
+    Delivered,
+    Expired,
+    Withdrawn,
+}
+
+/// The player's lot ended, even if other units of the request are still open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlayerRequestSettled {
+    /// Stable request id, independent of the board's weekly compaction.
+    pub request: i32,
+    pub node: i32,
+    pub good: i32,
+    pub currency: i32,
+    /// Units actually delivered, or the cancelled reservation.
+    pub units: i64,
+    /// Escrow paid before tax, excluding the bond.
+    pub gross: i64,
+    pub tax: i64,
+    pub returned: i64,
+    pub forfeited: i64,
+    pub turn: i32,
+    pub status: PlayerRequestStatus,
 }

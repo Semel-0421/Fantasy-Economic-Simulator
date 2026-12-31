@@ -170,6 +170,7 @@ impl Request {
             purse_part,
             chest_part,
             units: 0,
+            player_lot: None,
         }
     }
 }

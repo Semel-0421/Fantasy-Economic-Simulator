@@ -6,7 +6,7 @@ use fes_sim::{
     agents::player::PlayerState,
     commands::support::{known_good, nodes},
     views,
-    world::NodeBanks,
+    world::{NodeBanks, TileWorks, WorkHolder},
 };
 use serde_json::{Value, json};
 
@@ -29,9 +29,15 @@ pub fn settlement(town: &views::SettlementView) -> Value {
 
 pub fn works(ctx: &SimContext, base_keys: &[Option<&str>]) -> Value {
     let db = &ctx.services.database;
+    let works = ctx
+        .world
+        .try_get::<TileWorks>()
+        .into_iter()
+        .flat_map(TileWorks::sites);
     let sites: Vec<_> = views::sites(ctx)
         .into_iter()
-        .map(|site| {
+        .zip(works)
+        .map(|(site,(work, open))| {
             let lacks: Vec<_> = site
                 .lacks
                 .iter()
@@ -40,11 +46,16 @@ pub fn works(ctx: &SimContext, base_keys: &[Option<&str>]) -> Value {
                     Some(json!({"good":base,"key":key,"quantity":quantity}))
                 })
                 .collect();
-            json!({
+            let mut row = json!({
                 "kind":site.kind,"place":site.place,"holder":site.holder,"steps":site.steps,
                 "weeks":site.weeks,"rest":site.rest,"unknownMaterials":lacks.len()!=site.lacks.len(),
                 "lacks":lacks
-            })
+            });
+            if work.holder == WorkHolder::Player && work.kind.is_on_road() {
+                row["road"] = json!({"destination":work.to,"continent":nodes(ctx).continent[work.from as usize],
+                    "estimate":open.price.to_string(),"remaining":open.promised().to_string()});
+            }
+            row
         })
         .collect();
     let player = ctx.world.get::<PlayerState>();

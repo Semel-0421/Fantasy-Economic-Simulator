@@ -4,6 +4,7 @@
 mod tests;
 use super::extras::RegionDanger;
 use super::tiles::{TileHolders, TileRoad, FULL_PAVING};
+use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 use fes_core::{Fx, RouteTerrain};
 use fes_data::tiles::RoadGrade;
 use fes_data::{SimulationConfig, TileMap, TileTerrain};
@@ -37,6 +38,29 @@ pub struct WayCost {
 }
 
 impl WayCost {
+    pub(crate) fn write_walk(&self, w: &mut DotNetWriter<Vec<u8>>) {
+        let _ = w.write_i64(self.time);
+        let _ = w.write_i64(self.charge);
+        let _ = w.write_i64(self.danger);
+    }
+
+    pub(crate) fn read_walk(r: &mut DotNetReader) -> Result<Self, IoError> {
+        let time = r.read_i64()?;
+        let charge = r.read_i64()?;
+        let danger = r.read_i64()?;
+        if !(2..=WEEK).contains(&time)
+            || !(0..=time * i64::from(i32::MAX)).contains(&charge)
+            || danger < 0
+        {
+            return Err(IoError::InvalidLength);
+        }
+        Ok(Self {
+            time,
+            charge,
+            danger,
+        })
+    }
+
     /// Half a step over open ground of a set without roads on its tiles, its charge in silver.
     pub(super) fn open(time: i64, charge: i64) -> Self {
         Self {

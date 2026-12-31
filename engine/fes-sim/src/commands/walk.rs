@@ -8,7 +8,7 @@ use crate::agents::buildings::checkpoint::count_untolled;
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::local_rule::toll::count_toll;
 use crate::agents::money_ledger::state_account;
-use crate::agents::player::PlayerState;
+use crate::agents::player::{PlayerState, Walk, WalkPath, WalkWeek};
 use crate::commands::{Command, CommandResult, RejectCode as Code, RejectReason};
 use crate::context::SimContext;
 use crate::economy::metal_flows;
@@ -53,8 +53,8 @@ pub struct GoodsLeft {
     pub turn: i32,
 }
 
-/// Walks over `tiles`, each beside the one before, all of them or none. Several orders a week are
-/// possible while there is time left; one that ends in a settlement ends the week.
+/// Walks over `tiles`, each beside the one before, all of them or none. Only a queued walk
+/// ends the week on reaching a settlement. Immediate walks can continue while time remains.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WalkTiles {
     pub tiles: Vec<i32>,
@@ -71,8 +71,69 @@ pub(crate) fn check_free_mode(ctx: &SimContext) -> Result<(), RejectReason> {
     }
 }
 
+/// Recheck a saved walk without pricing its steps against the cart at the end of the week.
+/// Only a settlement where the player stopped could have been used for trading.
+pub(crate) fn visited_markets(ctx: &SimContext) -> Option<Vec<i32>> {
+    let Some(player) = ctx.world.try_get::<PlayerState>() else {
+        return Some(Vec::new());
+    };
+    let Some(path) = &player.week_path else {
+        return Some(
+            (!player.is_travelling())
+                .then_some(player.node)
+                .into_iter()
+                .collect(),
+        );
+    };
+    crate::turn_opening::window_open(ctx).then_some(())?;
+    let rules = WalkRules::new(ctx)?;
+    let tiles = ctx.services.map.tiles.as_ref()?;
+    let nodes = ctx.services.get::<NodeTable>();
+    let town = |tile: i32| {
+        nodes
+            .try_find(tiles.node_key[tile as usize].as_deref()?)
+            .map(|n| n.0)
+    };
+    let mut place = path.start;
+    let mut last = town(place.tile);
+    let mut visited = Vec::new();
+    if let Some(node) = last {
+        (rules.settled(node)? == place).then_some(())?;
+        visited.push(node);
+    }
+    let mut week = WalkWeek::default();
+    for &(tile, stop) in &path.steps {
+        rules
+            .neighbours(place.tile)
+            .any(|n| n == tile)
+            .then_some(())?;
+        let step = rules.stride(place, tile)?;
+        week.way += step.cost;
+        (week.way.half_permille() <= player.week.way.half_permille()).then_some(())?;
+        week.danger = week.danger + step.danger;
+        place = step.place;
+        if let Some(node) = town(tile) {
+            last = Some(node);
+            place.fee_paid = false;
+            if stop {
+                place = rules.settled(node)?;
+                visited.push(node);
+            }
+        } else if stop {
+            return None;
+        }
+    }
+    let settled = town(place.tile).is_some();
+    (week.way == player.week.way
+        && week.danger == player.week.danger
+        && last.is_none_or(|n| n == player.node)
+        && settled == path.steps.last()?.1
+        && player.walk == (!settled).then_some(place))
+    .then_some(visited)
+}
+
 impl WalkTiles {
-    fn walk(&self, ctx: &SimContext) -> Result<Walker, RejectReason> {
+    fn walk(&self, ctx: &SimContext) -> Result<(Walk, Walker), RejectReason> {
         check_free_mode(ctx)?;
         let refuse = |code, text: &str| RejectReason::new(code, &[], text);
         let rules = WalkRules::new(ctx)
@@ -82,7 +143,7 @@ impl WalkTiles {
         }
         let walker = rules.start(self.guards)?;
         rules.check_load()?;
-        self.steps(&rules, walker, &[])
+        Ok((walker.place, self.steps(&rules, walker, &[])?))
     }
 
     /// The steps of the order from where `walker` stands; the coins cover them after `paid`.
@@ -226,20 +287,38 @@ impl Command for WalkTiles {
     }
 
     fn apply(&self, ctx: &mut SimContext) {
-        let Ok(walker) = self.walk(ctx) else {
+        let Ok((start, walker)) = self.walk(ctx) else {
             return;
         };
-        let start = WalkRules::new(ctx).and_then(|rules| rules.start(false).ok());
-        let from = start.map_or(-1, |start| start.place.tile);
-        Self::pay(ctx, &walker, from);
-        let arrival_turn = ctx.turn() + 1;
+        Self::pay(ctx, &walker, start.tile);
+        let turn = ctx.turn();
+        let immediate = crate::turn_opening::trading_now(ctx);
         let player = ctx.world.get_mut::<PlayerState>();
+        if immediate {
+            let path = player.week_path.get_or_insert_with(|| WalkPath {
+                start,
+                steps: Vec::new(),
+            });
+            for (i, &tile) in self.tiles.iter().enumerate() {
+                path.steps
+                    .push((tile, i + 1 == self.tiles.len() && walker.settlement >= 0));
+            }
+        }
         (player.week, player.node) = (walker.week, walker.node);
-        if walker.settlement >= 0 {
+        if walker.settlement >= 0 && immediate {
+            player.walk = None;
+            player.node = walker.settlement;
+            player.arrival_turn = -1;
+            crate::agents::known_quotes::record(ctx);
+            ctx.events.publish(crate::agents::travel::PlayerArrived {
+                node: walker.settlement,
+                turn,
+            });
+        } else if walker.settlement >= 0 {
             // As after a route of one week: the market opens with the arrival.
             player.walk = None;
             player.travel_destination = walker.settlement;
-            player.arrival_turn = arrival_turn;
+            player.arrival_turn = turn + 1;
             player.week_spent = true;
         } else {
             player.walk = Some(walker.place);

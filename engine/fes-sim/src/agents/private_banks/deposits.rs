@@ -217,7 +217,19 @@ pub(crate) fn pay_player(
     amount: i64,
     kind: TransferKind,
 ) -> i64 {
-    let paid = match player_account_in(world, nation) {
+    route_player_payment(world, nation, payer, amount, kind).1
+}
+
+pub(crate) fn route_player_payment(
+    world: &mut WorldState,
+    nation: i32,
+    payer: Account,
+    amount: i64,
+    kind: TransferKind,
+) -> (Account, i64, Option<(i32, i64, i64)>) {
+    let account = player_account_in(world, nation);
+    let mut subscription = None;
+    let paid = match account {
         Account::BankVault(bank) => {
             let holder = purse_in(world, nation);
             pay_in(world, holder, bank, (payer, amount, kind))
@@ -232,7 +244,11 @@ pub(crate) fn pay_player(
             };
             if let Some(fund) = main_fund(world, nation) {
                 // Coins that buy no whole unit stay in the purse (`subscribe`'s own rule).
-                super::fund::subscribe(world, fund, purse, paid);
+                let (units, coins) = super::fund::subscribe_counted(world, fund, purse, paid);
+                if units > 0 {
+                    let bank = world.get::<super::fund::FundTable>().bank[fund];
+                    subscription = Some((bank, units, coins));
+                }
             }
             paid
         }
@@ -240,7 +256,7 @@ pub(crate) fn pay_player(
     if kind == TransferKind::Dividend {
         crate::agents::share_income::with_income(world, |s| s.add_income(nation, paid));
     }
-    paid
+    (account, paid, subscription)
 }
 
 /// Pays `payee` from the player's deposit in `account`; returns what was paid.

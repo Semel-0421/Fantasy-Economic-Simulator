@@ -4,6 +4,8 @@ use fes_sim::{
     stats::fraud::FraudMethod, views,
 };
 use serde_json::{Value, json};
+pub(crate) mod audit;
+
 const INVALID: &str = "목록을 다시 열고 대상과 수량을 확인하세요.";
 
 fn command(op: &str, a: &Value, amount: i64) -> Result<PlayerCommand, &'static str> {
@@ -282,6 +284,10 @@ pub fn execute(
     }
     let mut row = json!({"kind":op,"title":action["title"],"target":option["label"],"field":action["input"]["label"],
         "value":p["value"],"before":local_coins(game.context()).to_string(),"args":option["args"]});
+    let road = match &requested {
+        PlayerCommand::BuildRoad { destination } => audit::road_quote(game, *destination),
+        _ => None,
+    };
     let share_order = match &requested {
         PlayerCommand::SellShare { facility, count } => Some((*facility, *count)),
         _ => None,
@@ -355,11 +361,16 @@ pub fn execute(
             let unit_price = (!includes_queued)
                 .then(|| views::CompanyView::of(ctx, company).and_then(|firm| firm.price))
                 .flatten();
-            let projected = game.preview_queued(requested.clone().into_command().as_ref());
+            let (projected, receipts) =
+                game.preview_counter(requested.clone().into_command().as_ref());
             if let Some(reason) = projected.error {
                 return Err(reason.into());
             }
             let local = purse.local_continent as usize;
+            if matches!(requested, PlayerCommand::SellCompanyShare { .. }) {
+                row["audit"] = audit::receipt(&requested, &receipts)
+                    .ok_or("주식 매도 대금의 입금처를 확인할 수 없습니다.")?;
+            }
             let changes = if includes_queued {
                 Vec::new()
             } else {
@@ -371,6 +382,18 @@ pub fn execute(
                 "cashContinent":purse.local_continent,"cashAfter":projected.purse.coins[local].to_string(),
                 "changes":changes
             });
+        }
+        if audit::has_receipt(&requested) && company_order.is_none() {
+            let (projected, receipts) =
+                game.preview_counter(requested.clone().into_command().as_ref());
+            if let Some(reason) = projected.error {
+                return Err(reason.into());
+            }
+            row["audit"] = audit::receipt(&requested, &receipts)
+                .ok_or("업무 처리 수량이나 금액을 확인할 수 없습니다.")?;
+        }
+        if let Some(road) = road {
+            row["audit"] = road;
         }
         if let Some(order) = share_order {
             let projected = game.preview_queued(requested.into_command().as_ref());
@@ -398,6 +421,16 @@ pub fn execute(
         )
     });
     let report = run_week(game, requested.clone())?;
+    if audit::has_receipt(&requested) {
+        row["audit"] = audit::report_receipt(&requested, &report.events)
+            .ok_or("업무 처리 결과를 확인할 수 없습니다.")?;
+    }
+    if let Some(road) = road {
+        let from = road["from"].as_i64().ok_or(INVALID)? as i32;
+        let to = road["to"].as_i64().ok_or(INVALID)? as i32;
+        row["audit"] = audit::road_receipt(&report.events, from, to)
+            .ok_or("이번 주 도로 공사 결과를 확인할 수 없습니다.")?;
+    }
     if let Some((company, count, before)) = company_position {
         let after = crate::equities::held(game.context(), company);
         row["companyTrade"] = json!({
@@ -505,13 +538,13 @@ pub fn private_banks(ctx: &SimContext, view: views::PrivateBanksView) -> Value {
             .map(|(weeks, rate)| json!([weeks, rate.mul_int(10_000)]))
             .collect();
         let is_main = main.get(b.nation as usize) == Some(&b.bank);
-        let orders = crate::bank::orders(ctx, &here, &b, branch, is_main, debt);
+        let orders = crate::bank::orders(ctx, &here, &b, branch, debt);
         let transfers: Vec<_> = p
             .orders
             .iter()
             .map(|(node, amount)| json!([node, amount.to_string()]))
             .collect();
-        banks.push(json!({
+        let mut row = json!({
             "orders":orders, "debt":debt.to_string(),
             "bank":b.bank, "nation":b.nation, "lender":b.lender,
             "postal":b.kind == KIND_POSTAL_BANK, "local":local, "branch":branch,
@@ -519,7 +552,7 @@ pub fn private_banks(ctx: &SimContext, view: views::PrivateBanksView) -> Value {
             "terms":terms, "loanRoom":b.loan_room.to_string(), "refused":b.loan_refused,
             "credit":{"loanRateBps":b.loan_rate.mul_int(10_000),"lendable":b.lendable.to_string(),
                 "outstanding":b.loans_out.to_string(),"lending":b.lending,"underFloorWeeks":b.under_floor_weeks},
-            "loan":loan.map(|l| json!({"weekly":l.weekly_payment.to_string(),"overdue":l.overdue_weeks})),
+            "loan":loan.map(|l| json!({"weekly":l.weekly_payment.to_string(),"due":l.due.to_string(),"overdue":l.overdue_weeks})),
             "advertised":advertised,"termLentPermille":b.term_lent_permille,
             "margin":{"creditShare":margin.credit_share_permille,"leverage":margin.leverage_limit_permille,
                 "call":margin.call_permille,"weeks":margin.call_weeks,"ltv":margin.loan_to_value_permille},
@@ -527,7 +560,9 @@ pub fn private_banks(ctx: &SimContext, view: views::PrivateBanksView) -> Value {
             "units":p.units.to_string(), "unitsValue":p.units_value.to_string(),
             "shares":p.shares.to_string(), "dividend":p.last_dividend.to_string(),
             "sharePriceE4":b.share_price.mul_int(10_000).to_string(), "rights":rights
-        }));
+        });
+        crate::bank::enrich(ctx, &b, &mut row);
+        banks.push(row);
     }
     Value::Array(banks)
 }
@@ -552,6 +587,10 @@ pub fn accounts(ctx: &SimContext, include_lender: bool) -> Vec<Value> {
             l.balance.to_string().into(),
         ];
         if include_lender {
+            loan[1] = json!(format!(
+                "국가 {} · 주당 {} · 납부 예정액 {} · 연체 {}주",
+                l.nation, l.weekly_payment, l.due, l.overdue_weeks
+            ));
             loan.push(json!(l.lender));
         }
         rows.push(Value::Array(loan));
@@ -919,12 +958,17 @@ mod tests {
             assert!(loan.balance > 0 && loan.balance <= gross);
 
             let balance = loan.balance;
-            let repay = json!({"op":"RepayLoan","index":0,"value":balance.to_string()});
+            let amount = balance + 500;
+            let repay = json!({"op":"RepayLoan","index":0,"value":amount.to_string()});
             let before = policy.bytes()?;
             let quote = execute(&mut policy.0, &saved["actions"], &repay, false)?;
             assert_eq!(quote["args"]["lender"], lender.0);
             assert_eq!(policy.bytes()?, before);
-            execute(&mut policy.0, &saved["actions"], &repay, true)?;
+            let receipt = execute(&mut policy.0, &saved["actions"], &repay, true)?;
+            assert_eq!(receipt["audit"], quote["audit"]);
+            assert_eq!(receipt["audit"]["requested"], amount.to_string());
+            assert_eq!(receipt["audit"]["paid"], balance.to_string());
+            assert_eq!(receipt["audit"]["after"], "0");
             // A settled week can also pay unrelated income into the wallet.
             let repaid: i64 = policy
                 .0

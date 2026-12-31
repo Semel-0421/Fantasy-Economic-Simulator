@@ -132,6 +132,12 @@ pub(crate) fn open(ctx: &mut SimContext) -> Result<(), SimError> {
 pub(crate) fn start_systems(ctx: &mut SimContext) -> Result<(), SimError> {
     open(ctx)?;
     crate::agents::receipts::settle_open(ctx);
+    if let Some(player) = ctx
+        .world
+        .try_get_mut::<crate::agents::player::PlayerState>()
+    {
+        player.week_path = None;
+    }
     let turn = ctx.turn();
     if let Some(book) = ctx.world.try_get_mut::<ReceiptBook>() {
         book.close_window(turn);
@@ -224,6 +230,7 @@ fn immediate(cmd: &PlayerCommand) -> bool {
             | PlayerCommand::ConsignGoods { .. }
             | PlayerCommand::WithdrawConsignment { .. }
             | PlayerCommand::CancelPurchase { .. }
+            | PlayerCommand::WalkTiles { .. }
     )
 }
 

@@ -15,7 +15,7 @@ async function test(){
       await page.goto('http://v44.test/',{waitUntil:'domcontentloaded',timeout:90000})
       for(const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g)) await page.addStyleTag({path:path.join(__dirname,'..',file)})
       for(const file of ['desk.css','atlas7.css','story.css','insights.css','preferences.css']) await page.addStyleTag({path:path.join(__dirname,file)})
-      for(const file of ['money.js','english.js','listing.js','company.js','research.js','community.js','journey.js','banking.js','counter.js','insights.js','story.js','portraits.js','preferences.js','atlas.js','moments.js']) await page.addScriptTag({path:path.join(__dirname,file)})
+      for(const file of ['money.js','english.js','listing.js','company.js','research.js','community.js','journey.js','banking.js','counter-audit.js','counter.js','settlements.js','insights.js','story.js','portraits.js','preferences.js','atlas.js','moments.js']) await page.addScriptTag({path:path.join(__dirname,file)})
       await page.evaluate(()=>document.fonts.ready.then(()=>{}))
       await page.evaluate(async()=>{
         const main=document.querySelector('main')

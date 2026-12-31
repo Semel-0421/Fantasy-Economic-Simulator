@@ -1,7 +1,9 @@
 //! The player's lot on the request board (economy-flow spec 6.6). The player takes a lot like a
 //! merchant group does, under the holder id `PLAYER_GROUP`, and delivers by standing at the
 //! poster's node with the goods in the cart: the weekly step hands them over automatically.
-use super::{lots::Lot, settle, Request, RequestBoard};
+use super::{
+    lots::Lot, request_id, settle, PlayerRequestSettled, PlayerRequestStatus, Request, RequestBoard,
+};
 use crate::agents::cargo::{CargoTable, PLAYER_CART};
 use crate::agents::player::PlayerState;
 use crate::agents::splendour::count_homes;
@@ -46,12 +48,14 @@ pub fn refusal(world: &WorldState, turn: i32) -> Option<&'static str> {
 /// Delivers the player's lot when the player stands at the poster's node before the deadline with
 /// the whole lot in the cart (`refusal`): the poster takes the goods, the escrow pays the player, less
 /// the luxury tax, and the bond comes back. A poster that cannot take the goods (a full store) leaves the lot standing.
-pub fn deliver_player_lot(world: &mut WorldState, services: &Services, turn: i32) {
-    let Some((lot, q)) = lot_at_poster(world, turn) else {
-        return;
-    };
+pub fn deliver_player_lot(
+    world: &mut WorldState,
+    services: &Services,
+    turn: i32,
+) -> Option<PlayerRequestSettled> {
+    let (lot, q) = lot_at_poster(world, turn)?;
     if refusal(world, turn).is_some() {
-        return;
+        return None;
     }
     let mut sold = Vec::new();
     let delivery = settle::deliver_lots(world, lot.request, lot.units, |world, units| {
@@ -61,14 +65,14 @@ pub fn deliver_player_lot(world: &mut WorldState, services: &Services, turn: i32
         parts.collect()
     });
     if delivery.units == 0 {
-        return;
+        return None;
     }
     let currency = lot.source.max(0);
     let player = Account::Player(currency);
     let board = world.get_mut::<RequestBoard>();
-    let back = board
+    let (back, forfeited) = board
         .end_lot(PLAYER_GROUP, delivery.units, 0)
-        .map_or(0, |end| end.back);
+        .map_or((0, 0), |end| (end.back, end.forfeit));
     let value = settle::pay_seller(world, services, &q, player, delivery.coins);
     settle::pay_detached(
         world,
@@ -103,4 +107,17 @@ pub fn deliver_player_lot(world: &mut WorldState, services: &Services, turn: i32
                 (i64::from(lot.units), basis)
             }));
     }
+    Some(PlayerRequestSettled {
+        request: request_id(q.poster, q.good),
+        node: q.node,
+        good: q.good,
+        currency,
+        units: delivery.units,
+        gross: delivery.coins,
+        tax: delivery.coins - value,
+        returned: back,
+        forfeited,
+        turn,
+        status: PlayerRequestStatus::Delivered,
+    })
 }

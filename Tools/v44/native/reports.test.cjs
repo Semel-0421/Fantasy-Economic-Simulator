@@ -179,3 +179,33 @@ assert.doesNotMatch(stage.innerHTML,/실시간/)
 v.knownQuotes=[]
 assert.match(show(4),/아직 열람할 수 있는 기록이 없습니다/)
 console.log('reports: period boundaries, exact totals, macro publication calendar, cancellations, live and remembered quotes, empty states and paging passed')
+const queries=[]
+const reader=sandbox.createInsights({stage,button:buttons,byId,safe:String,number:String,label:r=>r.name,
+  trips:{},atlas:{place:String,area:(level,id)=>(level?'Nation ':'Continent ')+id},
+  openReports:args=>queries.push(args)})
+const press=id=>reader.click({closest:()=>({id})})
+press('reportTab7')
+assert.equal(queries.at(-1).section,'news')
+reader.showMacro({kind:'news',rows:[{kind:'Debasement',week:53,paper:'Gazette',continent:0,nation:2,tone:'neutral'},
+  {kind:'StandardCoinChanged',week:53,paper:'Gazette',continent:0,nation:2,tone:'neutral'}]},{section:'news'})
+reader.render({...v,bankHere:{nation:0}})
+assert.match(stage.innerHTML,/국외 · Nation 2.*주화 순도 인하.*Continent 0.*표준 주화 변경/s)
+press('reportTab6')
+reader.render(v)
+assert.match(stage.innerHTML,/id="filing-0-1-0"/)
+press('filing-0-1-0')
+assert.deepEqual({...queries.at(-1)},{section:'filing',group:0,year:1,quarter:0})
+
+const local={kind:'world',key:'world',releases:[{year:2,quarter:0,lines:[]}],
+  scopes:[{kind:'world',key:'world'},{kind:'region',key:'region:42',name:'Far coast',parent:'Overseas'}]}
+reader.showMacro([local],{})
+reader.render(v)
+assert.match(stage.innerHTML,/Far coast.*Overseas/)
+byId('macroScope').value='1'
+byId('macroScope').onchange()
+assert.equal(queries.at(-1).scope,'region:42')
+reader.showMacro({kind:'scope',report:{kind:'region',key:'region:42',name:'Far coast',
+  releases:[{year:3,quarter:0,lines:[]}],calendar:[{year:2,quarter:0,status:'Compiling',release_week:92}]}},queries.at(-1))
+reader.render(v)
+assert.match(stage.innerHTML,/2년 연간.*공표 자료를 집계하고 있습니다/s)
+assert.match(stage.innerHTML,/93주차 공표 예정/)

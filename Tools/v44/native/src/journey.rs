@@ -1,16 +1,16 @@
 //! Travel uses the engine's automatic arrival. The session owns rollback on errors.
 use crate::trade::amount;
 use fes_sim::{
-    SimEventRecord, Simulation, TurnReport,
+    PlayerCommand, SimEventRecord, Simulation, TurnReport,
     commands::{
         Command,
         journey::PlannedJourney,
         travel::{LOSS_CARGO, LOSS_CASH, Travel, WaitOnRoad, try_quote},
-        walk::{LeaveGoods, WalkTiles},
+        walk::WalkTiles,
     },
     context::SimContext,
     views::{self, TripQuoteView},
-    world::{Criterion, RouteTable},
+    world::{Criterion, RouteTable, Way},
 };
 use serde_json::{Value, json};
 
@@ -80,15 +80,15 @@ pub fn settlement(sim: &Simulation) -> Result<Value, String> {
     )
 }
 
-pub fn events(report: &TurnReport) -> Value {
-    Value::Array(report.events.iter().filter_map(|event| match event {
+fn events(records: &[SimEventRecord]) -> Value {
+    Value::Array(records.iter().filter_map(|event| match event {
         SimEventRecord::TripStarted(t) => Some(json!({
             "kind":"departure","week":t.turn+1,"destination":t.destination,
             "arrivalWeek":t.arrival_turn+1,"departureCost":amount(t.paid.departure_cost()),
             "feeContinent":t.paid.fee_continent,"toll":amount(t.paid.toll),"tollContinent":t.paid.toll_continent
         })),
         SimEventRecord::JourneyStarted(t) => {
-            let toll = report.events.iter().filter_map(|event| match event {
+            let toll = records.iter().filter_map(|event| match event {
                 SimEventRecord::TollPaid(row) if row.turn == t.turn => Some(row.coins),
                 _ => None,
             }).sum();
@@ -134,7 +134,7 @@ fn step(sim: &mut Simulation) -> Result<TurnReport, crate::session::Refusal> {
 pub fn advance(sim: &mut Simulation) -> Result<Value, crate::session::Refusal> {
     let report = step(sim)?;
     Ok(
-        json!({"week":sim.turn()+1,"messages":crate::story::messages(&report),"events":events(&report)}),
+        json!({"week":sim.turn()+1,"messages":crate::story::messages(&report),"events":events(&report.events)}),
     )
 }
 
@@ -208,7 +208,7 @@ pub fn road_order(
         )
         .into());
     }
-    let cmd: Box<dyn Command> = if op == "walkTiles" {
+    if op == "walkTiles" {
         #[derive(serde::Deserialize)]
         struct Order {
             tiles: Vec<i32>,
@@ -216,23 +216,29 @@ pub fn road_order(
         }
         let order: Order =
             serde_json::from_value(payload.clone()).map_err(|_| "이동 경로를 확인해 주세요.")?;
-        Box::new(WalkTiles {
-            tiles: order.tiles,
-            guards: order.guards,
-        })
-    } else {
-        #[derive(serde::Deserialize)]
-        struct Order {
-            good: i32,
-            quantity: i32,
-        }
-        let order: Order =
-            serde_json::from_value(payload.clone()).map_err(|_| "화물과 수량을 확인해 주세요.")?;
-        Box::new(LeaveGoods {
-            good: order.good,
-            quantity: order.quantity,
-        })
-    };
+        let outcome = sim
+            .apply_now(
+                PlayerCommand::WalkTiles {
+                    tiles: order.tiles,
+                    guards: order.guards,
+                },
+                None,
+            )
+            .map_err(|_| "이동을 처리할 수 없습니다.")?;
+        outcome.result?;
+        return Ok(json!({"events":events(&outcome.events)}));
+    }
+    #[derive(serde::Deserialize)]
+    struct Order {
+        good: i32,
+        quantity: i32,
+    }
+    let order: Order =
+        serde_json::from_value(payload.clone()).map_err(|_| "화물과 수량을 확인해 주세요.")?;
+    let cmd = Box::new(fes_sim::commands::walk::LeaveGoods {
+        good: order.good,
+        quantity: order.quantity,
+    });
     if let Some(reason) = sim.preview(cmd.as_ref()).reject() {
         return Err(reason.into());
     }
@@ -396,7 +402,7 @@ fn travel_by_plan(
     }
     sim.queue(Box::new(cmd));
     let report = step(sim)?;
-    let log = events(&report);
+    let log = events(&report.events);
     let event_cost = quote.fee + quote.passage + quote.guards + quote.insurance;
     if criterion.is_some() {
         let paid_tolls = report.events.iter().filter_map(|event| match event {
@@ -446,6 +452,12 @@ pub fn travel(
     payload: &Value,
     commit: bool,
 ) -> Result<Value, crate::session::Refusal> {
+    let way = match payload.get("way").and_then(Value::as_str) {
+        None if payload.get("way").is_none() => None,
+        Some("land") => Some(Way::Land),
+        Some("water") if !sim.is_scenario() => Some(Way::Water),
+        _ => return Err("이동 수단을 확인해 주세요.".into()),
+    };
     let options = serde_json::from_value(payload.clone())
         .map_err(|_| "목적지와 호위·보험 선택을 확인해 주세요.")?;
     if sim.is_scenario() && sim.context().services.get::<RouteTable>().on_tiles() {
@@ -456,12 +468,53 @@ pub fn travel(
         guards,
         insurance,
     } = options;
+    let ctx = sim.context();
+    let routes = ctx.services.get::<RouteTable>();
+    let from = views::purse(ctx).node;
+    let pair = !sim.is_scenario()
+        && way.is_none()
+        && routes.between(from, destination, Way::Land).is_some()
+        && routes.between(from, destination, Way::Water).is_some();
+    if pair && commit {
+        return Err("육로 또는 해로를 선택하세요.".into());
+    }
     let command = Travel {
         destination,
-        way: None,
+        way,
         guards,
         insurance,
     };
+    if !commit && pair {
+        let mut choices = Vec::new();
+        for (key, route) in [("land", Way::Land), ("water", Way::Water)] {
+            let cmd = Travel {
+                way: Some(route),
+                ..command
+            };
+            let refusal = sim
+                .preview(&cmd)
+                .reject()
+                .map(crate::session::Refusal::from);
+            let routes = sim.context().services.get::<RouteTable>();
+            let trail = routes
+                .between(from, destination, route)
+                .is_some_and(|r| routes.is_trail(r));
+            let q = views::trip_quote(sim, destination, cmd.way, guards, insurance && !trail)?;
+            let mut row = quote_reply(&q, sim.turn() + q.weeks, refusal);
+            row["way"] = json!(key);
+            row["insurable"] = json!(!trail);
+            row["ownShip"] = json!(
+                route == Way::Water
+                    && sim
+                        .context()
+                        .world
+                        .get::<fes_sim::agents::ship::PlayerShip>()
+                        .available_at(from)
+            );
+            choices.push(row);
+        }
+        return Ok(json!({"choices":choices}));
+    }
     let quote = views::trip_quote(sim, destination, command.way, guards, insurance)?;
     let arrival_turn = sim.turn() + quote.weeks;
     let refusal = sim
@@ -476,6 +529,12 @@ pub fn travel(
     }
     let q = try_quote(sim.context(), destination, command.way, guards, insurance)
         .ok_or("이동 비용을 확인할 수 없습니다.")?;
+    // Road works may rebuild the route table during the departure week.
+    let by_water = sim
+        .context()
+        .services
+        .get::<RouteTable>()
+        .is_water(q.route as usize);
     sim.queue(Box::new(command));
     let report = step(sim)?;
     if !report.events.iter().any(|e| matches!(e,SimEventRecord::TripStarted(t)
@@ -483,8 +542,8 @@ pub fn travel(
         return Err("실제 출발 내역이 견적과 일치하지 않습니다.".into());
     }
     let messages = crate::story::messages(&report);
-    let log = events(&report);
-    let receipt = json!({
+    let log = events(&report.events);
+    let mut receipt = json!({
         "messages":messages,"destination":destination,"guards":guards,"insurance":insurance,"turns":quote.weeks,
         "arrivalWeek":arrival_turn+1,"fee":amount(q.fee),"passage":amount(q.passage),
         "guardCost":amount(q.guards),"insuranceCost":amount(q.insurance),
@@ -492,6 +551,9 @@ pub fn travel(
         "toll":amount(q.toll),"tollContinent":q.toll_continent,
         "week":sim.turn()+1,"events":log
     });
+    if !sim.is_scenario() {
+        receipt["way"] = json!(if by_water { "water" } else { "land" });
+    }
     Ok(departure_details(
         receipt,
         sim.is_scenario(),
@@ -517,6 +579,9 @@ mod tests {
         let mut payload = json!({"destination":node,"guards":false,"insurance":false});
         assert!(travel(sim, &payload, true).is_err());
         payload["destination"] = json!(route.to);
+        payload["way"] = json!("fastest");
+        assert!(travel(sim, &payload, true).is_err());
+        payload.as_object_mut().unwrap().remove("way");
         let before = view(sim.context());
         let quote = travel(sim, &payload, false)?;
         assert_eq!(quote["makers"], 0);

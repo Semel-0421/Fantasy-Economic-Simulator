@@ -108,6 +108,20 @@ impl Command for JoinGuild {
     }
 }
 
+/// An immediate transfer between the cart and the player's guild warehouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct GuildHallCargoMoved {
+    pub guild: i32,
+    pub good: i32,
+    pub to_hall: bool,
+    pub requested: i32,
+    pub moved: i32,
+    pub source_before: i32,
+    pub source_after: i32,
+    pub destination_after: i32,
+}
+
 /// Moves goods between the cart and the guild hall of the player's city (C#
 /// `MoveGuildHallCargoCommand`, DEC-057).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,9 +200,19 @@ impl Command for MoveGuildHallCargo {
     fn apply(&self, ctx: &mut SimContext) {
         let moved = self.fill(ctx);
         let (from, to) = self.ends(ctx);
-        ctx.world
-            .get_mut::<CargoTable>()
-            .move_player_lots(from, to, self.good, moved);
+        let cargo = ctx.world.get_mut::<CargoTable>();
+        let source_before = cargo.quantity_of(from, self.good);
+        cargo.move_player_lots(from, to, self.good, moved);
+        ctx.events.publish(GuildHallCargoMoved {
+            guild: self.guild,
+            good: self.good,
+            to_hall: self.to_hall,
+            requested: self.quantity,
+            moved,
+            source_before,
+            source_after: cargo.quantity_of(from, self.good),
+            destination_after: cargo.quantity_of(to, self.good),
+        });
     }
 }
 
@@ -348,6 +372,16 @@ impl BuildRoad {
         promised(&ctx.world, own)
     }
 
+    /// The base cost used for eligibility, and whether the road is paid week by week.
+    pub fn quote(&self, ctx: &SimContext) -> Option<(i64, bool)> {
+        let route = ctx.services.get::<RouteTable>().between(
+            player(ctx).node,
+            self.destination,
+            Way::Land,
+        )?;
+        Some((Self::cost(ctx, route), Self::plan(ctx, route).is_some()))
+    }
+
     fn cost(ctx: &SimContext, route: usize) -> i64 {
         if let Some(plan) = Self::plan(ctx, route) {
             return plan.price;
@@ -404,14 +438,28 @@ impl Command for BuildRoad {
             return Self::begin_on_tiles(ctx, plan, (node, self.destination), done);
         }
         let cost = Self::cost(ctx, route);
-        let payer = Account::Player(local_continent(ctx) as i32);
-        transfer(
+        let continent = local_continent(ctx) as i32;
+        let paid = transfer(
             &mut ctx.world,
-            payer,
+            Account::Player(continent),
             Account::Households(node),
             cost,
             TransferKind::Purchase,
         );
+        ctx.events.publish(crate::agents::sites::PlayerRoadWeek {
+            from: node,
+            to: self.destination,
+            continent,
+            paid,
+            reserved: 0,
+            estimate: cost,
+            remaining: 0,
+            steps: 0,
+            weeks: ctx.services.database.config.road_build_weeks,
+            given_up: false,
+            staged: false,
+            turn: ctx.turn(),
+        });
         let roads = ctx.world.get_mut::<RoadState>();
         roads.build_done_turn[route] = done;
         if let Some(back) = back.filter(|&back| roads.build_done_turn[back] < 0) {

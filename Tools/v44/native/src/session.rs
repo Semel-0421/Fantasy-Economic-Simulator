@@ -554,6 +554,16 @@ impl Session {
                 }
                 return Ok(read(snap.game()?.0.context()));
             }
+            "splendour" => {
+                let snap = active()?;
+                let read = |ctx: &fes_sim::SimContext| {
+                    crate::insights::splendour(ctx, &r.payload).map_err(Refusal::from)
+                };
+                if let Some(game) = &self.live {
+                    return read(game.0.context());
+                }
+                return read(snap.game()?.0.context());
+            }
             "securities" => {
                 let snap = active()?;
                 if let Some(game) = &self.live {

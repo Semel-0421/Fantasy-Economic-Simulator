@@ -77,13 +77,14 @@ Earlier words that bind this design: households have no say in policy (D15); nob
 ### 8.1 The figure
 
 - **SP1 [User D21, form Draft] What counts.** Units of High (상등품) and Best (최상품) goods that are consumed, times their base price in the data, times the luxury share of the good at that grade. So High bread counts half, High ale 90%, High silk in full. Low and Mid grades count nothing. A good with a protected name counts one and a half times (`splendour.named_permille` 1500): this gives named goods buyers who want to be seen.
-- **SP2 [User D21, form Draft] What is owned.** Three parts are added up:
+- **SP2 [User D21, form Draft] What is owned.** Four parts are added up:
 
 | Part | Goods | How it goes away |
 |---|---|---|
 | Used up | food, drink, spice, perfume | fades by 1/52 a week, about a year |
 | Lasting | clothes, silk, furniture, books, mirrors, clocks, vehicles (new tag `lasting`) | wears by 1/208 a week, about four years |
 | Treasure | coin metal, jewellery, plate, any grade | never wears; counts 250 permille of its worth; gone when sold or put up for sale |
+| Buildings | finished works at listed price times weight and condition | falls with condition. Counts for the current house of the place or the player who built it. State works are excluded |
 
   "Lasting" is how owned luxuries count without a cupboard for every household **[Call]**. Treasure counts only in its own part, not a second time as consumption.
 - **SP3 [Draft] Who has it.**
@@ -113,6 +114,7 @@ Earlier words that bind this design: households have no say in policy (D15); nob
   An improver spends on works, an extractor on his table. A customary owner keeps up with his equals because one does; a calculating one goes half the way.
 - **SR4 [User D22, form Draft] What the pace moves.**
   - *Houses and king:* at pace 1,900 a house spends 90% more in the week than its ordinary 2%. All of the extra buys High and Best goods, Best first. It comes only from what is above the keep and the sum set aside for works, before the fund gets its part. The king adds nothing while the treasury is short.
+  - *Villa and castle:* after aid to the state, the pace also multiplies the share a house sets aside for works for show (building race BC3). The king saves nothing while the treasury is short.
   - *Private owners:* once a quarter 50 permille, times the pace, of the coins above a year of the firm's spending. This is new demand. A firm with an overdue loan or closed for new business buys nothing.
   - *The rich of a place:* the wish for High and Best goods, luxury part only, is multiplied by the pace, on top of today's wealth effect. Today's limit stays: only what is left after necessities is spent.
   - What was wanted and not found counts as unmet demand (N4), so makers, merchants and investors see it. The demand forecast reads the same pace.
@@ -131,7 +133,7 @@ Earlier words that bind this design: households have no say in policy (D15); nob
 
 - **SB1 [Draft]** Only spare coins race: necessities, keep, works, the state's need and a year of a firm's costs come first.
 - **SB2 [Draft]** Houses and firms buy no necessity, not even Best bread, while the place gets less than its full supply (N3).
-- **SB3 [Call]** The coins are gone when spent, the show fades, and the pot is fixed. A rich house can buy a loud year, not a throne.
+- **SB3 [Call]** An old house can stay ahead for years through its buildings. The size of the pot, the limit on the king’s weight, the level caps and upkeep bound that advantage.
 - **SB4 [Call]** No coin is made. Coins change hands faster, so prices may settle somewhat higher at the same money, luxuries first. The money rule does not answer that, by D10.
 - **SB5 [Draft]** The luxury tax (10%) stays on households only. Houses and firms do not pay it, as they do not today.
 
@@ -206,7 +208,7 @@ Each stage can stand alone; stage 1 alone already shows whether there is enough 
 
 ## 13. Open points
 
-- **A building race** (temples, walls, castles) was approved on 2026-12-27 (`2026-12-27-building-race-design.md`). It adds buildings as the fourth part of the figure in SP2 and is built after the plan of this design.
+- **A building race** (temples, walls, castles) was approved on 2026-12-27 (`2026-12-27-building-race-design.md`). SP2, SR4 and SB3 now include the building race (DEC-163).
 - **Nothing was simulated.** Whether the race moves enough coins, or too many, only the balancing can say.
 - **300 permille for the pot** is a guess at "strong, but not decisive".
 - **The fund loses money to the race.** If workshops are missing afterwards, the pace is the number to lower.

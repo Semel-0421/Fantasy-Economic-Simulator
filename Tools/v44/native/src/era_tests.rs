@@ -362,3 +362,34 @@ fn method_and_research_commands_are_listed_once_in_both_guides() {
         );
     }
 }
+
+#[test]
+fn the_public_ladder_uses_the_selected_nation_without_advancing() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Session::new(dir.path().join("manual.slot"));
+    request(&mut s, "start", json!({}));
+    let version = s.version;
+    let home = request(&mut s, "splendour", json!({}));
+    let n = home["nations"].as_array().unwrap().len();
+    assert!(n > 1);
+    let away = (home["nation"].as_u64().unwrap() + 1) % n as u64;
+    let ladder = request(&mut s, "splendour", json!({"nation":away}));
+    assert_eq!(ladder["nation"], away);
+    let game = s.current.as_ref().unwrap().game()?;
+    let ctx = game.0.context();
+    let rows = fes_sim::views::ladder(&ctx.world, &ctx.services, away as i32);
+    assert!(!rows.is_empty());
+    assert_eq!(ladder["rows"].as_array().unwrap().len(), rows.len());
+    for (i, r) in rows.iter().enumerate() {
+        let row = &ladder["rows"][i];
+        assert_eq!(row["figure"], r.figure.to_string());
+        assert_eq!(row["buildings"], r.buildings.to_string());
+        assert_eq!(row["share"], r.share_permille);
+        assert_eq!(row["missing"], r.missing.to_string());
+        assert_eq!(row["rival"].is_null(), r.rival.is_none());
+        assert_eq!(row.as_object().unwrap().len(), 6);
+    }
+    assert_eq!(send(&mut s, "splendour", json!({"nation":n}))["ok"], false);
+    assert_eq!(s.version, version);
+    Ok(())
+}

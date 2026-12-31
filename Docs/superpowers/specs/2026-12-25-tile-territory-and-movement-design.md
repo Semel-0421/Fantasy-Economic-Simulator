@@ -43,7 +43,7 @@ The user can overrule each.
 
 | | Call | Rule it meets |
 |---|---|---|
-| A | **The gate stands on the road.** A toll and the licence check apply when a *road* leads into a territory or across a border. Who crosses the same border off the road pays nothing, needs no licence, cannot be insured and runs the highest danger. This holds on land only: a port is a gate as well (W15). | The lead's outline says "a toll is paid on entering a territory". The user decided on 2026-12-22 that the back way pays no toll (hex trails 5.5). This call keeps both. |
+| A | **Original rule. The gate stands on the road.** A toll and the licence check apply when a *road* leads into a territory or across a border. Who crosses the same border off the road pays nothing, needs no licence, cannot be insured and runs the highest danger. This holds on land only: a port is a gate as well (W15). | The lead's outline says "a toll is paid on entering a territory". The user decided on 2026-12-22 that the back way pays no toll (hex trails 5.5). Building race BK4 and K6 extend land gates to watched entries (7.5). |
 | B, **decided by the user 2026-12-25** | **The toll is charged per territory entered, no longer per node entered.** Inside one region there is no toll. | DEC-014 charges at every node and rejected "only at jurisdiction borders". Follows from "nodes only administer". State income from tolls falls. The other way, a toll at every settlement a road passes, keeps the words of DEC-014, but tolls pile up on a web of roads where a village stands every few tiles. |
 | C, **decided by the user 2026-12-25** | **In free movement the danger is rolled once per week of movement.** Planned movement keeps one roll per trip. | DEC-026 rejected "roll per travel turn". A free journey has no known end, so one roll at departure cannot price it. The other way, one roll with the whole sum when the player reaches a settlement, keeps the words of DEC-026, but the loss then falls at the town gate and not where the danger was, and the player cannot answer it by turning round. |
 
@@ -86,9 +86,9 @@ The user can overrule each.
 | W12 | The small free map (`data/free`) is converted too. Test samples without tiles keep their written roads. | 7.1 |
 | W13 | Ships stay port to port. A journey over sea is a land way, a voyage and a land way. | 7.8 |
 | W14 | The three scenarios are cut anew inside M3 for the new map and use planned movement only. | 8.5, 10 |
-| W15 | A port is a gate. Goods landed from the sea or from a river route pay the region's toll and the port's specialty surcharge at each landing, and need the licence that is needed today. Only land off the road is exempt. | 7.5, 7.8 |
+| W15 | A port is a gate. Goods landed from the sea or from a river route pay the region's toll and the port's specialty surcharge at each landing, and need the licence that is needed today. Land gates follow 7.5. | 7.5, 7.8 |
 | W16 | The discounts of paving and highway lower the charge and the danger of the tile. The table, the choice of the way, facility haulage and the payment then use one number. The condition of paving counts in four steps (quarters), and a change of step counts as a change of the road. | 7.3, 7.6 |
-| W17 | A gate has a memory. A toll is due when a road leads into the territory of a region other than the one the traveller was last in. Crown waste does not change "last in". | 7.5 |
+| W17 | A gate has a memory. A toll is due on entering a region different from the last one visited by road or onto a watched tile. Crown waste does not change "last in". | 7.5 |
 | W18 | A state project takes a tile that fits the terrain tag of its facility type. A type without a terrain tag takes any free land tile of the settlement's land. | 7.7 |
 | W19 | The land of a settlement is worked out once, from the open-ground costs and never from roads. | 7.3, 7.7 |
 | W20 | No step takes more than one week. The time of a step is capped at 1000 permille. | 7.3, 7.4 |
@@ -139,7 +139,7 @@ Anti-goals
 
 **Markets visited per week.** No text of the GDD or the decisions states a number. It follows from the engine: every route takes at least 1 week, and the player and each merchant stand at one place, so each sees **at most one market a week**. `06_Design_Additions.md` section 6 says only that direct trade is available each week. The price and profit rules lean on this, so both ways of travelling must keep it.
 
-**Trails** (hex trails, built and joined on 12-24). Neighbouring places without a road have a trail over the tiles. Tile time in permille of a week and charge in silver: section 7.3. A trail pays no toll, needs no licence, cannot be insured and is the most dangerous way.
+**Trails** (hex trails, built and joined on 12-24). Neighbouring places without a road have a trail over the tiles. Tile time in permille of a week and charge in silver: section 7.3. In the original rule a trail pays no toll, needs no licence, cannot be insured and is the most dangerous way. For watched tiles under building race BK4 and K6, see 7.5.
 
 **Saved data that names a route.** `RoadState` (one entry per route), `DevelopmentState.route_grade` and `StateProject.route` (`agents/development.rs:120`), `RoadChange` of the history log (`agents/start/history/save.rs:53`).
 
@@ -382,16 +382,16 @@ Considered and not taken: one sum as the cost, "carriage + toll + danger x value
 
 ### 7.5 Tolls and licences
 
-- A toll is due when a road leads into the territory of a region other than the one the traveller was last in (W17). A step is "by road" when both tiles have a road. Crown waste does not change "last in". So a road from a region over waste back into the same region pays nothing. A road out through another region and back pays both.
-- An entry of the table and a planned way start from the region of their settlement. In free movement the player's last region is saved. Entering a territory off the road pays nothing and also sets the last region.
+- A toll is due on entering a region other than the last region visited if the step is by road or its destination tile is watched (W17, building race BK4 and K6). A step is by road when both tiles have a road. A standing checkpoint watches its own tile and the adjacent tiles belonging to its region. Crown waste does not change the last region. Going from a region over waste back into the same region owes no toll. Entering a different region through a gate and returning through a gate triggers both tolls.
+- An entry of the table and a planned way start from the region of their settlement. In free movement the player's last region is saved. An off-road entry onto an unwatched tile pays nothing and still sets the last region.
 - A port is a gate (W15). Goods landed from the sea or from a river route pay the toll of the port's region and the port's specialty surcharge on arrival, as today, and need the licence that is needed today. A voyage that touches several ports pays at each landing; the memory exempts nobody here. A landing also sets the last region.
-- The rate is that of the region node, moved by its nation's policy step as today (`world/extras.rs:74`) and, since DEC-158, by the step of the house that holds the region's core town: from two down to two up, 10% each (`lord.toll_step_permille`, `lord.toll_max_steps`). It goes to the account of that nation, as today; a noble then gets 300 permille of what its territory brought (`lord.toll_share_permille`), a king gets none. Where a toll is due is unchanged.
+- The rate is that of the region node, moved by its nation's policy step as today (`world/extras.rs:74`) and, since DEC-158, by the step of the house that holds the region's core town: from two down to two up, 10% each (`lord.toll_step_permille`, `lord.toll_max_steps`). It goes to the account of that nation, as today; a noble then gets 300 permille of what its territory brought (`lord.toll_share_permille`), a king gets none.
 - The cargo is valued at the prices of the region's core town. A good without a market there pays nothing, as today.
 - The specialty surcharge is paid where it is paid today: on arriving by road or by water at a settlement that has the specialty (W9). It protects the maker, not the border.
 - Inside a territory and on crown waste there is no toll.
-- A step by road across a national border needs the licence that is needed today (`commands/travel.rs:327`: the licence of the nation that is left). A planned way for which it is missing is not offered; a free step is refused. [Lead 12-25: crown waste has no gate. Where the border lies on waste, the licence is asked at the first region of the other nation that is entered by road, together with its toll.]
-- On land off the road none of this applies (call A).
-- NPC merchants: `arrival_levies_apply` (`world/routes.rs:27`) becomes the list of territories an entry enters by road or by landing. Each of them charges its own amount: its rate on the price at its core town, paid to its nation (W22). Adding up the rates would be wrong, because the prices and the nations differ.
+- Bringing cargo through a gate into another nation requires the trade licence of the nation being left (`commands/travel.rs:327`). A planned way for which it is missing is unavailable, and a free step is refused. Crown waste has no gate. Where the border lies on waste, the toll and licence check apply on entry into the other nation's first region if that entry passes a gate.
+- An unwatched off-road entry remains free of tolls and licence checks. Off-road steps keep their off-road travel costs and insurance rules. A watched step triggers a gate only on entry into a different region and does not itself trigger a specialty surcharge.
+- NPC merchants: `arrival_levies_apply` (`world/routes.rs:27`) becomes the list of territories a route enters through a land gate or by landing. Each of them charges its own amount: its rate on the price at its core town, paid to its nation (W22). Adding up the rates would be wrong, because the prices and the nations differ.
 
 Today the code knows one rate, one price and one nation for each route. These places quote or pay and have to follow the list:
 
@@ -551,7 +551,7 @@ Sections that change: 3 ("the engine has no positions"); 5.1 (new columns; roads
 
 | Decision | Line | What changes |
 |---|---|---|
-| DEC-014 | 1707 | Toll per territory entered by road, not per node (call B). A landing at a port pays as today (W15). The surcharge stays. |
+| DEC-014 | 1707 | Toll per territory entered through a land gate (call B and 7.5). A landing at a port pays as today (W15). The surcharge stays. |
 | DEC-016 | 1690 | "nodes carry terrain tags": they carry them because their tile does. |
 | DEC-017 | 1683 | Stays. In free movement the base fee falls with the first road step after a settlement. |
 | DEC-025 | 1622 | The extra week and the higher charge of mountain routes come from the tiles now. |
@@ -589,7 +589,7 @@ Checks, mechanical and short; no recorded number is a gate:
 - **Holders.** Every land tile has one; a region's tiles lie within range of its settlements; no tile of a range is waste.
 - **Tables.** On random small maps: an entry equals the fastest path found by brute force; the table equals the cheapest chain of entries within 8 weeks found by brute force; both directions have the same weeks and charge; following the hops gives the weeks and the charge of the table; a second build is equal; a road tile laid on the path of an entry never makes that entry slower. The land of every settlement is the same before and after a road is built. On a paved way the table, facility haulage and the payment give the same charge. Decay within a step builds no new table, a change of step builds one. Two ports with a road and a sea lane give the entry that was asked for.
 - **Two ways.** The pass equals the sum of the tolls met one by one on the same tiles; planned movement is never slower than free, without exception; no step takes more than one week; the allowance is never exceeded; no carry-over; at most one market a week; no turning on a planned way; the order of the criteria changes the way where it should; coins and goods are conserved.
-- **Gate.** By road into another region: toll. Off the road: none. Inside the region and on waste: none. From a region over waste back into it: none. Out through another region and back: both. At a port: at every landing. An entry with two gates pays two amounts, each to its own nation. No licence: refused by road, free off it.
+- **Gate.** Entry into another region by road or onto a watched tile incurs that region's toll. Unwatched off-road entry, travel within one region and travel on waste incur no toll. A return to the same region over waste incurs no toll. Entering a different region through a gate and returning through a gate incurs both tolls. Ports charge at every landing. A route with two land gates pays two amounts to the respective nations. Cargo entering another nation through a gate requires the licence of the nation being left.
 - **Works.** Each of the five state projects changes a tile that fits its facility type, has a right, and gives the same effect as today; a road built between two places makes the merchant's way shorter; paving decays and the road stays.
 - **Out of reach.** A facility 9 weeks from every market neither buys nor sells there for free. Within 8 weeks its own nearest market still costs no haulage.
 - **Size and time.** The builder reports entries, ways out per place (mean and most) and the time of a table build, at load and after a change. A city gets more ways out than today: villages along its roads and up to about five cities. The time of the merchants' step is measured with the long runs of M3.

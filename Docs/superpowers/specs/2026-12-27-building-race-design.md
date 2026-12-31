@@ -256,7 +256,7 @@ The wall collects more, the temple heals. In a quiet town neither is worth its s
 | Guild design, DC1, DC3 | temple, wall and checkpoint enter; with two levels of wall at most a quarter is lost, not half |
 | Same, RB3 | sites may order too, one order for each material |
 | Same, RB4 | the temple's chest pays between the households and the lord |
-| DEC-127 | where a temple stands, up to 5 permille of the unused alms go into its chest; the limit of 2% stays |
+| DEC-127 | the temple receives the least of 5 permille of top-fifth holdings, the balance of the weekly 2% alms limit and the room left in its chest |
 | Hex trails 5.5 and tile design 7.5 | a back way over a watched tile pays toll and needs the licence |
 
 ## 10. How it is checked

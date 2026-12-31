@@ -74,9 +74,10 @@ function byId(id){
   if(!fields.has(id))fields.set(id,{focus(){},setAttribute(){}})
   return fields.get(id)
 }
+let requestedNation
 const api=vm.runInNewContext(fs.readFileSync(__dirname+'/insights.js','utf8')+'\ncreateInsights',{window})({
   stage,byId,button:(id,title)=>'<button id="'+id+'">'+title+'</button>',safe:String,number:String,
-  atlas:{place:String,area:(_,i)=>i},trips:{}
+  atlas:{place:String,area:(_,i)=>i},trips:{},openLadder:n=>{requestedNation=n}
 })
 const view={week:70,ledger:[],atlas:{nodes:[{id:1,continent:1}]},insights:{}}
 const show=()=>{api.render(view);return stage.innerHTML}
@@ -281,6 +282,24 @@ assert.doesNotMatch(otherNation,/90,071,992|75\.0%|NaN|Infinity|[가-힣]/)
 window.english=false
 assert(click('eraStatistics'))
 assert.doesNotMatch(show(),/id="eraMethod"/)
+click('closeMacroReports')
+show()
+api.showMacro([{kind:'world',releases:[],calendar:[]}],true)
+assert.match(show(),/id="splendourStatistics"/)
+const ladder={nations:['Aurelia','Borealis'],nation:1,rows:[
+  {host:{house:'Borealis'},figure:'9007199254740993',buildings:'3200',share:723,rival:{owner:4},missing:'0'},
+  {host:{player:1},figure:'120',buildings:'0',share:0,rival:null,missing:'0'}]}
+api.showLadder(ladder)
+assert.match(show(),/소비는 미덕.*Borealis.*9007199254740993.*3200.*72\.3%.*상회 #4/s)
+assert.doesNotMatch(show(),/<svg|id="macroSource"|id="eraStatistics"/)
+field('ladderNation',0)
+assert.equal(requestedNation,0)
+window.english=true
+assert.match(show(),/Consumption is a virtue.*Yearly share.*Company #4.*Player/s)
+assert.doesNotMatch(show(),/NaN|Infinity|undefined|\[object Object\]|[가-힣]/)
+assert(click('splendourStatistics'))
+assert.doesNotMatch(show(),/id="ladderNation"/)
+window.english=false
 click('closeMacroReports')
 show()
 console.log('PASS statistics UI, publication states, scope, gap, source view and cancelled receipts')

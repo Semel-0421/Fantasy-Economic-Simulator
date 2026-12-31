@@ -336,7 +336,7 @@ test('securities publications stay readable on the road without origin trading l
   assert.doesNotMatch(fields.securityOffer.innerHTML,/data-task/)
 })
 
-test('requests on a bare road show travel status without listing the origin offers',()=>{
+test('requests on a bare road stay readable but cannot be accepted',()=>{
   let listed=[]
   const listing={
     html(rows){listed=rows;return rows.map(q=>q.city).join('')},
@@ -353,9 +353,11 @@ test('requests on a bare road show travel status without listing the origin offe
   const v={node:0,week:5,journey:{active:false,place:{onTheRoad:true}},
     atlas:{routes:[]},board:{requests:[request],lot:null},goods:[]}
   trips.board(v)
-  assert.deepEqual([...listed],[])
+  assert.deepEqual([...listed],[request])
+  assert.match(stage.innerHTML,/Old Market/)
   assert.match(stage.innerHTML,/이동 중에는 수락할 수 없습니다/)
-  assert.doesNotMatch(stage.innerHTML,/Old Market|id="previewTake"/)
+  assert.doesNotMatch(stage.innerHTML,/id="previewTake"/)
+  assert.equal(trips.payload(),null)
   trips.board({...v,board:{...v.board,lot:{...request,qty:1,bond:2}}})
   assert.match(stage.innerHTML,/진행 중인 계약/)
   assert.doesNotMatch(stage.innerHTML,/id="previewTake"/)

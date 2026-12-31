@@ -1,0 +1,8 @@
+# Report: splendour, package C "The voice" (Task S7, `effe172a`)
+- **Built as the plan says**, order in the review: holdings, lobbying, placed capital, pot, king's weight. No rule and no value was changed; no file of the other builder was touched.
+- **Decisions.** A firm that holds nothing in the nation only makes the whole larger. One that holds something but does not trade is cast like today: no wish on tolls or goods, but its loss tilt and, for a carrier or trading company, its no to the company tax count. The player speaks in each nation where he showed, by what his company holds there.
+- **Against the plan.** The pot has its own file `policy_system/pot.rs`, for `weigh` hands the rulers over as one step. `last_group_influence` is therefore set after the pot. The ladder and the pot now read the year from one function.
+- **Tests.** The eleven of the plan and one more (a firm and the player speak by their trade, their part counts at home). First run: 32 run, 12 failed, all for the missing pot. Last run: 195 run, 195 passed (splendour, royal vote, policy, bank types, lord toll, dispositions, discontent, finance c); clippy and fmt clean. Seven faults put in one by one were each caught.
+- **Older test touched.** `royal_vote::a_house_that_placed_and_showed_nothing_has_no_voice`: renamed as the plan says, two cases added.
+- **Balancing notes.** Where anybody shines, a policy needs 1.3 times the net push of before. A king with all the splendour stops at step 4 (487 of 1,000 in net, step 5 asks for 500). A nation with one splendid house hands it the whole pot, however little it showed.
+- **Not checked.** How much steps move in the sample or the large world, and the time of the review; the plan names no such run.

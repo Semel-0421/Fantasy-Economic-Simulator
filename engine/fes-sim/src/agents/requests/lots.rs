@@ -3,7 +3,8 @@
 //! it at the request's node, like the escrow). It goes back to the taker with the payment, or to the
 //! poster when the lot is not delivered; coins that cannot reach their owner inside the board wait
 //! in `owed` until `settle::pay_owed` credits them.
-use super::{Poster, RequestBoard};
+use super::purse::split_back;
+use super::{poster_of_save, PlayerRequestStatus, Poster, RequestBoard};
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
 
 /// The lot a merchant group holds on a request. A group holds at most one. The player holds lots
@@ -21,6 +22,11 @@ pub struct Lot {
     pub source: i32,
 }
 
+/// How a save names who is owed: a group is 0; the posters by their kind.
+const OWED_PLAYER: i32 = 3;
+const OWED_POSTERS: [i32; 3] = [1, 2, 4];
+const OWED_CHEST: i32 = 5;
+
 /// Who coins held by the board are owed to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Payee {
@@ -28,8 +34,11 @@ pub enum Payee {
     Group(i32),
     /// The player: the bond back, in the coins of this continent.
     Player(i32),
-    /// A poster: a forfeited bond. `payer` is the paying house of a town's request (-1 otherwise).
+    /// A poster: a forfeited bond. `payer` is the paying house of a town's request, -1 for its
+    /// households.
     Poster { poster: Poster, payer: i32 },
+    /// The chest for the poor of the place: its part of a forfeited bond.
+    Chest,
 }
 
 /// Coins the board holds for someone, counted at `node` (the request's) by the money ledger.
@@ -61,6 +70,19 @@ impl RequestBoard {
             .binary_search_by_key(&group, |l| l.group)
             .ok()
             .map(|i| &self.lots[i])
+    }
+
+    /// Coins the board holds for someone until they can be credited.
+    pub fn owed(&self) -> &[Owed] {
+        &self.owed
+    }
+
+    /// The posters among them, with the node.
+    pub(crate) fn owed_posters(&self) -> impl Iterator<Item = (Poster, i32)> + '_ {
+        self.owed.iter().filter_map(|owed| match owed.to {
+            Payee::Poster { poster, .. } => Some((poster, owed.node)),
+            Payee::Group(_) | Payee::Player(_) | Payee::Chest => None,
+        })
     }
 
     /// Coins the board holds as bonds and owed payments (the money ledger counts them).
@@ -157,20 +179,19 @@ impl RequestBoard {
         })
     }
 
-    /// Credits the poster of a request with forfeited bond coins (they wait in `owed`).
+    /// Credits the poster of a request with forfeited bond coins (they wait in `owed`): those who
+    /// pay for it by their parts of its account.
     pub fn forfeit_to_poster(&mut self, request: usize, coins: i64) {
-        if coins <= 0 {
-            return;
-        }
         let q = self.requests[request];
-        self.owed.push(Owed {
-            to: Payee::Poster {
-                poster: q.poster,
-                payer: q.payer,
-            },
-            coins,
-            node: q.node,
-        });
+        let poster = q.poster;
+        let to = |payer: i32| Payee::Poster { poster, payer };
+        let payees = [to(-1), Payee::Chest, to(q.payer)];
+        for (to, coins) in payees.into_iter().zip(split_back(coins, q.parts())) {
+            if coins > 0 {
+                let node = q.node;
+                self.owed.push(Owed { to, coins, node });
+            }
+        }
     }
 
     /// Takes the coins the board owes out of the queue.
@@ -188,8 +209,18 @@ impl RequestBoard {
 
     /// Ends every lot on request `r` with the bond going to the poster (`forfeit`) or back to the
     /// groups; the units are not released (the caller is ending the request).
-    pub(super) fn drop_lots_of(&mut self, r: usize, forfeit: bool) {
+    pub(super) fn drop_lots_of(
+        &mut self,
+        r: usize,
+        forfeit: bool,
+    ) -> Option<(Lot, PlayerRequestStatus)> {
         let q = self.requests[r];
+        let mut player_lot = None;
+        let status = if forfeit {
+            PlayerRequestStatus::Expired
+        } else {
+            PlayerRequestStatus::Withdrawn
+        };
         let mut i = 0;
         while i < self.lots.len() {
             if self.lots[i].request != r {
@@ -197,12 +228,14 @@ impl RequestBoard {
                 continue;
             }
             let lot = self.lots.remove(i);
-            let to = if forfeit {
-                Payee::Poster {
-                    poster: q.poster,
-                    payer: q.payer,
-                }
-            } else if lot.group == super::player::PLAYER_GROUP {
+            if lot.group == super::player::PLAYER_GROUP {
+                player_lot = Some((lot, status));
+            }
+            if forfeit {
+                self.forfeit_to_poster(r, lot.bond);
+                continue;
+            }
+            let to = if lot.group == super::player::PLAYER_GROUP {
                 Payee::Player(lot.source.max(0))
             } else {
                 Payee::Group(lot.group)
@@ -215,6 +248,7 @@ impl RequestBoard {
                 });
             }
         }
+        player_lot
     }
 
     /// Lots follow their requests when the sweep removes entries.
@@ -248,13 +282,18 @@ impl RequestBoard {
                     let _ = w.write_i32(-1);
                 }
                 Payee::Player(continent) => {
-                    let _ = w.write_i32(3);
+                    let _ = w.write_i32(OWED_PLAYER);
                     let _ = w.write_i32(continent);
                     let _ = w.write_i32(-1);
                 }
+                Payee::Chest => {
+                    let _ = w.write_i32(OWED_CHEST);
+                    let _ = w.write_i32(-1);
+                    let _ = w.write_i32(-1);
+                }
                 Payee::Poster { poster, payer } => {
-                    let (kind, id) = super::poster_parts(poster);
-                    let _ = w.write_i32(1 + kind);
+                    let (kind, id) = poster.parts();
+                    let _ = w.write_i32(OWED_POSTERS[kind as usize]);
                     let _ = w.write_i32(id);
                     let _ = w.write_i32(payer);
                 }
@@ -264,7 +303,7 @@ impl RequestBoard {
         }
     }
 
-    pub(super) fn read_lots(&mut self, r: &mut DotNetReader) -> Result<(), IoError> {
+    pub(super) fn read_lots(&mut self, r: &mut DotNetReader, version: i32) -> Result<(), IoError> {
         let count = r.read_i32()?;
         if count < 0 {
             return Err(IoError::InvalidLength);
@@ -290,16 +329,14 @@ impl RequestBoard {
             let payer = r.read_i32()?;
             let to = match kind {
                 0 => Payee::Group(id),
-                1 => Payee::Poster {
-                    poster: Poster::Facility(id),
-                    payer,
-                },
-                2 => Payee::Poster {
-                    poster: Poster::Town(id),
-                    payer,
-                },
-                3 => Payee::Player(id),
-                _ => return Err(IoError::InvalidLength),
+                OWED_PLAYER => Payee::Player(id),
+                OWED_CHEST => Payee::Chest,
+                _ => {
+                    let kind = OWED_POSTERS.iter().position(|&of| of == kind);
+                    let kind = kind.ok_or(IoError::InvalidLength)? as i32;
+                    let poster = poster_of_save(kind, id, version)?;
+                    Payee::Poster { poster, payer }
+                }
             };
             self.owed.push(Owed {
                 to,
@@ -310,3 +347,12 @@ impl RequestBoard {
         Ok(())
     }
 }
+
+// A reservation names a board entry by index, and its units are included in the entry's reserved.
+const _: fn(&Lot) = |Lot {
+                         request: _,
+                         group: _,
+                         units: _,
+                         bond: _,
+                         source: _,
+                     }| {};

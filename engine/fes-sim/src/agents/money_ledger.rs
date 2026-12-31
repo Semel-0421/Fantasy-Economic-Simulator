@@ -2,21 +2,54 @@
 //! production system uses, and `PurseState.PayHouseholds`).
 mod households;
 pub use households::{
-    transfer_to_nation_households, transfer_to_nation_town_wages, transfer_to_nation_wages,
+    takes_town_wages, transfer_to_nation_households, transfer_to_nation_town_wages,
+    transfer_to_nation_wages,
 };
 
 use super::banks::BankState;
 use super::groups::{GroupTable, KIND_PRIVATE_ENTERPRISE};
 use super::purses::PurseState;
-use crate::economy::{CurrencyState, HouseholdCash, HouseholdState};
+use super::sites::promised;
+use crate::economy::{Coinage, CurrencyState, HouseholdCash, HouseholdState};
 use crate::stats::{transfer, Account, TransferKind};
-use crate::world::{NodeBanks, NodeTable, WorldState};
+use crate::world::{NodeBanks, NodeTable, WorkHolder, WorldState};
 use fes_core::{Fx, WorldLevel};
 use fes_data::SimulationConfig;
 use std::collections::BTreeMap;
 
-/// A nation's reserve above its target and the player's deposits (C# `StateExcess`).
+/// A nation's own coins above its target (C# `StateExcess`), for what the state may spend.
 pub fn state_excess(
+    world: &WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    config: &SimulationConfig,
+    nation: i32,
+) -> i64 {
+    let raw = raw_state_excess(world, nodes, banks, config, nation);
+    // A6: a state behind on its bonds has nothing above its target to spend.
+    if world.get::<BankState>().held(nation as usize) {
+        raw.min(0)
+    } else {
+        raw
+    }
+}
+
+/// A nation's own coins above its target and what its works under way still need (K-f), whatever
+/// it owes.
+pub fn raw_state_excess(
+    world: &WorldState,
+    nodes: &NodeTable,
+    banks: &NodeBanks,
+    config: &SimulationConfig,
+    nation: i32,
+) -> i64 {
+    world.get::<BankState>().reserve[nation as usize]
+        - state_target(world, nodes, banks, config, nation)
+        - promised(world, WorkHolder::Nation(nation))
+}
+
+/// The coins a nation's wallet is meant to hold.
+pub(crate) fn state_target(
     world: &WorldState,
     nodes: &NodeTable,
     banks: &NodeBanks,
@@ -27,12 +60,18 @@ pub fn state_excess(
     let nations = (0..banks.nation_count(nodes))
         .filter(|&n| nodes.continent[banks.nation_node(nodes, n) as usize] == continent)
         .count() as i64;
-    let bank = world.get::<BankState>();
-    let supply = world.get::<CurrencyState>().coin_supply[continent as usize];
+    let supply = path_target(world, continent);
     let share = config.bank_initial_reserve_share.mul_int(supply) / nations.max(1);
-    bank.reserve[nation as usize]
-        - bank.player_deposit[nation as usize]
-        - config.state_reserve_target.mul_int(share)
+    config.state_reserve_target.mul_int(share)
+}
+
+/// T1 (Plan 4c): per-nation targets and limits read the continent's path target, not its coin
+/// supply; a world without coinage reads the supply.
+pub fn path_target(world: &WorldState, continent: i32) -> i64 {
+    match world.try_get::<Coinage>() {
+        Some(coinage) => coinage.path_target[continent as usize],
+        None => world.get::<CurrencyState>().coin_supply[continent as usize],
+    }
 }
 
 pub(super) fn wage_weight(nodes: &NodeTable, config: &SimulationConfig, node: i32) -> Fx {
@@ -161,46 +200,6 @@ pub fn pay_from_group(
     paid
 }
 
-/// Return the outgoing operator's cash and fully fund the replacement.
-pub fn fund_new_operator(
-    world: &mut WorldState,
-    group: i32,
-    node: i32,
-    operator: Account,
-    old_cash: i64,
-    cash: i64,
-) {
-    if old_cash > 0 {
-        let mut weights = local_households(world, node);
-        if weights.is_empty() {
-            weights.insert(world.household_account_node(node), 1);
-        }
-        let total: i128 = weights.values().map(|&weight| i128::from(weight)).sum();
-        let mut paid = 0;
-        for (&house, &weight) in &weights {
-            let share = (i128::from(old_cash) * i128::from(weight) / total) as i64;
-            paid += transfer(
-                world,
-                operator,
-                Account::Households(house),
-                share,
-                TransferKind::Transfer,
-            );
-        }
-        let first = *weights.first_key_value().expect("at least one household").0;
-        transfer(
-            world,
-            operator,
-            Account::Households(first),
-            old_cash - paid,
-            TransferKind::Transfer,
-        );
-    }
-    let amount = cash.saturating_add(old_cash.saturating_neg().max(0));
-    let paid = pay_from_group(world, group, node, operator, amount, TransferKind::Transfer);
-    debug_assert_eq!(paid, amount);
-}
-
 pub fn family_at_node(world: &WorldState, node: i32) -> i32 {
     let groups = world.get::<GroupTable>();
     (0..groups.count())
@@ -228,7 +227,7 @@ pub fn family_at(world: &mut WorldState, config: &SimulationConfig, node: i32) -
     );
     world
         .group_statements
-        .record_founding(family as usize, stake, TransferKind::Transfer);
+        .record_founding(family as usize, stake, TransferKind::Transfer, false);
     family
 }
 

@@ -33,27 +33,69 @@ const LINES: &[(TransferKind, &str, Class)] = &[
     (Purchase, "재화·서비스 매매", Ordinary),
     (Construction, "시설 건설·개조", Ordinary),
     (Wage, "임금", Ordinary),
+    (WeeklyWage, "주급", Ordinary),
+    (Upkeep, "차량 유지비", Ordinary),
+    (SurplusLevy, "상인 잉여금 분담금", Ordinary),
     (Rent, "임대료", Ordinary),
     (Interest, "이자", Ordinary),
     (Dividend, "배당", Ordinary),
     (Tax, "조세", Ordinary),
+    (CompanyTax, "기업세", Ordinary),
+    (CompanyTaxRefund, "기업세 환급", Ordinary),
+    (CompanyTaxDistribution, "기업세 배분", Ordinary),
+    (ShipperToll, "화물 통행세", Ordinary),
+    (RoadToll, "상인 통행세", Ordinary),
+    (TollPart, "통행세 영주 몫", Ordinary),
     (Subsidy, "보조금", Ordinary),
     (Premium, "보험료", Ordinary),
     (Claim, "보험금", Ordinary),
     (Fee, "수수료", Ordinary),
+    (LobbyFee, "로비 분담금", Ordinary),
+    (MiningRight, "채굴권 요금", Ordinary),
+    (MetalPurchase, "주화용 금속 매입", Ordinary),
+    (SiteGoods, "건설 자재 매입", Ordinary),
+    (OwnerConsumption, "소유주 과시 소비", Ordinary),
+    (RouteFee, "운송 경로 이용료", Ordinary),
+    (MakersPart, "이름난 상품의 생산자 몫", Ordinary),
+    (Royalty, "기술 사용료", Ordinary),
+    (EscortFee, "호위비", Ordinary),
+    (MarketCommission, "위탁 판매 수수료", Ordinary),
+    (StorageFee, "보관료", Ordinary),
+    (FxFee, "환전 수수료", Ordinary),
     (Seizure, "압류 대금", Ordinary),
+    (CollateralSeizure, "담보 압류 대금", Ordinary),
+    (StolenCash, "도난 현금", Ordinary),
+    (InternalFunding, "내부 자금 이전", Adjustment),
+    (CrownGrant, "왕실 교부금", Adjustment),
+    (ProfitShare, "이익 분배", Adjustment),
+    (PartnerDistribution, "출자자 배당", Adjustment),
+    (EstateRecovery, "파산 회수", Adjustment),
+    (CarriageFreight, "운송 운임", Ordinary),
+    (CarriageDamages, "운송 손해배상", Ordinary),
+    (DelayPenalty, "운송 지연 위약금", Ordinary),
+    (AgencyCommission, "판매 대리 수수료", Ordinary),
+    (AgencyPenalty, "판매 대리 위약금", Ordinary),
+    (StorageReimbursement, "대리 보관료 상환", Ordinary),
     (Transfer, "기타 이전", Ordinary),
     (ShareIssue, "주식 발행", Financing),
     (BondIssue, "채권 발행", Financing),
     (BondRedeem, "채권 상환", Financing),
+    (BondSale, "채권 매매", Financing),
+    (CrownLoan, "국고 대여금", Financing),
     (Loan, "대출 실행", Financing),
     (Repay, "채무 상환", Financing),
     (Deposit, "예치", Financing),
     (Withdraw, "인출", Financing),
     (Seeding, "개장자본", Adjustment),
     (Mint, "주조", Adjustment),
-    (WriteOff, "통화 상각", Adjustment),
+    (WriteOff, "상각", Adjustment),
 ];
+
+/// Whether coins of this kind are lent, saved, invested or paid back.
+pub(crate) fn is_financing(kind: TransferKind) -> bool {
+    let line = LINES.iter().find(|&&(of, ..)| of == kind);
+    line.is_some_and(|&(.., class)| class == Financing)
+}
 
 fn turnover(flows: &Flows) -> BTreeMap<(TransferKind, Sector), CashTurnover> {
     let mut cash = BTreeMap::<_, CashTurnover>::new();
@@ -92,6 +134,9 @@ pub(super) fn sfc(flows: &Flows) -> Rows {
     let turnover = turnover(flows);
     LINES
         .iter()
+        .filter(|&&(kind, _, _)| {
+            kind != CompanyTaxDistribution || turnover.contains_key(&(kind, Sector::S13))
+        })
         .map(|&(kind, name, _)| {
             let net = SECTORS.map(|sector| {
                 let cash = turnover.get(&(kind, sector)).copied().unwrap_or_default();
@@ -107,6 +152,9 @@ fn balance(flows: &Flows, sector: Sector) -> Rows {
     let mut total = [0; 3];
     let turnover = turnover(flows);
     for &(kind, name, class) in LINES {
+        if kind == CompanyTaxDistribution && !turnover.contains_key(&(kind, sector)) {
+            continue;
+        }
         let cash = turnover.get(&(kind, sector)).copied().unwrap_or_default();
         // External receipts are paid by S2. Government receipts are received by S13.
         let (received, paid) = if sector == Sector::S2 {

@@ -8,6 +8,12 @@
     }
   },
   {
+    "FraudDetected": {
+      "group": 2,
+      "turn": 5
+    }
+  },
+  {
     "BondDefaulted": {
       "group": 2,
       "turn": 5
@@ -49,7 +55,8 @@
   {
     "CurrencyMinted": {
       "continent": 1,
-      "year": 2
+      "year": 2,
+      "coins": 4500
     }
   },
   {
@@ -112,7 +119,37 @@
       "requested": 7,
       "filled": 7,
       "price": 33,
+      "price_continent": null,
       "turn": 3
+    }
+  },
+  {
+    "ConsignmentChanged": {
+      "market": 1,
+      "good": 2,
+      "requested": 7,
+      "change": 4,
+      "pending": 4
+    }
+  },
+  {
+    "PlayerConsignmentSettled": {
+      "market": 1,
+      "good": 2,
+      "filled": 3,
+      "proceeds": 99,
+      "operator_fee": 0,
+      "continent": 0,
+      "turn": 3
+    }
+  },
+  {
+    "GoodsShown": {
+      "node": 4,
+      "good": 2,
+      "quantity": 7,
+      "counted": 700,
+      "turn": 5
     }
   },
   {
@@ -181,6 +218,16 @@
   {
     "LostWarehouseCleared": {
       "facility": 3,
+      "lost": [
+        [
+          2,
+          7
+        ],
+        [
+          4,
+          1
+        ]
+      ],
       "turn": 20
     }
   },
@@ -220,9 +267,29 @@
     }
   },
   {
-    "MintingPolicyChanged": {
+    "MiningRightGranted": {
+      "facility": 3,
+      "nation": 1,
+      "metal": 0,
+      "expires_turn": 260,
+      "fee": 20800
+    }
+  },
+  {
+    "MiningRightLapsed": {
+      "facility": 3,
+      "nation": 1,
+      "metal": 0
+    }
+  },
+  {
+    "NationMinted": {
+      "nation": 1,
       "continent": 1,
-      "step": -1
+      "year": 2,
+      "coins": 4500,
+      "solith": 25,
+      "argen": 25
     }
   },
   {
@@ -245,6 +312,44 @@
       "from": 1,
       "to": 2,
       "people": 120
+    }
+  },
+  {
+    "ShareCountChanged": {
+      "issuer_kind": 1,
+      "issuer": 3,
+      "change": 3,
+      "count": -900,
+      "player_coins": 12,
+      "turn": 22
+    }
+  },
+  {
+    "BankRecapitalised": {
+      "bank": 104,
+      "nation": 1,
+      "anew": false,
+      "shares": 2500,
+      "coins": 40000,
+      "turn": 30
+    }
+  },
+  {
+    "LoanWrittenOff": {
+      "bearer": 2,
+      "nation": 1,
+      "bank": 103,
+      "amount": 900,
+      "turn": 30
+    }
+  },
+  {
+    "FundRedemptionShort": {
+      "bank": 103,
+      "households": true,
+      "units_asked": 5000,
+      "units_paid": 1200,
+      "turn": 30
     }
   },
   {
@@ -315,7 +420,10 @@
   {
     "SupplyContractBroken": {
       "seller": 1,
-      "buyer": 2
+      "buyer": 2,
+      "responsible": 2,
+      "undelivered": 3,
+      "unpaid": 12
     }
   },
   {
@@ -345,10 +453,12 @@
         "fee_continent": 0,
         "toll": 5,
         "toll_continent": 1,
+        "makers": 0,
         "cargo_units": 4,
         "passage": 3,
         "guards": 2,
         "insurance": 1,
+        "insurer": 7,
         "cargo_value": 90,
         "encounter_chance": 6554
       },
@@ -396,6 +506,189 @@
       "reward": 40,
       "deadline": 36,
       "turn": 28
+    }
+  },
+  {
+    "Debased": {
+      "nation": 1,
+      "old_fineness": 1000,
+      "new_fineness": 900,
+      "year": 12
+    }
+  },
+  {
+    "EmergencyStarted": {
+      "nation": 1,
+      "kind": 1,
+      "year": 12
+    }
+  },
+  {
+    "EmergencyEnded": {
+      "nation": 1,
+      "kind": 1,
+      "year": 12
+    }
+  },
+  {
+    "RecoinageStarted": {
+      "nation": 1,
+      "year": 12
+    }
+  },
+  {
+    "RecoinageCompleted": {
+      "nation": 1,
+      "year": 12
+    }
+  },
+  {
+    "StandardCoinChanged": {
+      "continent": 0,
+      "issuer": 1,
+      "fineness": 900,
+      "year": 12
+    }
+  },
+  {
+    "BuildingFinished": {
+      "kind": 6,
+      "place": 4,
+      "turn": 30
+    }
+  },
+  {
+    "BuildingLost": {
+      "kind": 6,
+      "place": 4,
+      "turn": 30
+    }
+  },
+  {
+    "WorkGivenUp": {
+      "kind": 6,
+      "from": 4,
+      "turn": 30
+    }
+  },
+  {
+    "CompanyFounded": {
+      "company": 40,
+      "kind": "LimitedPartnership",
+      "node": 4,
+      "facility": 12,
+      "owners": [
+        [
+          {
+            "Noble": 4
+          },
+          60000
+        ],
+        [
+          {
+            "Merchant": 7
+          },
+          50000
+        ]
+      ]
+    }
+  },
+  {
+    "CompanyBankrupt": {
+      "company": 40,
+      "proceeds": 70000,
+      "paid": 75000,
+      "lost": 15000,
+      "by_members": 5000
+    }
+  },
+  {
+    "CompanyClosed": {
+      "company": 40,
+      "paid_out": 80000
+    }
+  },
+  {
+    "PlayerEquitySale": {
+      "issuer_kind": 3,
+      "issuer": 40,
+      "requested": 5,
+      "filled": 4,
+      "continent": 0,
+      "coins": 120,
+      "account": {
+        "Player": 0
+      },
+      "credited": 120,
+      "fund": [
+        2,
+        1,
+        120
+      ]
+    }
+  },
+  {
+    "GuildHallCargoMoved": {
+      "guild": 1,
+      "good": 2,
+      "to_hall": true,
+      "requested": 3,
+      "moved": 3,
+      "source_before": 5,
+      "source_after": 2,
+      "destination_after": 7
+    }
+  },
+  {
+    "PlayerLoanPayment": {
+      "lender": 1,
+      "continent": 0,
+      "requested": 100,
+      "before": 300,
+      "paid": 100,
+      "after": 200
+    }
+  },
+  {
+    "PlayerRequestSettled": {
+      "request": 12,
+      "node": 4,
+      "good": 2,
+      "currency": 0,
+      "units": 3,
+      "gross": 90,
+      "tax": 5,
+      "returned": 10,
+      "forfeited": 0,
+      "turn": 30,
+      "status": "Delivered"
+    }
+  },
+  {
+    "PlayerRoadWeek": {
+      "from": 4,
+      "to": 5,
+      "continent": 0,
+      "paid": 100,
+      "reserved": -20,
+      "estimate": 400,
+      "remaining": 300,
+      "steps": 1,
+      "weeks": 4,
+      "given_up": false,
+      "staged": true,
+      "turn": 30
+    }
+  },
+  {
+    "ShipBought": {
+      "price": 500,
+      "continent": 0,
+      "seized": true,
+      "clearing_continent": 0,
+      "cleared": 500,
+      "offset": 400,
+      "refund": 100
     }
   },
   {

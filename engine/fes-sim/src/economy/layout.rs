@@ -3,6 +3,7 @@
 //! and anchored lower. A market town also carries every good its villages make for sale: their
 //! output goes there unless something in the village uses it (economy-flow 12.3).
 use super::markets::MarketStore;
+use crate::agents::eras::TradeState;
 use crate::error::SimError;
 use crate::world::{NodeSpecialties, NodeTable};
 use fes_core::IndustryTier;
@@ -46,7 +47,10 @@ impl MarketLayoutBuilder {
             ));
         }
         let mut store = MarketStore::new(nodes.count(), cells as usize, db.good_count());
+        store.commission_permille = db.config.market_commission_permille;
+        store.storage_permille_per_week = db.config.market_storage_permille_per_week;
         fill_goods(&mut store, db);
+        store.apply_eras(&TradeState::at_start(db));
         let mut cell = 0;
         for (n, goods) in goods_per_node.iter().enumerate() {
             store.market_cell_start[n] = cell as i32;
@@ -101,7 +105,7 @@ fn with_specialties(
 }
 
 /// Per node: the base goods the villages that hang off it make for sale (what a primary facility
-/// that may stand on a village's terrain outputs).
+/// that may stand on a village's terrain outputs, by any of its methods).
 fn village_sale_goods(nodes: &NodeTable, db: &GameDatabase) -> Vec<BTreeSet<i32>> {
     let mut out = vec![BTreeSet::new(); nodes.count()];
     for v in 0..nodes.count() {
@@ -114,7 +118,8 @@ fn village_sale_goods(nodes: &NodeTable, db: &GameDatabase) -> Vec<BTreeSet<i32>
             .iter()
             .filter(|def| def.tier == IndustryTier::Primary)
             .filter(|def| def.terrain_mask == 0 || nodes.tag_mask[v] & def.terrain_mask != 0)
-            .flat_map(|def| &db.recipes[def.recipe].outputs);
+            .flat_map(|def| &def.methods)
+            .flat_map(|method| &db.recipes[method.recipe].outputs);
         out[parent as usize].extend(made.map(|line| line.good.base_index()));
     }
     out
@@ -138,11 +143,12 @@ fn fill_goods(store: &mut MarketStore, db: &GameDatabase) {
     for (g, good) in db.goods.iter().enumerate().take(db.good_count()) {
         store.good_base_price[g] = good.base_price;
         // Made-to-order goods are ordered instead of bought at demand (DEC-085).
-        store.good_base_demand[g] = if good.traits.made_to_order {
+        store.good_full_demand[g] = if good.traits.made_to_order {
             0
         } else {
             good.base_demand
         };
+        store.good_base_demand[g] = store.good_full_demand[g];
         store.good_category[g] = good.category_index;
         store.good_weight[g] = good.traits.weight;
         store.good_size[g] = good.traits.size;
@@ -156,8 +162,8 @@ fn fill_cell(store: &mut MarketStore, cell: usize, good: i32, db: &GameDatabase,
     } else {
         Fx::ONE
     };
-    let base = i64::from(db.goods[good as usize].base_price);
-    let price = anchor.mul_int(base).max(1) as i32;
+    let usual = i64::from(store.good_usual_price[good as usize]);
+    let price = anchor.mul_int(usual).max(fes_data::money::LEAST_GOOD_PRICE) as i32;
     store.cell_good[cell] = good;
     store.cell_specialty[cell] = u8::from(specialty);
     store.price[cell] = price;

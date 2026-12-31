@@ -1,20 +1,31 @@
 //! Player commands (C# `Commands.cs`): validated and applied at the start of a turn, in order.
 pub mod bank;
 pub mod bonds;
+pub mod disclosure;
 pub mod facility;
+pub mod hoard;
+pub mod journey;
 pub mod licenses;
+pub mod method;
+pub mod mining;
 pub mod places;
 pub mod player_command;
+pub mod private_bank;
+pub mod reject;
 pub mod requests;
+pub mod research;
 pub mod securities;
+pub mod show;
 pub mod support;
 pub mod trade;
 pub mod travel;
+pub mod walk;
 
 use crate::agents::guidance::GuidanceSignal;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+pub use reject::{RejectCode, RejectReason};
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -22,6 +33,19 @@ use std::sync::Arc;
 pub enum CommandResult {
     Ok,
     Error(String),
+    /// A refusal with a typed code (V44 build 4); `Error` is an uncoded one.
+    Rejected(RejectReason),
+}
+
+impl CommandResult {
+    /// The refusal, if any; an uncoded `Error` reads as `RejectCode::Other`.
+    pub fn reject(&self) -> Option<RejectReason> {
+        match self {
+            Self::Ok => None,
+            Self::Error(text) => Some(RejectReason::other(text.clone())),
+            Self::Rejected(reason) => Some(reason.clone()),
+        }
+    }
 }
 
 /// A player action: the only way presentation code mutates simulation state (C# `ICommand`).
@@ -35,9 +59,9 @@ pub trait Command: std::any::Any + Debug + Send + Sync {
     /// as a side effect (the first ask of `BondOffers` builds it): the cache must be built at the
     /// same point of the turn even when validation then fails. Changes nothing else.
     ///
-    /// UI previews must call `prepare` before `validate` too (`Simulation::preview` does both):
-    /// C# `Validate` refreshes `BondOffers` as a side effect, so a preview that skipped `prepare`
-    /// could answer from a stale offer cache and differ from what the Commands phase decides.
+    /// UI previews call `prepare` before `validate` too (`Simulation::preview` does both) so the
+    /// answer matches the Commands phase, then put the offer cache back: a preview leaves no
+    /// trace in the coming turn.
     fn prepare(&self, _ctx: &mut SimContext) {}
 
     /// C# `IGuidanceSource.GetGuidance`: the expansion direction this command signals once it
@@ -56,8 +80,22 @@ pub struct CommandApplied {
 #[derive(Clone, Debug)]
 pub struct CommandRejected {
     pub command: Arc<dyn Command>,
+    pub code: RejectCode,
+    pub args: Vec<(String, i64)>,
     pub reason: String,
     pub turn: i32,
+}
+
+impl CommandRejected {
+    pub(crate) fn new(command: Arc<dyn Command>, reason: RejectReason, turn: i32) -> Self {
+        Self {
+            command,
+            code: reason.code,
+            args: reason.args,
+            reason: reason.text,
+            turn,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -133,20 +171,17 @@ impl System for CommandSystem {
         for command in ctx.commands.drain() {
             let turn = ctx.turn();
             if !ctx.player_started() {
-                ctx.events.publish(CommandRejected {
-                    command,
-                    reason: "The player has not arrived.".into(),
-                    turn,
-                });
+                let reason =
+                    RejectReason::new(RejectCode::NotArrived, &[], "The player has not arrived.");
+                ctx.events
+                    .publish(CommandRejected::new(command, reason, turn));
                 continue;
             }
             command.prepare(ctx);
-            if let CommandResult::Error(reason) = command.validate(ctx) {
-                ctx.events.publish(CommandRejected {
-                    command,
-                    reason,
-                    turn,
-                });
+            // Only `Ok` applies: a coded refusal blocks like an uncoded one.
+            if let Some(reason) = command.validate(ctx).reject() {
+                ctx.events
+                    .publish(CommandRejected::new(command, reason, turn));
                 continue;
             }
             command.apply(ctx);

@@ -1,12 +1,17 @@
 //! `agents.merchant_membership` (C# `MerchantMembershipSystem`, DEC-086): each year a group not in
-//! an association may join the richest guild of its home's city, else the richest company of its
+//! an association may join the merchant guild of its home's region, else the richest company of its
 //! nation. Members pay a yearly fee on cash above their starting cash, and the association tops up
 //! a member running short from a share of its own cash.
+use super::companies::Companies;
 use super::facilities::OWNER_NPC;
 use super::finance::IncomeTaxState;
-use super::groups::{city_of, GroupTable, KIND_COMPANY, KIND_GUILD};
+use super::groups::{GroupTable, KIND_COMPANY, KIND_GUILD};
+use super::intermediation::hiring::payroll_employer;
 use super::merchants::{capital_start, AgentTable};
 use super::orders::MerchantTripStats;
+use super::regional_guilds::guild_region;
+use crate::agents::merchants::coins_at_bank::{draw, own_coins};
+use crate::agents::merchants::exits::dormancy::is_dormant;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -41,15 +46,13 @@ impl System for MerchantMembershipSystem {
 
     fn execute(&mut self, ctx: &mut SimContext) -> Result<(), SimError> {
         let config = &ctx.services.database.config;
-        if config.merchant_join_share.raw() <= 0 {
-            return Ok(());
-        }
+        let enabled = config.merchant_join_share.raw() > 0;
         let (seed, turn) = (ctx.seed(), ctx.turn());
         let nodes = ctx.services.get::<NodeTable>();
         let year = ctx.clock().is_new_year();
         let world = &mut ctx.world;
-        if year {
-            self.list_open_groups(world.get::<GroupTable>(), nodes.count());
+        if year && enabled {
+            self.list_open_groups(world, nodes.count());
         }
         let stream = det_hash::of("agents.merchant_join");
         let mut fees = 0i64;
@@ -58,7 +61,17 @@ impl System for MerchantMembershipSystem {
             if agents.owner[a] != OWNER_NPC {
                 continue;
             }
+            if payroll_employer(world, a as i32).is_some() {
+                world.get_mut::<AgentTable>().association[a] = -1;
+                continue;
+            }
+            if !enabled {
+                continue;
+            }
             let association = agents.association[a];
+            if is_dormant(world, a as i32) {
+                continue;
+            }
             if association >= 0 {
                 fees += deal(world, config, seed, a, association as usize, year);
             } else if year
@@ -76,36 +89,49 @@ impl System for MerchantMembershipSystem {
             .spent_fees_to_associations += fees;
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![LiveValue::new(
+            "MerchantMembershipSystem.open_at",
+            Written::YearOpening,
+            self.open_at
+                .iter()
+                .flat_map(|row| {
+                    std::iter::once(row.len() as i64).chain(row.iter().copied().map(i64::from))
+                })
+                .collect(),
+        )]
+    }
 }
 
 impl MerchantMembershipSystem {
     fn find(&self, groups: &GroupTable, nodes: &NodeTable, home: i32) -> i32 {
-        let city = city_of(nodes, home);
-        let kind = if city >= 0 { KIND_GUILD } else { KIND_COMPANY };
-        let at = if city >= 0 {
-            city
-        } else {
-            nodes.ancestor_at(home, WorldLevel::Nation)
-        };
-        let mut best = -1i32;
-        for &g in &self.open_at[at as usize] {
-            let gu = g as usize;
-            if groups.kind[gu] == kind && (best < 0 || groups.cash[gu] > groups.cash[best as usize])
-            {
-                best = g;
-            }
-        }
-        best
+        let guild = self.richest(groups, KIND_GUILD, guild_region(nodes, home));
+        let nation = nodes.ancestor_at(home, WorldLevel::Nation);
+        let association = guild.or_else(|| self.richest(groups, KIND_COMPANY, nation));
+        association.unwrap_or(-1)
     }
 
-    fn list_open_groups(&mut self, groups: &GroupTable, node_count: usize) {
+    /// The first of the richest open groups of a kind at a node.
+    fn richest(&self, groups: &GroupTable, kind: u8, node: i32) -> Option<i32> {
+        let open = self.open_at.get(node as usize)?.iter().copied();
+        let of_kind = open.filter(|&g| groups.kind[g as usize] == kind);
+        of_kind.max_by_key(|&g| (groups.cash[g as usize], std::cmp::Reverse(g)))
+    }
+
+    /// A founded company is no association: its coins are its owners'.
+    fn list_open_groups(&mut self, world: &WorldState, node_count: usize) {
+        let (groups, companies) = (world.get::<GroupTable>(), world.get::<Companies>());
         self.open_at.resize_with(node_count, Vec::new);
         for list in &mut self.open_at {
             list.clear();
         }
         for g in 0..groups.count() {
-            let kind = groups.kind[g];
-            if groups.is_player[g] == 0 && (kind == KIND_GUILD || kind == KIND_COMPANY) {
+            let joined = groups.is_merchant_guild(g) || groups.kind[g] == KIND_COMPANY;
+            if groups.is_player[g] == 0 && joined && companies.get(g as i32).is_none() {
                 self.open_at[groups.node[g] as usize].push(g as i32);
             }
         }
@@ -124,14 +150,15 @@ fn deal(
     let start = capital_start(config, seed, a as i32);
     let member = Account::Merchant(a as i32);
     let group = Account::Group(association as i32);
-    let cash = world.get::<AgentTable>().cash[a];
+    let coins = own_coins(world, a);
     let mut fee = 0;
-    if year && cash > start {
-        let due = config.merchant_member_fee.mul_int(cash - start);
+    if year && coins > start {
+        let due = config.merchant_member_fee.mul_int(coins - start);
+        draw(world, a as i32, due);
         fee = transfer(world, member, group, due, TransferKind::Fee);
     }
     let floor = config.merchant_support_floor.mul_int(start);
-    let need = floor - world.get::<AgentTable>().cash[a];
+    let need = floor - own_coins(world, a);
     if need <= 0 {
         return fee;
     }
@@ -156,6 +183,65 @@ mod tests {
     use super::*;
     use fes_core::{testing::free_data_dir, Fx};
     use fes_data::{database::GameDatabase, FileDataSource};
+
+    #[test]
+    fn v09_owned_and_hired_rows_leave_associations_and_can_rejoin_after_exit() {
+        use super::super::groups::KIND_TRADING_COMPANY;
+        use super::super::intermediation::Employment;
+        use super::super::ContractTable;
+
+        let mut sim = crate::stats::journal_tests::fixture();
+        let ctx = sim.context_mut();
+        std::sync::Arc::make_mut(&mut ctx.services.database)
+            .config
+            .merchant_join_share = Fx::ONE;
+        let agents = ctx.world.get::<AgentTable>();
+        let nodes = ctx.services.get::<NodeTable>();
+        let rows: Vec<_> = (0..agents.count())
+            .filter(|&row| {
+                agents.owner[row] == OWNER_NPC && payroll_employer(&ctx.world, row as i32).is_none()
+            })
+            .take(2)
+            .collect();
+        let [member, hired] = rows[..] else {
+            unreachable!()
+        };
+        let (home, previous) = (agents.home[member], agents.group[member]);
+        let company =
+            ctx.world
+                .get_mut::<GroupTable>()
+                .add(KIND_TRADING_COMPANY, home, -1, 0, false);
+        let region = guild_region(nodes, home);
+        let association = ctx
+            .world
+            .get_mut::<GroupTable>()
+            .add(KIND_GUILD, region, -1, 0, false);
+        let agents = ctx.world.get_mut::<AgentTable>();
+        agents.group[member] = company;
+        agents.association[member] = association;
+        agents.association[hired] = association;
+        ctx.world
+            .get_mut::<ContractTable>()
+            .intermediation
+            .employment
+            .insert(
+                hired as i32,
+                Employment {
+                    employer: company,
+                    pre_hire_group: None,
+                },
+            );
+
+        let mut system = MerchantMembershipSystem::default();
+        system.execute(ctx).unwrap();
+        for row in [member, hired] {
+            assert_eq!(ctx.world.get::<AgentTable>().association[row], -1);
+        }
+        ctx.world.get_mut::<AgentTable>().group[member] = previous;
+        system.execute(ctx).unwrap();
+        assert!(ctx.world.get::<AgentTable>().association[member] >= 0);
+        assert_eq!(ctx.world.get::<AgentTable>().association[hired], -1);
+    }
 
     #[test]
     fn membership_fee_and_support_settle_between_member_and_association() {

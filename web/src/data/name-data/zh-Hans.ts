@@ -40,6 +40,6 @@ mill=磨坊|malthouse=麦芽坊|butchery=屠宰场|tannery=制革坊|spinnery=�
 bakery=面包房|porridge_kitchen=粥铺|brewery=酿酒坊|dairy=乳品坊|fish_salter=鱼腌坊|pickler=腌菜坊|sausage_maker=香肠坊|tailor=裁缝铺|cobbler=鞋匠铺|potter=陶坊|ironmonger=铁器铺|joinery=木工坊|chandlery=蜡烛坊|printing_house=印刷坊|glassblower=玻璃吹制坊|cannery=罐头厂|lampworks=灯具坊|clockmaker=钟表匠|artifice_works=奇械工坊|apothecary=药铺
 toolsmith=工具铁匠铺|cooperage=制桶坊|cartwright=车匠坊|engine_works=引擎厂|lathe_works=车床厂|heavy_works=重工厂
 saffra_garden=萨弗拉园|mirel_terrace=米雷尔茶园|luneth_grove=卢内斯林|varn_field=瓦恩田|elowen_bog=埃洛温沼泽|solith_mine=索利斯矿|argen_mine=阿尔金矿|keshite_dig=克什特采掘场|dravine_pit=德拉文采脂场|mythar_mine=米塔尔矿
-spice_house=香料坊|silk_mill=丝绸坊|dye_works=染坊|goldsmith=金匠铺|silversmith=银匠铺|tea_house=茶坊|perfumery=香水坊|lapidary=宝石琢磨坊|elixir_house=灵药坊|mythar_forge=米塔尔锻坊|filament_works=灯丝厂
+spice_house=香料坊|silk_mill=丝绸坊|dye_works=染坊|goldsmith=金匠铺|silversmith=银匠铺|tea_house=茶坊|perfumery=香水坊|lapidary=宝石琢磨坊|elixir_house=灵药坊|mythar_forge=米塔尔锻坊|filament_works=灯丝厂|transmutation_works=炼成厂
 `);
 export const names: NameData = { ...englishNames, goods, facilities, starts, middles, ends, landforms, curatedPlaces: curatedPlaces, code: "zh-Hans", patterns, banned: new RegExp("操你|傻逼", "iu") };

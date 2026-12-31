@@ -17,9 +17,13 @@ pub struct GoodTraits {
     pub requires_license: bool,
     pub is_luxury: bool,
     pub is_semi: bool,
+    /// Class `necessity` written in the data (an empty class is no household good).
+    pub is_necessity: bool,
     pub made_to_order: bool,
     pub home_output: i32,
     pub is_preserved: bool,
+    /// Share of a stored lot lost each week, in permille.
+    pub spoil_permille: i32,
 }
 
 /// Where a good sits in a production chain.
@@ -35,6 +39,7 @@ pub enum GoodStage {
 pub struct GoodTags(pub u16);
 
 impl GoodTags {
+    pub const TREASURE: GoodTags = GoodTags(1 << 9);
     pub const CONSUMER: GoodTags = GoodTags(1 << 0);
     pub const CAPITAL: GoodTags = GoodTags(1 << 1);
     pub const POWER: GoodTags = GoodTags(1 << 2);
@@ -44,6 +49,8 @@ impl GoodTags {
     pub const LICENSED: GoodTags = GoodTags(1 << 6);
     pub const MADE_TO_ORDER: GoodTags = GoodTags(1 << 7);
     pub const PRESERVED: GoodTags = GoodTags(1 << 8);
+    /// Its buyer has it for years.
+    pub const LASTING: GoodTags = GoodTags(1 << 10);
 
     pub fn has(self, tag: GoodTags) -> bool {
         self.0 & tag.0 == tag.0
@@ -95,8 +102,28 @@ pub struct RecipeDef {
     pub key: String,
     pub inputs: Vec<RecipeLine>,
     pub outputs: Vec<RecipeLine>,
-    /// Bought when they can be: tools and seed. Without them the facility still works, at lower output.
+    /// At most one tool line, bought when it pays; the facility also works without it.
     pub aids: Vec<RecipeLine>,
+    pub aid_kind: AidKind,
+}
+
+/// What a recipe's aid buys (aid redesign 5.2), derived at load from its first output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AidKind {
+    /// No aid line.
+    None,
+    /// More output: without the aid each line makes `facility.unaided_output_permille`.
+    Quantity,
+    /// A necessity: with the aid `facility.aided_grade_up_permille` of each line is a grade higher.
+    Quality,
+}
+
+/// The way a type works from `era` on, until a later one is known and taken up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Method {
+    pub era: u8,
+    /// Index into `GameDatabase::recipes`.
+    pub recipe: usize,
 }
 
 /// A producer type: farms and mines (primary), workshops (secondary), services (tertiary).
@@ -107,14 +134,26 @@ pub struct FacilityDef {
     pub tier: IndustryTier,
     pub strategic: bool,
     pub core_only: bool,
-    /// Index into `GameDatabase::recipes`.
-    pub recipe: usize,
+    /// Its recipes in era order, one for each era with an entry of its own; never empty.
+    pub methods: Vec<Method>,
     pub state_owned: bool,
     /// The first era the facility has a recipe in.
     pub era: u8,
     /// Bit i set = the facility may stand on nodes tagged with `GameDatabase::tags()[i]`;
     /// 0 = anywhere.
     pub terrain_mask: u64,
+}
+
+impl FacilityDef {
+    /// The newest method up to `era`; the first one for an era before the type.
+    pub fn method(&self, era: u8) -> Method {
+        let known = self.methods_to(era).last();
+        *known.unwrap_or(&self.methods[0])
+    }
+
+    pub fn methods_to(&self, era: u8) -> &[Method] {
+        &self.methods[..self.methods.partition_point(|m| m.era <= era)]
+    }
 }
 
 /// What a world event scales.
@@ -203,7 +242,8 @@ impl MarketProfileRule {
 
 /// How big the world starts in one era (living-start spec 5.5): the share of the usual population and
 /// income, the highest facility level and the merchants a node of each level begins with
-/// (continent, nation, region, city, village).
+/// (continent, nation, region, city, village). `machine` is what a workshop builds in when it takes
+/// up a method of the era: the good and the units a level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EraScaleDef {
     pub era: u8,
@@ -211,4 +251,5 @@ pub struct EraScaleDef {
     pub income_permille: i32,
     pub facility_level_cap: i32,
     pub merchants_per_level: [i32; 5],
+    pub machine: Option<(GoodId, i64)>,
 }

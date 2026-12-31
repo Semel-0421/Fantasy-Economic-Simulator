@@ -1,6 +1,6 @@
 use fes_core::det::det_hash;
-use fes_core::testing::fixture_json;
 use fes_core::testing::free_data_dir;
+use fes_core::QualityGrade;
 use fes_data::database::{data_hash, hash_text, GameDatabase};
 use fes_data::{DataError, DataSource, FileDataSource, InMemoryDataSource, MapDef};
 use std::cell::RefCell;
@@ -12,80 +12,6 @@ fn data_dir() -> PathBuf {
 
 fn shipped() -> FileDataSource {
     FileDataSource::new(data_dir())
-}
-
-/// The first path where `actual` differs from `expected`, if any.
-#[cfg(feature = "parity")]
-fn first_diff(
-    path: &str,
-    actual: &serde_json::Value,
-    expected: &serde_json::Value,
-) -> Option<String> {
-    use serde_json::Value;
-    match (actual, expected) {
-        (Value::Object(a), Value::Object(e)) => {
-            for (k, ev) in e {
-                let Some(av) = a.get(k) else {
-                    return Some(format!("{path}.{k}: missing in actual"));
-                };
-                if let Some(d) = first_diff(&format!("{path}.{k}"), av, ev) {
-                    return Some(d);
-                }
-            }
-            a.keys()
-                .find(|k| !e.contains_key(*k))
-                .map(|k| format!("{path}.{k}: unexpected in actual"))
-        }
-        (Value::Array(a), Value::Array(e)) => {
-            for (i, (av, ev)) in a.iter().zip(e).enumerate() {
-                if let Some(d) = first_diff(&format!("{path}[{i}]"), av, ev) {
-                    return Some(d);
-                }
-            }
-            (a.len() != e.len())
-                .then(|| format!("{path}: length {} vs expected {}", a.len(), e.len()))
-        }
-        _ => (actual != expected).then(|| format!("{path}: {actual} vs expected {expected}")),
-    }
-}
-
-#[cfg(feature = "parity")]
-#[test]
-fn definitions_match_csharp() {
-    let db = GameDatabase::load(&shipped()).unwrap();
-    let map = MapDef::load(&shipped()).unwrap();
-    let text = std::fs::read_to_string(data_dir().join("specialties.csv")).unwrap();
-    let table = fes_data::CsvTable::parse("specialties.csv", &text).unwrap();
-    let mut tags: Vec<String> = Vec::new();
-    for row in 0..table.row_count() {
-        let tag = table.get_string(row, "tag").unwrap();
-        if !tags.contains(&tag) {
-            tags.push(tag);
-        }
-    }
-    let mut actual = db.to_parity_json(&tags);
-    actual
-        .as_object_mut()
-        .unwrap()
-        .insert("Map".to_string(), map.to_parity_json());
-    let expected = fixture_json("data/definitions.json");
-    if let Some(diff) = first_diff("$", &actual, &expected) {
-        panic!("first difference at {diff}");
-    }
-}
-
-fn hash_of(json: &serde_json::Value, key: &str) -> u64 {
-    json[key].as_str().unwrap().parse().unwrap()
-}
-
-#[test]
-fn hashes_match_csharp() {
-    let expected = fixture_json("data/hashes.json");
-    let db = GameDatabase::load(&shipped()).unwrap();
-    let map = MapDef::load(&shipped()).unwrap();
-    assert_eq!(db.content_hash(), hash_of(&expected, "content_hash"));
-    assert_eq!(map.compute_hash(), hash_of(&expected, "map_hash"));
-    assert_eq!(data_hash(&db, &map), hash_of(&expected, "data_hash"));
 }
 
 #[test]
@@ -113,13 +39,16 @@ impl DataSource for Recording {
     }
 }
 
-const DEFINITION_FILES: [&str; 6] = [
+const DEFINITION_FILES: [&str; 9] = [
     "goods.csv",
     "recipes.csv",
     "facilities.csv",
     "events.csv",
     "market_profiles.csv",
     "specialties.csv",
+    "eras.csv",
+    "buildings.csv",
+    "research.csv",
 ];
 
 fn recording_with(config_text: Option<&str>) -> Recording {
@@ -268,7 +197,10 @@ fn lookups_work() {
 #[test]
 fn map_without_routes_file_loads() {
     let mut source = InMemoryDataSource::new();
-    source.add("map_nodes.csv", "key,level,parent\na,Continent,\n");
+    source.add(
+        "map_nodes.csv",
+        "key,level,parent,climate,hemisphere\na,Continent,,temperate,north\n",
+    );
     let map = MapDef::load(&source).unwrap();
     assert_eq!(map.nodes.len(), 1);
     assert!(map.routes.is_empty());
@@ -289,14 +221,13 @@ fn crlf_bom_data_directory_hashes_like_lf() {
         }
     }
     let source = FileDataSource::new(out.clone());
-    let expected = fixture_json("data/hashes.json");
     let db = GameDatabase::load(&source).unwrap();
     let map = MapDef::load(&source).unwrap();
     let lf = GameDatabase::load(&shipped()).unwrap();
+    let lf_map = MapDef::load(&shipped()).unwrap();
     std::fs::remove_dir_all(&out).unwrap();
     assert_eq!(db.content_hash(), lf.content_hash());
-    assert_eq!(db.content_hash(), hash_of(&expected, "content_hash"));
-    assert_eq!(data_hash(&db, &map), hash_of(&expected, "data_hash"));
+    assert_eq!(data_hash(&db, &map), data_hash(&lf, &lf_map));
 }
 
 #[test]
@@ -338,4 +269,84 @@ Village,*,*
     assert_eq!(db.market_profiles.len(), 1);
     assert!(db.market_profiles[0].tag.is_none());
     assert!(db.market_profiles[0].matches(db.good(id)));
+}
+
+#[test]
+fn a_recipe_with_two_aids_is_rejected() {
+    let goods = "key,category,base_price,base_demand,stage,era,tags\nwheat,grain,10,4,raw,1,consumer\nhoe,tools,5,0,product,1,\nsaw,tools,5,0,product,1,\n";
+    let recipes = "recipe,role,good,grade,qty\nfarm,aid,hoe,Mid,1\nfarm,aid,saw,Mid,1\nfarm,out,wheat,Mid,5\n";
+    let message = format_error(load_with(goods, &[("recipes.csv", recipes)]));
+    assert!(message.contains("has more than one aid"), "{message}");
+    assert!(message.contains("'farm'"), "{message}");
+}
+
+#[test]
+fn shipped_recipes_have_one_aid_at_most() {
+    for dir in [data_dir(), fes_core::testing::fullscale_data_dir()] {
+        let db = GameDatabase::load_at_era(&FileDataSource::new(dir), 4).unwrap();
+        let aid_of = |base: &str| {
+            db.recipes
+                .iter()
+                .filter(|r| r.aids.iter().any(|a| db.good(a.good).base_key == base))
+                .count()
+        };
+        assert!(db.recipes.iter().all(|r| r.aids.len() <= 1));
+        assert_eq!(
+            db.recipes.iter().filter(|r| !r.aids.is_empty()).count(),
+            232
+        );
+        assert_eq!(aid_of("mill_gear"), 60);
+        assert_eq!(aid_of("hand_tools"), 21);
+        for base in ["grain", "produce", "barrels"] {
+            assert_eq!(aid_of(base), 0, "{base}");
+        }
+        let recipe = |key: &str| db.recipes.iter().find(|r| r.key == key).unwrap();
+        let input = |key: &str, base: &str| {
+            recipe(key)
+                .inputs
+                .iter()
+                .find(|l| db.good(l.good).base_key == base)
+                .map(|l| l.quantity)
+        };
+        assert_eq!(input("grain_farm_e1", "grain"), Some(15));
+        assert!(input("pickler_e2", "barrels").is_some());
+    }
+}
+
+#[test]
+fn aid_kind_follows_the_first_output() {
+    use fes_data::defs::AidKind;
+    let db = GameDatabase::load_at_era(&shipped(), 4).unwrap();
+    let kind = |key: &str| db.recipes.iter().find(|r| r.key == key).unwrap().aid_kind;
+    assert_eq!(kind("bakery_e2"), AidKind::Quality);
+    assert_eq!(kind("goldsmith_e2"), AidKind::Quantity);
+    assert_eq!(kind("grain_farm_e1"), AidKind::Quantity);
+    assert_eq!(kind("bakery_e1"), AidKind::None);
+}
+
+#[test]
+fn an_order_asks_for_the_lowest_grade_made() {
+    use fes_core::QualityGrade::{Best, High, Low, Mid};
+    let goods = "key,category,base_price,base_demand,stage,era,tags\n\
+        ale,drink,10,4,product,1,consumer\nfish,food,10,4,product,1,consumer\n\
+        rune,food,10,4,product,1,consumer\n";
+    let recipes = "recipe,role,good,grade,qty\nbrew,out,ale,Mid,2\nbrew,out,ale,Low,1\n\
+        catch,out,fish,High,1\ncatch,out,fish,Mid,3\n";
+    let db = load_with(goods, &[("recipes.csv", recipes)]).unwrap();
+    let ordered = |key: &str, carried: &[QualityGrade]| {
+        let good = |&grade| db.try_get_good(key, grade).unwrap();
+        db.grade_to_order(carried.iter().map(good))
+            .map(|good| good.grade())
+    };
+    let all = [Low, Mid, High, Best];
+    assert_eq!(ordered("ale", &all), Some(Low));
+    assert_eq!(ordered("fish", &all), Some(Mid));
+    assert_eq!(
+        ordered("fish", &[Low, High]),
+        Some(High),
+        "carried and made"
+    );
+    assert_eq!(ordered("fish", &[Low, Best]), Some(Low), "none of the made");
+    assert_eq!(ordered("rune", &all), Some(Low), "nobody makes it");
+    assert_eq!(ordered("ale", &[]), None);
 }

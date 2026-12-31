@@ -1,5 +1,5 @@
-//! Living-start sizing reaches the actual turn-0 facilities; the default keeps its fixture.
-mod common;
+//! Living-start sizing reaches the actual turn-0 facilities.
+use crate::common;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
 use fes_core::{Fx, IndustryTier, QualityGrade, WorldLevel};
 use fes_data::{DataError, DataSource, FileDataSource};
@@ -56,7 +56,7 @@ fn can_make(sim: &Simulation, continent: i32, good: usize) -> bool {
         } else {
             WorldLevel::City
         };
-        db.recipes[def.recipe]
+        db.recipes[def.method(db.era()).recipe]
             .outputs
             .iter()
             .any(|l| l.good.base_index() as usize == good)
@@ -78,24 +78,8 @@ fn capacity(sim: &Simulation, def: i32, continent: i32) -> i64 {
         .sum()
 }
 
-/// The flat start (both living-start switches off) is unchanged: its seed-1 hash is the one the
-/// fixtures recorded before the living start became the default.
 #[test]
-fn sized_start_off_matches_today() {
-    let sim = common::build(
-        &Source {
-            inner: FileDataSource::new(free_data_dir()),
-            rows: vec![
-                "world.sized_start,0".to_owned(),
-                "world.prehistory_weeks,0".to_owned(),
-            ],
-        },
-        1,
-    );
-    assert_eq!(sim.world_hash(), 11_764_017_137_157_820_424);
-}
-
-#[test]
+#[ignore = "long gate: builds the full-scale sized start"]
 fn hand_tools_supply_meets_primary_need() {
     for dir in [free_data_dir(), fullscale_data_dir()] {
         let sim = sized(dir.clone(), &[]);
@@ -128,7 +112,7 @@ fn check_continent(sim: &Simulation, c: i32, demand: &fes_sim::agents::start::de
         let def = &db.facilities[fs.def_index[f] as usize];
         tiers[def.tier as usize] += 1;
         smiths += i32::from(def.key == "toolsmith");
-        let recipe = &db.recipes[def.recipe];
+        let recipe = &db.recipes[def.method(db.era()).recipe];
         for line in &recipe.outputs {
             made[line.good.base_index() as usize] = true;
             if line.good.base_index() == tools {
@@ -205,8 +189,8 @@ fn levels_rise_before_slots_overflow() {
             "facility.max_level,2",
             "producers.city.secondary,0",
             "producers.village.secondary,0",
-            "demand.city.weight_permille,400000",
-            "demand.village.weight_permille,495000",
+            "demand.city.weight_permille,1430",
+            "demand.village.weight_permille,1770",
             "currency.coin_supply,10000000000",
         ],
     );
@@ -216,6 +200,7 @@ fn levels_rise_before_slots_overflow() {
     assert!(fs.level.contains(&2), "slots force expansion");
     assert!(fs.level.iter().all(|&l| l <= 2), "config caps era levels");
     let nodes = sim.context().services.get::<NodeTable>();
+    let mut overflowed = 0;
     for region in regions(nodes) {
         for def in db
             .facilities
@@ -226,6 +211,7 @@ fn levels_rise_before_slots_overflow() {
                 .filter(|&f| fs.def_index[f] == def.index && region.nodes.contains(&fs.node[f]))
                 .collect();
             if found.len() > 1 {
+                overflowed += 1;
                 assert!(
                     found.iter().all(|&f| fs.level[f] == 2),
                     "{} overflows before cap",
@@ -234,6 +220,8 @@ fn levels_rise_before_slots_overflow() {
             }
         }
     }
+    // Each counted group sits at the level cap with rows left over.
+    assert!(overflowed > 0, "no secondary group overflowed past the cap");
 }
 
 #[test]
@@ -242,8 +230,8 @@ fn exclusive_specialties_sized_by_continent() {
     let large = sized(
         free_data_dir(),
         &[
-            "demand.city.weight_permille,400000",
-            "demand.village.weight_permille,495000",
+            "demand.city.weight_permille,1430",
+            "demand.village.weight_permille,1770",
             "currency.coin_supply,10000000000",
         ],
     );

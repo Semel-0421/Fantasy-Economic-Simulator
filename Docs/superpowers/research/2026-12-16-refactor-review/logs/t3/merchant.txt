@@ -1,0 +1,29 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 1m 08s
+────────────
+ Nextest run ID b4641d21-8bfb-43f6-a548-9c89e86b6c66 with nextest profile: default
+    Starting 2 tests across 1 binary (1 test skipped)
+        PASS [   8.244s] (1/2) fes-sim::save_continuation the_comparison_names_the_section_of_a_moved_coin
+        FAIL [  41.122s] (2/2) fes-sim::save_continuation copies_made_in_mid_quarter_and_at_a_quarter_opening_match
+  stdout ───
+
+    running 1 test
+    test copies_made_in_mid_quarter_and_at_a_quarter_opening_match ... FAILED
+
+    failures:
+
+    failures:
+        copies_made_in_mid_quarter_and_at_a_quarter_opening_match
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 41.10s
+
+  stderr ───
+
+    thread 'copies_made_in_mid_quarter_and_at_a_quarter_opening_match' (47600) panicked at fes-sim\tests\save_continuation.rs:36:37:
+    mode 2, cut 39, Difference { turn: 40, what: "MerchantSystem.scratch.rows" }
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [  41.123s] 2 tests run: 1 passed, 1 failed, 1 skipped
+        FAIL [  41.122s] (2/2) fes-sim::save_continuation copies_made_in_mid_quarter_and_at_a_quarter_opening_match
+error: test run failed

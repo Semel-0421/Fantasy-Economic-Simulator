@@ -7,7 +7,7 @@ tier.nation.offset,1
 tier.region.period,2
 tier.city.period,1
 tier.village.period,1
-player.start_cash,500
+player.start_cash,50000
 cargo.cart.max_weight,400
 cargo.cart.max_size,300
 # Living start (spec 7a): original populations divided by 28, rounded, minimum 1; the rural share is preserved.
@@ -16,11 +16,11 @@ households.nation.population,25000
 households.region.population,12500
 households.city.population,18750
 households.village.population,23214
-households.continent.income_permille,300
-households.nation.income_permille,300
-households.region.income_permille,300
-households.city.income_permille,500
-households.village.income_permille,2000
+households.continent.income_permille,30000
+households.nation.income_permille,30000
+households.region.income_permille,30000
+households.city.income_permille,50000
+households.village.income_permille,200000
 # The rich pay for the hungry's necessities up to 2% of their holdings a week, buy more luxuries the more they hold, and pay a tenth of luxuries in tax (DEC-127).
 households.alms_permille,20
 households.luxury_wealth_permille,1000
@@ -48,6 +48,17 @@ households.growth_response_permille,20
 households.urban_penalty_permille,0
 # Factories can be expanded and NPC groups invest on every node (DEC-080).
 facility.expansion_bonus_permille,250
+# Share of a necessity's output an aid moves one grade up (aid redesign; placeholder).
+facility.aided_grade_up_permille,200
+# Owner habits toward aids: calculating owners buy when it pays, customary ones whenever they can, frugal ones never; the shares sum to 1000 (aid redesign; placeholder).
+aid.habit_calculating_permille,500
+aid.habit_customary_permille,300
+aid.habit_frugal_permille,200
+# A state aid subsidy pays this share of an aid's cost; an aid policy lasts this many years (aid redesign; placeholders).
+aid.subsidy_share_permille,500
+aid.policy_years,3
+# A necessity whose mid grade costs more than this share of its anchor at the capital gets an aid mandate (aid redesign; placeholder).
+aid.mandate_price_permille,1200
 # investment.max_per_node (default 24) caps the non-primary facilities at a node; primaries are limited by free plots (DEC-139).
 investment.payback_years,8
 # Nobody builds to make a good whose makers already run below this share of capacity (DEC-091).
@@ -56,6 +67,17 @@ investment.min_plan_permille,800
 migration.emancipation_earliest_years,5
 migration.vacancy_permille,300
 groups.payout_permille,500
+# R-82: HQ relocation amounts are in source-local coins. The cap also applies to cancellation returns.
+groups.relocation.fixed_cost,5000
+groups.relocation.minimum_weeks,4
+groups.relocation.band_1_max_rows,1
+groups.relocation.band_2_max_rows,4
+groups.relocation.band_1_weekly_cap,150000
+groups.relocation.band_2_weekly_cap,300000
+groups.relocation.band_3_weekly_cap,600000
+# U-6 (2026-12-13): labor.weekly_wage = 200 (silver) is PROVISIONAL and will be rebalanced later. Forced dismissal threshold: 13 weeks.
+labor.weekly_wage,200
+labor.forced_dismissal_weeks,13
 # Wages follow output and the state pays towns short of money; weights from a 30-year grid (DEC-082).
 facility.output_wage_permille,25
 state.public_wage_permille,30
@@ -101,6 +123,15 @@ merchants.join_permille,300
 # Strategic grants and take-or-pay supply contracts (DEC-087).
 state.strategic_subsidy_permille,200
 contract.per_nation,8
+# Plan 3 V47 carriage terms (U-4).
+carriage.allowance_permille,50
+carriage.replacement_weeks,4
+carriage.weekly_penalty_permille,15
+carriage.deadline_margin_weeks,1
+
+# Plan 3 V47 agency terms (U-5).
+agency.contract_weeks,12
+agency.penalty_permille,200
 # Food grades: dearer and scarcer at the top (DEC-090).
 food.low.price_permille,700
 food.mid.price_permille,1000
@@ -127,15 +158,16 @@ merchants.cross_level,2
 # Trade across borders needs its own license ([Draft] DEC-116).
 license.international_merchant_share_permille,500
 license.intercontinental_merchant_share_permille,500
-license.international_price,300
-license.intercontinental_price,1500
+license.international_price,30000
+license.intercontinental_price,150000
 merchants.cross_flow_permille,650
 # A market whose traders cannot pay for 20 units is no market; groups based at a port may sail whatever their personality; nations keep their international bank in coins (DEC-096).
 merchants.judge_coin_units,5
 merchants.port_crossers,1
 bank.international_balance,1
-# Traders pay sellers the price less their margin and spend what they hold beyond eight weeks of trade; far flows pay carriers their margin as wages (DEC-098).
+# Legacy save data hash and C# config parity. The live engine does not use this spread.
 markets.trader_spread_permille,250
+# Historical float retention and the far-flow carrier wage (DEC-098).
 traders.float_keep_weeks,8
 merchants.flow_wage_permille,1000
 # Bills for what traders cannot pay, government and corporate bonds on idle money, groups keeping their facilities in working cash (DEC-097).
@@ -144,6 +176,8 @@ credit.bill_cap_weeks,8
 credit.bill_sale_discount_permille,150
 credit.state_debt_permille,300
 credit.company_debt_permille,500
+# [Draft] The same limit for a company in which too few answer beyond their stake (founding design NC27).
+credit.limited_debt_permille,250
 credit.working_weeks,4
 # Merchants weigh losses by personality, count a trip's costs when choosing a load, and may cover a load's price (DEC-099).
 merchants.cautious.loss_aversion,3
@@ -152,7 +186,9 @@ merchants.aggressive.loss_aversion,1
 merchants.count_trip_costs,1
 merchants.hedge_fee_permille,8
 merchants.hedge_floor_permille,900
-merchants.hedge_chance_permille,60
+# [Draft] The chance that a price falls: the good's mean weekly change times the weeks of the trip times the factor, at most the second row.
+merchants.hedge_swing_factor,2
+merchants.hedge_chance_max_permille,500
 # Classes hold no market; core towns take their people and roles (DEC-104).
 core.absorb,1
 # Off until facilities stop losing money as a rule: at 2, about 90% close within 30 years.
@@ -162,15 +198,15 @@ facility.repurpose_cost_permille,500
 # Plots per node and a plot's value when all are free; a facility needs one, and the price rises as they get few (DEC-128).
 land.city.plots,40
 land.village.plots,12
-land.city.value,1500
-land.village.value,500
-# A facility is split into shares; its group lets others hold at most 49, raising working cash from households before bonds (DEC-129).
+land.city.value,150000
+land.village.value,50000
+# A facility is split into shares; its group lets others hold at most 490 in 1000, raising working cash from households before bonds (DEC-129).
 facility.shares,100
-facility.max_listed_shares,49
+facility.max_outside_permille,490
 # Shares and land are pledged at their price; above 75% of the collateral the bank calls for margin, and after two weeks sells them back to the loan-to-value (DEC-130).
 bank.margin_call_permille,750
 bank.margin_call_weeks,2
-# Stock exchanges and property markets: households borrow on what they hold and pay it off over the years; the price runs on credit, new idle money and the last quarter's change, and bursts on published lines; financial events follow bursts and bank cover, not dice (DEC-131).
+# Stock exchanges and property markets: households borrow on what they hold and pay it off over the years; the price runs on credit, new idle money and the last quarter's change, and bursts on published lines; financial events follow bursts, not dice (DEC-131).
 finance.event_chance_permille,0
 market.credit_share_permille,5
 market.credit_weight_permille,250
@@ -185,23 +221,23 @@ market.burst_permille,2500
 market.leverage_limit_permille,600
 market.burst_drop_permille,300
 market.crunch_debt_share_permille,100
-market.venture_idle_weight_permille,30
 # Trading ventures at ports with a route across the sea: they raise capital from the port's nation, buy the far port's good dearest at home, sail half a year, a tenth are lost, and pay their profit by share; their shares trade on the continental exchange (DEC-132).
 venture.per_continent,3
 venture.shares,100
-venture.capital,20000
+venture.capital,2000000
 venture.voyage_weeks,26
 venture.loss_permille,100
 venture.min_margin_permille,200
 venture.value_years,2
 # Short selling under an exchange's licence: a year of trading there and a deposit at its bank, for a fee; the deposit holds 150% of a short's value on opening and is called under 130%; the lender is paid 5% a year (DEC-133).
-short.licence_fee,1000
-short.licence_deposit,5000
+short.licence_fee,100000
+short.licence_deposit,500000
 short.licence_weeks,52
 short.open_permille,1500
 short.call_permille,1300
 short.fee_permille,50
 short.max_lent_shares,20
+fund.short_permille,50
 # What the bubble steps left out (DEC-134): land under houses earns rent, 30 parts per million of the node's income a year, ten years of it in a plot's value; a crunch lifts loan rates; groups list their shares on a dear exchange and buy them back on a cheap one.
 land.rent_ppm,30
 land.rent_years,10
@@ -210,20 +246,33 @@ share.group_list_premium_permille,1300
 share.group_buyback_premium_permille,800
 # The state opens a subsidised producer, or a land project's, at the node shortest of necessities where it may stand, with a plot and fewer than 24 facilities; a fine workshop at the core town shortest of them (DEC-135).
 state.max_per_node,24
+# [Draft] Buildings (building race design 8.9): a level of temple takes calm_permille off the discontent of its place, the rich put gift_permille of what they hold into its chest, which holds chest_weeks of the poor's bread and gives an order at most order_permille of itself; a level of wall keeps keep_permille of the tax lost to discontent; a wall and a checkpoint add to the burden, a checkpoint makes its tiles safer, and a territory has at most max of them.
+temple.calm_permille,100
+temple.gift_permille,5
+temple.chest_weeks,4
+temple.order_permille,500
+wall.keep_permille,250
+wall.burden,125
+checkpoint.burden,125
+checkpoint.safety_permille,250
+checkpoint.max,4
+# [Draft] Works: how many times a house's a king's castle is, the upkeep a year of a building's price; the part of a price that is material, the most a site pays for it with the haul (permille of the base price), the weeks without progress after which it is given up.
+building.royal_scale,4
+building.upkeep_permille,20
+site.material_permille,500
+site.price_cap_permille,1500
+site.idle_weeks,52
 # [Draft] Facility input store (economy-flow spec 6.8, 6.9): the weekly target and the cap, in weeks of the recipe's need, and what every facility holds when a world starts.
 request.store_weeks,4
 request.store_cap_weeks,8
 request.start_store_weeks,4
-# Storage loss: each due market cell loses this share (permille a week) of its raw stock above cover, cover = this many weeks of its own weekly demand. 0 = off.
-market.decay_permille,0
-market.decay_cover_weeks,8
 # [Draft] Request board (economy-flow spec 6.2, 6.3): how far a request is seen (road turns), weeks to its deadline, the start premium over the market price and the weekly rise of an unfilled reward (permille), and the weeks of upkeep and market input cost a poster keeps out of escrow.
 request.reach_turns,4
 request.deadline_weeks,8
 request.start_premium_permille,100
 request.weekly_rise_permille,50
 request.facility_upkeep_floor_weeks,4
-# [Draft] Town requests (economy-flow spec 6.2): a town posts for a necessity whose offered supply (stock plus supply) stayed under `town_short_permille` of its households' weekly demand for `town_short_weeks` weeks; the reward starts at the start premium over the market price and rises, up to the good's anchor price times `town_cap_permille`/1000. The noble house that holds the node pays.
+# [Draft] Town requests (economy-flow spec 6.2): a town posts for a good its households buy whose offered supply (stock plus supply) stayed under `town_short_permille` of its households' weekly demand for `town_short_weeks` weeks; the reward starts at the start premium over the market price and rises, up to the good's anchor price times `town_cap_permille`/1000. The households pay (`order.*`); for a necessity the noble house that holds the node adds what is missing.
 request.town_short_permille,700
 request.town_short_weeks,2
 request.town_cap_permille,2000
@@ -232,6 +281,8 @@ request.bond_permille,100
 # [Draft] Living start (living-start spec 5.5, 7.7): world.sized_start 1 starts the world sized to its era (data/eras.csv) instead of the flat start; world.prehistory_weeks weeks of unreported history run before the first turn.
 world.sized_start,1
 world.prehistory_weeks,26
+# [Draft] First 5% step covering the opening balances of both continents in seeds 1-3.
+currency.coin_supply_era_4,700000000
 # [Draft] Opening balances of a sized start: weeks of upkeep and wages in a facility cash, weeks of demand in its stock, weeks of a noble house income in its purse, how far (permille) a balance may spread around its mean, and how many history events (min, max) a node past records.
 start.facility_cash_weeks,20
 start.stock_weeks,2
@@ -239,3 +290,205 @@ start.noble_purse_weeks,52
 start.balance_spread_permille,250
 start.history_events_min,2
 start.history_events_max,4
+policy.company_tax_step_permille,0
+# Private banks (finance 4a spec): every nation has a postal and a trade bank that start with this share (permille) of the continent's coin budget; a bank that falls under its capital floor is resolved within the resolution weeks. Values marked [Draft] in the 4a plan are tuned at its last task.
+bank.private_start_capital_permille,100
+bank.min_capital_permille,100
+bank.resolution_weeks,13
+bank.policy_loan_share_permille,500
+# Time deposits: the terms in weeks, the weeks a loan must end before the deposit behind it (-1 = the grace and auction weeks) and the bank's margin on their interest.
+bank.term_weeks,"26,52,104"
+bank.term_safety_weeks,-1
+bank.term_margin_permille,200
+# What a bank invests of its capital, the part it keeps in coins, its fund's yearly fee, its dividend, its shares and their buy-back.
+bank.invest_share_permille,20
+bank.liquidity_floor_permille,500
+bank.fund_fee_permille,10
+bank.dividend_permille,500
+bank.shares,10000
+bank.buyback_above_permille,1500
+bank.buyback_permille,200
+share.regroup_ratio,10
+share.buyback_cash_permille,2000
+share.buyback_permille,500
+# The trade bank's guarantee of a bill: its fee between these bounds, and the face above which a seller asks for one.
+bills.guarantee_fee_min_permille,10
+bills.guarantee_fee_max_permille,50
+bills.guarantee_required_face,100000
+# The post: what a week's letters of 1000 people and a unit of goods sent pay, and the fee of a money order.
+post.postage_per_1000_people,200
+post.postage_per_unit,100
+post.order_fee_permille,10
+# [Draft] Seasons F2: fresh food's price over preserved food (permille of anchor ratios) at which households stop buying it fresh.
+households.fresh_premium_permille,1500
+# [Draft] Seasons C4: weeks a harvest year begins before its unshifted season start.
+seasons.harvest_year_lead_weeks,10
+# [Draft] Seasons G6: weeks before a place's earliest season that its forecast appears.
+seasons.forecast_lead_weeks,8
+# [Draft] Seasons G5: a harvest yield under this (permille) is a drought.
+seasons.drought_permille,880
+# [Draft] Seasons G5: a harvest yield over this (permille) is a bumper harvest.
+seasons.bumper_permille,1130
+# [Draft] Seasons R5: a seasonal good that spoils at most this much a week (permille) is kept and offered until the next harvest.
+seasons.keep_spoil_permille,5
+# [Draft] Seasons R5: the fewest weeks a kept stock is spread over.
+seasons.min_offer_weeks,4
+# [Draft] Tile map 7.3: the fee of a land way with a road, as the land routes had.
+road.base_fee,200
+# [Draft] Era change during play (era-change design 7.4 to 7.8): how many workshops of a place take up a new method in 52 weeks, the years between two changes of one, the part of a trade a customary owner waits for, the years in which a change must repay a thrifty one; how far the usual price moves each year toward the cost of making, and its floor; the years until a new price basket; when a workshop counts as left behind, how many of those close at a place in 52 weeks, and the years before a closed row is used again.
+era.changes_per_place,2
+era.change_rest_years,3
+era.customary_share_permille,250
+era.thrifty_payback_years,2
+era.figure_step_permille,300
+era.figure_floor_permille,100
+era.basket_years,2
+era.left_loss_years,3
+era.left_use_permille,300
+era.closures_per_place,1
+era.row_rest_years,2
+# [Draft] Research (era-change design 7.2): points and pay of a house a week and level, the extra points for a project of 1, 2, 4 and 8 years, the unpaid weeks that end one, the years after which an idle house closes, houses an owner; the years a trade needs to take up a method and the least return an owner asks for; the years of a right, its royalty, the giver's share that is free of it, the yearly gift to nations behind, the fee for a use abroad; points and grade-up of a step of quality; what a state gives of its reserve, and at most.
+research.points_a_week,100
+research.pay_a_week,20000
+research.extra_1y_permille,0
+research.extra_2y_permille,50
+research.extra_4y_permille,150
+research.extra_8y_permille,300
+research.break_off_weeks,13
+research.idle_years,2
+research.houses_an_owner,2
+research.adoption_years,15
+research.least_return_permille,2000
+research.right_years,5
+research.royalty_permille,50
+research.free_share_permille,100
+research.gift_permille,100
+research.entry_fee_permille,100
+research.quality_points,25000
+research.quality_step_permille,100
+research.state_share_permille,100
+research.state_houses,3
+# [Draft] Dispositions (dispositions design 7.15). Investing: how many places, and how many houses, follow the trend, buy value or stay safe; the premiums at which a value investor buys and sells; the part of its units a seller gives back in a quarter; the weight of these coins in the week's flow on the stock market.
+invest.household_trend_permille,300
+invest.household_value_permille,200
+invest.household_safe_permille,500
+invest.house_trend_permille,300
+invest.house_value_permille,400
+invest.house_safe_permille,300
+invest.value_buy_permille,1000
+invest.value_sell_permille,1200
+invest.sell_permille,250
+invest.flow_weight_permille,250
+# [Draft] Dispositions, a house: the part of its spending that buys goods; the most of what it can spare that it lends the state in a quarter; the weeks of last year's income it keeps; the part of what is above that it invests in a quarter.
+house.goods_permille,600
+house.lend_permille,250
+house.keep_weeks,39
+house.invest_permille,500
+# [Draft] Dispositions, ruling: how many houses improve, extract or match their neighbours; a lord's step on his territory's toll, how many he may take and his part of it; a step of tax relief, the most of it, and the supply under which a place needs it; what each type sets aside for works, the tiles of a road, the years in which a work must repay and a lord's part of a farm.
+rule.improver_permille,400
+rule.extractor_permille,300
+rule.matcher_permille,300
+lord.toll_step_permille,100
+lord.toll_max_steps,2
+lord.toll_share_permille,300
+lord.relief_step_permille,250
+lord.relief_max_permille,500
+lord.relief_need_permille,900
+lord.work_improver_permille,800
+lord.work_extractor_permille,400
+lord.work_matcher_permille,500
+lord.road_tiles,3
+lord.payback_years,8
+lord.farm_share_permille,400
+# [Draft] Dispositions, the king: his weight in the national review, how far his type tilts the state's works, the good weeks after which the state repays him and the part of its excess it uses for that.
+king.weight_permille,500
+king.project_tilt_permille,200
+crown.stable_weeks,13
+crown.repay_permille,500
+# [Draft] Dispositions, wholesalers: how many take thin margins and how many pile up stock; the least margin and the weeks of sales in stock of each; how often a bad quarter halves the margin at most; the weeks of purchases a dealer keeps in coins.
+wholesale.thin_permille,500
+wholesale.stock_permille,500
+wholesale.margin_thin_permille,20
+wholesale.margin_stock_permille,80
+wholesale.weeks_thin,4
+wholesale.weeks_stock,12
+wholesale.margin_max_steps,2
+wholesale.keep_weeks,13
+# [Draft] Dispositions, trade banks: how many expand, are prudent or match the postal bank; what each adds to its loan rate, its term margin and the part of its own money it invests; the premium over which a prudent bank's fund buys no new shares.
+bank.expander_permille,400
+bank.prudent_permille,300
+bank.matcher_permille,300
+bank.expander_loan_offset_permille,-100
+bank.expander_term_margin_permille,150
+bank.expander_invest_share_permille,40
+bank.prudent_loan_offset_permille,50
+bank.prudent_term_margin_permille,250
+bank.prudent_invest_share_permille,10
+bank.matcher_term_margin_permille,200
+bank.matcher_invest_share_permille,20
+bank.prudent_premium_permille,1100
+# [Draft] Dispositions, guilds: how many undercut and how many keep to the standard premium; a step of the premium and the most steps.
+guild.undercut_permille,400
+guild.cartel_permille,600
+guild.premium_step_permille,100
+guild.premium_max_steps,3
+# [Draft] Guilds of a region: the merchant guild's part of the coins they start with, and what a craft guild takes of its members' sales a year.
+guild.merchant_start_permille,300
+guild.dues_permille,2
+# [Draft] Craft guilds: how many are open and how many closed, and the weeks in which only the members of a closed one take an order that is no necessity.
+guild.open_permille,500
+guild.closed_permille,500
+guild.first_right_weeks,3
+# [Draft] Protected names: the part of a year's good output that must leave the region, the names a region holds at once, the fee of a new name, and the maker's part of the shelf price of sealed goods that leave; what strangers to the region want of a name (permille of their ordinary wish for the good), the weeks of that wish on the shelf at which the premium is gone, and the highest premium of an open and of a closed guild.
+name.export_permille,200
+name.per_region,2
+name.charter_fee,0
+name.maker_permille,100
+name.want_permille,100
+name.cover_weeks,4
+name.premium_open_permille,150
+name.premium_closed_permille,300
+# [Draft] Discontent: how much want, burden and lack of work count, what a step of the lord's and of the nation's toll weighs and a step of relief takes off, and the part of the taxes that stays uncollected at 1,000.
+discontent.want_permille,500
+discontent.burden_permille,200
+discontent.work_permille,300
+discontent.lord_step,250
+discontent.nation_step,100
+discontent.relief_step,100
+discontent.cut_permille,500
+# [Draft] Above this figure an improver relieves a place, and holds the toll when it is the mean of his cities.
+discontent.answer_permille,300
+# [Draft] By how much the figure of a village speeds up or slows down its way out of bondage, at 0 and at 1,000.
+migration.pace_least_permille,500
+migration.pace_most_permille,2000
+# [Draft] The request board: weeks until an entry is read across the sea.
+board.sea_weeks,4
+# [Draft] Orders of households: how many a place may have open (the last one is kept for a necessity), and the part of the coins beyond one week's wants that goes into them a week.
+order.max_open,4
+order.purse_permille,500
+# [Draft] Dispositions, firms: the part of the nation's influence from which a calculating owner pays for lobbying; what a carrier or trading company of a bold, normal or cautious founder adds to its least price.
+policy.free_ride_permille,50
+partner.markup_bold_permille,0
+partner.markup_normal_permille,50
+partner.markup_cautious_permille,100
+# [Draft] Splendour (splendour design 8.8): fine goods that are used up fade by one part in used_weeks a week, those with the tag `lasting` by one in lasting_weeks; treasure counts for treasure_permille of its worth, a good with a protected name for named_permille of its own.
+splendour.used_weeks,52
+splendour.lasting_weeks,208
+splendour.treasure_permille,250
+splendour.named_permille,1500
+# [Draft] How far a rival speeds up spending; the weeks of its costs an owner leaves in the firm, and the part of the rest that goes into a quarter's purchases; what the holders of splendour have to say, of all other influence in the nation.
+splendour.race_permille,1000
+splendour.owner_keep_weeks,52
+splendour.owner_permille,50
+splendour.voice_permille,300
+# [Draft] Companies founded by merchants, houses and families (founding design, section 12): the most who found together, the least a purse puts in, what a merchant keeps back of the capital it would start with; the part of the stakes with unlimited liability from which on lenders give the full limit.
+company.members_max,5
+company.least_stake,50000
+company.merchant_keep_permille,1000
+company.unlimited_part_permille,250
+# [Draft] Joint-stock companies: the shares at the start, and the part the founders take.
+company.shares,1000
+company.founders_part_permille,300
+# [Draft] The years a stopped company waits for buyers, and those the estate of a bankrupt merchant holds a stake.
+company.sale_years,3
+company.estate_years,10

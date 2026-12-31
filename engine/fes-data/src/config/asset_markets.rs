@@ -27,12 +27,14 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.short_call_share = r.permille("short.call_permille", c.short_call_share)?;
     c.short_fee = r.permille("short.fee_permille", c.short_fee)?;
     c.short_max_lent_shares = r.int("short.max_lent_shares", c.short_max_lent_shares)?;
+    c.fund_short_permille = r.int("fund.short_permille", c.fund_short_permille)?;
     if c.short_licence_fee < 0
         || c.short_licence_deposit < 0
         || c.short_licence_weeks < 0
         || c.short_call_share < Fx::ONE
         || c.short_open_share < c.short_call_share
         || c.short_max_lent_shares < 0
+        || !(0..=1000).contains(&c.fund_short_permille)
     {
         return Err(bad("config.csv: short selling needs open >= call >= 1000 permille, and no negative values."));
     }
@@ -68,10 +70,6 @@ fn markets(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), DataError> {
     c.market_property_idle_weight = r.permille(
         "market.property_idle_weight_permille",
         c.market_property_idle_weight,
-    )?;
-    c.market_venture_idle_weight = r.permille(
-        "market.venture_idle_weight_permille",
-        c.market_venture_idle_weight,
     )?;
     c.market_repay_share = r.permille("market.repay_permille", c.market_repay_share)?;
     c.market_crunch_share =

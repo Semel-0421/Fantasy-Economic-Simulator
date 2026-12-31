@@ -34,7 +34,7 @@ describe('optional assets', () => {
   });
   it('contracts every facility, badge, grade and heraldry part without changing terrain ids', () => {
     const keys = readFileSync('../data/free/facilities.csv', 'utf8').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#')).slice(1).map((line) => line.split(',')[0]!);
-    expect(keys).toHaveLength(81);
+    expect(keys).toHaveLength(82);
     for (const key of keys) expect(MANIFEST[`facility-${key}`]).toEqual({ path: `facilities/${key}.png`, size: '96x96', display: '24x24' });
     for (const key of ['licensed', 'made_to_order', 'capital', 'upgrade_part']) expect(MANIFEST[`badge-${key}`]).toEqual({ path: `badges/${key}.png`, size: '64x64', display: '16x16' });
     for (const grade of [1, 2, 3]) expect(MANIFEST[`grade-${grade}`]).toEqual({ path: `grades/${grade}.png`, size: '64x64', display: '16x16' });

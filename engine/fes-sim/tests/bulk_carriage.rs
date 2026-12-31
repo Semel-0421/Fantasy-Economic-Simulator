@@ -1,6 +1,6 @@
 //! DEC-139: a bigger vehicle pays less per unit of carriage. The fee arithmetic is tested next to
 //! the job (`agents/merchants/system/carriage_tests.rs`); here the whole economy runs on wagons.
-mod common;
+use crate::common;
 
 use common::{assert_conserved, build, sample_config};
 

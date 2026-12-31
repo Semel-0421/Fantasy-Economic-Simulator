@@ -38,14 +38,13 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
         c.facility_repurpose_share,
     )?;
     c.facility_shares = r.int("facility.shares", c.facility_shares)?;
-    c.facility_max_listed_shares =
-        r.int("facility.max_listed_shares", c.facility_max_listed_shares)?;
-    if c.facility_shares < 1
-        || c.facility_max_listed_shares < 0
-        || c.facility_max_listed_shares >= c.facility_shares
-    {
+    c.facility_max_outside_permille = r.int(
+        "facility.max_outside_permille",
+        c.facility_max_outside_permille,
+    )?;
+    if c.facility_shares < 1 || !(0..1000).contains(&c.facility_max_outside_permille) {
         return Err(bad(
-            "config.csv: facility.shares must be positive and facility.max_listed_shares below it.",
+            "config.csv: facility.shares must be positive and facility.max_outside_permille in 0..1000.",
         ));
     }
     c.core_stacking = r.flag("core.stacking", c.core_stacking)?;
@@ -62,7 +61,6 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.hedge_floor = r.permille("merchants.hedge_floor_permille", c.hedge_floor)?;
     c.hedge_fee = r.permille("merchants.hedge_fee_permille", c.hedge_fee)?;
     c.hedge_fall = r.permille("merchants.hedge_fall_permille", c.hedge_fall)?;
-    c.hedge_fall_chance = r.permille("merchants.hedge_chance_permille", c.hedge_fall_chance)?;
     c.hedge_bank_share = r.permille("merchants.hedge_bank_share_permille", c.hedge_bank_share)?;
     c.order_expiry_weeks = r.int("orders.expiry_weeks", c.order_expiry_weeks)?;
     c.forecast_enabled = r.flag("production.forecast_enabled", c.forecast_enabled)?;

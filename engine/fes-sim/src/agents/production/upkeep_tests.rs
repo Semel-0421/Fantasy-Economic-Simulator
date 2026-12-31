@@ -1,8 +1,9 @@
 use super::*;
 use crate::agents::facilities::{NewFacility, MODE_AUTOMATED, OWNER_PLAYER};
-use crate::agents::requests::{NewRequest, Request};
+use crate::agents::requests::NewRequest;
 use crate::economy::HouseholdCash;
 use crate::stats::{Account, TransferKind};
+use crate::testing::requests::post_funded;
 use fes_core::{testing::free_data_dir, QualityGrade};
 use fes_data::{FileDataSource, MapDef};
 
@@ -16,6 +17,8 @@ fn payroll_world(household_count: usize, facility_cash: i64) -> WorldState {
         level: 1,
         efficiency: Fx::ONE,
         cash: facility_cash,
+        method: 1,
+        method_turn: -1,
     });
     let mut world = WorldState::new();
     world.add(crate::SimClock::default()).unwrap();
@@ -44,6 +47,10 @@ fn unpaid_wages_after_capped_payroll_count_toward_bankruptcy() {
         output_wage: &[5],
         output_capacity: &[0],
         handed: &[0],
+        seasonal: &[FullWeek::default(); 8],
+        output_worth: &[0; 8],
+        dues: &BTreeMap::new(),
+        fee_savings: &BTreeMap::new(),
         group_dividend: &mut [],
         bankrupt: &mut bankrupt,
         refunds: &mut Vec::new(),
@@ -88,18 +95,18 @@ fn recovered_escrow_can_cover_payroll_before_bankruptcy() {
     let nodes = crate::world::build_nodes(&MapDef::load(&source).unwrap(), &db.config).unwrap();
     let mut world = payroll_world(1, 3);
     let poster = Poster::Facility(0);
-    world
-        .get_mut::<RequestBoard>()
-        .push(Request::new(NewRequest {
-            poster,
-            node: 0,
-            good: 0,
-            min_grade: QualityGrade::Low,
-            quantity: 1,
-            reward: 2,
-            posted: 0,
-            deadline: 1,
-        }));
+    let new = NewRequest {
+        poster,
+        node: 0,
+        good: 0,
+        min_grade: QualityGrade::Low,
+        quantity: 1,
+        reward: 2,
+        posted: 0,
+        deadline: 1,
+    };
+    post_funded(&mut world, new, Account::Facility(0));
+    world.journal.clear();
     let mut refunds = Vec::new();
     Upkeep {
         db: &db,
@@ -109,6 +116,10 @@ fn recovered_escrow_can_cover_payroll_before_bankruptcy() {
         output_wage: &[5],
         output_capacity: &[0],
         handed: &[0],
+        seasonal: &[FullWeek::default(); 8],
+        output_worth: &[0; 8],
+        dues: &BTreeMap::new(),
+        fee_savings: &BTreeMap::new(),
         group_dividend: &mut [],
         bankrupt: &mut Vec::new(),
         refunds: &mut refunds,
@@ -151,4 +162,52 @@ fn away_payroll_preserves_cash_and_allocates_unpaid_wages() {
     settle_wages(&mut world, 0, 0, (10, 0), away_share, &[(1, 0), (2, 0)], 0);
     assert_eq!(world.get::<FacilityTable>().cash, [0]);
     assert_eq!(world.get::<HouseholdCash>().cash, [15, 4, 1]);
+}
+
+/// Seasons design D6: a seasonal owner keeps 52 weeks of costs before it takes a dividend, others
+/// the configured weeks.
+#[test]
+fn a_seasonal_farm_keeps_a_year_of_costs() {
+    let source = FileDataSource::new(free_data_dir());
+    let mut db = GameDatabase::load(&source).unwrap();
+    let nodes = crate::world::build_nodes(&MapDef::load(&source).unwrap(), &db.config).unwrap();
+    db.config.dividend_buffer_weeks = 4;
+    let dividend_over = |floor: i64, seasonal: i64, cash: i64| {
+        let saving = FeeSaving { part: 0, floor };
+        let mut world = payroll_world(1, cash);
+        world.get_mut::<FacilityTable>().owner[0] = OWNER_NPC;
+        Upkeep {
+            db: &db,
+            nodes: &nodes,
+            node_wage_away: &[0],
+            input_cost: &[10],
+            output_wage: &[0],
+            output_capacity: &[0],
+            handed: &[0],
+            seasonal: &[FullWeek {
+                cost: seasonal,
+                worth: 0,
+            }],
+            output_worth: &[0],
+            dues: &BTreeMap::new(),
+            fee_savings: &BTreeMap::from([(0, saving)]),
+            group_dividend: &mut [],
+            bankrupt: &mut Vec::new(),
+            refunds: &mut Vec::new(),
+        }
+        .run(&mut world);
+        world.get::<IncomeTaxState>().facility_dividends[0]
+    };
+    let dividend = |seasonal, cash| dividend_over(0, seasonal, cash);
+    let year = 10 * i64::from(WEEKS_PER_YEAR);
+    assert_eq!(dividend(10, year), 0);
+    assert!(dividend(10, year + 1_000) > 0);
+    assert!(dividend(0, year) > 0);
+
+    // What a mine saves for its right only raises the reserve.
+    let more = dividend(10, year + 1_000);
+    assert_eq!(dividend_over(year - 1, 10, year), 0);
+    assert_eq!(dividend_over(year - 1, 10, year + 1_000), more);
+    assert_eq!(dividend_over(year + 500, 10, year + 500), 0);
+    assert_eq!(dividend_over(year + 500, 10, year + 1_500), more);
 }

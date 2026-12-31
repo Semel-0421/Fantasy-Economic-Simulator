@@ -24,6 +24,9 @@ pub struct MarketModifierTable {
 }
 
 impl MarketModifierTable {
+    /// Bytes of a saved modifier.
+    const ROW_BYTES: usize = 25;
+
     pub fn active(&self) -> &[MarketModifier] {
         &self.active
     }
@@ -72,6 +75,9 @@ impl Component for MarketModifierTable {
     fn read(&mut self, r: &mut DotNetReader, _version: i32) -> Result<(), IoError> {
         self.active.clear();
         let count = r.read_i32()?;
+        if usize::try_from(count).map_or(true, |n| n > r.remaining() / Self::ROW_BYTES) {
+            return Err(IoError::InvalidLength);
+        }
         for _ in 0..count {
             self.active.push(MarketModifier {
                 node: r.read_i32()?,
@@ -83,5 +89,40 @@ impl Component for MarketModifierTable {
             });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_impossible_number_of_modifiers_is_refused() {
+        let saved = MarketModifierTable {
+            active: vec![MarketModifier {
+                node: 1,
+                category: 2,
+                target: target_of(0).unwrap(),
+                multiplier: Fx::ONE,
+                expires_turn: 9,
+                source_event: 3,
+            }],
+        };
+        let mut w = DotNetWriter::new(Vec::new());
+        saved.write(&mut w);
+        let bytes = w.into_inner();
+        let read = |bytes: &[u8]| {
+            let mut table = MarketModifierTable::default();
+            table.read(&mut DotNetReader::new(bytes), 1).map(|()| table)
+        };
+        assert_eq!(read(&bytes).unwrap().active, saved.active);
+        for count in [-1, i32::MIN, 2, i32::MAX] {
+            let mut bad = bytes.clone();
+            bad[..4].copy_from_slice(&count.to_le_bytes());
+            assert!(
+                matches!(read(&bad), Err(IoError::InvalidLength)),
+                "{count} modifiers"
+            );
+        }
     }
 }

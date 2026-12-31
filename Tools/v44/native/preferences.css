@@ -1,0 +1,155 @@
+#desk > footer {gap:9px;padding:0 18px}
+#desk > footer .btn {padding-inline:10px;font-size:22px;white-space:nowrap}
+#desk > header {padding-inline:20px;font-size:23px;white-space:nowrap}
+#desk > header .btn {font-size:22px}
+#desk .eraChoice {display:flex;align-items:center;justify-content:space-between;gap:10px;font:21px pixel;color:#492c31}
+#desk .eraChoice select {font:21px pixel;min-height:40px;min-width:110px;padding:2px 8px;color:#422334;background:#fff3d6;border:2px solid #986039}
+#desk .eraChoice select:focus-visible {outline:4px solid #165f58;outline-offset:1px}
+#desk #notice {flex:1;max-height:60px;overflow:auto;text-align:center}
+#desk .welcome section.paper {height:auto}
+#desk .welcome section>button small,#desk .welcome section>small {font-size:20px}
+#desk .welcome section>small {margin:0}
+#desk .welcome section>button:focus-visible,#desk .extras :focus-visible {outline:4px solid #862f20;outline-offset:1px}
+#desk .castRow {display:flex;align-items:center;gap:10px;font:21px pixel;color:#492c31}
+#desk .castRow span {display:flex;gap:4px;margin-left:auto}
+#desk .castRow img {width:32px;height:40px;object-fit:cover;image-rendering:pixelated;box-shadow:0 0 0 2px #764030}
+#desk .castRow select {font:21px pixel;min-height:40px;padding:2px 8px;color:#422334;background:#fff3d6;border:2px solid #986039}
+#desk .castRow:focus-within {color:#155950}
+#desk .extras #extraTitle {margin:0 0 14px;color:#643143}
+#desk .extras :is(label,p).castRow {border-block:2px solid #b77b47;padding-block:10px;margin-block:10px;gap:16px}
+#desk .extras .castRow img {width:40px;height:50px}
+#desk .extras :is(#language,#display) {background:#fff5d6;border:2px solid #965d39;color:#44273b}
+#desk .extras label:focus-within {color:#14564f}
+#desk .extras :is(#guideCount,#extraTitle) {font-variant-numeric:tabular-nums}
+#desk #stage[data-view=stories],#desk #stage[data-view=story] {background:url(assets/scenes/gate-pixel.png) center/cover}
+#desk .storyDesk .storyActions {position:static;width:auto;inset:auto;height:auto;background:none;box-shadow:none;border:0;padding:0}
+#desk .storyDesk .storyActions .btn:enabled {color:#422334}
+#desk .storyDesk h2 {font-size:33px}
+#desk .storyDesk > section.paper {overflow:hidden}
+#desk .storyPages p {margin:9px 0 16px}
+#desk .storyCards article {min-width:0}
+#desk .storyCards small {font-size:22px}
+#desk .storyCards article::before,#desk [data-opening] {content:"";display:block;height:145px;background:center/cover;border:3px solid #a37440;margin-bottom:14px}
+#desk .storyCards article:nth-child(1)::before,#desk [data-opening="1"] {background-image:url(assets/scenes/stall-pixel.png)}
+#desk .storyCards article:nth-child(2)::before,#desk [data-opening="2"] {background-image:url(assets/scenes/finance-pixel.png)}
+#desk .storyCards article:nth-child(3)::before,#desk [data-opening="3"] {background-image:url(assets/scenes/gate-pixel.png)}
+#desk .storyCards article {padding-block:12px}
+#desk .storyCards article p {font-size:22px}
+#desk .storyDesk .storyPages {overflow:hidden}
+#desk dialog.extras {height:fit-content;min-height:0;max-height:84vh;width:760px;max-width:94vw}
+#desk .extras label {display:flex;align-items:center;justify-content:space-between;margin:14px 0;gap:22px}
+#desk .extras label :is(select,input) {font:22px pixel;accent-color:#155950;min-height:30px}
+#desk .extras label input {width:240px;margin-left:auto}
+#desk .extras label input[type=checkbox]{width:32px}
+#desk .extras label output {width:70px;text-align:right}
+#desk .extras .pagination {margin-top:18px;justify-content:flex-end}
+@media (max-height:840px) {
+  #desk dialog.extras:has(#routePriority) {max-height:94vh;padding-block:20px}
+  #desk .extras:has(#routePriority) label {margin-block:8px}
+}
+#desk .advice {display:grid;grid-template-columns:224px 1fr;align-items:center;gap:26px;line-height:1.45;word-break:keep-all}
+#desk .advice img {width:224px;height:280px;object-fit:cover;border:3px solid #915838;background:#ae8962}
+#desk .advice small {font-size:19px;color:#175953}
+#desk .advice h2 {margin:8px 0}
+#desk #stage[data-view=company] {background:linear-gradient(#321c3180,#25193090),url(assets/scenes/workshops.png) center/cover}
+#desk #stage[data-view=ledger] {background:url(assets/scenes/ledger-pixel.png) center/cover}
+#desk #stage[data-view=board] {background:linear-gradient(#24152d88,#24152d88),url(assets/scenes/guild-pixel.png) center/cover}
+@keyframes unfoldDesk {from{opacity:.75;transform:translateY(4px)}to{opacity:1;transform:none}}
+body:not(.still) #desk #stage > section.paper:not(.cityPanel):not(#routeBook) {animation:unfoldDesk .15s ease-out}
+/* The shopkeeper is seen first, then the order desk comes up. */
+/* clip: focus must not scroll the scene down to the waiting desk. */
+#desk #stage.greet {overflow:clip}
+@keyframes raiseDesk {from{transform:translateY(calc(100% + 40px))}}
+body:not(.still) #desk #stage.greet > section.orderDesk:not(.cityPanel):not(#routeBook) {animation:raiseDesk .35s .7s ease-out backwards}
+#desk :focus-visible {outline:3px solid #89371c;outline-offset:2px}
+#desk :is(header,footer) button:focus-visible {outline:3px solid #103f3d;outline-offset:-4px}
+#desk :is(input,select,button) {font-variant-numeric:tabular-nums}
+#desk input::placeholder {color:#704e38;opacity:1}
+#desk ::selection {color:#fff8e1;background:#125750}
+#desk #stage:after {pointer-events:none}
+#desk .extras small[role=status]{display:block}
+
+#desk .goodsMark {width:34px;height:34px;object-fit:contain;margin-right:8px;vertical-align:middle}
+
+#desk .welcome #guide {position:absolute;left:55px;bottom:48px;width:auto;height:auto;padding:12px 24px;background:#342037;color:#fff2ce;border:2px solid #cfad72;box-shadow:0 4px 0 #211321;font:25px pixel}
+#desk #guideBody p {font-size:22px;line-height:1.38}
+#desk #guideBody + .pagination {justify-content:center}
+#desk #guideBody img {object-position:top}
+#desk:has(#stage[data-view=start]) header {visibility:hidden}
+#desk #stage[data-view=start] {inset:0;height:100%}
+#desk .welcome #guide {left:auto;right:104px;top:22px;bottom:auto;padding:9px 22px}
+/* Until a script sizes the scene, it would show as an empty strip in one corner. */
+:root:not([style*="--s:"]) main {visibility:hidden}
+/* Title entrance, once per launch. Only 'from' frames: every part ends in its normal state. */
+@keyframes settleScene {from{opacity:0;scale:1.05}50%{opacity:1}}
+@keyframes enterPart {from{opacity:0;translate:0 14px}}
+#desk.entering #stage {background:#140b18}
+#desk.entering #stage::before {content:"";position:absolute;inset:0;background:url(art/town.png) center/cover;animation:settleScene 2.7s ease-out backwards}
+#desk.entering :where(.title43>*,.welcome>section,.welcome>section>*,.welcome>.btn) {animation:enterPart .4s ease-out backwards}
+#desk.entering .title43>img {animation-delay:.5s}
+#desk.entering .welcome>section {animation-delay:1.45s}
+#desk.entering .welcome>section>* {animation-delay:1.65s}
+#desk.entering .welcome>section>:nth-child(2) {animation-delay:1.75s}
+#desk.entering .welcome>section>:nth-child(3) {animation-delay:1.85s}
+#desk.entering .welcome>section>:nth-child(4) {animation-delay:1.95s}
+#desk.entering .welcome>section>:nth-child(5) {animation-delay:2.05s}
+#desk.entering .welcome>section>:nth-child(6) {animation-delay:2.15s}
+#desk.entering :is(.welcome>section>:nth-child(n+7),.welcome>.btn) {animation-delay:2.25s}
+/* Loading: the scene stays, dimmed; the engine reports no progress, so the cart just keeps going. */
+@keyframes driveCart {from{translate:-300px}to{translate:960px}}
+#desk #loading {position:absolute;inset:0;z-index:20;background:#180d1ea8;color:#fff2ce;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-shadow:3px 3px #2a1527;cursor:progress}
+#desk #loading .road {position:relative;width:960px;height:236px;overflow:hidden}
+#desk #loading .road::before {content:"";position:absolute;left:0;right:0;bottom:0;height:48px;border:8px solid transparent;border-image:url(assets/ui/controls/meter-empty.png) 8 fill stretch}
+#desk #loading img {position:absolute;left:0;bottom:-40px;width:320px;height:320px;translate:320px}
+body:not(.still) #desk #loading img {animation:driveCart 3.2s linear infinite}
+#desk #loading b {font-size:38px}
+#desk #loading small {font-size:23px}
+#desk.waiting .welcome,#desk.waiting #stage[data-view=stories]>*,#desk.waiting #stage dialog {display:none}
+/* English button labels are longer; leave room for the message beside them. */
+html[lang=en] #desk footer .btn {padding-inline:6px}
+html[lang=en] #desk .bookDesk td .btn {overflow-wrap:normal;padding-inline:6px}
+html[lang=en] #desk .indexNav {gap:2px}
+html[lang=en] #desk .indexNav button {padding-inline:3px}
+/* Leave room for Goals in chapters and Refresh in every market. */
+html[lang=en] #desk > header:has(#objectives,#view) {font-size:20px;gap:6px;padding-inline:12px}
+html[lang=en] #desk > header:has(#objectives,#view) .btn {font-size:20px;padding-inline:5px}
+html[lang=en] #desk .siteLinks {flex-wrap:wrap}
+html[lang=en] #desk .townActions .btn {padding-inline:2px;white-space:nowrap}
+html[lang=en] #desk .mapKey {gap:5px 12px;padding-inline:10px}
+html[lang=en] #desk #routeBook .legs p {font-size:20px;letter-spacing:-.5px;gap:5px}
+/* A trade: coins fly between the order desk and the cash, which then rolls (moments.js). */
+#desk #moments {position:absolute;inset:0;z-index:15;pointer-events:none;overflow:hidden}
+#desk #moments .coin {position:absolute;left:-24px;top:-24px;width:48px;height:48px}
+@keyframes floatDelta {from{opacity:0;transform:translate(-50%,24px)}20%{opacity:1;transform:translate(-50%,0)}70%{opacity:1}to{opacity:0;transform:translate(-50%,-12px)}}
+#desk #moments b {position:absolute;top:80px;font-size:52px;line-height:1;white-space:nowrap;text-shadow:3px 0 #2a1527,-3px 0 #2a1527,0 3px #2a1527,0 -3px #2a1527,3px 3px #2a1527;animation:floatDelta .9s steps(18) both}
+#desk #moments .gain {color:#ffe07a}
+#desk #moments .loss {color:#ff9d7a}
+@keyframes hop {40%{transform:translateY(-10px)}70%{transform:translateY(0)}85%{transform:translateY(-4px)}}
+#desk .bounce {display:inline-block;animation:hop .45s ease-out}
+/* A week on the road. The cart stays put; the land runs past it in whole pixels. */
+@keyframes passTile {to{transform:translateX(-336px)}}
+@keyframes jolt {50%{transform:translateY(-8px)}}
+@keyframes dust {from{opacity:.9;transform:none}to{opacity:0;transform:translate(-96px,-24px)}}
+#desk #trip,#desk #arrival {position:absolute;inset:0;z-index:20;overflow:hidden;color:#fff2ce;text-shadow:3px 3px #2a1527;cursor:pointer}
+#desk #trip {background:linear-gradient(#6fb7dd 0 160px,#8ccbe6 160px 290px,#aedcea 290px 400px,#d3ecec 400px)}
+#desk #trip i,#desk #trip img {position:absolute;display:block;image-rendering:pixelated}
+#desk #trip :is(.far,.ground,.way) {left:0;width:1936px;animation:passTile 1.4s steps(84) infinite}
+#desk #trip .far {top:350px;height:384px;background:url(assets/map/terrain/hills.png) 0 0/336px 384px repeat-x;animation-duration:8.4s}
+#desk #trip .ground {top:500px;height:400px;background:url(assets/map/terrain/plains.png) 0 -192px/336px 384px repeat-x,url(assets/map/terrain/plains.png) 168px 96px/336px 384px repeat-x,#b7dd98;animation-duration:2.8s}
+#desk #trip .way {top:640px;height:96px;background:repeating-linear-gradient(90deg,#0000 0 48px,#b98c64 48px 72px,#0000 72px 192px,#e2bd8f 192px 240px,#0000 240px 336px) 0 24px/336px 12px repeat-x,repeating-linear-gradient(90deg,#b98c64 0 36px,#0000 36px 168px,#e2bd8f 168px 192px,#0000 192px 336px) 0 60px/336px 12px repeat-x,#cfa277;border-block:12px solid #a97b56}
+#desk #trip .goal {left:1600px;top:252px;width:384px;height:384px}
+#desk #trip .ride {position:absolute;left:480px;top:400px;width:384px;height:384px}
+#desk #trip .ride img {width:384px;height:384px;animation:jolt .4s steps(1) infinite}
+#desk #trip .ride i {left:24px;top:264px;width:12px;height:12px;background:#f0d9b5;box-shadow:-24px -12px #e2c49b,-12px 12px #f0d9b5;animation:dust .6s steps(8) infinite}
+#desk #trip.sea .far {display:none}
+#desk #trip.sea .ground {background:url(assets/map/terrain/water.png) 0 -192px/336px 384px repeat-x,url(assets/map/terrain/water.png) 168px 96px/336px 384px repeat-x,#66a8bd}
+#desk #trip.sea .way {top:690px;height:36px;border:0;background:repeating-linear-gradient(90deg,#d8f2ec 0 48px,#0000 48px 132px,#8fd0d6 132px 204px,#0000 204px 336px) 0 12px/336px 12px repeat-x}
+#desk #trip.sea .ride img {animation-duration:1s}
+#desk #trip.sea .ride i {background:#e6fbf6;box-shadow:-24px -12px #a9e0df,-12px 12px #e6fbf6}
+#desk #trip p {position:absolute;left:0;right:0;bottom:0;margin:0;padding:18px;background:#2a1527d9;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:38px}
+#desk #trip small {font-size:26px}
+#desk #arrival {background:url(art/town.png) center/cover;image-rendering:pixelated;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;animation:fadeScene .25s ease-out}
+@keyframes fadeScene {from{opacity:0}}
+#desk #arrival > * {background:#2a1527d9;padding:10px 40px;animation:enterPart .4s .15s ease-out backwards}
+#desk #arrival b {font-size:84px;line-height:1.1}
+#desk #arrival small {font-size:36px;animation-delay:.35s}

@@ -21,10 +21,10 @@ paved roads make the busiest land routes cheaper and safer, and are worth invest
   to that port (DEC-053). Elsewhere, water routes need passage (DEC-034).
 
 ### Paved roads
-- [Confirmed] Paving lowers a route's per-unit charge and its encounter chance (DEC-054).
+- [Confirmed] Paving lowers a route's per-unit charge and its encounter chance (DEC-054). **[amended 2026-12-25, approved by the user]** From the tile map on paving lowers the charge and the danger of the tile, in four steps of its condition (tile design, 7.3).
 - [Confirmed] Some roads are paved in the map data from the start; the player and interest groups can pay to
-  build more (DEC-054).
-- [Confirmed] A road whose upkeep is not paid slowly decays (DEC-054).
+  build more (DEC-054). **[amended 2026-12-25, approved by the user]** From the tile map on roads are stored on the tiles; building lays a road on the open tiles of the way, and paves where a road lies already (tile design, 7.1 and 7.7).
+- [Confirmed] A road whose upkeep is not paid slowly decays (DEC-054). **[amended 2026-12-25, approved by the user]** From the tile map on paving that nobody keeps decays and leaves the road; an unpaved road has no upkeep and stays (tile design, 7.7).
 - [Confirmed] Road paving is one of the projects interest groups invest in (DEC-065).
 
 ## Unity implementation notes

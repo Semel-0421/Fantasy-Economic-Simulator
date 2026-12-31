@@ -1033,6 +1033,11 @@
     "size": "96x96",
     "display": "24x24"
   },
+  "facility-transmutation_works": {
+    "path": "facilities/transmutation_works.png",
+    "size": "96x96",
+    "display": "24x24"
+  },
   "badge-licensed": {
     "path": "badges/licensed.png",
     "size": "64x64",

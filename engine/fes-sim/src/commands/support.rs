@@ -2,20 +2,34 @@
 //! `PlayerPort`, `PolicyRules.NeedsLicense`).
 use crate::agents::asset_prices::{short_required, Refs};
 use crate::agents::banks::BankState;
-use crate::agents::cargo::CargoCapacity;
+use crate::agents::cargo::{CargoCapacity, CargoTable, PLAYER_CART};
+use crate::agents::eras::is_known;
 use crate::agents::facilities::{FacilityTable, OWNER_PLAYER};
-use crate::agents::finance::FinanceState;
+use crate::agents::groups::GroupTable;
 use crate::agents::player::PlayerState;
 use crate::agents::policy::PolicyState;
+use crate::agents::receipts::reserved_deposit;
 use crate::agents::ship::PlayerShip;
+use crate::commands::facility::player_company;
 use crate::commands::CommandResult;
 use crate::context::SimContext;
+use crate::economy::MarketStore;
+use crate::stats::Account;
 use crate::world::{NodeBanks, NodePorts, NodeTable, WorldState};
 use fes_core::WorldLevel;
 
 /// `CommandResult.Fail`.
 pub fn fail(message: impl Into<String>) -> CommandResult {
     CommandResult::Error(message.into())
+}
+
+/// A coded refusal (V44 build 4): `text` is the message the command gave before codes.
+pub fn fail_code(
+    code: crate::commands::RejectCode,
+    args: &[(&'static str, i64)],
+    text: &str,
+) -> CommandResult {
+    CommandResult::Rejected(crate::commands::RejectReason::new(code, args, text))
 }
 
 /// Turns a check's error into a result.
@@ -67,27 +81,15 @@ pub fn branch(ctx: &SimContext) -> Result<usize, &'static str> {
     }
 }
 
-/// C# `PlayerBank.RunCap`.
-pub fn run_cap(ctx: &SimContext, nation: usize) -> i64 {
-    ctx.services
-        .database
-        .config
-        .bank_run_withdraw_share
-        .mul_int(ctx.world.get::<BankState>().player_deposit[nation])
+/// Whether the player has founded a company.
+pub fn player_has_company(world: &WorldState) -> bool {
+    player_company(world.get::<GroupTable>()) >= 0
 }
 
-/// C# `PlayerBank.Withdrawable`.
-pub fn withdrawable(ctx: &SimContext, nation: usize) -> i64 {
-    let deposit = ctx.world.get::<BankState>().player_deposit[nation];
-    let finance = ctx.world.get::<FinanceState>();
-    if finance.event_of(nation) != crate::agents::finance::event_kind::BANK_RUN {
-        return deposit;
-    }
-    if finance.last_withdraw_turn[nation] == ctx.turn() {
-        0
-    } else {
-        run_cap(ctx, nation)
-    }
+/// The player's deposit at `nation`'s national bank less what open purchases have reserved.
+pub fn free_deposit(ctx: &SimContext, nation: usize) -> i64 {
+    ctx.world.get::<BankState>().player_deposit[nation]
+        - reserved_deposit(&ctx.world, Account::NationalCustody(nation as i32))
 }
 
 /// C# `ShortRules.Required` for the player's shorts at `bank`.
@@ -139,6 +141,22 @@ pub fn load_capacity(ctx: &SimContext) -> CargoCapacity {
     }
 }
 
+/// Units of a good that the player can still take on board.
+pub(crate) fn cart_room(ctx: &SimContext, good: i32) -> i32 {
+    let (cargo, markets) = (
+        ctx.world.get::<CargoTable>(),
+        ctx.world.get::<MarketStore>(),
+    );
+    let load = cargo.load_of(PLAYER_CART, &markets.good_weight, &markets.good_size);
+    let (weight, size) = (
+        markets.good_weight[good as usize],
+        markets.good_size[good as usize],
+    );
+    load_capacity(ctx)
+        .max_additional(load, weight, size)
+        .min(cargo.quantity_room(PLAYER_CART, good))
+}
+
 /// C# `PlayerPort.Check`.
 pub fn port_check(ctx: &SimContext) -> Option<&'static str> {
     let p = player(ctx);
@@ -174,7 +192,9 @@ pub fn player_nation_node(ctx: &SimContext) -> i32 {
     nodes(ctx).ancestor_at(player(ctx).node, WorldLevel::Nation)
 }
 
-/// C# `GoodId.IsValid && Value < GoodCount`.
+/// Whether there is such a good and the world knows it.
 pub fn known_good(ctx: &SimContext, good: i32) -> bool {
-    good >= 0 && (good as usize) < ctx.services.database.good_count()
+    let db = &ctx.services.database;
+    let good = usize::try_from(good).ok().and_then(|id| db.goods.get(id));
+    good.is_some_and(|good| is_known(&ctx.world, db, good))
 }

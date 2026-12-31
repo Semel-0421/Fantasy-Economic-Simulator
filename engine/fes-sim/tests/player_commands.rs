@@ -1,6 +1,6 @@
 //! Player commands (C# `PlayerRuleTests`, `LandTests`, `FacilityRepurposeTests`,
 //! `TradeLicenseTests`, `MarginTests` and the command cases of `SimulationTests`).
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::{GuidanceAxis, QualityGrade, WorldLevel};
@@ -9,7 +9,6 @@ use fes_sim::agents::balance_sheet::credit_limit;
 use fes_sim::agents::banks::{AuctionTable, BankState, LoanTable};
 use fes_sim::agents::cargo::{CargoTable, PLAYER_CART};
 use fes_sim::agents::facilities::{FacilityTable, OWNER_NPC, OWNER_PLAYER};
-use fes_sim::agents::finance::{event_kind, FinanceState};
 use fes_sim::agents::groups::GroupTable;
 use fes_sim::agents::guidance::GuidanceState;
 use fes_sim::agents::investment::{may_stand, repurpose_cost};
@@ -27,18 +26,38 @@ use fes_sim::commands::places::{BuyPlot, SellPlot};
 use fes_sim::commands::trade::BuyGoods;
 use fes_sim::commands::travel::cargo_may_leave;
 use fes_sim::economy::{HouseholdCash, MarketStore};
-use fes_sim::world::{NodeBanks, NodeTable};
+use fes_sim::world::{NodeBanks, NodeTable, RouteTable};
 use fes_sim::{
     views, Command, CommandApplied, CommandRejected, CommandResult, PlayerCommand, Simulation,
 };
 use std::sync::Arc;
 
-const PLENTY: i64 = 1_000_000_000;
+const PLENTY: i64 = 100_000_000_000;
+
+#[test]
+fn a_cargo_good_outside_the_catalog_cannot_load() {
+    let mut sim = build_sample(&[]);
+    let invalid_good = sim.context().services.database.goods.len() as i32;
+    sim.context_mut()
+        .world
+        .get_mut::<CargoTable>()
+        .change(PLAYER_CART, invalid_good, 1);
+    let services = &sim.context().services;
+    let result = Simulation::load(
+        (*services.database).clone(),
+        (*services.map).clone(),
+        &sim.save(),
+    );
+    assert!(
+        matches!(result, Err(fes_sim::SimError::Invalid(reason)) if reason == "Invalid cargo good ID.")
+    );
+}
 
 fn error(cmd: &dyn Command, sim: &Simulation) -> Option<String> {
     match cmd.validate(sim.context()) {
         CommandResult::Ok => None,
         CommandResult::Error(e) => Some(e),
+        CommandResult::Rejected(r) => Some(r.text),
     }
 }
 
@@ -129,7 +148,7 @@ fn a_bid_is_made_standing_at_the_facility() {
     let turn = sim.turn();
     let a = sim.context_mut().world.get_mut::<AuctionTable>();
     a.facility.push(f as i32);
-    a.nation.push(0);
+    a.lender.push(0);
     a.closes_turn.push(turn + 10);
     a.reserve_price.push(1);
     a.player_bid.push(0);
@@ -200,45 +219,64 @@ fn at_a_branch_with_deposit(sim: &mut Simulation, deposit: i64) -> (i32, usize) 
     let nation = banks.branch_nation(&n, node) as usize;
     let world = &mut sim.context_mut().world;
     let bank = world.get_mut::<BankState>();
-    bank.player_deposit[nation] = deposit;
-    bank.reserve[nation] += deposit;
+    common::banks::set_deposit(bank, nation, deposit);
     let m = world.get_mut::<MarketStore>();
     let cell = m.market_cell_start[node as usize] as usize;
-    m.stock[cell] = 1_000_000;
     m.price[cell] = 1;
     let good = m.cell_good[cell];
     let p = world.get_mut::<PlayerState>();
     p.node = node;
     p.coins.iter_mut().for_each(|c| *c = 0);
+    common::set_market_offer(sim, cell, 1_000_000);
     (good, nation)
 }
 
 #[test]
-fn buying_from_a_deposit_keeps_the_bank_run_limit() {
+fn buying_consigned_output_pays_the_facility_from_the_players_wallet_and_deposit() {
+    use fes_sim::agents::PurseState;
+    use fes_sim::stats::Account;
+
     let mut sim = build_sample(&[]);
-    let (good, nation) = at_a_branch_with_deposit(&mut sim, 100);
-    sim.context_mut().world.get_mut::<FinanceState>().event[nation] = event_kind::BANK_RUN;
-    let config = &mut Arc::make_mut(&mut sim.context_mut().services.database).config;
-    config.cart_max_weight = i64::MAX / 4;
-    config.cart_max_size = i64::MAX / 4;
-    let cap = config.bank_run_withdraw_share.mul_int(100);
+    let (good, nation) = at_a_branch_with_deposit(&mut sim, 15);
+    let node = player(&mut sim).node;
+    *coins_at(&mut sim, node) = 5;
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(node as usize, good)
+        .unwrap();
+    let facility = 0;
+    let seller = Account::Facility(facility);
+    let before = sim.world().get::<FacilityTable>().cash[facility as usize];
+    let market = sim.context_mut().world.get_mut::<MarketStore>();
+    common::clear_market_cell(market, cell);
+    market.price[cell] = 10;
+    assert!(market.consign_owned(cell, seller, 3));
+    let purses = sim.context_mut().world.get_mut::<PurseState>();
+    purses.float.fill(0);
     let buy = BuyGoods {
         good,
-        quantity: 100,
+        quantity: 3,
         pay_from_deposit: true,
     };
     assert!(ok(&buy, &sim));
+    let saved = sim.save();
+    assert_eq!(sim.preview_queued(&buy).error, None);
+    assert_eq!(sim.save(), saved);
     buy.apply(sim.context_mut());
+    assert_eq!(*coins_at(&mut sim, node), 0);
+    assert_eq!(sim.world().get::<BankState>().player_deposit[nation], 0);
     assert_eq!(
-        100 - cap,
-        sim.world().get::<BankState>().player_deposit[nation]
+        sim.world().get::<FacilityTable>().cash[facility as usize],
+        before + 20
     );
-    let again = BuyGoods {
-        good,
-        quantity: 1,
-        pay_from_deposit: true,
-    };
-    assert!(!ok(&again, &sim), "once a week");
+    assert_eq!(sim.world().get::<MarketStore>().owned_units(cell), 1);
+    assert!(sim
+        .world()
+        .get::<PurseState>()
+        .float
+        .iter()
+        .all(|&cash| cash == 0));
 }
 
 #[test]
@@ -353,7 +391,7 @@ fn other_use(sim: &Simulation, f: usize) -> usize {
         .position(|d| {
             d.index != t.def_index[f]
                 && may_stand(d, &n, t.node[f])
-                && !db.recipes[d.recipe].outputs.is_empty()
+                && !db.recipes[d.method(db.era()).recipe].outputs.is_empty()
         })
         .expect("another use")
 }
@@ -397,7 +435,7 @@ fn the_new_owner_changes_its_use_at_level_one_and_pays_the_builders() {
 
 #[test]
 fn changing_its_use_withdraws_the_facilitys_requests() {
-    use fes_sim::agents::requests::{NewRequest, Poster, Request, RequestBoard};
+    use fes_sim::agents::requests::{least::open_entry, NewRequest, Poster, RequestBoard};
     let mut sim = build_sample(&[]);
     let f = npc_facility(&sim);
     let target = other_use(&sim, f);
@@ -409,7 +447,7 @@ fn changing_its_use_withdraws_the_facilitys_requests() {
         t.node[f]
     };
     // A request of the facility, its escrow out of its cash.
-    let request = Request::new(NewRequest {
+    let request = NewRequest {
         poster: Poster::Facility(f as i32),
         node,
         good: 0,
@@ -418,12 +456,10 @@ fn changing_its_use_withdraws_the_facilitys_requests() {
         reward: 50,
         posted: 0,
         deadline: 8,
-    });
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[f] -= 500;
-    sim.context_mut()
-        .world
-        .get_mut::<RequestBoard>()
-        .push(request);
+    };
+    let paid = [(fes_sim::stats::Account::Facility(f as i32), 500)];
+    let ctx = sim.context_mut();
+    open_entry(&mut ctx.world, &ctx.services, request, &paid).unwrap();
     player(&mut sim).node = node;
     *coins_at(&mut sim, node) = PLENTY;
     let key = sim.context().services.database.facilities[target]
@@ -433,11 +469,39 @@ fn changing_its_use_withdraws_the_facilitys_requests() {
         facility: f as i32,
         def_key: key,
     };
+    let db = &sim.context().services.database;
+    let recipe = &db.recipes[db.facilities[target].method(db.era()).recipe];
+    let m = sim.world().get::<MarketStore>();
+    let start = m.market_cell_start[node as usize] as usize;
+    let count = m.market_cell_count[node as usize] as usize;
+    let cell =
+        (start..start + count)
+            .find(|&c| {
+                !recipe.inputs.iter().chain(&recipe.aids).any(|line| {
+                    line.good.base_index() == fes_core::GoodId(m.cell_good[c]).base_index()
+                })
+            })
+            .expect("an unused good traded here");
+    let good = m.cell_good[cell];
+    let store = sim
+        .context_mut()
+        .world
+        .get_mut::<fes_sim::agents::InputStore>();
+    store.set_cap(f, good, store.held(f, good) + 5);
+    assert_eq!(store.add(f, good, 5), 0);
+    let before = sim.save();
+    assert_eq!(None, sim.preview_queued(&command).error);
+    assert_eq!(sim.save(), before);
     assert_eq!(None, error(&command, &sim));
     command.apply(sim.context_mut());
     assert_eq!(sim.world().get::<RequestBoard>().escrow_of(f as i32), 0);
-    // The refund is back (the unused store may also have been sold to the market).
-    assert!(sim.world().get::<FacilityTable>().cash[f] >= 10_000);
+    assert_eq!(sim.world().get::<FacilityTable>().cash[f], 10_000);
+    assert!(
+        sim.world()
+            .get::<MarketStore>()
+            .owned_by(cell, fes_sim::stats::Account::Facility(f as i32))
+            >= 5
+    );
 }
 
 #[test]
@@ -469,21 +533,18 @@ fn a_facility_not_taken_over_cannot_change_its_use() {
 fn cargo_leaves_a_nation_only_with_its_license() {
     let mut sim = build_sample(&[]);
     let n = nodes(&sim);
-    let seat = (0..n.count() as i32)
-        .find(|&x| n.ancestor_at(x, WorldLevel::Nation) >= 0 && n.is_seat(x))
-        .expect("a seat");
-    player(&mut sim).node = seat;
-    let nation = n.ancestor_at(seat, WorldLevel::Nation);
-    let to = (0..n.count() as i32)
-        .find(|&x| {
-            let other = n.ancestor_at(x, WorldLevel::Nation);
-            other >= 0 && other != nation && n.continent[x as usize] != n.continent[seat as usize]
+    let routes = sim.context().services.get::<RouteTable>();
+    let way = (0..routes.count())
+        .find(|&r| {
+            let (from, to) = (routes.from[r], routes.to[r]);
+            n.is_seat(from)
+                && [from, to].map(|x| n.ancestor_at(x, WorldLevel::Nation) >= 0) == [true; 2]
+                && n.continent[from as usize] != n.continent[to as usize]
         })
-        .expect("another continent's nation");
-    assert!(
-        cargo_may_leave(sim.context(), seat, to),
-        "an empty cart crosses"
-    );
+        .expect("a seat's route to another continent's nation");
+    let seat = routes.from[way];
+    player(&mut sim).node = seat;
+    assert!(cargo_may_leave(sim.context(), way), "an empty cart crosses");
     let grain = sim
         .context()
         .services
@@ -494,14 +555,14 @@ fn cargo_leaves_a_nation_only_with_its_license() {
         .world
         .get_mut::<CargoTable>()
         .change(PLAYER_CART, grain.0, 1);
-    assert!(!cargo_may_leave(sim.context(), seat, to));
-    *coins_at(&mut sim, seat) += 100_000;
+    assert!(!cargo_may_leave(sim.context(), way));
+    *coins_at(&mut sim, seat) += 10_000_000;
     let buy = BuyTradeLicense {
         kind: TRADE_LICENSE_INTERCONTINENTAL,
     };
     assert!(ok(&buy, &sim));
     buy.apply(sim.context_mut());
-    assert!(cargo_may_leave(sim.context(), seat, to));
+    assert!(cargo_may_leave(sim.context(), way));
     let licences = views::licences(sim.context());
     assert_eq!(1, licences.len());
     assert_eq!(TRADE_LICENSE_INTERCONTINENTAL, licences[0].base_good);
@@ -516,7 +577,7 @@ fn a_license_pays_the_nation_without_making_coins() {
         .find(|&x| n.ancestor_at(x, WorldLevel::Nation) >= 0 && n.is_seat(x))
         .expect("a seat");
     player(&mut sim).node = seat;
-    *coins_at(&mut sim, seat) += 100_000;
+    *coins_at(&mut sim, seat) += 10_000_000;
     let continent = n.continent[seat as usize] as usize;
     let money = common::continent_money(&sim, continent);
     BuyTradeLicense {
@@ -547,11 +608,20 @@ fn a_loan_is_taken_up_to_the_credit_limit_and_repaid() {
         credit_limit(&ctx.world, r, n.continent[branch as usize])
     };
     assert!(limit > 0);
+    // Land is collateral at a private bank only (Change A, DEC-152).
+    let bank = {
+        let banks = sim.world().get::<fes_sim::agents::PrivateBanks>();
+        banks.of_nation(common::banks::national_lender(&sim))[0]
+    };
+    let world = &mut sim.context_mut().world;
+    world.get_mut::<GroupTable>().cash[bank as usize] += 100_000_000;
+    let lender = fes_sim::agents::private_banks::lender::LenderId::bank(bank).0;
+    let borrow = |amount| TakeLoan { lender, amount };
     assert_eq!(
         Some("Not enough collateral."),
-        error(&TakeLoan { amount: limit + 1 }, &sim).as_deref()
+        error(&borrow(limit + 1), &sim).as_deref()
     );
-    let take = TakeLoan { amount: limit };
+    let take = borrow(limit);
     assert_eq!(None, error(&take, &sim));
     take.apply(sim.context_mut());
     assert_eq!(
@@ -561,16 +631,15 @@ fn a_loan_is_taken_up_to_the_credit_limit_and_repaid() {
     let balance = sim.world().get::<LoanTable>().balance[0];
     assert!(balance > limit, "interest is added up front");
     *coins_at(&mut sim, branch) += balance;
-    let repay = RepayLoan {
-        amount: balance / 2,
-    };
+    let pay_back = |amount| RepayLoan { lender, amount };
+    let repay = pay_back(balance / 2);
     assert_eq!(None, error(&repay, &sim));
     repay.apply(sim.context_mut());
     assert_eq!(
         balance - balance / 2,
         sim.world().get::<LoanTable>().balance[0]
     );
-    RepayLoan { amount: balance }.apply(sim.context_mut());
+    pay_back(balance).apply(sim.context_mut());
     assert_eq!(0, sim.world().get::<LoanTable>().count());
     assert_eq!(views::purse(sim.context()).loans.len(), 0);
 }
@@ -582,7 +651,7 @@ fn bought_facility_and_founded_company_guide_expansion() {
     let node = sim.world().get::<FacilityTable>().node[f];
     player(&mut sim).node = node;
     let price = asked(&sim, f);
-    *coins_at(&mut sim, node) += price + 300;
+    *coins_at(&mut sim, node) += price + 30_000;
     sim.queue(Box::new(BuyFacility {
         facility: f as i32,
         price: 0,
@@ -600,7 +669,7 @@ fn bought_facility_and_founded_company_guide_expansion() {
         PlayerCommand::FoundCompany {
             headquarters: node,
             focus: GuidanceAxis::Trade as u8,
-            cost: 200,
+            cost: 20_000,
         }
         .into_command(),
     );
@@ -680,7 +749,10 @@ fn the_asking_price_follows_what_a_facility_earns() {
         let ctx = sim.context();
         let t = ctx.world.get::<FacilityTable>();
         let db = &ctx.services.database;
-        let output = db.recipes[db.facilities[t.def_index[f] as usize].recipe].outputs[0];
+        let output = db.recipes[db.facilities[t.def_index[f] as usize]
+            .method(db.era())
+            .recipe]
+            .outputs[0];
         let (_, cell) = find_nearest_market(
             ctx.services.get::<NodeTable>(),
             ctx.world.get::<MarketStore>(),
@@ -691,17 +763,17 @@ fn the_asking_price_follows_what_a_facility_earns() {
         let value = fes_sim::agents::asset_prices::facility_value(db, t, f) + t.cash[f].max(0);
         (cell, value, i64::from(output.quantity))
     };
-    sim.context_mut().world.get_mut::<MarketStore>().price[cell] = 1;
+    sim.context_mut().world.get_mut::<MarketStore>().price[cell] = 100;
     let poor = asked(&sim, f);
-    sim.context_mut().world.get_mut::<MarketStore>().price[cell] = 1000;
+    sim.context_mut().world.get_mut::<MarketStore>().price[cell] = 100_000;
     let rich = asked(&sim, f);
     assert!(poor >= value, "a seller never asks less than its value");
-    assert!(rich > poor + 52 * 2 * quantity * 500);
+    assert!(rich > poor + 52 * 2 * quantity * 50_000);
 }
 
 #[test]
 fn travel_sets_the_player_off_charges_the_trip_and_arrives() {
-    use fes_sim::commands::travel::{find_route, try_quote, Travel};
+    use fes_sim::commands::travel::{try_quote, Travel};
     let mut sim = build_sample(&[]);
     let n = nodes(&sim);
     let from = n.try_find("aur_n1_r1_c1_v1").expect("village").0;
@@ -710,6 +782,7 @@ fn travel_sets_the_player_off_charges_the_trip_and_arrives() {
     player(&mut sim).coins.fill(0);
     let travel = Travel {
         destination: to,
+        way: None,
         guards: false,
         insurance: false,
     };
@@ -718,6 +791,7 @@ fn travel_sets_the_player_off_charges_the_trip_and_arrives() {
         error(
             &Travel {
                 destination: -1,
+                way: None,
                 ..travel.clone()
             },
             &sim
@@ -728,25 +802,25 @@ fn travel_sets_the_player_off_charges_the_trip_and_arrives() {
         Some("Not enough coins for the trip."),
         error(&travel, &sim).as_deref()
     );
-    *coins_at(&mut sim, from) = 10_000;
-    let quote = try_quote(sim.context(), to, false, false).expect("a route");
+    *coins_at(&mut sim, from) = 1_000_000;
+    let quote = try_quote(sim.context(), to, None, false, false).expect("a route");
     assert!(ok(&travel, &sim));
     travel.apply(sim.context_mut());
     let p = sim.world().get::<PlayerState>();
-    let route = find_route(
-        sim.context().services.get::<fes_sim::world::RouteTable>(),
-        from,
-        to,
-    );
+    let routes = sim.context().services.get::<fes_sim::world::RouteTable>();
+    let route = routes.trip(from, to, None).expect("a route");
     let turns = sim
         .context()
         .services
         .get::<fes_sim::world::RouteTable>()
-        .travel_turns[route as usize];
+        .travel_turns[route];
     assert_eq!(to, p.travel_destination);
     assert_eq!(sim.turn() + turns, p.arrival_turn);
     let paid = quote.departure_cost() + quote.toll;
-    assert_eq!(10_000 - paid, p.coins[n.continent[from as usize] as usize]);
+    assert_eq!(
+        1_000_000 - paid,
+        p.coins[n.continent[from as usize] as usize]
+    );
     assert_eq!(Some("Already travelling."), error(&travel, &sim).as_deref());
     for _ in 0..turns + 1 {
         sim.step().expect("step");

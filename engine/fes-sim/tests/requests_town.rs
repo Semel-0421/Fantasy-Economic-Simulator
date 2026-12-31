@@ -2,22 +2,28 @@
 //! house that holds it; a house with no purse falls back on its lord, and a town nobody can pay for
 //! posts nothing. Deliveries go into the town's market stock and a refund goes back to the house
 //! that paid.
-mod common;
+use crate::common;
 
 use common::{assert_saved_and_loaded, build_sample};
 use fes_sim::agents::nobles::{fief_purse, NobleState};
+use fes_sim::agents::requests::least::least_reward;
 use fes_sim::agents::requests::settle::{deliver_to_poster, sweep};
 use fes_sim::agents::requests::town::{anchor_price, reward_cap as town_reward_cap};
 use fes_sim::agents::requests::{Poster, Request, RequestBoard};
+use fes_sim::economy::pricing::fresh::FreshGroups;
+use fes_sim::economy::treasure::Treasure;
 use fes_sim::economy::{CurrencyState, MarketStore};
-use fes_sim::world::NodeTable;
+use fes_sim::stats::{Account, Record, TransferKind};
+use fes_sim::world::{NodeTable, RouteTable};
 use fes_sim::Simulation;
 
-/// Every town with a necessity under any demand counts as short after one week.
-const SHORT: [&str; 3] = [
+/// Every town with a necessity under any demand counts as short after one week, and its house
+/// pays alone (what households lay in: `household_orders`).
+const SHORT: [&str; 4] = [
     "request.town_short_permille,1000",
     "request.town_short_weeks,1",
     "facility.dividend_permille,0",
+    "order.purse_permille,0",
 ];
 
 fn nobles(sim: &Simulation) -> &NobleState {
@@ -123,6 +129,29 @@ fn no_purse_no_request() {
 }
 
 #[test]
+fn what_a_house_lays_by_for_a_request_is_spent() {
+    let mut sim = started(&SHORT);
+    fund_houses(&mut sim, 1_000_000);
+    sim.step().unwrap();
+    let records = common::fiscal::turn_records(&sim);
+    let laid_by = |r: &&Record| matches!(r.payee, Account::RequestEscrow(_));
+    let payer = records.iter().find(laid_by).expect("a request").payer;
+    let Account::Noble(house) = payer else {
+        panic!("{payer:?} pays for a town")
+    };
+    let saved = |r: &Record| match r.kind {
+        TransferKind::Deposit => matches!(r.payee, Account::BankFund(_)),
+        kind => matches!(kind, TransferKind::BondIssue | TransferKind::BondSale),
+    };
+    let spent = records.iter().filter(|r| r.payer == payer && !saved(r));
+    let outflow = &sim.world().get::<Treasure>().last_outflow;
+    assert_eq!(
+        outflow[house as usize],
+        spent.map(|r| r.amount).sum::<i64>()
+    );
+}
+
+#[test]
 fn hungry_town_posts_paid_by_its_house() {
     let mut sim = started(&SHORT);
     common::quiet_merchants(&mut sim);
@@ -170,6 +199,88 @@ fn hungry_town_posts_paid_by_its_house() {
 }
 
 #[test]
+fn available_titled_necessities_end_the_towns_shortage_streak() {
+    use fes_sim::agents::requests::post::RequestSystem;
+    use fes_sim::stats::Account;
+    use fes_sim::System;
+    let mut sim = started(&SHORT);
+    fund_houses(&mut sim, 1_000_000);
+    let mut posting = RequestSystem::default();
+    posting.execute(sim.context_mut()).unwrap();
+    let q = town_requests(&sim)
+        .into_iter()
+        .find(|q| {
+            sim.world()
+                .get::<RequestBoard>()
+                .short_weeks(q.node, q.good)
+                > 0
+        })
+        .expect("a town with a current shortage");
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(q.node as usize, q.good)
+        .unwrap();
+    let owner = Account::Households(Account::Households(q.node).node(sim.world()));
+    assert!(sim
+        .context_mut()
+        .world
+        .get_mut::<MarketStore>()
+        .consign_owned(cell, owner, 1_000_000));
+    posting.execute(sim.context_mut()).unwrap();
+    assert_eq!(
+        sim.world()
+            .get::<RequestBoard>()
+            .short_weeks(q.node, q.good),
+        0
+    );
+}
+
+/// A noble's lot of the town's necessity counts in its offer as the request fill would buy it
+/// (Plan 4m Task 3A).
+#[test]
+fn a_nobles_lot_ends_the_towns_shortage_streak() {
+    use fes_sim::agents::requests::post::RequestSystem;
+    use fes_sim::economy::markets::consign_sovereign;
+    use fes_sim::stats::Account;
+    use fes_sim::System;
+    let mut sim = started(&SHORT);
+    fund_houses(&mut sim, 1_000_000);
+    let mut posting = RequestSystem::default();
+    posting.execute(sim.context_mut()).unwrap();
+    let q = town_requests(&sim)
+        .into_iter()
+        .find(|q| {
+            sim.world()
+                .get::<RequestBoard>()
+                .short_weeks(q.node, q.good)
+                > 0
+        })
+        .expect("a town with a current shortage");
+    let cell = sim
+        .world()
+        .get::<MarketStore>()
+        .try_find_cell(q.node as usize, q.good)
+        .unwrap();
+    let price = sim.world().get::<MarketStore>().price[cell];
+    let houses = nobles(&sim).cash.len() as i32;
+    assert!((0..houses).any(|id| consign_sovereign(
+        sim.context_mut(),
+        cell,
+        Account::Noble(id),
+        1_000_000,
+        price
+    )));
+    posting.execute(sim.context_mut()).unwrap();
+    assert_eq!(
+        sim.world()
+            .get::<RequestBoard>()
+            .short_weeks(q.node, q.good),
+        0
+    );
+}
+
+#[test]
 fn delivery_goes_into_the_market_stock() {
     let mut sim = started(&SHORT);
     fund_houses(&mut sim, 1_000_000);
@@ -188,16 +299,18 @@ fn delivery_goes_into_the_market_stock() {
         .get::<MarketStore>()
         .try_find_cell(q.node as usize, q.good)
         .unwrap();
-    let stock = i64::from(sim.world().get::<MarketStore>().stock[cell]);
+    let owner = fes_sim::stats::Account::Households(q.node);
+    let owner = fes_sim::stats::Account::Households(owner.node(sim.world()));
+    let stock = i64::from(sim.world().get::<MarketStore>().owned_by(cell, owner));
     let take = (q.open / 2).max(1);
     let d = deliver_to_poster(&mut sim.context_mut().world, r, take);
     assert_eq!(d.units, take);
     assert_eq!(d.overflow, 0);
     assert_eq!(d.coins, q.reward * take);
     assert_eq!(
-        i64::from(sim.world().get::<MarketStore>().stock[cell]),
+        i64::from(sim.world().get::<MarketStore>().owned_by(cell, owner)),
         stock + take,
-        "the goods are in the market's stock"
+        "the town households own the delivered relief"
     );
     let after = sim.world().get::<RequestBoard>().requests()[r];
     assert_eq!(after.open, q.open - take);
@@ -285,13 +398,11 @@ fn money_is_conserved_with_open_town_requests() {
 
 #[test]
 fn a_town_reward_rises_to_the_cap_and_no_further() {
-    let mut sim = started(&[
-        SHORT[0],
-        SHORT[1],
-        SHORT[2],
+    let rises = [
         "request.weekly_rise_permille,1000",
         "request.deadline_weeks,100",
-    ]);
+    ];
+    let mut sim = started(&[&SHORT[..], &rises].concat());
     fund_houses(&mut sim, 100_000_000);
     let db = std::sync::Arc::clone(&sim.context().services.database);
     let (mut rose, mut capped) = (false, false);
@@ -316,7 +427,8 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
 
             assert_eq!(q.escrow, q.reward * q.outstanding());
             let first = *start.entry((q.node, q.good)).or_insert(q.reward);
-            // The cap follows the price, which can fall after the reward rose.
+            // The cap follows the price, which can fall after the reward rose; the least reward
+            // over the prices around goes before it.
             let most = highest_cap.entry((q.node, q.good)).or_insert(cap);
             let before = town_reward_cap(
                 &db,
@@ -325,7 +437,9 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
                 nodes,
                 (q.node as usize, cell),
             );
-            *most = (*most).max(before).max(cap);
+            let routes = sim.context().services.get::<RouteTable>();
+            let least = least_reward(&db, &before_markets, routes, q.node, q.good);
+            *most = (*most).max(before).max(cap).max(least.unwrap_or(0));
             assert!(
                 q.reward <= *most,
                 "reward {} within the cap {most} it had",
@@ -337,4 +451,36 @@ fn a_town_reward_rises_to_the_cap_and_no_further() {
     }
     assert!(rose, "an unfilled reward rose");
     assert!(capped, "and stopped at the cap");
+}
+
+/// With bare shelves of preserved food its whole group is wanted fresh, so a short town posts for
+/// the fresh good and never for the preserved one. It reads the wishes of the week before: the
+/// shelves of its own week settle them anew after it has posted.
+#[test]
+fn a_town_does_not_ask_for_a_preserved_good_nobody_wishes_for() {
+    let mut sim = started(&SHORT);
+    common::quiet_merchants(&mut sim);
+    let db = std::sync::Arc::clone(&sim.context().services.database);
+    fund_houses(&mut sim, 1_000_000);
+    let (mut fresh, mut unwanted) = (0, 0);
+    for _ in 0..4 {
+        let cells = 0..sim.world().get::<MarketStore>().cell_count();
+        let groups = sim.world().get::<FreshGroups>();
+        let needs = cells.map(|c| groups.portion(c).map(|part| part.necessity));
+        let needs: Vec<Option<i64>> = needs.collect();
+        unwanted += needs.iter().filter(|&&need| need == Some(0)).count();
+        sim.step().unwrap();
+        let posted = town_requests(&sim).into_iter();
+        for q in posted.filter(|q| q.posted == sim.turn() - 1) {
+            let markets = sim.world().get::<MarketStore>();
+            let cell = markets.try_find_cell(q.node as usize, q.good).unwrap();
+            let need = needs[cell];
+            assert_ne!(need, Some(0), "{}", db.goods[q.good as usize].base_key);
+            fresh += i32::from(need.is_some());
+        }
+    }
+    assert!(
+        fresh > 0 && unwanted > 0,
+        "{fresh} posted, {unwanted} unwanted"
+    );
 }

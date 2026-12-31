@@ -1,12 +1,37 @@
 use super::*;
+use crate::agents::production::seasons_now;
 use crate::agents::{FacilityTable, InputStore, ProductionSystem};
 use crate::economy::{HouseholdCash, HouseholdState, PricingSystem};
+use crate::seasons::crops::{SeasonNow, StandingCrops};
+use crate::world::WorldState;
 use crate::System;
+use fes_core::WorldLevel;
+
+/// Past its first week, so its harvest is begun and has units due.
+fn in_season(now: &SeasonNow) -> bool {
+    now.weeks_done > 1 && now.weeks_done < now.length
+}
+
+/// A farm's harvest fills its seed store, so a full one would keep nothing.
+fn empty_the_seed_stores(world: &mut WorldState) {
+    let world_facilities = world.get::<FacilityTable>().count();
+    let (crops, stores) = world.get2_mut::<StandingCrops, InputStore>();
+    for f in 0..world_facilities {
+        for line in crops.lines(f).iter().filter(|l| l.target > l.taken) {
+            stores.take(f, line.good, stores.held(f, line.good));
+        }
+    }
+}
 
 #[test]
 fn posted_production_keeps_store_withdrawals_separate_from_market_purchases() {
     let mut sim = super::super::journal_tests::fixture();
+    while !seasons_now(sim.context()).iter().flatten().any(in_season) {
+        sim.step().unwrap();
+    }
     let ctx = sim.context_mut();
+    empty_the_seed_stores(&mut ctx.world);
+    ctx.world.production_evidence.current = ProductionPeriod::default();
     let facilities = ctx.world.get::<FacilityTable>();
     let stores = ctx.world.get::<InputStore>();
     let held = |stores: &InputStore, count| -> i64 {
@@ -34,7 +59,11 @@ fn posted_production_keeps_store_withdrawals_separate_from_market_purchases() {
     };
     let used = class_sum(ProductionClass::StoredInput) + class_sum(ProductionClass::StoredAid);
     assert!(used > 0);
-    assert_eq!(used, before - after);
+    // The farms' own seed goes back into their stores without a market handover.
+    let kept = class_sum(ProductionClass::FacilityListOutput)
+        - class_sum(ProductionClass::ConsignedOutput);
+    assert!(kept > 0);
+    assert_eq!(used, before - after + kept);
     assert_eq!(
         class_sum(ProductionClass::FacilityOutput),
         class_sum(ProductionClass::FacilityListOutput)
@@ -71,10 +100,7 @@ fn home_output_is_incremental_even_when_the_households_hold_purchased_goods() {
         markets.cell_good[cell],
         ProductionClass::HomeOutput as u8,
     );
-    let price = crate::economy::markets::trader_offer(
-        ctx.services.database.config.trader_spread,
-        markets.price[cell],
-    );
+    let price = markets.price[cell];
     ctx.world.get_mut::<HouseholdState>().population[n] = 1000;
     ctx.world.get_mut::<HouseholdCash>().home_grown[cell] = 700;
     PricingSystem::default().execute(ctx).unwrap();
@@ -140,4 +166,55 @@ fn transport_and_unpriced_goods_retain_scope_event_fx_and_partial_year_coverage(
     let row = data.yearly[0].totals.values_mut().next().unwrap();
     row.reference_q16 = i128::MAX;
     assert!(!data.valid_for(&ctx.world));
+}
+
+#[test]
+fn contract_freight_changes_transport_output_on_delivery_without_cash() {
+    use crate::economy::CurrencyState;
+    use crate::stats::freight::FreightDelivery;
+    use crate::stats::{Account, Accrual, TransferKind};
+
+    let mut sim = super::super::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let week = ctx.turn();
+    ctx.world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_int(2);
+    ctx.world.journal.accrue_freight(
+        Accrual {
+            week,
+            payer: Account::Group(0),
+            payee: Account::Group(1),
+            amount: 20,
+            kind: TransferKind::CarriageFreight,
+        },
+        FreightDelivery {
+            contract: 7,
+            dispatch: 12,
+            destination: 0,
+            currency: 1,
+            unallocated_fee: 3,
+        },
+    );
+    let cash_count = ctx.world.journal.records().len();
+    record_carriage_week(&mut ctx.world, nodes, week);
+    let period = &mut ctx.world.production_evidence.current;
+    let rows = period.by_industry(nodes, Scope::World);
+    let unit = i128::from(Fx::ONE_RAW);
+    assert_eq!(
+        rows[&(-1, ProductionClass::TransportOutput)].value_q16,
+        40 * unit
+    );
+    assert!(!rows.contains_key(&(-1, ProductionClass::TransportPaid)));
+    assert_eq!(ctx.world.journal.records().len(), cash_count);
+    period.record(
+        nodes,
+        &[Fx::ONE, Fx::ONE],
+        0,
+        -1,
+        Observation::coins(ProductionClass::TransportIntermediate, 7),
+    );
+    assert_eq!(
+        period.transport_gross_value_added(nodes, Scope::World),
+        33 * unit
+    );
 }

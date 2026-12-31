@@ -48,7 +48,8 @@ What the engine does today (`codex/plan3-impl`):
 - Standing with a house is built by what a party does there, or bought, and returns as privileges.
 - Balance is checked by forecast formulas before simulation runs are spent on it.
 
-Non-goals: land quality, reclamation, sluices, a lord's policy for a fief, building warehouses, edicts of
+Non-goals: land quality, reclamation, sluices, a lord's policy for a fief beyond toll, tax relief and
+two works (those are built with DEC-158), building warehouses, edicts of
 requisition, price control or export ban, scenario events, any change to Plan 4m, any change to the
 necessity elasticity 0.6 (measurement first).
 
@@ -254,6 +255,8 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
   `manor.pressed_weeks` (8) of its outgoings offers all its stock at once. Otherwise by a habit hashed
   per house: Calculating (500‰) holds stock while last year's price at a later week, less rent and
   spoilage, beats today's; Customary (300‰) follows R5; Open-handed (200‰) offers all at once.
+  **[Changed, DEC-158]** Houses have a ruling type now (improver, extractor, matcher). When stage 2 is
+  built, this habit follows that type instead of a second draw.
 - M9 **[Proposal]** DEC-077's half of village wages leaving for the towns applies to full wages only, not to
   the corvée wage: the lord's revenue already reaches the towns through the house. Emancipation,
   runaways and the 49 years of redemption stay as DEC-079 has them.
@@ -292,6 +295,8 @@ Every number below is **[Draft]** unless marked otherwise and lives in `config.c
 
 - P6 **[Proposal]** An edict is any right beyond tax that a dominion holder exercises. This spec has three:
   the corvée grant, tax relief, and the crown's standing edicts of Plan 4m. The others are on hold.
+  **[DEC-158]** The relief a house gives everyone at its place (G3) is not this edict: relief for one
+  party stays here.
 - P7 **[User]** Events that move standing belong to scenario mode. The engine exposes one call a scenario
   script can use to add or remove standing; free play never calls it.
 - P8 **[Proposal]** DEC-058 influence and lobbying are unchanged and separate: they move a nation's policy
@@ -388,7 +393,8 @@ each read from the data and the placeholders above, each with its own section in
 
 ## 11. On hold
 
-- Land quality, reclamation and sluices, a lord's and a king's granary policy, a lord's policy for a fief.
+- Land quality, reclamation and sluices, a lord's and a king's granary policy, a lord's policy for a fief
+  except what DEC-158 built: the step of the toll, tax relief for all, paving and a farm.
 - Building storage. Edicts of requisition, price control and export ban.
 - Specialty crops and fibre in `harvest.csv`. Grain in the household plot.
 - The necessity elasticity 0.6.

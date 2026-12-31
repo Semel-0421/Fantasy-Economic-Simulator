@@ -1,0 +1,9 @@
+Compiling fes-sim v0.1.0 (%USERPROFILE%\.codex\worktrees\test-restructure\Fantasy Economic Simulator\engine\fes-sim)
+    Finished `test` profile [optimized] target(s) in 3m 07s
+     Running unittests src\lib.rs (D:/FES-target/test-restructure/native\debug\deps\fes_sim-83524f43b2f79c4f.exe)
+
+running 2 tests
+test agents::facilities::remote_sale::quotes::tests::selection::consecutive_lot_numbers_spread_over_the_groups ... ok
+test agents::facilities::remote_sale::quotes::tests::selection::thirteen_weeks_reach_every_group_once_in_each_mode ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 464 filtered out; finished in 0.00s

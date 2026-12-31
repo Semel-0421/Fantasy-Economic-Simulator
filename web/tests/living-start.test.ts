@@ -20,7 +20,7 @@ describe('living start', () => {
     for (const [code, catalogue] of Object.entries(catalogues)) for (const id of ids) {
       expect(catalogue[id], `${code}: ${id}`).toBeTruthy();
       expect(tokens(catalogue[id]!), `${code}: ${id}`).toEqual(tokens(en[id]));
-      if (code !== 'en' && code !== 'pcm' && !['chronicle.duration', 'chronicle.row'].includes(id)) {
+      if (code !== 'en' && !['chronicle.duration', 'chronicle.row'].includes(id)) {
         expect(catalogue[id], `${code}: ${id}`).not.toBe(en[id]);
       }
       expect(catalogue[id], `${code}: ${id}`).not.toMatch(/\?{2,}|\uFFFD/);

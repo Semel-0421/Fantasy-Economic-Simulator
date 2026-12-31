@@ -43,7 +43,7 @@ Hex joins are prior work on terrain continuity at world-map scales. This additio
 
 ## 5. Follow-up decisions
 
-1. Define how overlapping nodes and tiles resolve to places, what non-settlement tiles contain, where remote viewing is available, and whether entry or local movement has a cost.
+1. Define how overlapping nodes and tiles resolve to places, what non-settlement tiles contain, where remote viewing is available, and whether entry or local movement has a cost. **[amended 2026-12-25, approved by the user]** Partly answered, from the tile map on: a tile holds at most one settlement and offices have none, and moving over tiles costs time and carriage, with arrival at a settlement ending the week's movement (tile design, 7.2 and 7.4).
 2. Design one representative city with a market and guild as the first proposed example. Review building selection, arrival, available actions and unavailable actions.
 3. Design the zoom transitions, return view from a local scene and relation between place-based entry and the existing direct tabs.
 4. Decide how far distinct scenes extend across villages, ports and non-settlement tiles, and what can share art or layouts.

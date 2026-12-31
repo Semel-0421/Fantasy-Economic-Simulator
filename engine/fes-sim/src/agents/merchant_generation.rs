@@ -5,7 +5,9 @@
 use super::facilities::OWNER_NPC;
 use super::genetics::MerchantGenetics;
 use super::lod::LodState;
+use super::merchants::exits::dormancy::is_dormant;
 use super::merchants::{AgentTable, NodeMemory, TRAIT_COUNT};
+use crate::agents::merchants::coins_at_bank::all_own_coins;
 use crate::context::SimContext;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
@@ -23,7 +25,7 @@ const DETAILED: u8 = 1;
 #[derive(Default)]
 pub struct MerchantGenerationSystem {
     capital: [i64; TRAITS],
-    count: [i64; TRAITS],
+    pub(super) count: [i64; TRAITS],
 }
 
 impl System for MerchantGenerationSystem {
@@ -46,10 +48,11 @@ impl System for MerchantGenerationSystem {
         }
         let (seed, turn) = (ctx.seed(), ctx.turn());
         let nodes = ctx.services.get::<NodeTable>();
-        let detail = &ctx.services.get::<LodState>().detail;
+        let active = active_rows(ctx);
+        let coins = all_own_coins(&ctx.world);
         let (agents, genetics) = ctx.world.get2_mut::<AgentTable, MerchantGenetics>();
         for c in 0..genetics.continent_count {
-            self.score(config, nodes, detail, agents, genetics, c);
+            self.score(config, nodes, (&active, &coins), agents, genetics, c);
         }
         if config.merchant_generation_share.raw() <= 0 {
             return Ok(());
@@ -69,6 +72,38 @@ impl System for MerchantGenerationSystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![
+            LiveValue::new(
+                "MerchantGenerationSystem.capital",
+                Written::YearOpening,
+                self.capital.to_vec(),
+            ),
+            LiveValue::new(
+                "MerchantGenerationSystem.count",
+                Written::YearOpening,
+                self.count.to_vec(),
+            ),
+        ]
+    }
+}
+
+/// The rows whose trade is simulated in detail. A dormant row does not trade.
+fn active_rows(ctx: &SimContext) -> Vec<bool> {
+    let detail = &ctx.services.get::<LodState>().detail;
+    let agents = ctx.world.get::<AgentTable>();
+    let detailed = |node: i32| detail[node as usize] == DETAILED;
+    let rows = 0..agents.count();
+    rows.map(|a| {
+        let simulated =
+            agents.destination[a] >= 0 || detailed(agents.node[a]) || detailed(agents.home[a]);
+        simulated && !is_dormant(&ctx.world, a as i32)
+    })
+    .collect()
 }
 
 impl MerchantGenerationSystem {
@@ -76,7 +111,7 @@ impl MerchantGenerationSystem {
         &mut self,
         config: &SimulationConfig,
         nodes: &NodeTable,
-        detail: &[u8],
+        (active, coins): (&[bool], &[i64]),
         agents: &AgentTable,
         genetics: &mut MerchantGenetics,
         continent: i32,
@@ -84,18 +119,11 @@ impl MerchantGenerationSystem {
         self.capital = [0; TRAITS];
         self.count = [0; TRAITS];
         let (mut capital, mut count) = (0i64, 0i64);
-        for a in 0..agents.count() {
-            if nodes.continent[agents.home[a] as usize] != continent {
+        for (a, &active) in active.iter().enumerate() {
+            if nodes.continent[agents.home[a] as usize] != continent || !active {
                 continue;
             }
-            let travelling = agents.destination[a] >= 0;
-            if !travelling
-                && detail[agents.node[a] as usize] != DETAILED
-                && detail[agents.home[a] as usize] != DETAILED
-            {
-                continue;
-            }
-            let cash = agents.cash[a].max(0);
+            let cash = coins[a].max(0);
             let t = agents.trait_id[a] as usize;
             self.capital[t] += cash;
             self.count[t] += 1;

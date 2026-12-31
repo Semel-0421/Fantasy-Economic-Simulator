@@ -1,8 +1,15 @@
 //! Who holds each fief (C# `Nobles.cs`, `agents.nobles`, version 1). The map decides the holders,
 //! so only money and contracts are saved.
+use super::buildings::wall::count_tax;
 use super::columns::read_len;
+use super::discontent::collected_at;
+use super::local_rule::relief::share_at;
 use super::money_ledger::{state_account, transfer_to_nation_wages};
 use super::purses::PurseState;
+use super::splendour::houses::show_off;
+use crate::context::Services;
+use crate::economy::house_demand::buy_for_house;
+use crate::economy::metals_math::permille_of;
 use crate::economy::HouseholdState;
 use crate::stats::{transfer, Account, TransferKind};
 use crate::world::{Component, NodeBanks, NodeTable, WorldState};
@@ -25,30 +32,33 @@ pub struct NobleState {
 }
 
 impl NobleState {
-    /// Expected household tax at the initial weekly income, using the same shares as collection.
+    /// Expected household tax of `weeks` at the initial weekly income, using the same shares as
+    /// collection.
     /// Company profits and annual aid/protection have no measured history at turn zero.
     pub(crate) fn opening_purses(
         &self,
         nodes: &NodeTable,
         households: &HouseholdState,
         config: &SimulationConfig,
+        weeks: i32,
     ) -> Vec<i64> {
         let mut opening = vec![0; nodes.count()];
         for n in 0..nodes.count() {
-            let income = Fx::mul_int_raw(households.population[n], households.income_per_head[n]);
+            let income =
+                Fx::mul_int_clamped(households.population[n], households.income_per_head[n]);
             let tax = config.tax_household.mul_int(income);
             for (house, share) in self
                 .tax_shares(nodes, config, n as i32, tax)
                 .into_iter()
                 .filter(|&(house, _)| house >= 0)
             {
-                opening[house as usize] += share * i64::from(config.start_noble_purse_weeks);
+                opening[house as usize] += share * i64::from(weeks);
             }
         }
         opening
     }
 
-    fn tax_shares(
+    pub(crate) fn tax_shares(
         &self,
         nodes: &NodeTable,
         config: &SimulationConfig,
@@ -69,6 +79,41 @@ impl NobleState {
             if nodes.level_of(node) == WorldLevel::Village {
                 shares[2] = (node, config.noble_village_share.mul_int(amount));
             }
+        }
+        shares
+    }
+
+    /// Each title gets an equal part of the coins left after the state allotment.
+    pub(crate) fn allotted_tax_shares(
+        &self,
+        nodes: &NodeTable,
+        node: i32,
+        paid: i64,
+        state_permille: i32,
+    ) -> [(i32, i64); 3] {
+        let nation = nodes.ancestor_at(node, WorldLevel::Nation);
+        let mut shares = [(-1, 0); 3];
+        if nation < 0 {
+            return shares;
+        }
+        shares[0].0 = nation;
+        let city = nodes.ancestor_at(node, WorldLevel::City);
+        if city >= 0 {
+            shares[1].0 = self.city_holder[city as usize];
+        }
+        if nodes.level_of(node) == WorldLevel::Village {
+            shares[2].0 = node;
+        }
+        let title_count = shares.iter().filter(|&&(house, _)| house >= 0).count() as i64;
+        let state = i64::try_from(i128::from(paid) * i128::from(state_permille) / 1000)
+            .expect("tax allotment fits whole coins");
+        let balance = paid - state;
+        let per_title = balance / title_count;
+        let mut remainder = balance % title_count;
+        for (_, share) in shares.iter_mut().filter(|(house, _)| *house >= 0) {
+            let extra = i64::from(remainder > 0);
+            *share = per_title + extra;
+            remainder -= extra;
         }
         shares
     }
@@ -113,6 +158,31 @@ impl NobleState {
             lord,
         }
     }
+
+    /// The place a house sits in: a king's is the city he holds.
+    pub fn seat_of(&self, nodes: &NodeTable, house: i32) -> Option<i32> {
+        if nodes.level_of(house) != WorldLevel::Nation {
+            return Some(house);
+        }
+        let seat = self.city_holder.iter().position(|&holder| holder == house);
+        seat.map(|city| city as i32)
+    }
+
+    /// The house that holds a place, and with it what houses built there; -1 for nobody.
+    pub fn house_at(&self, nodes: &NodeTable, place: i32) -> i32 {
+        match nodes.level_of(place) {
+            WorldLevel::City => self.city_holder[place as usize],
+            _ => place,
+        }
+    }
+
+    /// Every node with a house of its own: a king's city has none.
+    pub fn houses<'a>(&'a self, nodes: &'a NodeTable) -> impl Iterator<Item = i32> + 'a {
+        (0..self.cash.len() as i32).filter(|&n| match nodes.level_of(n) {
+            WorldLevel::City => self.city_holder[n as usize] == n,
+            level => matches!(level, WorldLevel::Nation | WorldLevel::Village),
+        })
+    }
 }
 
 impl Component for NobleState {
@@ -144,42 +214,80 @@ impl Component for NobleState {
     }
 }
 
-/// Income tax raised at a node (C# `Nobles.CollectTax`): the royal house takes its share first, then
-/// the city's holder and the village's noble; the state's reserve gets the rest. Outside a nation it
-/// all goes to the state.
+/// Income tax raised at a node (C# `Nobles.CollectTax`): the royal house takes its share first,
+/// then the city's holder and the village's noble; the state's reserve gets the rest. Outside a
+/// nation it all goes to the state. They share what a discontent place lets collect of `due`.
 pub fn collect_tax(
     world: &mut WorldState,
-    nodes: &NodeTable,
-    banks: &NodeBanks,
-    config: &SimulationConfig,
+    services: &Services,
     node: i32,
     payer: Account,
-    amount: i64,
+    due: i64,
 ) -> i64 {
+    let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let config = &services.database.config;
+    let amount = collected_at(world, services, node, due);
     let mut rest = amount;
-    let mut paid = 0;
+    let (mut paid, mut to_seat) = (0, 0);
     let shares = world
         .get::<NobleState>()
         .tax_shares(nodes, config, node, amount);
-    for (house, share) in shares {
+    // The house of the place itself may forgo a part of its share; nobody else gets less.
+    let seat = seat_share(nodes, node);
+    for (i, (house, share)) in shares.into_iter().enumerate() {
         if house >= 0 {
-            paid += transfer(
+            let due = if i == seat {
+                share_at(world, &config.dispositions, node, share)
+            } else {
+                share
+            };
+            let got = transfer(world, payer, Account::Noble(house), due, TransferKind::Tax);
+            to_seat += if i == seat { got } else { 0 };
+            paid += got;
+            rest -= share;
+        }
+    }
+    let state = state_account(nodes, banks, node);
+    let to_state = transfer(world, payer, state, rest, TransferKind::Tax);
+    count_tax(world, node, to_state, to_seat);
+    paid + to_state
+}
+
+/// Which of the shares of a tax goes to the house of the place itself.
+pub(crate) fn seat_share(nodes: &NodeTable, node: i32) -> usize {
+    1 + usize::from(nodes.level_of(node) == WorldLevel::Village)
+}
+
+pub(crate) fn collect_allotted_tax(
+    world: &mut WorldState,
+    services: &Services,
+    node: i32,
+    payer: Account,
+    due: i64,
+    state_permille: i32,
+) -> i64 {
+    let (nodes, banks) = (services.get::<NodeTable>(), services.get::<NodeBanks>());
+    let amount = collected_at(world, services, node, due);
+    let shares = world
+        .get::<NobleState>()
+        .allotted_tax_shares(nodes, node, amount, state_permille);
+    let state = amount - shares.iter().map(|(_, share)| *share).sum::<i64>();
+    let treasury = state_account(nodes, banks, node);
+    let to_state = transfer(world, payer, treasury, state, TransferKind::Tax);
+    let mut to_houses = [0; 3];
+    for (got, (house, share)) in to_houses.iter_mut().zip(shares) {
+        if share > 0 {
+            *got = transfer(
                 world,
                 payer,
                 Account::Noble(house),
                 share,
                 TransferKind::Tax,
             );
-            rest -= share;
         }
     }
-    paid + transfer(
-        world,
-        payer,
-        state_account(nodes, banks, node),
-        rest,
-        TransferKind::Tax,
-    )
+    count_tax(world, node, to_state, to_houses[seat_share(nodes, node)]);
+    to_state + to_houses.iter().sum::<i64>()
 }
 
 /// A lord failed to pay the protection owed, so the vassal withholds aid for a year (C#
@@ -196,7 +304,8 @@ pub struct NobleContractBroken {
 pub const ORDER: i32 = crate::pipeline::sim_order::LATE + 16;
 
 /// `agents.nobles` (C# `NobleSystem`, DEC-076): each week a house spends a share of its purse on
-/// the people of its fief; each year lords pay protection, then vassals pay aid, villages first.
+/// goods for itself and on the wages of its fief's people; each year lords pay protection, then
+/// vassals pay aid, villages first.
 pub struct NobleSystem;
 
 impl crate::pipeline::System for NobleSystem {
@@ -235,6 +344,9 @@ impl crate::pipeline::System for NobleSystem {
             if spent <= 0 {
                 continue;
             }
+            let goods = permille_of(spent, config.dispositions.goods_permille);
+            buy_for_house(&mut ctx.world, &ctx.services, n as i32, goods);
+            let wages = spent - goods;
             let purses = ctx.world.get::<PurseState>();
             let nation = if nodes.level_of(n as i32) == WorldLevel::Nation {
                 purses.node_float[n]
@@ -248,7 +360,7 @@ impl crate::pipeline::System for NobleSystem {
                     config,
                     nation,
                     Account::Noble(n as i32),
-                    spent,
+                    wages,
                     TransferKind::Wage,
                 );
             } else {
@@ -256,10 +368,11 @@ impl crate::pipeline::System for NobleSystem {
                     &mut ctx.world,
                     Account::Noble(n as i32),
                     Account::Households(n as i32),
-                    spent,
+                    wages,
                     TransferKind::Wage,
                 );
             }
+            show_off(&mut ctx.world, &ctx.services, n as i32, spent);
         }
         Ok(())
     }

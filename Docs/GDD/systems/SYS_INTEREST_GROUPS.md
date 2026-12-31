@@ -18,14 +18,30 @@ player meets rivals and allies instead of an anonymous market.
   forces that influence policy such as tariffs and licenses (DEC-055).
 - [Confirmed] Company: a large business with facilities and merchant groups across regions; the player's
   company is one (DEC-055).
-- [Confirmed] Guild: an association per city and trade, with membership; it runs the insurance, guild
+- [Confirmed] Guild: an association per region and trade, with membership; it runs the insurance, guild
   hall warehouses and license recommendations (DEC-055).
 - [Confirmed] State enterprise: owned by a nation; the state banks and monopolies on strategic goods such
   as mines (DEC-055, DEC-041).
 - [Confirmed] Private enterprise: a small business owned by a person or family, as today's NPC facilities
   and merchant groups are (DEC-055).
 - [Confirmed] At the start every NPC facility and merchant group belongs to an interest group (DEC-055).
-- [Confirmed] The player founds a company; the existing founding command creates it (DEC-056).
+  The companies of the opening world, and those the state stakes later, have no owner: what they pay out
+  goes to households.
+- [Confirmed] A founded company has owners (DEC-160): merchants, the noble house of its place and family
+  businesses, each with a stake or shares. It is a legal person of one of four kinds, which differ in who
+  answers for its debts and in whether the shares are traded. An owner has a stake in one such company at
+  a time. At the turn of the year, local founders may pay for one new company and its first workshop.
+- [Confirmed] When the local founders cannot pay, families with workshops in a regional craft guild
+  can found a limited company of that trade together (NC28). At least two families of the same nation
+  put in their own money. The guild has no stake and pays nothing. Selling the family workshop later
+  leaves its stake in the new company intact.
+- [Confirmed] For each craft guild the view shows what part of its member workshops companies own
+  and what part the largest owner holds, both in permille (NC29). The player's workshops count as one
+  owner during paid membership. Both figures are zero with no members.
+- [Confirmed] A founded company without a working workshop winds up, and one that stays behind on a debt is
+  bankrupt. Either way it begins no new business and has no voice in policy, and the merchants it hired go
+  home; the workshops of a bankrupt one work on until they are sold (DEC-160).
+- [Confirmed] The player can found a company through the existing command (DEC-056).
 - [Confirmed] The player can join guilds for a fee (DEC-056).
 - [Confirmed] Companies act as intermediaries in group-to-group trade (DEC-087). Money moves from the buyer, through the intermediary, to the seller. A company runs this trade in one of two ways:
   - in-house, with merchants it employs
@@ -41,8 +57,8 @@ player meets rivals and allies instead of an anonymous market.
 - [Confirmed] Company shares and bids for privatized state enterprises come in a later phase (DEC-056).
 - [Confirmed] Guild members get cheaper insurance, the city's guild hall warehouse, and a guild
   recommendation that makes licenses in its trade cheaper (DEC-057).
-- [Confirmed] Groups can move toll and specialty surcharge rates, licensed goods and license prices, and
-  the minting rate (DEC-058).
+- [Confirmed] Groups can move toll and specialty surcharge rates, licensed goods and license prices.
+  DEC-146 removes minting from lobbying and policy review. The annual path is fixed by configuration.
 - [Confirmed] Influence comes from asset value, lobbying spending, and membership and employment
   (DEC-058).
 - [Confirmed] Each nation reviews policy once a year and moves each policy one step, weighted by
@@ -51,8 +67,6 @@ player meets rivals and allies instead of an anonymous market.
 - [Confirmed] Guilds, companies and private enterprises take their stance on tolls and licenses from their
   own trade: protection where they produce, open trade where they buy; protection for licenses they hold,
   relief for licenses they lack (DEC-059).
-- [Confirmed] State enterprises push minting up; the other groups oppose it once prices have risen over
-  the published year (DEC-060; previously no side, DEC-059).
 - [Confirmed] State enterprises push tolls up and licenses wider and dearer, protecting their monopolies
   (DEC-059).
 - [Confirmed] Stances change with a group's business: a group losing money leans toward protection
@@ -69,12 +83,12 @@ player meets rivals and allies instead of an anonymous market.
   to move again by 100% of the base threshold (DEC-060).
 
 ## Stances
-| Kind | Tolls and surcharges | Licensed goods and prices | Minting |
-|---|---|---|---|
-| Guild | Own trade | Own trade | Against when prices rose |
-| Company | Own trade | Own trade | Against when prices rose |
-| State enterprise | Up | Wider and dearer | Up |
-| Private enterprise | Own trade | Own trade | Against when prices rose |
+| Kind | Tolls and surcharges | Licensed goods and prices |
+|---|---|---|
+| Guild | Own trade | Own trade |
+| Company | Own trade | Own trade |
+| State enterprise | Up | Wider and dearer |
+| Private enterprise | Own trade | Own trade |
 
 "Own trade": up where the group produces, down where it buys; protect licenses it holds, relax licenses
 it lacks. Losses tilt every group with an "own trade" stance toward protection.
@@ -89,6 +103,7 @@ flowchart LR
 ```
 
 ## Unity implementation notes
+Historical only. DEC-146 supersedes all minting steps, stances, multipliers and events below.
 P12a (groups, ownership, company, guild membership and benefits) and P12b (influence and the yearly
 policy review) are built; P12c (shares, privatization) is not.
 - [Draft] (Claude's proposals, built in P12a):
@@ -98,8 +113,9 @@ policy review) are built; P12c (shares, privatization) is not.
   - Owners: facility types marked `state_owned` in `facilities.csv` (sample: mines) belong to the
     nation's state enterprise; workshops (secondary tier) and merchant groups based at region level and
     above to the nation's companies in turn; everything else to the private enterprise of its node.
-  - A bankrupt NPC facility stays with its group under a new manager; a player facility lost to
-    bankruptcy, or a seized one no bid wins, goes to the private enterprise of its node.
+  - A bankrupt NPC facility stays with its group under a new manager while the group can pay for one; else, like
+    a player facility lost to bankruptcy or a seized one, it is auctioned, and without a winning bid it goes to a
+    private enterprise of its node, its nation or its continent (SYS-BANKING).
   - Guild fee 200 a year (to the guild's cash). Insurance is 30% cheaper on trips starting in a city (or
     its village) where the player belongs to any guild; licenses are 30% cheaper with membership of a
     guild of the good's trade anywhere in the nation. Guild hall: 1,000 weight / 800 size per guild;
@@ -159,4 +175,3 @@ policy review) are built; P12c (shares, privatization) is not.
   `GuildBenefits` cover membership; `GroupSystem` drops lapsed memberships (`GuildMembershipExpired`).
 - Existing per-entity cash stays where it is; group cash funds expansion, road building and lobbying.
 - The review runs with the yearly statistics (DEC-043), so policy changes and published figures line up.
-- The minting rate is per continent: the config rate times the continent's minting step.

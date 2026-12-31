@@ -13,9 +13,6 @@ export default tseslint.config(
       'test-results',
       'node_modules',
       'public',
-      'bench',
-      // Generated WebAssembly bindings are not hand-written code. src/i18n needs no exclusion: it passes the limits.
-      'src/sim/pkg',
     ],
   },
   js.configs.recommended,

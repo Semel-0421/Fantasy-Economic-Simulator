@@ -1,0 +1,6 @@
+/target/
+/dist/
+/gen/
+/title-*.png
+/*.log
+/node_modules/

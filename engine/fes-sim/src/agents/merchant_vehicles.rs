@@ -5,10 +5,13 @@ use super::facilities::MODE_AUTOMATED;
 use super::merchants::AgentTable;
 use super::orders::OrderTable;
 use super::production::lines::find_nearest_market;
+use crate::agents::merchants::coins_at_bank::own_coins;
+use crate::agents::merchants::exits::dormancy::rests;
 use crate::context::SimContext;
 use crate::economy::MarketStore;
 use crate::error::SimError;
 use crate::pipeline::{sim_order, SimPhase, System};
+use crate::stats::Account;
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::{DetRandom, QualityGrade};
@@ -23,19 +26,6 @@ pub const CART: u8 = 1;
 pub const WAGON: u8 = 2;
 pub const COUNT: u8 = 3;
 
-impl OrderTable {
-    /// C# `OrderTable.Add`.
-    pub fn add(&mut self, buyer: i32, node: i32, cell: i32, quantity: i32, turn: i32, vehicle: u8) {
-        self.buyer.push(buyer);
-        self.node.push(node);
-        self.cell.push(cell);
-        self.quantity.push(quantity);
-        self.placed_turn.push(turn);
-        self.ready_turn.push(-1);
-        self.vehicle.push(vehicle);
-    }
-}
-
 /// C# `MerchantVehicles.TryGood`: the good that makes a vehicle; none for packs.
 pub fn vehicle_good(db: &GameDatabase, vehicle: u8) -> Option<i32> {
     let key = match vehicle {
@@ -44,6 +34,11 @@ pub fn vehicle_good(db: &GameDatabase, vehicle: u8) -> Option<i32> {
         _ => return None,
     };
     db.try_get_good(key, QualityGrade::Mid).map(|g| g.0)
+}
+
+/// The good of a vehicle merchants may ride when the world starts.
+pub fn start_vehicle_good(db: &GameDatabase, vehicle: u8) -> Option<i32> {
+    vehicle_good(db, vehicle).filter(|&good| db.goods[good as usize].era <= db.era())
 }
 
 /// `agents.merchant_vehicles`. `ordering` is scratch, rebuilt each run.
@@ -94,14 +89,35 @@ impl System for MerchantVehicleSystem {
             {
                 agents.vehicle[a] -= 1;
             }
+            if rests(world, a as i32) {
+                continue;
+            }
             if let Some(order) = self.next_order(world, db, nodes, a) {
                 let (home, cell, next) = order;
-                world
-                    .get_mut::<OrderTable>()
-                    .add(a as i32, home, cell, 1, turn, next);
+                let orders = world.get_mut::<OrderTable>();
+                let row = orders.count();
+                orders.add(a as i32, home, cell, 1, turn, next);
+                super::order_system::fund_legacy_order(
+                    world,
+                    nodes,
+                    row,
+                    turn,
+                    db.config.order_expiry_weeks,
+                );
             }
         }
         Ok(())
+    }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![LiveValue::new(
+            "MerchantVehicleSystem.ordering",
+            Written::YearOpening,
+            self.ordering.iter().map(|&x| x as i64).collect(),
+        )]
     }
 }
 
@@ -125,14 +141,18 @@ impl MerchantVehicleSystem {
         }
         let home = agents.home[a];
         let markets = world.get::<MarketStore>();
+        if markets.good_in_trade[good as usize] == 0 {
+            return None; // nobody makes it yet
+        }
         let (_, nearest) = find_nearest_market(nodes, markets, home, good)?;
         let times = i64::from(db.config.merchant_vehicle_cash_times[next as usize]);
-        if agents.cash[a] < i64::from(markets.price[nearest]) * times {
+        if own_coins(world, a) < i64::from(markets.price[nearest]) * times {
             return None;
         }
+        let buyer = Account::Merchant(a as i32);
         Some((
             home,
-            cell_to_order_from(nodes, markets, home, good, nearest),
+            cell_to_order_from(nodes, markets, home, good, nearest, buyer),
             next,
         ))
     }
@@ -146,11 +166,12 @@ fn cell_to_order_from(
     home: i32,
     good: i32,
     nearest: usize,
+    buyer: Account,
 ) -> i32 {
     let mut m = home;
     while m >= 0 {
         if let Some(c) = markets.try_find_cell(m as usize, good) {
-            if markets.stock[c] > 0 {
+            if markets.eligible_owned_units(c, buyer, |_| true) > 0 {
                 return c as i32;
             }
         }

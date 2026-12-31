@@ -1,27 +1,33 @@
 //! Weekly upkeep and dividends of every facility (C# `FacilityUpkeepJob`), the holders' part of the
 //! dividends (C# `ShareBook.Snapshot`/`PayHolders`), wages leaving villages and the groups passing
 //! dividends on (C# `ProductionSystem.PayWagesAway`, `PassOnDividends`).
-use crate::agents::banks::change_deposit;
+use crate::agents::companies::money::pay_owners;
+use crate::agents::companies::{is_founded, owner_is_bankrupt};
+use crate::agents::credit::BondOffers;
+use crate::agents::facilities::closing::heir_of;
 use crate::agents::facilities::{OWNER_BANK, OWNER_NPC};
 use crate::agents::groups::KIND_STATE_ENTERPRISE;
-use crate::agents::money_ledger::{
-    nation_wage_weights, state_account, transfer_to_nation_households,
-};
+use crate::agents::money_ledger::{nation_wage_weights, state_account};
+use crate::agents::production::job::FullWeek;
 use crate::agents::requests::{request_id, Poster, Refund, RequestBoard};
-use crate::agents::{FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable};
+use crate::agents::research::Dues;
+use crate::agents::share_capital::{outstanding, pay_for_short, pay_share_holder, ShareIssuer};
+use crate::agents::{
+    FacilityTable, GroupTable, IncomeTaxState, PurseState, ShareTable, ShortTable,
+};
+use crate::clock::WEEKS_PER_YEAR;
+use crate::economy::mining_rights::FeeSaving;
 use crate::stats::{transfer, transfer_from_buffer, Account, Accrual, Record, TransferKind};
 use crate::world::{NodeBanks, NodeTable, WorldState};
 use crate::SimClock;
 use fes_core::Fx;
 use fes_data::database::GameDatabase;
-use std::collections::HashMap;
+use fes_data::SimulationConfig;
+use std::collections::{BTreeMap, HashMap};
 
 #[cfg(test)]
 #[path = "upkeep_tests.rs"]
 mod tests;
-
-/// C# `ShareTable.PlayerHolder`.
-const PLAYER_HOLDER: i32 = i32::MIN;
 
 type NationWageWeights = HashMap<i32, (Vec<(i32, i64)>, i128)>;
 
@@ -33,13 +39,36 @@ pub struct Upkeep<'a> {
     pub node_wage_away: &'a [i64],
     pub input_cost: &'a [i64],
     pub output_wage: &'a [i64],
+    pub output_worth: &'a [i64],
     pub output_capacity: &'a [i64],
     pub handed: &'a [i64],
+    /// The full week of a seasonal facility, else nothing.
+    pub(crate) seasonal: &'a [FullWeek],
+    /// By facility: whom it pays for its method.
+    pub(crate) dues: &'a BTreeMap<usize, Dues>,
+    /// By facility: what a mine keeps for its next right.
+    pub(crate) fee_savings: &'a BTreeMap<usize, FeeSaving>,
     /// Per group: dividends received this week.
     pub group_dividend: &'a mut [i64],
     pub bankrupt: &'a mut Vec<usize>,
     /// Request escrow given back to facilities short of cash; the caller publishes the events.
     pub refunds: &'a mut Vec<Refund>,
+}
+
+pub(super) fn wages_due(base: i64, capacity: i64, handed: i64, output_wage: i64) -> i64 {
+    // Integer division truncates the fixed wage once, as in the W2 probe (spec 13.4).
+    let fixed = if capacity > 0 {
+        base * handed.min(capacity) / capacity
+    } else {
+        0
+    };
+    (fixed + output_wage).max(0)
+}
+
+/// The cash a facility keeps for its running costs, `week` coins of them a week, before it pays a
+/// dividend.
+pub(crate) fn dividend_buffer(config: &SimulationConfig, week: i64) -> i64 {
+    week * i64::from(config.dividend_buffer_weeks)
 }
 
 impl Upkeep<'_> {
@@ -88,24 +117,17 @@ impl Upkeep<'_> {
         (recipients, *total)
     }
 
-    fn pay_dividend(&mut self, world: &mut WorldState, f: usize, node: i32, amount: i64) {
+    /// What `f` owes for goods that usually cost `worth`.
+    fn royalty(&self, f: usize, worth: i64) -> i64 {
+        self.dues.get(&f).map_or(0, |dues| dues.on(worth))
+    }
+
+    fn pay_dividend(&mut self, world: &mut WorldState, f: usize, amount: i64) {
         let group = world.get::<FacilityTable>().group[f];
-        let payee = if group >= 0 {
-            Account::Group(group)
-        } else {
-            Account::Households(node)
-        };
-        let paid = transfer(
-            world,
-            Account::Facility(f as i32),
-            payee,
-            amount,
-            TransferKind::Dividend,
-        );
+        let paid = pay_owner(world, f, amount);
         if group >= 0 {
             self.group_dividend[group as usize] += paid;
         }
-        world.get_mut::<IncomeTaxState>().facility_dividends[f] += paid;
     }
 
     pub fn run(&mut self, world: &mut WorldState) {
@@ -120,14 +142,12 @@ impl Upkeep<'_> {
             let tier = self.db.facilities[facilities.def_index[f] as usize].tier as usize;
             let node = facilities.node[f];
             let base = config.facility_upkeep[tier] * i64::from(facilities.level[f]);
-            let capacity = self.output_capacity[f];
-            // Integer division truncates the fixed wage once, as in the W2 probe (spec 13.4).
-            let fixed = if capacity > 0 {
-                base * self.handed[f].min(capacity) / capacity
-            } else {
-                0
-            };
-            let upkeep = (fixed + self.output_wage[f]).max(0);
+            let upkeep = wages_due(
+                base,
+                self.output_capacity[f],
+                self.handed[f],
+                self.output_wage[f],
+            );
             let short_before_refund = facilities.cash[f] < upkeep;
             if short_before_refund {
                 self.take_escrow_back(world, f);
@@ -147,13 +167,27 @@ impl Upkeep<'_> {
                 recipients,
                 total_weight,
             );
+            let royalty = self.royalty(f, self.output_worth[f]);
+            if let Some(dues) = self.dues.get(&f) {
+                dues.pay(world, (self.nodes, config), f, royalty);
+            }
             let facilities = world.get::<FacilityTable>();
             let owner = facilities.owner[f];
-            let buffer = (upkeep + self.input_cost[f]) * i64::from(config.dividend_buffer_weeks);
-            if !short_before_refund && owner == OWNER_NPC && facilities.cash[f] > buffer {
+            let saving = self.fee_savings.get(&f).copied().unwrap_or_default();
+            let buffer = match self.seasonal[f] {
+                FullWeek { cost: 0, .. } => {
+                    dividend_buffer(config, upkeep + self.input_cost[f] + royalty)
+                }
+                week => (week.cost + self.royalty(f, week.worth)) * i64::from(WEEKS_PER_YEAR),
+            }
+            .saturating_add(saving.part)
+            .max(saving.floor);
+            let may_pay =
+                !short_before_refund && owner == OWNER_NPC && !owner_is_bankrupt(world, f);
+            if may_pay && facilities.cash[f] > buffer {
                 let dividend =
-                    Fx::mul_int_raw(facilities.cash[f] - buffer, config.dividend_share.raw());
-                self.pay_dividend(world, f, node, dividend);
+                    Fx::mul_int_clamped(facilities.cash[f] - buffer, config.dividend_share.raw());
+                self.pay_dividend(world, f, dividend);
             }
             let facilities = world.get_mut::<FacilityTable>();
             // Retain the persisted counter for legacy negative cash and incomplete payroll.
@@ -167,6 +201,21 @@ impl Upkeep<'_> {
             }
         }
     }
+}
+
+/// Pays `amount` of a facility's cash to its owner as a dividend, which its tax year does not
+/// count as a loss.
+pub(crate) fn pay_owner(world: &mut WorldState, f: usize, amount: i64) -> i64 {
+    let (payer, owner) = (Account::Facility(f as i32), heir_of(world, f));
+    let paid = transfer(world, payer, owner, amount, TransferKind::Dividend);
+    if let Some(year) = world
+        .get_mut::<IncomeTaxState>()
+        .facility_dividends
+        .get_mut(f)
+    {
+        *year += paid;
+    }
+    paid
 }
 
 fn settle_wages(
@@ -185,7 +234,7 @@ fn settle_wages(
             continue;
         }
         let away = if total_weight > 0 {
-            Fx::mul_int_raw(amount, away_share)
+            Fx::mul_int_clamped(amount, away_share)
         } else {
             0
         };
@@ -221,79 +270,142 @@ fn settle_wages(
 pub fn snapshot_dividends(world: &WorldState) -> Vec<(usize, i64)> {
     let shares = world.get::<ShareTable>();
     let year = &world.get::<IncomeTaxState>().facility_dividends;
-    let mut out: Vec<(usize, i64)> = Vec::new();
-    for &f in &shares.facility {
-        let f = f as usize;
-        if !out.iter().any(|&(g, _)| g == f) {
-            out.push((f, year[f]));
-        }
-    }
-    out
+    let mut seen = vec![false; year.len()];
+    let facilities = shares.facility.iter().map(|&f| f as usize);
+    facilities
+        .filter(|&f| !std::mem::replace(&mut seen[f], true))
+        .map(|f| (f, year[f]))
+        .collect()
 }
 
-/// After them: the holders' part of each facility's week of dividends, taken from its owner.
+/// The (holder, shares) rows of each facility, in table order.
+fn holders_by_facility(world: &WorldState) -> HashMap<usize, Vec<(i32, i32)>> {
+    let shares = world.get::<ShareTable>();
+    let mut holders = HashMap::<_, Vec<_>>::new();
+    for r in 0..shares.count() {
+        let row = (shares.holder[r], shares.count[r]);
+        holders
+            .entry(shares.facility[r] as usize)
+            .or_default()
+            .push(row);
+    }
+    holders
+}
+
+fn holders_of(world: &WorldState, f: usize) -> Vec<(i32, i32)> {
+    let shares = world.get::<ShareTable>();
+    (0..shares.count())
+        .filter(|&r| shares.facility[r] as usize == f)
+        .map(|r| (shares.holder[r], shares.count[r]))
+        .collect()
+}
+
+/// After them: the holders' part of each facility's week of dividends, by shares held over shares
+/// outstanding, taken from its owner; the short seller pays the part on shares sold short (K7).
+/// Returns what each group that paid holders really paid them.
 pub fn pay_holders(
     world: &mut WorldState,
     nodes: &NodeTable,
     banks: &NodeBanks,
     db: &GameDatabase,
     before: &[(usize, i64)],
-) {
+    week_offers: (&mut BondOffers, i32),
+) -> BTreeMap<usize, i64> {
+    let (offers, turn) = week_offers;
+    let mut holders = None;
+    let mut by_group = BTreeMap::new();
     for &(f, was) in before {
         let week = world.get::<IncomeTaxState>().facility_dividends[f] - was;
         if week <= 0 {
             continue;
         }
-        let rows: Vec<(i32, i32)> = {
-            let shares = world.get::<ShareTable>();
-            (0..shares.count())
-                .filter(|&r| shares.facility[r] as usize == f)
-                .map(|r| (shares.holder[r], shares.count[r]))
-                .collect()
-        };
-        let facilities = world.get::<FacilityTable>();
-        let node = facilities.node[f];
-        let group = facilities.group[f];
-        let payer = if group >= 0 {
-            Account::Group(group)
-        } else {
-            Account::Households(node)
-        };
-        for (holder, count) in rows {
-            let part = week * i64::from(count) / i64::from(db.config.facility_shares);
-            pay_holder(world, banks.nation_of(nodes, node), payer, holder, part);
+        let rows = holders
+            .get_or_insert_with(|| holders_by_facility(world))
+            .remove(&f)
+            .unwrap_or_default();
+        #[cfg(feature = "testing")]
+        assert_eq!(rows, holders_of(world, f), "stale holders of facility {f}");
+        let tables = (nodes, banks, db);
+        let group = world.get::<FacilityTable>().group[f];
+        let (paid, short_paid) = pay_dividend_rows(world, tables, (offers, turn), (f, week), rows);
+        if group >= 0 {
+            *by_group.entry(group as usize).or_default() += paid;
+        }
+        if short_paid {
+            holders = None;
         }
     }
+    by_group
 }
 
-fn pay_holder(world: &mut WorldState, nation: i32, payer: Account, holder: i32, amount: i64) {
-    if amount <= 0 {
-        return;
-    }
-    if holder == PLAYER_HOLDER {
-        let paid = transfer(
-            world,
-            payer,
-            Account::BankReserve(nation),
-            amount,
-            TransferKind::Dividend,
-        );
-        change_deposit(world, nation, paid, false);
-    } else if holder < 0 {
-        transfer_to_nation_households(world, -1 - holder, payer, amount, TransferKind::Dividend);
-    } else {
-        transfer(
-            world,
-            payer,
-            Account::Group(holder),
-            amount,
-            TransferKind::Dividend,
-        );
-    }
+/// The holders' part of `week`, a dividend of `f` its owner has received.
+pub(crate) fn pay_facility_holders(
+    world: &mut WorldState,
+    tables: (&NodeTable, &NodeBanks, &GameDatabase),
+    offers: (&mut BondOffers, i32),
+    (f, week): (usize, i64),
+) {
+    let rows = holders_of(world, f);
+    pay_dividend_rows(world, tables, offers, (f, week), rows);
 }
 
-/// A group keeps part of its dividends and passes the rest on; a state enterprise's go to the state
-/// (C# `PassOnDividends`).
+/// `pay_facility_holders` for its holders `rows`; what the owner paid them (nothing to itself),
+/// and whether a short seller paid, which may have moved shares.
+fn pay_dividend_rows(
+    world: &mut WorldState,
+    (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
+    (offers, turn): (&mut BondOffers, i32),
+    (f, week): (usize, i64),
+    rows: Vec<(i32, i32)>,
+) -> (i64, bool) {
+    let nation = banks.nation_of(nodes, world.get::<FacilityTable>().node[f]);
+    let payer = heir_of(world, f);
+    let out = outstanding(world, &db.config, ShareIssuer::Facility(f as i32)).max(1);
+    let part = |count: i64| week * count / out;
+    // Every seller's short: the player's and the funds' (DEC-152 S3).
+    let short: Vec<(i32, i32, i64)> = {
+        let shorts = world.get::<ShortTable>();
+        shorts
+            .rows_of(false, f as i32)
+            .into_iter()
+            .map(|r| {
+                (
+                    shorts.seller[r],
+                    shorts.bank[r],
+                    i64::from(shorts.shares[r]),
+                )
+            })
+            .collect()
+    };
+    let (mut owed, mut paid) = (Vec::new(), 0);
+    for (holder, count) in rows {
+        let mut count = i64::from(count);
+        if holder == -1 - nation {
+            for &(seller, bank, sold) in &short {
+                let sold = sold.min(count);
+                owed.push(((seller, bank, nation), part(sold)));
+                count -= sold;
+            }
+        }
+        paid += pay_share_holder(
+            world,
+            nation,
+            (payer, holder),
+            part(count),
+            TransferKind::Dividend,
+        );
+    }
+    // Last: a seller may have to sell shares, which the owner buys back with what it has left.
+    let r = crate::agents::asset_prices::Refs { db, nodes, banks };
+    let short_paid = !owed.is_empty();
+    for (payment, amount) in owed {
+        pay_for_short(world, offers, (r, turn), payment, amount, true);
+    }
+    (paid, short_paid)
+}
+
+/// Every group passes on its part of the week's dividends. `group_dividend`: what its outside
+/// holders left each group (C# `PassOnDividends`).
 pub fn pass_on_dividends(
     world: &mut WorldState,
     nodes: &NodeTable,
@@ -302,30 +414,35 @@ pub fn pass_on_dividends(
     group_dividend: &[i64],
 ) {
     for (g, &dividend) in group_dividend.iter().enumerate() {
-        if dividend == 0 {
-            continue;
+        if dividend != 0 {
+            pay_out(world, (nodes, banks, db), g, dividend);
         }
-        let (kind, node) = {
-            let groups = world.get::<GroupTable>();
-            (groups.kind[g], groups.node[g])
-        };
-        let state = kind == KIND_STATE_ENTERPRISE;
-        let share = if state {
-            db.config.state_facility_levy
-        } else {
-            db.config.group_payout_share
-        };
-        let payee = if state {
-            state_account(nodes, banks, node)
-        } else {
-            Account::Households(node)
-        };
-        transfer(
-            world,
-            Account::Group(g as i32),
-            payee,
-            share.mul_int(dividend),
-            TransferKind::Dividend,
-        );
     }
+}
+
+/// A group keeps a part of what it took in and passes the rest on; a state enterprise's goes to
+/// the state, and that of a founded company to its owners.
+pub(crate) fn pay_out(
+    world: &mut WorldState,
+    (nodes, banks, db): (&NodeTable, &NodeBanks, &GameDatabase),
+    g: usize,
+    income: i64,
+) {
+    if is_founded(world, g as i32) {
+        return pay_owners(world, &db.config, g as i32, income);
+    }
+    let groups = world.get::<GroupTable>();
+    let node = groups.node[g];
+    let (share, payee) = if groups.kind[g] == KIND_STATE_ENTERPRISE {
+        let payee = match state_account(nodes, banks, node) {
+            Account::BankReserve(nation) => Account::CrownPurse(nation),
+            other => other,
+        };
+        (db.config.state_facility_levy, payee)
+    } else {
+        (db.config.group_payout_share, Account::Households(node))
+    };
+    let payer = Account::Group(g as i32);
+    let coins = share.mul_int(income);
+    transfer(world, payer, payee, coins, TransferKind::Dividend);
 }

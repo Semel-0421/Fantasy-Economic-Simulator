@@ -2,29 +2,41 @@
 //! `MerchantCapital`, `MerchantVehicles.AtStart`; section `agents.merchants`).
 mod aggregate;
 mod bankrupt;
+mod cell_bids;
+pub mod coins_at_bank;
+mod consign;
+pub mod exits;
 pub mod flow_job;
 mod flow_requests;
 mod job;
+mod job_beyond;
 mod job_bids;
 mod job_carry;
 mod job_coins;
+mod job_facility;
+mod job_freight;
+mod job_orders;
 mod job_requests;
+mod job_risk;
 mod job_sales;
 mod job_search;
 mod job_trip;
 pub(crate) mod needs;
 mod state;
 pub(crate) mod statics;
+pub(crate) mod steps;
 mod system;
 pub mod traits;
 
+#[cfg(test)]
+pub(crate) use bankrupt::go_bankrupt_all;
 pub use bankrupt::MerchantBankrupt;
-pub use system::{refresh_tolls, MerchantSystem};
+pub use system::MerchantSystem;
 pub use traits::MerchantTraitTable;
 
 use super::columns::{native_table, Elem};
 use super::facilities::{MODE_AUTOMATED, OWNER_NPC};
-use super::merchant_vehicles::{vehicle_good, CART, PACK, WAGON};
+use super::merchant_vehicles::{start_vehicle_good, CART, PACK, WAGON};
 use crate::world::NodeTable;
 use fes_core::det::det_hash;
 use fes_core::io::{DotNetReader, DotNetWriter, IoError};
@@ -76,8 +88,8 @@ impl Elem for NodeMemory {
 }
 
 native_table! {
-    /// Merchant groups (C# `AgentTable`, version 8).
-    AgentTable, "agents.merchants", 8,
+    /// Merchant groups (C# `AgentTable`; version 9 adds `hedge_bank`).
+    AgentTable, "agents.merchants", 9,
     {
         node: i32,
         owner: i32,
@@ -96,10 +108,44 @@ native_table! {
         association: i32,
         load_cost: i64,
         hedge_floor: i64,
+        /// The private bank that guarantees `hedge_floor`; read only while that is above 0.
+        hedge_bank: i32,
     }
 }
 
 impl AgentTable {
+    /// The load's cost goes down with `units` of the `carried` units.
+    pub(crate) fn unload(&mut self, a: usize, units: i64, carried: i64) {
+        let cost = &mut self.load_cost[a];
+        *cost -= (i128::from(*cost) * i128::from(units) / i128::from(carried)) as i64;
+    }
+
+    /// The week a row reached the node where its load still waits for shelf room.
+    pub(crate) fn held_arrival(&self, row: usize) -> Option<i32> {
+        let held = self.destination[row] >= 0 && self.destination[row] == self.node[row];
+        held.then(|| self.arrival_turn[row])
+    }
+
+    /// Where the row stands this week: on a trip only once the week of its arrival has come.
+    pub(crate) fn stands_at(&self, row: i32, turn: i32) -> Option<i32> {
+        let row = usize::try_from(row).ok()?;
+        match *self.destination.get(row)? {
+            there if there < 0 => Some(self.node[row]),
+            there => (self.arrival_turn[row] <= turn).then_some(there),
+        }
+    }
+
+    /// The row is on no trip.
+    pub(crate) fn stand(&mut self, row: usize) {
+        self.destination[row] = -1;
+        self.arrival_turn[row] = -1;
+    }
+
+    pub(crate) fn send_home(&mut self, row: usize) {
+        self.node[row] = self.home[row];
+        self.stand(row);
+    }
+
     /// C# `AgentTable.Add`; returns the new row.
     pub fn add(&mut self, node: i32, owner: i32, scale: u8, mode: u8, cash: i64) -> usize {
         self.node.push(node);
@@ -118,18 +164,19 @@ impl AgentTable {
         self.association.push(-1);
         self.load_cost.push(0);
         self.hedge_floor.push(0);
+        self.hedge_bank.push(-1);
         self.count() - 1
     }
 
     /// C# `SpawnMerchants`: each node's merchants by level, with capital, trait and vehicle.
-    /// With `merchants.era_start_vehicle` on, no group starts on a vehicle whose good the era has
-    /// not loaded (merchant plan Task 2): it takes the best loaded one below its class vehicle.
+    /// With `merchants.era_start_vehicle` on, no group starts on a vehicle whose good is of a later
+    /// era (merchant plan Task 2): it takes the best one known below its class vehicle.
     pub fn spawn(nodes: &NodeTable, db: &GameDatabase, seed: u64) -> Self {
         let config = &db.config;
         let best = if config.merchant_era_start_vehicle {
             [WAGON, CART]
                 .into_iter()
-                .find(|&v| vehicle_good(db, v).is_some())
+                .find(|&v| start_vehicle_good(db, v).is_some())
                 .unwrap_or(PACK)
         } else {
             WAGON

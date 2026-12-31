@@ -1,0 +1,46 @@
+#desk .storyDesk {
+  position:absolute;inset:0;display:grid;padding:38px 54px;
+  background:linear-gradient(#24162c66,#24162c88),url(art/shop.png) center/cover
+}
+#desk .storyDesk > section.paper {
+  position:static;width:auto;height:auto;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+  gap:18px;padding:28px 40px;word-break:keep-all;font:23px/1.32 pixel;min-height:0
+}
+#desk .storyDesk :is(h2,h3,p) {margin:0 0 12px}
+#desk .storyDesk :is(h3,strong,small) {color:#18574e}
+#desk .storyCards,#desk .storyPages {display:grid;grid-template-columns:repeat(3,1fr);gap:25px;min-height:0}
+#desk .storyCards article {display:flex;flex-direction:column;border-block:2px solid #ad8059;padding:25px 12px}
+#desk .storyCards p:first-of-type {flex:1}
+#desk .storyPages {grid-template-columns:1fr 1fr}
+#desk .storyPages > div {overflow:auto;padding:12px 20px 0 0;border-top:2px solid #ad8059}
+#desk .storyPages article {padding:15px;background:#9b63321c;margin-block:15px}
+#desk .storyPages dl {display:grid;grid-template-columns:1fr 1fr;margin:0 0 18px}
+#desk .storyPages dd {text-align:right;margin:0}
+#desk .storyPages :is(dt,dd):nth-last-child(-n+2) {color:#18574e;border-top:2px solid #ad8059}
+#desk .storyDesk .storyActions {display:flex;align-items:center;justify-content:space-between;gap:16px}
+#desk .storyActions #notice {font-size:20px}
+#desk .storyActions .btn:disabled {opacity:1;background:#dfcfb4;border-color:#9a775a;color:#6f4e37}
+#desk .storyCards article:focus-within {border-color:#14564f;background:#8f5f3612;box-shadow:inset 0 5px #14564f}
+#desk .storyCards article:focus-within .btn {border:4px solid #684029;border-image:none;background:#175953;color:#fff3cc;outline-color:#854436;box-shadow:inset 0 0 0 2px #96c9ad,0 3px #503342}
+#desk .storyPages>div {scroll-padding-block:12px;scrollbar-color:#966341 #f5d39a}
+#desk .storyPages summary {padding:7px 10px;background:#9b63321c;border-left:5px solid #98623f;font-size:21px;color:#175953;cursor:pointer}
+#desk .storyPages details[open] summary {margin-bottom:12px}
+#desk .storyPages summary:focus-visible,#desk .storyPages>div:focus-visible {outline:3px solid #14564f;outline-offset:-3px}
+#desk .storyPages progress {display:block;appearance:none;width:100%;height:12px;margin:0 0 18px;border:2px solid #a37440}
+#desk .storyPages progress::-webkit-progress-bar {background:#eac997}
+#desk .storyPages progress::-webkit-progress-value {background:#175953}
+#desk .storyPages article {border-left:6px solid #98623f}
+#desk .storyPages article:focus-within {border-left-color:#14564f}
+#desk .storyPages dl {font-size:22px;line-height:1.22;font-variant-numeric:tabular-nums;grid-template-columns:auto minmax(0,1fr);column-gap:12px}
+#desk .storyPages :is(dt,dd):nth-last-child(-n+2) {padding-block:6px;font-weight:bold}
+
+/* Keep the opening and the final accounts in view without shrinking the type. */
+#desk .storyDesk:has(.storyPages) {padding-block:20px}
+#desk .storyDesk:has(.storyPages) > section.paper {padding-block:16px;row-gap:12px}
+#desk .storyDesk:has(.storyPages) h2 {margin-bottom:0;text-wrap:balance}
+#desk .storyPages:has(dl)>div:first-child {line-height:1.2;text-wrap:pretty}
+#desk .storyPages:has(dl)>div:first-child details p:first-of-type {text-wrap:balance}
+#desk .storyPages:has(dl)>div:first-child :is(p,summary,h3,progress) {margin-block:0 7px}
+#desk .storyPages:has(dl) details p:last-child {margin-bottom:0}
+#desk .storyPages:has([data-opening]) {grid-template-columns:1fr 1.36fr}
+#desk .storyPages:has(dl) {grid-template-columns:1.36fr 1fr}

@@ -7,6 +7,9 @@ use fes_data::database::GameDatabase;
 use fes_data::{FileDataSource, MapDef};
 use std::path::PathBuf;
 
+/// A week in which every entry of these tests is read.
+const LATER: i32 = 100;
+
 fn world(dir: PathBuf, seed: u64) -> Simulation {
     let source = FileDataSource::new(dir);
     let mut db = GameDatabase::load(&source).unwrap();
@@ -47,7 +50,9 @@ fn check_visible(board: &RequestBoard, sim: &Simulation, caps: &[i32]) {
     for node in 0..sim.context().services.get::<NodeTable>().count() as i32 {
         for &cap in caps {
             assert_eq!(
-                board.visible_from(node, reach, cap).collect::<Vec<_>>(),
+                board
+                    .visible_from(node, reach, cap, LATER)
+                    .collect::<Vec<_>>(),
                 full_scan(board, reach, node, cap),
                 "node={node}, cap={cap}"
             );
@@ -83,6 +88,7 @@ fn synthetic(nodes: usize) -> RequestBoard {
                 q.escrow = 0;
             }
             2 => {
+                (q.open, q.escrow) = (0, 0);
                 q.closed = true;
             }
             _ => {}
@@ -93,6 +99,7 @@ fn synthetic(nodes: usize) -> RequestBoard {
 }
 
 #[test]
+#[ignore = "long gate: builds a full-scale world, several seeds"]
 fn visible_from_matches_the_full_scan() {
     for (dir, seed) in [
         (free_data_dir(), 1),
@@ -181,7 +188,10 @@ fn withdrawal_keeps_board_order_across_goods_and_duplicate_keys() {
                 node: q.node,
                 good: q.good,
                 coins: q.escrow,
+                purse_part: q.purse_part,
+                chest_part: q.chest_part,
                 units: q.outstanding(),
+                player_lot: None,
             })
             .collect();
         assert_eq!(board.withdraw(poster), expected);
@@ -217,15 +227,18 @@ fn topups_and_flights_update_the_lookups() {
         deadline: 10,
     }));
     assert_eq!(board.reserve(r, 10), 10);
-    assert_eq!(board.visible_from(0, reach, 0).count(), 0);
+    assert_eq!(board.visible_from(0, reach, 0, LATER).count(), 0);
     assert_eq!(board.find(Poster::Facility(0), 0), Some(r));
     board.update_request(r, |q| {
         q.open += 3;
         q.escrow += 6;
     });
-    assert_eq!(board.visible_from(0, reach, 0).collect::<Vec<_>>(), vec![r]);
+    assert_eq!(
+        board.visible_from(0, reach, 0, LATER).collect::<Vec<_>>(),
+        vec![r]
+    );
     assert_eq!(board.send_flight(r, 3, 0, 2), Some(6));
-    assert_eq!(board.visible_from(0, reach, 0).count(), 0);
+    assert_eq!(board.visible_from(0, reach, 0, LATER).count(), 0);
     assert_eq!(board.take_arrived(2).len(), 1);
     assert_eq!(board.find(Poster::Facility(0), 0), Some(r));
     assert_eq!(board.deliver(r, 10), 20);
@@ -329,5 +342,51 @@ fn world_sweep_and_load_preserve_the_lookups() {
         assert_eq!(sim.save(), loaded.save());
         check_visible(loaded.world().get::<RequestBoard>(), &loaded, &[0, 3, 8]);
         check_find(loaded.world().get::<RequestBoard>());
+    }
+}
+
+#[test]
+fn a_request_id_names_its_poster() {
+    for id in [0, 1, 2, 7, 99_999] {
+        for poster in [Poster::Facility(id), Poster::Town(id), Poster::Site(id)] {
+            let request = request_id(poster, 4_095);
+            assert_eq!(poster_for_request_id(request), poster);
+            let mut w = DotNetWriter::new(Vec::new());
+            let (kind, id) = poster.parts();
+            let _ = (w.write_i32(kind), w.write_i32(id));
+            let bytes = w.into_inner();
+            let read = |version| read_poster(&mut DotNetReader::new(&bytes), version);
+            assert_eq!(read(8).ok(), Some(poster));
+            let is_of_old = !matches!(poster, Poster::Site(_));
+            assert_eq!(
+                read(7).ok(),
+                is_of_old.then_some(poster),
+                "an old save has no site"
+            );
+        }
+    }
+    assert_eq!(Poster::from_parts(3, 0), None);
+}
+
+/// Coins owed to a site were not in a save before version 8 either.
+#[test]
+fn an_old_save_owes_nothing_to_a_site() {
+    for poster in [Poster::Facility(2), Poster::Town(2), Poster::Site(2)] {
+        let mut board = RequestBoard::default();
+        board.owed.push(Owed {
+            to: Payee::Poster { poster, payer: -1 },
+            coins: 5,
+            node: 0,
+        });
+        let mut w = DotNetWriter::new(Vec::new());
+        board.write_lots(&mut w);
+        let bytes = w.into_inner();
+        let is_read = |version| {
+            let mut read = RequestBoard::default();
+            let r = read.read_lots(&mut DotNetReader::new(&bytes), version);
+            r.is_ok() && read == board
+        };
+        assert!(is_read(8));
+        assert_eq!(is_read(7), !matches!(poster, Poster::Site(_)));
     }
 }

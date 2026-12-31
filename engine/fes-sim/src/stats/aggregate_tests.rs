@@ -1,10 +1,38 @@
 use super::aggregate::{QuarterStats, Scope, StatsHistory, YEAR_HISTORY};
 use super::{set_facility_group, Account, Sector, TransferKind};
+use crate::agents::intermediation::partnership::rig::{without_house_coins, without_members};
 use crate::agents::{FacilityTable, GroupTable, PlayerState};
 use crate::economy::CurrencyState;
 use crate::stats::transfer;
 use crate::world::NodeTable;
 use fes_core::{Fx, WorldLevel};
+
+mod escrow_tests;
+
+#[track_caller]
+fn pay(
+    world: &mut crate::WorldState,
+    payer: Account,
+    payee: Account,
+    amount: i64,
+    kind: TransferKind,
+) {
+    assert_eq!(transfer(world, payer, payee, amount, kind), amount);
+}
+
+/// The group's payment into the home reserve.
+#[track_caller]
+fn pay_out(world: &mut crate::WorldState, amount: i64, kind: TransferKind) {
+    let reserve = Account::InternationalReserve(0);
+    pay(world, Account::Group(0), reserve, amount, kind);
+}
+
+/// The market reserve's payment to the facility.
+#[track_caller]
+fn pay_in(world: &mut crate::WorldState, amount: i64, kind: TransferKind) {
+    let reserve = Account::InternationalReserve(1);
+    pay(world, reserve, Account::Facility(0), amount, kind);
+}
 
 #[test]
 fn history_keeps_four_quarters_and_years() {
@@ -113,6 +141,77 @@ fn cross_continent_is_rest_of_world_and_cancels_at_world() {
 }
 
 #[test]
+fn linked_internal_fx_eliminates_principal_with_transaction_ownership_and_rates() {
+    let mut sim = super::journal_tests::fixture();
+    let ctx = sim.context_mut();
+    let nodes = ctx.services.get::<NodeTable>();
+    let world = &mut ctx.world;
+    let seller_node = world.account_continent_node(1);
+    world.get_mut::<FacilityTable>().node[0] = seller_node;
+    world.get_mut::<GroupTable>().node[0] = world.account_continent_node(0);
+    world.get_mut::<GroupTable>().cash[0] = 200;
+    set_facility_group(world, 0, 0);
+    world.journal.clear();
+
+    let rates = &mut world.get_mut::<CurrencyState>().exchange_rate;
+    rates[0] = Fx::ONE;
+    rates[1] = Fx::from_int(2);
+    let transaction_rates = rates.clone();
+    let principal = TransferKind::Purchase;
+    let (group0, reserve0, reserve1) = (
+        Account::Group(0),
+        Account::InternationalReserve(0),
+        Account::InternationalReserve(1),
+    );
+    let facility = Account::Facility(0);
+    for (group, paid) in [(0, 40), (0, 42), (0, 39), (1, 40)] {
+        set_facility_group(world, 0, group);
+        let start = world.journal.records().len();
+        for (payer, payee, amount, kind) in [
+            (group0, reserve0, paid, principal),
+            (reserve1, facility, 20, principal),
+            (group0, reserve0, 4, TransferKind::Fee),
+            (reserve1, facility, 2, TransferKind::Fee),
+        ] {
+            pay(world, payer, payee, amount, kind);
+        }
+        world.journal.link_foreign(0, 1, start);
+        pay(world, group0, reserve0, 2, TransferKind::FxFee);
+    }
+    world.journal.close_rate_span(&transaction_rates);
+    world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_int(3);
+    let source = world.journal.records().to_vec();
+    let stats = super::aggregate::current_quarter(world, nodes);
+    assert_eq!(world.journal.records(), source);
+
+    let payer = &stats.by_group[0].by_node[&world.account_continent_node(0)];
+    assert_eq!(payer.cash_paid[&principal], 121);
+    assert_eq!(payer.cash_paid[&TransferKind::Fee], 4);
+    assert_eq!(payer.cash_paid[&TransferKind::FxFee], 8);
+    assert_eq!(
+        stats.by_group[1].by_node[&seller_node].cash_received[&TransferKind::Fee],
+        2
+    );
+    assert_eq!(
+        stats.by_group[0].by_node[&seller_node].cash_received[&principal],
+        40
+    );
+    assert_eq!(
+        stats.by_group[1].by_node[&seller_node].cash_received[&principal],
+        20
+    );
+    let group_sector = Account::Group(0).sector(world.get::<GroupTable>());
+    assert_eq!(
+        stats.by_scope[&Scope::Continent(0)].cash[&(group_sector, Sector::S2, principal)],
+        161
+    );
+    assert_eq!(
+        stats.by_scope[&Scope::Continent(1)].cash[&(Sector::S2, Sector::S11, principal)],
+        80
+    );
+}
+
+#[test]
 fn group_lines_split_facility_vs_seat() {
     let mut sim = super::journal_tests::fixture();
     let ctx = sim.context_mut();
@@ -138,6 +237,346 @@ fn group_lines_split_facility_vs_seat() {
         stats.by_group[1].by_node[&facility_node].cash_paid[&TransferKind::Wage],
         7
     );
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn quarter_filing_flags_unmatched_foreign_legs_and_missing_basis_after_reload() {
+    let mut sim = without_house_coins(without_members(super::journal_tests::fixture()));
+    let ctx = sim.context_mut();
+    std::sync::Arc::make_mut(&mut ctx.services.database)
+        .config
+        .statistics_publish_lag_weeks = 0;
+    ctx.clock_mut().turn = crate::clock::WEEKS_PER_QUARTER - 1;
+    let world = &mut ctx.world;
+    let home = world.account_continent_node(0);
+    let market = world.account_continent_node(1);
+    world.get_mut::<FacilityTable>().node[0] = market;
+    let groups = world.get_mut::<GroupTable>();
+    groups.node[0] = home;
+    groups.is_player[0] = 1;
+    groups.cash[0] = 200;
+    set_facility_group(world, 0, 0);
+    world.journal.clear();
+    let rates = &mut world.get_mut::<CurrencyState>().exchange_rate;
+    rates[0] = Fx::ONE;
+    rates[1] = Fx::from_int(2);
+    let kind = TransferKind::Purchase;
+    for (paid, received) in [(40, 20), (42, 20), (7, 0)] {
+        let start = world.journal.records().len();
+        pay_out(world, paid, kind);
+        if received > 0 {
+            pay_in(world, received, kind);
+        }
+        world.journal.link_foreign(0, 1, start);
+    }
+    pay_out(world, 9, kind);
+    let start = world.journal.records().len();
+    pay_out(world, 3, TransferKind::Tax);
+    world.journal.link_foreign(0, 1, start);
+    set_facility_group(world, 0, 1);
+    let start = world.journal.records().len();
+    pay_out(world, 40, kind);
+    pay_in(world, 20, kind);
+    world.journal.link_foreign(0, 1, start);
+
+    let start = world.journal.records().len();
+    pay_out(world, 12, kind);
+    pay_in(world, 6, kind);
+    world.journal.link_foreign(0, 1, start);
+    let mut duplicate_credit = world.journal.foreign.last().unwrap().clone();
+    duplicate_credit.paid.clear();
+    world.journal.foreign.push(duplicate_credit);
+
+    let records = world.journal.records().to_vec();
+    let db = (*ctx.services.database).clone();
+    let map = (*ctx.services.map).clone();
+    crate::pipeline::finish_turn(ctx).unwrap();
+    let loaded = crate::Simulation::load(db, map, &sim.save()).unwrap();
+    let archive = loaded
+        .world()
+        .journal_archive
+        .read_period(crate::clock::WEEKS_PER_QUARTER - 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(archive.journal.records(), records);
+    assert_eq!(
+        super::aggregate::foreign_eliminations(loaded.context(), &archive)
+            .unwrap()
+            .len(),
+        1
+    );
+    let filings = crate::views::company_filings(loaded.context());
+    let filing = filings.iter().find(|filing| filing.group == 0).unwrap();
+    let statement = filing.quarterly.unwrap();
+    assert_eq!((statement.year, statement.quarter), (1, 1));
+    assert_eq!(statement.income.cash_paid[&kind], 110);
+    assert_eq!(statement.income.cash_paid[&TransferKind::Tax], 3);
+    assert_eq!(statement.income.cash_received[&kind], 40);
+    let filing = serde_json::to_value(filing).unwrap();
+    assert_eq!(
+        filing["quarterly_intragroup_reconciliation"],
+        serde_json::json!({ "unmatched": 3, "missing_basis": 1 })
+    );
+}
+
+#[test]
+fn internal_foreign_resale_keeps_the_withheld_exchange_fee() {
+    let mut sim = without_house_coins(without_members(super::journal_tests::fixture()));
+    let ctx = sim.context_mut();
+    let world = &mut ctx.world;
+    let origin = world.account_continent_node(0);
+    let destination = world.account_continent_node(1);
+    let groups = world.get_mut::<GroupTable>();
+    groups.node[0] = origin;
+    groups.cash[0] = 100;
+    let merchants = world.get_mut::<crate::agents::AgentTable>();
+    merchants.home[0] = destination;
+    merchants.group[0] = 0;
+    let opening = merchants.cash[0];
+    let rates = &mut world.get_mut::<CurrencyState>().exchange_rate;
+    rates[0] = Fx::from_ratio(3, 2);
+    rates[1] = Fx::ONE;
+    world.journal.clear();
+    let purchase = TransferKind::Purchase;
+    pay_out(world, 25, purchase);
+    pay(
+        world,
+        Account::InternationalReserve(1),
+        Account::Merchant(0),
+        34,
+        purchase,
+    );
+    world.journal.link_resale(0, 1, 0, 4);
+    let stats = super::aggregate::current_quarter(world, ctx.services.get::<NodeTable>());
+    let flows = &stats.by_group[0].by_node;
+    assert!(!flows.contains_key(&origin));
+    assert!(flows[&destination].cash_received.is_empty());
+    assert_eq!(flows[&destination].cash_paid[&TransferKind::FxFee], 4);
+    assert_eq!(
+        world.get::<crate::agents::AgentTable>().cash[0],
+        opening + 34
+    );
+    world.get_mut::<crate::agents::AgentTable>().group[0] = 1;
+    let external = super::aggregate::current_quarter(world, ctx.services.get::<NodeTable>());
+    assert_eq!(
+        external.by_group[0].by_node[&origin].cash_paid[&purchase],
+        25
+    );
+    let seller = &external.by_group[1].by_node[&destination];
+    assert_eq!(seller.cash_received[&purchase], 38);
+    assert_eq!(seller.cash_paid[&TransferKind::FxFee], 4);
+    world.get_mut::<crate::agents::AgentTable>().group[0] = 0;
+    assert_eq!(world.journal.records().len(), 2);
+    let raw = world.journal.records().to_vec();
+    let close = crate::clock::WEEKS_PER_QUARTER - 1;
+    world.get_mut::<crate::SimClock>().turn = close;
+    let (db, map) = (
+        (*ctx.services.database).clone(),
+        (*ctx.services.map).clone(),
+    );
+    let mut sim = crate::Simulation::load(db.clone(), map.clone(), &sim.save()).unwrap();
+    crate::pipeline::finish_turn(sim.context_mut()).unwrap();
+    let sim = crate::Simulation::load(db, map, &sim.save()).unwrap();
+    let archive = sim
+        .world()
+        .journal_archive
+        .read_period(close)
+        .unwrap()
+        .unwrap();
+    assert_eq!(archive.journal.records(), raw);
+    let audit = super::aggregate::foreign_eliminations(sim.context(), &archive).unwrap();
+    assert_eq!(
+        (
+            audit[0].paid,
+            audit[0].received,
+            audit[0].reference_residual_q16
+        ),
+        (25, 38, -i128::from(Fx::ONE_RAW / 2))
+    );
+}
+
+struct MixedPurchases {
+    raw: Vec<super::Record>,
+    home: i32,
+    market: i32,
+    outside_opening: i64,
+    facility_opening: i64,
+    bank_opening: Vec<i64>,
+}
+
+fn post_mixed_purchases(world: &mut crate::WorldState) -> MixedPurchases {
+    use crate::agents::BankState;
+    use crate::clock::WEEKS_PER_QUARTER;
+    use crate::SimClock;
+
+    let home = world.account_continent_node(0);
+    let market = world.account_continent_node(1);
+    let groups = world.get_mut::<GroupTable>();
+    groups.node[0] = home;
+    groups.cash[0] = 200;
+    groups.node[1] = market;
+    let outside_opening = groups.cash[1];
+    world.get_mut::<FacilityTable>().node[0] = market;
+    set_facility_group(world, 0, 0);
+    world.journal.clear();
+    world.get_mut::<SimClock>().turn = WEEKS_PER_QUARTER - 1;
+    let rates = &mut world.get_mut::<CurrencyState>().exchange_rate;
+    rates[0] = Fx::ONE;
+    rates[1] = Fx::from_ratio(3, 2);
+    let original_rates = rates.clone();
+    let facility_opening = world.get::<FacilityTable>().cash[0];
+    let bank_opening = world.get::<BankState>().international_reserve.clone();
+    let kind = TransferKind::Purchase;
+    for (debit, fee, outside) in [(38, 4, false), (75, 8, true)] {
+        let start = world.journal.records().len();
+        pay_out(world, debit, kind);
+        pay_in(world, 25, kind);
+        if outside {
+            let reserve = Account::InternationalReserve(1);
+            pay(world, reserve, Account::Group(1), 25, kind);
+        }
+        world.journal.link_quoted_purchase(0, 1, start);
+        pay_out(world, fee, TransferKind::FxFee);
+    }
+    let compound = |world: &mut crate::WorldState, goods, freight| {
+        let start = world.journal.records().len();
+        for (paid, kind) in [
+            (goods, TransferKind::Purchase),
+            (freight, TransferKind::Fee),
+        ] {
+            pay_out(world, paid, kind);
+            pay_in(world, 1, kind);
+        }
+        world.journal.link_quoted_purchase(0, 1, start);
+    };
+    compound(world, 2, 1);
+    world.journal.close_rate_span(&original_rates);
+    world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_ratio(1, 2);
+    compound(world, 1, 0);
+    let lower_rates = world.get::<CurrencyState>().exchange_rate.clone();
+    world.journal.close_rate_span(&lower_rates);
+    world.get_mut::<CurrencyState>().exchange_rate[1] = Fx::from_int(3);
+    MixedPurchases {
+        raw: world.journal.records().to_vec(),
+        home,
+        market,
+        outside_opening,
+        facility_opening,
+        bank_opening,
+    }
+}
+
+fn assert_active_mixed_quarter(
+    world: &crate::WorldState,
+    nodes: &NodeTable,
+    posted: &MixedPurchases,
+) -> QuarterStats {
+    use crate::agents::BankState;
+
+    let kind = TransferKind::Purchase;
+    let (home, market) = (posted.home, posted.market);
+    assert_eq!(world.get::<GroupTable>().cash[0], 71);
+    assert_eq!(
+        world.get::<GroupTable>().cash[1] - posted.outside_opening,
+        25
+    );
+    assert_eq!(
+        world.get::<FacilityTable>().cash[0] - posted.facility_opening,
+        54
+    );
+    let bank = &world.get::<BankState>().international_reserve;
+    let opening = &posted.bank_opening;
+    assert_eq!((bank[0] - opening[0], bank[1] - opening[1]), (129, -79));
+    let active = super::aggregate::current_quarter(world, nodes);
+    let payer = &active.by_group[0].by_node[&home];
+    assert_eq!(payer.cash_paid[&kind], 37);
+    assert_eq!(payer.cash_paid[&TransferKind::FxFee], 12);
+    assert!(!active.by_group[0].by_node.contains_key(&market));
+    assert_eq!(active.by_group[1].by_node[&market].cash_received[&kind], 25);
+    let group_sector = Account::Group(0).sector(world.get::<GroupTable>());
+    assert_eq!(
+        active.by_scope[&Scope::Continent(0)].cash[&(group_sector, Sector::S2, kind)],
+        116
+    );
+    assert_eq!(world.journal.records(), posted.raw);
+    active
+}
+
+fn assert_archive_reconciles(
+    loaded: &crate::Simulation,
+    raw: &[super::Record],
+    active: &QuarterStats,
+) {
+    use crate::clock::WEEKS_PER_QUARTER;
+
+    let kind = TransferKind::Purchase;
+    let world = loaded.world();
+    let mut archive = world
+        .journal_archive
+        .read_period(WEEKS_PER_QUARTER - 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(archive.journal.records(), raw);
+    assert_eq!(archive.journal.quoted_purchases, [0, 1, 2, 3]);
+    assert!(world
+        .journal_archive
+        .reconciliation(WEEKS_PER_QUARTER - 1, 0)
+        .is_none());
+    assert!(world
+        .journal_archive
+        .reconciliation(WEEKS_PER_QUARTER - 1, 1)
+        .is_none());
+    assert_eq!(world.stats_history.quarters.back(), Some(active));
+    let adjustments = super::aggregate::foreign_eliminations(loaded.context(), &archive).unwrap();
+    let adjusted: std::collections::BTreeMap<_, _> = adjustments
+        .iter()
+        .map(|row| {
+            (
+                (row.flow, row.kind),
+                (row.paid, row.received, row.reference_residual_q16),
+            )
+        })
+        .collect();
+    let half = i128::from(Fx::ONE_RAW / 2);
+    assert_eq!(
+        adjusted,
+        [
+            ((0, kind), (38, 25, half)),
+            ((1, kind), (38, 25, half)),
+            ((2, kind), (2, 1, half)),
+            ((2, TransferKind::Fee), (1, 1, -half)),
+            ((3, kind), (1, 1, half)),
+            ((3, TransferKind::Fee), (0, 1, -half)),
+        ]
+        .into_iter()
+        .collect()
+    );
+    let mut shared_anchor = archive.journal.foreign[3].clone();
+    shared_anchor.received.clear();
+    archive.journal.foreign.push(shared_anchor);
+    let ambiguous = super::aggregate::foreign_eliminations(loaded.context(), &archive).unwrap();
+    assert!(ambiguous.iter().all(|row| row.flow < 3));
+}
+
+#[test]
+fn rounded_mixed_foreign_purchases_reconcile_after_archive_reload() {
+    use crate::Simulation;
+
+    let mut sim = without_house_coins(without_members(super::journal_tests::fixture()));
+    let ctx = sim.context_mut();
+    let posted = post_mixed_purchases(&mut ctx.world);
+    let nodes = ctx.services.get::<NodeTable>();
+    let active = assert_active_mixed_quarter(&ctx.world, nodes, &posted);
+    let db = (*ctx.services.database).clone();
+    let map = (*ctx.services.map).clone();
+    let mut sim = Simulation::load(db.clone(), map.clone(), &sim.save()).unwrap();
+    let ctx = sim.context_mut();
+    assert_eq!(ctx.world.journal.quoted_purchases, [0, 1, 2, 3]);
+    crate::pipeline::finish_turn(ctx).unwrap();
+
+    let loaded = Simulation::load(db, map, &sim.save()).unwrap();
+    assert_archive_reconciles(&loaded, &posted.raw, &active);
 }
 
 #[test]

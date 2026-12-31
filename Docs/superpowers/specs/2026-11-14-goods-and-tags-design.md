@@ -397,7 +397,7 @@ Specialty: ten tags `sp_saffra` .. `sp_mythar`. The old `smithing` tag goes (it 
 no longer a specialty).
 
 **Free-mode world (36 nodes).** **[Call]**
-- Every village and hamlet (20) carries one or two terrain tags; each terrain tag appears on both continents.
+- Every village and hamlet (20) carries one or two terrain tags; each terrain tag appears on both continents. **[amended 2026-12-25, approved by the user]** From the tile map on terrain tags are read from tiles here as well, and the rules on both continents and on `coast` (below) become checks of the map tool (tile design, 7.1).
 - Each specialty tag is on exactly one village or hamlet: five on Aurelia (saffra, mirel, luneth, varn,
   solith) and five on Borealis (elowen, argen, keshite, dravine, mythar). `goldsmith` needs solith and
   keshite, so jewellery needs trade across the sea.
@@ -407,7 +407,7 @@ no longer a specialty).
 **Full-scale world (1,580 nodes).** Tags are assigned by a fixed rule from the node key (no randomness at
 load): terrain tags on every village; each specialty tag on about 1.5% of villages, grouped inside one or
 two regions; `aether_vein` on about 3% of villages. The builder writes the rule and its test (every tag
-present, no nation holding all ten specialties).
+present, no nation holding all ten specialties). **[amended 2026-12-25, approved by the user]** From the tile map on the fixed rule from the node key holds only for the specialties and `aether_vein`; terrain tags are read from tiles (tile design, 7.1).
 
 ## 6. What this replaces
 

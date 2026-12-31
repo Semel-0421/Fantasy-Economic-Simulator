@@ -1,13 +1,15 @@
-//! Writes one JSON sample of every `PlayerCommand` and `SimEventRecord` variant, and of every view
+//! Writes JSON samples of the web command and event variants, and of every view
 //! of a running world, to `web/tests/fixtures/`. The web app's Vitest suite parses them, so the
 //! hand-written TypeScript types in `web/src/sim/types.ts` cannot drift from the serde shapes.
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::Fx;
 use fes_sim::agents::asset_markets::{AssetMarketKind, MarketBurst, MarketHeated};
 use fes_sim::agents::bank_system::*;
+use fes_sim::agents::buildings::{BuildingFinished, BuildingLost};
+use fes_sim::agents::companies::{CompanyBankrupt, CompanyClosed, CompanyFounded, CompanyKind};
 use fes_sim::agents::contract_system::*;
 use fes_sim::agents::credit_system::*;
 use fes_sim::agents::finance_system::*;
@@ -21,22 +23,39 @@ use fes_sim::agents::migration_system::*;
 use fes_sim::agents::nobles::NobleContractBroken;
 use fes_sim::agents::order_system::MerchantVehicleBought;
 use fes_sim::agents::policy_system::*;
+use fes_sim::agents::private_banks::fund::FundRedemptionShort;
+use fes_sim::agents::private_banks::lender::{LoanWrittenOff, BEARER_DEPOSITORS};
+use fes_sim::agents::private_banks::resolution::BankRecapitalised;
+use fes_sim::agents::private_banks::BankPolicy;
 use fes_sim::agents::production::{FacilityBankrupt, LostWarehouseCleared, NpcLoanDefaulted};
-use fes_sim::agents::requests::{Poster, RequestExpired, RequestFilled, RequestPosted};
+use fes_sim::agents::requests::{
+    PlayerRequestSettled, PlayerRequestStatus, Poster, RequestExpired, RequestFilled, RequestPosted,
+};
 use fes_sim::agents::roads::*;
+use fes_sim::agents::share_capital::{ShareChange, ShareCountChanged};
 use fes_sim::agents::shorts::*;
+use fes_sim::agents::sites::{PlayerRoadWeek, WorkGivenUp};
 use fes_sim::agents::state_projects::StateProjectFinished;
 use fes_sim::agents::subsidies::SubsidyEnacted;
 use fes_sim::agents::travel::PlayerArrived;
 use fes_sim::commands::bank::*;
 use fes_sim::commands::bonds::BondTraded;
 use fes_sim::commands::licenses::*;
-use fes_sim::commands::places::GuildJoined;
+use fes_sim::commands::places::{GuildHallCargoMoved, GuildJoined};
+use fes_sim::commands::private_bank::PlayerEquitySale;
+use fes_sim::commands::show::GoodsShown;
 use fes_sim::commands::trade::*;
 use fes_sim::commands::travel::*;
+use fes_sim::economy::coinage_system::NationMinted;
 use fes_sim::economy::currency_system::CurrencyMinted;
+use fes_sim::economy::debasement::Debased;
+use fes_sim::economy::emergency::{EmergencyEnded, EmergencyStarted};
+use fes_sim::economy::mining_rights::{MiningRightGranted, MiningRightLapsed};
 use fes_sim::economy::pricing::market_view;
+use fes_sim::economy::recoinage::{RecoinageCompleted, RecoinageStarted};
+use fes_sim::economy::standard_coin::StandardCoinChanged;
 use fes_sim::economy::world_events::WorldEventStarted;
+use fes_sim::stats::Account;
 use fes_sim::{views, PlayerCommand as P, SimEventRecord as E};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -74,8 +93,14 @@ fn commands_a() -> Vec<P> {
             to_continent: 1,
             amount: 500,
         },
-        P::TakeLoan { amount: 1000 },
-        P::RepayLoan { amount: 400 },
+        P::TakeLoan {
+            lender: 0,
+            amount: 1000,
+        },
+        P::RepayLoan {
+            lender: -13,
+            amount: 400,
+        },
         P::Bid {
             facility: 2,
             amount: 900,
@@ -118,6 +143,14 @@ fn commands_a() -> Vec<P> {
             quantity: 5,
             to_hall: true,
         },
+        P::ShowGoods {
+            good: 2,
+            quantity: 7,
+        },
+        P::TakeBackTreasure {
+            good: 2,
+            quantity: 7,
+        },
         P::BuyPlot,
         P::SellPlot,
     ]
@@ -127,6 +160,7 @@ fn commands_b() -> Vec<P> {
     vec![
         P::BuyLicense { good: 3 },
         P::BuyTradeLicense { kind: 1 },
+        P::BuyMiningRight { facility: 3 },
         P::BuyShip,
         P::SellShip,
         P::Lobby {
@@ -145,15 +179,24 @@ fn commands_b() -> Vec<P> {
             facility: 3,
             count: 10,
         },
-        P::BuyShortLicence { kind: 1 },
+        P::BuyShortLicence {
+            continent: 1,
+            bank: 2,
+        },
         P::SellShort {
             venture: false,
             asset: 3,
             count: 2,
+            bank: 2,
         },
         P::CoverShort {
             venture: true,
             asset: 1,
+            count: 2,
+        },
+        P::TakeUpRight {
+            issuer_kind: 1,
+            issuer: 3,
             count: 2,
         },
         P::BuyGoods {
@@ -165,6 +208,19 @@ fn commands_b() -> Vec<P> {
             good: 2,
             quantity: 7,
         },
+        P::ConsignGoods {
+            good: 2,
+            quantity: 7,
+        },
+        P::WithdrawConsignment {
+            good: 2,
+            quantity: 7,
+        },
+    ]
+}
+
+fn commands_c() -> Vec<P> {
+    vec![
         P::MoveCargo {
             facility: 3,
             good: 2,
@@ -173,6 +229,7 @@ fn commands_b() -> Vec<P> {
         },
         P::Travel {
             destination: 6,
+            way: None,
             guards: true,
             insurance: false,
         },
@@ -188,6 +245,11 @@ fn commands_b() -> Vec<P> {
             request: 8200,
             quantity: 6,
         },
+        P::SetDisclosure {
+            group: 2,
+            method: fes_sim::stats::fraud::FraudMethod::InsuranceReserve,
+            amount: 3,
+        },
         P::SetFacilityRequests {
             facility: 3,
             on: true,
@@ -202,13 +264,63 @@ fn quote() -> TripQuote {
         fee_continent: 0,
         toll: 5,
         toll_continent: 1,
+        makers: 0,
         cargo_units: 4,
         passage: 3,
         guards: 2,
         insurance: 1,
+        insurer: Some(7),
         cargo_value: 90,
         encounter_chance: 6554,
     }
+}
+
+fn commands_d() -> Vec<P> {
+    vec![
+        P::PrivateBankTransfer {
+            bank: 12,
+            amount: -50,
+        },
+        P::SetMainBank {
+            nation: 0,
+            bank: 12,
+        },
+        P::SendMoneyOrder {
+            to_node: 4,
+            amount: 70,
+        },
+        P::OpenTermDeposit {
+            bank: 12,
+            term_weeks: 13,
+            amount: 200,
+        },
+        P::BuyFundUnits {
+            bank: 12,
+            coins: 100,
+        },
+        P::RedeemFundUnits { bank: 12, units: 5 },
+        P::BuyHoard {
+            bank: 12,
+            coins: 40,
+        },
+        P::SellHoard {
+            bank: 12,
+            issuer: 1,
+            fineness: 900,
+            coins: 40,
+        },
+        P::BuyBankShare { bank: 12, count: 3 },
+        P::SellBankShare { bank: 12, count: 2 },
+        P::SetBankPolicy {
+            bank: 12,
+            policy: BankPolicy {
+                term_margin_permille: 20,
+                loan_rate_offset_permille: -10,
+                dividend_permille: 300,
+                invest_share_permille: 100,
+            },
+        },
+    ]
 }
 
 fn events_a() -> Vec<E> {
@@ -219,6 +331,7 @@ fn events_a() -> Vec<E> {
             price: 900,
             turn: 4,
         }),
+        E::FraudDetected(fes_sim::stats::fraud::FraudDetected { group: 2, turn: 5 }),
         E::BondDefaulted(BondDefaulted { group: 2, turn: 5 }),
         E::BondTraded(BondTraded {
             issuer: 1,
@@ -248,6 +361,7 @@ fn events_a() -> Vec<E> {
         E::CurrencyMinted(CurrencyMinted {
             continent: 1,
             year: 2,
+            coins: 4_500,
         }),
         E::EmancipationEnacted(EmancipationEnacted { nation: 1, year: 3 }),
         E::FacilityBankrupt(FacilityBankrupt {
@@ -294,7 +408,31 @@ fn events_b() -> Vec<E> {
             requested: 7,
             filled: 7,
             price: 33,
+            price_continent: None,
             turn: 3,
+        }),
+        E::ConsignmentChanged(ConsignmentChanged {
+            market: 1,
+            good: 2,
+            requested: 7,
+            change: 4,
+            pending: 4,
+        }),
+        E::PlayerConsignmentSettled(fes_sim::stats::PlayerConsignmentSettled {
+            market: 1,
+            good: 2,
+            filled: 3,
+            proceeds: 99,
+            operator_fee: 0,
+            continent: 0,
+            turn: 3,
+        }),
+        E::GoodsShown(GoodsShown {
+            node: 4,
+            good: 2,
+            quantity: 7,
+            counted: 700,
+            turn: 5,
         }),
         E::GuildJoined(GuildJoined {
             guild: 1,
@@ -343,6 +481,7 @@ fn events_e() -> Vec<E> {
     vec![
         E::LostWarehouseCleared(LostWarehouseCleared {
             facility: 3,
+            lost: vec![(2, 7), (4, 1)],
             turn: 20,
         }),
         E::MarginCalled(MarginCalled {
@@ -357,7 +496,7 @@ fn events_e() -> Vec<E> {
             turn: 15,
         }),
         E::MarketHeated(MarketHeated {
-            kind: AssetMarketKind::Venture,
+            kind: AssetMarketKind::Stock,
             node: 1,
             premium: Fx::from_raw(32768),
             turn: 15,
@@ -370,9 +509,25 @@ fn events_e() -> Vec<E> {
             agent: 4,
             vehicle: 1,
         }),
-        E::MintingPolicyChanged(MintingPolicyChanged {
+        E::MiningRightGranted(MiningRightGranted {
+            facility: 3,
+            nation: 1,
+            metal: 0,
+            expires_turn: 260,
+            fee: 20_800,
+        }),
+        E::MiningRightLapsed(MiningRightLapsed {
+            facility: 3,
+            nation: 1,
+            metal: 0,
+        }),
+        E::NationMinted(NationMinted {
+            nation: 1,
             continent: 1,
-            step: -1,
+            year: 2,
+            coins: 4_500,
+            solith: 25,
+            argen: 25,
         }),
         E::NobleContractBroken(NobleContractBroken {
             vassal: 1,
@@ -389,6 +544,14 @@ fn events_e() -> Vec<E> {
             from: 1,
             to: 2,
             people: 120,
+        }),
+        E::ShareCountChanged(ShareCountChanged {
+            issuer_kind: 1,
+            issuer: 3,
+            change: ShareChange::Consolidation as u8,
+            count: -900,
+            player_coins: 12,
+            turn: 22,
         }),
     ]
 }
@@ -440,6 +603,9 @@ fn events_c() -> Vec<E> {
         E::SupplyContractBroken(SupplyContractBroken {
             seller: 1,
             buyer: 2,
+            responsible: 2,
+            undelivered: 3,
+            unpaid: 12,
         }),
         E::SupplyContractSigned(SupplyContractSigned {
             seller: 1,
@@ -497,6 +663,174 @@ fn events_f() -> Vec<E> {
     ]
 }
 
+/// The events of Plan 4a Task 12.
+fn events_g() -> Vec<E> {
+    vec![
+        E::BankRecapitalised(BankRecapitalised {
+            bank: 104,
+            nation: 1,
+            anew: false,
+            shares: 2_500,
+            coins: 40_000,
+            turn: 30,
+        }),
+        E::LoanWrittenOff(LoanWrittenOff {
+            bearer: BEARER_DEPOSITORS,
+            nation: 1,
+            bank: 103,
+            amount: 900,
+            turn: 30,
+        }),
+        E::FundRedemptionShort(FundRedemptionShort {
+            bank: 103,
+            households: true,
+            units_asked: 5_000,
+            units_paid: 1_200,
+            turn: 30,
+        }),
+    ]
+}
+
+/// The events of Plan 4c.
+fn events_h() -> Vec<E> {
+    let (nation, kind, year) = (1, 1, 12);
+    vec![
+        E::Debased(Debased {
+            nation,
+            old_fineness: 1000,
+            new_fineness: 900,
+            year,
+        }),
+        E::EmergencyStarted(EmergencyStarted { nation, kind, year }),
+        E::EmergencyEnded(EmergencyEnded { nation, kind, year }),
+        E::RecoinageStarted(RecoinageStarted { nation, year }),
+        E::RecoinageCompleted(RecoinageCompleted { nation, year }),
+        E::StandardCoinChanged(StandardCoinChanged {
+            continent: 0,
+            issuer: 1,
+            fineness: 900,
+            year,
+        }),
+    ]
+}
+
+/// The events of the building race.
+fn events_i() -> Vec<E> {
+    let (kind, turn) = (6, 30);
+    vec![
+        E::BuildingFinished(BuildingFinished {
+            kind,
+            place: 4,
+            turn,
+        }),
+        E::BuildingLost(BuildingLost {
+            kind,
+            place: 4,
+            turn,
+        }),
+        E::WorkGivenUp(WorkGivenUp {
+            kind,
+            from: 4,
+            turn,
+        }),
+    ]
+}
+
+/// The events of founded companies.
+fn events_j() -> Vec<E> {
+    let company = 40;
+    vec![
+        E::CompanyFounded(CompanyFounded {
+            company,
+            kind: CompanyKind::LimitedPartnership,
+            node: 4,
+            facility: 12,
+            owners: vec![(Account::Noble(4), 60_000), (Account::Merchant(7), 50_000)],
+        }),
+        E::CompanyBankrupt(CompanyBankrupt {
+            company,
+            proceeds: 70_000,
+            paid: 75_000,
+            lost: 15_000,
+            by_members: 5_000,
+        }),
+        E::CompanyClosed(CompanyClosed {
+            company,
+            paid_out: 80_000,
+        }),
+    ]
+}
+
+fn events_k() -> Vec<E> {
+    vec![
+        E::PlayerEquitySale(PlayerEquitySale {
+            issuer_kind: 3,
+            issuer: 40,
+            requested: 5,
+            filled: 4,
+            continent: 0,
+            coins: 120,
+            account: Account::Player(0),
+            credited: 120,
+            fund: Some((2, 1, 120)),
+        }),
+        E::GuildHallCargoMoved(GuildHallCargoMoved {
+            guild: 1,
+            good: 2,
+            to_hall: true,
+            requested: 3,
+            moved: 3,
+            source_before: 5,
+            source_after: 2,
+            destination_after: 7,
+        }),
+        E::PlayerLoanPayment(PlayerLoanPayment {
+            lender: 1,
+            continent: 0,
+            requested: 100,
+            before: 300,
+            paid: 100,
+            after: 200,
+        }),
+        E::PlayerRequestSettled(PlayerRequestSettled {
+            request: 12,
+            node: 4,
+            good: 2,
+            currency: 0,
+            units: 3,
+            gross: 90,
+            tax: 5,
+            returned: 10,
+            forfeited: 0,
+            turn: 30,
+            status: PlayerRequestStatus::Delivered,
+        }),
+        E::PlayerRoadWeek(PlayerRoadWeek {
+            from: 4,
+            to: 5,
+            continent: 0,
+            paid: 100,
+            reserved: -20,
+            estimate: 400,
+            remaining: 300,
+            steps: 1,
+            weeks: 4,
+            given_up: false,
+            staged: true,
+            turn: 30,
+        }),
+        E::ShipBought(ShipBought {
+            price: 500,
+            continent: 0,
+            seized: true,
+            clearing_continent: 0,
+            cleared: 500,
+            offset: 400,
+            refund: 100,
+        }),
+    ]
+}
+
 fn events_d() -> Vec<E> {
     let cmd = Some(P::BuyShip);
     vec![
@@ -510,6 +844,8 @@ fn events_d() -> Vec<E> {
         },
         E::CommandRejected {
             command: cmd,
+            code: fes_sim::RejectCode::Other,
+            args: Vec::new(),
             reason: "no money".to_string(),
             turn: 3,
         },
@@ -538,29 +874,31 @@ fn events_d() -> Vec<E> {
 /// A board view with an open request and the player's lot: two towns post at the player's node.
 fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
     use fes_sim::agents::requests::player::PLAYER_GROUP;
-    use fes_sim::agents::requests::{NewRequest, Request, RequestBoard};
+    use fes_sim::agents::requests::{NewRequest, RequestBoard};
+    use fes_sim::testing::requests::post_funded;
     let node = sim
         .world()
         .get::<fes_sim::agents::player::PlayerState>()
         .node;
     let turn = sim.context().turn();
-    let request = |good, node| {
-        Request::new(NewRequest {
-            poster: Poster::Town(node),
-            node,
-            good,
-            min_grade: fes_core::GoodId(good).grade(),
-            quantity: 20,
-            reward: 30,
-            posted: turn,
-            deadline: turn + 6,
-        })
+    let request = |good, node| NewRequest {
+        poster: Poster::Town(node),
+        node,
+        good,
+        min_grade: fes_core::GoodId(good).grade(),
+        quantity: 20,
+        reward: 30,
+        posted: turn - 1,
+        deadline: turn + 6,
     };
-    let board = sim.context_mut().world.get_mut::<RequestBoard>();
+    let world = &mut sim.context_mut().world;
     // The facilities' own requests are on the board already: the lot is of the first town request.
-    let first = board.len();
-    board.push(request(2, node));
-    board.push(request(5, node));
+    let first = world.get::<RequestBoard>().len();
+    for good in [2, 5] {
+        let house = fes_sim::stats::Account::Noble(node);
+        post_funded(world, request(good, node), house);
+    }
+    let board = world.get_mut::<RequestBoard>();
     assert!(board.take_lot(first, PLAYER_GROUP, 5, 15, 0));
     views::requests(sim.context())
 }
@@ -568,11 +906,12 @@ fn requests_view(sim: &mut fes_sim::Simulation) -> views::BoardView {
 #[test]
 fn write_web_fixtures() {
     let commands = commands();
-    assert_eq!(commands.len(), 36, "one sample per PlayerCommand variant");
+    // The web contract still omits CancelPurchase and WaitOnRoad.
+    assert_eq!(commands.len(), 54, "one sample per web command variant");
     write("commands.json", &commands);
     let events = events();
-    // 52 listed event types + 4 samples of the three generic variants + 3 scenario events.
-    assert_eq!(events.len(), 52 + 4 + 3);
+    // The web contract omits PurchaseCancelled. CommandApplied has two samples.
+    assert_eq!(events.len(), 65 + 4 + 3 + 6 + 3 + 6);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -584,11 +923,19 @@ fn write_web_fixtures() {
     let ctx = sim.context();
     write("purse.json", &views::purse(ctx));
     write("cargo.json", &views::cargo(ctx));
+    write("consignments.json", &views::consignments(ctx));
+    write("playerBills.json", &views::player_bills(ctx));
     write("contracts.json", &views::contracts(ctx));
     write("shares.json", &views::shares(ctx));
     write("licences.json", &views::licences(ctx));
     write("caravans.json", &views::caravans(ctx));
+    write("companyFilings.json", &views::company_filings(ctx));
+    write("newspapers.json", &views::newspapers(ctx));
+    write("coinage.json", &views::coinage(ctx));
+    write("credibility.json", &views::credibility(ctx));
+    write("metals.json", &views::metals(ctx));
     write("statement.json", &views::statement(ctx));
+    write("privateBanks.json", &private_banks_view());
     write("map.json", &views::map(ctx));
     write("goods.json", &views::goods(ctx));
     write("chronicle.json", &views::chronicle(ctx));
@@ -612,6 +959,52 @@ fn write_web_fixtures() {
     );
     write_exchange(&mut sim);
     write_scenario_views();
+}
+
+/// The private banks view with the player at a branch of the sample nation, holding a deposit, a
+/// time deposit, fund units, shares and a money order there.
+fn private_banks_view() -> views::PrivateBanksView {
+    use common::bank_kit::{banks, continent, give_coins, with};
+    use fes_sim::agents::private_banks::{deposits, fund, postal, shares, term};
+    use fes_sim::agents::{asset_prices, PrivateBanks};
+    let mut sim = build_sample(&[]);
+    sim.step().expect("step");
+    common::banks::player_at_branch(&mut sim, common::bank_kit::NATION);
+    let [_, trade] = banks(&sim);
+    give_coins(&mut sim, 100_000);
+    let purse = fes_sim::stats::Account::Player(continent(&sim) as i32);
+    let weeks = sim.context().services.database.config.bank_term_weeks[0];
+    with(&mut sim, |w, c| {
+        assert_eq!(deposits::deposit(w, purse, trade, 20_000), 20_000);
+        assert_eq!(
+            term::open_deposit(w, c, purse, trade, weeks, 10_000),
+            10_000
+        );
+        let units = w.get::<fund::FundTable>().of_bank(trade).expect("a fund");
+        assert!(fund::subscribe(w, units, purse, 5_000) > 0);
+        let holders = w.get_mut::<shares::BankShareTable>();
+        holders.add(
+            trade,
+            asset_prices::households_holder(common::bank_kit::NATION as i32),
+            -100,
+        );
+        holders.add(trade, asset_prices::PLAYER_HOLDER, 100);
+    });
+    let here = views::private_banks(sim.context()).here;
+    let to = here.order_destinations[0];
+    postal::send_order(sim.context_mut(), purse, here.node, to, 300).expect("an order");
+    let seen = views::private_banks(sim.context());
+    let at = |bank: i32| {
+        seen.banks
+            .iter()
+            .find(|b| b.bank == bank)
+            .expect("the bank")
+    };
+    let postal_bank = sim.world().get::<PrivateBanks>().postal[common::bank_kit::NATION];
+    assert!(at(trade).player.deposit > 0 && !at(trade).player.term_deposits.is_empty());
+    assert!(at(trade).player.units > 0 && at(trade).player.shares > 0);
+    assert!(!at(postal_bank).player.orders.is_empty());
+    seen
 }
 
 /// The exchange view at the first bank branch that lists shares, so the sample has rows.
@@ -658,7 +1051,7 @@ fn write_scenario_views() {
 }
 
 fn commands() -> Vec<P> {
-    [commands_a(), commands_b()].concat()
+    [commands_a(), commands_b(), commands_c(), commands_d()].concat()
 }
 
 fn events() -> Vec<E> {
@@ -666,8 +1059,13 @@ fn events() -> Vec<E> {
         events_a(),
         events_b(),
         events_e(),
+        events_g(),
         events_c(),
         events_f(),
+        events_h(),
+        events_i(),
+        events_j(),
+        events_k(),
         events_d(),
     ]
     .concat()

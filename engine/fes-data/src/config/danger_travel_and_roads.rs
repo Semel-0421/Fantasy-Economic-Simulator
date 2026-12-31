@@ -1,6 +1,6 @@
 //! C# `ApplyDangerTravelAndRoads`.
 
-use super::reader::{bad, Reader};
+use super::reader::{bad, Reader, SHARE_TAKEN_OFF};
 use super::SimulationConfig;
 use crate::DataError;
 
@@ -23,9 +23,16 @@ pub(super) fn apply(c: &mut SimulationConfig, r: &mut Reader) -> Result<(), Data
     c.ship_max_weight = r.long("ship.max_weight", c.ship_max_weight)?;
     c.ship_max_size = r.long("ship.max_size", c.ship_max_size)?;
     c.ship_resale_share = r.permille("ship.resale_permille", c.ship_resale_share)?;
-    c.road_cost_reduction = r.permille("road.cost_reduction_permille", c.road_cost_reduction)?;
-    c.road_danger_reduction =
-        r.permille("road.danger_reduction_permille", c.road_danger_reduction)?;
+    c.road_cost_reduction = r.permille_within(
+        "road.cost_reduction_permille",
+        c.road_cost_reduction,
+        SHARE_TAKEN_OFF,
+    )?;
+    c.road_danger_reduction = r.permille_within(
+        "road.danger_reduction_permille",
+        c.road_danger_reduction,
+        SHARE_TAKEN_OFF,
+    )?;
     c.road_upkeep = r.long("road.upkeep", c.road_upkeep)?;
     c.road_decay_permille = r.int("road.decay_permille", c.road_decay_permille)?;
     c.road_build_cost_per_turn = r.long("road.build_cost_per_turn", c.road_build_cost_per_turn)?;

@@ -372,6 +372,231 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 
 ## Decision log
 
+### DEC-148 A state in trouble lowers its coin: credibility, emergencies, debasement, hoards, recoinage
+- Date: 2026-12-24 (the user's decisions of 2026-12-13, 12-22 and 12-23; Plan 4c, packages C1, C2, C3 and C4)
+- Context: spec `Docs/superpowers/specs/2026-12-13-finance-4c-credibility-design.md`, plan `Docs/superpowers/plans/2026-12-13-finance-4c-credibility.md`. It builds the third layer of DEC-144. Values are in `02_Data_Formats.md`; every one of them is [Draft] until the measurement of milestone M3.
+- Decision:
+  - Three figures a nation. Coin credibility follows the coin's record only, and a clean record adds up to a tenth over 1; fiscal credit follows debt, deficits and missed payments only; national credibility is the share of the money they could place that groups and the player's company keep in custody at the national bank. A coin is worth its metal and its issuer's clean record. Fiscal credit sets the spread on state bonds, and national credibility relieves it.
+  - Emergencies: a war or a disaster may come at a new year. The state pays a weekly bill to its towns from the wallet's excess, the crown's grant, new bonds and at last the wallet under its target; what is left is dropped. It offers metal, then pieces of treasure, ahead of each bill, and buys no metal meanwhile.
+  - Debasement: after deficit years, and deep in debt or unable to borrow, a state lowers its fineness by a step. It calls in its finer coins and pays them out as more pieces, which go to its wallet. There is no lobby and no command on it.
+  - Each continent has a standard coin, a quality and a trust, fixed for a year. Exchange rates read trust.
+  - Hoards: while quality is under 1, households put part of their idle money by, best coins first, before they save. The player may hoard at a trade bank, at the year's premium and a fee. A hoard is no money, earns nothing and secures no loan.
+  - Recoinage: after sound years, with enough metal, a state strikes at the standard again and buys in its debased coins at its own cost, one for one, hoarded coins included. Nobody's wallet changes. A deficit year pauses it.
+  - The papers print six new kinds of article, in the Gazette, each naming the nation. The `credibility` view carries the figures.
+- Amends DEC-146: "never over the path" now holds for standard minting only. Reminting may take the supply over the path; the supply is the start supply, the standard coins minted and the extra pieces, and no nation of the continent mints standard coin until the path has grown past it.
+- Amends DEC-145: groups may keep custody at the national bank, so national custody has many holders. DEC-030: rates use the price index divided by trust.
+- [Draft] Every value: the keys `credibility.*`, `custody.*`, `emergency.*`, `hoard.*`, `recoin.*`, `coinage.debase_*`, `coinage.min_fineness_permille`, `coinage.deep_deficit_permille`, `coinage.remint_*` and `coinage.standard_*`.
+- Not measured yet: how often emergencies, debasements and recoinages come, and what hoarding does to lending.
+- Impact: [SYS-BANKING](systems/SYS_BANKING.md), 02_Data_Formats
+
+### DEC-147 Mining rights, physical metal and treasure
+- Date: 2026-12-21
+- DEC-147 replaces numeric deposits and automatic extraction in the coinage design (DEC-146). Mines need national rights. The capital's annual price guides each metal's quota. The crown can buy output before storage or sale, then bid at the capital. Only purchased metal and melted pieces replenish starting bullion.
+- Households, nobles and the crown keep treasure without wear. Unsold lots remain the seller's wealth. A mint can melt jewellery and plate. Smiths must cover the metal in their pieces even in a short batch.
+- A mine's first right costs a part of its share of a year's quota, at the pre-emption price. [Confirmed, user 2026-12-27] A renewal costs the same part of what the mine dug in the last whole year; a mine that dug nothing renews for nothing, so a mine without a right comes back after an idle year.
+- [Draft] Rights last 5 years and cost 10%. Pre-emption pays 80% of grade-adjusted par, market bids reach 95% and melting recovers 90%. See [data formats](02_Data_Formats.md) for all provisional settings and recipes.
+
+### DEC-146 Annual coin ceiling and national mints
+- Date: 2026-12-21
+- The path starts at the seeded coin supply. Each year a continent with nations raises its target by the rounded-down product of the previous target and k. Nations share the gap to actual supply in proportion to available bullion value. Each strikes whole units within its share and keeps the proceeds in its wallet. Unused room remains in the gap for later years.
+- [Draft] Annual k is 30‰. A fine unit of solith strikes 100 coins and argen 80. Starting bullion targets 1.5 years of an equal national share of the annual increment, half by value in each metal, rounded down. DEC-147 supplies physical metal after that, replacing abstract deposits.
+- DEC-146 replaces the international bank distribution in DEC-042 and the minting provisions of DEC-058 and DEC-060. No lobby, policy or event changes k.
+
+### DEC-149 One aid per recipe, aid kinds and the profit test
+- Date: 2026-12-14 (built 2026-12-19)
+- Decision: a recipe has at most one aid. A necessity's aid raises quality, every other aid raises volume. Seed and barrels are required inputs, and a farm keeps its own seed from the harvest before anything reaches the market. An NPC facility buys, bids for or requests an aid only when what it adds is worth more than it costs this week and the cash covers it; a player's facility buys whenever it can.
+- Reason: spec `Docs/superpowers/specs/2026-12-14-aid-redesign-design.md`
+- [Draft] `facility.aided_grade_up_permille` 200 (share of a necessity's output an aid moves one grade up) is a placeholder. Without its aid a volume recipe still makes 70% (DEC-081), a quality recipe makes all of its output at the plain grade.
+- Impact: SYS-PRODUCTION, 02_Data_Formats
+
+### DEC-150 Owner habits and state aid policy
+- Date: 2026-12-14 (built 2026-12-22)
+- Decision: every owner group has a habit toward aids, drawn once from the world seed: a calculating owner buys an aid when the profit test of DEC-149 passes, a customary one whenever it is in stock and the cash covers it, a frugal one never. State enterprises, guilds and the player are customary; a facility with no owner group is calculating. A nation may enact two aid policies per base good, each for a number of years: an aid mandate, under which every facility of the nation whose first output is that good buys as a customary owner does (no fine), and an aid subsidy, under which the state pays a share of the aid's cost from the week's product-subsidy room and the profit test sees the lower cost. In the yearly review, after the product subsidies, a nation puts one mandate a year on the necessity whose mid grade at its capital is dearest over its anchor past the trigger, and, with money above its reserve target and no product subsidy enacted that year, subsidises the aid of the necessity with the lowest aided share of last week's runs (every facility of the nation whose first output is that good and that ran counts, with or without an aid line). [Confirmed, user 2026-12-22] Both policies consider only a necessity that at least one facility of the nation that ran last week makes as first output with a recipe that has an aid line; the aided share is unchanged. Eligibility follows the recipes in use, so a later era's recipes widen it.
+- Reason: spec `Docs/superpowers/specs/2026-12-14-aid-redesign-design.md`, stage 3
+- [Draft] Placeholders: habit shares `aid.habit_calculating_permille` 500, `aid.habit_customary_permille` 300, `aid.habit_frugal_permille` 200; `aid.subsidy_share_permille` 500; `aid.policy_years` 3; `aid.mandate_price_permille` 1200 (the mandate trigger). Tuned from the formula checks' part B, not before.
+- Impact: SYS-PRODUCTION, SYS-INTEREST-GROUPS, 02_Data_Formats
+
+### DEC-151 A trip is a commitment: the toll is a travel pass, a trade trip never waits
+- Date: 2026-12-19
+- Decision: [Confirmed, user 2026-12-18 and 2026-12-19] Once the player sets off there is no turning back; a trip with goods in the cart goes straight to the end. Only a plain move with an empty cart may wait a week on the road. The toll is paid at departure, as a travel pass bought in advance, and is never refunded. Waiting costs nothing and rolls no second encounter (DEC-017, DEC-026).
+- Alternatives: hold the toll at departure and pay it on entry (the V44 consultation's plan, replaced)
+- Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md); details DEC-014
+- Amended 2026-12-25 (tile design 7.4, approved by the user): from the tile map on, this decision (and "no turning back", D12) holds for planned movement; free movement stands outside it, so the player may stop on any tile and turn, and pays each toll on entry.
+
+### DEC-152 One stock market per continent; asset credit is private
+- Date: 2026-12-22 (the user's decisions of 2026-12-20 and 2026-12-22; built on `claude/stock-market`)
+- Context: spec `Docs/superpowers/specs/2026-12-20-unified-stock-market-design.md`, plan `Docs/superpowers/plans/2026-12-21-unified-stock-market.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-20]
+  - U1 Each continent has one stock market; the nations' stock exchanges and the continental venture exchange become it. U2 Facility, venture and private-bank shares of a continent are on it, priced as fundamental value times the market's one premium. U3 One premium, so one heating and one burst for the continent.
+  - U4 The player trades the shares of the continent they stand on at any bank branch of it. U5 Shares of another continent trade only at a unified exchange; every nation has one (the branch at its capital), and the price is brought across through the international reserves.
+  - U6 Private credit on assets stays (margin credit, loans against shares and land). The state lends nothing on assets and sets no terms for such credit; the margin figures are each bank's terms (K2). U7 Short selling stays, as the brake. U8 Overheating is allowed. U9 Credit creates no money: what is lent on an asset is coin that exists and that its lender puts at risk.
+  - [Confirmed, user 2026-12-22] A half-national enterprise (the postal bank) is outside U6 and K3. Shares, funds, short selling and company bonds are the private capital market: the state may take part in it and is not its keeper.
+  - Change A: the national bank lends to a company without counting shares or land as collateral; national and private loans share one credit limit. Change B: a forced buy-back of a short, and a dividend owed on one, is lent by the bank that holds the margin, from its own capital, up to its room. Change C (4a D4): the player's dealing account in a nation is a private bank's demand vault, one of its funds, or (for a company) the national bank; income paid to a fund is subscribed as units.
+  - The funds sell short (S3): while their continent's market is heated a bank's public fund sells short facility shares of its nation up to `fund.short_permille` of its value, margined in its own coins at the opening and call shares, and buys back once the market cools. A fund gets no loan and no call weeks. The fund's value counts its open shorts at their buy-back cost.
+  - The player's share income is taxed (DEC-107): gains on shares closed (sales, write-offs, short buy-backs) and dividends received, less dividends paid on shorts, are summed per nation through the year and taxed at the household rate at the year's income tax. Nothing reaches the state at the trade itself.
+- Amended 2026-12-23, reaffirmed 2026-12-28: [Confirmed, user] **target design, not built.** There is one pan-continental stock market, on which every share is listed, and beside it several stock markets that each cover their own continent only. Everything above describes the engine as built: until the pan-continental market exists, the continent's market stands in for it and the banks assist with the share business.
+  - Open, not decided: the premium of the pan-continental market; how NPCs reach it (today NPC households and funds buy only shares of their own continent, spec M5); how it relates to the unified exchanges of U5.
+- Amendments: DEC-129 (trade at any branch of the continent, far shares at a unified exchange); DEC-131 (one stock market per continent, continental indicators; property markets unchanged); DEC-132 (no exchange of its own: ventures are on the continent's market); DEC-133 (licence per continent; the margin, the proceeds and the licence's deposit are at a private bank's demand vault, the licence fee goes to that bank and the weekly fee to the shares' lender; short selling needs no company; the funds sell short); DEC-134 (the groups read the continent's premium); DEC-130 unchanged; DEC-145 (L3 stays, read against K1; E2 is per continent market; 4a 5.1 custody credibility).
+- Impact: [SYS-BANKING](systems/SYS_BANKING.md), 02_Data_Formats
+
+### DEC-153 Harvests follow a calendar, with a forecast
+- Date: 2026-12-23 (the user's decisions of 2026-12-15; built as stage 1 of the seasons plan)
+- Context: spec `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md`, 5.1 and 5.2; plan `Docs/superpowers/plans/2026-12-15-seasons-manor-patronage.md`, Tasks 1, 2, 3 and 7. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-15] A node has a climate and a hemisphere, set in the map data. Farms work all year and yield only at harvest, and the harvest shifts a little by year. A forecast comes before it.
+  - [Draft] `harvest.csv` names the seasonal goods (`grain`, `produce`). A place's fixed offset and the year's shift are drawn from the world seed. The yield of a harvest is 810 to 1210 permille; `drought` and `bumper_harvest` are no longer events but names for a poor and a rich harvest.
+  - [Draft] What a farm makes goes to a standing crop, which is not stock: it cannot be sold, moved, seized or spoiled. At the start of the season the crop times the yield becomes the harvest, released over the weeks of the season; what finds no room stays due. A farm keeps 52 weeks of costs before it pays a dividend.
+  - [Draft] The start puts every farm where its calendar has it: a crop in the field, a harvest in progress, grain on the shelves to the next harvest.
+- Planner's decisions: a change of use is neither offered nor allowed while a crop stands. The opening crop has a known cost of 0, so it deducts nothing from company tax. A release that only fills the seed store is not counted as output on the market.
+- Departures: a crop's cost is the common inventory cost, not a type of its own; a release takes its share of the cost that is left.
+- Deferred: seasons for specialty crops and fibre; land quality; corvée and the manor (stage 2).
+- Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), 02_Data_Formats
+
+### DEC-154 Every good spoils at its own rate; `market.decay` ends
+- Date: 2026-12-23 (the user's decisions of 2026-12-15; built as stage 1 of the seasons plan)
+- Context: spec `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md`, 5.3; plan `Docs/superpowers/plans/2026-12-15-seasons-manor-patronage.md`, Task 4.
+- Decision: [Confirmed, user 2026-12-15] Grain keeps, other fresh food spoils fast, and spoilage drives processing.
+  - [Draft] `goods.csv` gains `spoil_permille`, the share of a stored lot lost each week, whatever the cover. Shelves and facility input stores spoil every week, whether their market reprices or not. A loss is booked with its kind and its cost; a store's loss has a class of its own (`StoreSpoilage`).
+  - [Draft] An input that spoils faster than `seasons.keep_spoil_permille` is stored for one week only.
+  - `market.decay_permille` and `market.decay_cover_weeks` are removed.
+- Deferred: spoilage on the road, in the player's cart and in warehouses (until then a player's warehouse keeps fish for ever); warehouse capacity (R4).
+- Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), 02_Data_Formats
+
+### DEC-155 Fresh food first, in three food groups
+- Date: 2026-12-23 (the user's decisions of 2026-12-15; built as stage 1 of the seasons plan)
+- Context: spec `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md`, 5.4; plan `Docs/superpowers/plans/2026-12-15-seasons-manor-patronage.md`, Task 5.
+- Decision: [Confirmed, user 2026-12-15] Households prefer fresh food, inside a premium over preserved food.
+  - [Draft] `food_groups.csv` has three groups: greens, meat and fish. A group's need is the sum of its members' needs and is met from home produce first. The rest is bought fresh while fresh costs no more than preserved (each against its anchor), not at all fresh from `households.fresh_premium_permille` on, and in a straight line between. Pricing, merchants, towns and forecasts read one rule.
+  - [Draft] `fish` gets a base demand of 4, so that the fish group has a fresh member households buy.
+- Departures: the split is made in whole units per cell, not by a demand multiplier.
+- Deferred: substitution between groups; a change of the necessity elasticity.
+- Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), 02_Data_Formats
+
+### DEC-156 Kept grain is offered until the next harvest
+- Date: 2026-12-23 (built as stage 1 of the seasons plan)
+- Context: spec `Docs/superpowers/specs/2026-12-15-seasons-manor-patronage-design.md`, 5.5; plan `Docs/superpowers/plans/2026-12-15-seasons-manor-patronage.md`, Task 6. A price that reads a quarter of the stock as a week's supply crashes at harvest.
+- Decision: [Draft] A seasonal good that spoils at most `seasons.keep_spoil_permille` a week is kept: its market offers the shelf plus the harvest still due, divided by the weeks to the next season (at least `seasons.min_offer_weeks`). The production plan, the investment check and supply contracts leave the same stock out of what is spare.
+- Departures: a player's crop is not counted as due, because it goes to their warehouse.
+- Deferred: how a lord sells the harvest by temperament (stage 2).
+- Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), [SYS-MERCHANTS](systems/SYS_MERCHANTS.md)
+
+### DEC-145 Banking under full reserve: the national bank, two private banks a nation, share counts
+- Amended by DEC-152 (2026-12-22): L3 read against K1; E2 per continent market; Change C dealing account (D4).
+- Date: 2026-12-20 (the user's decisions of 2026-12-13 and 2026-12-14; built as Plan 4a)
+- Context: the first part of project 4 (DEC-144). The spec is `Docs/superpowers/specs/2026-12-13-finance-4a-banking-design.md`; its rule numbers (F, D, T, L, I, P, C, O, B, E, N, G, K) are used below. The values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-13] for the rules marked so; every number and every rule not marked is the Planner's and is [Draft].
+  1. **Full reserve** [Confirmed]. No bank creates money by lending; a loan moves existing coins (F1). [Draft] In every customers' account (national custody, a bank's demand vault, each term bucket, each fund's coins, the postal transit account, the guarantee reserve) the coins equal the claims on them every turn, and a bank's own capital and its customers' coins never pay for each other but for fees and the interest margin (F2, F3).
+  2. **Treasury and national bank** [Confirmed]. They share one wallet. Only collective actors use the national bank: companies, guilds and other groups, and the player only after founding a company (DEC-056). It offers them a custody deposit without interest, payment from it at its branches, and policy loans from the treasury's surplus. [Draft] A policy loan uses at most half (`bank.policy_loan_share_permille` 500) of the wallet's excess over the state's reserve target. Deposit interest is abolished (DEC-036): coins that are not lent earn nothing. The national bank gives up household margin credit, bill discounting and price cover to the private banks.
+  3. **Two private banks a nation** [Confirmed]. A private bank is an economic actor and a kind of interest group, with a branch in every city of its nation; households may use it. One is a **postal bank**, about half the state's, which holds the monopoly of the nation's postal network and grows its capital from it; the other is a **trade bank**, funded by private investors, which takes on the paying of promissory bills for a fee. [Draft] A continent's private banks start with as much again as its national wallets (`bank.private_start_capital_permille` 100), split evenly; the total of coins at the start is unchanged. Each has 10,000 shares (`bank.shares`): the nation's households hold all of the trade bank's and half of the postal bank's, the treasury the other half, which it never sells.
+  4. **Time deposits by maturity** [Confirmed]. A time deposit has a fixed term and funds a loan only when the loan ends before the deposit matures; its depositors bear a loss in proportion, because a guaranteed principal would be a promise beyond the coins held (T1, T4). [Draft] Terms of 26, 52 and 104 weeks (`bank.term_weeks`); a loan draws on the earliest bucket that matures after its last instalment plus the grace period and the auction length (T3); the interest is what the bucket's loans paid less the bank's margin of 20% (`bank.term_margin_permille`), and the advertised rate is an estimate (T5); no early withdrawal (T7). Demand deposits pay nothing and are never lent (D1); NPCs hold none (D3).
+  5. **Loans** [Draft]. The player, NPC facilities, NPC merchant groups and households on margin borrow from a private bank under today's rules of collateral, term, grace and seizure. A term loan is funded from eligible buckets first, then from the bank's capital, and interest and losses are split as each funded (L2). Margin debt has no end date and is funded from capital alone (L3). Each lender has its own rate, and a borrower takes the cheapest lender with the money and a branch in reach, a private bank before the national bank on a tie (L5). A loss is a write-off that names who bears it, never coins (L7).
+  6. **A bank invests, and gathers households in funds** [Confirmed]. A bank is an investor in shares and bonds and can grow its capital (I1); public funds gather the households' investing (P1); new shares of a paid issue are taken up by the funds (P3b, user 2026-12-14). [Draft] A bank offers 2% a week (`bank.invest_share_permille`) of its capital above half its start capital (`bank.liquidity_floor_permille`); it buys neither its own shares nor its rival's. Each bank runs one fund; households' new buying of shares and bonds goes through the funds, a unit is worth the fund's coins, bonds at face and shares at the exchange price over its units, and the bank takes 1% a year (`bank.fund_fee_permille`). A redemption is paid as far as the fund's coins and that week's sales go; nothing is promised (P4).
+  7. **Ownership** [Confirmed]. The player gains control of a bank only by buying its shares, and is paid its profit as a holder; a bank's shares are small, so a holding is built in steps (O1, O2). [Draft] A share's price is the bank's book capital over its shares, times the exchange's premium. Half of a quarter's profit is paid as dividends (`bank.dividend_permille`). With more than half the shares the player sets, within bounds, the time-deposit margin, an offset on the loan rate, the dividend share and the investing share (O4). The player may hold at most half of the postal bank and never controls it (N7).
+  8. **A share count changes in three ways, kept apart** [Confirmed]: an issue (paid or bonus), a consolidation and a cancellation, each its own event shown to the player, for banks and for ordinary companies alike (O6, K1). In a paid issue the player, if a holder, has the first refusal in proportion to the shares held (K4a). A joint-stock company that raises capital for a project in the same week sells the new shares entirely to its nation's funds, without first refusal (NC22). A facility's share is priced on what belongs to its holders: the asking price less the loans against the facility (K3a). When a facility is lost in bankruptcy the residual is paid to its holders and every share is cancelled (K9); where shares were sold short the holders' loss is the short seller's gain (K9a); both can be traced in what is published (K11). A player's bankrupt facility goes to auction like a seized one. [Draft] A bonus issue of 9 for 1 at ten times the reference price and a consolidation of 10 into 1 at a tenth of it (`share.regroup_ratio` 10); holders other than the group hold at most 49% (`facility.max_outside_permille` 490, which replaces the count of 49); a trade bank above 1.5 times its start capital spends a fifth of a quarter's profit on buying back and cancelling (`bank.buyback_above_permille`, `bank.buyback_permille`), and a facility with cash above twice its working cash half of that excess (`share.buyback_cash_permille`, `share.buyback_permille`).
+  9. **A bank in trouble** [Draft]. Under a tenth of its start capital (`bank.min_capital_permille`) a bank stops new loans, investing and price cover; customers' accounts are untouched. After 13 weeks (`bank.resolution_weeks`) it is recapitalised in the mildest way that works: a consolidation if the price asks for one and a paid issue back to the start capital, or, with no capital left, every share cancelled without payment and 10,000 new ones issued (B1, B2). The postal bank's new shares are taken half by the treasury and half by the funds (N8).
+  10. **No bank run** [Draft]. Demand deposits are held in full and time deposits cannot be withdrawn early, so the run, its withdrawal limit and the burst trigger on bank cover are removed (E1, E4). A credit crunch still stops new loans, margin credit, bills and state bonds at all three lenders (E2).
+  11. **The post** [Draft]. A post office at every populated node, villages included; households and groups pay weekly postage to the postal bank (`post.postage_per_1000_people` 2, `post.postage_per_unit` 1); a money order within a nation costs 1% (`post.order_fee_permille`) and its coins are held in full until paid out (N2 to N5). Deposits, loans and funds stay at city branches, so DEC-040 holds.
+  12. **Bill guarantees** [Confirmed]. The trade bank guarantees only as much as the capital it has set aside: the full face of every bill (G1). [Draft] The commission is 1% to 5% of the face (`bills.guarantee_fee_min_permille`, `bills.guarantee_fee_max_permille`), higher with the issuer's past defaults; a bill above 1,000 (`bills.guarantee_required_face`) is issued only with a guarantee (G5).
+  13. **Choices of the build, accepted in the lead's review of 2026-12-20** [Draft].
+      - A bank rests (rule 9) from the weekly count of its weeks under the floor on, so up to one turn after its capital fell.
+      - The loan rate's offset multiplies: rate × (1000 + offset) / 1000, between −200 and +200 permille.
+      - Setting a bank's policy and taking up a right of first refusal ask no branch; trading a bank's shares does.
+      - No bonus issue or consolidation while the holders' value is 0 or less.
+      - A venture's issue price has no floor: after a wreck it issues at the price, as K5 says.
+- Alternatives: one pool of time deposits with loans of any term (a waiting line, which is a run under another name); the bank's wallet bearing a time deposit's loss first; a national bank that deals only with the state and the banks (against DEC-144 item 2); guarantees of several times the capital.
+- Limits: measured on seeds 1, 2 and 3 over 30 years (`.superpowers/sdd/plan4a/measurement.md`); full reserve, the coins of each continent and the share counts held every turn. No bank was recapitalised and no bank's share count changed, so rule 9 has run only in tests. The private banks' loans stay under 8,000 a continent beside 0.16M to 0.5M of time deposits. Every write-off was margin debt borne by a bank's capital, 9,000 to 103,000 a continent. On five of six continents the funds could not pay the households' redemptions in full in 7 to 12 of the 30 years; a fund cannot sell venture shares. No value was tuned from the measurement. A save from before 4a does not load. The screens are not drawn yet.
+- Impact: [SYS-BANKING](systems/SYS_BANKING.md), SYS-MARKETS, SYS-INTEREST-GROUPS, statistics, 02_Data_Formats; amends DEC-036 (deposit interest), DEC-044 (bank run), DEC-099 (price cover), DEC-129, DEC-131, DEC-133
+
+### DEC-157 Public game title and introduction
+- Date: 2026-12-22
+- Decision: [Confirmed, user] **Why Save the World When You Can Buy It?** / **세상을 살 수 있는데 굳이 구해야 할까?**. Internal name stays Fantasy Economic Simulator (FES).
+- Use the [English pitch](09_Title_and_Pitch.md) and [Korean pitch](09_Title_and_Pitch.ko.md) for the exact subtitles, introductions and review criteria. Preserve the choice to remain a traveling merchant (DEC-063).
+- Number: recorded as DEC-152 on `rust-port` on 2026-12-22; renumbered to DEC-157 at the M3 merge (2026-12-25), because DEC-152 was given to the stock market on the plan branch the same day.
+
+
+### DEC-158 Dispositions of the participants; houses consume, invest and rule
+- Date: 2026-12-27 (approved by the user; built 2026-12-28 to 2026-12-30)
+- Context: spec `Docs/superpowers/specs/2026-12-27-participant-dispositions-design.md`, whose rule numbers are used below; plan `Docs/superpowers/plans/2026-12-27-participant-dispositions.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-27] Each kind of participant has dispositions of its own. A disposition is a strategy: a value and an answer to what the other side did last. Nobles and royals act in the economy as households do, buy and sell shares and bonds, and decide the policy of their place. The wholesaler stands between groups, merchants and households for the market. The rules below are [Confirmed] in their form; every number is [Draft].
+  1. **Types** are drawn once from the world seed and kept in the save. Households and houses invest by trend, by value or safely. Houses and kings rule as improver, extractor or matcher. A wholesaler works with a thin margin or a large stock; a trade bank expands, is prudent or matches the postal bank; a merchant guild undercuts or keeps the standard premium. A carrier or trading company has its founder's character (bold, normal, cautious). Merchants keep their nine types, owners their aid habit (DEC-150).
+  2. **Houses as consumers.** A house spends 600 permille of its week on goods at the market it lives by, luxuries first; the rest stays wages. Necessities it buys only where its people had enough of them this year.
+  3. **Investing.** Households, houses and the crown purse place what they can spare in the fund of their nation, safe ones in bonds. What flows in or out moves the premium of the continent's share market, weighed against the shares households hold and the funds together. The crown purse keeps the treasury's target and invests half of the rest each quarter.
+  4. **Filling the treasury.** Amount and time are as before; the form follows the king's type: an improver gives, a matcher lends free, an extractor lends at the rate of the state's bonds. The crown's coins come first, then its fund units and bonds, then the royal house above its keep, then once a quarter the nobles. Such a loan is no bond: it counts neither in the bond limit nor in the debt ratio. After 13 weeks in a row at the target without arrears, half of the week's excess repays it.
+  5. **Toll and relief.** Once a year a lord moves the toll of his territory by one step of 10%, at most two either way; a noble gets 300 permille of what the territory's tolls bring, a king none. Each house may forgo up to half of its own share of the tax of its place, in steps of a quarter. What is forgone is no debt.
+  6. **Works of a house.** It saves for one work at a time at its own place: it paves up to 3 tiles of a road, or lays out a field and opens a farm. The farm belongs to a private enterprise of the place; the house holds 400 permille of its shares, which nobody trades.
+  7. **The national review** (DEC-058) stays yearly, weighted, one step. The king weighs half of all the others together; a noble has a voice for what it placed with the state. The king's type tilts the share of the excess that goes into state works.
+  8. **The wholesaler keeps no hoard.** At the end of a quarter it keeps 13 weeks of its purchases, pays the company-tax rate on the rest, and the households of its market get what remains. It halves its margin, twice at most, after a quarter with fewer purchases while buyers went unserved.
+  9. **Banks, lobbying, firms.** A trade bank run by an NPC takes its type's policy each quarter. A calculating owner pays for lobbying only with 50 permille of its nation's influence or more, a frugal one never. At the first review nobody has influence yet, so every calculating owner pays. A firm adds 0, 50 or 100 permille to its least freight and comes down when the customer would gain nothing; its record of faults raises what shippers expect to lose.
+  10. **Insurance** of a trip is offered by the merchant guilds of its two ends and the traveller's own (DEC-159).
+- Planner's decisions: P-a to P-r of the plan. The premium's divisor counts the funds too. An idle dealer pays nothing out. A cartel follows only an undercutter.
+- Departures: the player's tolls are `RoadToll` and its lobbying `LobbyFee`, so that every rule reads them like anyone's; the player's lobbying is no longer deducted from the company tax. A noble's part of the toll leaves the treasury before the state reads it. The luxury tax a shop withholds is deducted from the company tax.
+- Deferred: a border tariff of its own; relief for one party, the corvée and the harvest temperament (manor stage).
+- Limits: in the data no city has fields, so houses that hold a city and kings never found a farm. No measurement over years was made; the balancing sets the numbers.
+- Amendments: DEC-057, DEC-058, DEC-143.
+- Impact: SYS-STATE-ECONOMY, SYS-INTEREST-GROUPS, SYS-BANKING, SYS-MARKETS, SYS-TRAVEL-COSTS, 02_Data_Formats
+
+### DEC-159 Guilds of a region and trade, one request board, discontent, names, and merchants at the bank
+- Date: 2026-12-27 (approved by the user; built 2026-12-29 to 2026-12-30)
+- Context: spec `Docs/superpowers/specs/2026-12-27-regional-guilds-opinion-hedge-design.md`, whose rule numbers are used below; plan `Docs/superpowers/plans/2026-12-27-regional-guilds-opinion-hedge.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-27] for the subject of each point; its form is [Confirmed] as proposed, every number is [Draft].
+  1. **Guilds.** A region has one craft guild for each trade worked in it and one merchant guild. The workshops of the trade are the members, without a choice; those of the state and those held by a bank stand outside, the player's is one while the yearly fee is paid. The merchant guild insures trips, has a hall in every city of the region and takes merchants as members. A member pays its craft guild 2 permille of last year's sales, and what the guild holds above a year of its spending goes back.
+  2. **One board.** Every order of a workshop or a place stands on it, and everybody sees all of them: on the continent from the next week, across the sea after 4 weeks. Taking one stays limited to 4 road turns.
+  3. **No order without a reward.** The reward lies in the order's own account. It starts at least 10% and 1 gold above the highest price of the good at the place and at the other end of its roads, and is raised when those prices overtake it, or units are given up; it rises only while nobody has reserved a part of the order. Goods bought where the same good is on order fill no order.
+  4. **Orders of households.** They may order every good they buy when its supply stays short for 2 weeks, in the lowest grade of their market that a recipe makes ([Lead 12-30]): at most 4 orders a place, the last one kept for a necessity, paid with at most half of the coins they have over. For a necessity the noble house adds what is missing.
+  5. **Makers answer first.** A member at that market fills the order from the week's output before the shelf, and an order lifts the plan of the members at once.
+  6. **Open and closed guilds.** Under a closed craft guild an order belongs to its members for 3 weeks. It loses that right for a year when more than half of its orders ran out. A necessity, and what a maker of a necessity orders for its recipe, is open to all at once.
+  7. **Protected names.** A luxury or semi-luxury of High or Best grade, made from goods of the region down to the raw good, gets a name when a fifth of the year's good output leaves the region; at most two names a region. Of a batch the share with proven origin is sealed. Outside its region a name has a wish of its own, paid from coins that are left, and a premium of up to 150 (open) or 300 (closed) permille that ends at four weeks of stock. The premium is part of the price. Who carries named goods out of the region pays the maker 100 permille of the shelf price.
+  8. **Discontent.** Every place has a figure from 0 to 1000, made of want (half), work (three tenths) and burden (one fifth), and it goes a quarter of the way each quarter. In a city the taxes are collected in proportion, at the very worst half; what is not collected is no debt. An improver answers with relief and holds his toll, an extractor reads toll and tax together.
+  9. **Villages.** The figure cuts no tax there. It sets how fast people leave bondage, from half the pace of DEC-079 to twice. A village whose people are all free counts as a city.
+  10. **Merchants and banks.** The chance of a fall in price follows how far the price of that good really moved in the nation. A merchant weighs an order against a free load less that risk. Before a laden trip inside the nation it leaves the coins it does not need at its bank's branch; on a trip without goods it sends them ahead by post when the fee is less than its fear of robbers.
+- Planner's decisions: Q-a to Q-t of the plan. The members' first right covers three full weeks after the week of the making. The luxury tax is due on orders too. What a due asks for is drawn from the coins at the bank, so that the bank is no shelter from tax.
+- Departures: old saves are refused, not converted. Makers answer in a step of their own before the building sites.
+- Deferred: guilds that block new workshops ("entry"); counterfeits; votes and riots of households; the charter fee (0 until the new price level stands).
+- Limits: ordinary buyers take named goods at the shelf price once the others are gone, and no merchant plans a trip for a name. No measurement over years was made.
+- Amendments: DEC-016, DEC-055, DEC-057, DEC-079, DEC-099, DEC-138, DEC-143.
+- Impact: SYS-INTEREST-GROUPS, SYS-MARKETS, SYS-MERCHANTS, SYS-STATE-ECONOMY, SYS-BANKING, SYS-PRODUCTION, 02_Data_Formats
+
+### DEC-160 Founded companies: a legal person in four kinds
+- Date: 2026-12-30 (approved by the user; built in packages from 2026-12-30)
+- Context: spec `Docs/superpowers/specs/2026-12-30-npc-company-founding-design.md`, whose rule numbers are used below; plan `Docs/superpowers/plans/2026-12-30-npc-company-founding.md`. Values are in `02_Data_Formats.md`.
+- Decision: [Confirmed, user 2026-12-30] NPC merchants, the noble house of a place and its family business found companies that own workshops, alone where one can pay and together where none can. A founded company is a legal person: it owns its workshops, coins, goods and securities and owes its debts; its members own stakes in it, not its things. Every number is [Draft].
+  1. **Four kinds** (NC19), kept for life:
+
+     | Kind | Who answers for its debts | Stake |
+     |---|---|---|
+     | General partnership | all members, without limit | closed |
+     | Limited partnership | merchants and families without limit, the house only with its stake | closed |
+     | Limited company | nobody beyond the stake | closed |
+     | Joint-stock company | nobody beyond the shares | traded |
+  2. **Creditors** are paid from the company's property first. Only what is then missing is asked of members who answer without limit.
+  3. **One company at a time** (NC3): who has a stake in one founds and joins no other until it has ended.
+  4. **Three states** (NC30), in one direction: *open*; *winding up*, once no workshop works for it; *bankrupt*, once one of its debts is `credit.company_default_weeks` late. The week's last step judges it, after the late debts were collected.
+  5. **Behind** (NC11): from the first week in which it owes something late, an open company keeps no reserve, takes its coins out of national custody and entrusts, deposits, buys, lobbies, invests and pays out nothing.
+  6. **The freeze** (NC32): from the week a company is bankrupt until its last payment no coin leaves its account, and its workshops pay only what they need to go on working. So no creditor is better off by chance.
+  7. **Companies of the opening world** and those the state stakes have no owner and stay as they are (L9): their payout goes to households.
+- Built in packages A–D: the company book, weekly judgement, freeze, view and events, payout, tax, rescue, winding up, bankruptcy and locally funded founding.
+- Planner's decisions: C-a to C-ac of the plan.
+- Limits: a member cannot leave or sell a closed stake; the player is no member.
+- Amendments: DEC-055, DEC-061, DEC-074, DEC-087.
+- Impact: SYS-INTEREST-GROUPS, SYS-BANKING, SYS-STATE-ECONOMY, 02_Data_Formats
+
+### DEC-161 Research and the adoption of new production methods
+- Date: 2026-12-31. The user approved the design on 2026-12-27. The build implements the decisions in [the era design](../superpowers/specs/2026-12-27-era-change-design.md), including the clarifications in sections 12 and 16.
+- Scope: Free mode selects the starting and last eras. A campaign keeps its prescribed catalogue. The saved span and the definition set must agree. The restriction to loading only era 1 in DEC-137 is superseded for free mode.
+- Knowledge: Each nation has its own tree. A company can fund a node or research quality in one trade. The state can contribute to a node from its surplus, subject to the private leader's protection. The largest qualifying contributor gets the right. If none qualifies, the method is free. A private holder can keep the patent or sell access. Contributors with a free share remain exempt. A foreign entry fee and a recurring royalty are separate payments. An unpaid royalty creates no debt. The right expires on its scheduled turn.
+- Production: A workshop changes its method within its trade. It needs the knowledge, the right to use it, materials and a viable return. The first toolsmith can start without gears. Later changes buy the machinery and can fall back when fuel fails. The material grade caps the result of quality research. Unavailable goods stay outside demand. The state retains strategic extraction under DEC-055. Food security precedes the first aether mine.
+- Closure: The general loss rule in DEC-120 stays off. X1 separately selects obsolete or weak workshops after repeated losses. A workshop finishes its existing obligations before closing. Under X2 a closed plot can be bought for a new workshop, with the price going to its previous owner. This amends DEC-128 for every kind of closure. Changing the use of a surviving workshop still requires the bankruptcy takeover in DEC-125.
+- Evidence: Annual shares use active workshop counts and installed output at base prices. The price and real output series link across changes of base. The research report measures settlements in each currency. Adoption, cost recovery and timing remain balancing targets. The build does not change the approved values in response to a run.
+
+### DEC-162 Splendour and a voice in the national review
+- Date: 2026-12-31. See [Splendour and voice](../superpowers/specs/2026-12-27-splendour-and-voice-design.md) D21–D23 and the [build decisions](../superpowers/plans/2026-12-27-splendour-and-voice.md) S-a to S-r.
+- Houses, private owners and the rich of a place can spend more to catch a rival. The pace is bounded between 1,000 and 2,000 permille. The player can put goods on show. Consumed goods fade, lasting goods wear and treasure counts while held for show. A protected name increases the weight of eligible goods.
+- The last four quarters divide a national pool among those with a voice. The draft pool is 300 permille of influence before the pool and the king's weight. The public ladder shows last quarter's figure, annual share, rival and gap. Pace and zeal stay private. DEC-058 and DEC-127 are amended. The money rule stays separate.
+
+### DEC-163 The building race and weekly construction
+- Date: 2026-12-31. See [The building race](../superpowers/specs/2026-12-27-building-race-design.md) D24 and the [build decisions](../superpowers/plans/2026-12-27-building-race.md) K-a to K-v.
+- A house chooses works according to its disposition. A site buys materials and pays wages as it progresses. An idle site can be abandoned. Finished works add the fourth part of splendour at listed price, weighted by kind and condition. The state earns no splendour. Saving for a villa or castle follows the race after state aid.
+- Temples calm the place and keep a chest for relief within DEC-127. Walls protect tax receipts and add to discontent. A checkpoint can subject a watched entry to toll and licence checks. A building gives no direct change to interest, credit limits, debasement or issuance. Weights, prices, upkeep and thresholds remain draft values.
+
 ### DEC-144 Money and finance: two-layer currency, k% rule with metal minting, national credibility, credit suppressed
 - Date: 2026-12-08
 - Context: review of the engine's finance system (treasury, bank and central bank merged in `BankState.reserve`; loans move coins and create none) and research on the Chicago Plan (1933), Friedman's k% rule, the Roman antoninianus collapse (260s–270s), the solidus (c. 309 to the 1030s, 72 to the pound of gold, the Western "bezant"), the Byzantine reform of 1092 and the English Great Debasement (1544–51, recoined 1560).
@@ -396,8 +621,9 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   1. **Part of the wholesaler system replaces the market trader float, but the wholesaler's power is limited.**
      - Cash stays with the parties that actually trade.
      - Sellers own their goods at the market on consignment, and buyers pay sellers directly.
-     - The wholesaler only runs the market: matching, storage, a fee. It holds no shared pot.
-     - Details are in section 6 of the proposal, which replaces section 5.
+     - The 2026-12-08 proposal (§6) established agency matching, custody and fees. Consigned goods and client money retain their owners.
+     - **User clarification, 2026-12-09.** The wholesaler administers inventory and currency in its jurisdictional market. Its main business connects itinerants to household demand through local purchase and resale, including purchase of residual merchandise from bankrupt traders. It trades voluntarily where it expects a local economic profit, pays from its own funds and takes title and resale risk when it buys. All parties must perform contracts they enter according to the agreed terms. See the [project 2 design](../superpowers/specs/2026-12-09-wholesaler-design.md).
+     - **User approval, 2026-12-09.** Ordinary business bills carry recourse by default. After actual collateral proceeds are credited, a deficiency remains a borrower liability and a matching creditor claim. Explicitly non-recourse instruments extinguish the remaining debt at liquidation, with the shortfall recognised by the lender.
   2. **Trading companies and carriers are separate kinds.** Groups and individuals differ in scope.
   3. **Guilds split in two:**
      - craft guilds: producing trades; quality, licences, entry
@@ -409,6 +635,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
      - region
 
      The player picks the scope and finds the table they want. Detail stays macroeconomic only.
+- Changed by: DEC-158 (the wholesaler has no owner: what it holds above its working money goes to the households of the market it serves, after the company-tax rate); DEC-159 (point 3 is built: craft and merchant guilds of a region apart; 'entry' stays out)
 - Impact: SYS-INTEREST-GROUPS, SYS-MARKETS, SYS-MERCHANTS, SYS-BANKING (statistics), 02_Data_Formats, UI
 
 ### DEC-142 National statistics office: every movement of goods and money observed
@@ -476,9 +703,12 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - [Draft] Result (seeds 1, 2, 3): year-1 bankruptcies 5.2, 2.8, 4.2%; worst later year 15.9, 17.3, 13.4% (mean of later years 10.0, 9.1, 8.5%); bread, clothes and hand tools traded every year; carts made by year 5: 574, 420, 675. The price-gap criterion is not met: 0 of 7 city pairs pass when every raw good must (100, 91 and 98 of 140 raw goods pass singly). The failing goods are the specialty raws (one village makes each; the other cities' price climbs to 3 to 7 times the maker's, which a merchant's margin, tolls and trip costs do not close at a 250 spread) and sometimes ore and salt. This needs an engine rule (for example a flow for exclusive raws), not a config value.
 - [Confirmed] Amendment 2026-11-16 (Task 8e): (a) the user decided that `cut_stone` and `brick` are household goods (class `semi`, tags `capital` and `consumer`), as tuned in Task 8d; goods spec section 2 notes it. (b) The price-gap test (spec section 9): at year 3 in free mode, for each road-linked city pair and each raw good both markets carry, the entry passes when the price gap is at most the route's per-unit charge, plus the destination's toll on the dearer price, plus the route's base fee spread over a typical lot (a cart of the middle merchant level), plus the traders' margin (`trader_spread` of the dearer price); the criterion is at least 80% of entries per seed. Result: 71%, 65% and 70% (100, 91 and 98 of 140): still OPEN; the failures are the exclusive specialty raws plus, by seed, ore, salt and a few common raws (step 3b). (c) Full-scale shares the catalogue edits but its config was not tuned; its balance is unmeasured. (d) Test pins kept: `systems_finance_c` pins `markets.trader_spread_permille` 600 and carriers 12/12/4 because at 250 the calm review raises tolls (to be checked); the lender test pins `bond_buy` 100.
 - Limits: `markets.trader_spread_permille` also sets the margin in the price-gap check, so a larger spread widens what counts as a pass. Results move by 10 points a seed with small changes, so one seed is weak evidence. Full-scale config is untouched.
+- Changed by: DEC-159 (seeing a request is no longer bound to the reach, taking it is; households pay first, the noble house adds for a necessity; places order every good households buy; the reward starts above the prices around, not only the own market's; goods bought where the same good is on order fill no request)
 - Impact: SYS-PRODUCTION, SYS-MARKETS, SYS-MERCHANTS, SYS-AUTOMATION
 
 ### DEC-137 Industry structure and the 98-good catalogue (free mode, era 1)
+- Superseded in part by DEC-161. The era 1 loading limit no longer applies to free mode. Campaigns retain their catalogue.
+- Amended by DEC-147. Raw solith and argen, jewellery and plate are treasure. Later smith recipes require more metal. Exclusive sites constrain primary mines only. Era 4 adds the transmutation works, which makes solith without a vein.
 - Date: 2026-11-15
 - Decision: [Confirmed] The industry structure (`docs/superpowers/specs/2026-11-14-industry-structure-design.md`) and the catalogue (`docs/superpowers/specs/2026-11-14-goods-and-tags-design.md`, approved 2026-11-14) replace the old goods and facilities. Free mode now carries 98 goods (53 at era 1; 16, 13 and 16 more at eras 2 to 4) and 81 facility types, with a recipe for every era (`recipe_e1` to `recipe_e4`: ladder x1, x1.5, x2.5, x4, power line at eras 3 and 4). Only era 1 is loaded into a world; later eras load in tests. Goods carry `stage`, `era` and `tags` (`consumer`, `capital`, `power`, `crop`, `precious`, `upgrade_part`, `licensed`, `made_to_order`). Facilities carry `terrain`: a primary facility stands only on a node with one of its tags, and a specialty raw only on its own `sp_<key>` tag. The `continent` rule and the continental spawn are gone.
 - DEC-016 now reads through `specialties.csv` (`tag,good,kind`): `affinity` tags favour a good as before (four effects), `exclusive` tags (`aether_vein`, the ten `sp_` tags) are the only places their good can be made. The old `smithing` tag is gone.
@@ -502,6 +732,8 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-STATE-ECONOMY, SYS-PRODUCTION, 02_Data_Formats
 
 ### DEC-134 What the bubble steps left out: rent, crunches that lift rates, groups trading their shares
+- Amended by DEC-152 (2026-12-22): the groups read the continent's premium.
+- Amended by DEC-160 (NC22): quarterly listing and buybacks skip the facilities of joint-stock companies. Joint-stock companies do not buy back their own shares.
 - Date: 2026-11-03
 - Decision: [Confirmed] The parts of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history) that steps 1 to 6 left out, built before balancing, which the owner set for the very end.
   - [Draft] Rent (proposal section 1): a plot not under a facility, under houses, earns 30 parts per million of its node's households' yearly income (`land.rent_ppm`), split over those plots, so rent per plot rises as facilities take land and as the town earns more. A plot's fundamental value is its scarcity price (DEC-128) plus ten years of rent (`land.rent_years`). The households pay rent on the player's plots each week, as far as their coins go, into the player's deposit at the nation's bank; on their own plots they pay themselves, and a facility's plot belongs to its owner, so no rent moves there.
@@ -512,17 +744,20 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-BANKING, SYS-MARKETS, SYS-PRODUCTION, 02_Data_Formats
 
 ### DEC-133 The player sells short under a licence; the markets' screens
+- Amended by DEC-152 (2026-12-22): licence per continent; margin, proceeds and licence deposit at a private bank's demand vault, licence fee to that bank; no company needed; the funds sell short.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 6 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history), with the owner's condition for short selling: a licence per exchange (a nation's stock exchange, or a continent's), bought at the exchange for a fee once the player has traded there for a year and holds a deposit at its bank.
   - [Draft] The licence costs 1,000 (`short.licence_fee`), paid to the bank; it needs 52 weeks since the player's first trade on that exchange (`short.licence_weeks`) and a deposit of 5,000 at its bank (`short.licence_deposit`). Buying, selling, selling short and buying back all count as trading.
   - [Draft] A short sale borrows a facility's shares from its group, or a venture's from its households, at most 20 on one asset (`short.max_lent_shares`), and sells them to the nation's households at the price, as far as their idle money goes. The proceeds go into the deposit at the exchange's bank (the facility's nation's, or the continental exchange's), which must then hold 150% of what buying back all the shorts there would cost (`short.open_permille`); that part of the deposit cannot be withdrawn and is not collateral for loans. A group's lent shares still count as its own for control; while they are out they count against what it may list. The player pays the lender 5% of the shorts' value a year, weekly, from the deposit (`short.fee_permille`); the lender keeps the dividends it gave up only through that fee.
   - [Draft] Buying back pays the households at the price from the deposit and returns the shares. When the deposit falls under 130% of the shorts' value (`short.call_permille`), the bank calls for margin; after the call's weeks (DEC-130) it buys them all back, from the deposit, then the coins of its continent, and lends the rest as a loan.
   - The screens (`SimulationView`, `PlayerActions`): every exchange's and property market's premium, published indicators (price over the fundamental, leverage, credit growth, bank cover), phase, bursts and margin debt; the published lines; a facility's share price, fundamental and holdings; land price and plots; ventures; the player's shorts and licences; and actions to trade shares, land and venture shares, buy a licence, sell short and buy back. There is no screen drawn yet: these are what one reads and calls.
+- Amended 2026-12-20 (DEC-145, spec K7 and K9a): when a facility whose shares were sold short is lost in bankruptcy, the short closes at the residual. The short seller pays the households the residual on those shares from the deposit, and the bank lends what the deposit lacks; the gain is the price at the start of that week less the residual a share, and it is recorded beside the holders' loss. The dividend on shares sold short is paid by the short seller from the deposit. A position follows a bonus issue or a consolidation by the same ratio, and `short.max_lent_shares` is read as a part of the starting count.
 - Reason: the owner's choice that the player may take part in bubbles and sell short once a condition is met, with the indicators in view so a burst can be foreseen.
 - Limits: NPCs do not sell short. A forced buy-back takes shares back from the households as far as they hold them; the rest of what was lent is not returned to the group. Tested on the sample, not measured over 30 years: nothing changes for NPCs unless the player sells short. The web turn was not measured.
 - Impact: SYS-BANKING, SYS-MARKETS, 02_Data_Formats
 
 ### DEC-132 Trading ventures and the continental exchange
+- Amended by DEC-152 (2026-12-22): ventures are on the continent's stock market.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 5 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history). A venture is a company with no facility, based at a port with a sea route to another continent; the sample has one on each continent.
   - [Draft] Up to 3 per continent, at its ports in route order (`venture.per_continent`), 100 shares each (`venture.shares`) held by the households of the port's nation and the player. In port a venture raises its capital, 20,000 (`venture.capital`), from those households' idle money; from half of it, it buys the far port's good that sells at home for the most over its price there, by at least 20% (`venture.min_margin_permille`), as many as the far market holds and the stake buys. It pays the far traders, in their coin through the international banks, and sails for 26 weeks (`venture.voyage_weeks`); a tenth of voyages are lost (`venture.loss_permille`, a deterministic draw at departure). Home, it sells the cargo at its port as far as the traders there can pay, and once all is sold pays the profit to its holders by share (the player's part into their deposit at the port's nation's bank).
@@ -535,12 +770,14 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-BANKING, SYS-MARKETS, SYS-MERCHANTS, 02_Data_Formats
 
 ### DEC-131 Asset markets: a price over the fundamental, published indicators, bursts
+- Amended by DEC-152 (2026-12-22): one stock market per continent with one premium.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 4 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history). Each nation has a stock exchange for its facilities' shares, and each node whose households live there a property market for its land (a class's land trades at its core, DEC-104). Each market has a premium: its price over the fundamental value (a share's DEC-129 price, a plot's DEC-128 price by scarcity). Shares and plots trade at the fundamental times the premium, for the player, for groups listing shares and for groups buying a plot to build.
   - [Draft] Credit: each week the market's households pay interest at their nation's loan rate and a fifth of their margin debt a year (`market.repay_permille` 200), from their idle money; on a market not expected to fall and outside a credit crunch they borrow 0.5% a week (`market.credit_share_permille` 5) of their room under the loan-to-value of what they hold at its price (DEC-037), from the bank's spendable reserve. Above the call share (DEC-130) they pay back to the loan-to-value from their idle money, and what they cannot pay is written off.
   - [Draft] Price: each week the premium moves by 90% of the last quarter's change spread over a quarter (`market.momentum_permille` 900), by a quarter of the week's net credit over the fundamental value (`market.credit_weight_permille` 250), and back toward one by 30% a year (`market.reversion_permille` 300), at most 3% a week (`market.weekly_move_permille` 30), between 0.2 and 10. Each quarter what buyers expect is the quarter's change plus the new idle money of the market's households over its value, at 40% on an exchange and 2% on land (`market.idle_weight_permille`, `market.property_idle_weight_permille`).
   - Indicators, published each quarter per market: the price over the fundamental, leverage (margin debt over market value), credit growth over the year, and the bank's cover (reserve over loans, DEC-043; margin debt now counts as lent). [Draft] A market is heated at 1.5 (`market.heated_permille`) and bursts at 2.5 (`market.burst_permille`), or when heated and either credit shrinks with leverage above 0.6 (`market.leverage_limit_permille`) or the bank's cover is under its floor (`finance.run_cover_permille`, 0 for none). No dice: the same state always gives the same burst. A burst drops the price by 30% at once (`market.burst_drop_permille`) and turns what buyers expect to a fall; the bust ends when a quarter no longer falls.
   - Reach and events: a stock burst brings a credit crunch on its nation; a property burst only when the bank has lent at least a tenth of its loans on that land (`market.crunch_debt_share_permille` 100). A bank whose cover is under the floor has a run. The random draw of financial events (DEC-044) is set to none in the shipped data (`finance.event_chance_permille` 0).
+- Amended 2026-12-20 (DEC-145, spec L3, E1 and E4): the households' margin credit comes from the nation's two private banks, from their own capital only, not from the national bank's reserve; a market's margin debt is split between the two by what each lent, and what a call cannot take back is written off against that bank's capital. There is no bank run, and the burst trigger on the bank's cover (`finance.run_cover_permille`) is removed.
 - Reason: the owner's choice to go on to step 4, with bursts that follow published indicators and can be foreseen, and a reach that follows how far each market is shared.
 - Limits: measured on six seeds over 30 years. Stock exchanges heat 4 or 5 times and burst 2 or 3 times, all in years 3 to 6, when groups list their shares and households first borrow on them; they heat again until year 13 but cool without bursting, and are quiet after. The 28 property markets with credit burst 39 to 48 times in all, about 1.5 each. 2 or 3 credit crunches in all, from stock bursts; bank cover stayed above 0.67. 0.2M to 0.5M of margin debt written off. Facility bankruptcies 2,038 to 2,997 (1,429 to 2,985 before), population 21.3M to 22.6M, necessities met 27% to 36% at level 3. A crunch does not lift loan rates; a rate spike is never started now. Groups do not borrow on margin; the player buys a whole facility at its DEC-114 price, not at the exchange's. The web turn was not measured; at full scale in the editor the markets take 1.3 ms a turn.
 - Impact: SYS-BANKING, SYS-MARKETS, 02_Data_Formats
@@ -553,13 +790,22 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-BANKING, 02_Data_Formats
 
 ### DEC-129 Facilities are split into shares
+- Amended by DEC-152 (2026-12-22): shares trade at any branch of their continent, far shares at a unified exchange.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 2 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history). A facility is split into shares; its group holds those no one else does. [Draft] 100 shares (`facility.shares`); the group lets others hold at most 49, so it keeps control (`facility.max_listed_shares`). A share's price is the facility's asking price (DEC-114) over its shares; no market price yet. A group feeding a facility short of working cash (DEC-097) uses its own money, then lists shares to the nation's households' idle money (the same offers as bonds), then sells bonds; state facilities list none. Each week the holders get their part of the facility's dividends, by share, taken from what its group received: the nation's households by population, the player into their deposit at the nation's bank, a group into its cash. The player buys shares from the group and sells them back at any branch of the facility's nation's bank (DEC-032), which is where the nation's exchange is for now, rather than only at the capital; the group pays only as far as its cash goes. Shares stay with a facility through bankruptcy, auction and a change of use.
+- Amended 2026-12-20 (DEC-145, user 2026-12-13):
+  - Shares no longer stay with a facility through bankruptcy and auction (spec K9). When a facility is seized and sold, the loan is repaid from the proceeds, the residual is paid to every holder by share, every share is cancelled, and the facility starts again with `facility.shares` shares held by the buyer. An NPC facility that its own group refills is not lost: the coins become a paid issue to the group.
+  - A player's facility that goes bankrupt is auctioned like a seized one, and the player is paid the residual on the shares they hold; a family of the node no longer takes it for the cost of refilling its cash.
+  - A share's price takes the loans against the facility off the asking price, and is at least 1 (K3a). The asking price itself is unchanged.
+  - Listing shares for working cash becomes a paid issue of new shares, and in a paid issue of facility shares the player, if a holder, has the first refusal in proportion, as a right that lapses at the end of the next turn (K4, K4a). The limit of 49 shares becomes 49% of the shares outstanding (`facility.max_outside_permille`).
+- Amended 2026-12-27 (user): the player's sale of shares goes on to the households. The group buys first, as many whole shares as its cash pays for at the share price; what it cannot pay is offered to the households of the facility's nation at the same price, by the path of a forced sale (DEC-130), out of what they offer that week. What nobody takes stays with the player; no order stands for a later week. The preview names the shares each side takes and the coins; a sale of which nobody can pay one share is refused. The group's own listing and buying back (DEC-134), forced sales and venture shares are unchanged.
+- Amended by DEC-160 (NC22): facilities of a joint-stock company do not list shares or make paid issues. The facility’s 49% outside-holding limit does not apply to the company’s own shares.
 - Reason: the owner's choice to go on to step 2.
 - Limits: households hold shares as a nation, not by node or quintile; their dividends reach the quintiles by income share (DEC-115). No price moves and no speculation: those come with steps 3 and 4.
 - Impact: SYS-PRODUCTION, SYS-BANKING, 02_Data_Formats
 
 ### DEC-128 Land: plots per node, needed to build
+- Amended by DEC-161 (X2). After any closure the plot can be sold for the former owner and used for a new workshop.
 - Date: 2026-11-03
 - Decision: [Confirmed] Step 1 of PROPOSAL_BUBBLES_2026-11-03 (removed 2026-11-09; see git history), which the owner chose with its assets (facility shares, ventures, land), bursts by published indicators that can be foreseen, reach by how far a market is shared, the player taking part and selling short under a condition, and new stock and property markets. Each node has plots; a facility stands on one, the player may hold some, and the node's households hold the rest and sell them. [Draft] 40 plots in a city and 12 in a village (10 at higher levels), never fewer than the facilities standing there at the start (`land.<level>.plots`). A plot's price is a value by level (city 1,500, village 500) times all the plots over those the households still sell (`land.<level>.value`), so it rises as land gets scarce. A group founding a facility needs a free plot and pays its price with the building, to the households; a subsidised state producer pays it from the reserve; a state land project opens a new plot. The player buys and sells plots where they stand, from and to the households there, at the price. A facility keeps its plot when it changes hands.
 - Reason: the owner's choice, to start the bubble work with land, measured before any speculation.
@@ -567,6 +813,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-PRODUCTION, SYS-MARKETS, 02_Data_Formats
 
 ### DEC-127 The rich pay alms, spend with their wealth, and pay a tax on luxuries
+- Amended by DEC-162 and DEC-163. The fourfold cap applies to the wealth factor alone. The pace then scales the luxury share of High and Best demand. Within the weekly 2% limit, ordinary alms come first. A temple can receive at most the unused allowance, 5 permille of top-fifth holdings or the space in its chest, whichever is least.
 - Date: 2026-11-03
 - Decision: [Confirmed] DEC-115's 80% income share stays. Directions B and D of PROPOSAL_REDISTRIBUTION_2026-11-03 (removed 2026-11-09; see git history), and luxury purchases carry a tax. Alms: what the lower quintiles of a node cannot pay of their fifths of the week's necessities, its top quintile pays. Wealth: luxury demand grows with what the top quintile holds. Tax: what households pay beyond the week's necessities pays a share to the state. [Draft] Alms up to 2% of the top's holdings a week (`households.alms_permille`), taken from whoever holds money as the settlement does (DEC-115). Luxury demand +100% for each year of the node's income the top holds, at most four times (`households.luxury_wealth_permille`, `households.luxury_wealth_cap_permille`). The tax is 10% of what households pay beyond the week's deliverable necessities (`households.luxury_tax_permille`), to the nation's reserve, or the continent's international bank outside any nation; the traders get the rest.
 - Reason: the owner's choice. Every coin a node earns is split 80% to the top again, so only money sent to the lower quintiles directly reaches them; in the trial, villages were fed and population rose by 0.6 to 1.1M, while level 3 did not move as its markets lack goods.
@@ -584,7 +831,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-11-03
 - Decision: [Confirmed] A facility that another owner took over after a bankruptcy may change its use. [Draft] Taken over means won at the bank's auction, by the player or a local family, or passed to a family from a ruined player; an NPC group that keeps its facility under a new manager has taken nothing over. The use changes once, to any type a group could found there (DEC-096, DEC-104; primary producers only in villages), at level one, for half the new type's value (`facility.repurpose_cost_permille`), paid to the builders of the node. The player does it with a command; an NPC owner weighs it at the year's investment against growing and founding, for what the new use earns over the old.
 - Reason: the owner's instruction. A bankrupt facility otherwise goes on making what ruined it.
-- Limits: the warehouse, cash and books stay as they were. A change of use is weighed only by the group that owns the facility, at its node.
+- Limits: the warehouse, cash and books stay as they were. A change of use is weighed only by the group that owns the facility, at its node; since 2026-12-27 by every family that holds one there, seated in the town or elsewhere (DEC-080).
 - Impact: SYS-PRODUCTION, SYS-BANKING, 02_Data_Formats
 
 ### DEC-124 Merchants sell necessities to households first
@@ -616,8 +863,9 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: SYS-MERCHANTS, 02_Data_Formats
 
 ### DEC-120 Losing facilities close, switched off for now
+- Amended by the user's two decisions of 2026-12-23: the unsold goods of a facility that closes go to its owner, and so does its cash. Amended again on 2026-12-24: holders outside the group get their part of that cash by their shares.
 - Date: 2026-11-03
-- Decision: DEC-065's closure is built and off (`facility.close_loss_years` 999). [Draft] A group's facility with two losing tax years in a row closes: level 0, the row kept, its cash or debt to the households around, no reopening or sale. Player, bank-held and state facilities and those with a loan stay open.
+- Decision: DEC-065's closure is built and off (`facility.close_loss_years` 999). [Draft] A group's facility with two losing tax years in a row closes: level 0, the row kept, no reopening or sale. [Confirmed] What it holds goes to its owner, the group: its goods (on the market, in its stores) under the group's name, its cash as a last dividend, split by shares as every weekly dividend: holders outside the group get their part, the group the rest and the rounding (DEC-129). The holders get no part of the goods. [Confirmed, user 2026-12-24] A farm with a crop in the field (DEC-153) does not close at once: it stops sowing, brings the crop in and sells it, and closes in the week the crop is in. [Draft] A profit in between does not take the closing back; a sale or a seizure does, as the new owner decides anew. If it is not free to close that week, it waits for the year's end like any other, still without sowing. Then every share and short sale of the facility ends without another payment; a short seller owes the dividend on the shares sold short and keeps the proceeds. If the cash is zero or below, the holders get and pay nothing. A facility without a group leaves both to the households of its node. [Draft] The owner pays in what the facility lacks if its cash is below zero; if the owner cannot, or anything is still tied to the facility (a loan, a bill, an open contract), the closing waits for the next year's end. Player, bank-held and state facilities and those with a loan stay open.
 - Reason: at 2 years, about 90% of facilities close within 30 years (38 to 43 of about 450 to 510 left open, three seeds); at 3, 5 and 10 years 42 to 90 are left. With closure off, 278 of 348 private facilities had lost money ten years running at year 30 (seed 1), and few go bankrupt. The losses come first.
 - Limits: why facilities lose money has not been examined. A closed row stays in the table.
 - Impact: SYS-PRODUCTION, 02_Data_Formats
@@ -709,6 +957,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: 05_Refactoring_Standards, 01_Extension_Guide, 04_Roadmap
 
 ### DEC-107 Fixes from the code review: what counts as income, and who pays
+- Amended by DEC-152 (2026-12-22): the player's share income (gains on closing, dividends) is taxed at the year's income tax.
 - Date: 2026-11-02
 - Decision: [Draft] A company's taxed profit leaves out loans and their repayment, interest included (so interest is not deducted), and what its owner or association puts in or takes out. The player cannot withdraw the tax on a facility's profit so far. Savings migrants carry are no income of the households on either end. A family set up to take over an asset (an auction with no winning bid, a player's lost facility) starts with the coins of the households around. A subsidised workshop's family and guild are placed where it stands. A group abroad counts in its home continent's money total. Seizures and winning bids draw only on the deposit coins the bank still holds, and a nation keeps its roads from its reserve less the player's deposits. Only auctions for the player's own loan count against seizing more of its facilities. Buying an NPC facility costs at least its value plus the cash it holds. Forced trips (DEC-106) go by the trip's full fee and tolls, a group that cannot pay them stays where it is, and groups remember the markets they have been to, so the "market it does not know" rule works with rumors off. A save without a section for every component loads only into a newly built simulation, and a section not read to its end is refused.
 - Reason: findings of the code review, fixed at the user's request.
@@ -765,6 +1014,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: [Draft] merchants' spending is counted by item. Loss aversion is by personality: cautious 3, normal 2, bold 1. A group counts a trip's upkeep and expected losses when it chooses a load. It buys the policy first and hires guards for what it still fears, coins at risk included. As a hedge it may buy price cover from the bank at its destination: for 0.8% of a load's offer the bank makes up a sale below 90% of that offer, as far as 10% of its spendable reserve goes in a week. It buys when the 6% chance it expects, weighted by its aversion if a 15% fall would mean a loss, beats the fee. Not abroad.
 - Reason: the user asked what merchants spend, for an algorithm that spends less, and for hedges following loss aversion. The details are Claude's proposal.
 - Limits: this does not make merchants' spending clearly smaller. Protection and theft come to 819k a year, 6.9% of sales, against 792k, 6.3%; the mix moved to policies. The largest costs are goods at 41% and wages at 28%, and wages are paid out of cash above a buffer, as households' income. Price cover is little used, at 6k of fees and 5k of claims a year.
+- Changed by: DEC-159 (the expected chance of a fall comes from the real weekly change of the good's price in the nation, no longer a fixed 6%)
 - Impact: SYS-MERCHANTS, SYS-BANKING, 02_Data_Formats, sample config.csv
 
 ### DEC-098 Traders keep a margin and spend what they do not need; far flows pay their carriers
@@ -782,6 +1032,9 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - [Draft] Bills. A nation's traders who cannot pay give a bill for the rest of a merchant's sale, due in 8 weeks, up to 8 weeks of what households wish to buy, less what they already owe. The bank pays the seller the face less 2% as far as it has coins above half its reserve target; otherwise the seller holds the bill. Due bills are paid from at most 25% of the float a week. A bill 26 weeks overdue is protested and the holder takes the loss. Bills apply at home only, and producers do not take them (`credit.bill_producers`, off).
 - [Draft] Government bonds. A nation whose towns fall short of necessities sells bonds up to that shortfall, up to 30% of its share of the coin supply, and pays the towns with the coins. 4% a year, paid off over 20 years from the bank's spendable reserve. It sells none while it is behind on its bonds or in a credit crunch.
 - [Draft] Corporate bonds. A group feeds a facility short of 4 weeks of working cash, if its output is worth more than its inputs: from its own money above its starting cash, then from bonds, up to 50% of the value of its facilities. New facilities may be part paid the same way. 7% a year, paid off over 10 years. A group 26 weeks behind defaults and its holders lose what is left.
+- [Draft] The lower bond limit for a founded company is 25% of its facilities' value (`credit.limited_debt_permille`). The 50% limit (`credit.company_debt_permille`) applies when members with unlimited liability hold at least 25% of the founding stake by base value (`company.unlimited_part_permille`). Estates do not count toward that share. A company above its limit keeps repaying on schedule and issues no new bonds (DEC-160, NC27).
+- [Draft] A founded company uses a family's starting cash as its reserve for ordinary help and investment. One behind on a debt or stopped keeps no reserve. Before a working facility is seized, its open company may spend the whole reserve to rescue it, even with a loan. It must cover the full shortfall, any loan payment due and any cost of consolidating shares before any money moves. The rescue and loan payment are capital movements and leave the year's profit intact (DEC-160, NC10 and NC25).
+- [Draft] A founded company winds up when it loses its last working facility. Once only coins remain and its hires have ended, it pays senior debts, redeems bonds at face plus accrued interest and pays capital debts. A shortfall means bankruptcy. In bankruptcy, interest stops and the company sells its property. Unpaid claims end only after the creditors have received the proceeds and any contributions from members with unlimited liability (NC11, NC13).
 - [Draft] Holders. Households offer 0.5% a week of their cash beyond 26 weeks of spending, and groups 0.5% a week of their cash beyond twice their starting cash.
 - Limits, before DEC-098 cut protests to 8-15%: at year 30 about half of the bills' face is protested, and at year 60 about 60%. The traders' float does not cover what they owe, so banks in effect pay merchants out of reserves, which taxes and minting refill: reserves were 3.2-3.5M at year 30, against 7.0M without credit, and 4.1M at year 60. A higher repayment share drains the floats and does worse: 50% 13.31M, 100% 12.56M, against 14.49M at 25% (three seeds). Bonds change supply little on their own; bills and working cash do most of the work (04_Roadmap).
 - Impact: SYS-BANKING, 02_Data_Formats, sample config.csv
@@ -830,6 +1083,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Limits: only groups stepped one by one. Aggregate flows carry no load to weigh.
 - Alternatives: a group below zero selling to its node's households at a discount when traders cannot pay, tested and not kept: failures fall further, people and supply do not rise (04_Roadmap).
 - Impact: SYS-MERCHANTS, 02_Data_Formats
+- Amended (merchant exits design, 2026-12-23): the age of the oldest unpaid debt replaces the weeks below zero in the test whether a group would last a trip.
 
 ### DEC-092 Loans to the traders' float, on trial
 - Date: 2026-11-01
@@ -873,6 +1127,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: the state grants part of its money to groups producing important national resources, to grow those industries. Supply contracts run person to person, group to person and group to group: the unit price scales with volume, below market, and the buyer must buy for the whole term.
 - Reason: the user's decision; part of the safety-net proposal was accepted, so merchant bodies get no state money
 - [Draft] Details by Claude, numbers placeholders. Strategic: mines, smelters, smithy, cartwright, wagonworks (facilities.csv `strategic`); 20% a year of the reserve above target, by facility levels. Contracts: up to 8 a year per nation on the widest gaps between a market with 200 or more in stock and the settled price (the anchor, or less) of one with less; weekly volume is the lesser of stock over 26 weeks and half what the buyer's market takes; 52 weeks; discount off the settled price 5%, plus 0.1% per unit, to 25%, never below the seller's price; the buyer must hold 8 weeks of the bill to sign. Each week the seller buys from its market, the buyer pays the contract price and sells into its own. A buyer unable to pay breaks the contract, with no further penalty. Delivery has no transit time, toll or risk.
+- Changed by: DEC-160 (an open founded company gets the grant like every owner; one that winds up or is bankrupt gets none and signs no supply contract)
 - Impact: SYS-STATE-ECONOMY, SYS-MERCHANTS, SYS-INTEREST-GROUPS, 02_Data_Formats
 
 ### DEC-086 Fewer merchants in associations
@@ -916,6 +1171,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: farms, mines and pastures buy tools, and farms seed. Labor stays the weekly upkeep, which is paid as wages.
 - Reason: the user's decision
 - [Draft] Details by Claude, numbers placeholders. Recipe role `aid`: all bought or none, and without them output is 70%, so the tools-bars-ore-mines cycle cannot deadlock. Wheat farm 15 wheat and 1 tool, barley farm 12 barley and 1 tool, mine and pasture 1 tool. A missing aid bids its price up, within the output's worth and the cash.
+- Amended 2026-12-14 (DEC-149): a recipe has one aid at most, so "all bought or none" no longer applies; seed is a required input; an NPC buys the aid only when it pays.
 - Impact: SYS-PRODUCTION, 02_Data_Formats
 
 ### DEC-080 Paid expansion and NPC investment on every node
@@ -924,6 +1180,8 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Reason: the user's decision; measured finished goods capacity was about 20-30% of demand, close to the supply rate
 - [Draft] Details by Claude, numbers placeholders. Secondary and tertiary to level 5 for tier value times level, paid to the node's households. Output is level times (1 + 0.25 per level above one), so 1, 2.5, 4.5, 7, 10; upkeep is the level. Yearly on every node, up to 2 projects by the richest of the node's private enterprise, the nation's companies and its state enterprise: payback within 8 years, output at or above its anchor price, under 26 weeks of stock, 4 weeks of inputs at hand, 24 facilities a node, primary only in villages. This widens DEC-076, which kept villages from tertiary work, for investment only. Groups now pass on 25% of dividends rather than 80% so they have capital. Player command: `ExpandFacilityCommand`.
 - Emancipation (DEC-079) now waits 5 years and 30% open jobs; it was enacted in year 2.
+- Amended 2026-12-27 (user, "투자하게 함" for families from other towns, then "마을 가문도 투자"): every family invests in the facilities it holds, not only the richest group of a town. In each town, after the town's own investor, every private enterprise that holds a facility there takes its turn, seated in the town or elsewhere, the lowest group first: expansions and changes of use (DEC-125) of its own facilities, by the same rules, from its own cash and its bonds at the nation of its seat, up to the same number of projects for each family in each town. What a family did as the town's investor counts toward that number. The works are paid to the households of the facility's town. This family turn is for existing facilities only.
+- [Draft] After the town's investor, open founded companies seated there invest in ascending group ID order. Each builds, expands or changes use until it can do no more or the shared project limit is reached. If room remains, local founders may pay for one new company and its first facility, first trying the candidate with the most spare cash alone, then the smallest group that can pay the full cost from its stakes. These steps share the town's project limit. The families then improve facilities they already hold, under their own limits. The new company gets its own investment turn the following year. A company behind on debt cannot invest (DEC-160, NC4, NC6–NC7).
 - Impact: SYS-PRODUCTION, SYS-STATE-ECONOMY, SYS-INTEREST-GROUPS, 02_Data_Formats
 
 ### DEC-079 Free people and rural-urban migration
@@ -936,6 +1194,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - [Draft] Details by Claude, numbers placeholders. Start: 65% rural (nation 0.7M, regions 0.35M, cities 0.525M, villages 0.65M), demand the same per head. Villages 20% free. Up to 8%
   of a village moves a year on the widest gap; jobs are 100,000 per facility level; bound people run away at 1% a year, 3% from a lord who broke the contract. 20% of town jobs open brings emancipation: after 3
   years 10% more of each village is freed yearly, paying 5% of income to the noble for 49 years. Migrants carry their share of cash. Towns grow 0.3% a year less. Emancipation is automatic; the player cannot yet enact or lobby it.
+- Changed by: DEC-159 (the yearly share freed, and the share that runs away, follow the village's figure of discontent: half at 0, twice at 1000)
 - Impact: SYS-STATE-ECONOMY, SYS-MARKETS
 
 ### DEC-078 A facility short of inputs bids their price up
@@ -978,6 +1237,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Reason: the user's decision
 - Impact: the hand-written map_nodes.csv and map_routes.csv and the sample world; state land development (DEC-072), which
   stands in for tiles with the land around a node, should move onto tiles
+- Amended 2026-12-25 (tile design 7.1, approved by the user): from the tile map on, this is taken up: the map tool meets "generated from the random seed" with a seed chosen once per data set, not per game.
 
 ### DEC-074 State subsidies; the army's safety; reserved construction
 - Decision: a nation can enact a subsidy on a good, paid by output, so existing producers take it up and new companies and
@@ -991,6 +1251,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   most 60%. Up to 3 projects are planned a year, 16 weeks each; those not started by the next plan are dropped.
   Population: 0.8% at full supply (Europe's rate, from memory, not checked), at most 1.3% (England and Wales 1851-1901,
   births 35 and deaths 22 per thousand, checked), at most -4% in a famine (Ireland, from memory).
+- Changed by: DEC-160 (the producer a subsidy opens never goes to a founded company)
 - Impact: SYS-MARKETS, SYS-PRODUCTION, SYS-ROUTE-HAZARDS, SYS-INFRASTRUCTURE
 
 ### DEC-073 (number unused)
@@ -1011,6 +1272,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   the state enterprise; the state collects 50% of its dividends. Growth numbers moved to DEC-074 (previously: 1% at full supply, 6% less per
   full shortfall, within 4%).
 - Impact: SYS-BANKING, SYS-INFRASTRUCTURE, SYS-PRODUCTION, SYS-MARKETS
+- Amended 2026-12-25 (tile design 7.7, approved by the user): from the tile map on, "the map has no tiles, so the land around a node stands for them" ends: the state projects take tiles.
 
 ### DEC-071 A yearly income tax on households and companies
 - Decision: every node's households and every facility and merchant group pay 10% of the year's income, once a
@@ -1030,6 +1292,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   household spending per head against its own long-run level, read each quarter; wages are 10% a week of cash above
   starting cash, times the rate, paid to the nation's households by population. Facility upkeep stays as it was.
 - Impact: SYS-MARKETS, SYS-MERCHANTS
+- Amended (merchant exits design, 2026-12-23): a member of a trading company or carrier pays on its own capital above the buffer, never on its company's coins. Direct hires pay nothing.
 
 ### DEC-069 Facility slots without local inputs; four smithies per city
 - Date: 2026-10-31
@@ -1138,12 +1401,14 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   (rejected) · nation purses only (rejected as the end state; kept as the first step) · dividends to
   groups only, or none (rejected) · market payouts from nothing (rejected) · no state spending (rejected)
   · household cash per nation (rejected) · small starting household cash (rejected)
+- Changed by: DEC-160 (a founded company pays its owners in place of the households)
 - Impact: [SYS-MARKETS](systems/SYS_MARKETS.md), [SYS-BANKING](systems/SYS_BANKING.md),
   [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md),
   [SYS-MERCHANTS](systems/SYS_MERCHANTS.md), [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md)
 - Resolves: Q-038
 
 ### DEC-060 Status-quo bias in the policy review; inflation turns groups against minting
+- DEC-146 replaces the minting stance. The status-quo bias remains.
 - Date: 2026-10-27
 - Decision: a policy needs more weight to move the further it already stands from its start: each step
   away raises the move threshold by 100% of itself. Groups other than state enterprises oppose minting
@@ -1168,6 +1433,8 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Changed by: DEC-060 (groups other than state enterprises now oppose minting when prices rise)
 
 ### DEC-058 Policy influence: yearly weighted review
+- Amended by DEC-162. Splendour adds a fourth source of influence before the king’s weight is applied. The review stays yearly, weighted and one step at a time.
+- DEC-146 removes minting from policy review and lobbying.
 - Date: 2026-10-27
 - Decision: interest groups can move toll and specialty surcharge rates, which goods need licenses and
   license prices, and the minting rate. Influence comes from the value of a group's assets, its lobbying
@@ -1175,6 +1442,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   policy one step, weighted by influence. The player can lobby in their company's name.
 - Alternatives: nation road building as a policy (rejected) · the strongest group's demand wins (rejected)
   · quarterly reviews (rejected) · lobbying only through guilds, or not at all (rejected)
+- Changed by: DEC-158 (the king has a weight of his own, half of all the others together; a noble house has a voice for what it placed with the state; yearly, weighted and one step stay)
 - Impact: [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md), SYS-TRAVEL-COSTS, SYS-LICENSES,
   SYS-BANKING (minting); open: Q-035
 - Resolves: Q-034
@@ -1184,6 +1452,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Decision: guild members get cheaper insurance, use of the guild hall warehouse in that city, and the
   guild's recommendation for licenses in its trade, which makes them cheaper.
 - Alternatives: price information from other cities (rejected)
+- Changed by: DEC-158 (a trip is insured by the cheapest of the merchant guilds at its two ends and the traveller's own, whose member rate holds wherever the trip goes); DEC-159 (the benefits come from the merchant guild of the region and count in all of it; the board shows the wants and rewards of other towns, never their market prices)
 - Impact: [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md), SYS-ROUTE-HAZARDS (insurance),
   SYS-INVENTORY (warehouses), SYS-LICENSES
 - Resolves: Q-033
@@ -1207,6 +1476,8 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   decision form's recommendations
 - Alternatives: asset owners only (rejected) · political forces only (rejected) · some NPC businesses left
   independent (rejected)
+- Changed by: DEC-159 (guilds are associations of a region: one craft guild for each trade, its workshops as members, and one merchant guild with the insurance and the halls)
+- Changed by: DEC-160 (merchants, noble houses and families found companies that are legal persons, in four kinds)
 - Impact: [SYS-INTEREST-GROUPS](systems/SYS_INTEREST_GROUPS.md); open: Q-033, Q-034
 
 ### DEC-054 Paved roads
@@ -1218,6 +1489,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: fewer travel turns (rejected) · easing mountain penalties (rejected) · nations building
   over time (rejected) · permanent roads (rejected) · builders charging tolls (rejected)
 - Impact: [SYS-INFRASTRUCTURE](systems/SYS_INFRASTRUCTURE.md), SYS-TRAVEL-COSTS, SYS-ROUTE-HAZARDS
+- Amended 2026-12-25 (tile design 7.3 and 7.7, approved by the user): from the tile map on, paving still decays slowly, its effect falls in four steps and does not shorten the time, but a new road where none was does, and over a mountain tile the road eases the penalty; the player may lay a road as well as pave one, and builders still charge no toll in M3.
 
 ### DEC-053 Ports
 - Date: 2026-10-27
@@ -1233,6 +1505,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-10-27
 - Decision: when the player loses a facility to bankruptcy, they can still take the goods out of its
   warehouse for a period; whatever is left after that is gone.
+- Amended 2026-12-27 (user): the facility's free goods on its own town's shelf go back into the warehouse when the player loses it, so they count among what the player left there. Goods that are reserved, under an agent or on another town's shelf stay and go with the facility.
 - Alternatives: lost with the facility (Claude's earlier draft, rejected) · sold, proceeds to the player
   (rejected) · sold, proceeds to the new operator (rejected)
 - Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), [SYS-INVENTORY](systems/SYS_INVENTORY.md)
@@ -1315,6 +1588,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Impact: [SYS-BANKING](systems/SYS_BANKING.md), [SYS-MERCHANTS](systems/SYS_MERCHANTS.md)
 
 ### DEC-042 Money totals: contents, attribution, minting and effects
+- DEC-146 replaces the distribution of newly minted coins only.
 - Date: 2026-10-27
 - Decision: a nation's money total counts cash held by the player, merchant groups and facilities (in
   transit included), bank deposits and the banks' own reserves. Cash counts toward the nation of the node
@@ -1346,6 +1620,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Date: 2026-10-27
 - Decision: a seized facility is auctioned and the player may bid; with no winning bid it is sold to a new
   NPC operator. Proceeds left after repaying the debt go to the bank, not the former owner.
+- Amended 2026-12-27 (user): without a winning bid the family of the node buys, then the richest family seated in the nation, then the richest on the continent; while nobody buys, the reserve falls in steps to a floor. A winning bid also brings a facility cash below zero to zero, else it does not win that week. A bankrupt NPC facility without a loan whose group cannot fill its cash is auctioned too. Details in SYS-BANKING; the step, the cut and the floor are [Draft].
 - Alternatives: immediate sale to an NPC (rejected) · bank holds it for buy-back (rejected) · leftover to the
   former owner (recommended, rejected)
 - Impact: [SYS-BANKING](systems/SYS_BANKING.md), [SYS-PRODUCTION](systems/SYS_PRODUCTION.md)
@@ -1456,6 +1731,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: base price (rejected)
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md)
 - Resolves: Q-015
+- Amended 2026-12-25 (tile design 7.5, approved by the user): from the tile map on, the cargo is valued at the prices of the core town of the territory entered.
 
 ### DEC-026 Encounter rules
 - Date: 2026-10-27
@@ -1466,6 +1742,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   countermeasures (rejected) · NPC exempt (rejected)
 - Impact: [SYS-ROUTE-HAZARDS](systems/SYS_ROUTE_HAZARDS.md)
 - Resolves: Q-014
+- Amended 2026-12-25 (tile design 7.4 and 7.6, approved by the user): from the tile map on, free movement rolls once per week of movement; planned movement keeps one roll per trip.
 
 ### DEC-025 Hard terrain: longer, costlier, ships on water
 - Date: 2026-10-27
@@ -1474,6 +1751,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   through DEC-026) · reduced capacity on mountain paths (rejected)
 - Impact: [SYS-ROUTE-HAZARDS](systems/SYS_ROUTE_HAZARDS.md); open: Q-019
 - Resolves: Q-013
+- Amended 2026-12-25 (tile design 7.3, approved by the user): from the tile map on, the extra week and the higher charge of mountain routes come from the tiles.
 
 ### DEC-024 License rules
 - Date: 2026-10-27
@@ -1534,6 +1812,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: per travel turn (rejected)
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md)
 - Resolves: Q-008
+- Amended 2026-12-25 (tile design 7.4, approved by the user): from the tile map on, in free movement the base fee falls with the first road step after a settlement; the rule of once per trip stays.
 
 ### DEC-016 Specialties from terrain tags, with four effects
 - Date: 2026-10-27
@@ -1542,8 +1821,10 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   of higher-grade output, and a lower local price.
 - Alternatives: specialties set per node by hand (rejected)
 - Impact: [SYS-PRODUCTION](systems/SYS_PRODUCTION.md), map_nodes.csv
+- Changed by: DEC-159 (a fifth effect: a specialty, or a good made from the region's own goods, can earn a protected name)
 - Resolves: Q-007
 - Amended 2026-11-16 (economy-flow spec 12.3): [Draft] "guaranteed presence in the node's market" still holds for the specialty cells, but a village's output no longer sells into its own cell unless something there uses the good (household demand, or an input or aid line of another facility at the village; a facility's own seed does not count). Otherwise it sells in the nearest ancestor's cell that carries the good (the parent city) and the producer pays the road's per-unit charge for the hops to the households at its node. A city carries every good the villages under it can make for sale. Village cells for goods nobody there uses stay in the layout, empty of supply; the production effects of a specialty are unchanged.
+- Amended 2026-12-25 (tile design 7.1, approved by the user): from the tile map on, nodes carry terrain tags because their tile does.
 
 ### DEC-015 NPC merchants pay the same costs as the player
 - Date: 2026-10-27
@@ -1562,6 +1843,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
   category (rejected)
 - Impact: [SYS-TRAVEL-COSTS](systems/SYS_TRAVEL_COSTS.md); open: Q-015
 - Resolves: Q-004, Q-005
+- Amended 2026-12-25 (tile design 7.5, approved by the user): from the tile map on, the toll is charged per territory entered by road, no longer per node entered, and inside one region there is none; a landing at a port pays as today, and the specialty surcharge stays.
 
 ### DEC-013 Capacities start as placeholder values
 - Date: 2026-10-27
@@ -1583,6 +1865,7 @@ related: [SYS-MARKETS, SYS-MERCHANTS, SYS-PRODUCTION, SYS-INVENTORY, SYS-TRAVEL-
 - Alternatives: unlimited cash (rejected)
 - Impact: [SYS-MERCHANTS](systems/SYS_MERCHANTS.md)
 - Resolves: Q-001
+- Amended (merchant exits design, 2026-12-23): the age of the oldest unpaid own debt decides, not the cash. Bankruptcy ends the debts. The same merchant starts again when its group can pay the start, else it is dormant until then.
 
 ### DEC-010 Node specialty goods
 - Date: 2026-10-27

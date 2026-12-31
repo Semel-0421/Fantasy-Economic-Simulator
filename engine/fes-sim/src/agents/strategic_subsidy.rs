@@ -1,6 +1,7 @@
 //! `agents.strategic_subsidy` (C# `StrategicSubsidySystem`, DEC-087): once a year each nation
 //! grants a share of its reserve above target to the groups running its strategic producers, by
 //! their facility levels. Off unless `state.strategic_subsidy_permille` is set.
+use super::companies::owner_stopped;
 use super::facilities::{FacilityTable, OWNER_NPC};
 use super::groups::GroupTable;
 use super::money_ledger::state_excess;
@@ -51,6 +52,17 @@ impl System for StrategicSubsidySystem {
         }
         Ok(())
     }
+
+    #[cfg(feature = "testing")]
+    fn live_values(&self) -> Vec<crate::testing::LiveValue> {
+        use crate::testing::{LiveValue, Written};
+
+        vec![LiveValue::new(
+            "StrategicSubsidySystem.levels",
+            Written::YearOpening,
+            self.levels.clone(),
+        )]
+    }
 }
 
 impl StrategicSubsidySystem {
@@ -90,7 +102,9 @@ impl StrategicSubsidySystem {
             if g < 0 || f.owner[i] != OWNER_NPC || purses.node_float[f.node[i] as usize] != nation {
                 continue;
             }
-            if !db.facilities[f.def_index[i] as usize].strategic {
+            if !db.facilities[f.def_index[i] as usize].strategic
+                || owner_stopped(world, i).is_some()
+            {
                 continue;
             }
             self.levels[g as usize] += i64::from(f.level[i]);

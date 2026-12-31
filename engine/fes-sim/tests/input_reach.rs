@@ -1,7 +1,7 @@
 //! Economy-flow spec 12.4: a facility's inputs and aids reach up the chain (its store, its own
 //! market, then each ancestor market that carries the good, nearest first), all or nothing; aids
 //! post requests like inputs; hand tools are a common good the toolsmith makes outside the core.
-mod common;
+use crate::common;
 
 use common::build_sample;
 use fes_core::testing::{free_data_dir, fullscale_data_dir};
@@ -10,10 +10,13 @@ use fes_data::database::GameDatabase;
 use fes_data::defs::GoodTags;
 use fes_data::FileDataSource;
 use fes_sim::agents::production::job::{JobParams, ProductionJob};
-use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, INPUT_LINE};
+use fes_sim::agents::production::lines::{build_lines, Lines, AID_LINE, AID_QUANTITY, INPUT_LINE};
+use fes_sim::agents::production::AidWeek;
 use fes_sim::agents::requests::post::{economics, units};
 use fes_sim::agents::requests::{Poster, RequestBoard};
-use fes_sim::agents::{BillTable, DevelopmentState, FacilityTable, InputStore};
+use fes_sim::agents::{DevelopmentState, FacilityTable, InputStore};
+use fes_sim::economy::markets::InventoryBasis;
+use fes_sim::economy::sovereign_sales::SovereignPurses;
 use fes_sim::economy::{MarketFlows, MarketStore};
 use fes_sim::stats::{Account, Journal, TransferKind};
 use fes_sim::world::{NodeSpecialties, NodeTable, RoadDistances};
@@ -25,9 +28,9 @@ use fes_sim::Simulation;
 fn lines() -> Lines {
     let one = Fx::ONE_RAW;
     Lines {
-        start: vec![0, 3],
+        start: vec![0, 3, 3],
         cell: vec![0, 1, 3],
-        good: vec![0, 1, 2],
+        good: vec![0, 1, 4],
         modifier: vec![-1, -1, 0],
         quantity: vec![10, 5, 100],
         is_input: vec![INPUT_LINE, AID_LINE, 0],
@@ -37,6 +40,8 @@ fn lines() -> Lines {
         up_modifier: vec![-1; 3],
         haul: vec![0; 3],
         up_haul: vec![0; 3],
+        specialty: vec![0; 3],
+        aid_kind: vec![AID_QUANTITY; 3],
         input_cells: vec![
             vec![(0, 0, 0), (0, 4, 2)],
             vec![(1, 1, 0), (1, 2, 4)],
@@ -49,91 +54,172 @@ fn lines() -> Lines {
 /// What one week of the job left.
 struct Week {
     stock: Vec<i32>,
-    supply: Vec<i32>,
+    owned_output: i32,
     cash: i64,
     haul: i64,
-    float: i64,
+    wholesaler_cash: i64,
+    supplier_cash: i64,
+    owned_input: i32,
+    output_basis: Option<InventoryBasis>,
     journal: Journal,
 }
 
 /// One facility, 10 000 coins, the given stock in cells 0, 1, 2, 4, nothing in its store.
 fn run(own_a: i32, own_b: i32, city_b: i32, city_a: i32) -> Week {
-    let one = Fx::ONE_RAW;
-    let lines = lines();
-    let p = JobParams {
+    run_with_lots(own_a, own_b, city_b, city_a, &[])
+}
+
+fn job_params() -> JobParams {
+    JobParams {
         seed: 1,
         turn: 0,
         stream: 7,
         grade_stream: 8,
         variance_permille: 0,
-        good_count: 3,
+        good_count: 5,
         grade_up_chance_raw: 0,
         expansion_bonus_raw: 0,
-        unaided_output_raw: one / 2,
+        unaided_output_raw: Fx::ONE_RAW / 2,
+        aided_grade_up_raw: 0,
         output_wage_raw: 0,
-        spread_raw: 0,
-        bill_producers: false,
-        bill_discount_raw: 0,
-        bill_weeks: 0,
         store_cap_weeks: 8,
-    };
+    }
+}
+
+fn stocked_market(
+    cell_units: [i32; 5],
+    lots: &[(usize, Account, i32, Option<InventoryBasis>)],
+) -> MarketStore {
+    let mut markets = MarketStore::new(1, 5, 5);
+    markets.good_base_price = vec![4, 8, 0, 0, 8];
+    markets.price = vec![10, 20, 30, 7, 15];
+    for (cell, units) in cell_units.into_iter().enumerate() {
+        if units > 0 {
+            assert!(markets.consign_owned(cell, Account::Group(0), units));
+        }
+    }
+    for &(cell, owner, units, basis) in lots {
+        assert!(match basis {
+            Some(basis) => markets.consign_owned_with_basis(cell, owner, units, basis),
+            None => markets.consign_owned(cell, owner, units),
+        });
+    }
+    markets
+}
+
+fn run_with_lots(
+    own_a: i32,
+    own_b: i32,
+    city_b: i32,
+    city_a: i32,
+    lots: &[(usize, Account, i32, Option<InventoryBasis>)],
+) -> Week {
+    let one = Fx::ONE_RAW;
     let (mut produced, mut wage, mut input_cost, mut cash) =
-        (vec![0; 5], vec![0], vec![0], vec![10_000]);
-    let mut haul = vec![0];
-    let (mut float, mut left) = (vec![1_000_000], vec![0]);
-    let mut stock = vec![own_a, own_b, city_b, 0, city_a];
-    let (mut supply, mut demand, mut bid) = (vec![0; 5], vec![0; 5], vec![0; 5]);
-    let (mut room, mut bank_room) = (vec![0], vec![0]);
-    let mut journal = Journal::default();
-    let mut bills = BillTable::default();
-    let mut player = Vec::new();
-    let mut store = InputStore::default();
+        (vec![0; 5], vec![0; 2], vec![0; 2], vec![10_000, 0]);
+    let (mut wholesaler_cash, mut left, mut haul) = (vec![1_000_000], vec![0], vec![0]);
+    let mut markets = stocked_market([own_a, own_b, city_b, 0, city_a], lots);
+    let (mut journal, mut store) = (Journal::default(), InputStore::default());
     ProductionJob {
-        p,
-        lines: &lines,
-        cell_plan: &[one; 5],
-        good_base_price: &[4, 8, 8],
-        facility_node: &[0],
-        facility_owner: &[-1],
-        facility_level: &[1],
-        facility_efficiency: &[one],
+        p: job_params(),
+        lines: &lines(),
+        facility_plan: &[one; 2],
+        facility_node: &[0, 0],
+        facility_owner: &[-1; 2],
+        facility_group: &[1; 2],
+        facility_quality: &[0; 2],
+        facility_base_wage: &[0; 2],
+        facility_level: &[1, 0],
+        facility_efficiency: &[one, one],
+        aid: &AidWeek {
+            habit: vec![0; 2],
+            subsidy: vec![0; 2],
+            key: vec![-1; 2],
+        },
         node_float: &[0],
         household_account_node: &[0],
-        float_reserve: &[0],
-        subsidy_rate: &[0, 0, 0],
+        subsidy_rate: &[0; 5],
         node_detail: &[0],
         modifier_mul: &[one],
-        price: &[10, 20, 30, 7, 15],
         cell_produced: &mut produced,
+        markets: &mut markets,
+        continent: &[0],
+        merchant_home: &[],
+        merchant_group: &[],
+        merchant_cash: &mut [],
+        player_cash: &mut [],
         facility_output_wage: &mut wage,
-        facility_output_capacity: &mut [0],
-        facility_handed: &mut [0],
+        facility_output_worth: &mut [0; 2],
+        facility_output_capacity: &mut [0; 2],
+        facility_handed: &mut [0; 2],
+        idle: &mut fes_sim::stats::series::idle::IdleWeek::new(2),
         facility_input_cost: &mut input_cost,
+        facility_lack: &mut Default::default(),
         facility_cash: &mut cash,
-        float: &mut float,
         household_cash: &mut haul,
         bank_reserve: &mut [0],
+        sovereign: &mut SovereignPurses::default(),
         subsidy_left: &mut left,
-        stock: &mut stock,
-        supply: &mut supply,
-        demand: &mut demand,
-        input_bid: &mut bid,
-        bill_room: &mut room,
-        bill_bank_room: &mut bank_room,
-        bills: &mut bills,
+        aid_runs: &mut [],
+        aid_aided: &mut [],
+        aid_lined: &mut [],
         store: &mut store,
-        player_output: &mut player,
+        cargo: &mut fes_sim::agents::CargoTable::default(),
+        names: &mut Default::default(),
+        warehouse: fes_sim::agents::cargo::CargoCapacity::default(),
+        harvests: fes_sim::agents::production::job::Harvests::new(&[], &mut Default::default()),
+        group_node: &[0],
+        group_cash: &mut wholesaler_cash,
+        liens: &mut Default::default(),
         journal: &mut journal,
+        metal_allowance: &Default::default(),
+        metal: &mut Default::default(),
+        staged: None,
     }
     .execute();
+    let output_basis = markets
+        .titled_lots()
+        .find_map(|(cell, lot)| (cell == 3).then_some(lot.basis))
+        .flatten();
     Week {
-        stock,
-        supply,
+        owned_output: markets.owned_units(3),
+        output_basis,
+        supplier_cash: cash[1],
+        owned_input: markets.owned_units(0),
+        stock: (0..5)
+            .map(|c| markets.owned_by(c, Account::Group(0)))
+            .collect(),
         cash: cash[0],
         haul: haul[0],
-        float: float[0],
+        wholesaler_cash: wholesaler_cash[0],
         journal,
     }
+}
+
+type Payment = (Account, Account, i64, TransferKind);
+
+fn payments(journal: &Journal) -> Vec<Payment> {
+    journal
+        .records()
+        .iter()
+        .map(|record| (record.payer, record.payee, record.amount, record.kind))
+        .collect()
+}
+
+fn goods_moved(journal: &Journal) -> Vec<(Account, Account, i32, i64, i64)> {
+    journal
+        .goods()
+        .iter()
+        .map(|record| {
+            (
+                record.seller,
+                record.buyer,
+                record.good,
+                record.qty,
+                record.value,
+            )
+        })
+        .collect()
 }
 
 #[test]
@@ -141,30 +227,34 @@ fn aid_buys_from_the_city_when_the_village_is_empty() {
     // Input in the village (10 at 10), the aid only in the city: 5 at 30, 4 a unit to haul.
     let w = run(10, 0, 5, 0);
     assert_eq!(vec![0, 0, 0, 0, 0], w.stock, "the city's aid was used");
-    assert_eq!(100, w.supply[3], "aided output");
+    assert_eq!(100, w.owned_output, "aided output");
     assert_eq!(20, w.haul, "5 units over a road costing 4");
-    assert_eq!(10_000 - 100 - 150 - 20 + 700, w.cash);
     assert_eq!(
-        1_000_000 + 250 - 700,
-        w.float,
-        "only the market purchase reaches the float"
+        w.output_basis,
+        Some(InventoryBasis {
+            book: 270,
+            group: Some((1, 270)),
+            tax: None
+        })
+    );
+    assert_eq!(10_000 - 100 - 150 - 20, w.cash);
+    assert_eq!(
+        1_000_000 + 250,
+        w.wholesaler_cash,
+        "only the market purchase reaches the wholesaler"
     );
     assert_eq!(
-        w.journal
-            .records()
-            .iter()
-            .map(|record| (record.payer, record.payee, record.amount, record.kind))
-            .collect::<Vec<_>>(),
+        payments(&w.journal),
         [
             (
                 Account::Facility(0),
-                Account::Float(0),
+                Account::Group(0),
                 100,
                 TransferKind::Purchase
             ),
             (
                 Account::Facility(0),
-                Account::Float(0),
+                Account::Group(0),
                 150,
                 TransferKind::Purchase
             ),
@@ -174,45 +264,119 @@ fn aid_buys_from_the_city_when_the_village_is_empty() {
                 20,
                 TransferKind::Fee
             ),
-            (
-                Account::Float(0),
-                Account::Facility(0),
-                700,
-                TransferKind::Purchase
-            ),
         ],
     );
     assert_eq!(
-        w.journal
-            .goods()
-            .iter()
-            .map(|record| (
-                record.seller,
-                record.buyer,
-                record.good,
-                record.qty,
-                record.value
-            ))
-            .collect::<Vec<_>>(),
+        goods_moved(&w.journal),
         [
-            (Account::Float(0), Account::Facility(0), 0, 10, 100),
-            (Account::Float(0), Account::Facility(0), 1, 5, 150),
-            (Account::Facility(0), Account::Float(0), 2, 100, 700),
+            (Account::Group(0), Account::Facility(0), 0, 10, 100),
+            (Account::Group(0), Account::Facility(0), 1, 5, 150),
         ],
     );
+}
 
+#[test]
+fn the_own_market_is_used_before_the_city() {
     // Own market first, the city for the rest: 3 at 20, then 2 at 30 plus the haul.
     let w = run(10, 3, 5, 0);
     assert_eq!(vec![0, 0, 3, 0, 0], w.stock);
-    assert_eq!(100, w.supply[3]);
+    assert_eq!(100, w.owned_output);
     assert_eq!(8, w.haul);
-    assert_eq!(10_000 - 100 - (3 * 20 + 2 * 30) - 8 + 700, w.cash);
+    assert_eq!(10_000 - 100 - (3 * 20 + 2 * 30) - 8, w.cash);
+}
 
+#[test]
+fn an_input_reaches_the_city_too() {
     // An input reaches the city too: 4 at 10 in the village, 6 at 15 plus 2 a unit in the city.
     let w = run(4, 5, 0, 6);
     assert_eq!(vec![0, 0, 0, 0, 0], w.stock);
     assert_eq!(12, w.haul);
-    assert_eq!(10_000 - (4 * 10 + 6 * 15) - 5 * 20 - 12 + 700, w.cash);
+    assert_eq!(10_000 - (4 * 10 + 6 * 15) - 5 * 20 - 12, w.cash);
+}
+
+#[test]
+fn input_buyers_withdraw_their_own_lots_and_pay_actual_sellers() {
+    let w = run_with_lots(
+        0,
+        0,
+        0,
+        0,
+        &[
+            (0, Account::Facility(0), 3, None),
+            (0, Account::Facility(1), 8, None),
+            (0, Account::Households(0), 4, None),
+        ],
+    );
+    assert_eq!(w.owned_input, 5);
+    assert_eq!(w.owned_output, 50);
+    assert_eq!(w.output_basis, None);
+    assert_eq!(
+        (w.cash, w.haul, w.supplier_cash, w.wholesaler_cash),
+        (9_930, 40, 30, 1_000_000)
+    );
+    let sales: Vec<_> = w
+        .journal
+        .goods()
+        .iter()
+        .map(|r| (r.seller, r.buyer, r.qty, r.value))
+        .collect();
+    assert_eq!(
+        sales,
+        [
+            (Account::Households(0), Account::Facility(0), 4, 40),
+            (Account::Facility(1), Account::Facility(0), 3, 30),
+        ]
+    );
+}
+
+#[test]
+fn production_preserves_group_cost_for_owned_and_internal_market_inputs() {
+    let w = run_with_lots(
+        0,
+        0,
+        0,
+        0,
+        &[
+            (
+                0,
+                Account::Facility(0),
+                3,
+                Some(InventoryBasis {
+                    book: 6,
+                    group: None,
+                    tax: None,
+                }),
+            ),
+            (
+                0,
+                Account::Facility(1),
+                8,
+                Some(InventoryBasis {
+                    book: 40,
+                    group: Some((1, 24)),
+                    tax: None,
+                }),
+            ),
+        ],
+    );
+    assert_eq!(w.owned_output, 50);
+    assert_eq!(
+        w.output_basis,
+        Some(InventoryBasis {
+            book: 76,
+            group: Some((1, 27)),
+            tax: None
+        })
+    );
+}
+
+#[test]
+fn full_output_cell_leaves_the_recipe_inputs_and_wallet_untouched() {
+    let w = run_with_lots(10, 5, 0, 0, &[(3, Account::Facility(1), i32::MAX, None)]);
+    assert_eq!(w.stock, [10, 5, 0, 0, 0]);
+    assert_eq!(w.cash, 10_000);
+    assert_eq!(w.owned_output, i32::MAX);
+    assert!(w.journal.goods().is_empty());
 }
 
 #[test]
@@ -221,14 +385,14 @@ fn input_reach_keeps_all_or_nothing() {
     // the facility makes its unaided half.
     let w = run(10, 1, 2, 0);
     assert_eq!(vec![0, 1, 2, 0, 0], w.stock, "no part of the aid is taken");
-    assert_eq!(50, w.supply[3], "unaided output");
+    assert_eq!(50, w.owned_output, "unaided output");
     assert_eq!(0, w.haul);
-    assert_eq!(10_000 - 100 + 350, w.cash);
+    assert_eq!(10_000 - 100, w.cash);
 
     // Input short across both (4 + 5 < 10): it buys nothing and makes nothing.
     let w = run(4, 5, 0, 5);
     assert_eq!(vec![4, 5, 0, 0, 5], w.stock);
-    assert_eq!(0, w.supply[3]);
+    assert_eq!(0, w.owned_output);
     assert_eq!(0, w.haul);
     assert_eq!(10_000, w.cash);
 }
@@ -273,7 +437,7 @@ fn aid_line_posts_a_request() {
             store.take(f, g, q);
         }
         w.get_mut::<FacilityTable>().cash[f] = 1_000_000_000;
-        w.get_mut::<MarketStore>().stock[cell] = 0;
+        common::clear_market_cell(w.get_mut::<MarketStore>(), cell);
     }
     let need = {
         let e = economics(

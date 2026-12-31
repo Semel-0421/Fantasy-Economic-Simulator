@@ -1,0 +1,6 @@
+{"id":31,"session":"7d2f0c1e-5b9a-4e3c-9f61-2a8b4c0d9e71","version":15,"ok":true,"value":{
+  "week":32,"balance":487,"node":4,
+  "journey":{"active":true,"automatic":true,"destination":9,"arrivalWeek":34,"remaining":3,"wallets":[487,0],"localContinent":0,"waitLimit":"week_spent"},
+  "settlement":null,
+  "ledger":[{"action":"wait","requestId":31,"events":[],"from":4,"at":4,"orderWeek":31,"week":32,"balance":487}]
+}}

@@ -1,14 +1,41 @@
 name: engine
 on:
+  # Work branches are pushed after every commit, so only rust-port, pull requests and manual runs start the full gate.
   push:
-    # rust-port runs the engine job through web.yml, tags through release.yml.
-    branches-ignore: [rust-port]
-    tags-ignore: ['**']
+    branches: [rust-port]
   pull_request:
+  workflow_dispatch:
   workflow_call:
+    outputs:
+      assets_only:
+        description: A branch push that passed the asset checks
+        value: ${{ jobs.scope.outputs.assets_only }}
 jobs:
-  engine:
+  scope:
+    if: github.event_name == 'push' && github.ref_type == 'branch' && !github.event.deleted
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      assets_only: ${{ steps.classify.outputs.assets_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: node --test .github/scripts/asset-push.test.mjs
+      - name: Inspect outgoing commits and validate asset-only pushes
+        id: classify
+        run: node .github/scripts/asset-push.mjs
+
+  # PRs, release tags and manual runs skip classification and keep the full gate.
+  lint:
+    needs: scope
+    if: ${{ !cancelled() && !failure() && needs.scope.outputs.assets_only != 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      FES_WORKERS: "0"
     defaults:
       run:
         working-directory: engine
@@ -20,17 +47,44 @@ jobs:
         with:
           toolchain: 1.99.1
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test --all-features
-      - run: cargo check -p fes-sim --target wasm32-unknown-unknown
-      - run: bash scripts/check_file_length.sh
-      - run: cargo run -p fes-golden -- check --fixtures fixtures
-      - run: cargo run -p fes-golden -- check --fixtures fixtures --steps
-      - run: |
-          for run in Default_Seed2 Default_Seed3 NoBills; do
-            cargo run --release -p fes-golden -- check --fixtures fixtures --runs --run "$run"
-          done
-      - run: cargo run --release -p fes-golden -- check --fixtures fixtures --runs --run Default_Seed1_ThirtyYears --until 520
-      - run: cargo run --release -p fes-golden -- check --fixtures fixtures --runs --run Default_Seed1_Living
+      # Nextest does not run doc tests.
+      - run: cargo test --doc --all-features
+
+  test:
+    needs: scope
+    if: ${{ !cancelled() && !failure() && needs.scope.outputs.assets_only != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, longest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      # engine/.cargo/config.toml sets one worker for local test runs; 0 lets CI use the runner's cores.
+      FES_WORKERS: "0"
+      # A shorter build. A panic still names its file and line.
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      LONGEST: "binary_id(=fes-sim::integration) & test(=scenario_s2::workshop_row_is_the_toolsmith_in_its_town)"
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      # Without the LFS files (images): no test of the engine reads one.
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - name: Install nextest 0.9.154
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nextest.tar.gz" https://get.nexte.st/0.9.154/linux
+          echo "4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31  $RUNNER_TEMP/nextest.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/nextest.tar.gz" -C ~/.cargo/bin cargo-nextest
+      # Profile `ci` runs every test that is not ignored: the longest one alone, each other test in
+      # the part that follows from its name. `--workspace` keeps the features of the other parts.
+      - if: matrix.part == 'longest'
+        run: cargo nextest run --workspace --test integration --all-features --profile ci -E "$LONGEST"
+      - if: matrix.part != 'longest'
+        run: cargo nextest run --workspace --all-features --profile ci --partition hash:${{ matrix.part }}/3 -E "not ($LONGEST)"

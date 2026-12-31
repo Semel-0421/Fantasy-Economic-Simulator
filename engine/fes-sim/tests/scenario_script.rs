@@ -1,7 +1,7 @@
 //! Scripted scenario events and objectives: each trigger (and its deadline fallback), each effect,
 //! the end of a scenario and a deterministic replay.
 #![cfg(feature = "scenario")]
-mod common;
+use crate::common;
 
 use common::data_dir;
 use fes_data::FileDataSource;
@@ -11,11 +11,12 @@ use fes_sim::agents::facilities::FacilityTable;
 use fes_sim::agents::licenses::LicenseTable;
 use fes_sim::agents::player::PlayerState;
 use fes_sim::agents::securities::ShareTable;
+use fes_sim::commands::journey::PlannedJourney;
 use fes_sim::commands::trade::BuyGoods;
-use fes_sim::commands::travel::{Travel, LOSS_CARGO, LOSS_NONE};
+use fes_sim::commands::travel::{LOSS_CARGO, LOSS_NONE};
 use fes_sim::economy::MarketModifierTable;
 use fes_sim::scenario::ScenarioDef;
-use fes_sim::world::NodeTable;
+use fes_sim::world::{Criterion, NodeTable};
 use fes_sim::{CommandResult, SimEventRecord as E, Simulation, SimulationBuilder};
 
 const START: &str = "aur_n1_r1_c1_v1";
@@ -24,7 +25,7 @@ const FAR: &str = "aur_n1_r1_c2";
 
 fn scenario(objectives: &str, events: &str) -> String {
     format!(
-        r#"(id: "t", title: "Test", seed: 3, start_node: "{START}", start_coins: 5000, weeks: 8,
+        r#"(id: "t", title: "Test", seed: 3, start_node: "{START}", start_coins: 500000, weeks: 8,
         objectives: [{objectives}], events: [{events}])"#
     )
 }
@@ -42,6 +43,12 @@ fn build(text: &str) -> Simulation {
 fn node(sim: &Simulation, key: &str) -> i32 {
     let nodes = sim.context().services.get::<NodeTable>();
     nodes.try_find(key).expect(key).0
+}
+
+/// Two facilities of the test world with names of their own: their rows and their keys.
+fn companies() -> [(usize, String); 2] {
+    let mut named = common::named_facilities(&build(&scenario("", ""))).into_iter();
+    std::array::from_fn(|_| named.next().expect("two facilities"))
 }
 
 /// The scenario events of the next step.
@@ -124,7 +131,7 @@ fn start_places_the_player_with_the_start_coins() {
     let sim = build(&scenario("", ""));
     let p = sim.world().get::<PlayerState>();
     assert_eq!(p.node, node(&sim, START));
-    assert_eq!(p.coins.iter().sum::<i64>(), 5000);
+    assert_eq!(p.coins.iter().sum::<i64>(), 500_000);
     assert_eq!(sim.context().seed(), 3);
 }
 
@@ -170,7 +177,7 @@ fn contract_delivery_pays_and_fires_contract_done_and_objectives() {
     let (good, key) = good_key_at_start(&mut probe);
     let objectives = r#"(id: "deliver", text: "Deliver", goal: ContractDone("c1"))"#;
     let events = format!(
-        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "{key}", quantity: 2, node: "{START}", reward: 900, deadline_week: 5, text: "Bring two")]),
+        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "{key}", quantity: 2, node: "{START}", reward: 90000, deadline_week: 5, text: "Bring two")]),
         (id: "thanks", trigger: ContractDone("c1"), fallback_week: 7, effects: [Dialog("thanks")])"#
     );
     let mut sim = build(&scenario(objectives, &events));
@@ -183,27 +190,80 @@ fn contract_delivery_pays_and_fires_contract_done_and_objectives() {
         quantity: 2,
         pay_from_deposit: false,
     }));
-    let week2 = step(&mut sim);
+    let week2 = sim.step().unwrap().events;
     assert!(week2.contains(&E::ObjectiveDone {
         objective: "deliver".into(),
         turn: sim.turn()
     }));
     let paid = week2
         .iter()
-        .any(|e| matches!(e, E::ScenarioDialog { event, coins: 900, .. } if event == "c1"));
+        .any(|e| matches!(e, E::ScenarioDialog { event, coins: 90_000, .. } if event == "c1"));
     assert!(paid);
+    let price = week2
+        .iter()
+        .find_map(|event| match event {
+            E::GoodsTraded(trade) if trade.bought && trade.good == good => Some(trade.price),
+            _ => None,
+        })
+        .unwrap();
+    let journal = &sim.world().journal;
+    let (index, sale) = journal
+        .goods()
+        .iter()
+        .enumerate()
+        .find(|(_, sale)| {
+            sale.good == good && matches!(sale.seller, fes_sim::stats::Account::Player(_))
+        })
+        .unwrap();
+    let fes_sim::stats::Account::Player(coin) = sale.seller else {
+        unreachable!()
+    };
+    assert_eq!((sale.qty, sale.value), (2, 90_000));
+    assert_eq!(
+        journal.player_sale_costs()[&index],
+        [fes_sim::stats::PlayerSaleCost {
+            units: 2,
+            valuation: Some((coin, 2 * i64::from(price)))
+        }]
+    );
     // Delivery runs before the triggers, so the event waiting on it fires the same week.
     assert_eq!(dialog_ids(&week2), vec!["c1", "thanks"]);
     assert!(sim.objectives()[0].done);
     let s = sim.statement().expect("statement");
     assert_eq!(s.revenue - s.costs.total(), s.net_profit);
-    assert!(s.revenue >= 900);
+    assert!(s.revenue >= 90_000);
+}
+
+#[test]
+fn late_or_postgame_acceptance_cannot_lock_the_buyers_cash() {
+    let offer = format!(
+        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 2, node: "{FAR}", reward: 100, deadline_week: 2, text: ""), OfferContract(id: "later", good: "grain", quantity: 2, node: "{FAR}", reward: 100, deadline_week: 10, text: "")])"#
+    );
+    let mut sim = build(&scenario("", &offer));
+    step(&mut sim);
+    step(&mut sim);
+    assert!(sim.accept_contract("c1").is_err());
+    step(&mut sim);
+    assert!(sim.scenario_contracts()[0].expired);
+    while !sim.scenario_ended() {
+        step(&mut sim);
+    }
+    let cash = sim
+        .world()
+        .get::<fes_sim::economy::HouseholdCash>()
+        .cash
+        .clone();
+    assert!(sim.accept_contract("later").is_err());
+    assert_eq!(
+        cash,
+        sim.world().get::<fes_sim::economy::HouseholdCash>().cash
+    );
 }
 
 #[test]
 fn an_accepted_contract_expires_after_its_deadline() {
     let events = format!(
-        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 2, node: "{FAR}", reward: 900, deadline_week: 2, text: "")])"#
+        r#"(id: "offer", trigger: Week(1), effects: [OfferContract(id: "c1", good: "grain", quantity: 2, node: "{FAR}", reward: 90000, deadline_week: 2, text: "")])"#
     );
     let mut sim = build(&scenario("", &events));
     sim.step().expect("step");
@@ -228,14 +288,25 @@ fn raid_run(guards: bool) -> (Vec<E>, i32, i32) {
         quantity: 2,
         pay_from_deposit: false,
     }));
-    step(&mut sim);
+    let purchase = sim
+        .step()
+        .expect("purchase step")
+        .events
+        .into_iter()
+        .find_map(|event| match event {
+            E::GoodsTraded(trade) if trade.good == good && trade.bought => Some(trade.price),
+            _ => None,
+        })
+        .expect("actual player purchase");
     let before = sim
         .world()
         .get::<CargoTable>()
         .quantity_of(PLAYER_CART, good);
     let destination = node(&sim, CITY);
-    sim.queue(Box::new(Travel {
+    sim.queue(Box::new(PlannedJourney {
         destination,
+        way: Criterion::Cost,
+        order: Criterion::ALL,
         guards,
         insurance: false,
     }));
@@ -244,6 +315,25 @@ fn raid_run(guards: bool) -> (Vec<E>, i32, i32) {
         .world()
         .get::<CargoTable>()
         .quantity_of(PLAYER_CART, good);
+    let player_losses: Vec<_> = sim
+        .world()
+        .inventory_write_offs()
+        .current
+        .iter()
+        .filter(|(key, _)| {
+            matches!(key.owner, fes_sim::stats::Account::Player(_)) && key.good == good
+        })
+        .map(|(_, row)| (row.known_units, row.legal_cost))
+        .collect();
+    if guards {
+        assert!(player_losses.is_empty());
+    } else {
+        let lost = before - after;
+        assert_eq!(
+            player_losses,
+            [(i64::from(lost), i128::from(purchase) * i128::from(lost))]
+        );
+    }
     (events, before, after)
 }
 
@@ -263,10 +353,11 @@ fn a_scripted_raid_takes_cargo_unless_guards_ride_along() {
 
 #[test]
 fn market_company_bond_and_licence_effects() {
+    let [(_, loser), (payer, dividend)] = companies();
     let events = format!(
         r#"(id: "shock", trigger: Week(1), effects: [PriceShock(node: "{CITY}", good: "grain", percent: 150, weeks: 3, text: "boom")]),
-        (id: "news", trigger: Week(1), effects: [CompanyNews(facility: 0, percent: 50, text: "loss")]),
-        (id: "div", trigger: Week(2), effects: [Dividend(facility: 1, per_share: 3, text: "paid")]),
+        (id: "news", trigger: Week(1), effects: [CompanyNews(facility: {loser}, percent: 50, text: "loss")]),
+        (id: "div", trigger: Week(2), effects: [Dividend(facility: {dividend}, per_share: 300, text: "paid")]),
         (id: "bond", trigger: Week(2), effects: [BondIssue(issuer: -1, text: "bonds")]),
         (id: "lic", trigger: Week(2), effects: [LicenceOffer(good: "grain", nation: "aur_n1", text: "licence")])"#
     );
@@ -275,15 +366,17 @@ fn market_company_bond_and_licence_effects() {
     sim.context_mut()
         .world
         .get_mut::<ShareTable>()
-        .add(1, PLAYER_HOLDER, 10);
+        .add(payer as i32, PLAYER_HOLDER, 10);
     assert_eq!(dialog_ids(&step(&mut sim)), vec!["shock", "news"]);
     assert!(sim.world().get::<MarketModifierTable>().active().len() > modifiers);
-    sim.context_mut().world.get_mut::<FacilityTable>().cash[1] = 1_000_000;
+    // Only the dividend due (10 shares x 300): a large top-up lifts the share price past the regroup
+    // ratio and the weekly bonus issue multiplies the player's shares before the dividend.
+    sim.context_mut().world.get_mut::<FacilityTable>().cash[payer] += 3_000;
     let week2 = step(&mut sim);
     assert_eq!(dialog_ids(&week2), vec!["div", "bond", "lic"]);
     assert!(week2
         .iter()
-        .any(|e| matches!(e, E::ScenarioDialog { event, coins: 30, .. } if event == "div")));
+        .any(|e| matches!(e, E::ScenarioDialog { event, coins: 3_000, .. } if event == "div")));
     let nation = node(&sim, "aur_n1");
     let licences = sim.world().get::<LicenseTable>();
     assert!(licences.is_valid(0, nation, sim.turn()));
@@ -292,7 +385,7 @@ fn market_company_bond_and_licence_effects() {
 #[test]
 fn the_scenario_ends_at_its_last_week() {
     let mut sim = build(&scenario(
-        r#"(id: "rich", text: "Profit", goal: NetProfit(1000000))"#,
+        r#"(id: "rich", text: "Profit", goal: NetProfit(100000000))"#,
         "",
     ));
     for _ in 0..7 {
@@ -343,13 +436,16 @@ fn the_readme_example_parses_and_builds() {
 
 #[test]
 fn company_orders_and_a_coupon_move_money_without_making_any() {
-    let events = r#"(id: "orders", trigger: Week(1), effects: [CompanyOrders(facility: 1, coins: 4000, text: "orders")]),
-        (id: "coupon", trigger: Week(1), effects: [Coupon(issuer: -1, percent: 8, text: "coupon")])"#;
-    let mut sim = build(&scenario("", events));
-    let cash = sim.world().get::<FacilityTable>().cash[1];
+    let [(row, key), _] = companies();
+    let events = format!(
+        r#"(id: "orders", trigger: Week(1), effects: [CompanyOrders(facility: {key}, coins: 400000, text: "orders")]),
+        (id: "coupon", trigger: Week(1), effects: [Coupon(issuer: -1, percent: 8, text: "coupon")])"#
+    );
+    let mut sim = build(&scenario("", &events));
+    let cash = sim.world().get::<FacilityTable>().cash[row];
     let week1 = step(&mut sim);
     assert_eq!(dialog_ids(&week1), vec!["orders", "coupon"]);
-    assert!(sim.world().get::<FacilityTable>().cash[1] >= cash + 4000 - 1000);
+    assert!(sim.world().get::<FacilityTable>().cash[row] >= cash + 400_000 - 100_000);
     assert!(week1
         .iter()
         .any(|e| matches!(e, E::ScenarioDialog { event, coins: 0, .. } if event == "coupon")));
@@ -406,4 +502,59 @@ fn scenario_unknown_key_names_it() {
         );
     }
     assert_eq!(build_error("", "", ""), None, "a plain scenario builds");
+}
+
+/// A company is found by its place, kind and level. None, or more than one, fails the build with a
+/// message that names it.
+#[test]
+fn a_company_is_named_by_what_it_is() {
+    let sim = build(&scenario("", ""));
+    let table = sim.world().get::<FacilityTable>();
+    let [(row, key), _] = companies();
+    let level = table.level[row];
+    let named = |level: i32| key.replace(')', &format!(", level: {level})"));
+    let twin = (0..table.count()).find_map(|a| {
+        let of = |f: usize| (table.node[f], table.def_index[f]);
+        let twins = |&b: &usize| of(a) == of(b) && table.level[a] > 0 && table.level[b] > 0;
+        (a + 1..table.count()).find(twins)
+    });
+    let twin = twin.expect("two facilities of a kind in one place");
+    let place = |node: i32| sim.context().services.get::<NodeTable>().key_of(node);
+    let kind = |f: usize| {
+        let index = table.def_index[f] as usize;
+        sim.context().services.database.facilities[index]
+            .key
+            .clone()
+    };
+    let both = format!(
+        r#"(node: "{}", kind: "{}")"#,
+        place(table.node[twin]),
+        kind(twin)
+    );
+    let none = format!("There is no facility '{}' at", kind(row));
+    let cases = [
+        (key.clone(), None),
+        (named(level), None),
+        (named(level + 7), Some(none.as_str())),
+        (both, Some("facilities are '")),
+        (
+            format!(r#"(node: "{CITY}", kind: "no_such")"#),
+            Some("no_such"),
+        ),
+        (
+            r#"(node: "nowhere", kind: "farm")"#.to_owned(),
+            Some("nowhere"),
+        ),
+    ];
+    for (key, wanted) in cases {
+        let events = format!(
+            r#"(id: "d", trigger: Week(1), effects: [Dividend(facility: {key}, per_share: 1, text: "")])"#
+        );
+        let error = build_error("", &events, "");
+        let said = |text: &str| error.as_deref().is_some_and(|e| e.contains(text));
+        assert!(
+            wanted.map_or(error.is_none(), said),
+            "{key}: {error:?}, not {wanted:?}"
+        );
+    }
 }

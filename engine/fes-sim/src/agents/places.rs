@@ -1,10 +1,10 @@
 //! Where the states and groups may build, and nation-wide price sums (C# `FacilityPlaces`,
-//! `NationMarkets`, `DevelopmentState.LandProjectsAt`, `TravelCosts.FindRoute`/`IsWater`).
+//! `NationMarkets`, `DevelopmentState.LandProjectsAt`).
 use super::development::DevelopmentState;
 use super::groups::{GroupTable, KIND_STATE_ENTERPRISE};
 use crate::economy::MarketStore;
-use crate::world::{NodeTable, RouteTable};
-use fes_core::{RouteTerrain, WorldLevel};
+use crate::world::NodeTable;
+use fes_core::WorldLevel;
 use fes_data::defs::FacilityDef;
 
 /// C# `StateProjectKind`.
@@ -14,6 +14,10 @@ pub mod project_kind {
     pub const HARBOR: u8 = 2;
     pub const HIGHWAY: u8 = 3;
     pub const ROAD: u8 = 4;
+    pub const TEMPLE: u8 = 5;
+    pub const WALL: u8 = 6;
+    pub const CHECKPOINT: u8 = 7;
+    pub const COUNT: usize = 8;
 }
 
 /// Whether anything can be built at a node: a class has no land of its own (DEC-105).
@@ -47,7 +51,7 @@ pub fn add_prices(
     for &node in nodes {
         if let Some(cell) = markets.try_find_cell(node as usize, good) {
             *price += i64::from(markets.price[cell]);
-            *anchor += i64::from(markets.good_base_price[good as usize]);
+            *anchor += i64::from(markets.good_usual_price[good as usize]);
         }
     }
 }
@@ -62,20 +66,6 @@ impl DevelopmentState {
             })
             .count() as i32
     }
-}
-
-/// C# `TravelCosts.FindRoute`.
-pub fn find_route(routes: &RouteTable, from: i32, to: i32) -> i32 {
-    let start = routes.out_start[from as usize];
-    (start..start + routes.out_count[from as usize])
-        .map(|k| routes.route_index[k as usize])
-        .find(|&r| routes.to[r as usize] == to)
-        .unwrap_or(-1)
-}
-
-/// C# `TravelCosts.IsWater`.
-pub fn is_water(routes: &RouteTable, route: usize) -> bool {
-    RouteTerrain::from_u8(routes.terrain[route]).is_some_and(|t| t.is_water())
 }
 
 /// C# `GroupDirectory.StateEnterpriseOf`: the last state enterprise row at the nation node, or -1.

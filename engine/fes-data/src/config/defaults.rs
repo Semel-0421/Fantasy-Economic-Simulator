@@ -59,11 +59,11 @@ fn part0(c: &mut SimulationConfig) {
     ];
     c.default_population = [20000, 10000, 4000, 2000, 500];
     c.default_income_per_head = [
-        Fx::from_permille(300),
-        Fx::from_permille(300),
-        Fx::from_permille(300),
-        Fx::from_permille(500),
-        Fx::from_permille(2000),
+        Fx::from_permille(30_000),
+        Fx::from_permille(30_000),
+        Fx::from_permille(30_000),
+        Fx::from_permille(50_000),
+        Fx::from_permille(200_000),
     ];
     c.population_base_growth = Fx::from_permille(8);
     c.population_growth_response = Fx::from_permille(40);
@@ -111,6 +111,13 @@ fn part2(c: &mut SimulationConfig) {
     c.state_public_wage_share = Fx::ZERO;
     c.facility_max_level = 5;
     c.facility_unaided_output = Fx::from_permille(700);
+    c.facility_aided_grade_up = Fx::from_permille(200);
+    c.aid_habit_calculating = Fx::from_permille(500);
+    c.aid_habit_customary = Fx::from_permille(300);
+    c.aid_habit_frugal = Fx::from_permille(200);
+    c.aid_subsidy_share = Fx::from_permille(500);
+    c.aid_policy_years = 3;
+    c.aid_mandate_price_permille = 1200;
     c.investment_payback_years = 0;
     c.investment_max_per_node = 24;
     c.investment_projects_per_node = 2;
@@ -135,12 +142,14 @@ fn part3(c: &mut SimulationConfig) {
     c.labor_long_run_response = Fx::from_permille(125);
     c.labor_merchant_wage = Fx::from_permille(100);
     c.labor_merchant_buffer = Fx::from_permille(1000);
+    c.labor_weekly_wage = 200; // U-6 provisional wage pending later rebalancing.
+    c.labor_forced_dismissal_weeks = 13;
     c.tax_household = Fx::from_permille(100);
     c.tax_company = Fx::from_permille(100);
     c.defense_share = Fx::from_permille(50);
     c.defense_maintenance = Fx::from_permille(200);
     c.defense_interval_weeks = 4;
-    c.defense_safety_cost_per_route = 15_000;
+    c.defense_safety_cost_per_route = 1_500_000;
     c.defense_max_safety = Fx::from_permille(600);
     c.subsidy_share = Fx::from_permille(300);
     c.subsidy_rate = Fx::from_permille(200);
@@ -154,10 +163,10 @@ fn part4(c: &mut SimulationConfig) {
     c.state_project_weeks = 16;
     c.state_trade_score = 100;
     c.state_road_score = 120;
-    c.state_farmland_cost = 5_000;
-    c.state_mine_cost = 8_000;
-    c.state_harbor_cost = 10_000;
-    c.state_highway_cost_per_turn = 1_000;
+    c.state_farmland_cost = 500_000;
+    c.state_mine_cost = 800_000;
+    c.state_harbor_cost = 1_000_000;
+    c.state_highway_cost_per_turn = 100_000;
     c.state_land_bonus = Fx::from_permille(100);
     c.state_land_max = 5;
     c.state_harbor_bonus = Fx::from_permille(100);
@@ -165,12 +174,13 @@ fn part4(c: &mut SimulationConfig) {
     c.state_highway_bonus = Fx::from_permille(200);
     c.state_facility_levy = Fx::from_permille(500);
     c.policy_step = Fx::from_permille(100);
+    c.policy_company_tax_step_permille = 0;
     c.policy_max_steps = 5;
     c.policy_move_threshold = Fx::from_permille(100);
     c.policy_resistance = Fx::ONE;
     c.influence_asset_weight = Fx::ONE;
     c.influence_lobby_weight = Fx::from_int(3);
-    c.influence_per_job = 50;
+    c.influence_per_job = 5000;
 }
 
 fn part5(c: &mut SimulationConfig) {
@@ -178,9 +188,8 @@ fn part5(c: &mut SimulationConfig) {
     c.jobs_per_merchant_group = 10;
     c.npc_lobby_share = Fx::from_permille(50);
     c.policy_loss_tilt = Fx::from_int(2);
-    c.inflation_opposition = Fx::from_permille(100);
     c.merchants_per_node = [50, 50, 30, 10, 3];
-    c.merchant_class_cash = [9500, 1800, 100];
+    c.merchant_class_cash = [950_000, 180_000, 10_000];
     c.merchant_class_share_permille = [100, 300, 400];
     c.merchant_vehicle_capacity = [Fx::ONE, Fx::ONE, Fx::ONE];
     c.merchant_class_vehicle = [0, 0, 0, 0];
@@ -206,6 +215,12 @@ fn part6(c: &mut SimulationConfig) {
     c.contract_base_discount = Fx::from_permille(50);
     c.contract_discount_per_unit = Fx::from_permille(1);
     c.contract_max_discount = Fx::from_permille(250);
+    c.carriage_allowance_permille = 50;
+    c.carriage_replacement_weeks = 4;
+    c.carriage_weekly_penalty_permille = 15;
+    c.carriage_deadline_margin_weeks = 1;
+    c.agency_contract_weeks = 12;
+    c.agency_penalty_permille = 200;
     c.strategic_subsidy_share = Fx::ZERO;
     c.merchant_join_share = Fx::ZERO;
     c.merchant_member_fee = Fx::from_permille(50);
@@ -230,7 +245,6 @@ fn part7(c: &mut SimulationConfig) {
     c.hedge_floor = Fx::from_permille(850);
     c.hedge_fee = Fx::ZERO;
     c.hedge_fall = Fx::from_permille(150);
-    c.hedge_fall_chance = Fx::from_permille(300);
     c.hedge_bank_share = Fx::from_permille(100);
     c.order_expiry_weeks = 52;
     c.forecast_enabled = false;
@@ -245,34 +259,36 @@ fn part7(c: &mut SimulationConfig) {
 
 fn part8(c: &mut SimulationConfig) {
     c.merchant_max_size = [3200, 3200, 1600, 800, 300];
-    c.merchant_upkeep = [50, 40, 30, 20, 10];
+    c.merchant_upkeep = [5000, 4000, 3000, 2000, 1000];
     c.merchant_bankrupt_weeks = 5;
     c.merchant_reserve_upkeep_weeks = 2;
     c.merchant_sell_to_households = true;
     c.merchant_flow_share = Fx::from_permille(500);
     c.production_variance_permille = 100;
-    c.facility_start_cash = [500, 2000, 1000];
+    c.facility_start_cash = [50_000, 200_000, 100_000];
     c.specialty_output_multiplier = Fx::from_permille(1250);
     c.specialty_grade_up_chance = Fx::from_permille(200);
     c.specialty_price_multiplier = Fx::from_permille(800);
-    c.terrain_extra_turns = [0, 1, 0, 0];
+    c.terrain_extra_turns = [0, 1, 0, 0, 0];
     c.terrain_cost_multiplier = [
         Fx::ONE,
         Fx::from_permille(1500),
         Fx::from_permille(1200),
         Fx::from_permille(1500),
+        Fx::ONE,
     ];
     c.terrain_danger = [
         Fx::from_permille(50),
         Fx::from_permille(100),
         Fx::from_permille(60),
         Fx::from_permille(80),
+        Fx::from_permille(200),
     ];
     c.region_danger = Fx::ONE;
-    c.danger_value_scale = 2000;
+    c.danger_value_scale = 200_000;
     c.encounter_cash_loss = Fx::from_permille(300);
     c.encounter_cargo_loss = Fx::from_permille(300);
-    c.guard_base_cost = 10;
+    c.guard_base_cost = 1000;
 }
 
 fn part9(c: &mut SimulationConfig) {
@@ -280,21 +296,25 @@ fn part9(c: &mut SimulationConfig) {
     c.guard_reduction = Fx::from_permille(700);
     c.insurance_premium = Fx::from_permille(30);
     c.insurance_refund = Fx::from_permille(800);
-    c.passage_base_fee = 20;
-    c.passage_per_unit = 2;
-    c.ship_price = 5000;
+    c.passage_base_fee = 2000;
+    c.passage_per_unit = 200;
+    c.ship_price = 500_000;
     c.ship_max_weight = 3000;
     c.ship_max_size = 2400;
     c.ship_resale_share = Fx::from_permille(700);
     c.road_cost_reduction = Fx::from_permille(400);
     c.road_danger_reduction = Fx::from_permille(500);
-    c.road_upkeep = 5;
+    c.road_upkeep = 500;
     c.road_decay_permille = 5;
-    c.road_build_cost_per_turn = 300;
+    c.road_build_cost_per_turn = 30_000;
     c.road_build_weeks = 8;
-    c.group_start_cash = [20000, 2000, 50000, 1000];
+    c.group_start_cash = [2_000_000, 200_000, 5_000_000, 100_000];
     c.companies_per_nation = 2;
-    c.guild_fee = 200;
+    c.relocation_fixed_cost = 5000;
+    c.relocation_minimum_weeks = 4;
+    c.relocation_band_max_rows = [1, 4];
+    c.relocation_weekly_caps = [150_000, 300_000, 600_000];
+    c.guild_fee = 20_000;
     c.guild_insurance_discount = Fx::from_permille(300);
 }
 
@@ -303,7 +323,6 @@ fn part10(c: &mut SimulationConfig) {
     c.guild_hall_max_weight = 1000;
     c.guild_hall_max_size = 800;
     c.bank_initial_reserve_share = Fx::from_permille(100);
-    c.deposit_interest_per_year = Fx::from_permille(20);
     c.exchange_fee = Fx::from_permille(30);
     c.loan_interest_per_year = Fx::from_permille(100);
     c.loan_term_weeks = 52;
@@ -313,12 +332,15 @@ fn part10(c: &mut SimulationConfig) {
     c.margin_call_weeks = 2;
     c.auction_weeks = 2;
     c.auction_reserve_share = Fx::from_permille(800);
-    c.facility_value = [3000, 8000, 5000];
+    c.auction_cut_weeks = 4;
+    c.auction_cut_permille = 100;
+    c.auction_floor_permille = 300;
+    c.facility_value = [300_000, 800_000, 500_000];
     c.facility_repurpose_share = Fx::from_permille(500);
     c.land_plots = [10, 10, 10, 40, 12];
     c.facility_shares = 100;
-    c.facility_max_listed_shares = 49;
-    c.land_value = [2000, 2000, 2000, 1500, 500];
+    c.facility_max_outside_permille = 490;
+    c.land_value = [200_000, 200_000, 200_000, 150_000, 50_000];
 }
 
 fn part11(c: &mut SimulationConfig) {
@@ -333,8 +355,6 @@ fn part11(c: &mut SimulationConfig) {
     c.finance_history_quarters = 20;
     c.financial_event_chance_permille = 20;
     c.financial_event_end_reserve_ratio = Fx::from_permille(500);
-    c.bank_run_drain = Fx::from_permille(200);
-    c.bank_run_withdraw_share = Fx::from_permille(100);
     c.market_credit_share = Fx::from_permille(5);
     c.market_credit_weight = Fx::from_permille(250);
     c.market_momentum = Fx::from_permille(900);
@@ -347,7 +367,6 @@ fn part11(c: &mut SimulationConfig) {
 fn part12(c: &mut SimulationConfig) {
     c.market_idle_weight = Fx::from_permille(400);
     c.market_property_idle_weight = Fx::from_permille(20);
-    c.market_venture_idle_weight = Fx::from_permille(30);
     c.market_repay_share = Fx::from_permille(200);
     c.market_crunch_share = Fx::from_permille(100);
     c.market_heated_premium = Fx::from_permille(1500);
@@ -356,13 +375,13 @@ fn part12(c: &mut SimulationConfig) {
     c.market_burst_drop = Fx::from_permille(300);
     c.ventures_per_continent = 3;
     c.venture_shares = 100;
-    c.venture_capital = 20000;
+    c.venture_capital = 2_000_000;
     c.venture_voyage_weeks = 26;
     c.venture_loss_permille = 100;
     c.venture_min_margin = Fx::from_permille(200);
     c.venture_value_years = 2;
-    c.short_licence_fee = 1000;
-    c.short_licence_deposit = 5000;
+    c.short_licence_fee = 100_000;
+    c.short_licence_deposit = 500_000;
     c.short_licence_weeks = 52;
     c.short_open_share = Fx::from_permille(1500);
 }
@@ -371,23 +390,23 @@ fn part13(c: &mut SimulationConfig) {
     c.short_call_share = Fx::from_permille(1300);
     c.short_fee = Fx::from_permille(50);
     c.short_max_lent_shares = 20;
+    c.fund_short_permille = 50;
     c.state_max_per_node = 24;
     c.land_rent_ppm = 30;
     c.land_rent_years = 10;
     c.crunch_lifts_rates = true;
     c.group_list_premium = Fx::from_permille(1300);
     c.group_buyback_premium = Fx::from_permille(800);
-    c.bank_run_cover = Fx::ZERO;
     c.rate_spike_multiplier = Fx::from_int(2);
     c.license_price_multiplier = Fx::from_int(20);
     c.licensed_merchant_permille = 200;
     c.international_merchant_permille = 500;
     c.intercontinental_merchant_permille = 500;
-    c.international_license_price = 300;
-    c.intercontinental_license_price = 1500;
+    c.international_license_price = 30_000;
+    c.intercontinental_license_price = 150_000;
     c.toll_rate = Fx::from_permille(30);
     c.toll_specialty_surcharge = Fx::from_permille(70);
-    c.facility_upkeep = [50, 100, 50];
+    c.facility_upkeep = [5000, 10_000, 5000];
 }
 
 fn part14(c: &mut SimulationConfig) {
@@ -427,6 +446,7 @@ fn part15(c: &mut SimulationConfig) {
     c.state_bond_interest = Fx::from_permille(40);
     c.state_bond_weeks = 1040;
     c.company_debt_share = Fx::ZERO;
+    c.limited_debt_share = Fx::ZERO;
     c.company_bond_interest = Fx::from_permille(70);
     c.company_bond_weeks = 520;
     c.company_default_weeks = 26;
@@ -455,24 +475,35 @@ fn part16(c: &mut SimulationConfig) {
     c.price_max_step = Fx::from_permille(150);
     c.price_anchor_rate = Fx::from_permille(20);
     c.stock_pressure = Fx::from_permille(250);
-    c.min_price = 1;
-    c.mint_rate_per_year = Fx::from_permille(30);
-    c.initial_gold_reserve = 1_000_000;
-    c.initial_silver_reserve = 10_000_000;
-    c.initial_coin_supply = 5_000_000;
-    c.coins_per_gold_unit = 10;
+    c.min_price = 100;
+    c.initial_coin_supply = 500_000_000;
+    c.currency_k_permille = 30;
+    c.coins_per_solith = 10_000;
+    c.coins_per_argen = 8000;
 }
 
 fn part17(c: &mut SimulationConfig) {
-    c.coins_per_silver_unit = 1;
-    c.currency_endowment_spread_permille = 300;
+    c.mint_bullion_years_permille = 1500;
+    c.mint_preempt_permille = 800;
+    c.treasure.melt_permille = 900;
+    c.treasure.noble_permille = 100;
+    c.treasure.crown_permille = 50;
+    c.treasure.noble_keep_weeks = 8;
+    c.mint_wallet_floor_permille = 500;
+    c.mint_market_bid_permille = 950;
+    c.mining_right_fee_permille = 100;
+    c.mining_right_years = 5;
+    c.mining_quota_step_permille = 100;
+    c.mining_quota_low_permille = 800;
+    c.mining_quota_min_permille = 300;
+    c.currency_standard_fineness_permille = 1000;
     c.guidance_decay_per_turn = Fx::from_permille(10);
     c.guidance_weight_buy_facility = Fx::ONE;
     c.guidance_weight_found_company = Fx::from_int(5);
     c.guidance_weight_buy_license = Fx::from_int(2);
     c.lod_focus_level = WorldLevel::Region;
     c.player_start_node = String::new();
-    c.player_start_cash = 500;
+    c.player_start_cash = 50_000;
     c.cart_max_weight = 400;
     c.cart_max_size = 300;
     c.warehouse_max_weight = 2000;
@@ -507,8 +538,13 @@ impl SimulationConfig {
         c.request_store_weeks = 4;
         c.request_store_cap_weeks = 8;
         c.request_start_store_weeks = 4;
-        c.market_decay_permille = 0;
-        c.market_decay_cover_weeks = 8;
+        c.households_fresh_premium_permille = 1500;
+        c.seasons_harvest_year_lead_weeks = 10;
+        c.seasons_forecast_lead_weeks = 8;
+        c.seasons_drought_permille = 880;
+        c.seasons_bumper_permille = 1130;
+        c.seasons_keep_spoil_permille = 5;
+        c.seasons_min_offer_weeks = 4;
         c.request_reach_turns = 4;
         c.request_deadline_weeks = 8;
         c.request_start_premium_permille = 100;
@@ -526,6 +562,82 @@ impl SimulationConfig {
         c.start_balance_spread_permille = 250;
         c.start_history_events_min = 2;
         c.start_history_events_max = 4;
+        private_banks(&mut c);
+        credibility(&mut c);
+        c.fiscal.expect_keep_permille = 500;
+        c.fiscal.pledge_permille = 250;
+        c.merchant_exits = super::MerchantExits::DEFAULT;
+        c.statutory_shares = super::StatutoryShares::DEFAULT;
+        super::trail::defaults(&mut c);
+        super::road::defaults(&mut c);
+        super::journey::defaults(&mut c);
+        super::tiles::defaults(&mut c);
         c
     }
+}
+
+/// Plan 4c, all [Draft].
+fn credibility(c: &mut SimulationConfig) {
+    let k = &mut c.credibility;
+    k.rise_permille = 20;
+    k.fall_permille = 200;
+    k.bonus_step_permille = 5;
+    k.bond_spread_permille = 100;
+    k.debase_fall_permille = 200;
+    k.coin_floor_permille = 400;
+    k.standard_min_share_permille = 50;
+    k.standard_margin_permille = 50;
+    k.custody_full_yield_permille = 80;
+    k.custody_flight_permille = 250;
+    k.custody_spread_relief_permille = 500;
+    let e = &mut c.emergency;
+    e.chance_permille = 50;
+    e.years = 3;
+    e.cost_permille = 300;
+    e.bullion_sale_permille = 100;
+    let d = &mut c.debasement;
+    d.step_permille = 100;
+    d.min_fineness_permille = 400;
+    d.deficit_years = 2;
+    d.emergency_debt_permille = 500;
+    d.deep_deficit_permille = 500;
+    d.remint_first_permille = 500;
+    d.remint_share_permille = 200;
+    let h = &mut c.hoard;
+    h.household_permille = 500;
+    h.release_years = 2;
+    h.fee_permille = 10;
+    h.bank_share_permille = 100;
+    h.risk_permille = 100;
+    h.risk_debt_permille = 800;
+    let r = &mut c.recoin;
+    r.sound_years = 2;
+    r.min_cover_permille = 250;
+    r.restored_permille = 700;
+}
+
+fn private_banks(c: &mut SimulationConfig) {
+    c.bank_private_start_capital_permille = 100;
+    c.bank_term_weeks = vec![26, 52, 104];
+    c.bank_term_safety_weeks = -1;
+    c.bank_min_capital_permille = 100;
+    c.bank_term_margin_permille = 200;
+    c.bank_policy_loan_share_permille = 500;
+    c.bank_invest_share_permille = 20;
+    c.bank_liquidity_floor_permille = 500;
+    c.bank_fund_fee_permille = 10;
+    c.bank_dividend_permille = 500;
+    c.bank_shares = 10_000;
+    c.bank_buyback_above_permille = 1500;
+    c.bank_buyback_permille = 200;
+    c.bank_resolution_weeks = 13;
+    c.bills_guarantee_fee_min_permille = 10;
+    c.bills_guarantee_fee_max_permille = 50;
+    c.bills_guarantee_required_face = 100_000;
+    c.share_regroup_ratio = 10;
+    c.share_buyback_cash_permille = 2000;
+    c.share_buyback_permille = 500;
+    c.post_postage_per_1000_people = 200;
+    c.post_postage_per_unit = 100;
+    c.post_order_fee_permille = 10;
 }

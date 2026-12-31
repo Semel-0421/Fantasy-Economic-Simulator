@@ -1,0 +1,568 @@
+# M3 step 2.2: test amounts moved, old → new
+
+By file and test function; the reasons for what is not plain ×100 are in `step-2-2-silver.md`, section 12.
+
+- `engine/fes-core/tests/fx_vectors.rs`
+  - `the_clamped_product_is_exact_where_the_raw_one_saturates`: new
+- `engine/fes-data/tests/config.rs`
+  - `relocation_settings_match_r82_in_code_and_shipped_data`: 50 → 5_000, 1500 → 150_000, 3000 → 300_000, 6000 → 600_000
+  - `restated_default_hashes_like_the_default`: 1 → 100
+- `engine/fes-data/tests/config_trail.rs`
+  - `defaults_match_the_spec`: 1 → 100, 2 → 200, 4 → 400
+- `engine/fes-sim/src/agents/bank_npc.rs`
+  - `seat_shipper_dealer_and_row`: 1_000 → 100_000, 1_000_000 → 100_000_000, 20 → 2_000
+  - `stock_shipper_and_own_lots`: 55 → 5_500, 20 → 2_000
+  - `overdue_vehicle_excludes_shipper_title_from_collateral_inventory_and_seizure`: 40 → 4_000, 55 → 5_500, 200 → 20_000, 38 → 3_800, 162 → 16_200
+- `engine/fes-sim/src/agents/bank_statistics_tests.rs`
+  - `seed_foreign_collateral`: 1_000_000 → 100_000_000, 20 → 2_000, 7 → 700, 19 → 1_900
+  - `assert_cargo_sale_costs`: 7 → 700
+  - `seed_merchant_cargo`: 30 → 3_000
+  - `assert_dealer_holds_released_lot`: 20 → 2_000
+  - `merchant_foreclosure_counts_funded_unload_and_releases_its_basis`: 19 → 1_900, 1_000_000 → 100_000_000, 20 → 2_000
+- `engine/fes-sim/src/agents/contract_system_tests.rs`
+  - `add_carriers`: 1_000_000 → 100_000_000, 1_000 → 100_000
+  - `signing_world`: 1_000_000 → 100_000_000
+  - `raid_losses_leave_transit_and_rejoin_the_tender_once`: 1_000 → 100_000, 1_000_000 → 100_000_000
+  - `a_grain_contract_leaves_the_stock_until_the_next_harvest`: 1 → 100, 100 → 10_000
+- `engine/fes-sim/src/agents/facilities/remote_sale_tests.rs`
+  - `opening_hire_waits_for_titled_output_and_unfilled_work_expires_after_reload`: 50_000 → 5_000_000
+  - `fund_opening_sale`: 1 → 100
+  - `quarterly_facility_sales_registered`: 2_000 → 200_000
+  - `from_sim`: 1 → 100, 1_000_000 → 100_000_000
+  - `add_row`: 100 → 10_000
+  - `sell_locally`: 1 → 100
+  - `quarterly_facility_sale_freight_changes_the_winning_destination`: 100_000 → 10_000_000, 1_800 → 180_000, 8_000 → 800_000
+  - `stock_remote_lot`: 17 → 1_700
+  - `assert_shelf_lot_survives_reload`: 17 → 1_700
+  - `check_contract_pays_and_receives_in_its_own_account`: 100_000 → 10_000_000
+  - `quarterly_facility_sale_can_sell_the_exact_lot_to_a_trading_company`: 100_000 → 10_000_000, 150 → 15_000
+  - `check_agency_keeps_external_freight`: ['1_000_000', '2_000'] → ['100_000_000'] (rewritten)
+  - `quarterly_facility_sale_uses_an_employee_or_hires_before_finance`: 50_000 → 5_000_000
+  - `quarterly_facility_sale_keeps_hire_when_households_buy_the_load`: 50_000 → 5_000_000
+  - `first_playable_quarter`: 50_000 → 5_000_000, 100 → 10_000
+  - `facility_hire_is_replayed_before_commands_in_both_modes`: 50_000 → 5_000_000
+- `engine/fes-sim/src/agents/intermediation/agency/transport_tests.rs`
+  - `live_quote_accepts_and_delivers_to_the_forecast_market_in_both_modes`: 1_000_000 → 100_000_000, 10 → 1_000, 200 → 20_000
+- `engine/fes-sim/src/agents/intermediation/partnership/property_tests.rs`
+  - `worth`: ['0'] → [] (rewritten)
+- `engine/fes-sim/src/agents/intermediation/partnership/rig.rs`
+  - `dealer`: ['1'] → [] (rewritten)
+- `engine/fes-sim/src/agents/intermediation/relocation/tests/decision.rs`
+  - `(constants)`: 50 → 5_000, 500 → 50_000
+  - `decision_fixture`: 100_000 → 10_000_000, 1_000_000 → 100_000_000
+  - `offer_trade`: 1 → 100, 100_000 → 10_000_000
+  - `destination_trade`: 100 → 10_000
+  - `chooses_the_highest_positive_gain_then_the_lowest_destination_id`: 1_000 → 100_000, 100 → 10_000
+  - `twice_the_reserve_target_is_inclusive_at_decision_and_review`: 32 → 3_200
+  - `each_encumbrance_keeps_its_row_home_in_the_old_currency`: 5 → 500
+  - `quarter_review_cancels_when_staying_wins_and_ignores_the_paid_cost`: 1_000 → 100_000, 100 → 10_000
+  - `assert_completes_after_en_route`: 20 → 2_000
+  - `run_to_completion`: 20 → 2_000
+- `engine/fes-sim/src/agents/labor_market/levy_tests.rs`
+  - `(constants)`: 300 → 30_000
+  - `the_levy_takes_a_part_of_the_own_capital`: 500 → 50_000, 100 → 10_000, 400 → 40_000, 390 → 39_000, 490 → 49_000, 10 → 1_000
+  - `no_levy_after_a_loss`: 300 → 30_000, 100 → 10_000, 400 → 40_000, 200 → 20_000
+  - `the_companys_capital_is_not_levied`: 900 → 90_000, 700 → 70_000, 200 → 20_000
+  - `a_direct_hire_pays_no_levy`: 500 → 50_000, 20 → 2_000
+  - `creditors_come_before_the_levy`: 350 → 35_000, 100 → 10_000, 250 → 25_000
+  - `the_levy_is_in_the_weeks_statistics`: 500 → 50_000, 100 → 10_000, 400 → 40_000, 10 → 1_000
+- `engine/fes-sim/src/agents/merchants/exits/dormancy/tests.rs`
+  - `a_group_abroad_pays_the_start_through_the_exchange`: 100_000 → 10_000_000
+- `engine/fes-sim/src/agents/merchants/exits/own_debts/tests.rs`
+  - `a_debt_paid_in_parts_is_paid_once`: [] → [] (rewritten)
+- `engine/fes-sim/src/agents/merchants/system/carriage_delivery_tests.rs`
+  - `raid_replacement_rig`: 1_000 → 100_000
+- `engine/fes-sim/src/agents/merchants/system/carriage_tests.rs`
+  - `assert_close`: 1 → 100
+  - `owes_upkeep`: 100 → 10_000
+  - `a_funded_dealer_buys_residual_cargo_from_the_old_merchant`: 9 → 900, 100 → 10_000, 8 → 800, 10 → 1_000, 5 → 500, 108 → 10_800
+- `engine/fes-sim/src/agents/merchants/system/custody_transit_tests.rs`
+  - `bankrupt_carrier_returns_client_stock_without_recapitalization`: 10_000 → 1_000_000
+  - `build_with`: 10_000 → 1_000_000, 1_000 → 100_000
+- `engine/fes-sim/src/agents/merchants/system/detailed_freight_tests.rs`
+  - `only_dispatched_cargo_contributes_to_freight_when_unloaded`: 100_000 → 10_000_000, 10 → 1_000
+  - `with_raid_job`: 100_000 → 10_000_000
+  - `insured_group_cargo_pays_the_owner_and_never_the_customer`: 1_000 → 100_000, 600 → 60_000
+  - `hired_row_gets_p7_funds_for_premium_and_guards_and_employer_receives_claim`: 5 → 500, 1_000 → 100_000, 600 → 60_000
+  - `a_foreign_owner_group_funds_and_receives_through_the_turn_budget`: 1_000_000 → 100_000_000, 1_000 → 100_000, 600 → 60_000
+  - `an_unaffordable_premium_leaves_the_group_and_reserves_untouched`: 500 → 50_000, 5 → 500
+  - `guards_weigh_own_cargo_and_pay_on_the_whole_load`: 1000 → 100_000
+  - `price_fall_cover_is_priced_on_own_cargo`: 600 → 60_000
+- `engine/fes-sim/src/agents/merchants/system/trail_search_tests.rs`
+  - `lay_random_ways`: ['5'] → ['100', '500'] (rewritten)
+  - `first_village_good`: new
+  - `places_with`: new
+  - `lay_trails`: new
+  - `stock_markets`: 1 → 100, 120 → 12_000
+  - `with_random_buyers`: ['4', '4_000', '5_000'] → ['400_000', '500_000'] (rewritten)
+  - `free_reach`: new
+  - `with_three_hops_a_buyer_two_trails_past_the_next_place_draws_the_load`: ['10', '100', '1_000_000', '5_000'] → ['100_000_000', '10_000', '500_000'] (rewritten)
+  - `a_dear_load_is_worth_its_whole_margin`: new
+- `engine/fes-sim/src/agents/merchants/system/trail_tests.rs`
+  - `with_tariffs`: 20 → 2_000
+  - `at_market`: 1_000_000 → 100_000_000
+- `engine/fes-sim/src/agents/production/aid_tests.rs`
+  - `world`: 1_000_000 → 100_000_000, 10_000_000 → 1_000_000_000
+- `engine/fes-sim/src/agents/seeding/opening/opportunities/tests.rs`
+  - `trade_fixture`: 2_000 → 200_000, 1_000 → 100_000, 1 → 100, 100 → 10_000, 100_000 → 10_000_000
+  - `live_opportunity_changes_role_at_quarter_opening_after_reload`: 1 → 100
+  - `competing_surveys_reserve_one_load_in_serial_order`: 1 → 100
+  - `a_forecast_crosses_a_border_by_trail_without_a_licence`: 1_000 → 100_000
+- `engine/fes-sim/src/commands/trade/resale.rs`
+  - `dealer_market`: 500 → 50_000, 10 → 1_000
+  - `funded_dealer_lowers_its_bid_to_its_last_coin`: 5 → 500
+  - `detailed_merchant_sells_at_the_precomputed_cash_limited_bid`: 5 → 500
+  - `mode_two_forecast_and_dealer_quote_are_read_only`: 5 → 500
+- `engine/fes-sim/src/economy/markets.rs`
+  - `dealer_offer`: ['1'] → [] (rewritten)
+  - `for_capacity`: ['1'] → [] (rewritten)
+  - `queued_sale`: 10 → 1_000
+  - `facility_bands_never_bid_above_the_cap_nor_for_more_than_the_lack`: [] → ['100'] (rewritten)
+  - `storage_lowers_the_bid_for_each_additional_week`: 100 → 10_000, 18 → 1_800, 8 → 899, 7 → 799
+- `engine/fes-sim/src/economy/pricing/reprice/kept_tests.rs`
+  - `a_market_with_a_years_grain_sits_at_its_anchor`: 950 → 890
+- `engine/fes-sim/src/stats/bond_evidence.rs`
+  - `bank_with_player`: 10_000 → 1_000_000, 100 → 10_000, 500 → 50_000
+  - `expected_balances`: new
+  - `bond_principal_reconciles_independent_register_and_survives_reload`: ['100', '15', '20_000', '300', '400', '5', '50_000_000', '80', '9_900'] → ['1_500', '2_000_000', '30_000', '50_000', '5_000_000_000', '8_000'] (rewritten)
+- `engine/fes-sim/src/stats/macro_accounts_tests.rs`
+  - `buy_state_bond`: 1000 → 100_000, 1_000_000 → 100_000_000, 100 → 10_000
+  - `public_wages_by_source_add_up_to_public_wages`: 1_000_000 → 100_000_000
+  - `a_bought_state_bond_is_marked_as_bond_wages`: 100 → 10_000
+  - `a_preview_leaves_no_mark`: 100 → 10_000
+- `engine/fes-sim/src/world/trails/tests.rs`
+  - `grid`: 1 → 100
+  - `two_villages_on_plains_three_tiles_apart`: 3 → 300
+  - `a_step_costs_the_mean_of_its_two_tiles`: 7 → 700
+  - `the_terrain_values_of_trails_count_before_the_limits`: 5 → 450, 2 → 150, 3 → 300, 12 → 1_200, 1 → 100
+  - `the_floor_makes_a_trail_dearer_than_the_cheapest_road`: 2 → 150, 1 → 100, 5 → 501, 3 → 251, 3 → 300, 5 → 500, 2.5 → 250
+  - `random_world`: [] → ['100'] (rewritten)
+  - `least_charge`: ['1'] → [] (rewritten)
+- `engine/fes-sim/tests/bank_commands.rs`
+  - `purchases_at_a_branch_can_be_paid_from_the_deposit`: 5_000 → 500_000
+  - `a_loan_cannot_take_the_weeks_debt_service`: 500_000 → 50_000_000
+  - `loans_are_limited_by_collateral_and_the_reserve`: ['1_000_000', '200', '2_000', '2_200'] → ['100_000_000', '10_000', '200_000'] (rewritten)
+  - `repay_and_run_dry`: 10_000 → 1_000_000, 10 → 1_000, 100 → 10_000
+  - `bank_state_survives_save_and_load`: 5_000 → 500_000, 1_000_000 → 100_000_000, 1_000 → 100_000
+- `engine/fes-sim/tests/common/crisis.rs`
+  - `(constants)`: 52_000 → 5_200_000, 300 → 30_000
+  - `new`: 100 → 10_000, 80 → 8000
+  - `set_target`: [] → ['1', '2'] (rewritten)
+  - `target_at`: new
+  - `open_room`: 100_000_000 → 10_000_000_000
+- `engine/fes-sim/tests/common/fiscal.rs`
+  - `indebted_world`: 1_000_000 → 100_000_000, 10_400 → 1_040_000
+- `engine/fes-sim/tests/common/pressed.rs`
+  - `(constants)`: 50_000 → 5_000_000
+- `engine/fes-sim/tests/common/trade_market.rs`
+  - `market_at`: 10_000 → 1_000_000, 500 → 50_000, 10 → 1_000
+- `engine/fes-sim/tests/consignment_bills.rs`
+  - `live_collateral_sale_collects_configured_charges_before_servicing_the_bill`: 20 → 2_000, 100_000 → 10_000_000, 13 → 1_300, 120 → 12_000, 2 → 240, 3 → 300, 5 → 540, 113 → 11_458, 30 → 3_000, 1 → 60
+- `engine/fes-sim/tests/credibility_emergency.rs`
+  - `rich_nation_pays_from_excess_and_sells_no_bond`: 1_000 → 100_000, 700 → 70_000, 400 → 40_000
+  - `the_state_never_spends_a_groups_claim`: 500 → 50_000
+  - `bonds_are_sold_before_the_wallet_goes_under_target`: 100 → 10_000, 200 → 20_000, 500 → 50_000
+  - `the_bill_sells_no_bond_beyond_the_room`: 10 → 1000, 50 → 5000
+  - `nation_sells_bullion_before_it_sells_bonds`: 2_400 → 240_000
+  - `receipts_are_plain_wallet_money`: 100 → 10_000, 60 → 6000, 160 → 16_000, 40 → 4000, 120 → 12_000, 20 → 2000
+  - `offer_restores_a_wallet_under_its_target`: 40 → 4000, 300 → 30_000, 900 → 90_000
+  - `spending_after_the_offer_can_leave_a_bill_short`: 600 → 60_000, 15 → 1500, 285 → 28_500
+  - `full_market_does_not_send_pieces`: 40 → 4000
+  - `pieces_cover_only_what_bullion_lacks`: 2_000 → 200_000
+  - `bullion_offer_is_capped_at_a_tenth_a_week`: 50_000 → 5_000_000
+  - `unsold_metal_returns_to_the_reserve`: 20_000 → 2_000_000
+  - `partly_sold_offer_reaches_the_wallet_once`: 700 → 70_000, 400 → 40_000
+  - `offered_bullion_is_not_minted`: 20_000 → 2_000_000, 1_000_000 → 100_000_000
+  - `crown_pieces_sold_reach_the_purse_once`: 300 → 30_000
+  - `the_purse_gives_what_the_excess_lacks`: 100 → 10_000, 500 → 50_000, 200 → 20_000, 300 → 30_000, 50 → 5000, 150 → 15_000, 400 → 40_000
+  - `neither_the_mint_nor_the_court_buys_the_crowns_pieces`: 20_000 → 2_000_000, 50_000 → 5_000_000, 500 → 50_000
+  - `only_a_lack_of_buyers_counts_as_unsold`: ['10', '120', '50'] → ['000', '1000', '12', '12_000', '5000'] (rewritten)
+  - `a_small_lack_of_buyers_counts_and_the_desks_rounding_does_not`: ['10'] → ['100', '1000', '200'] (rewritten)
+  - `a_nation_behind_drops_its_bill_the_same_week`: 100_000_000 → 10_000_000_000
+  - `bill_reaches_the_towns_and_conserves_coins`: 120 → 12_000, 180 → 18_000
+  - `a_nation_without_towns_to_pay_keeps_its_coins`: 1_000 → 100_000
+  - `nation_in_an_emergency_buys_no_metal`: 20_000 → 2_000_000
+  - `offers_and_bills_are_saved_and_loaded`: 2_000 → 200_000, 300 → 30_000
+  - `a_crowns_lot_is_saved_and_checked`: 25 → 2500
+  - `poor_nation_reaches_deficit_years_and_a_rising_debt`: 20_000 → 2_000_000
+- `engine/fes-sim/tests/credibility_hoards.rs`
+  - `hoarding_runs_before_deposits_and_funds`: ['100_000', '5_000', '95_000'] → ['1000', '10_000_000', '500_000', '9_500_000'] (rewritten)
+- `engine/fes-sim/tests/credibility_math.rs`
+  - `custody_move_examples`: [] → ['300'] (rewritten)
+- `engine/fes-sim/tests/credibility_recoinage.rs`
+  - `(constants)`: [] → ['10_000'] (rewritten)
+  - `scene`: 10 → 1000
+  - `recoinage_is_bounded_by_the_metal_chosen`: 1000 → 100_000, 200 → 20_000, 80 → 8000, 100 → 10_000
+  - `one_more_unit_covers_what_the_choice_left`: 1000 → 100_000
+  - `last_coins_cost_one_whole_unit`: 7 → 700
+  - `recoinage_waits_for_two_sound_years`: 1000 → 100_000
+  - `recoinage_waits_for_a_quarter_of_the_metal`: 3210 → 321_000, 3200 → 320_000
+  - `fineness_returns_to_standard_at_the_start`: 1000 → 100_000, 600 → 60_000
+  - `lowest_fineness_is_recoined_first`: 1000 → 100_000, 500 → 50_000
+  - `metal_identity_holds_through_a_recoinage`: 9_000 → 900_000, 2_700 → 270_000
+  - `short_bullion_spreads_the_recoinage_over_years`: 3000 → 300_000, 2000 → 200_000
+  - `completion_restores_coin_credibility_to_seven_tenths`: 1000 → 100_000
+  - `new_year`: 1_000_000 → 100_000_000
+  - `deficit_pauses_the_recoinage`: 3000 → 300_000, 2000 → 200_000, 1000 → 100_000
+  - `a_paused_recoinage_is_saved_and_loaded`: 3000 → 300_000
+  - `a_second_deficit_year_ends_a_paused_recoinage_in_a_debasement`: 3000 → 300_000
+  - `hoards_follow_the_recoinage_after_the_circulating_coins`: 1000 → 100_000, 100 → 10_000, 300 → 30_000, 200 → 20_000
+  - `players_hoard_follows_the_recoinage`: 1000 → 100_000, 100 → 10_000, 1_000 → 100_000
+  - `the_recoinage_starts`: ['100'] → [] (rewritten)
+  - `the_recoinage_ends`: ['100'] → [] (rewritten)
+- `engine/fes-sim/tests/credibility_state.rs`
+  - `snapshot_is_taken_before_the_new_years_mint`: 40_000 → 4_000_000
+  - `a_week_51_refund_that_empties_the_wallet_is_a_deficit_year`: 1_000_000 → 100_000_000, 100_000 → 10_000_000
+  - `make_poor`: 1_000_000 → 100_000_000
+  - `week_51_arrears_of_an_indebted_nation_are_split_with_its_fund`: 104_000 → 10_400_000, 10_000 → 1_000_000
+  - `targets_follow_the_path_not_the_supply`: 40_000 → 4_000_000, 80_000 → 8_000_000
+  - `behind_now_is_copied_at_the_year_end`: 1_000_000_000_000 → 100_000_000_000_000
+- `engine/fes-sim/tests/credibility_views.rs`
+  - `bill_parts_sum_to_the_bills_due`: 20_000 → 2_000_000, 300 → 30_000
+  - `a_crowns_pieces_count_in_the_years_sales`: 300 → 30_000
+- `engine/fes-sim/tests/deferred_settlement.rs`
+  - `buy_moves_goods_now_and_pays_seller_at_close`: ['1', '30'] → ['1_000', '3_000', '40'] (rewritten)
+  - `seller_cannot_spend_unsettled_proceeds`: 50 → 5_000
+  - `deposit_reserved_not_drawn`: 100 → 10_000, 1_000 → 100_000, 10 → 1_000, 20 → 2_000, 80 → 8_000
+  - `escrow_deposit_saved`: 100 → 10_000, 1_000 → 100_000
+  - `purse_view_leaves_out_the_reserved_deposit`: 100 → 10_000, 1_000 → 100_000, 70 → 7_000
+  - `reserved_deposit_limits_withdraw_and_collateral`: 100 → 10_000, 1_000 → 100_000, 70 → 7_000, 71 → 7_001
+  - `failed_step_after_close`: 100 → 10_000, 1_000 → 100_000, 70 → 7_000
+  - `no_audit_sees_escrow_as_lost_money`: 30 → 3_000
+- `engine/fes-sim/tests/fiscal_math.rs`
+  - `(constants)`: ['1040', '1_000_000', '37', '5', '5200'] → ['100', '100_000_000', '104_000', '3700', '520_000', '6'] (rewritten)
+  - `service_year_sums_interest_and_parts`: 1040 → 104_000, 52 → 5200, 988 → 98_800
+  - `largest_face_fits_and_one_more_does_not`: 500 → 50_000, 2000 → 200_000, 97 → 9700
+- `engine/fes-sim/tests/fiscal_service.rs`
+  - `owed_next`: ['1'] → [] (rewritten)
+  - `behind_world`: 104_000 → 10_400_000
+  - `service_is_the_first_payment_of_the_week`: 104_000 → 10_400_000, 1_000 → 100_000
+  - `service_draws_the_fund_before_the_wallet`: ['10', '14', '14_560', '15', '25'] → ['1000', '1400', '1_456_000', '40', '52'] (rewritten)
+  - `the_wallet_goes_under_its_target_for_service`: 104_000 → 10_400_000, 5 → 500
+  - `a_shortfall_is_carried_with_interest`: 104_000 → 10_400_000, 100 → 10_000, 200 → 20_000
+  - `holders_share_a_shortfall_in_proportion`: 60_000 → 6_000_000, 30_000 → 3_000_000, 10_000 → 1_000_000
+  - `arrears_end_by_themselves_when_tax_returns`: ['100', '1_000'] → ['100_000', '10_000'] (rewritten)
+  - `a_behind_nation_sells_no_bond`: 1_000_000_000 → 100_000_000_000, 1_000_000 → 100_000_000
+  - `a_bond_bought_in_a_week_without_coins_for_service_is_refused`: 400_000 → 40_000_000, 500_000 → 50_000_000, 10_000 → 1_000_000
+  - `company_bonds_are_served_as_before`: ['10_000', '1_000'] → ['100_000', '1_000_000'] (rewritten)
+  - `a_finished_project_waits_while_the_state_is_behind`: 200_000 → 20_000_000
+  - `the_hold_ends_in_the_week_the_arrears_are_paid`: 10_000 → 1_000_000
+  - `a_nation_behind_is_given_its_arrears_too`: 2_000 → 200_000, 800 → 80_000, 600 → 60_000, 104_000 → 10_400_000, 300 → 30_000, 500 → 50_000
+  - `a_grant_serves_the_debt_next_week`: 104_000 → 10_400_000, 100 → 10_000
+- `engine/fes-sim/tests/fiscal_state.rs`
+  - `no_bond_before_week_14`: 1_000_000 → 100_000_000
+  - `the_room_follows_expected_tax`: 40_000 → 4_000_000, 80_000 → 8_000_000
+  - `service_never_exceeds_the_pledge_when_a_bond_is_sold`: 40_000 → 4_000_000, 20 → 2000, 2 → 200, 100_000_000 → 10_000_000_000, 1 → 104, 040 → 000, 1_040 → 104_000
+  - `a_town_sale_without_buyers_counts_as_unsold`: 200 → 20_000, 100_000_000 → 10_000_000_000, 100 → 10_000
+  - `one_more_coin_would_not_fit`: 40_000 → 4_000_000, 7_000 → 700_000
+  - `one_more_coin_would_not_fit_with_the_desks_split`: 800 → 160_000, 150 → 15_000, 10 → 1000
+  - `a_sale_below_the_room_fits_the_pledge_too`: 90 → 9000, 13 → 1300, 2_000 → 200_000, 20 → 2000
+  - `the_desks_room_ends_at_what_is_offered`: 40_000_000 → 4_000_000_000, 150 → 15_000, 10 → 1000
+  - `a_nation_over_the_cap_sells_nothing_and_does_not_panic`: 50_000 → 5_000_000, 1_000 → 100_000, 1_000_000 → 100_000_000
+  - `the_schedule_matches_what_the_engine_charges`: 104_000 → 10_400_000, 700 → 70_000, 30 → 3000, 1 → 100
+  - `many_small_rows_cost_more_than_one_large_one`: 10 → 1000, 1_000 → 100_000, 40_000 → 4_000_000
+  - `the_switch_at_zero_sells_nothing`: 1_000_000 → 100_000_000
+  - `the_year_end_ratio_is_service_over_pledge`: 50_000 → 5_000_000, 40_000 → 4_000_000
+  - `overdue_principal_is_counted_once`: 104_000 → 10_400_000, 300 → 30_000, 40 → 4000, 340 → 34_000, 103_700 → 10_370_000
+  - `a_quarter_of_the_weeks_tax_goes_to_the_fund`: 104_000 → 10_400_000, 5_000 → 500_000, 1_000 → 100_000, 250 → 25_000, 750 → 75_000
+  - `the_fund_stops_at_a_years_service`: 104_000 → 10_400_000, 20_000 → 2_000_000, 5_000 → 500_000
+  - `a_refund_week_pledges_nothing`: 104_000 → 10_400_000, 100 → 10_000, 140 → 14_000, 40 → 4000, 15 → 1500
+  - `a_pledge_the_wallet_cannot_pay_is_not_lost`: 104_000 → 10_400_000, 1_000 → 100_000, 250 → 25_000
+  - `short_weeks_lose_no_part_of_the_pledge`: ['10', '1_000', '1_040'] → ['100', '100_000', '104_000'] (rewritten)
+  - `a_refund_before_the_first_bond_is_not_held_against_it`: 10_000 → 1_000_000, 104_000 → 10_400_000, 2_500 → 250_000
+  - `the_grant_never_counts_in_e`: 5_000 → 500_000, 100_000 → 10_000_000
+- `engine/fes-sim/tests/fiscal_views.rs`
+  - `the_first_years_figures_count_from_week_zero`: 1_000_000 → 100_000_000, 104_000 → 10_400_000, 10_000 → 1_000_000
+- `engine/fes-sim/tests/lien_sales.rs`
+  - `pledged_shelf`: ['1_000'] → ['100_000', '9_800'] (rewritten)
+  - `a_sale_of_pledged_units_pays_the_bill_to_the_coin`: 20 → 2_000, 100 → 10_000, 60 → 6_000, 40 → 4_000
+  - `a_sale_larger_than_the_balance_leaves_the_rest_with_the_owner`: 20 → 2_000, 100 → 10_000, 160 → 16_000, 60 → 6_000
+  - `free_units_of_a_lot_go_first_and_leave_the_cover_whole`: 20 → 2_000, 60 → 6_000, 80 → 8_000, 40 → 4_000
+  - `a_seller_in_debt_still_pays_the_bill_out_of_the_sale`: 20 → 2_000, 100 → 10_000, 500 → 50_000, 400 → 40_000
+  - `a_bill_without_recourse_loses_only_what_the_sales_left_open`: 20 → 2_000, 100 → 10_000, 7 → 700, 30 → 3_000
+  - `a_half_sold_pledge_goes_on_the_same_after_a_reload`: 20 → 2_000, 100 → 10_000
+  - `a_sale_pays_the_principal_before_the_discount`: 20 → 2_000, 100 → 10_000, 98 → 9_800, 80 → 8_000, 18 → 1_800, 2 → 200
+  - `weeks_with_an_open_lien_are_the_same_for_any_worker_count`: 20 → 2_000, 100 → 10_000
+  - `a_mixed_run_of_weeks_keeps_every_coin`: 20 → 2_000, 60 → 6_000
+- `engine/fes-sim/tests/merchant_sales.rs`
+  - `(constants)`: 1_000_000 → 100_000_000
+  - `stage`: 10_000_000 → 1_000_000_000
+  - `load_worth_more_elsewhere_is_carried_on_and_money_stays_put`: 1_000 → 100_000, 10 → 1_000
+  - `gap_smaller_than_the_trip_sells_here_below_cost_and_counts_the_loss`: ['000', '10', '10_000', '4', '50', '5_100', '900'] → ['1_000_000', '4_900', '5_000'] (rewritten)
+  - `sale_above_cost_is_no_loss`: 1_000 → 100_000, 50 → 5_000
+  - `group_that_would_not_last_the_trip_sells_here_whatever_it_loses`: ['10', '10_000'] → ['100_000', '1_000_000'] (rewritten)
+  - `group_in_debt_with_time_left_may_still_carry_on`: 10_000 → 1_000_000, 10 → 1_000, 1_000 → 100_000
+  - `traders_who_cannot_pay_are_not_worth_a_trip`: 10_000 → 1_000_000, 10 → 1_000, 1_000 → 100_000
+  - `partial_sale_keeps_the_books_of_what_is_left`: ['10', '2_000', '450', '550'] → ['100_000', '200_000', '900'] (rewritten)
+  - `unfunded_sale_keeps_cargo_and_creates_no_bill_even_with_credit_room`: 500 → 50_000, 10 → 1_000, 800 → 80_000, 60 → 6_000
+  - `price_cover_makes_up_a_sale_below_the_floor`: 500 → 50_000, 10 → 1_000, 1_000_000 → 150_000, 1_500 → 100, 600 → 900, 600 → 100_000_000, 0 → 150_000, 1_000_000 → 0, 1_400 → 140_000
+  - `a_funded_dealer_uses_the_local_bid_without_the_legacy_spread`: ['10', '500', '800', '9', '901'] → ['1', '10_000', '1_000', '50_000', '900'] (rewritten)
+  - `the_executable_bid_counts_when_judging_a_market`: 11 → 1_100, 19 → 1_900, 10 → 1_000
+  - `buying_a_load_enters_its_cost_in_the_books`: 10 → 1_000, 1_000 → 100_000
+  - `households_buy_necessities_first_even_where_traders_have_no_coins`: 500 → 50_000, 10 → 1_000
+  - `what_households_do_not_need_goes_to_the_traders`: 50_000 → 5_000_000, 10 → 1_000
+  - `buying_a_load_keeps_two_weeks_of_upkeep`: 10 → 1_000, 1_000 → 100_000, 2_000 → 200_000
+  - `off_sells_all_on_arrival`: ['10', '10_000'] → ['100_000', '1_000_000'] (rewritten)
+- `engine/fes-sim/tests/metals_alchemy.rs`
+  - `one_works`: 100_000 → 10_000_000
+  - `set_need`: 1_000_000_000 → 100_000_000_000
+  - `transmuted_solith_is_pre_empted`: 80 → 8_000
+  - `run_with_works`: 2_000 → 200_000
+- `engine/fes-sim/tests/metals_lots.rs`
+  - `capital`: new
+  - `other_routes_never_see_a_sovereign_lot`: 10_000 → 1_000_000
+  - `beside_ordinary_stock`: 25 → 2_500
+  - `previews_keep_the_mix`: 10_000 → 1_000_000
+  - `assert_route_bought`: 25 → 2_500
+  - `defence_never_buys_a_sovereign_lot`: 1_000_000_000_000 → 100_000_000_000_000
+  - `standing_order_never_buys_a_sovereign_lot`: 10_000 → 1_000_000, 25 → 2_500
+  - `venture_never_loads_a_sovereign_lot`: 25 → 2_500
+  - `venture_fits_out`: 1_000 → 100_000
+  - `production_skips_an_unheld_owner`: 25 → 2_500
+  - `households_pay_at_the_sale`: 25 → 2_500
+  - `player_pays_at_the_close`: ['10_000', '75'] → ['1_000_000', '2_500'] (rewritten)
+  - `facility_pays_for_its_input`: 25 → 2_500
+  - `facility_pays_a_purse_for_its_input`: 25 → 2_500
+  - `title_is_booked_after_the_sale_is_paid`: 25 → 2_500
+  - `partly_sold_lot_settles_once`: 100 → 10_000
+  - `step_records_and_previews_carry_the_queue`: 10_000 → 1_000_000
+- `engine/fes-sim/tests/metals_pieces.rs`
+  - `market`: 100 → 10_000, 2000 → 200_000
+  - `with_target`: 2_000 → 200_000
+  - `noble`: 1000 → 100_000
+  - `noble_spends_a_tenth_of_its_outflow_on_pieces`: 100 → 10_000, 1 → 100
+  - `noble_and_crown_buy_each_others_pieces_only_once`: 100 → 10_000, 2000 → 200_000, 200 → 20_000
+  - `crown_buys_pieces_only_at_its_bullion_target`: 100 → 10_000, 2000 → 200_000
+  - `mint_buys_and_melts_a_cheap_piece`: 100 → 10_000, 115 → 11_520, 116 → 11_521, 136 → 13_680, 137 → 13_681
+  - `the_court_is_paid_from_the_purse`: 100 → 10_000, 2_000 → 200_000, 3_900 → 390_000
+  - `a_court_purchase_lands_in_the_crowns_stock`: 100 → 10_000
+  - `the_court_buys_nothing_while_the_nation_is_behind`: 100 → 10_000, 104_000 → 10_400_000, 2_000 → 200_000
+- `engine/fes-sim/tests/metals_purchases.rs`
+  - `(constants)`: 1_000_000 → 100_000_000
+  - `crown`: 20_000 → 2_000_000
+  - `set_gap`: 80 → 8_000, 100 → 10_000
+  - `crown_takes_metal_at_the_pre_emption_price`: 3000 → 300_000, 100_000 → 10_000_000, 80 → 8_000
+  - `high_grade_ore_is_paid_and_booked_by_its_fine_content`: 3000 → 300_000, 100_000 → 10_000_000, 144 → 14_400
+  - `low_grade_is_taken_before_high`: 2000 → 200_000, 100_000 → 10_000_000
+  - `pre_empted_units_are_paid_counted_and_not_delivered`: 100_000 → 10_000_000, 100 → 10_000, 80 → 8_000
+  - `sale_to_the_crown_carries_its_share_of_the_cost`: 100 → 10_000, 100_000 → 10_000_000
+  - `crown_takes_a_whole_week_when_the_market_is_full`: 100 → 10_000, 100_000 → 10_000_000
+  - `room_check_spends_one_budget_across_grades`: 80 → 8_000, 180 → 18_000, 144 → 14_400
+  - `room_is_asked_only_where_the_batch_lands`: 5000 → 500_000, 4000 → 400_000
+  - `possible_batches_are_each_planned_whole`: 80 → 8_000, 100 → 10_000
+  - `fixed_wage_counts_taken_and_sent_units`: 1000 → 100_000, 100 → 10000, 100_000 → 10_000_000, 100 → 10_000
+  - `nation_at_its_target_takes_nothing_by_pre_emption`: 100_000 → 10_000_000
+  - `nation_at_the_wallet_floor_takes_nothing`: 3000 → 300_000, 50 → 5_000
+  - `subsidies_paid_first_do_not_push_the_crown_below_its_floor`: 5000 → 500_000, 4000 → 400_000, 80 → 8_000
+  - `pre_emption_is_paid_before_ordinary_state_spending`: 3000 → 300_000, 80 → 8_000
+  - `players_stored_output_is_pre_empted_first`: 1000 → 100_000, 100_000 → 10_000_000, 80 → 8_000
+  - `nation_without_mines_buys_on_its_capitals_market`: 1600 → 160_000, 100_000 → 10_000_000, 70 → 7_000
+  - `a_draws_offer_is_not_bought_back_the_same_week`: 5_000 → 500_000, 70 → 7_000
+  - `a_suspension_outlives_a_load_before_the_mint_bids`: 3000 → 300_000, 100_000 → 10_000_000, 70 → 7_000
+  - `mint_pays_no_more_than_its_bid`: 96 → 9_501, 95 → 9_500, 171 → 17_100, 172 → 17_101, 3000 → 300_000, 100_000 → 10_000_000
+  - `mint_limits_plate_by_the_value_of_the_whole_melt`: ['100', '1080', '7920', '80', '8000', '8600', '8640', '99'] → ['1000', '1_200', '397', '398', '3_176_000', '3_184_000', '3_452_000', '3_454_000', '8_000', '904'] (rewritten)
+  - `standing_bid_pays_the_posted_price_from_excess_only`: 1000 → 100_000, 75 → 7_500, 85 → 8_500, 80 → 8_000
+  - `own_and_noble_lots`: 3000 → 300_000, 100_000 → 10_000_000, 70 → 7_000
+  - `mint_does_not_buy_its_own_lots`: 70 → 7_000
+  - `sale_is_booked_before_new_metal_changes_the_cost`: 100 → 10_000
+  - `mints_purchase_is_no_second_demand_of_the_nations_mines`: 90 → 9_000, 70 → 7_000, 3000 → 300_000, 100_000 → 10_000_000
+  - `gain_is_booked_when_the_metal_is_struck`: 3000 → 300_000, 100_000 → 10_000_000, 800 → 80_000, 1000 → 100_000, 200 → 20_000
+  - `mine_digs_the_crowns_need_over_the_market_plan`: 100_000 → 10_000_000, 100 → 10_000
+  - `mine_digs_for_no_more_than_the_wallet_pays`: 100_000 → 10_000_000, 40_000 → 4_000_000
+  - `suspended_nation_asks_its_mines_for_nothing`: 40_000 → 4_000_000, 100_000 → 10_000_000
+  - `crowns_need_is_split_over_the_nations_mines`: 1000 → 100_000, 100_000 → 10_000_000
+  - `week_with_the_crowns_need_is_the_same_after_a_load`: 40_000 → 4_000_000, 100_000 → 10_000_000
+  - `fall_behind`: 104_000 → 10_400_000
+  - `a_behind_state_buys_no_metal`: 1000 → 100_000, 100_000 → 10_000_000, 3000 → 300_000, 70 → 7_000, 40_000 → 4_000_000, 80 → 8_000
+- `engine/fes-sim/tests/metals_rights.rs`
+  - `(constants)`: 20_800 → 2_080_000
+  - `npc_mine_renews_when_it_can_pay`: 7 → 700
+  - `right_bought_mid_year_digs_its_part_of_the_year`: 1000 → 100_000
+  - `quota_follows_last_years_price`: 110 → 11_000, 75 → 7_500, 90 → 9_000
+- `engine/fes-sim/tests/money_commands.rs`
+  - `player_actions_conserve_money`: 50_000 → 5_000_000, 1_000 → 100_000, 5_000 → 500_000, 10 → 1_000, 20 → 2_000
+  - `facility_and_policy`: 500 → 50_000, 300 → 30_000
+  - `travel_and_road`: 1_000 → 100_000
+  - `player_resale_is_capped_by_the_local_wholesalers_cash`: 1_000 → 100_000, 395 → 39_500
+  - `assert_sale_legs`: ['297', '395', '98'] → ['39_500', '9_800', '9_900'] (rewritten)
+  - `buy_then_empty_dealer`: 100 → 10_000, 1_000 → 100_000
+- `engine/fes-sim/tests/player_commands.rs`
+  - `(constants)`: 1_000_000_000 → 100_000_000_000
+  - `cargo_leaves_a_nation_only_with_its_license`: 100_000 → 10_000_000
+  - `a_license_pays_the_nation_without_making_coins`: 100_000 → 10_000_000
+  - `a_loan_is_taken_up_to_the_credit_limit_and_repaid`: 1_000_000 → 100_000_000
+  - `bought_facility_and_founded_company_guide_expansion`: 300 → 30_000, 200 → 20_000
+  - `the_asking_price_follows_what_a_facility_earns`: 1 → 100, 1000 → 100_000, 500 → 50_000
+  - `travel_sets_the_player_off_charges_the_trip_and_arrives`: 10_000 → 1_000_000
+- `engine/fes-sim/tests/player_commands_b.rs`
+  - `(constants)`: 1_000_000_000 → 100_000_000_000
+  - `idle_money_in_funds`: 1_000_000 → 100_000_000, 100_000 → 10_000_000
+  - `a_short_sale_sells_borrowed_shares_into_the_deposit_and_is_bought_back`: 100_000 → 10_000_000
+  - `the_lender_is_paid_a_fee_each_week`: 100_000 → 10_000_000, 1_000_000 → 100_000_000
+  - `shorts_keep_the_coins_and_are_saved`: 100_000 → 10_000_000
+  - `the_player_trades_venture_shares_at_the_continental_exchange`: 50_000 → 5_000_000
+  - `player_builds_a_road_and_keeps_it_up`: 10_000 → 1_000_000
+  - `at_branch`: 1_000_000 → 100_000_000
+  - `the_player_buys_a_state_bond_and_earns_in_the_account`: 1_000_000 → 100_000_000, 1_000 → 100_000
+  - `the_player_sells_a_bond_to_those_with_idle_money`: 500 → 50_000, 501 → 50_001
+  - `a_bond_trades_only_at_the_issuers_bank_and_never_the_players_own_group`: 10 → 1_000
+  - `bond_world`: 500 → 50_000
+  - `previews_leave_the_bond_offers_as_they_were`: 500 → 50_000, 100 → 10_000
+- `engine/fes-sim/tests/player_resale.rs`
+  - `apply_and_assert_one_unit_resale`: 99 → 9_900
+  - `voluntary_bids_require_funded_resale_demand_and_a_margin`: 1_000 → 100_000, 100 → 10_000, 500 → 50_000, 1 → 100, 99 → 9_900
+  - `village_shortfall_funds_only_units_it_can_buy_at_the_reachable_city`: ['1_000', '200', '250', '50'] → ['000', '100_000', '10_000', '20_000', '25', '25_000', '5_000'] (rewritten)
+  - `accepts_the_better_funded_foreign_bid_before_rounding_to_whole_coins`: ['14', '15', '15.4', '50', '70'] → ['1', '10_000', '1_000', '1_364', '1_464', '364', '500', '500.4', '5_000'] (rewritten)
+- `engine/fes-sim/tests/private_banks_founding.rs`
+  - `start_capital_matches_config_and_supply_is_unchanged`: 5000003 → 500000003, 5_000_003 → 500_000_003
+- `engine/fes-sim/tests/private_banks_fund.rs`
+  - `units_are_bought_at_the_value_before_the_weeks_trades`: 10_000 → 1_000_000, 1000 → 100_000, 5000 → 500_000
+  - `redemption_pays_only_coins_the_fund_has`: 50 → 5_000, 40 → 4_000, 10 → 1_000
+  - `households_pick_the_cheaper_then_the_faster_growing_fund`: 1100 → 110_000, 1200 → 120_000
+  - `units_worth_no_coin_are_not_retired`: 10 → 1_000
+- `engine/fes-sim/tests/private_banks_guarantee.rs`
+  - `guarantee`: 300 → 30_000, 100_000 → 10_000_000
+  - `guarantee_moves_the_full_face_into_the_reserve`: ['15', '30', '5_000'] → ['150_000', '20', '500_000'] (rewritten)
+  - `reserve_is_never_below_guaranteed_face`: 7 → 4
+  - `guarantee_refused_when_free_capital_is_short`: 1_999 → 199_999, 2_000 → 200_000
+  - `large_bill_needs_a_guarantee`: 5_000 → 500_000, 1_001 → 100_001, 1_000 → 100_000
+  - `paid_bill_returns_the_reserve_to_capital`: 5_000 → 500_000, 1_500 → 150_000, 15 → 1_500
+  - `holder_paid_when_issuer_bankrupt_and_bank_under_floor`: 5_000 → 500_000, 1_500 → 150_000
+  - `bank_takes_over_the_claim_with_recourse`: 5_000 → 500_000, 1_500 → 150_000, 400 → 40_000, 1_100 → 110_000, 15 → 1_500
+  - `postal_bank_never_guarantees`: 5_000 → 500_000, 500 → 50_000
+- `engine/fes-sim/tests/private_banks_margin.rs`
+  - `margin_debt_is_split_by_what_each_bank_lent`: 30_000 → 3_000_000, 10_000 → 1_000_000, 100_000_000 → 10_000_000_000, 40_000 → 4_000_000
+  - `margin_write_off_hits_each_bank_by_its_share`: 750_000 → 75_000_000, 250_000 → 25_000_000
+- `engine/fes-sim/tests/private_banks_postal.rs`
+  - `postage_follows_population`: 1_000_000 → 100_000_000, 400 → 40_000, 200 → 20_000, 2 → 200
+  - `groups_pay_postage_for_what_they_run`: ['10_000'] → ['100', '1_000_000'] (rewritten)
+- `engine/fes-sim/tests/purchase_cancel.rs`
+  - `cancel_refunds_and_restores_everything`: 10 → 1_000
+  - `cancel_then_step_equals_step`: 100 → 10_000, 1_000 → 100_000, 10 → 1_000
+  - `other_goods`: 10 → 1_000
+  - `cancel_a_keeps_b`: 40 → 4_000
+  - `deposit_funded_cancel`: 100 → 10_000, 1_000 → 100_000
+  - `two_deposit_buys_cancelled_both_orders`: 100 → 10_000, 1_000 → 100_000
+  - `cancel_releases_deposit_budget`: ['10', '20', '30'] → ['000', '1_000', '3_000'] (rewritten)
+  - `escrow_deposit_cancel_after_load`: 100 → 10_000, 1_000 → 100_000
+  - `restock`: 10 → 1_000
+  - `property_market`: 60 → 6_000, 10_000 → 1_000_000
+  - `window_property_cancelling_every_buy_equals_no_buy`: 60 → 6_000, 35 → 3_500
+- `engine/fes-sim/tests/receipt_tags.rs`
+  - `different_tags_never_merge`: 20 → 2_000, 30 → 3_000
+  - `refresh_demand`: 10_000 → 1_000_000, 500 → 50_000, 10 → 1_000
+- `engine/fes-sim/tests/reject_reasons.rs`
+  - `dealer_market`: 500 → 50_000, 10 → 1_000
+  - `sell_without_bidder_is_no_bidder`: 5 → 500
+- `engine/fes-sim/tests/requests_aggregate.rs`
+  - `scene`: 1_000_000_000 → 100_000_000_000
+  - `assert_first_pass_purchase`: 10 → 1_000
+  - `idle_merchant_buys_titled_stock_with_its_own_cash_and_consigns_arrivals`: 10 → 1_000, 300 → 30_000, 1000 → 100_000
+  - `idle_groups`: 1_000_000 → 100_000_000
+- `engine/fes-sim/tests/scenario_money.rs`
+  - `company_news_hands_the_lost_cash_to_the_households`: 5000 → 500_000, 1_000_000 → 100_000_000
+  - `company_orders_take_only_what_the_households_have`: 1000000000000 → 100000000000000, 5000 → 500_000
+  - `the_start_coins_come_from_households_that_have_them`: 5000 → 500_000, 1_000_000_000_000_000 → 100_000_000_000_000_000
+  - `an_unfunded_reward_cannot_bind_the_buyer`: 1000000000000000 → 100000000000000000, 5000 → 500_000
+  - `funded_opening`: 5000 → 500_000
+  - `an_unfunded_fief_cannot_promise_a_resale_or_charge_another_wallet`: 5000 → 500_000
+  - `check_opening_sale`: ['1'] → [] (rewritten)
+  - `assert_opening_receipts`: ['1'] → [] (rewritten)
+- `engine/fes-sim/tests/scenario_script.rs`
+  - `scenario`: 5000 → 500000
+  - `start_places_the_player_with_the_start_coins`: 5000 → 500_000
+  - `contract_delivery_pays_and_fires_contract_done_and_objectives`: 900 → 90000, 900 → 90_000
+  - `late_or_postgame_acceptance_cannot_lock_the_buyers_cash`: 1 → 100
+  - `an_accepted_contract_expires_after_its_deadline`: 900 → 90000
+  - `market_company_bond_and_licence_effects`: 3 → 300, 30 → 3_000
+  - `the_scenario_ends_at_its_last_week`: 1000000 → 100000000
+  - `company_orders_and_a_coupon_move_money_without_making_any`: 4000 → 400000, 4000 → 400_000, 1000 → 100_000
+- `engine/fes-sim/tests/share_capital.rs`
+  - `venture_never_buys_back`: 1_000_000 → 100_000_000
+  - `groups_refill_is_a_paid_issue_to_the_group`: 1_000_000 → 100_000_000
+  - `share_price_takes_the_facilitys_loans_off`: [] → [] (rewritten)
+- `engine/fes-sim/tests/supply_booking/mod.rs`
+  - `booked_round_trip`: 1_000 → 100_000
+  - `company_competition`: 10_000 → 1_000_000
+- `engine/fes-sim/tests/supply_dispatch.rs`
+  - `(constants)`: 10 → 1_000
+  - `scene`: 3 → 300, 12 → 1_200, 1_000 → 100_000
+  - `carrier_rows`: 1_000_000 → 100_000_000
+  - `buyer_carried_price_follows_the_supply_b_case`: 8 → 800, 12 → 1_200, 20 → 2_000, 10 → 1_000, 200 → 20_000, 9 → 900, 12 → 1_110
+  - `two_term_failing`: 1_000 → 100_000, 16 → 1_600, 40 → 4_000
+  - `a_week_without_a_carrier_rolls_over_against_the_carrying_buyer`: 1_000 → 100_000
+  - `supplier_carriage_settles_every_accepted_unit_and_refunds_the_advance_once`: 1_000 → 100_000, 20 → 2_000, 80 → 8_000
+  - `a_shelf_shortfall_is_the_suppliers_fault_and_a_partial_week_still_leaves`: 1_000 → 100_000
+  - `an_underfunded_arrival_settles_funded_units_and_stops_the_contract`: 15 → 1_500, 30 → 3_000
+  - `buyer_carriage_passes_title_and_pays_at_dispatch`: 1_000 → 100_000, 40 → 4_000
+  - `a_final_week_dispatch_arriving_after_expiry_is_settled_before_the_row_closes`: 1_000 → 100_000
+  - `save_and_restore_mid_transit_continues_identically`: 1_000 → 100_000, 20 → 2_000
+  - `a_merchant_row_party_carries_with_its_own_booked_vehicle`: 1_000 → 100_000
+  - `a_trading_company_carries_on_its_member_rows_without_freight`: 1_000 → 100_000
+  - `signing_ranks_by_net_gap_and_fixes_the_delivery_term`: 1_000_000 → 100_000_000, 1_000 → 100_000
+  - `supply_contract`: 3 → 300, 6 → 600, 12 → 1_200, 10 → 1_000, 100 → 10_000
+  - `contract_delivers_at_its_price`: 40 → 4_000, 12 → 1_200
+  - `contract_separates_supplier_shortfall_from_unpaid_tendered_units`: 15 → 1_500, 12 → 1_200, 6 → 600, 10 → 1_000, 5 → 500
+  - `contract_unfunded_buyer_returns_unused_advance_and_records_breach`: 20 → 2_000, 8 → 800, 12 → 1_200
+  - `contract_carries_unfilled_supplier_duty_until_the_following_delivery`: 80 → 8_000
+  - `contract_procurement_never_buys_a_sovereign_lot`: 1_000 → 100_000, 25 → 2_500
+- `engine/fes-sim/tests/supply_dispatch_atomic/mod.rs`
+  - `rejected_buyer_leg_keeps_the_goods_and_cash_at_the_source`: 1_000 → 100_000
+- `engine/fes-sim/tests/supply_dispatch_fx/mod.rs`
+  - `signing_an_advance_posts_the_receipt_in_the_sellers_currency`: 10_000 → 1_000_000, 1 → 100, 12 → 1_200
+  - `foreign_supplier_buys_source_spot_stock_with_the_same_turn_reserve`: 1_000 → 100_000, 12 → 1_200, 40 → 4_000, 24 → 2_400
+  - `refund_uses_the_signed_denomination_and_charges_the_receiving_buyer`: 1_000 → 100_000, 65 → 6_500, 130 → 13_000
+  - `buyer_dispatch_retries_a_reserve_shortfall_without_a_cash_breach`: 1_000 → 100_000, 80 → 8_000
+  - `check_foreign_supply`: ['1_000', '40', '80'] → ['100_000', '4_000', '8_000'] (rewritten)
+- `engine/fes-sim/tests/supply_dispatch_overflow/mod.rs`
+  - `assert_arrivals_wait_for_shelf_room`: 1_000 → 100_000, 50 → 5_000
+  - `assert_late_units_arrive_when_room_opens`: 50 → 5_000, 80 → 8_000
+  - `a_partial_acceptance_leaves_the_sellers_remaining_basis_on_the_shelf`: 25 → 2_500, 5 → 500, 20 → 2_000, 3 → 250, 2 → 250
+  - `reserve_limited_arrival_holds_seller_title_until_the_next_funded_week`: 1_000 → 100_000, 45 → 4_500, 20 → 2_000, 50 → 5_000, 40 → 4_000
+  - `foreign_supplier_arrival_reports_only_the_cash_shortfall_as_a_breach`: 25 → 2_500, 1_000 → 100_000, 20 → 2_000, 5 → 500
+  - `simultaneous_supplier_arrivals_share_the_gross_reserve_budget`: 1_000 → 100_000, 20 → 2_000, 40 → 4_000, 10 → 1_000
+  - `assert_released_stock_sells_to_households`: 1 → 100, 10_000 → 1_000_000, 1_000 → 100_000
+  - `expired_reserve_limited_arrival_consigns_after_reload_and_refunds_once`: 1_000 → 100_000, 8 → 800, 38 → 3_800, 4 → 400
+  - `assert_partial_dispatch_rounds_advance_once`: 1_000 → 100_000
+- `engine/fes-sim/tests/systems_finance_c.rs`
+  - `contract_deposit_is_drawn_down_and_the_rest_returns_at_the_end`: 5000 → 500_000, 10 → 1_000, 500 → 50_000, 1000 → 100_000
+- `engine/fes-sim/tests/systems_merchants.rs`
+  - `unsold_cargo_is_sold_once_the_traders_can_pay`: 1_000_000 → 100_000_000, 100 → 10_000, 990 → 99_000
+  - `rumors_conserve_money_and_teach_groups_nodes`: [] → [] (rewritten)
+- `engine/fes-sim/tests/systems_securities.rs`
+  - `assert_outfit_sailed`: 21 → 2_100, 79 → 7_900, 40 → 4_000, 5 → 500
+  - `venture_outfit_requires_funded_coins_and_title_at_the_far_port`: 100 → 10000, 100 → 10_000, 10 → 1_000, 45 → 4_500, 9 → 900
+- `engine/fes-sim/tests/trade_board.rs`
+  - `board_matches_buy_fill`: 10_000 → 1_000_000, 35 → 3_500, 5 → 500, 10_000_000 → 1_000_000_000, 10 → 1_000
+  - `board_counts_the_deposit_only_when_asked`: 30 → 3_000
+  - `board_sums_bidders_into_price_tiers`: 10 → 1_000, 9 → 900, 1 → 100
+  - `cancellable_lists_open_receipts_with_refund`: 30 → 3_000, 40 → 4_000
+  - `board_is_read_only`: 30 → 3_000
+  - `board_leaks_no_bidder`: 12_345 → 1_234_500
+- `engine/fes-sim/tests/trade_receipts.rs`
+  - `dealer_market`: 500 → 50_000, 10 → 1_000
+  - `sell_over_unequal_bids_has_one_fill_per_bid`: 10_000 → 1_000_000
+  - `exchange_leg_recorded`: 10_000 → 1_000_000
+  - `natural_older_cargo_sale_succeeds`: 10_000 → 1_000_000
+  - `escrow_round_trips`: 100 → 10_000, 1_000 → 100_000, 10 → 1_000, 20 → 2_000
+- `engine/fes-sim/tests/trader_margin.rs`
+  - `the_player_sells_at_the_dealer_bid_without_the_legacy_spread`: 100 → 10_000, 990 → 99_000, 99 → 9_900
+- `engine/fes-sim/tests/trails_back_way.rs`
+  - `(constants)`: 3 → 300
+  - `at_west`: 1_000_000 → 100_000_000
+- `engine/fes-sim/tests/trails_consumers.rs`
+  - `price_gap`: 1 → 100, 100 → 10_000, 10_000_000 → 1_000_000_000
+- `engine/fes-sim/tests/trails_routes.rs`
+  - `the_small_map_has_the_one_trail`: 3 → 300
+  - `the_terrain_of_a_trail_counts_once_in_the_table`: 16 → 1_600, 3 → 267
+  - `free_roads_leave_trails_a_floor`: 5 → 500, 1 → 100, 10 → 1_000
+- `engine/fes-sim/tests/venture_resale.rs`
+  - `a_wreck_writes_off_the_funded_cargo_once_without_a_delivery`: 21 → 2_100
+  - `returning_venture_keeps_unfunded_units_and_settles_a_partial_bid`: 100_000 → 10_000_000, 10 → 1_000, 20 → 2_000, 19 → 1_900, 38 → 3_800, 18 → 1_800, 1 → 100
+- `engine/fes-sim/tests/wholesaler_settlement.rs`
+  - `a_wholesaler_pays_with_its_own_cash_and_resells_at_a_positive_net_margin`: ['10', '11', '18', '20', '8', '9'] → ['10_000', '1_000', '1_100', '1_800', '2_000', '800', '900'] (rewritten)
+- `engine/fes-sim/tests/world_module.rs`
+  - `in_gold`: new
+  - `a_charge_survives_a_small_multiplier`: 1 → 100, 496 → 49_600, 2_000 → 200_000, 2 → 201, 7 → 700
+
+Moved later (long profile only, all plain ×100): `policy_commands.rs` `heavy_lobbying_tips_the_review` (100_000_000, 10_000_000, 10_000); `scenario_s1.rs` golden path (500, 160, 1600, 1300); `scenario_s2.rs` (10_000, a dividend of 10, 1300, 2000, a share price of 117 to 143); `scenario_s3.rs` (30_000, 3900, 300 + 100); `scenario_restore.rs` (160).

@@ -1,22 +1,23 @@
 //! Prehistory effects use the live economy and leave a saved chronicle.
-mod common;
-use fes_core::testing::{free_data_dir, fullscale_data_dir};
+use crate::common;
 use fes_core::{Fx, IndustryTier};
-use fes_data::{database::GameDatabase, FileDataSource, MapDef};
-use fes_sim::agents::requests::{NewRequest, Poster, Request};
+use fes_sim::agents::requests::{NewRequest, Poster};
 use fes_sim::agents::start::demand::regions;
 use fes_sim::agents::start::history::{apply_due, plan, HistoryEvent, HistoryKind, HistoryLog};
 use fes_sim::agents::{production::lines_of, FacilityTable, GroupTable, RequestBoard};
+use fes_sim::economy::MarketStore;
+use fes_sim::stats::Account;
+use fes_sim::testing::requests::post_funded;
 use fes_sim::world::{NodeTable, RoadDistances, RouteTable};
-use fes_sim::{Simulation, SimulationBuilder};
+use fes_sim::Simulation;
 use std::sync::Arc;
 
+const BASE: [&str; 2] = ["world.prehistory_weeks,0", "world.sized_start,1"];
+
 fn base() -> Simulation {
-    common::build(
-        &common::sample_config(&["world.prehistory_weeks,0", "world.sized_start,1"]),
-        1,
-    )
+    common::build(&common::sample_config(&BASE), 1)
 }
+
 fn stage(sim: &mut Simulation, kind: HistoryKind, region: usize) {
     let city = regions(sim.context().services.get::<NodeTable>())[region].city;
     let turn = sim.turn();
@@ -96,7 +97,7 @@ fn source(sim: &Simulation) -> (usize, usize) {
             if facilities.level[f] > 0
                 && region.nodes.contains(&facilities.node[f])
                 && def.tier == IndustryTier::Primary
-                && db.recipes[def.recipe]
+                && db.recipes[def.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|l| matches!(db.good(l.good).base_key.as_str(), "ore" | "salt"))
@@ -124,22 +125,21 @@ fn worked_out_mine_closes_the_source() {
         .collect();
     // Every possible target has a real escrow and an input-store row before it closes.
     for (f, node) in candidates {
-        sim.context_mut().world.get_mut::<FacilityTable>().cash[f] -= 10;
-        sim.context_mut()
-            .world
-            .get_mut::<RequestBoard>()
-            .push(Request::new(NewRequest {
-                poster: Poster::Facility(f as i32),
-                node,
-                good: 0,
-                min_grade: fes_core::QualityGrade::Low,
-                quantity: 5,
-                reward: 2,
-                posted: 0,
-                deadline: 10,
-            }));
+        let new = NewRequest {
+            poster: Poster::Facility(f as i32),
+            node,
+            good: 0,
+            min_grade: fes_core::QualityGrade::Low,
+            quantity: 5,
+            reward: 2,
+            posted: 0,
+            deadline: 10,
+        };
+        let world = &mut sim.context_mut().world;
+        post_funded(world, new, Account::Facility(f as i32));
     }
     let stores = sim.world().get::<fes_sim::agents::InputStore>().clone();
+    let markets = sim.world().get::<MarketStore>().clone();
     stage(&mut sim, HistoryKind::WorkedOutMine, r);
     let money = common::continent_money(&sim, 0);
     apply(&mut sim);
@@ -149,12 +149,27 @@ fn worked_out_mine_closes_the_source() {
         .collect();
     assert_eq!(closed.len(), 1);
     assert_eq!(facilities.cash[closed[0]], 0);
-    assert_eq!(
-        sim.world()
-            .get::<fes_sim::agents::InputStore>()
-            .slots(closed[0]),
-        stores.slots(closed[0])
+    let mine = closed[0];
+    let (row, owner) = (
+        Account::Facility(mine as i32),
+        Account::Group(facilities.group[mine]),
     );
+    let listed = |markets: &MarketStore, seller: Account, good: i32| -> i64 {
+        markets
+            .titled_lots()
+            .filter(|(cell, lot)| markets.cell_good[*cell] == good && lot.owner == seller)
+            .map(|(_, lot)| i64::from(lot.units))
+            .sum()
+    };
+    let store = sim.world().get::<fes_sim::agents::InputStore>();
+    for slot in stores.slots(mine) {
+        assert_eq!(store.held(mine, slot.good), 0);
+        assert_eq!(
+            listed(sim.world().get::<MarketStore>(), owner, slot.good),
+            listed(&markets, owner, slot.good) + listed(&markets, row, slot.good) + slot.qty,
+            "the owner has the mine's goods on top of its own"
+        );
+    }
     assert!(sim
         .world()
         .get::<RequestBoard>()
@@ -175,7 +190,7 @@ fn worked_out_mine_closes_the_source() {
 }
 #[test]
 fn new_road_is_cheaper_and_faster() {
-    let mut sim = base();
+    let mut sim = common::build(&common::written_roads_config(&BASE), 1);
     let before = sim.context().services.get::<RouteTable>().clone();
     let old_reach = sim.context().services.get::<RoadDistances>().clone();
     stage(&mut sim, HistoryKind::NewRoad, 0);
@@ -194,8 +209,7 @@ fn new_road_is_cheaper_and_faster() {
         let (from, to) = (routes.from[r], routes.to[r]);
         let cap = reach.turns(from, to).unwrap();
         assert!(old_reach.turns(from, to).unwrap() > cap);
-        let mut board = RequestBoard::default();
-        let request = board.push(Request::new(NewRequest {
+        let new = NewRequest {
             poster: Poster::Town(to),
             node: to,
             good: 0,
@@ -204,10 +218,14 @@ fn new_road_is_cheaper_and_faster() {
             reward: 1,
             posted: 0,
             deadline: 10,
-        }));
-        assert_eq!(board.visible_from(from, &old_reach, cap).count(), 0);
+        };
+        let mut other = common::build(&common::written_roads_config(&BASE), 1);
+        let world = &mut other.context_mut().world;
+        let request = post_funded(world, new, Account::Noble(to));
+        let board = world.get::<RequestBoard>();
+        assert_eq!(board.visible_from(from, &old_reach, cap, 1).count(), 0);
         assert_eq!(
-            board.visible_from(from, reach, cap).collect::<Vec<_>>(),
+            board.visible_from(from, reach, cap, 1).collect::<Vec<_>>(),
             vec![request]
         );
     }
@@ -266,7 +284,9 @@ fn boom_never_spends_money_the_group_does_not_have() {
     assert_eq!(common::continent_money(&sim, 0), money);
 }
 fn directly_linked(routes: &RouteTable, a: &[i32], b: &[i32]) -> bool {
-    (0..routes.count()).any(|r| {
+    // Trails do not make regions neighbours (hex trails, spec 7).
+    let mut roads = (0..routes.count()).filter(|&r| !routes.is_trail(r));
+    roads.any(|r| {
         (a.contains(&routes.from[r]) && b.contains(&routes.to[r]))
             || (b.contains(&routes.from[r]) && a.contains(&routes.to[r]))
     })
@@ -354,7 +374,7 @@ fn closing_the_only_source_keeps_the_world_running() {
         .iter()
         .filter(|d| {
             d.tier == IndustryTier::Primary
-                && db.recipes[d.recipe]
+                && db.recipes[d.method(db.era()).recipe]
                     .outputs
                     .iter()
                     .any(|l| matches!(db.good(l.good).base_key.as_str(), "ore" | "salt"))
@@ -376,42 +396,4 @@ fn closing_the_only_source_keeps_the_world_running() {
     }
     assert!(posted);
     assert_eq!(sim.world().get::<FacilityTable>().level[f], 0);
-}
-#[test]
-#[ignore = "release timing and event table for the task report"]
-fn report_history_starts() {
-    for (name, dir) in [
-        ("free", free_data_dir()),
-        ("fullscale", fullscale_data_dir()),
-    ] {
-        let source = FileDataSource::new(dir);
-        let mut db = GameDatabase::load(&source).unwrap();
-        db.config.world_sized_start = true;
-        db.config.world_prehistory_weeks = 52;
-        let map = MapDef::load(&source).unwrap();
-        let start = std::time::Instant::now();
-        let sim = SimulationBuilder::new(db, map, 1)
-            .with_default_modules()
-            .unwrap()
-            .build()
-            .unwrap();
-        println!("{name}: build+prehistory={:?}", start.elapsed());
-        let nodes = sim.context().services.get::<NodeTable>();
-        let history = sim.world().get::<HistoryLog>();
-        for e in history.events() {
-            let applied = history
-                .applied()
-                .iter()
-                .find(|a| a.event == *e)
-                .map(|a| a.turn);
-            println!(
-                "continent={} kind={:?} region={} node={} planned={} applied={applied:?}",
-                nodes.continent[e.node as usize],
-                e.kind,
-                e.region,
-                nodes.key_of(e.node),
-                e.turn
-            );
-        }
-    }
 }

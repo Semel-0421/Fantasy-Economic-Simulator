@@ -37,11 +37,15 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
     if(r.deadline===v.week) return '<p class="urgent">이번 주 마감 · 납품하지 못하면 보증금을 잃을 수 있습니다.</p>'
     return ''
   }
+  const sourcing=()=>'<p>'+words('의뢰가 올라온 장터에서 의뢰 게시 중에 산 물품은 납품에서 제외됩니다.','Goods bought at a market while it was requesting them cannot be delivered.')+'</p>'
   function contract(v,r){
+    const held=v.holdings?.cart?.find(g=>g.good===r.good)?.qty??v.goods?.find(g=>g.good===r.good)?.holding??0
+    const stock=r.eligible==null?'':`<p>${words('납품 가능','Eligible')} · ${number(r.eligible)} / ${number(r.qty)}<br>
+      ${words('납품 제외','Excluded')} · ${number(r.barred)}</p>`
     return `<h3>${label(r)} · ${number(r.qty)}개</h3><dl>
       ${line('납품처',atlas.place(r.city))}${line('개당 보수',money(r.reward))}
       ${line('보증금',money(r.bond))}${line('납품 기한',r.deadline+'주차까지')}</dl>
-      ${deadline(v,r)}
+      ${deadline(v,r)}<p>${words('수레 보유량','In cart')} · ${number(held)}</p>${stock}${sourcing()}
       <p>기한 안에 납품처에서 계약 수량을 모두 갖추면 주간 처리 때 자동 납품을 시도합니다.</p>`
   }
   let weeks,shown,guildFilter=null
@@ -55,7 +59,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
     shown=v
     weeks=earliest(v)
     const moving=!inSettlement(v)
-    const available=[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
+    const available=moving?[]:[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
     const locked=(v.board.elsewhere??[]).map(row=>({...row,locked:true}))
     const list=requests.html([...available,...locked].filter(row=>guildFilter===null || row.guild===guildFilter))
     const terms=()=>{
@@ -69,11 +73,12 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
         ${line(words('개당 보수','Reward per unit'),money(r.reward))}${line(words('기한','Deadline'),words(r.deadline+'주차','Week '+r.deadline))}</dl>`:''
       const status=moving?`<p role="status">${movingNotice()}</p>`:''
       return `<h2>${lot?'진행 중인 계약':'의뢰 조건'}</h2>
-      ${lot?contract(v,lot)+`<p>수레 보유량 · ${v.holdings?.cart?v.holdings.cart.find(g=>g.good===lot.good)?.qty??0:v.goods.find(g=>g.good===lot.good)?.holding??'미확인'}</p>
-        <p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>`:''}
-      ${details}${status}${r?.locked?`<p role="status">${refusal(r.refusal)}</p>`:''}
+      <div class="requestTerms" tabindex="0">
+        ${lot?contract(v,lot)+'<p>이 계약이 끝나야 다음 의뢰를 받을 수 있습니다.</p>':''}
+        ${details}${r&&!lot?sourcing():''}${status}${r?.locked?`<p role="status">${refusal(r.refusal)}</p>`:''}
       ${!lot&&!moving&&!r?`<p>${words('조회할 의뢰를 선택하세요.','Choose a request to see its terms.')}</p>`:''}
-      ${canTake(r)?`${deadline(v,r)}<p class="pledge">수락하면 한 주가 흐릅니다. 미리보기에서 보증금을 확인하세요.</p><form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`:''}
+      ${canTake(r)?`${deadline(v,r)}<p class="pledge">수락하면 한 주가 흐릅니다. 미리보기에서 보증금을 확인하세요.</p>`:''}</div>
+      ${canTake(r)?`<form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`:''}
       <hr>${r||lot?button('destination',lot?words('계약 납품처 지도','Map contract destination'):'납품처 지도'):''}`
     }
     stage.innerHTML=`<section class="paper listings"><h2>${icon('ledger')} 납품 의뢰</h2>
@@ -86,7 +91,9 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
   const canTake=r=>r && !r.locked && !r.refusal && !shown.board.lot && inSettlement(shown)
   // The engine resolves arrival during the last travel week, then opens the next one.
   const timing=week=>'<span>'+week+'주차 말 도착</span> · <span>'+(week+1)+'주차부터 행동</span>'
-  function fare(v,q){
+  const passNotice='지불 합계에 통행료가 포함됩니다. 구매한 통행증은 환불되지 않습니다.'
+  const departureNotice='출발하면 한 주가 진행됩니다.'
+  function fare(v,q,comparing=false){
     const wallet=i=>atlas.wallet(v,i)
     const cost=[q.fee,q.passage,q.guards,q.insurance,q.makers??0].reduce((sum,x)=>sum+BigInt(x),0n)
     const payment=new Map([[q.feeCurrency,cost]])
@@ -96,6 +103,8 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
       return line(wallet(i)+' 지불 합계',money(debit)+'<br>'+(left<0n?'부족 '+money(-left):'예상 잔액 '+cash(left)))
     }).join('')
     const reason=q.refusal?.code==='no_licence'?'화물을 반출하려면 교역 면허가 필요합니다.':
+      q.refusal?.code==='week_spent'?words('도보 이동 후에는 주간 마감을 해야 장거리 여정을 떠날 수 있습니다.','End this week of walking before setting out on a full journey.'):
+      q.refusal&&q.insurable===false&&q.refusal.text==='No insurance on a trail.'?words('오솔길에서는 보험을 선택할 수 없습니다.','Trails do not offer insurance.'):
       !q.affordable?'이동 비용을 낼 잔액이 부족합니다.':q.refusal?'적재량과 출발 조건을 확인하세요.':''
     return `<h3>첫 구간 · ${site(v,v.node)} → ${site(v,q.to)} · ${q.weeks}주</h3><dl>
       ${line('기본 소요 시간',q.baseWeeks+'주')}${line('이동 일정',timing(q.arrivalWeek))}
@@ -105,8 +114,17 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
       ${line('출발 비용 소계',wallet(q.feeCurrency)+' '+money(cost))}
       ${line('통행료 (통행증)',wallet(q.tollCurrency)+' '+money(q.toll))}${totals}</dl>
       <p>출발지 지갑 · ${cash(v.journey.wallets[q.feeCurrency])}${q.tollCurrency!==q.feeCurrency?' / 통행증 지갑 · '+cash(v.journey.wallets[q.tollCurrency]):''}</p>
-      <p>지불 합계에 통행료가 포함됩니다. 구매한 통행증은 환불되지 않습니다.</p>
-      ${reason?'<p class="urgent">'+reason+'</p>':'<p>출발하면 한 주가 진행됩니다.</p>'}`
+      ${comparing?'':'<p>'+passNotice+'</p>'}
+      ${reason?'<p class="urgent">'+reason+'</p>':comparing?'':'<p>'+departureNotice+'</p>'}`
+  }
+  function compare(v,choices){
+    return '<div class="directWays">'+choices.map(q=>{
+      const water=q.way==='water',name=water?words('해로','By water'):words('육로','By land')
+      const carrier=water?(q.ownShip?words('보유 선박','Your ship'):words('여객선 이용','Paid passage')):words('수레 이동','Cart')
+      const cover=q.insurable===false?words('보험 불가','No insurance'):words('보험 가능','Insurance available')
+      const action=button('travel-'+q.way,water?words('해로로 출발','Depart by water'):words('육로로 출발','Depart by land'),!!q.refusal||!q.affordable)
+      return '<section><h3>'+name+' · '+carrier+' · '+cover+'</h3>'+fare(v,q,true)+action+'</section>'
+    }).join('')+'</div><p class="wayTerms"><span>'+departureNotice+'</span> <span>'+passNotice+'</span></p>'
   }
   const chance=raw=>(raw*100/65536).toLocaleString('en-US')+'%'
   function makerFees(row){
@@ -132,8 +150,8 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
     const select=choices?'<label for="walkTile">도달 가능한 타일</label><select id="walkTile">'+
       (selected<0?'<option disabled value="-1">목적지를 다시 고르세요.</option>':'')+choices+'</select>':''
     const change=button('walkGuards',guards?'호위 없이 견적':'호위 포함 견적')
-    const body=choices?'<section id="walkPreview" aria-live="polite"></section><p>이동을 확정하면 한 주가 진행됩니다.</p>':
-      '<p>현재 잔액으로 도달할 타일이 없습니다.</p>'
+    const body=choices?'<section id="walkPreview" aria-live="polite"></section><p>'+words('주간 마감 전에는 남은 행동력으로 계속 걸을 수 있습니다.','Keep walking with your remaining movement until you end the week.')+'</p>':
+      '<p>'+words('남은 행동력과 잔액으로 도달할 타일이 없습니다.','No tile is within your remaining movement and budget.')+'</p>'
     confirm('이번 주 도보 이동','<div class="walkSelect">'+select+change+'</div>'+body,
       button('walkTiles','이동 확정',!choices || selected<0),'tilesInReach')
     if(!choices)return
@@ -178,7 +196,10 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
     }
     return text+(r.closedLot!=null?' · 계약 종료 #'+r.closedLot:'')
   }
-  return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,timing,summary,site,walk,walkStatus,charges,chance,
+  return {board,contract,late:(v,r)=>late(v,r,earliest(v)),fare,compare,timing,summary,site,walk,walkStatus,charges,chance,
+    visited(v,node,before=v.ledger.length){
+      return v.ledger.some((r,i)=>i<before && r.events?.some(e=>e.kind==='arrival' && e.destination===node))
+    },
     select(id){requests.choose(id)},
     reset(id){guildFilter=Number.isSafeInteger(id)&&id>=0?id:null;requests.reset()},
     makerFees,

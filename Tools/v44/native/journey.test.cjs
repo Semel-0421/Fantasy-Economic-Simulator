@@ -22,10 +22,13 @@ test('request status comes from the engine board while the retained node still p
   trips.board(view)
   assert.match(stage.innerHTML,/이동 중에는 수락할 수 없습니다/)
   assert.doesNotMatch(stage.innerHTML,/previewTake/)
-  trips.board({...view,holdings:{cart:[{good:1,qty:'3'}]},board:{...view.board,lot:{...request,qty:1,bond:2}}})
+  trips.board({...view,holdings:{cart:[{good:1,qty:'3'}]},board:{...view.board,lot:{...request,qty:2,bond:2,barred:"2",eligible:"1"}}})
   assert.match(stage.innerHTML,/진행 중인 계약/)
   assert.match(stage.innerHTML,/Old Market/)
   assert.match(stage.innerHTML,/수레 보유량 · 3/)
+  assert.match(stage.innerHTML,/납품 가능 · 1/)
+  assert.match(stage.innerHTML,/납품 제외 · 2/)
+  assert.match(stage.innerHTML,/의뢰가 올라온 장터/)
 })
 
 test('request terms keep the goods icon and distinguish building sites from towns',()=>{
@@ -54,8 +57,8 @@ test('the board reads locked orders on the road and a guild filter can select gu
   assert.equal(trips.payload(),null)
   trips.reset()
   trips.board({...view,board:{...view.board,onTheRoad:true}})
-  assert.match(stage.innerHTML,/NearbyFar Market/)
-  assert.doesNotMatch(stage.innerHTML,/previewTake/)
+  assert.match(stage.innerHTML,/Far Market.*이동 중에는 수락할 수 없습니다/s)
+  assert.doesNotMatch(stage.innerHTML,/Nearby|previewTake/)
   assert.equal(trips.payload(),null)
   trips.board({...view,board:{onTheRoad:true,requests:[],elsewhere:[{...locked,turnsAway:-1,refusal:'No way leads to the request.'}]}})
   assert.match(stage.innerHTML,/Far Market.*이동 중에는 수락할 수 없습니다/s)
@@ -70,6 +73,10 @@ test('an itinerary announces arrival once and keeps the destination and contract
   assert.equal(trips.summary(v,{action:'advance'}),'한 주 경과')
   assert.equal(trips.summary(v,row),'도착 · Ashford · 계약 종료 #7')
   assert.equal(trips.summary(v,row,true),'Ashford · 계약 종료 #7')
+  v.ledger=[row,{...row,action:'walkTiles'}]
+  assert.equal(trips.visited(v,1,0),false)
+  assert.equal(trips.visited(v,1,1),true)
+  assert.equal(trips.visited(v,0),false)
 })
 
 test('weekly walking shows the engine allowance and the projected remainder',()=>{
@@ -97,6 +104,17 @@ test('overland totals include insurance and tolls only in the currency charged',
   assert.equal(trips.chance(0),'0%')
 })
 
+test('an overlapping route offers both fares and blocks only the refused mode',()=>{
+  const {trips}=setup({atlas:{wallet:()=> 'A',place:String},
+    button:(id,text,no)=>'<button id="'+id+'"'+(no?' disabled':'')+'>'+text+'</button>'})
+  const v={node:0,atlas:{nodes:[{id:0,name:'Port'},{id:1,name:'Bay'}]},journey:{wallets:['300']}}
+  const land={way:'land',to:1,arrivalWeek:2,baseWeeks:1,weeks:1,fee:23,passage:0,guards:0,insurance:0,feeCurrency:0,toll:0,tollCurrency:0,affordable:true}
+  const water={...land,way:'water',weeks:2,baseWeeks:2,arrivalWeek:3,passage:41,refusal:{code:'no_licence'}}
+  const html=trips.compare(v,[land,water])
+  assert.match(html,/육로[\s\S]*1주[\s\S]*23 실버[\s\S]*id="travel-land">/)
+  assert.match(html,/해로[\s\S]*2주[\s\S]*41 실버[\s\S]*교역 면허[\s\S]*id="travel-water" disabled/)
+})
+
 test('walk quotes preserve the destination on repricing and separate currencies',()=>{
   const fields={walkTile:{},walkPreview:{},walkTiles:{}}
   const maps=[]
@@ -114,6 +132,7 @@ test('walk quotes preserve the destination on repricing and separate currencies'
   trips.walk(view,order,confirm)
   assert.equal(fields.walkTile.value,'1')
   assert.match(dialog,/타일 19 · Ashford/)
+  assert.match(dialog,/주간 마감 전/)
   assert.deepEqual(maps,[[9,14,19]])
   const output=fields.walkPreview.innerHTML
   assert.match(output,/9 → 14 → 19/)

@@ -95,7 +95,7 @@ pub(crate) fn observe_here(ctx: &SimContext) -> Option<(i32, Observation)> {
     (!prices.is_empty()).then_some((player.node, Observation { turn, prices }))
 }
 
-/// Remembers the market where the player stands (the week's opening).
+/// Remembers the market at the week's opening or after an immediate walk ends there.
 pub(crate) fn record(ctx: &mut SimContext) {
     let Some((node, seen)) = observe_here(ctx) else {
         return;

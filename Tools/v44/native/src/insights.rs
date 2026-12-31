@@ -4,7 +4,7 @@ use fes_sim::{
     SimContext,
     stats::{
         aggregate::Scope,
-        news::ArticleKind::{EraEntered, NodeFinished, PatentKept, RightSold},
+        news::ArticleKind::{EraEntered, NodeFinished, PatentKept, RightSold, StandardCoinChanged},
         office::{Period, Table, office_table},
         visibility::EconomicActor,
     },
@@ -12,6 +12,9 @@ use fes_sim::{
     world::{NodeBanks, NodeTable},
 };
 use serde_json::{Value, json};
+
+mod detail;
+pub(crate) use detail::exact;
 
 pub fn view(ctx: &SimContext) -> Value {
     let nodes = ctx.services.get::<NodeTable>();
@@ -51,16 +54,7 @@ pub fn view(ctx: &SimContext) -> Value {
             }
         }
     }
-    let mut news = Vec::new();
-    for issue in views::newspapers(ctx) {
-        for a in issue.articles {
-            let mut article = json!({"continent":issue.continent,"week":issue.turn+1,"paper":format!("{:?}",issue.paper),"subject":a.subject,"kind":format!("{:?}",a.kind),"tone":a.tone});
-            if matches!(a.kind, NodeFinished | EraEntered | PatentKept | RightSold) {
-                article["nation"] = json!(a.nation);
-            }
-            news.push(article);
-        }
-    }
+    let news = news(ctx, false);
     let history: Vec<_> = views::chronicle(ctx)
         .into_iter()
         .map(|e| json!({"kind":e.kind,"place":e.place,"turn":e.turn}))
@@ -71,6 +65,22 @@ pub fn view(ctx: &SimContext) -> Value {
         .collect();
     json!({"reports":reports,"economy":economy,"news":news,"history":history,
         "routes":routes})
+}
+
+fn news(ctx: &SimContext, expanded: bool) -> Vec<Value> {
+    let mut news = Vec::new();
+    for issue in views::newspapers(ctx) {
+        for a in issue.articles {
+            let mut article = json!({"continent":issue.continent,"week":issue.turn+1,"paper":format!("{:?}",issue.paper),"subject":a.subject,"kind":format!("{:?}",a.kind),"tone":a.tone});
+            if expanded && a.kind != StandardCoinChanged && a.nation.is_some()
+                || matches!(a.kind, NodeFinished | EraEntered | PatentKept | RightSold)
+            {
+                article["nation"] = json!(a.nation);
+            }
+            news.push(article);
+        }
+    }
+    news
 }
 
 // Keep the actual next start out of the wire data until the forecast is public.
@@ -131,45 +141,96 @@ pub fn splendour(ctx: &SimContext, payload: &Value) -> Result<Value, &'static st
     Ok(json!({"nation":nation,"nations":nations,"rows":rows}))
 }
 
-pub fn macro_reports(ctx: &SimContext) -> Value {
-    let nodes = ctx.services.get::<NodeTable>();
-    let purse = views::purse(ctx);
-    let continent = nodes.ancestor_at(purse.node, WorldLevel::Continent);
-    let nation = nodes.ancestor_at(purse.node, WorldLevel::Nation);
-    let region = nodes.ancestor_at(purse.node, WorldLevel::Region);
-    let scopes = [
-        ("world", Scope::World, None),
-        (
-            "continent",
-            Scope::Continent(purse.local_continent),
-            Some(continent),
-        ),
-        ("nation", Scope::Nation(nation), Some(nation)),
-        ("region", Scope::Region(region), Some(region)),
-    ];
-    let mut reports: Vec<_> = scopes
-        .into_iter()
-        .filter(|(_, _, node)| node.is_none_or(|id| id >= 0))
-        .map(|(kind, scope, node)| {
-            let calendar = views::macro_calendar(ctx, scope);
-            let (quarters, years) = calendar.split_at(calendar.partition_point(|p| p.quarter != 0));
-            let releases: Vec<_> = quarters
-                .iter()
-                .rev()
-                .chain(years.iter().rev())
-                .filter(|p| p.status == views::MacroStatus::Released)
-                .filter_map(|p| {
-                    let period = if p.quarter == 0 {
-                        Period::Year(p.year)
-                    } else {
-                        Period::Quarter(p.year, p.quarter)
-                    };
-                    views::macro_release(ctx, scope, period)
-                })
-                .collect();
-            json!({"kind":kind,"name":node.map(|id| nodes.name_of(id)),"releases":releases,"calendar":calendar})
+fn macro_scope(nodes: &NodeTable, node: Option<i32>) -> (Scope, Value) {
+    let Some(id) = node else {
+        return (Scope::World, json!({"kind": "world", "key": "world"}));
+    };
+    let (kind, scope) = match nodes.level_of(id) {
+        WorldLevel::Continent => ("continent", Scope::Continent(nodes.continent[id as usize])),
+        WorldLevel::Nation => ("nation", Scope::Nation(id)),
+        WorldLevel::Region => ("region", Scope::Region(id)),
+        _ => unreachable!("only macro report levels are requested"),
+    };
+    let parent = nodes.parent[id as usize];
+    (
+        scope,
+        json!({
+            "kind": kind, "key": format!("{kind}:{id}"), "name": nodes.name_of(id),
+            "parent": (parent >= 0).then(|| nodes.name_of(parent))
+        }),
+    )
+}
+
+fn released_scope(ctx: &SimContext, scope: Scope, mut entry: Value) -> Value {
+    let calendar = views::macro_calendar(ctx, scope);
+    let (quarters, years) = calendar.split_at(calendar.partition_point(|p| p.quarter != 0));
+    let releases: Vec<_> = quarters
+        .iter()
+        .rev()
+        .chain(years.iter().rev())
+        .filter(|p| p.status == views::MacroStatus::Released)
+        .filter_map(|p| {
+            let period = if p.quarter == 0 {
+                Period::Year(p.year)
+            } else {
+                Period::Quarter(p.year, p.quarter)
+            };
+            views::macro_release(ctx, scope, period)
         })
         .collect();
+    entry["calendar"] = json!(calendar);
+    entry["releases"] = json!(releases);
+    entry
+}
+
+pub fn macro_reports(ctx: &SimContext, payload: &Value) -> Value {
+    let unavailable = || json!({"kind": "unavailable"});
+    if let Some(section) = payload.get("section") {
+        return match section.as_str() {
+            Some("news") => json!({"kind": "news", "rows": news(ctx, true)}),
+            Some("filing") => detail::filing(ctx, payload).unwrap_or_else(unavailable),
+            Some("fiscal") => crate::money::fiscal_report(ctx),
+            Some("finance") => crate::money::finance_report(ctx),
+            Some("credit") => crate::money::credit_report(ctx),
+            Some("metals") => crate::money::metals_report(ctx),
+            _ => unavailable(),
+        };
+    }
+    let nodes = ctx.services.get::<NodeTable>();
+    let purse = views::purse(ctx);
+    let levels = [
+        WorldLevel::Continent,
+        WorldLevel::Nation,
+        WorldLevel::Region,
+    ];
+    let local: Vec<_> = levels
+        .iter()
+        .copied()
+        .map(|level| nodes.ancestor_at(purse.node, level))
+        .filter(|&id| id >= 0)
+        .collect();
+    let mut scopes = vec![macro_scope(nodes, None)];
+    scopes.extend(local.iter().map(|&id| macro_scope(nodes, Some(id))));
+    let local_count = scopes.len();
+    for level in levels {
+        let start = nodes.level_start(level);
+        scopes.extend(
+            (start..start + nodes.level_count(level))
+                .filter(|id| !local.contains(id))
+                .map(|id| macro_scope(nodes, Some(id))),
+        );
+    }
+    if let Some(key) = payload.get("scope") {
+        return scopes.into_iter().find(|(_, item)| &item["key"] == key)
+            .map_or_else(unavailable, |(scope, item)| {
+                json!({"kind": "scope", "report": released_scope(ctx, scope, item)})
+            });
+    }
+    let mut reports: Vec<_> = scopes[..local_count]
+        .iter()
+        .map(|(scope, item)| released_scope(ctx, *scope, item.clone()))
+        .collect();
+    reports[0]["scopes"] = json!(scopes.into_iter().map(|(_, item)| item).collect::<Vec<_>>());
     let last = ctx.services.database.last_era();
     if last > 1 {
         let banks = ctx.services.get::<NodeBanks>();

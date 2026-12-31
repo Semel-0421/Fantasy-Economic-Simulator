@@ -86,6 +86,13 @@ fn settle(game: &mut Game, op: &str, args: Value, amount: Option<&str>) -> Resul
         .map_err(|error| format!("{op} settlement: {error}"))?;
     assert_eq!(receipt["kind"], op);
     assert_eq!(receipt["args"], args);
+    if op == "MoveGuildHallCargo" {
+        assert_eq!(quote["audit"], receipt["audit"]);
+        assert_eq!(receipt["audit"]["requested"], 10);
+        assert_eq!(receipt["audit"]["moved"], 2);
+        assert_eq!(receipt["audit"]["sourceBefore"], 2);
+        assert_eq!(receipt["audit"]["sourceAfter"], 0);
+    }
     assert_eq!(game.0.turn(), turn + 1);
     let restored = Game::from_bytes(&game.bytes()?)?;
     assert_eq!(restored.view()?, game.view()?, "{op} restored view");
@@ -222,12 +229,12 @@ fn guild_hall_cargo_moves_both_ways_after_restore() -> Result<(), String> {
         )
     };
     let (cart_before, hall_before) = stocks(&game);
-    for (to_hall, moved) in [(true, 1), (false, 0)] {
+    for (to_hall, moved) in [(true, 2), (false, 0)] {
         settle(
             &mut game,
             "MoveGuildHallCargo",
             json!({"guild":guild,"good":good,"to_hall":to_hall}),
-            Some("1"),
+            Some("10"),
         )?;
         assert_eq!(stocks(&game), (cart_before - moved, hall_before + moved));
     }

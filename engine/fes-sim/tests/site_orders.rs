@@ -421,6 +421,43 @@ fn a_given_up_site_gets_its_coins_back() {
     assert_eq!(yard.player_coins(), price);
 }
 
+#[test]
+fn the_road_receipt_includes_escrow_released_after_the_site_buys() {
+    let (mut yard, _) = Yard::bare_road();
+    yard.week();
+    yard.sim.context_mut().dispatch_events().unwrap();
+    let poster = yard.poster();
+    let held = |yard: &Yard| {
+        yard.sim
+            .world()
+            .get::<RequestBoard>()
+            .requests()
+            .iter()
+            .filter(|q| q.poster == poster)
+            .map(|q| q.escrow)
+            .sum::<i64>()
+    };
+    let before = held(&yard);
+    assert!(before > 0);
+    let turn = yard.sim.turn();
+    for good in [STONE, LUMBER] {
+        if let Some(r) = yard.row(good) {
+            yard.board().set_deadline(r, turn);
+        }
+    }
+    let report = yard.sim.step().unwrap();
+    let mut roads = report.events.iter().filter_map(|event| match event {
+        fes_sim::SimEventRecord::PlayerRoadWeek(road) => Some(road),
+        _ => None,
+    });
+    let road = roads.next().expect("one active player road");
+    assert!(roads.next().is_none());
+    let after = held(&yard);
+    assert!(after < before);
+    assert_eq!(road.reserved, after - before);
+    assert_eq!(road.remaining, (yard.site().promised() - after).max(0));
+}
+
 /// The coins of an order are out of the purse already: they are not promised a second time.
 #[test]
 fn coins_in_an_order_are_not_promised_twice() {

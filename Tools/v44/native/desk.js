@@ -69,18 +69,18 @@
       }
     }
   }
-  const visited=node=>view.ledger.some(r=>r.events?.some(e=>e.kind==='arrival' && e.destination===node))
   // Weeks on the road play as a journey instead of the loading screen, unless motion is off.
   function travelScene(op){
     const {active,remaining}=view?.journey??{}
     if(moments.still() || !(op==='travel' || active && ['advance','wait'].includes(op)))return null
     const to=op==='travel'?quote.destination:view.journey.destination
-    const road=view.atlas.routes.find(r=>r.from===view.node && r.to===to)
+    const mode=op==='travel'?quote.way:view.ledger.findLast(r=>r.action==='travel'||r.action==='plannedJourney')?.way
+    const road=view.atlas.routes.find(r=>r.from===view.node && r.to===to && (!mode || [2,3].includes(r.terrain)===(mode==='water')))
     // Setting out takes one step more than the road has weeks.
     const total=Math.max((road?.turns??1)+1,remaining??0)
     const left=op==='travel'?total:remaining
-    return moments.trip({name:trips.site(view,to),kind:view.atlas.nodes.find(n=>n.id===to)?.kind,sea:road?.terrain===3,
-      week:view.week,first:op==='travel' && !visited(to),from:1-left/total,to:1-(left-(op==='wait'?0:1))/total})
+    return moments.trip({name:trips.site(view,to),kind:view.atlas.nodes.find(n=>n.id===to)?.kind,sea:[2,3].includes(road?.terrain),
+      week:view.week,first:op==='travel' && !trips.visited(view,to),from:1-left/total,to:1-(left-(op==='wait'?0:1))/total})
   }
   let entered=false
   // Plays once per launch. Any key or press jumps to the finished title.
@@ -120,6 +120,7 @@
   const stalls=window.v44Stalls?createStallView({stage,cast:extras.cast,locals,encounterType,confirmAction,meet,byId,safe}):null
   const atlas=createAtlas({stage,button,icon,safe,label,goodsIcon,number,locals,encounterType,
     portrait:id=>extras.portrait('button',id)})
+  const settlements=createSettlements({money,number,label,site:(_,id)=>atlas.area(null,id),wallet:atlas.wallet})
   const trips=createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId})
   const research=createResearch({stage,button,byId,safe,number,atlas})
   const community=createCommunity({stage,atlas,byId,button,number,label,goodsIcon,tradeName:research.tradeName})
@@ -134,6 +135,7 @@
     row:(r,on)=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${on}" class="columns${soldOut(r)?' noTarget':''}">
       <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${window.v44Money.columns(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas,
+    openReports:args=>request('macroReports',args),
     openLadder:nation=>request('splendour',{nation})})
   const story=createStory({stage,button,byId,safe,number,label,trips})
   const moments=createMoments({root,byId,number,safe,chime:extras.chime})
@@ -143,7 +145,8 @@
   const firstMarket=()=>screen==='market' && (!view.story || view.story.id===1)
   const guide=()=>extras.guide(firstMarket()?view:null)
   const direction=row=>row.side==='sell'?'매도':'매입'
-  const fillPrices=fills=>fills.map(f=>'<bdi class="fillPrice">'+safe(number(f.qty??f.units)+'개 × '+money(f.price??f.unitPrice))+'</bdi>').join(' · ')
+  const moneyIn=(currency,value)=> (Number.isInteger(currency)?atlas.wallet(view,currency)+' ':'')+money(value)
+  const fillPrices=fills=>fills.map(f=>'<bdi class="fillPrice">'+safe(number(f.qty??f.units))+'개 × '+moneyIn(f.currency,f.price??f.unitPrice)+'</bdi>').join(' · ')
   const unit=row=>row.price==null?fillPrices(row.fills):money(row.price)
   let view, selected, quote, quiet=Promise.resolve(), busy=false, hasSlot=false
   async function title(focus){
@@ -218,7 +221,7 @@
         notice('이 영수증을 확인할 수 없습니다. 거래 장부의 기록은 유지됩니다.')
         return
       }
-      const open=r.side==='buy' && r.status==='open' && r.week===view.week && inSettlement(view)
+      const open=r.side==='buy' && r.status==='open' && r.week===view.week && inSettlement(view) && (row.at==null || row.at===view.node)
       const refunds=open?(await port.rpc('tradeBoard',{good:r.good})).cancellable:[]
       const undo=refunds.find(x=>x.receipt===id && x.units===r.filled && x.refund!=null)
       const status={open:'이번 주 거래',closed:'마감',cancelled:'취소 완료'}[r.status]??'확인 필요'
@@ -226,9 +229,11 @@
       const lines=[['주문 / 체결',number(r.requested)+'개 / '+number(r.filled)+'개'],['체결 내역',r.fills],
         ['거래 금액',money(r.gross)],['수수료',money(costs)],['세금',money(r.tax)],
         ['순액',money(r.net)],['예금 변동',money(r.deposit)]]
-      if(r.basis)lines.push(['취득 원가',money(r.basis.amount)])
+      const wallets=(r.wallet??[]).map(w=>'<dt>'+(window.english?'Wallet change':'지갑 변동')+'</dt><dd class="walletDelta">'+
+        atlas.wallet(view,w.currency)+' '+(BigInt(w.amount)>0n?'+':'')+money(w.amount)+'</dd>').join('')
+      const basis=r.basis?'<dt>취득 원가</dt><dd>'+moneyIn(r.basis.currency,r.basis.amount)+'</dd>':''
       const detail='<h3>'+direction(r)+' · '+label(row)+' · '+status+'</h3><dl>'+
-        lines.map(([key,value])=>'<dt>'+key+'</dt><dd>'+(Array.isArray(value)?fillPrices(value):safe(value))+'</dd>').join('')+'</dl>'
+        lines.map(([key,value])=>'<dt>'+key+'</dt><dd>'+(Array.isArray(value)?fillPrices(value):safe(value))+'</dd>').join('')+wallets+basis+'</dl>'
       quote=undo?{receipt:id}:null
       root.inert=false
       notice('')
@@ -360,8 +365,9 @@
     if(screen==='city') return atlas.city(view,focus)
     if(screen==='ledger') {
       const cancelled=new Set(history.filter(r=>r.action==='cancelPurchase').map(r=>r.cancelledReceipt))
-      const open=moving?[]:trades.filter(r=>r.side==='buy' && r.week===view.week && Number.isSafeInteger(r.receipt) && !cancelled.has(r.receipt))
+      const open=moving?[]:trades.filter(r=>r.side==='buy' && r.week===view.week && (r.at==null || r.at===view.node) && Number.isSafeInteger(r.receipt) && !cancelled.has(r.receipt))
       stage.innerHTML = `<section class="paper bookDesk" tabindex="0" aria-labelledby="bookTitle"><h2 id="bookTitle">거래 장부</h2>
+        ${settlements.book(view)}
         ${open.map(r=>button('undoBuy'+r.receipt,'#'+r.receipt+' '+label(r)+' '+number(r.qty)+'개 매입 취소')).join('')}
         <table><thead><tr>${['주문 주','결과 주','구분','상품','주문량','체결량','단가','수수료','세금','거래액','잔액','보유량','영수증'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead>
         <tbody>${[...trades].reverse().map(r=>'<tr><td>'+[r.orderWeek ?? r.week,r.week,direction(r),label(r),r.requested ?? r.qty,r.qty,unit(r),
@@ -517,7 +523,7 @@
         root.inert=false
         render()
       } else if(op==='macroReports'){
-        reports.showMacro(await port.rpc(op),args?.charts)
+        reports.showMacro(await port.rpc(op,args),args)
         root.inert=false
         render()
       } else if(op==='mapRoutes'){
@@ -607,7 +613,8 @@
         quote=payload
         notice('')
         root.inert=false
-        if(travel) confirmAction('이동 견적',trips.fare(view,result),button('travel','출발 확정',!!result.refusal || !result.affordable),'depart')
+        if(travel && result.choices)confirmAction(window.english?'Choose a route':'육로·해로 비교',trips.compare(view,result.choices),'','depart')
+        else if(travel) confirmAction('이동 견적',trips.fare(view,result),button('travel','출발 확정',!!result.refusal || !result.affordable),'depart')
         else confirmAction('계약 조건',trips.contract(view,result)+'<p><b>수락하면 한 주가 진행되며 임의 취소할 수 없습니다.</b></p>',button('take',trips.late(view,result)?'그래도 수락':'계약 수락'),'previewTake')
       } else if (op==='preview') {
         const qty=Number(byId('qty').value)
@@ -623,7 +630,6 @@
         const previousEvents=view?.story?.events.length??0
         const payload=op==='save'?{itinerary:atlas.itinerary()}:['buy','sell','travel','take','business','counter','show'].includes(op)?quote:args
         const before={cash:view?.balance,rows:view?.ledger.length}
-        const known=view?.journey.active && visited(view.journey.destination)
         const reply = await port.rpc(op,payload)
         // Commit a different course only after the engine accepts departure.
         if(op==='travel')atlas.pin(view)
@@ -653,6 +659,7 @@
           firm.reset()
         } else if(op==='business')firm.after(view,last)
         let status=op==='show'?community.summary(last):op==='counter'&&last.companyTrade?counter.companyNotice(last.companyTrade):op==='walkTiles'?'이동을 장부에 기록했습니다.':op==='leaveGoods'?'버린 화물을 장부에 기록했습니다.':op==='counter'&&last.shareSale?counter.saleNotice(last.shareSale):op==='counter'&&last.bank!=null?bankOrder(last)+' 처리 결과를 장부에 기록했습니다.':op==='counter'?last.title+' 처리 완료 · 장부에서 결과를 확인하세요.':op==='business'?(last.companyFunds?research:firm).summary(last):last && (['take','travel','plannedJourney','wait','advance'].includes(op) || (['buy','sell'].includes(op) && last.closedLot!=null))?trips.summary(view,last,Boolean(arrival)):''
+        if(!loading && view.ledger.length>before.rows && last.settlements?.length)status=settlements.notice(view,last)
         if(op==='show'){
           try{community.refresh(await port.rpc('community'))}
           catch{
@@ -671,7 +678,7 @@
         const landed=!loading && view.ledger.length>before.rows && last.events?.find(e=>e.kind==='arrival')
         await loadingView.settle([number(view.week)+'주차',view.journey.active?view.journey.remaining+'주 남음':'',
           ['travel','plannedJourney'].includes(op)?'출발 비용 '+money(last.departureCost)+' · 통행증 '+money(last.toll):''].filter(Boolean).join(' · '))
-        if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(landed.week),first:!known})
+        if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(landed.week),first:!trips.visited(view,landed.destination,before.rows)})
         loadingView.clear()
         const origin=trade && stage.querySelector('.orderDesk')?.getBoundingClientRect()
         root.inert = false
@@ -761,6 +768,7 @@
     if(id==='start'||id==='startLarge'){request(id,{startEra:Number(byId('startEra').value)});return}
     if(id==='previewPlannedJourney'||id==='tilesInReach'){request(id);return}
     if(id.startsWith('journey-')){request('plannedJourney',{...quote,way:id.slice(8)});return}
+    if(id==='travel-land'||id==='travel-water'){quote={...quote,way:id.slice(7)};request('travel');return}
     if(id==='walkGuards'){request('tilesInReach',{guards:!quote.guards,tile:quote.tile});return}
     if(id==='walkTiles'){
       const row=quote.available[Number(byId('walkTile').value)]
@@ -897,7 +905,10 @@
       if(screen==='map')atlas.remember(target.id)
       const site=Number(target.dataset.node)
       screen='map'
-      if(site===view.node && inSettlement(view)) screen='city'
+      if(site===view.node && inSettlement(view)){
+        if(target.hasAttribute('data-ship-dock'))atlas.reset()
+        else screen='city'
+      }
       else return request('mapRoutes',{destination:site})
       render()
     } else if(['map','city','market','ledger','back'].includes(id)){

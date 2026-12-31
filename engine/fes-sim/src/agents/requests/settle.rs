@@ -2,7 +2,10 @@
 //! withdrawal when a facility closes, is seized, changes hands or its use, and delivery into a
 //! facility's input store.
 use super::purse::note_spent;
-use super::{Flight, Payee, Poster, Refund, Request, RequestBoard, RequestExpired, RequestFilled};
+use super::{
+    Flight, Payee, PlayerRequestSettled, PlayerRequestStatus, Poster, Refund, Request,
+    RequestBoard, RequestExpired, RequestFilled,
+};
 use crate::agents::buildings::BuildingState;
 use crate::agents::input_store::{InputLot, InputStore};
 use crate::agents::local_rule::LocalRule;
@@ -139,6 +142,26 @@ pub fn announce_refunds(events: &mut EventBus, turn: i32, refunds: Vec<Refund>) 
             refunded: r.coins,
             turn,
         });
+        if let Some((lot, status)) = r.player_lot {
+            let forfeited = if status == PlayerRequestStatus::Expired {
+                lot.bond
+            } else {
+                0
+            };
+            events.publish(PlayerRequestSettled {
+                request: super::request_id(r.poster, r.good),
+                node: r.node,
+                good: r.good,
+                currency: lot.source.max(0),
+                units: lot.units,
+                gross: 0,
+                tax: 0,
+                returned: lot.bond - forfeited,
+                forfeited,
+                turn,
+                status,
+            });
+        }
     }
 }
 

@@ -124,10 +124,14 @@ function createCommunity({stage,atlas,byId,button,number,label,goodsIcon,tradeNa
       const rests={Coins:t('자금 부족','Out of funds'),Material:t('자재 조달 지연','Awaiting supplies'),None:t('진행 중','Active')}
       const goods=w.lacks.map(g=>product(g.key)+' × '+number(g.quantity))
       if(w.unknownMaterials)goods.push(t('미공개 자재','Undisclosed supplies'))
-      return `<div class="workProgress"><strong>${atlas.workName(w.kind)} · ${place(w.place)}</strong> · ${holder(w.holder)}
+      const destination=w.road?' → '+place(w.road.destination):''
+      const costs=w.road?'<small>'+t('기준 공사비 ','Base construction cost ')+money(w.road.estimate)+
+        ' · '+t('잔여 기준액(예치금 포함) ','Remaining estimate including escrow ')+money(w.road.remaining)+
+        ' · '+atlas.area(0,w.road.continent)+'</small>':''
+      return `<div class="workProgress"><strong>${atlas.workName(w.kind)} · ${place(w.place)}${destination}</strong> · ${holder(w.holder)}
         <progress aria-label="${t('공사 진척도','Construction progress')}" max="${w.weeks}" value="${w.steps}"></progress>
         ${w.steps} / ${w.weeks}${t('주',' weeks')} · ${rests[w.rest]}
-        <small>${t('남은 자재','Still needed')} · ${goods.join(', ')||t('모두 확보','All supplied')}</small></div>`
+        <small>${t('남은 자재','Still needed')} · ${goods.join(', ')||t('모두 확보','All supplied')}</small>${costs}</div>`
     }
     return title(t('건설 현장','Building sites'),t('착공한 정착지 기준','By starting settlement'))+
       (sites.map(site).join('')||blank(t('자재를 조달하는 현장이 없습니다.','No sites are awaiting construction supplies.')))+

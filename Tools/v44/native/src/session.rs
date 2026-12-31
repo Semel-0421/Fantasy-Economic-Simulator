@@ -425,6 +425,16 @@ impl Session {
     }
 
     fn action(snap: &Snapshot, r: &Request, game: &mut Game) -> Result<Value, Refusal> {
+        let turn = game.0.turn();
+        let watched = crate::settlements::auctions(game.0.context());
+        let mut row = Self::action_row(snap, r, game)?;
+        if game.0.turn() != turn && !r.op.starts_with("preview") {
+            crate::settlements::append(game.0.context(), &watched, &mut row);
+        }
+        Ok(row)
+    }
+
+    fn action_row(snap: &Snapshot, r: &Request, game: &mut Game) -> Result<Value, Refusal> {
         match r.op.as_str() {
             "contract" => {
                 let id = r.payload["contract"].as_str().ok_or("계약을 선택하세요.")?;
@@ -457,7 +467,12 @@ impl Session {
                 if matches!(
                     r.op.as_str(),
                     "previewCounter" | "counter" | "previewTake" | "take"
-                ) {
+                ) || (matches!(r.op.as_str(), "previewBusiness" | "business")
+                    && matches!(
+                        r.payload["kind"].as_str(),
+                        Some("SetFacilityControl" | "SetFacilityRequests")
+                    ))
+                {
                     Self::require_settlement(game)?;
                 }
                 let mut row = match r.op.as_str() {
@@ -549,7 +564,7 @@ impl Session {
                     "geography" => crate::atlas::geography(ctx),
                     "atlasState" => crate::atlas::state(ctx),
                     "mapListings" => crate::atlas::listings(ctx),
-                    "macroReports" => crate::insights::macro_reports(ctx),
+                    "macroReports" => crate::insights::macro_reports(ctx, &r.payload),
                     "research" => crate::research::view(ctx),
                     _ => crate::atlas::plans(ctx, &r.payload),
                 };
@@ -790,6 +805,31 @@ fn story_body(bytes: &[u8]) -> Result<&[u8], Refusal> {
     }
     Ok(body)
 }
+fn story_checksum(body: &[u8], view: &Value) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::new()
+        .chain_update(body)
+        .chain_update(view.to_string())
+        .finalize()
+        .into()
+}
+
+fn story_matches(body: &[u8], view: &Value, expected: &[u8]) -> bool {
+    if story_checksum(body, view) == expected {
+        return true;
+    }
+    // Earlier v2 snapshots did not include the derived journal entries.
+    let mut legacy = view.clone();
+    let Some(rows) = legacy["ledger"].as_array_mut() else {
+        return false;
+    };
+    for row in rows.iter_mut().filter_map(Value::as_object_mut) {
+        row.remove("audit");
+        row.remove("settlements");
+    }
+    story_checksum(body, &legacy) == expected
+}
+
 impl Progress {
     fn too_many_steps(&self) -> bool {
         self.steps.len() > 64 + STORY_VILLAGES.len()
@@ -840,18 +880,13 @@ impl Progress {
         if bytes.len() + 32 > MAX_STORY || self.too_many_steps() {
             return Err(BAD_STORY.into());
         }
-        let checksum = Sha256::new()
-            .chain_update(&bytes)
-            .chain_update(v.to_string())
-            .finalize();
-        bytes.extend(checksum);
+        bytes.extend(story_checksum(&bytes, v));
         let mut envelope = STORY_HEADER.to_vec();
         envelope.extend(Sha256::digest(&bytes));
         envelope.extend(bytes);
         crate::slot::replace(path, &envelope).map_err(|_| "시나리오를 저장할 수 없습니다.".into())
     }
     fn load(path: &std::path::Path) -> Result<(Self, Game, Snapshot), Refusal> {
-        use sha2::{Digest, Sha256};
         use std::io::Read;
         let mut bytes = Vec::new();
         std::fs::File::open(path)
@@ -867,12 +902,7 @@ impl Progress {
         let (body, expected) = bytes.split_at(bytes.len() - 32);
         let log: Self = serde_json::from_slice(body).map_err(|_| BAD_STORY)?;
         let (game, snap) = log.restore()?;
-        if &Sha256::new()
-            .chain_update(body)
-            .chain_update(snap.view.to_string())
-            .finalize()[..]
-            != expected
-        {
+        if !story_matches(body, &snap.view, expected) {
             return Err(
                 "시나리오 진행 상태가 저장 당시와 달라 불러올 수 없습니다. 파일은 그대로입니다."
                     .into(),
@@ -1070,6 +1100,21 @@ mod tests {
     }
 
     #[test]
+    fn story_v2_accepts_added_journal_details_but_rejects_changed_history() {
+        let mut view = json!({"ledger":[{"price":30},{"week":2}]});
+        let old = story_checksum(b"steps", &view);
+        view["ledger"][0]["audit"] = json!({"paid":"30"});
+        view["ledger"][1]["settlements"] = json!([{"kind":"sale"}]);
+        let current = story_checksum(b"steps", &view);
+        assert!(story_matches(b"steps", &view, &old));
+        assert!(story_matches(b"steps", &view, &current));
+        view["ledger"][0]["audit"]["paid"] = json!("29");
+        assert!(!story_matches(b"steps", &view, &current));
+        view["ledger"][0]["price"] = json!(29);
+        assert!(!story_matches(b"steps", &view, &old));
+    }
+
+    #[test]
     fn story_corruption_is_detected_before_replay() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("story-p4-v2.slot");
@@ -1184,33 +1229,30 @@ mod tests {
     fn private_bank_preview_is_read_only_and_commit_advances_once() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = Session::new(dir.path().join("manual.slot"));
-        let start = call(&mut s, "start", json!({}));
-        let (id, index) = start["privateBanks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find_map(|b| {
-                let index = b["orders"]
-                    .as_array()?
-                    .iter()
-                    .position(|o| o["op"] == "SetMainBank")?;
-                Some((b["bank"].as_i64()?, index))
-            })
-            .unwrap();
-        let payload = json!({"bank":id,"index":index});
-        let quote = call(&mut s, "previewCounter", payload.clone());
-        assert_eq!(quote["kind"], "SetMainBank");
-        assert_eq!(call(&mut s, "view", json!({})), start);
-        let end = call(&mut s, "counter", payload);
-        assert_eq!(end["week"], start["week"].as_i64().unwrap() + 1);
-        assert_eq!(end["ledger"][0]["bank"], id);
-        assert!(
-            end["privateBanks"]
+        let mut start = call(&mut s, "start", json!({}));
+        for kind in ["fund", "deposit"] {
+            let bank = &start["privateBanks"][0];
+            let index = bank["orders"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|b| b["bank"] == id && b["main"] == true)
-        );
+                .position(|o| o["op"] == "SetMainBank" && o["account"]["kind"] == kind)
+                .unwrap();
+            let account = &bank["orders"][index]["account"];
+            let payload = json!({"bank":bank["bank"],"index":index});
+            let quote = call(&mut s, "previewCounter", payload.clone());
+            assert_eq!(quote["kind"], "SetMainBank");
+            assert_eq!(quote["mainAccount"], *account);
+            assert_eq!(call(&mut s, "view", json!({})), start);
+            let end = call(&mut s, "counter", payload);
+            assert_eq!(end["week"], start["week"].as_i64().unwrap() + 1);
+            let row = end["ledger"].as_array().unwrap().last().unwrap();
+            assert_eq!(row["bank"], bank["bank"]);
+            assert_eq!(row["mainAccount"], *account);
+            assert_eq!(end["privateBanks"][0]["mainAccount"], *account);
+            assert_eq!(end["privateBanks"][0]["main"], kind == "deposit");
+            start = end;
+        }
     }
 
     #[test]
@@ -1332,6 +1374,11 @@ mod tests {
             "walkTiles",
             json!({"tiles":row["way"],"guards":false}),
         );
+        assert_eq!(walked["week"], loaded["week"]);
+        assert_eq!(
+            walked["journey"]["place"]["leftPermille"],
+            row["leftPermille"]
+        );
         assert_eq!(walked["journey"]["place"]["tile"], row["tile"]);
         assert_eq!(walked["journey"]["place"]["onTheRoad"], true);
         assert_eq!(walked["journey"]["active"], false);
@@ -1391,6 +1438,14 @@ mod tests {
             (
                 "counter",
                 json!({"op":"BankTransfer","index":0,"value":"1"}),
+            ),
+            (
+                "previewBusiness",
+                json!({"kind":"SetFacilityControl","facility":0,"mode":0}),
+            ),
+            (
+                "business",
+                json!({"kind":"SetFacilityRequests","facility":0,"on":true}),
             ),
             ("previewTake", json!({"request":0,"qty":"1"})),
             ("take", json!({"request":0,"qty":"1"})),
@@ -1504,7 +1559,9 @@ mod tests {
             }
 
             fn apply(&self, ctx: &mut SimContext) {
-                ctx.world.get_mut::<PlayerState>().node = self.0;
+                let player = ctx.world.get_mut::<PlayerState>();
+                player.node = self.0;
+                player.coins.fill(1_000_000);
             }
         }
 
@@ -1526,16 +1583,17 @@ mod tests {
         check_report(&staged).unwrap();
         crate::immediate::open(&mut game.0).unwrap();
         let map = game.0.context().services.map.tiles.as_ref().unwrap();
-        let rows = crate::journey::reachable(game.0.context(), &json!({"guards":false})).unwrap();
+        let rows = crate::journey::reachable(game.0.context(), &json!({"guards":true})).unwrap();
         let row = rows
             .as_array()
             .unwrap()
             .iter()
-            .find(|row| {
+            .filter(|row| {
                 row["affordable"] == true
                     && row["way"].as_array().unwrap().len() == 1
                     && map.node_key[row["tile"].as_u64().unwrap() as usize].is_none()
             })
+            .min_by_key(|r| r["timePermille"].as_u64().unwrap())
             .expect("a reachable bare tile outside the greeting village");
         session.current = Some(Snapshot::capture(&game, json!([])).unwrap());
         session.live = Some(game);
@@ -1547,7 +1605,7 @@ mod tests {
         let road = call(
             &mut session,
             "walkTiles",
-            json!({"tiles":row["way"],"guards":false}),
+            json!({"tiles":row["way"],"guards":true}),
         );
         assert_eq!(road["node"], node);
         assert_eq!(road["journey"]["active"], false);
@@ -1560,6 +1618,28 @@ mod tests {
         let restored = call(&mut resumed, "load", json!({}));
         assert_eq!(restored["journey"]["place"], road["journey"]["place"]);
         assert_eq!(restored["greetings"][key], "return");
+        let home = greeted["journey"]["place"]["tile"].clone();
+        let choices = call(&mut resumed, "tilesInReach", json!({"guards":true}));
+        let back = choices
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["tile"] == home)
+            .expect("time for the return step");
+        assert_eq!(back["guards"], json!(0), "guards are already paid");
+        let home = call(
+            &mut resumed,
+            "walkTiles",
+            json!({"tiles":back["way"],"guards":true}),
+        );
+        assert_eq!(home["week"], greeted["week"]);
+        assert_eq!(home["settlement"]["nodeKey"], key);
+        assert_eq!(
+            home["journey"]["place"]["leftPermille"],
+            back["leftPermille"]
+        );
+        let next = call(&mut resumed, "advance", json!({}));
+        assert_eq!(next["journey"]["place"]["leftPermille"], 1000);
 
         assert_eq!(road["greetings"][key], "return");
 

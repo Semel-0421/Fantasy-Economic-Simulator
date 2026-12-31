@@ -78,6 +78,88 @@ fn client_market(deposit: i64, reserve: i64) -> Market {
     m
 }
 
+#[test]
+fn foreign_bank_sale_reports_the_actual_fund_or_wallet_credit() {
+    use common::bank_kit::refs;
+    use fes_core::Fx;
+    use fes_sim::agents::asset_prices::{households_holder, PLAYER_HOLDER};
+    use fes_sim::agents::private_banks::{
+        fund::{fund_holder, FundTable},
+        shares::BankShareTable,
+        PrivateBanks,
+    };
+    use fes_sim::agents::trade_place::unified_exchange;
+    use fes_sim::commands::private_bank::{SellBankShare, SetMainBank};
+    use fes_sim::SimEventRecord;
+
+    for price in [0, Fx::ONE_RAW, i64::MAX] {
+        let mut m = market(0, 0);
+        let sim = &mut m.sim;
+        let r = refs(sim);
+        let nations = r.banks.nation_count(r.nodes);
+        let exchange = (0..nations)
+            .map(|n| unified_exchange(r.nodes, r.banks, n))
+            .find(|&node| node >= 0)
+            .unwrap();
+        let home = r.nodes.continent[exchange as usize];
+        let (nation, far) = (0..nations)
+            .map(|n| {
+                (
+                    n,
+                    r.nodes.continent[r.banks.nation_node(r.nodes, n) as usize],
+                )
+            })
+            .find(|&(_, continent)| continent != home)
+            .unwrap();
+        let world = &mut sim.context_mut().world;
+        world.get_mut::<PlayerState>().node = exchange;
+        let [postal, bank] = world.get::<PrivateBanks>().of_nation(nation);
+        let shares = world.get_mut::<BankShareTable>();
+        shares.add(bank, households_holder(nation), -2);
+        shares.add(bank, PLAYER_HOLDER, 2);
+        let funds = world.get_mut::<FundTable>();
+        let fund = funds.of_bank(postal).unwrap();
+        funds.price[fund] = price;
+        let before = world.get::<PlayerState>().coins[far as usize];
+        // A queued choice supersedes the account in the starting snapshot.
+        sim.queue(Box::new(SetMainBank {
+            nation,
+            bank: fund_holder(postal),
+        }));
+        let order = SellBankShare { bank, count: 2 };
+        let (preview, events) = sim.preview_counter(&order);
+        assert!(preview.error.is_none(), "{:?}", preview.error);
+        let [SimEventRecord::PlayerEquitySale(sale)] = events.as_slice() else {
+            panic!("expected exactly this order's sale: {events:?}");
+        };
+        assert_eq!(
+            (sale.issuer_kind, sale.issuer, sale.continent),
+            (0, bank, far)
+        );
+        // The households here can afford only one of the two posted shares.
+        assert_eq!((sale.requested, sale.filled), (2, 1));
+        assert!(sale.coins > 0);
+        assert_eq!(sale.account, Account::Player(far));
+        let wallet = preview.purse.coins[far as usize] - before;
+        let expected = if price == Fx::ONE_RAW {
+            (Some((postal, sale.coins, sale.coins)), 0)
+        } else {
+            (None, sale.coins)
+        };
+        assert_eq!((sale.fund, wallet), expected);
+        assert_eq!(sim.world().get::<PlayerState>().coins[far as usize], before);
+        let held = |sim: &fes_sim::Simulation| {
+            sim.world()
+                .get::<BankShareTable>()
+                .held(bank, PLAYER_HOLDER)
+        };
+        assert_eq!(held(sim), 2);
+        sim.queue(Box::new(order));
+        assert!(m.step().contains(&events[0]));
+        assert_eq!(held(&m.sim), 1);
+    }
+}
+
 fn can_withdraw(m: &Market, amount: i64) -> bool {
     let withdraw = BankTransfer { amount: -amount };
     withdraw.validate(m.sim.context()) == fes_sim::CommandResult::Ok
@@ -222,6 +304,44 @@ fn deposit_reserved_not_drawn() {
     let (deposit, custody, _) = account(&now);
     assert_eq!((deposit, custody), (8_000, 8_000), "custody paid");
     assert_same_world(&now, &queued);
+}
+
+#[test]
+fn immediate_walk_keeps_the_purchase_currency_for_a_reserved_deposit() {
+    use fes_sim::world::NodeTable;
+    let mut m = bank_market(10_000, 100_000);
+    assert_eq!(m.buy_from_deposit(3), Ok(3));
+    // Isolate settlement after a change of continent, without charging the empty purse for travel.
+    let nodes = m.sim.context().services.get::<NodeTable>();
+    let currency = nodes.continent[m.node as usize];
+    let foreign = nodes
+        .continent
+        .iter()
+        .position(|&c| c != currency && c >= 0)
+        .unwrap();
+    m.sim.context_mut().world.get_mut::<PlayerState>().node = foreign as i32;
+    TurnPipeline::new(vec![Box::new(fes_sim::commands::CommandSystem)])
+        .advance(m.sim.context_mut())
+        .unwrap();
+    let receipt = m
+        .sim
+        .world()
+        .get::<ReceiptBook>()
+        .get(ReceiptId(0))
+        .unwrap();
+    let draw = receipt
+        .legs
+        .iter()
+        .find(|l| l.kind == TransferKind::Withdraw)
+        .unwrap();
+    assert_eq!((draw.to, draw.amount), (Account::Player(currency), 3_000));
+    assert!(m
+        .sim
+        .world()
+        .get::<PlayerState>()
+        .coins
+        .iter()
+        .all(|&coins| coins == 0));
 }
 
 #[test]

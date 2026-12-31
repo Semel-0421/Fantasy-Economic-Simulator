@@ -106,6 +106,10 @@ export const simEventSchema = tag({
   CompanyBankrupt: obj({ company: num, proceeds: num, paid: num, lost: num, by_members: num }),
   CompanyClosed: obj({ company: num, paid_out: num }),
   CompanyFounded: obj({ company: num, kind: companyKind, node: num, facility: num, owners: arr(tup(companyOwner, num)) }),
+  PlayerEquitySale: obj({
+    issuer_kind: num, issuer: num, requested: num, filled: num, continent: num, coins: num,
+    account: tag({ Player: num, BankVault: num, NationalCustody: num }), credited: num, fund: opt(tup(num, num, num)),
+  }),
   ConsignmentChanged: consignmentChanged,
   PlayerConsignmentSettled: obj({ market: num, good: num, filled: num, proceeds: num, operator_fee: num, continent: num, turn: num }),
   CollateralSeized: obj({ nation_node: num, kind: collateralKind, facility: num, value: num, turn: num }),
@@ -125,6 +129,9 @@ export const simEventSchema = tag({
   GoodsTraded: goodsTraded,
   /** A fund could not pay a redemption in full; one event a fund and week for the households. */
   FundRedemptionShort: obj({ bank: num, households: bool, units_asked: num, units_paid: num, turn: num }),
+  GuildHallCargoMoved: obj({
+    guild: num, good: num, to_hall: bool, requested: num, moved: num, source_before: num, source_after: num, destination_after: num,
+  }),
   GuildJoined: obj({ guild: num, expires_turn: num, fee: num }),
   GuildMembershipExpired: obj({ guild: num, turn: num }),
   HouseholdsUpdated: yearOnly,
@@ -134,7 +141,7 @@ export const simEventSchema = tag({
   LoanRepaid: obj({ nation_node: num, turn: num }),
   LoanTaken: obj({ nation_node: num, amount: num, balance: num, weekly_payment: num }),
   Lobbied: obj({ nation: num, policy: num, base_good: num, direction: num, amount: num }),
-  LostWarehouseCleared: obj({ facility: num, turn: num }),
+  LostWarehouseCleared: obj({ facility: num, lost: arr(tup(num, num)), turn: num }),
   MarginCalled: obj({ nation_node: num, shortfall: num, sale_turn: num }),
   MarketBurst: obj({ kind: assetMarketKind, node: num, premium: num, turn: num }),
   MarketHeated: obj({ kind: assetMarketKind, node: num, premium: num, turn: num }),
@@ -149,6 +156,15 @@ export const simEventSchema = tag({
   NpcLoanDefaulted: obj({ facility: num, merchant: num, nation_node: num, turn: num }),
   PeopleMigrated: obj({ from: num, to: num, people: num }),
   PlayerArrived: obj({ node: num, turn: num }),
+  PlayerLoanPayment: obj({ lender: num, continent: num, requested: num, before: num, paid: num, after: num }),
+  PlayerRequestSettled: obj({
+    request: num, node: num, good: num, currency: num, units: num, gross: num, tax: num, returned: num, forfeited: num,
+    turn: num, status: lit('Delivered', 'Expired', 'Withdrawn'),
+  }),
+  PlayerRoadWeek: obj({
+    from: num, to: num, continent: num, paid: num, reserved: num, estimate: num, remaining: num,
+    steps: num, weeks: num, given_up: bool, staged: bool, turn: num,
+  }),
   RecoinageCompleted: obj({ nation: num, year: num }),
   RecoinageStarted: obj({ nation: num, year: num }),
   StandardCoinChanged: obj({ continent: num, issuer: num, fineness: num, year: num }),
@@ -167,6 +183,7 @@ export const simEventSchema = tag({
   RoadBuilt: edgeTurn,
   RoadLost: edgeTurn,
   ShareCountChanged: obj({ issuer_kind: num, issuer: num, change: num, count: num, player_coins: num, turn: num }),
+  ShipBought: obj({ price: num, continent: num, seized: bool, clearing_continent: num, cleared: num, offset: num, refund: num }),
   ShortCalled: obj({ nation: num, shortfall: num, cover_turn: num }),
   ShortsCovered: obj({ nation: num, cost: num, lent: num, turn: num }),
   StateProjectFinished: obj({ kind: num, node: num, turn: num }),

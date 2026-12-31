@@ -77,6 +77,8 @@ function desktopAdapter(invoke, timeout = 600000) {
         return `${place}에 먼저 들러 앞으로 갈 길을 확인하세요.`
       }
     }
+  if (travel && code === 'week_spent' && text === 'A full week is needed to depart after walking.')
+    return '도보 이동 후에는 주간 마감을 해야 장거리 여정을 떠날 수 있습니다.'
     if (travel && code === 'travelling' && text === 'A journey is planned in a settlement.')
       return '정착지에서 여정을 계획하세요.'
     if (op === 'show' || op === 'previewShow') {

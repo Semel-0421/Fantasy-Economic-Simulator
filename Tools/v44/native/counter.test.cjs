@@ -510,3 +510,36 @@ test('company quote uses signed engine cash movements across currencies',()=>{
   const buy=counter.receipt({...row,kind:'BuyCompanyShare',companyQuote:{...row.companyQuote,changes:[{continent:0,coins:'-205'}]}},false)
   assert.match(buy,/Projected debit.*Continent 0.*2 gold 5 silver/s)
 })
+
+test('assets link outstanding share changes and rights in exercise order',()=>{
+  const {counter,view,open,fields}=setup(0,true)
+  view.shareHoldings=[{venture:false,asset:94,continent:0,held:'2',price:'105',outstanding:'108',change:1,
+    history:[{week:18,change:1,shares:'8',before:'100',after:'108'}],
+    rights:[{week:25,count:'2',priceE4:'1025000'},{week:32,count:'5',priceE4:'1000000'}]}]
+  view.loanMargin=[{continent:0,shortfall:'930',saleWeek:41}]
+  const html=open('accounts')
+  assert.match(html,/Loan collateral shortfall.*9 gold 30 silver.*week 41/s)
+  assert.match(html,/Equity holdings and rights.*Facility #94.*Outstanding.*108 shares/s)
+  assert.match(html,/Paid issue.*100 shares → 108 shares.*Ownership retained without subscribing 92\.59%/s)
+  assert.match(html,/Exercise first.*2 shares.*Week 25.*5 shares.*Week 32/s)
+  fields.group.onchange({target:{value:'5'}})
+  assert.match(open(''),/Equity holdings and rights/)
+  fields.group.onchange({target:{value:'6'}})
+  assert.doesNotMatch(open(''),/Facility #94/)
+})
+
+
+test('outdated lobbying snapshots preserve usable policy indices and suppress currency issuance',()=>{
+  const {counter,view,stage,fields}=setup(0)
+  view.actions.push({op:'Lobby',title:'로비',options:[
+    {label:'Old currency issuance',args:{policy:3}},
+    {label:'Current tax policy',args:{policy:0}},
+  ]})
+  fields.choice={value:'1'}
+  fields.selection={}
+  counter.click({dataset:{task:'Lobby',index:'1'}})
+  counter.render(view)
+  assert.doesNotMatch(stage.innerHTML,/Old currency issuance/)
+  assert.match(stage.innerHTML,/<option value="1" selected>Current tax policy/)
+  assert.equal(counter.payload().index,1)
+})

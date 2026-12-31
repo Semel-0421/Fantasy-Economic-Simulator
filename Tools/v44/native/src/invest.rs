@@ -2,10 +2,13 @@ use fes_data::money::LEAST_BOND_PART;
 use fes_sim::{
     SimContext,
     agents::{
+        asset_prices::{share_price, venture_price},
         groups::{GroupTable, KIND_POSTAL_BANK},
         purses::PurseState,
-        shorts::short_households,
+        share_capital::{ShareCapital, ShareChange, ShareChangeRecord, ShareIssuer, outstanding},
+        shorts::{short_continent, short_households},
     },
+    clock::WEEKS_PER_YEAR,
     commands::{
         CommandResult,
         player_command::PlayerCommand as P,
@@ -66,6 +69,96 @@ pub fn short_book(ctx: &SimContext) -> Value {
             "callWeeks":cfg.margin_call_weeks
         }
     })
+}
+
+pub fn holdings(ctx: &SimContext) -> Value {
+    let world = &ctx.world;
+    let r = refs(ctx);
+    let Some(capital) = world.try_get::<ShareCapital>() else {
+        return json!([]);
+    };
+    let shares = views::shares(ctx);
+    let mut positions = std::collections::BTreeMap::new();
+    for h in shares.shares.into_iter().chain(shares.ventures) {
+        positions.insert(
+            (if h.venture { 2 } else { 1 }, h.asset),
+            (h.count, h.price, h.continent, h.outstanding, h.change),
+        );
+    }
+    let mut rights = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for right in &capital.rights {
+        let (kind, asset) = (right.issuer_kind, right.issuer);
+        let (venture, issuer) = match ShareIssuer::from_code(kind, asset) {
+            Some(issuer @ ShareIssuer::Facility(_)) => (false, issuer),
+            Some(issuer @ ShareIssuer::Venture(_)) => (true, issuer),
+            _ => continue,
+        };
+        positions.entry((kind, asset)).or_insert_with(|| {
+            let price = if venture {
+                venture_price(world, &r.db.config, asset as usize)
+            } else {
+                share_price(world, r, asset as usize)
+            };
+            (
+                0,
+                price,
+                short_continent(world, r, venture, asset),
+                outstanding(world, &r.db.config, issuer),
+                0,
+            )
+        });
+        rights.entry((kind, asset)).or_default().push(json!({
+            "week":right.lapses_turn + 1,"count":right.count.to_string(),
+            "priceE4":right.price.mul_int(10_000).to_string()
+        }));
+    }
+    let mut records = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for record in capital
+        .records
+        .iter()
+        .rev()
+        .filter(|r| r.turn > ctx.turn() - WEEKS_PER_YEAR)
+    {
+        let key = (record.issuer_kind, record.issuer);
+        if positions.contains_key(&key) {
+            records.entry(key).or_default().push(record);
+        }
+    }
+    Value::Array(
+        positions
+            .into_iter()
+            .map(
+                |(key @ (kind, asset), (held, price, continent, outstanding, change))| {
+                    let history = records
+                        .remove(&key)
+                        .map_or_else(Vec::new, |rows| share_history(outstanding, rows));
+                    json!({"venture":kind == 2,"asset":asset,"continent":continent,
+            "held":held.to_string(),"price":price.to_string(),"outstanding":outstanding.to_string(),
+            "change":history.first().and_then(|r|r["change"].as_u64()).unwrap_or(u64::from(change)),
+            "history":history,"rights":rights.remove(&key).unwrap_or_default()})
+                },
+            )
+            .collect(),
+    )
+}
+
+fn share_history(outstanding: i64, rows: Vec<&ShareChangeRecord>) -> Vec<Value> {
+    let mut after = outstanding;
+    let mut history = Vec::new();
+    for record in rows {
+        let written_off = record.change == ShareChange::WriteOff as u8;
+        let next = if written_off { 0 } else { after };
+        let Some(before) = next.checked_sub(record.shares).filter(|&n| n >= 0) else {
+            break;
+        };
+        history.push(json!({"week":record.turn+1,"change":record.change,
+            "shares":record.shares.to_string(),"before":before.to_string(),"after":next.to_string()}));
+        if written_off {
+            break;
+        }
+        after = before;
+    }
+    history
 }
 
 pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value> {
@@ -331,4 +424,41 @@ pub fn publication(ctx: &SimContext) -> Value {
         })
         .collect();
     json!({"markets":markets,"exchanges":exchanges,"companies":crate::equities::companies(ctx)})
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+
+    #[test]
+    fn issuance_history_checks_outstanding_walk_back_to_the_last_writeoff() {
+        for start in [1, 100, i64::MAX - 15] {
+            let changes = [
+                ShareChangeRecord {
+                    shares: -30,
+                    change: ShareChange::WriteOff as u8,
+                    ..Default::default()
+                },
+                ShareChangeRecord {
+                    shares: 8,
+                    change: ShareChange::PaidIssue as u8,
+                    ..Default::default()
+                },
+                ShareChangeRecord {
+                    shares: -3,
+                    change: ShareChange::BuyBack as u8,
+                    ..Default::default()
+                },
+            ];
+            let history = share_history(start + 5, changes.iter().rev().collect());
+            let [latest, issued, written_off] = history.as_slice() else {
+                panic!("all statements through the write-off must be shown");
+            };
+            assert_eq!(latest["after"], (start + 5).to_string());
+            assert_eq!(latest["before"], issued["after"]);
+            assert_eq!(issued["before"], start.to_string());
+            assert_eq!(written_off["before"], "30");
+            assert_eq!(written_off["after"], "0");
+        }
+    }
 }

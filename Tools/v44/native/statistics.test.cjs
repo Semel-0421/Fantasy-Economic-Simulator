@@ -303,3 +303,30 @@ window.english=false
 click('closeMacroReports')
 show()
 console.log('PASS statistics UI, publication states, scope, gap, source view and cancelled receipts')
+const reportData=(kind,data,index=0)=>window.v44Statistics.publicReport({kind,...data},index,{
+  number:String,area:(level,id)=>(level?'Nation ':'Continent ')+id,safe:String
+})
+const fiscalReport=reportData('fiscal',{week:57,nations:[{nation:'0',continent:'0',fund_now:'9007199254740993',
+  crown_now:'0',behind_now:true,published:{year:'0',receipts:'0',tax_cover:null,paid_from_fund:'100'}}]})
+assert.match(fiscalReport,/57주차.*90,071,992,547,409 골드.*93 실버.*체납/s)
+assert.match(fiscalReport,/1년.*세입.*0 실버/s)
+const filingReport=reportData('filing',{statement:{balance:{cash:'0',inputs:null},income:{accrued_income:[['Purchase','17']]},
+  cash_flow:{operating:'-99'},flags:{}},inventory:null,losses:[],shares:[],reconciliation:null})
+assert.match(filingReport,/현금.*0 실버.*재고.*공시 없음/s)
+assert.match(filingReport,/매입·판매.*17 실버.*-99 실버/s)
+assert.match(filingReport,/공시된 항목 없음/)
+const financeReport=reportData('finance',{publishedYear:2,nations:[{nation:0,continent:0,total:'92',reserveRatio:'32768',
+  loanRate:'8192',lenders:['11','12','13'],deposits:'0',fund:'23',capital:'24'}],
+  continents:[{continent:0,total:'100',priceIndex:'65536',inflation:'-8192'}],records:[{week:52,totals:['90']}]})
+assert.match(financeReport,/50%.*12\.5%.*11 실버.*12 실버.*13 실버/s)
+assert.match(financeReport,/52주차.*90 실버/s)
+const creditReport=reportData('credit',{week:60,year:1,nations:[{nation:'0',continent:'0',emergency_kind:'1',
+  emergency_year:'2',bill_dropped:'73',behind_weeks:'3',remint_gain_year:'-9'}]})
+assert.match(creditReport,/전쟁.*2년차.*3.*73 실버.*-9 실버/s)
+const metalReport=reportData('metals',{year:1,nations:[{nation:'0',continent:'0',dug_fine:['1000','2000'],
+  minted_coins:'91'}],continents:[{continent:'0',brought_in:['123','456'],taken_out:['789','99']}],
+  world:[{metal:'0',working_loss:'32',melt_loss:'41'},{metal:'1',working_loss:'0',melt_loss:'20'}]},2)
+assert.match(metalReport,/순금속 천분 단위.*채굴 순금속.*1000.*2000.*91 실버.*123.*456.*32.*41/s)
+window.english=true
+assert.match(reportData('fiscal',{week:1,nations:[{nation:'0',continent:'0',fund_now:'0',behind_now:false}]}),/Week 1.*Debt service fund.*0 silver.*No arrears/s)
+window.english=false

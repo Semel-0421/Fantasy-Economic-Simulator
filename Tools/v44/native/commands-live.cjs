@@ -121,7 +121,9 @@ class Trial {
       const index = view.privateBanks[at].orders.findIndex(o=>o.op===op && target(o))
       assert(index>=0,op+' is not offered')
       await page.selectOption('#bankOrder',String(index))
-      if(value!=null){
+      if(op==='SetBankPolicy'){
+        for(const [i,rate] of value.entries())await page.fill('#bankPolicy'+i,String(rate))
+      }else if(value!=null){
         const units = page.locator('#units')
         await units.fill(await units.getAttribute('data-money-minimum')==null?String(value):money(value,false))
       }
@@ -219,11 +221,15 @@ const groups = {
     await t.bank('SendMoneyOrder',{id:local,value:50,effect:changed(v=>bank(v,local).transfers.length)})
     await t.bank('SetMainBank',{id:other,effect:changed(v=>bank(v,other).main)})
     await t.counter('BuildRoad',{effect:(a,b,entry)=>{
-      const quote = entry.target.match(/ 방면 · (\d+) 코인$/)
-      assert(quote,'missing road price')
-      assert(t.rows.at(-1).quote.includes('방면 · '+money(quote[1],false)),t.rows.at(-1).quote)
-      assert.equal(BigInt(a.balance)-BigInt(b.balance),BigInt(quote[1]))
-      return {price:quote[1],balance:[a.balance,b.balance]}
+      const site=entry.audit
+      assert(site && BigInt(site.estimate)>0n,'missing road contract')
+      assert(t.rows.at(-1).quote.includes(money(site.estimate,false)),t.rows.at(-1).quote)
+      assert(BigInt(site.paid)>=0n && BigInt(site.remaining)>=0n)
+      if(site.staged){
+        assert(Number.isInteger(site.steps) && site.weeks>0 && site.steps<=site.weeks)
+        assert.match(site.reserved,/^-?\d+$/)
+      }else assert.equal(site.paid,site.estimate)
+      return {site,balance:[a.balance,b.balance]}
     }})
   },
 
@@ -644,12 +650,14 @@ const staged = {
     await t.counter('TakeUpRight',{target:o=>o.args.issuer_kind===1,value:2,effect:changed(v=>sum(v,'주식','시설'))})
     await t.counter('TakeUpRight',{target:o=>o.args.issuer_kind===2,value:2,effect:changed(v=>sum(v,'주식','선단'))})
     await t.bank('TakeUpRight',{id,value:2,effect:changed(v=>bank(v,id).shares)})
-    for(const arg of [0,1,2,3]){
-      const order = (await t.desk.view()).privateBanks.find(b=>b.bank===id).orders.find(o=>o.op==='SetBankPolicy' && o.arg===arg)
-      const value = order.current[arg]===order.max?order.min:order.max
-      await t.bank('SetBankPolicy',{id,target:o=>o.arg===arg,value,bad:false,
-        effect:(a,b)=>{const now=bank(b,id).orders.find(o=>o.op==='SetBankPolicy').current;assert.equal(now[arg],value);return [order.current,now]}})
-    }
+    const order=bank(await t.desk.view(),id).orders.find(o=>o.op==='SetBankPolicy')
+    const value=order.current.map((rate,i)=>rate===order.max[i]?order.min[i]:order.max[i])
+    await t.bank('SetBankPolicy',{id,value,bad:false,effect:(a,b,entry)=>{
+      assert.deepEqual(entry.bankPolicy,{before:order.current,after:value})
+      const now=bank(b,id).orders.find(o=>o.op==='SetBankPolicy').current
+      assert.deepEqual(now,value)
+      return [order.current,now]
+    }})
   }
 }
 

@@ -28,18 +28,21 @@ use fes_sim::agents::private_banks::lender::{LoanWrittenOff, BEARER_DEPOSITORS};
 use fes_sim::agents::private_banks::resolution::BankRecapitalised;
 use fes_sim::agents::private_banks::BankPolicy;
 use fes_sim::agents::production::{FacilityBankrupt, LostWarehouseCleared, NpcLoanDefaulted};
-use fes_sim::agents::requests::{Poster, RequestExpired, RequestFilled, RequestPosted};
+use fes_sim::agents::requests::{
+    PlayerRequestSettled, PlayerRequestStatus, Poster, RequestExpired, RequestFilled, RequestPosted,
+};
 use fes_sim::agents::roads::*;
 use fes_sim::agents::share_capital::{ShareChange, ShareCountChanged};
 use fes_sim::agents::shorts::*;
-use fes_sim::agents::sites::WorkGivenUp;
+use fes_sim::agents::sites::{PlayerRoadWeek, WorkGivenUp};
 use fes_sim::agents::state_projects::StateProjectFinished;
 use fes_sim::agents::subsidies::SubsidyEnacted;
 use fes_sim::agents::travel::PlayerArrived;
 use fes_sim::commands::bank::*;
 use fes_sim::commands::bonds::BondTraded;
 use fes_sim::commands::licenses::*;
-use fes_sim::commands::places::GuildJoined;
+use fes_sim::commands::places::{GuildHallCargoMoved, GuildJoined};
+use fes_sim::commands::private_bank::PlayerEquitySale;
 use fes_sim::commands::show::GoodsShown;
 use fes_sim::commands::trade::*;
 use fes_sim::commands::travel::*;
@@ -478,6 +481,7 @@ fn events_e() -> Vec<E> {
     vec![
         E::LostWarehouseCleared(LostWarehouseCleared {
             facility: 3,
+            lost: vec![(2, 7), (4, 1)],
             turn: 20,
         }),
         E::MarginCalled(MarginCalled {
@@ -757,6 +761,76 @@ fn events_j() -> Vec<E> {
     ]
 }
 
+fn events_k() -> Vec<E> {
+    vec![
+        E::PlayerEquitySale(PlayerEquitySale {
+            issuer_kind: 3,
+            issuer: 40,
+            requested: 5,
+            filled: 4,
+            continent: 0,
+            coins: 120,
+            account: Account::Player(0),
+            credited: 120,
+            fund: Some((2, 1, 120)),
+        }),
+        E::GuildHallCargoMoved(GuildHallCargoMoved {
+            guild: 1,
+            good: 2,
+            to_hall: true,
+            requested: 3,
+            moved: 3,
+            source_before: 5,
+            source_after: 2,
+            destination_after: 7,
+        }),
+        E::PlayerLoanPayment(PlayerLoanPayment {
+            lender: 1,
+            continent: 0,
+            requested: 100,
+            before: 300,
+            paid: 100,
+            after: 200,
+        }),
+        E::PlayerRequestSettled(PlayerRequestSettled {
+            request: 12,
+            node: 4,
+            good: 2,
+            currency: 0,
+            units: 3,
+            gross: 90,
+            tax: 5,
+            returned: 10,
+            forfeited: 0,
+            turn: 30,
+            status: PlayerRequestStatus::Delivered,
+        }),
+        E::PlayerRoadWeek(PlayerRoadWeek {
+            from: 4,
+            to: 5,
+            continent: 0,
+            paid: 100,
+            reserved: -20,
+            estimate: 400,
+            remaining: 300,
+            steps: 1,
+            weeks: 4,
+            given_up: false,
+            staged: true,
+            turn: 30,
+        }),
+        E::ShipBought(ShipBought {
+            price: 500,
+            continent: 0,
+            seized: true,
+            clearing_continent: 0,
+            cleared: 500,
+            offset: 400,
+            refund: 100,
+        }),
+    ]
+}
+
 fn events_d() -> Vec<E> {
     let cmd = Some(P::BuyShip);
     vec![
@@ -837,7 +911,7 @@ fn write_web_fixtures() {
     write("commands.json", &commands);
     let events = events();
     // The web contract omits PurchaseCancelled. CommandApplied has two samples.
-    assert_eq!(events.len(), 65 + 4 + 3 + 6 + 3);
+    assert_eq!(events.len(), 65 + 4 + 3 + 6 + 3 + 6);
     write("events.json", &events);
 
     let mut sim = build_sample(&[]);
@@ -991,6 +1065,7 @@ fn events() -> Vec<E> {
         events_h(),
         events_i(),
         events_j(),
+        events_k(),
         events_d(),
     ]
     .concat()

@@ -63,3 +63,108 @@ pub fn actions(money: &Value, _here: &views::BankHere) -> [Value; 2] {
         json!({"op":"SellHoard","title":"주화 비축 매도","note":note,"options":sell,"input":input}),
     ]
 }
+
+pub(crate) fn fiscal_report(ctx: &SimContext) -> Value {
+    use fes_sim::world::{NodeBanks, NodeTable};
+
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let nations: Vec<_> = views::fiscal(ctx)
+        .nations
+        .into_iter()
+        .map(|n| {
+            let node = banks.nation_node(nodes, n.nation);
+            json!({
+                "nation": n.nation, "continent": nodes.continent[node as usize],
+                "fund_now": n.fund_now.to_string(), "crown_now": n.crown_now.to_string(),
+                "behind_now": n.behind_now,
+                "published": (n.published.year >= 0).then(|| crate::insights::exact(n.published))
+            })
+        })
+        .collect();
+    json!({"kind":"fiscal", "week":ctx.turn()+1, "nations":nations})
+}
+
+pub(crate) fn finance_report(ctx: &SimContext) -> Value {
+    use fes_sim::{
+        clock::{WEEKS_PER_QUARTER, WEEKS_PER_YEAR},
+        stats::{aggregate::Scope, office::Period},
+        world::{NodeBanks, NodeTable},
+    };
+
+    let statement = views::statement(ctx);
+    let nodes = ctx.services.get::<NodeTable>();
+    let banks = ctx.services.get::<NodeBanks>();
+    let released = |period| {
+        views::macro_period(ctx, Scope::World, period).is_some_and(|p| {
+            matches!(
+                p.status,
+                views::MacroStatus::Released | views::MacroStatus::NoFigures
+            )
+        })
+    };
+    let year = statement.published_year + 1;
+    let published_year = (year > 0 && released(Period::Year(year))).then_some(year);
+    let nations: Vec<_> = (0..banks.nation_count(nodes))
+        .map(|nation| {
+            let i = nation as usize;
+            let node = banks.nation_node(nodes, nation);
+            let read = |values: &[i64], index| {
+                published_year.and_then(|_| values.get(index).map(ToString::to_string))
+            };
+            json!({
+                "nation": nation, "continent": nodes.continent[node as usize],
+                "total": read(&statement.nation_total, i),
+                "reserveRatio": read(&statement.reserve_ratio, i),
+                "loanRate": read(&statement.loan_rate, i),
+                "lenders": (i*3..i*3+3).map(|k| read(&statement.lender_lent,k)).collect::<Vec<_>>(),
+                "deposits": read(&statement.term_deposits, i),
+                "fund": read(&statement.fund_value, i),
+                "capital": read(&statement.bank_capital, i)
+            })
+        })
+        .collect();
+    let continents: Vec<_> = (0..nodes.continent_count())
+        .map(|continent| {
+            let i = continent as usize;
+            let read = |values: &[i64]| {
+                published_year.and_then(|_| values.get(i).map(ToString::to_string))
+            };
+            json!({
+                "continent": continent, "total": read(&statement.continent_total),
+                "priceIndex": read(&statement.price_index), "inflation": read(&statement.inflation)
+            })
+        })
+        .collect();
+    let records: Vec<_> = statement
+        .records
+        .into_iter()
+        .rev()
+        .filter(|(turn, _)| {
+            let year = turn / WEEKS_PER_YEAR + 1;
+            let quarter = (turn % WEEKS_PER_YEAR / WEEKS_PER_QUARTER + 1) as u8;
+            released(Period::Quarter(year, quarter))
+        })
+        .map(|(turn, amounts)| {
+            let totals: Vec<_> = amounts.iter().map(ToString::to_string).collect();
+            json!({"week": turn+1, "totals": totals})
+        })
+        .collect();
+    json!({"kind":"finance", "publishedYear":published_year, "nations":nations,
+        "continents":continents, "records":records})
+}
+
+pub(crate) fn credit_report(ctx: &SimContext) -> Value {
+    json!({"kind":"credit", "week":ctx.turn()+1, "year":ctx.clock().year(),
+        "nations":crate::insights::exact(views::credibility(ctx).nations)})
+}
+
+pub(crate) fn metals_report(ctx: &SimContext) -> Value {
+    let report = views::metals(ctx);
+    json!({
+        "kind": "metals", "year": ctx.clock().year(), "week": ctx.turn()+1,
+        "nations": crate::insights::exact(report.nations),
+        "continents": crate::insights::exact(report.continents),
+        "world": crate::insights::exact(report.world)
+    })
+}

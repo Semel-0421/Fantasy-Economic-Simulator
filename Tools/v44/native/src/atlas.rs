@@ -251,8 +251,15 @@ fn best_path(
         for &index in &routes.route_index[first..first + routes.out_count[u] as usize] {
             let r = index as usize;
             let v = routes.to[r] as usize;
-            // Travel accepts a destination, so only its first matching edge is executable.
-            if routes.trip(u as i32, v as i32, way) != Some(r) {
+            // Price both modes in free play. The player confirms the mode before departure.
+            let mode = way.unwrap_or_else(|| {
+                if routes.is_water(r) {
+                    fes_sim::world::Way::Water
+                } else {
+                    fes_sim::world::Way::Land
+                }
+            });
+            if routes.between(u as i32, v as i32, mode) != Some(r) {
                 continue;
             }
             let weeks = i128::from(routes.travel_turns[r]);
@@ -389,6 +396,28 @@ mod tests {
             Some(vec![1, 3])
         );
         assert_eq!(super::best_path(&routes, 3, 0, 0, None, &mut fare), None);
+    }
+
+    #[test]
+    fn the_cheaper_of_parallel_land_and_water_edges_can_win() {
+        let routes = fes_sim::world::RouteTable {
+            from: vec![0, 0],
+            to: vec![1, 1],
+            travel_turns: vec![1, 2],
+            terrain: vec![0, 3],
+            route_index: vec![0, 1],
+            out_start: vec![0, 2],
+            out_count: vec![2, 0],
+            ..Default::default()
+        };
+        assert_eq!(
+            super::best_path(&routes, 0, 1, 2, None, &mut |i| [80, 30][i]),
+            Some(vec![1])
+        );
+        assert_eq!(
+            super::best_path(&routes, 0, 1, 1, None, &mut |i| [80, 30][i]),
+            Some(vec![0])
+        );
     }
 
     #[test]

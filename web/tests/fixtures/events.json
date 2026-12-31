@@ -218,6 +218,16 @@
   {
     "LostWarehouseCleared": {
       "facility": 3,
+      "lost": [
+        [
+          2,
+          7
+        ],
+        [
+          4,
+          1
+        ]
+      ],
       "turn": 20
     }
   },
@@ -596,6 +606,89 @@
     "CompanyClosed": {
       "company": 40,
       "paid_out": 80000
+    }
+  },
+  {
+    "PlayerEquitySale": {
+      "issuer_kind": 3,
+      "issuer": 40,
+      "requested": 5,
+      "filled": 4,
+      "continent": 0,
+      "coins": 120,
+      "account": {
+        "Player": 0
+      },
+      "credited": 120,
+      "fund": [
+        2,
+        1,
+        120
+      ]
+    }
+  },
+  {
+    "GuildHallCargoMoved": {
+      "guild": 1,
+      "good": 2,
+      "to_hall": true,
+      "requested": 3,
+      "moved": 3,
+      "source_before": 5,
+      "source_after": 2,
+      "destination_after": 7
+    }
+  },
+  {
+    "PlayerLoanPayment": {
+      "lender": 1,
+      "continent": 0,
+      "requested": 100,
+      "before": 300,
+      "paid": 100,
+      "after": 200
+    }
+  },
+  {
+    "PlayerRequestSettled": {
+      "request": 12,
+      "node": 4,
+      "good": 2,
+      "currency": 0,
+      "units": 3,
+      "gross": 90,
+      "tax": 5,
+      "returned": 10,
+      "forfeited": 0,
+      "turn": 30,
+      "status": "Delivered"
+    }
+  },
+  {
+    "PlayerRoadWeek": {
+      "from": 4,
+      "to": 5,
+      "continent": 0,
+      "paid": 100,
+      "reserved": -20,
+      "estimate": 400,
+      "remaining": 300,
+      "steps": 1,
+      "weeks": 4,
+      "given_up": false,
+      "staged": true,
+      "turn": 30
+    }
+  },
+  {
+    "ShipBought": {
+      "price": 500,
+      "continent": 0,
+      "seized": true,
+      "clearing_continent": 0,
+      "cleared": 500,
+      "offset": 400,
+      "refund": 100
     }
   },
   {

@@ -92,6 +92,39 @@ async function refreshesRoutes(withLand, failOnce=false){
   assert.deepEqual(calls,failOnce?['geography','atlasState','atlasState']:['geography','atlasState'])
 }
 
+async function parallelWays(){
+  const {atlas,stage,element}=atlasFixture(true)
+  const nodes=['East','West'].map((name,id)=>({name,id,kind:'city'}))
+  const routes=[3,0].flatMap(terrain=>[0,1].map(from=>({from,to:1-from,turns:1,terrain})))
+  const route_tiles=routes.map(({from,to})=>[[100+20*from,100],[100+20*to,100]])
+  const view={node:1,city:'West',board:{},journey:{active:false},atlas:{nodes,routes}}
+  await atlas.prepare(view,{rpc:async()=>({nodes,route_tiles,map_tiles:{land:{}}})})
+  const selected=()=>[...stage.innerHTML.matchAll(/<polyline class="road(\d) chosen"/g)].map(m=>m[1])
+  atlas.select(0,[{edges:[3]}])
+  atlas.map(view)
+  assert.deepEqual(selected(),['0'])
+  assert.match(stage.innerHTML,/<polyline class="road3"/)
+
+  atlas.pin(view)
+  view.journey={active:true,destination:0,remaining:1,arrivalWeek:2,waitLimit:null}
+  view.ledger=[{action:'travel',way:'water'}]
+  atlas.map(view)
+  assert.deepEqual(selected(),['3'])
+  view.ledger[0].way='land'
+  route_tiles[1]=[]
+  atlas.map(view)
+  assert.deepEqual(selected(),['0'])
+  assert.doesNotMatch(element.legend,/타일 경로 미공개/)
+
+  // Opposite one-way routes with different carriers both need direction arrows.
+  atlas.clearTrip()
+  atlas.select(null)
+  routes.splice(1,2)
+  route_tiles.splice(1,2)
+  atlas.map({...view,journey:{active:false}})
+  for(const terrain of [0,3])assert.match(stage.innerHTML,new RegExp('<polyline class="road'+terrain+'" [^>]*marker-mid='))
+}
+
 async function settlementWorks(){
   const {atlas,stage}=atlasFixture(true)
   const nodes=[{id:0,name:'Mill',kind:'village'}]
@@ -260,6 +293,7 @@ function roadMasks(){
     await refreshesRoutes(false)
     await refreshesRoutes(false,true)
     await acceptedTiles()
+    await parallelWays()
     await settlementWorks()
   }catch(error){failed++;console.error(error.message.slice(0,240))}
   assert.equal(failed,0)

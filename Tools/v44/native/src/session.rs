@@ -1016,8 +1016,18 @@ mod tests {
         ] {
             cases.push((kind, "business", json!({"kind":kind,"facility":-1})));
         }
-        for item in snap.view["actions"].as_array().unwrap() {
-            let name = item["op"].as_str().unwrap();
+        for kind in ["ShowGoods", "TakeBackTreasure"] {
+            cases.push((kind, "show", json!({"kind":kind,"good":-1,"quantity":1})));
+        }
+        // The opening town may have no listed companies.
+        let counters = snap.view["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["op"].as_str().unwrap())
+            .chain(["BuyCompanyShare", "SellCompanyShare"])
+            .collect::<BTreeSet<_>>();
+        for name in counters {
             cases.push((
                 name,
                 "counter",
@@ -1469,6 +1479,14 @@ mod tests {
         let departed = call(&mut session, "plannedJourney", payload);
         assert_eq!(departed["journey"]["place"]["way"], way["tiles"]);
         assert_eq!(departed["journey"]["arrivalWeek"], way["arrivalWeek"]);
+        let receipt = departed["ledger"].as_array().unwrap().last().unwrap();
+        assert_eq!(receipt["makers"], way["makers"]);
+        assert_eq!(receipt["insurer"], way["insurer"]);
+        let total: i64 = ["baseFee", "carriage", "guards", "insurance", "makers"]
+            .map(|key| way[key].as_i64().unwrap())
+            .iter()
+            .sum();
+        assert_eq!(receipt["departureCost"], total);
     }
 
     #[test]

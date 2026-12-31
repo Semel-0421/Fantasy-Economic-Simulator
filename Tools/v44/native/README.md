@@ -6,9 +6,9 @@
 
 The com.fes.v44.plan4 app keeps free, large and story slots and its lock under plan4-v1 in app-local data. Continue legacy games in the old app. Do not copy old slots into this profile. Species and preferences are separate. FES_V44_TEST_DIR overrides the parent directory in debug builds only.
 
-[한국어](README.ko.md) · [M2 UI routes for 52 commands](command-links.ko.tsv) · [Historical evidence for 39 commands](commands.csv)
+[한국어](README.ko.md) · [UI routes for 68 player commands](command-links.ko.tsv) · [Timing and evidence for 50 commands](commands.csv)
 
-The design review covers all 57 variants of `PlayerCommand`. The five outside the M2 table are `PlannedJourney`, `WalkTiles`, `LeaveGoods`, `BuyHoard` and `SellHoard`. See `Docs/superpowers/research/2026-12-27-v44-design-inventory.md` in the full repository for the screen assignments.
+The route index covers all 68 variants of `PlayerCommand`, including planned journeys, walking, discarding cargo, hoard purchases and sales. The earlier [design inventory](../../../Docs/superpowers/research/2026-12-27-v44-design-inventory.md) covered the 57 commands available at the time.
 
 This M3 client builds on the isolated integration of M2 480d61a4 and V44 b8052246. The last column of commands.csv gives free-mode timing. Earlier columns are historical. Purchase cancellation and waiting on the road are separate commands.
 

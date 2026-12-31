@@ -6,9 +6,9 @@
 
 앱 식별자는 com.fes.v44.plan4다. 앱 로컬 데이터의 plan4-v1 폴더에서 일반·대형·시나리오 슬롯과 잠금을 관리한다. 구판은 구판에서만 이어 한다. 이전 기록을 새 폴더에 직접 복사하지 않는다. 종족 및 환경 설정도 별도로 보관한다. FES_V44_TEST_DIR는 디버그용 상위 폴더다.
 
-[English](README.md) · [M2 명령 52종의 화면별 실행 경로](command-links.ko.tsv) · [기존 39종 검증 이력](commands.csv)
+[English](README.md) · [플레이어 명령 68종의 화면별 실행 경로](command-links.ko.tsv) · [명령 50종의 처리 시점과 검증 이력](commands.csv)
 
-화면 기획 감사에서는 엔진 `PlayerCommand`의 명령 57종을 대조했다. M2 표에 없는 다섯 가지는 전체 여정, 타일 도보, 화물 버리기, 비축 주화 매입과 매각이다. 전체 저장소의 `Docs/superpowers/research/2026-12-27-v44-design-inventory.ko.md`에서 화면별로 확인할 수 있다.
+실행 경로표에 육로 전체 견적, 도보, 화물 버리기, 주화 비축 매수·매도를 포함해 현재 `PlayerCommand` 68종을 모두 실었다. 이전 [화면 기획 검토 기록](../../../Docs/superpowers/research/2026-12-27-v44-design-inventory.ko.md)은 당시의 57종을 다룬다.
 
 이 클라이언트는 M2 480d61a4와 V44 b8052246을 결합한 시험판에 M3 변경을 반영했다. 명령 표의 앞선 열은 이력으로 남겼고 마지막 열은 자유 모드의 처리 시점을 나타낸다. 매입 취소와 길 위 대기는 별도 명령이다.
 

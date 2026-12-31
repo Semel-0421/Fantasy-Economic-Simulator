@@ -5,6 +5,7 @@ function createCommunity({stage,atlas,byId,button,number,label,goodsIcon,tradeNa
   const signed=n=>(n>0?'+':'')+pct(n)
   const place=id=>atlas.area(null,id)
   const week=n=>t(number(n)+'주차','Week '+number(n))
+  const earliest=turn=>week(turn+1)+t(' 이후',' or later')
   const title=(text,note='')=>`<h3>${text}${note?'<small>'+note+'</small>':''}</h3>`
   const line=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`
   const table=(head,rows)=>`<table><thead><tr>${head.map(k=>'<th>'+k+'</th>').join('')}</tr></thead>
@@ -133,7 +134,7 @@ function createCommunity({stage,atlas,byId,button,number,label,goodsIcon,tradeNa
       title(t('토지와 시설','Land and works'),t('이 지역에 걸친 사업','Includes works crossing the border'))+
       (local.length?table([t('종류','Work'),t('권리자','Holder'),t('진행','Status'),t('상태','Condition'),t('유지 의무','Upkeep'),t('권리 만기','Term')],
         local.map(w=>[atlas.workName(w.kind)+(w.level?' '+t(w.level+'호','No. '+w.level):'')+`<small>${number(w.tiles.length)}${t('칸',' tiles')}</small>`,holder(w.holder),
-          w.finished?t('완공','Complete'):w.finished_by>=0?week(w.finished_by)+t(' 이후',' or later'):t('공사 중','Under way'),pct(w.condition),
+          w.finished?t('완공','Complete'):w.finished_by>=0?earliest(w.finished_by):t('공사 중','Under way'),pct(w.condition),
           w.duty==='Upkeep'?t('있음','Yes'):'—',w.term==null?'—':week(w.term)])):blank(t('이 땅에 등록된 사업이 없습니다.','No works registered on this land.')))
   }
   function reason(why){
@@ -153,8 +154,8 @@ function createCommunity({stage,atlas,byId,button,number,label,goodsIcon,tradeNa
       `<dl>${line(t('왕실에 진 빚','Owed to the Crown'),money(nation.toCrown))}${line(t('귀족에게 진 빚','Owed to nobles'),money(nation.toNobles))}</dl>`:'')+
       title(t('가문과 건설 계획','Houses and plans'),t('통행료는 국가 기준과의 단계 차이','Tolls in steps above the national rate'))+
       (rows.length?table([t('소재지','Seat'),t('투자 / 통치','Investment / rule'),t('통행료 / 감세 단계','Toll / relief steps'),t('진행 중이거나 저축 중인 사업','Current work or savings goal')],
-        rows.map(({node,investing,ruling,tollStep,reliefStep,work,next})=>[place(node),investments[investing]+' / '+rule[ruling],(tollStep??'—')+' / '+reliefStep,
-          work?atlas.workName(work.kind)+' · '+t('공사 중','Under way')+' · '+week(work.finishedBy)+t(' 이후',' or later'):
+        rows.map(({node,investing,ruling,tollStep,reliefStep,work,next})=>[place(node),(investments[investing]??'—')+' / '+(rule[ruling]??'—'),(tollStep??'—')+' / '+reliefStep,
+          work?atlas.workName(work.kind)+' · '+t('공사 중','Under way')+' · '+earliest(work.finishedBy):
           next?atlas.workName(next.kind)+' · '+money(next.saved)+' / '+money(next.price)+'<small>'+reason(next.why)+'</small>':'—'])):
         blank(t('공개된 가문이 없습니다.','No houses to report.')))
   }

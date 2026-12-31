@@ -134,6 +134,19 @@ async function test(){
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
     await page.addScriptTag({path:path.join(__dirname,'moments.js')})
     await page.addScriptTag({path:path.join(__dirname,'world-people.js')})
+    // Completion is an engine turn. Both tabs show the same earliest week as the map.
+    assert.deepEqual(await page.evaluate(()=>{
+      const stage=document.createElement('div'),byId=id=>stage.querySelector('#'+id)
+      const territory={land:new Map([[0,{id:0,nation:0,places:[],tiles:[1]}]]),realms:new Map([[0,1]])}
+      const works=[{granted_by:[0],tiles:[1],holder:{House:0},condition:1000,finished:false,finished_by:3}]
+      const atlas={districts:{territory,tiles:{land:{works}}},area:()=>'수도',workName:()=>'도로'}
+      const book=createCommunity({stage,byId,atlas,number:String})
+      book.open({works:{sites:[]},nations:[],houses:[{node:0,investing:null,ruling:null,reliefStep:0,work:{finishedBy:3}}]},0)
+      book.render()
+      const status=stage.querySelector('tbody td:nth-child(3)').textContent
+      byId('register-houses').click()
+      return [status,stage.querySelector('tbody td').textContent,stage.querySelector('tbody td:last-child').textContent]
+    }),['4주차 이후','— / —','도로 · 공사 중 · 4주차 이후'])
     // Reuse one stage and identical town names across maps, including a port without a sea route.
     assert.deepEqual(await page.evaluate(async()=>{
       const stage=document.getElementById('stage')

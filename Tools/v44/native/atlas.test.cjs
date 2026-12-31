@@ -11,11 +11,12 @@ function atlasFixture(withLand,project,world={}){
     append(){},querySelector(){return this},querySelectorAll(){return []}
   }
   element.parentElement=element
+  const looked={}
   const caption={},search={addEventListener(){}},results={}
   const sections={'#siteCaption':caption,'#siteSearch':search,'#siteResults':results}
   const stage={...element,querySelector(id){return sections[id]??element}}
   const sandbox={
-    document:{getElementById(){return null}},
+    document:{getElementById(id){looked.last=id;return null}},
     window:{v44Money:{format:String}},
     generateWorldMap:async view=>({
       width:400,height:300,period:0,canvas:{},boundaries:{},seed:'fixture',
@@ -32,7 +33,7 @@ function atlasFixture(withLand,project,world={}){
   const source=fs.readFileSync(path.join(__dirname,'atlas.js'),'utf8')
   const createAtlas=vm.runInContext(source+'\ncreateAtlas',sandbox)
   const atlas=createAtlas({stage,button:()=>'',icon:()=>'',safe:String,locals:()=>[]})
-  return {atlas,stage,element,caption,search,results,window:sandbox.window}
+  return {atlas,stage,element,caption,search,results,looked,window:sandbox.window}
 }
 
 async function refreshesRoutes(withLand, failOnce=false){
@@ -127,7 +128,7 @@ async function parallelWays(){
 
 async function voyageFrame(){
   const nodes=[{id:0,name:'Start',kind:'city',x:500,y:380},{id:1,name:'Harbor',kind:'city',x:2600,y:970}]
-  const {atlas,stage,element}=atlasFixture(true,undefined,{width:3400,height:2200,points:new Map(nodes.map(n=>[n.id,n]))})
+  const {atlas,stage,element,looked}=atlasFixture(true,undefined,{width:3400,height:2200,points:new Map(nodes.map(n=>[n.id,n]))})
   const routes=[{from:0,to:1,terrain:3,turns:4}]
   const view={node:0,city:'Start',board:{},journey:{active:false},atlas:{nodes,routes}}
   const frame=()=>element.style.transform.match(/-?[\d.]+/g).map(Number)
@@ -161,6 +162,9 @@ async function voyageFrame(){
     atlas.map(view,'locate')
     assert.equal(frame()[2],1,'origin button returns to local detail')
     view.journey={active:false}
+    atlas.reset()
+    atlas.map(view,'locate')
+    assert.equal(looked.last,'site0','Enter opens the current settlement after returning to it')
     const plans=[{edges:[0]}]
     atlas.select(1,plans)
     atlas.map(view)

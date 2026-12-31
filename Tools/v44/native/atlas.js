@@ -55,7 +55,7 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     if(terrain===2)return 'assets/scenes/river-barge.png'
     if(terrain!==3)return ''
     // A ship waiting at the far port does not cancel a fare already paid.
-    const own=v.journey.shipAtPort && (!v.journey.active || v.ledger.findLast(r=>r.action==='travel')?.passage===0)
+    const own=v.journey.shipAtPort && (!v.journey.active || v.ledger?.findLast(r=>r.action==='travel')?.passage===0)
     return own?'assets/scenes/merchant-sail.png':'assets/scenes/coastal-sail.png'
   }
   // Saved stops omit the way. Without a chosen one, restore the connection the engine takes by default.
@@ -676,7 +676,8 @@ function createAtlas({stage,button,icon,safe,label,goodsIcon,locals,encounterTyp
     chart.onlostpointercapture=()=>{drag=null}
     chart.style.cursor=draggable?'grab':'default'
     if(focus && stage.querySelector('#routeBook'))document.getElementById(focus)?.scrollIntoView({block:'nearest'})
-    const target=document.getElementById(focus ?? (moving?'continueTrip':following?'nextStop':selected?'closeRoute':'site'+node))
+    // Returning to the origin puts the keyboard on it, not on the button.
+    const target=document.getElementById((focus==='locate'?null:focus) ?? (moving?'continueTrip':following?'nextStop':selected?'closeRoute':'site'+node))
     target?.focus({preventScroll:true})
     pressed=false
     if(restore && target?.closest('#siteResults'))target.scrollIntoView({block:'nearest'})

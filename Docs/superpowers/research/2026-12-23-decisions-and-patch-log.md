@@ -965,6 +965,12 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Lead]** Test scripts only. Joined at `59a3f1da` after [Gemini review #168](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/168) and the engine checks. A fund that pays part or none of a redemption passes when its receipt says so, a trip tries its sale again each week, and `V44_LIVE_TIMEOUT` lengthens the waits for test builds.
 - **[Measured]** All command, map, save and chapter checks passed in Chrome. The Windows build passed its 84 tests, the WebView2 runs and install, repeat and removal. In the release program a new five-continent world or chapter takes about two minutes to prepare, an ordinary week 1.0 to 1.5 seconds and a quarter's weeks 2 to 4 seconds on four cores.
 
+### 2027-01-01 · V44 R5 opening and travel scenes
+
+- **[User]** Merge the branch that holds the R5 opening and the travel scenes (`codex/v44-scene-craft`, `2d2e3c1a`). Joined at `4a05274c` after [Gemini review #169](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/169) and the engine checks.
+- **[Lead]** The game plays the 48-second R5 film, with Korean subtitles in Korean. A leg keeps the way chosen at departure, land or water, on the map, in the travel scene and in the ship picture. Without a choice it follows the engine's default connection. The map's origin button puts the keyboard on the current settlement again.
+- **[Measured]** In WebView2 on Windows the full 48 seconds, the sound, the subtitles, the skips and an old profile's first R5 passed. The installer is 1,127 MB.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

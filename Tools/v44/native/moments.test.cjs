@@ -26,7 +26,8 @@ function engine(){
     if(op==='geography')throw Error('none')
     if(op==='freeEras')return [1,2,3,4]
     if(op.startsWith('read'))return false
-    if(op==='start'){if(sim.story)view.story={events:[],contracts:[],ended:false};return structuredClone(view)}
+    if(op==='start'){if(sim.river)view.atlas.routes[2].terrain=2
+      if(sim.story)view.story={events:[],contracts:[],ended:false};return structuredClone(view)}
     if(op==='mapRoutes')return []
     if(op==='tradeBoard')return {good:p.good,buyMax:20,saleable:20,bids:[],cancellable:[]}
     if(op==='preview'||op==='buy'||op==='sell'){
@@ -46,19 +47,24 @@ function engine(){
     }
     const turns=view.atlas.routes.find(r=>r.from===view.node&&r.to===p?.destination)?.turns
     if(op==='previewTravel')return {to:p.destination,arrivalWeek:view.week+turns,baseWeeks:turns,weeks:turns,fee:6,passage:0,guards:0,insurance:0,feeCurrency:0,toll:3,tollCurrency:0,affordable:true}
-    if(op==='travel'||op==='advance'){
+    if(op==='travel'||op==='advance'||op==='wait'){
       if(sim.refuse)throw Error('출발할 수 없습니다.')
       const events=[],j=view.journey
       if(op==='travel'){
-        Object.assign(j,{active:true,destination:p.destination,remaining:turns,arrivalWeek:view.week+turns})
+        Object.assign(j,{active:true,waitLimit:null,destination:p.destination,remaining:turns,arrivalWeek:view.week+turns})
         view.balance-=9;view.settlement=null
+        if(p.destination===2){
+          sim.passage=j.shipAtPort?0:20
+          j.shipAtPort=true
+        }
         events.push({kind:'departure'})
-      }else if(j.active && --j.remaining===0){
+      }else if(op==='wait')j.arrivalWeek++
+      else if(j.active && --j.remaining===0){
         j.active=false;view.node=j.destination;view.city=site(view.node)
         events.push({kind:'arrival',week:view.week,destination:view.node})
       }
       view.week++
-      view.ledger.push({action:op,orderWeek:view.week-1,week:view.week,destination:p?.destination,departureCost:6,toll:3,balance:view.balance,events})
+      view.ledger.push({action:op,passage:sim.passage,orderWeek:view.week-1,week:view.week,destination:p?.destination,departureCost:6,toll:3,balance:view.balance,events})
       return structuredClone(view)
     }
     throw Error(op)
@@ -69,7 +75,7 @@ async function test(){
   const browser=await chromium.launch(process.env.V44_CHROMIUM?{executablePath:process.env.V44_CHROMIUM}:{channel:'msedge'})
   const errors=[]
   const shot=async(page,name)=>process.env.V44_SHOTS && page.screenshot({path:path.join(process.env.V44_SHOTS,name+'.png')})
-  async function open({options={},saved={},story=false}={}){
+  async function open({options={},saved={},story=false,river=false,own=false}={}){
     const page=await browser.newPage({viewport:{width:1280,height:720},...options})
     page.setDefaultTimeout(8000)
     page.on('pageerror',error=>errors.push(error.message))
@@ -78,11 +84,13 @@ async function test(){
       return fs.existsSync(file)?route.fulfill({path:file}):route.fulfill({status:404,body:''})
     })
     await page.addInitScript(engine)
-    await page.addInitScript(([saved,story])=>{
+    await page.addInitScript(([saved,story,river,own])=>{
+      sim.view.journey.shipAtPort=own
+      sim.river=river
       sim.story=story
       localStorage.setItem('v44-plan4-options',JSON.stringify(saved))
-      localStorage.setItem('v44-plan4-opening-seen','1')
-    },[saved,story])
+      localStorage.setItem('v44-plan4-opening-r5-seen','1')
+    },[saved,story,river,own])
     await page.goto('http://v44.test/')
     await page.waitForSelector('#start:enabled')
     await page.keyboard.press('Shift')
@@ -204,11 +212,21 @@ async function test(){
     assert.equal(now.delta,'-6 실버','the figure beside it is the trade alone')
     await page.close()
   }
-  async function depart(page,to){
+  async function depart(page,to,vehicle){
     if(!await page.isVisible('#site'+to))await page.click('#map')
     await page.evaluate(to=>document.querySelector('[data-node="'+to+'"]').click(),to)
     await page.click('#depart')
     await page.waitForSelector('#travel')
+    assert.equal(await page.locator('dialog:has(#travel)').evaluate(el=>getComputedStyle(el).filter),'none')
+    if(vehicle){
+      // WebView2 repaints an inherited scene URL on every change of --leg.
+      await page.addStyleTag({content:'#trip .far {--scene:none}'})
+      const icon=page.locator('#routeBook .legs img').first()
+      assert.equal(await icon.getAttribute('src'),'assets/scenes/'+vehicle)
+      assert.equal(await page.locator('#desk').evaluate(el=>getComputedStyle(el).backgroundImage.includes('river-bank.webp')),vehicle==='river-barge.png')
+      assert.equal(await icon.evaluate(el=>getComputedStyle(el).imageRendering),'auto')
+      assert.equal(await page.locator('#trip').count(),0,'prepare the vehicle before the player accepts the fare')
+    }
     await page.evaluate(()=>watch())
     await page.click('#travel')
   }
@@ -220,26 +238,76 @@ async function test(){
   }
   async function journeys(){
     const page=await open()
-    await depart(page,1)
+    assert.match(await page.locator('#desk').evaluate(el=>getComputedStyle(el).backgroundImage),/open-sea\.webp/)
+    await depart(page,1,'covered-cart.png')
     await page.waitForSelector('#trip')
     assert.match(await page.innerText('#trip'),/목적지 · 항구/)
+    const receipt=page.locator('#trip small').filter({hasText:'출발 비용'})
+    assert.match(await receipt.innerText(),/^2주차 · 1주 남음 · 출발 비용 6 실버 · 통행증 3 실버$/)
     assert(!await page.isVisible('dialog'),'the quote must not cover the road')
     const widths=await page.locator('#trip img').evaluateAll(images=>Promise.all(images.map(async img=>{
       await img.decode()
       return img.naturalWidth
     })))
-    assert.deepEqual(widths,[128,128])
-    await page.waitForTimeout(1500)
-    assert.match(await page.innerText('#trip small'),/^2주차 · 1주 남음 · 출발 비용 6 실버 · 통행증 3 실버$/)
+    assert.equal(widths.length,1,'no map markers enlarged over the landscape')
+    assert(widths[0]>=384,'the wagon has its own full-size sprite')
+    assert.match(await page.locator('#trip .far').evaluate(el=>getComputedStyle(el).backgroundImage),/trade-road\.webp/)
+    assert.match(await page.locator('#trip .ride img').getAttribute('src'),/covered-cart\.png$/)
+    await page.locator('#trip .wagon').evaluate(async wagon=>{
+      const paint=getComputedStyle(wagon.querySelector('img'))
+      if(paint.clipPath==='none'||paint.willChange!=='transform')throw Error('check the rolling wagon layer')
+      if(!getComputedStyle(wagon).backgroundImage.includes('image/svg+xml'))throw Error('check the painted axle')
+      const spokes=new Image()
+      spokes.src=getComputedStyle(wagon,'::before').backgroundImage.slice(5,-2)
+      await spokes.decode()
+    })
+    await page.waitForTimeout(170)
+    const [rear,front]=await page.locator('#trip .wagon').evaluate(el=>['::before','::after']
+      .map(side=>parseFloat(getComputedStyle(el,side).rotate)))
+    assert(rear>0 && front>rear,'the smaller front wheel turns faster')
+    const {frames:poses,contacts}=await page.locator('#trip .draft canvas').evaluate(async canvas=>{
+      const trip=canvas.closest('#trip'),wagon=trip.querySelector('.wagon')
+      const road=getComputedStyle(trip.querySelector('.far')),ride=getComputedStyle(trip.querySelector('.ride'))
+      const [move]=trip.getAnimations()
+      const saved=move.currentTime,frames=[]
+      move.pause()
+      // The near hind hoof stays planted over these twelve frames. Rewind to check both wheels too.
+      for(let i=0;i<=12;i++){
+        move.currentTime=(i%12)*1000/60
+        await new Promise(requestAnimationFrame)
+        const row=canvas.getContext('2d').getImageData(0,Math.floor(canvas.height*.88),canvas.width,1).data
+        const heel=Math.floor(row.findIndex((alpha,k)=>k%4===3&&alpha>150)/4)
+        const ground=parseFloat(ride.translate)-parseFloat(road.translate)
+        frames.push([heel,ground+heel*canvas.offsetWidth/canvas.width,
+          getComputedStyle(wagon,'::before').rotate,getComputedStyle(wagon,'::after').rotate])
+      }
+      // Count the near soles at road height as the hind foot pushes off before the forefoot.
+      const contacts=[]
+      for(const i of [6,24,37,55,57]){
+        move.currentTime=i*1000/60
+        await new Promise(requestAnimationFrame)
+        const row=canvas.getContext('2d').getImageData(0,361,canvas.width,1).data
+        const planted=(start,end)=>row.subarray(start*4,end*4).filter((v,k)=>k%4===3&&v>150).length>32
+        contacts.push([planted(0,242),planted(242,canvas.width)])
+      }
+      move.currentTime=saved
+      move.play()
+      return {frames,contacts}
+    })
+    assert.deepEqual(contacts,[[true,false],[true,true],[false,true],[false,true],[false,false]])
+    assert(poses.every(([heel,x])=>heel>=0&&Math.abs(x-poses[0][1])<=1),'the planted hoof tracks the road')
+    assert.deepEqual(poses.pop().slice(2),poses[0].slice(2),'rewind restores both wheel angles')
+    for(const index of [0,2,3])assert.equal(new Set(poses.map(p=>p[index])).size,12)
     await shot(page,'trip')
     let took=await travelTime(page)
     assert(took>=2950&&took<4200,'first way '+took)
     assert.equal((await seen(page)).arrival,0,'setting out is no arrival')
+    assert.match(await page.innerText('#routeBook'),/2주차 말 도착 · 3주차부터 행동/)
     // The week that arrives: a short road, then the town.
     await week(page)
     await page.waitForSelector('#arrival')
     assert(!await page.isVisible('dialog'))
-    assert.equal(await page.innerText('#arrival'),'항구\n2주차 · 도착')
+    assert.equal(await page.innerText('#arrival'),'항구\n2주차 말 도착 · 3주차부터 행동')
     assert.equal(await page.evaluate(()=>sim.view.week),3)
     await page.waitForTimeout(700)
     await shot(page,'arrival')
@@ -288,17 +356,86 @@ async function test(){
     assert.equal(await page.locator('#trip').count(),0)
     await page.close()
   }
+  async function checkWaves(page){
+    const frames=await page.locator('#trip').evaluate(box=>{
+      const [move]=box.getAnimations()
+      const saved=move.currentTime
+      move.pause()
+      const frames=[0,1,2,0].map(i=>{
+        move.currentTime=i*1000/60
+        return ['.ride img','.ride i'].map(selector=>getComputedStyle(box.querySelector(selector)).transform)
+      })
+      move.currentTime=saved
+      move.play()
+      return frames
+    })
+    assert.deepEqual(frames[3],frames[0],'the same distance restores the same swell and wake')
+    for(const index of [0,1])assert.equal(new Set(frames.map(f=>f[index])).size,3)
+  }
+  async function crossing(){
+    const page=await open({river:true})
+    await depart(page,2,'river-barge.png')
+    await page.waitForSelector('#trip')
+    assert.equal(await page.locator('#trip.river').count(),1)
+    assert.match(await page.locator('#trip .ride img').getAttribute('src'),/river-barge\.png$/)
+    assert.equal(await page.locator('#trip .ride img').evaluate(el=>getComputedStyle(el).imageRendering),'auto')
+    assert.match(await page.locator('#trip .far').evaluate(el=>getComputedStyle(el).backgroundImage),/river-bank\.webp/)
+    assert.equal(await page.locator('#trip p').evaluate(el=>getComputedStyle(el).willChange),'transform')
+    assert.match(await page.locator('#trip .ride i').evaluate(el=>getComputedStyle(el).backgroundImage),/bow-foam\.png/)
+    assert.equal(await page.locator('#trip .draft').count(),0)
+    await checkWaves(page)
+    await page.waitForTimeout(320)
+    await page.keyboard.press('Space')
+    await idle(page)
+    assert.match(await page.locator('#routeBook .legs img').first().getAttribute('src'),/river-barge\.png$/)
+    await page.click('#waitRoad')
+    await page.click('#wait')
+    await page.waitForSelector('#trip')
+    assert.match(await page.innerText('#trip'),/한 주 대기/)
+    assert.equal(await page.locator('#trip.river').count(),1)
+    const moving=await page.locator('#trip').evaluate(el=>el.getAnimations({subtree:true})
+      .map(a=>[a.animationName,a.effect.target.matches('.ride i')]))
+    assert.deepEqual(moving,[['ripple',true]],'only water can move during a wait')
+    await idle(page)
+    assert.equal(await page.evaluate(()=>sim.view.journey.remaining),2)
+    await week(page)
+    await page.waitForSelector('#trip.river')
+    await idle(page)
+    await page.close()
+  }
   async function voyage(){
     const page=await open({saved:{language:'en'},options:{viewport:{width:1920,height:1080}}})
     assert.match(await page.innerText('#cash'),/^Cash 5 gold 0 silver$/)
     await depart(page,2)
-    await page.waitForSelector('#trip.sea img[src$="boat.png"]')
+    await page.waitForSelector('#trip.sea img[src$="coastal-sail.png"]')
+    assert.match(await page.locator('#trip .far').evaluate(el=>getComputedStyle(el).backgroundImage),/open-sea\.webp/)
     await page.waitForTimeout(1200)
     await shot(page,'voyage')
     assert.match((await page.innerText('#trip')).replace(/섬/g,''),/^[^가-힣]*2 weeks left · cost 6 silver · pass 3 silver[^가-힣]*$/)
     await page.keyboard.press('Escape')
     await idle(page)
     await page.close()
+  }
+  async function ships(){
+    for(const own of [true,false]){
+      // A ship waiting at the destination still costs passage from this port.
+      const page=await open({own})
+      const ship=own?'merchant-sail.png':'coastal-sail.png'
+      await page.waitForFunction(name=>performance.getEntriesByType('resource').some(e=>e.name.endsWith('/'+name)),ship)
+      await depart(page,2,ship)
+      await page.waitForSelector('#trip.sea img[src$="'+ship+'"]')
+      const layers=page.locator('#trip.sea .far,#trip.sea .ride>img')
+      assert.deepEqual(await layers.evaluateAll(items=>items.map(el=>getComputedStyle(el).willChange)),['transform','transform'])
+      await checkWaves(page)
+      await page.waitForTimeout(490)
+      if(own)await shot(page,'ship')
+      await page.keyboard.press('Space')
+      await idle(page)
+      await week(page)
+      await page.waitForSelector('#trip.sea img[src$="'+ship+'"]')
+      await idle(page)
+      await page.close()
+    }
   }
   async function still(settings){
     const page=await open(settings)
@@ -320,10 +457,12 @@ async function test(){
   }
   try {
     // Each page measures animation frames and input timing. Run one at a time.
+    await crossing()
     await trades()
     await scenario()
     await journeys()
     await voyage()
+    await ships()
     await still({saved:{motion:false}})
     await still({options:{reducedMotion:'reduce'},saved:{motion:true}})
     assert.deepEqual(errors,[])

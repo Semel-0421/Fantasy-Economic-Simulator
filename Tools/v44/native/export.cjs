@@ -22,7 +22,7 @@ const native = [
 fs.mkdirSync(workspace)
 fs.mkdirSync(dest,{recursive:true})
 const repo=path.resolve(base,'../..')
-for(const rel of ['blender/captions.json','blender/fonts.json','blender/lines','public/title','public/fonts/grenzegotisch']){
+for(const rel of ['blender/lines/ko.json','public/title/logo-edge.png']){
   fs.cpSync(path.join(repo,'Tools/opening',rel),path.join(workspace,'Tools/opening',rel),{recursive:true})
 }
 for(const rel of ['data/free','data/fullscale','data/scenarios','engine/Cargo.toml','engine/Cargo.lock',

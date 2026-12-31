@@ -70,7 +70,7 @@ class Desk {
     page.on('console',m=>{if(m.type()==='error')desk.errors.push(m.text().slice(0,200))})
     await page.exposeFunction('bridgeInvoke',req=>bridge.invoke(req))
     await page.addInitScript(()=>{
-      localStorage.setItem('v44-plan4-opening-seen','1')
+      localStorage.setItem('v44-plan4-opening-r5-seen','1')
       window.__TAURI__ = {core:{invoke:(command,args)=>command==='desktop'?window.bridgeInvoke(args.req):Promise.resolve(null)}}
     })
     await page.route('**/*',route=>{

@@ -1,7 +1,7 @@
 # Run after node build.cjs and cargo build --release --locked.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$film = 'dist/film/opening.webm'
+$film = 'dist/film/opening-r5.mp4'
 if (!(Test-Path -LiteralPath $film -PathType Leaf) -or (Get-Item -LiteralPath $film).Length -eq 0) {
     throw "Release requires $film"
 }

@@ -2,8 +2,8 @@
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const path=require('node:path')
-const captions=require('../../opening/blender/captions.json')
-const profileKey='v44-plan4-opening-seen'
+const korean=require('../../opening/blender/lines/ko.json')
+const profileKey='v44-plan4-opening-r5-seen'
 const menu='#desk #start:enabled'
 
 async function checkFilm(page){
@@ -17,16 +17,8 @@ async function checkFilm(page){
         window.filmEvents.push(name)
         if(name==='playing')e.target.dataset.playing='1'
       },true)
-    document.addEventListener('timeupdate',e=>{
-      if(e.target.tagName!=='VIDEO'||!e.target.isConnected)return
-      const t=e.target.currentTime,film=e.target.parentElement
-      const begin=film.querySelector('[data-line=begin]').style.opacity
-      const end=parseFloat(film.querySelector('[data-line=end]').style.clipPath.split(' ')[1])
-      const title=film.querySelector('.title43')
-      if(t>1.5&&t<3&&begin==='1')window.filmEvents.push('begin')
-      if(t>41&&t<43&&begin==='0'&&end>0&&end<100&&title.hidden)window.filmEvents.push('wipe')
-      if(t>43.5&&end===0&&!title.hidden&&title.offsetLeft===420)window.filmEvents.push('title')
-    },true)
+    // Seeing the older WebM must not suppress the first showing of R5.
+    localStorage.setItem('v44-plan4-opening-seen','1')
   })
   const events=()=>page.evaluate(()=>window.filmEvents)
   const flag=()=>page.evaluate(key=>localStorage.getItem(key),profileKey)
@@ -42,7 +34,7 @@ async function checkFilm(page){
   const atMenu=async()=>{
     await page.waitForSelector(menu,{timeout:12000})
     assert.equal(await page.locator('video').count(),0)
-    assert.match(await page.locator('#stage').evaluate(el=>getComputedStyle(el).backgroundImage),/film\/last\.png/)
+    assert.match(await page.locator('#stage').evaluate(el=>getComputedStyle(el).backgroundImage),/film\/map\.png/)
     assert.equal(await page.locator('#start').evaluate(el=>document.activeElement===el),true)
   }
   const skipByKey=async key=>{
@@ -60,22 +52,27 @@ async function checkFilm(page){
     assert(!await page.isVisible('#start'))
     await playing()
     assert.equal(await flag(),'1')
-    const boxes=await film.evaluate(async el=>{
-      await document.fonts.ready
-      const v=el.querySelector('video')
-      const bounds=el.getBoundingClientRect()
-      return {muted:v.muted,volume:v.volume,width:bounds.width,height:bounds.height,
-        lines:[...el.querySelectorAll('[data-line]')].map(box=>{
-          const a=box.getBoundingClientRect(),b=box.firstElementChild.getBoundingClientRect()
-          return {id:box.dataset.line,box:[box.offsetLeft,box.offsetTop,box.offsetWidth,box.offsetHeight],
-            fits:b.width>0&&b.height>0&&b.left>=a.left-1&&b.right<=a.right+1&&b.top>=a.top-1&&b.bottom<=a.bottom+1}
-        })}
-    })
-    assert.equal(boxes.muted,false)
-    assert.equal(boxes.volume,1)
-    assert(Math.abs(boxes.width*9-boxes.height*16)<2)
-    assert.deepEqual(boxes.lines,captions.map(({id,box})=>({id,box,fits:true})))
+    const video=film.locator('video')
+    assert.equal(await video.getAttribute('src'),'film/opening-r5.mp4')
+    const info=await video.evaluate(v=>[v.muted,v.volume,v.videoWidth,v.videoHeight,v.duration])
+    assert.deepEqual(info,[false,1,1600,900,48])
+    const rect=await video.boundingBox()
+    assert(Math.abs(rect.width*9-rect.height*16)<2)
+    assert.equal(await film.locator('.title43,img').count(),0,'R5 already includes the logo')
+    const caption=film.locator('.filmCaption')
     if(language==='ko'){
+      // Local media can play sequentially even when the WebView reports no seekable range.
+      for(const [text,from,to] of [[korean.begin,0.99,3.6],[korean.end,40.8,48]]){
+        await caption.filter({hasText:text}).waitFor({timeout:75000})
+        const time=await video.evaluate(v=>v.currentTime)
+        assert(time>=from&&time<to,'caption at '+time)
+        if(text===korean.end)await video.evaluate(v=>v.pause())
+        const bounds=await caption.boundingBox()
+        assert(bounds.x>=rect.x-1&&bounds.x+bounds.width<=rect.x+rect.width+1)
+        assert(bounds.y>=rect.y+rect.height*0.84&&bounds.y+bounds.height<=rect.y+rect.height)
+        assert(await caption.evaluate(el=>el.scrollWidth<=el.clientWidth))
+        if(text===korean.begin)await film.locator('.filmCaption:empty').waitFor({state:'attached',timeout:10000})
+      }
       for(const key of ['Alt','Control','Shift','Meta']){
         await page.keyboard.press(key)
         assert(await film.isVisible(),key+' must not skip')
@@ -92,14 +89,13 @@ async function checkFilm(page){
       }
       await skipByKey('Enter')
       assert(!(await events()).includes('ended'))
-      console.log('PASS Korean autoplay with sound before input, boxes, key passthrough and held Enter')
+      console.log('PASS first R5 after the old film, Korean subtitles, sound, key passthrough and held Enter')
     }else{
-      assert.equal(await film.locator('[data-line=end] img').getAttribute('src'),'film/end-en.png')
-      assert.equal(await film.locator('.title43 img').getAttribute('src'),'film/logo.png')
+      assert.equal(await caption.count(),0,'English is already in R5')
       await page.waitForSelector(menu,{timeout:100000})
       await atMenu()
       const seen=new Set(await events())
-      assert.deepEqual(seen,new Set(['playing','begin','wipe','title','ended']))
+      assert.deepEqual(seen,new Set(['playing','ended']))
       const logo=page.locator('.welcome .title43 img')
       assert.equal(await logo.getAttribute('src'),'film/logo-edge.png')
       assert.deepEqual(await logo.evaluate(async img=>{
@@ -107,7 +103,7 @@ async function checkFilm(page){
         return [img.naturalWidth,img.naturalHeight,img.offsetWidth,img.offsetHeight,
           img.parentElement.offsetLeft,img.parentElement.offsetTop,getComputedStyle(img).imageRendering]
       }),[380,151,760,302,180,8,'pixelated'])
-      console.log('PASS English boxes, native ended event and menu logo')
+      console.log('PASS full 48-second R5, native ended event and single menu logo')
     }
   }
   await page.reload({waitUntil:'domcontentloaded'})
@@ -138,20 +134,7 @@ async function checkFilm(page){
   await atMenu()
   assert.deepEqual(await events(),['refused'])
   assert.equal(await flag(),null)
-  const setupErrors=[]
-  page.on('console',m=>{if(m.type()==='error')setupErrors.push(m.text())})
-  await page.addInitScript(()=>{
-    Object.defineProperty(document,'fonts',{get(){
-      window.filmEvents.push('caption failure')
-      throw Error('Font API unavailable')
-    }})
-  })
-  await restart('ko')
-  await atMenu()
-  assert.deepEqual(await events(),['caption failure'])
-  assert.match(setupErrors.join('\n'),/Font API unavailable/)
-  assert.equal(await flag(),null)
-  console.log('PASS refused playback and logged caption failure return to a usable menu without marking the film seen')
+  console.log('PASS refused playback returns to a usable menu without marking R5 seen')
 }
 
 module.exports={checkFilm}
@@ -164,20 +147,20 @@ function checkMissingReleaseFilm(){
     assert.throws(()=>require('node:child_process').execFileSync('powershell.exe',
       ['-NoProfile','-NonInteractive','-File','package.ps1'],
       {cwd:dir,env:{...process.env,CARGO_TARGET_DIR:dir},windowsHide:true,stdio:'pipe'}),
-      /Release requires dist\/film\/opening\.webm/)
+      /Release requires dist\/film\/opening-r5\.mp4/)
   }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
 
 async function chromiumCheck(){
   checkMissingReleaseFilm()
   const dir=path.join(__dirname,'dist')
-  const file=path.join(dir,'film/opening.webm')
-  const source=process.env.FES_OPENING_WEBM||path.resolve(__dirname,'../../opening/out/opening.webm')
+  const file=path.join(dir,'film/opening-r5.mp4')
+  const source=process.env.FES_OPENING_MP4||path.resolve(__dirname,'../../opening/out/FES-opening-48s-R5.mp4')
   if(!fs.existsSync(source)&&!fs.existsSync(file)){
     console.log('Opening media unavailable in this source-only build')
     return
   }
-  assert(fs.existsSync(file),'The client build must copy opening.webm')
+  assert(fs.existsSync(file),'The client build must copy R5')
   assert(fs.readFileSync(file).equals(fs.readFileSync(source)))
   const {chromium}=require('playwright-core')
   const executable=process.env.V44_CHROMIUM?{executablePath:process.env.V44_CHROMIUM}:{channel:'msedge'}
@@ -191,7 +174,7 @@ async function chromiumCheck(){
         {id:req.id,session:'film',version:0,ok:true,value:req.op==='hello'?3:false}:null}}
     })
     const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript',
-      '.webm':'video/webm','.png':'image/png','.ttf':'font/ttf'}
+      '.mp4':'video/mp4','.png':'image/png','.ttf':'font/ttf'}
     await page.route('**/*',route=>{
       const file=path.join(dir,new URL(route.request().url()).pathname)
       return route.fulfill({path:file,contentType:types[path.extname(file)]})

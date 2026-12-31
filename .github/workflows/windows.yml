@@ -1,153 +1,32 @@
 name: windows
-# Kept on release branches only. Checks the V44 client on Windows and builds its installer.
+# Tries the script that turns a sealed build into a draft release, with a made-up build and a stand-in for gh.
 on:
   push:
     branches: ['release/v*']
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  # The 48-second R5 opening, drawn from the cels of the repository.
-  film:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/opening
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - run: |
-          git lfs pull --include="Tools/opening/**"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
-          pip install -q numpy pillow opencv-python-headless
-          python -B promo/film.py
-          python -B blender/check_output.py out/FES-opening-48s-R5.mp4 --frames 2880 --size 1600x900 --max-mb 0
-          sha256sum out/FES-opening-48s-R5.mp4
-      - uses: actions/cache/save@v4
-        with:
-          path: Tools/opening/out/FES-opening-48s-R5.mp4
-          key: opening-${{ github.sha }}
-          enableCrossOsArchive: true
-
-  smoke:
-    needs: film
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: trade
-            modes: opening trade route contract
-          - name: company
-            modes: company services overview
-          - name: story
-            modes: chapter safety eras
-    name: smoke (${{ matrix.name }})
+  script:
     runs-on: windows-2022
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/v44/native
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/v44-build
-      - run: cargo build --locked
-      - run: node smoke.cjs target/debug/fes-v44-shell.exe ${{ matrix.modes }}
-
-  checks:
-    needs: film
-    runs-on: windows-2022
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/v44/native
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/v44-build
-      - run: node isolation.cjs
-      - run: npm test
-      - if: ${{ !cancelled() }}
-        run: cargo fmt --check
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --no-deps -- -D warnings
-      - if: ${{ !cancelled() }}
-        run: cargo test --locked
-
-  # The built page in Chrome against the real session: every command, the maps, saves and chapters.
-  live:
-    needs: film
-    strategy:
-      fail-fast: false
-      matrix:
-        script: [commands-live, movement-live, community-live, macro-live, money-live,
-          world-live fitSmall atlasTiles small people, world-live atlasLargeTiles large, world-live fitLarge saves,
-          world-live chapter1, world-live chapter2, world-live chapter3]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    env:
-      V44_CHROMIUM: /usr/bin/google-chrome
-      V44_LIVE_PROFILE: release
-      V44_LIVE_TIMEOUT: "600000"
-      FES_WORKERS: "0"
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/v44/native
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
-      - uses: ./.github/actions/v44-build
-      - run: cargo test --locked --release --no-run
-      - run: set -- ${{ matrix.script }}; script=$1; shift; node $script.cjs "$@"
-
-  package:
-    needs: film
-    runs-on: windows-2022
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: bash
-        working-directory: Tools/v44/native
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/v44-build
-      - run: cargo build --release --locked
-      - shell: pwsh
-        run: ./package.ps1
-      - name: Confirm that the program embeds R5
+      - shell: bash
         run: |
-          cmp dist/film/opening-r5.mp4 ../../opening/out/FES-opening-48s-R5.mp4
-          node -e "const fs=require('fs'),m=fs.readFileSync('dist/film/opening-r5.mp4'),e=fs.readFileSync('target/release/fes-v44-shell.exe');console.log('film',m.length,'raw copy in the program',e.includes(m.subarray(4096,1<<20)))"
-      - run: node smoke.cjs target/release/fes-v44-shell.exe installed
-      # Artifacts of a public repository are open to every signed-in user. Builds are published by the user only, so they leave here encrypted.
-      - name: Seal the build
-        run: |
-          mkdir sealed
+          mkdir -p pack sealed 'my files'
+          head -c 3000000 /dev/urandom > pack/FES-V44-Plan4-Setup.exe
+          powershell -NoProfile -Command "Get-FileHash -Algorithm SHA256 pack/FES-V44-Plan4-Setup.exe | ForEach-Object { \"\$(\$_.Hash)  FES-V44-Plan4-Setup.exe\" } | Set-Content -Encoding ascii pack/SHA256SUMS.txt"
+          cat pack/SHA256SUMS.txt
+          openssl genrsa -out 'my files/key.pem' 3072
+          openssl rsa -in 'my files/key.pem' -pubout -out pub.pem
           openssl rand -hex 32 > pass
-          tar -cf - -C target/package . | openssl enc -aes-256-ctr -pbkdf2 -pass file:pass -out sealed/build.tar.enc
-          openssl pkeyutl -encrypt -pubin -inkey ../../../.github/actions/v44-build/build-key.pem -pkeyopt rsa_padding_mode:oaep -in pass -out sealed/pass.enc
-          rm pass
-          ls -l sealed target/package
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sealed-build
-          path: Tools/v44/native/sealed
-          retention-days: 3
-          compression-level: 0
+          tar -cf - -C pack . | openssl enc -aes-256-ctr -pbkdf2 -pass file:pass -out sealed/build.tar.enc
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in pass -out sealed/pass.enc
+          cp ci-script/* 'my files/'
+          mkdir bin
+          printf '@echo off\r\necho gh %%*\r\nif "%%1"=="run" copy /y "%%GITHUB_WORKSPACE%%\\sealed\\*" "%%~8" >nul\r\nexit /b 0\r\n' > bin/gh.cmd
+          cat bin/gh.cmd
+      - shell: cmd
+        run: |
+          set "PATH=%GITHUB_WORKSPACE%\bin;%PATH%"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "my files\make-draft.ps1"

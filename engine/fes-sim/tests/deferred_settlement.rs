@@ -136,7 +136,8 @@ fn foreign_bank_sale_reports_the_actual_fund_or_wallet_credit() {
             (sale.issuer_kind, sale.issuer, sale.continent),
             (0, bank, far)
         );
-        assert_eq!((sale.requested, sale.filled), (2, 2));
+        // The households here can afford only one of the two posted shares.
+        assert_eq!((sale.requested, sale.filled), (2, 1));
         assert!(sale.coins > 0);
         assert_eq!(sale.account, Account::Player(far));
         let wallet = preview.purse.coins[far as usize] - before;
@@ -148,8 +149,15 @@ fn foreign_bank_sale_reports_the_actual_fund_or_wallet_credit() {
             assert_eq!(wallet, sale.coins);
         }
         assert_eq!(sim.world().get::<PlayerState>().coins[far as usize], before);
+        let held = |sim: &fes_sim::Simulation| {
+            sim.world()
+                .get::<BankShareTable>()
+                .held(bank, PLAYER_HOLDER)
+        };
+        assert_eq!(held(sim), 2);
         sim.queue(Box::new(order));
         assert!(m.step().contains(&events[0]));
+        assert_eq!(held(&m.sim), 1);
     }
 }
 

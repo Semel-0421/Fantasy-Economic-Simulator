@@ -916,6 +916,31 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - Small free map, two-year output checked once. Five years with research off in (1,4), and forty years each for seeds 1–3 in (1,2). The user authorized one corrected set of these four measurements after the legacy stock column missed named lots. All 250 annual records agreed outside stock. Observed coin gaps were zero.
 - [Findings in Korean](2026-12-31-era-change-runs.ko.md). No nation finished a node by year 25. The only completion was the state in Borealis, seed 3, year 39. No workshop changed to era 2. Private research spending on quality preceded node spending. Review the incentives and the cost of reaching the first node before testing machine prices. No lever changed. Later eras by play, further long runs and balancing remain open to the user.
 
+#### Splendour S9 and building race K11 (2026-12-31 KST)
+
+- The final build package joined at `0e01c2f1` after [Gemini #164](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/164) and the engine and web checks. DEC-162 and DEC-163 amend DEC-058 and DEC-127. Both specifications' section 9 amendments are in the two languages. The statistics office opens one nation's public ladder on demand with the setting from section 3. It distinguishes last quarter's figure, current works, the yearly share, rival and gap.
+- The shared small world passed 104 weekly coin checks, all paces, a separate bound for each nation's first pot, 26 weeks with 1 and 8 workers and save/continue across actual site and calendar boundaries. Other checks cover 53 weeks with all three switches off, unchanged money rules on identical books and the regional week with building effects off. A smaller sample map kept each check below a minute without losing any weeks.
+- **[Balance]** One authorized full-map comparison on the same host, release, seed 1, eight workers, 20 startup weeks then 52 playable weeks. Before `f7ef2a9c` and after `22656cdf`, mean 1.059 to 1.295 s (+22.3%), worst 3.763 to 3.990 s (+6.0%). Both exceed the 0.7 s mean and 1 s peak targets. All four quarter openings were the four slowest turns on each side. Even the other 48 rose from 0.854 to 1.100 s on average.
+- The startup probe's largest increase was `agents.requests`, 21.75 to 138.50 ms/week. Town posting rose from 5.93 to 61.48 ms and facility posting from 6.70 to 54.07 ms. Start with `agents/requests/post.rs` and `town.rs`. Only startup has step timers. The interval also includes company and era changes. Two total runs cannot assign the increase in playable time to any one change. No values adjusted.
+
+**[Build choices and placeholders]** [Splendour](../plans/2026-12-27-splendour-and-voice.md) and [buildings](../plans/2026-12-27-building-race.md). Numerical levers remain draft.
+
+| Choices | Implemented rule |
+|---|---|
+| S-a, S-b | Average 13 weekly figures. Round worth to nearest, count before fading, round wear up. |
+| S-c, S-d, S-e, S-f | High and Best luxuries exclude capital. Used and lasting goods fade over 52 and 208 weeks. A protected name multiplies eligible value by 1.5. Treasure counts once as held stock at 25%. Town comparisons use household purchases per thousand people. |
+| S-g, S-h, S-i, S-j | Set extra spending aside before the fund. A short treasury stops the king's extra. A fraction too small for one unit carries forward. An empty shelf leaves a bid. Extra spending adds no treasure allowance. |
+| S-k, S-l, S-m | Owners draw after four closed quarters above a year's outside costs including licensing. The draft rate is 5% times pace. Drawings do not reduce taxable profit. The same pace applies in the three readers of wealth. |
+| S-n, S-o, S-p | Firms vote at their seat and can abstain. A player without a company has a row in each nation but no vote. Treasure on show remains in place-specific cargo. |
+| S-q, S-r | Keep pace and zeal private. Race, owner spending and the 30% voice pool can each be switched off. Pace stays between 1,000 and 2,000 permille. |
+| K-a, K-b, K-c, K-d, K-e | After production, before requests. One step needs full wages and material. Buy by delivered cost, order up to four weeks less outstanding orders, respect the 150% cap. Record wages and goods separately. Inactivity limit 52 weeks. |
+| K-f, K-g, K-h, K-i | Reserve outstanding state costs. Check the player's full commitment, pay weekly from deposit or cash. A house spends above its keep and restores refunds to its reserve for works. Wages divided by local income per head give employment. |
+| K-j, K-k, K-l, K-m | Require reachable markets. No tile works means up-front payment. The draft material half follows each bill. Version 2 of the works section includes sites, holders and kinds. Legacy paid works keep their terms. |
+| K-n, K-o | Oldest levels get upkeep first. A paid week restores 5 permille. Condition scales the temple, wall and display. A checkpoint watches while standing. |
+| K-p, K-q | One chest per shared purse. Bread and orders use it consistently. Gifts stay inside unused alms, room and 5 permille of top holdings. Weekly alms and gifts together stay within 2%. |
+| K-r, K-s | Prefer an unwatched entry within the detour limit. Record forgone tolls at actual entry tiles. |
+| K-t, K-u, K-v | The extractor alternates paying works and display. Compare net payback within eight years. Aid to the state precedes setting money aside for villas and castles. |
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

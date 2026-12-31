@@ -7,7 +7,7 @@ python -B promo/film.py
 python -B blender/check_output.py out/FES-opening-48s-R5.mp4 --frames 2880 --size 1600x900 --max-mb 0
 ```
 
-The render writes a new 1600×900 MP4 in `out/` and refuses to overwrite it. The 45-second game opening and 3200×1800 master keep their own shots and export commands.
+The render writes a new 1600×900 MP4 in `out/` and refuses to overwrite it. V44 uses this R5 file for its [in-game opening](../../v44/native/README.md). The earlier 45-second film and 3200×1800 master retain their own export commands.
 
 ## Animation
 

@@ -69,6 +69,12 @@ async function test(){
     // The same key works at once afterwards. A slow failure shows the screen, blocks input, then clears.
     await page.evaluate(()=>{
       window.spans=[]
+      window.early=[]
+      const src=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src')
+      Object.defineProperty(HTMLImageElement.prototype,'src',{...src,set(path){
+        if(!document.getElementById('loading'))early.push(path)
+        src.set.call(this,path)
+      }})
       let from
       new MutationObserver(()=>{
         const box=document.querySelector('#loading')
@@ -82,8 +88,15 @@ async function test(){
     assert(!await page.isVisible('.welcome section'))
     assert(!await page.isVisible('.title43'))
     assert.match(await page.innerText('#loading'),/불러오는 중/)
-    assert.doesNotMatch(await page.innerText('#loading'),/%/)
-    assert.equal(await page.locator('#loading img').evaluate(el=>getComputedStyle(el).animationName),'driveCart')
+    assert.doesNotMatch(await page.innerText('#loading'),/%|처리 중/)
+    assert(await page.evaluate(()=>early.includes('assets/scenes/ledger-pixel.png')),'request the ledger before showing the overlay')
+    assert.equal(await page.locator('#loading img').count(),0,'the saved route can be on land or water')
+    assert.match(await page.locator('#loading').evaluate(el=>getComputedStyle(el).backgroundImage),/ledger-pixel\.png/)
+    const water=await page.locator('#loading').evaluate(el=>['::before','::after'].map(part=>getComputedStyle(el,part).backgroundImage))
+    assert.match(water[0],/open-sea\.webp/)
+    assert.match(water[1],/bow-foam\.png/)
+    assert.deepEqual(await page.locator('#loading').evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.animationName)),
+      ['passDashes','passDashes'],'only the progress marks move during restore')
     await page.keyboard.press('Enter')
     await page.evaluate(()=>window.finishLoad())
     await page.waitForSelector('#loading',{state:'detached'})
@@ -99,16 +112,20 @@ async function test(){
     await page.locator('#start:focus').waitFor()
     await page.waitForTimeout(600)
     assert.equal(await page.evaluate(()=>window.spans.length),1)
+    assert(await page.evaluate(()=>early.includes('assets/scenes/cart-pixel.png')),'request the cart as soon as a new game starts')
     assert.equal(await page.locator('#loading').count(),0)
     await page.close()
 
     // A picture that is slow to decode must not eat into the entrance.
     const slow=await open({},false,true)
     await slow.waitForTimeout(700)
-    const clock=()=>slow.evaluate(()=>Math.max(...document.querySelector('#desk').getAnimations({subtree:true}).map(a=>a.currentTime)))
-    assert.equal(await clock(),0)
+    // Slot availability can start button shadow transitions while the title is still paused.
+    const parts=await slow.evaluateHandle(()=>document.querySelector('#desk').getAnimations({subtree:true})
+      .filter(a=>a instanceof CSSAnimation))
+    assert.deepEqual(await parts.evaluate(list=>[...new Set(list.map(a=>a.animationName))].sort()),['enterPart','settleScene'])
+    assert(await parts.evaluate(list=>list.every(a=>a.currentTime===0)))
     await slow.evaluate(()=>decoded())
-    await slow.waitForFunction(()=>document.querySelector('#desk').getAnimations({subtree:true}).some(a=>a.currentTime>0))
+    await slow.waitForFunction(list=>list.every(a=>a.currentTime>0),parts)
     await slow.close()
 
     // Keep the row hidden until the skip, regardless of how long the other page took.
@@ -159,8 +176,7 @@ async function test(){
       assert.equal(await entering(page),0,'motion off starts finished')
       await page.click('#load')
       await page.waitForSelector('#loading')
-      const cart=page.locator('#loading img')
-      assert.equal(await cart.evaluate(el=>getComputedStyle(el).animationName),'none')
+      assert.equal(await page.locator('#loading').evaluate(el=>el.getAnimations({subtree:true}).length),0)
       assert.match(await page.innerText('#loading'),/불러오는 중/)
       await page.evaluate(()=>window.finishLoad())
       await page.waitForSelector('#loading',{state:'detached'})

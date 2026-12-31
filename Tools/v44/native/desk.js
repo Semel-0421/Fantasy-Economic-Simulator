@@ -46,13 +46,23 @@
   function loadingScreen(op){
     const load=loadOps.includes(op)
     if(!load && op!=='save' && !weekOps.includes(op))return {settle:async()=>{},clear(){}}
+    const resume=load && ['load','loadLarge','storyResume'].includes(op)
+    // Use the existing grace period to fetch the painting before the first visible frame.
+    if(load)new Image().src=resume?'assets/scenes/ledger-pixel.png':'assets/scenes/cart-pixel.png'
     let box,shown
     const timer=setTimeout(()=>{
       box=document.createElement('div')
       box.id='loading'
       box.setAttribute('role','status')
-      box.innerHTML='<div class="road"><img alt="" src="assets/map/caravans/cart.png"></div><b>'+(load?'불러오는 중…':op==='save'?'저장하는 중…':'한 주가 지나갑니다…')+'</b>'+(load?'<small id="loadingDetail"></small>':'')
-      if(load)box.lastChild.textContent=byId('notice').textContent
+      box.innerHTML='<b>'+(load?'불러오는 중…':op==='save'?'저장하는 중…':'한 주가 지나갑니다…')+'</b>'
+      if(load){
+        box.className=resume?'returning':'harbor'
+        const detail=document.createElement('small')
+        detail.id='loadingDetail'
+        detail.textContent=byId('notice').textContent
+        box.append(detail)
+      }
+      if(!moments.still())box.classList.add('moving')
       root.append(box)
       root.classList.add('waiting')
       shown=performance.now()
@@ -74,12 +84,11 @@
     const {active,remaining}=view?.journey??{}
     if(moments.still() || !(op==='travel' || active && ['advance','wait'].includes(op)))return null
     const to=op==='travel'?quote.destination:view.journey.destination
-    const mode=op==='travel'?quote.way:view.ledger.findLast(r=>r.action==='travel'||r.action==='plannedJourney')?.way
-    const road=view.atlas.routes.find(r=>r.from===view.node && r.to===to && (!mode || [2,3].includes(r.terrain)===(mode==='water')))
+    const road=atlas.travelLeg(view,op==='travel'?quote.way:null)
     // Setting out takes one step more than the road has weeks.
     const total=Math.max((road?.turns??1)+1,remaining??0)
     const left=op==='travel'?total:remaining
-    return moments.trip({name:trips.site(view,to),kind:view.atlas.nodes.find(n=>n.id===to)?.kind,sea:[2,3].includes(road?.terrain),
+    return moments.trip({name:trips.site(view,to),terrain:road?.terrain,boat:atlas.vessel(view,road?.terrain),
       week:view.week,first:op==='travel' && !trips.visited(view,to),from:1-left/total,to:1-(left-(op==='wait'?0:1))/total})
   }
   let entered=false
@@ -130,8 +139,11 @@
   const bankOrder=row=>row.kind==='SendMoneyOrder'?'우편환':'은행 주문'
   const soldOut=r=>side==='buy' && Number(r.stock)===0
   const market=createListing({button,key:'good',rowId:'item',pageIds:['prev','next'],hint:'상품 이름 검색',text:labelText,
-    inStock:r=>!soldOut(r),empty:()=>side==='sell'?'수레에 보유한 상품이 없습니다.':'거래할 상품이 없습니다.',
-    columns:[['상품',r=>labelText(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
+    inStock:r=>!soldOut(r),empty:()=>{
+      if(side==='buy')return '거래할 상품이 없습니다.'
+      return view.holdings?.cart?.length?'이 장터는 수레에 실린 상품을 취급하지 않습니다.':'수레에 보유한 상품이 없습니다.'
+    },
+    columns:[[()=>side==='sell'?'현지 취급품':'상품',r=>labelText(r).split(' · ')[0]],['시장가',r=>r.price],['재고',r=>r.stock],['보유량',r=>r.holding]],
     row:(r,on)=>`<button data-good="${r.good}" id="item${r.good}" aria-pressed="${on}" class="columns${soldOut(r)?' noTarget':''}">
       <span>${goodsIcon(r)}<bdi>${label(r)}</bdi></span><span>${window.v44Money.columns(r.price)}</span><span>${soldOut(r)?'품절':number(r.stock)}</span><span>${number(r.holding)}</span></button>`})
   const reports=createInsights({stage,button,byId,safe,number,label,trips,atlas,
@@ -497,7 +509,7 @@
     busy = true
     root.inert = true
     const loadingView=travelScene(op)??loadingScreen(op)
-    notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':'처리 중…')
+    notice(op==='startLarge'?'5대륙을 준비하고 있습니다. 잠시 기다려 주세요…':op==='storyStart'?'시나리오 세계를 준비하고 있습니다. 몇 분이 걸릴 수 있습니다…':op==='storyResume'||op==='loadLarge'?'저장한 진행 내역을 복원하고 있습니다…':loadOps.includes(op)?'':'처리 중…')
     try {
       await quiet
       if(op==='community'){
@@ -551,7 +563,7 @@
           return '<section class="wayQuote" data-way="'+row.way+'">'+
             '<canvas hidden width="340" height="190" aria-hidden="true"></canvas>'+
             '<p><b>'+names[row.way]+'</b> · <strong><span>지불 합계</span> '+paid+'</strong>'+
-            (row.way===plan.recommended?' · <strong>추천</strong>':'')+'<br>'+row.weeks+'주 · '+trips.timing(row.arrivalWeek)+
+            (row.way===plan.recommended?' · <strong>추천</strong>':'')+'<br>'+row.weeks+'주 · '+tripTiming(row.arrivalWeek)+
             (row.encounterChance==null?'':' · <span>조우 확률 '+trips.chance(row.encounterChance)+'</span>')+
             '<br>'+atlas.wallet(view,row.currency)+' · '+fees+trips.makerFees(row)+(tolls?'<br>통행료 '+tolls:'')+
             (!row.affordable?'<br>잔액 부족':'')+
@@ -638,6 +650,9 @@
         const loading=loadOps.includes(op)
         if(loading){
           notice('지형과 교역로를 배치하고 있습니다…')
+          if(!view.story && !view.journey.active && view.atlas.routes.some(r=>r.from===view.node && r.terrain===3)){
+            new Image().src=atlas.vessel(view,3)
+          }
           await atlas.prepare(view,port)
           extras.cast.open(op,byId('newSpecies')?.value)
         }
@@ -678,7 +693,11 @@
         const landed=!loading && view.ledger.length>before.rows && last.events?.find(e=>e.kind==='arrival')
         await loadingView.settle([number(view.week)+'주차',view.journey.active?view.journey.remaining+'주 남음':'',
           ['travel','plannedJourney'].includes(op)?'출발 비용 '+money(last.departureCost)+' · 통행증 '+money(last.toll):''].filter(Boolean).join(' · '))
-        if(landed && !loadingView.skipped)await moments.arrive({name:trips.site(view,landed.destination),week:number(landed.week),first:!trips.visited(view,landed.destination,before.rows)})
+        if(landed && !loadingView.skipped)await moments.arrive({
+          name:trips.site(view,landed.destination),week:landed.week,next:view.week,
+          first:!trips.visited(view,landed.destination,before.rows),
+          backdrop:landed.destination===view.node && inSettlement(view)?box=>atlas.scenery(view,box):null
+        })
         loadingView.clear()
         const origin=trade && stage.querySelector('.orderDesk')?.getBoundingClientRect()
         root.inert = false
@@ -922,7 +941,7 @@
       if(id==='locate') atlas.reset()
       else if(id==='closeRoute') atlas.select(null)
       else atlas.scale(id==='larger'?0.5:-0.5)
-      render('',id==='closeRoute'?'siteSearch':id==='larger'||id==='smaller'?id:undefined)
+      render('',id==='closeRoute'?'siteSearch':id)
     } else if(id==='older'||id==='more'){
       atlas.page(id==='older'?-1:1)
       render('',id)

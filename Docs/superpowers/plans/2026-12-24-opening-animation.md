@@ -325,6 +325,10 @@ The film uses `D:/FES-promo/opening/music-45s-onbeat.wav`, the same cut moved 95
 - The review of `3d5a202d` (PASS) named two small points. The header's date is corrected. The division by the thigh's height in `art/c5.py` stays as it is: over all 120 fixed poses that height is at least 26.7 art px, so it cannot be 0.
 - Result: `out/opening.webm` 18.9 MB and `out/opening-master-en.mp4` 116.1 MB (48.0 s, 2880 frames, 3200×1800), both `output ok` against the new lossless film; −16.4 LUFS, peak −1.4 dBFS on the master. `play-check.mjs` passes. 165 unit tests pass.
 
+**In-game update (2026-12-31, user decision)**
+
+V44 now uses the complete 48-second R5 MP4 for the game as well as the promo. The film contains its English lettering, title and sound. The client adds Korean subtitles for Korean players and takes the menu map at frame 2430, before the quill and title. This supersedes the 45-second game selection and text overlays below. See [the client instructions](../../../Tools/v44/native/README.md).
+
 **Final version (2026-12-27):**
 - The user's decision: the latest version on GitHub is final. The official 48 s promo is R5 from `Tools/opening/promo/`; the 3200×1800 English master stays in the pipeline but is not the one to publish. The game's 45 s film is the one merged with PR 47 (`7e9fe2dc`).
 - R5 was made again from the repository, cut by cut: all 2880 frames and the sound are identical to the finished file (`FES-opening-48s-R5.mp4`, 1600×900, 76.8 MB, sha256 `fafdfdc8cc0f291a…`). `check_output.py` passes; −16.5 LUFS, peak −1.8 dBFS.

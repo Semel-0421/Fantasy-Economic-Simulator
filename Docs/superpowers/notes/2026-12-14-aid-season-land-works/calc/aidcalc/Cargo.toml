@@ -1,0 +1,11 @@
+[package]
+name = "aidcalc"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+fes-forecast = { path = "D:/Fantasy Economic Simulator/.claude/worktrees/formula-checks-f7-db44f0/engine/fes-forecast" }
+fes-data = { path = "D:/Fantasy Economic Simulator/.claude/worktrees/formula-checks-f7-db44f0/engine/fes-data" }
+fes-core = { path = "D:/Fantasy Economic Simulator/.claude/worktrees/formula-checks-f7-db44f0/engine/fes-core", features = ["testing"] }
+
+[workspace]

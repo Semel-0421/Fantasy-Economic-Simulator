@@ -204,14 +204,6 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
             }));
         }
     }
-    let action = |op: &str, title: &str, note: &str, options: &[Value]| {
-        let input = if op.ends_with("Bond") {
-            json!({"key":"amount","label":"액면 금액","min":LEAST_BOND_PART})
-        } else {
-            json!({"key":"count","label":"수량(주)","min":1})
-        };
-        json!({"op":op,"title":title,"note":note,"options":options,"input":input})
-    };
     vec![
         action(
             "BuyBond",
@@ -265,6 +257,35 @@ pub fn actions(ctx: &SimContext, private_banks: &[views::BankView]) -> Vec<Value
     ]
 }
 
+fn action(op: &str, title: &str, note: &str, options: &[Value]) -> Value {
+    let input = if op.ends_with("Bond") {
+        json!({"key":"amount","label":"액면 금액","min":LEAST_BOND_PART})
+    } else {
+        json!({"key":"count","label":"수량(주)","min":1})
+    };
+    json!({"op":op,"title":title,"note":note,"options":options,"input":input})
+}
+
+pub fn add_company_actions(ctx: &SimContext, actions: &mut Vec<Value>) {
+    let [buy_company, sell_company] = crate::equities::options(ctx);
+    if !buy_company.is_empty() {
+        actions.push(action(
+            "BuyCompanyShare",
+            "상회 주식 매수",
+            "상장 대륙의 은행 지점이나 통합 거래소에서 거래합니다.",
+            &buy_company,
+        ));
+    }
+    if !sell_company.is_empty() {
+        actions.push(action(
+            "SellCompanyShare",
+            "상회 주식 매도",
+            "가계의 매수 자금에 따라 일부만 체결될 수 있습니다.",
+            &sell_company,
+        ));
+    }
+}
+
 /// Published market data is fetched by the counter without changing the replay view.
 pub fn publication(ctx: &SimContext) -> Value {
     use fes_sim::world::NodeTable;
@@ -309,5 +330,5 @@ pub fn publication(ctx: &SimContext) -> Value {
             })
         })
         .collect();
-    json!({"markets":markets,"exchanges":exchanges})
+    json!({"markets":markets,"exchanges":exchanges,"companies":crate::equities::companies(ctx)})
 }

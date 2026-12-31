@@ -109,6 +109,14 @@ fn command(op: &str, a: &Value, amount: i64) -> Result<PlayerCommand, &'static s
             facility: id("facility")?,
             count: units()?,
         },
+        "BuyCompanyShare" => BuyCompanyShare {
+            company: id("company")?,
+            count: amount,
+        },
+        "SellCompanyShare" => SellCompanyShare {
+            company: id("company")?,
+            count: amount,
+        },
         "BuyVentureShare" => BuyVentureShare {
             venture: id("venture")?,
             count: units()?,
@@ -227,6 +235,18 @@ fn share_sale(
     Ok(())
 }
 
+fn company_cash_changes(before: &[i64], after: &[i64]) -> Vec<Value> {
+    before
+        .iter()
+        .zip(after)
+        .enumerate()
+        .filter_map(|(continent, (&before, &after))| {
+            let coins = i128::from(after) - i128::from(before);
+            (coins != 0).then(|| json!({"continent":continent,"coins":coins.to_string()}))
+        })
+        .collect()
+}
+
 pub fn execute(
     game: &mut Simulation,
     actions: &Value,
@@ -322,7 +342,36 @@ pub fn execute(
             row["total"] = json!(debit.to_string());
         }
     }
+    let company_order = match &requested {
+        PlayerCommand::BuyCompanyShare { company, count }
+        | PlayerCommand::SellCompanyShare { company, count } => Some((*company, *count)),
+        _ => None,
+    };
     if !commit {
+        if let Some((company, _)) = company_order {
+            let ctx = game.context();
+            let includes_queued = !ctx.commands.queued().is_empty();
+            let purse = views::purse(ctx);
+            let unit_price = (!includes_queued)
+                .then(|| views::CompanyView::of(ctx, company).and_then(|firm| firm.price))
+                .flatten();
+            let projected = game.preview_queued(requested.clone().into_command().as_ref());
+            if let Some(reason) = projected.error {
+                return Err(reason.into());
+            }
+            let local = purse.local_continent as usize;
+            let changes = if includes_queued {
+                Vec::new()
+            } else {
+                company_cash_changes(&purse.coins, &projected.purse.coins)
+            };
+            row["companyQuote"] = json!({
+                "unitPrice":unit_price.map(|price| price.to_string()),
+                "priceContinent":option["continent"],"includesQueued":includes_queued,
+                "cashContinent":purse.local_continent,"cashAfter":projected.purse.coins[local].to_string(),
+                "changes":changes
+            });
+        }
         if let Some(order) = share_order {
             let projected = game.preview_queued(requested.into_command().as_ref());
             if let Some(reason) = projected.error {
@@ -341,7 +390,22 @@ pub fn execute(
         _ => None,
     };
     let before = label.map(|_| position(game));
+    let company_position = company_order.map(|(company, count)| {
+        (
+            company,
+            count,
+            crate::equities::held(game.context(), company),
+        )
+    });
     let report = run_week(game, requested.clone())?;
+    if let Some((company, count, before)) = company_position {
+        let after = crate::equities::held(game.context(), company);
+        row["companyTrade"] = json!({
+            "company":company,"requested":count.to_string(),
+            "before":before.to_string(),"after":after.to_string()
+        });
+        row["detail"] = json!(format!("보유 수량 {before}주 → {after}주"));
+    }
     if let Some(order) = share_order {
         let sale = report
             .events
@@ -1062,5 +1126,59 @@ mod tests {
             return Ok(true);
         }
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod company_equity_tests {
+    use super::*;
+
+    #[test]
+    fn company_preview_keeps_signed_wallet_changes_by_currency() {
+        assert_eq!(
+            company_cash_changes(&[500, 100, 409], &[295, 9_007_199_254_741_093, 409]),
+            vec![
+                json!({"continent":0,"coins":"-205"}),
+                json!({"continent":1,"coins":"9007199254740993"}),
+            ]
+        );
+    }
+
+    #[test]
+    fn company_share_orders_use_the_listed_issuer_and_keep_large_counts() {
+        let buy = json!({
+            "op":"BuyCompanyShare","options":[{"args":{"company":42}}],
+            "input":{"key":"count","min":1}
+        });
+        let sell = json!({
+            "op":"SellCompanyShare","options":[{"args":{"company":42}}],
+            "input":{"key":"count","min":1}
+        });
+        let actions = json!([buy, sell]);
+        let count = 2_147_483_648;
+        assert_eq!(
+            selected_command(
+                &actions,
+                &json!({"op":"BuyCompanyShare","index":0,"value":count.to_string()})
+            ),
+            Ok(PlayerCommand::BuyCompanyShare { company: 42, count })
+        );
+        assert_eq!(
+            selected_command(
+                &actions,
+                &json!({"op":"SellCompanyShare","index":0,"value":"2"})
+            ),
+            Ok(PlayerCommand::SellCompanyShare {
+                company: 42,
+                count: 2
+            })
+        );
+        assert!(
+            selected_command(
+                &actions,
+                &json!({"op":"SellCompanyShare","index":0,"value":"2","company":43})
+            )
+            .is_err()
+        );
     }
 }

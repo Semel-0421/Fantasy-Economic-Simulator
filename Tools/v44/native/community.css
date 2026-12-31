@@ -1,0 +1,74 @@
+#chart .landWash {display:none;pointer-events:none}
+#chart.political .landWash {display:inline;fill:#58c4bc;fill-opacity:.23;stroke:#24223680;stroke-width:1.6}
+#chart .landWash .province:nth-child(3n) {fill:#c9a4ed}
+#chart .landWash .province:nth-child(3n+1) {fill:#ffc071}
+#chart .landWash .waste {fill:#402c46;fill-opacity:.53;stroke-dasharray:7 4}
+#chart.political .landWash path.chosenLand {fill:#ffce5b;fill-opacity:.41;stroke:#fff4b1;stroke-width:3}
+#chart .landWash path.settlementWash {fill:#e98d33;fill-opacity:.6;stroke:#fff9c4;stroke-width:5}
+#chart.political :is(.nationLine,.regionLine) {stroke:#512637;stroke-width:2;stroke-dasharray:4 4}
+#chart.political .nationLine {stroke:#a53636;stroke-dasharray:none}
+#desk .mapKey:has(.landChoice) #siteCaption {flex:1 1 46%;min-width:0;font-size:20px}
+#desk .landChoice {display:flex;align-items:center;gap:6px;margin-left:auto}
+#desk .landChoice :is(button,select) {
+  background:#412f42;border:2px solid #c89d6a;color:#fff0cf;padding:3px 10px;font:20px pixel;cursor:pointer
+}
+#desk .landChoice [hidden] {display:none}
+#desk .landChoice select {max-width:300px;text-overflow:ellipsis}
+#desk .landChoice :is(button:hover,button[aria-pressed=true],#areaReport) {background:#215550;color:#fff3c9}
+#desk .landChoice :focus-visible {outline:3px solid #ffda64;outline-offset:2px}
+#desk #stage[data-view=community] {
+  display:grid;grid-template-columns:510px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  gap:24px;padding:24px 42px;background:linear-gradient(#281b2744,#281b2777),url(assets/scenes/guild-pixel.png) center/cover
+}
+#desk :is(.districtBook,.districtRegister) {
+  display:flex;flex-direction:column;gap:12px;min-height:0;padding:20px 25px;color:#452435;
+  font:22px/1.23 pixel;font-variant-numeric:tabular-nums;overflow:auto
+}
+#desk [data-view=community] :is(h2,h3,p) {margin:0}
+#desk .districtBook {gap:9px}
+#desk .districtHeading,#desk [data-view=community] h3 {
+  display:flex;justify-content:space-between;align-items:baseline;gap:12px
+}
+#desk .districtHeading h2 {font:34px pixel;color:#70293a}
+#desk [data-view=community] h3 {color:#752e36;font:27px pixel}
+#desk [data-view=community] small,#desk .radius {font:20px/1.24 pixel;color:#614536}
+#desk [data-view=community] :is(button:not(.btn),select,input) {
+  color:#4d2931;font:22px pixel;min-height:42px;padding:6px 10px;cursor:pointer;
+  border:2px solid #aa805a;background:#f6e6c4;box-sizing:border-box
+}
+#desk [data-view=community] :is(select,input) {background:#fff2d2;max-width:100%}
+#desk [data-view=community] button:not(.btn):is(:hover,[aria-pressed=true]) {background:#20544d;color:#fff2d2;border-color:#19423d}
+#desk [data-view=community] button:hover small {color:inherit}
+#desk [data-view=community] :focus-visible {outline:3px solid #8c2f3e;outline-offset:-3px}
+#desk [data-view=community] button[aria-pressed=true]:focus-visible {outline-color:#f4d082}
+#desk #districtMap {width:100%;height:181px;box-sizing:border-box;border:3px solid #724637;background:#3d3241;image-rendering:pixelated}
+#desk .districtPlaces {display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:max-content;gap:6px;overflow:auto;min-height:90px}
+html:lang(en) #desk .districtPlaces {grid-template-columns:1fr}
+#desk .districtPlaces button {display:flex;height:auto;align-items:center;gap:8px;text-align:left;overflow-wrap:anywhere;padding-inline:7px}
+#desk .districtPlaces button[aria-current] {box-shadow:inset 5px 0 #a43b34}
+#desk .districtPlaces small:last-child {margin-left:auto}
+#desk .districtPlaces small {color:#724535;flex-shrink:0}
+#desk .districtRegister nav {display:flex;gap:4px;border-bottom:3px solid #5a3833;padding-bottom:9px}
+#desk .districtRegister nav button {flex:auto;min-height:49px}
+#desk #districtDetail {overflow:auto;scrollbar-gutter:stable;flex:1;padding:6px 12px 8px 6px}
+#desk #districtDetail h3 {border-bottom:2px solid #aa8159;padding-bottom:8px;margin-bottom:10px}
+#desk #districtDetail h3:not(:first-child) {margin-top:26px}
+#desk #districtDetail .noEntry {padding:7px 0;color:#62463a}
+#desk .pressures {display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:18px 0}
+#desk .pressures b {float:right;color:#81353b}
+#desk #districtDetail progress {display:block;width:100%;height:16px;accent-color:#215d51}
+#desk #districtDetail dl {display:grid;grid-template-columns:auto 1fr;gap:9px 32px;margin:14px 0}
+#desk #districtDetail dd {margin:0;color:#185044;text-align:right}
+#desk #districtDetail table {border-collapse:collapse;width:100%;font:21px/1.18 pixel;color:#432834}
+#desk #districtDetail :is(td,th) {text-align:left;padding:9px 8px;border-bottom:1px solid #b99668;background:none;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+#desk #districtDetail thead th {color:#fff0cd;background:#543545;position:sticky;top:0}
+#desk #districtDetail tbody th {color:#76303b;overflow-wrap:normal}
+#desk #districtDetail :is(td,th,.guildRow,.workProgress) small {display:block;margin-top:3px}
+#desk .guildRow,#desk .workProgress {border-bottom:1px solid #b89164;padding:12px 0}
+#desk .guildRow {display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:18px}
+#desk .guildRow b {color:#20554a;font-weight:400}
+#desk .guildRow button {min-width:114px}
+#desk #exhibitOrder {display:grid;grid-template-columns:minmax(0,1fr) 146px auto;align-items:end;gap:16px;margin-top:16px}
+#desk #exhibitOrder :is(input,select) {width:100%;height:52px;display:block;margin-top:6px}
+#desk #exhibitOrder .btn {min-height:52px;font-size:21px}
+#desk #exhibitNote {grid-column:1/-1;color:#742c38}

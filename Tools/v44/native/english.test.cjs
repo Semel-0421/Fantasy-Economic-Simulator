@@ -166,7 +166,7 @@ for(const [file,label] of inputLabels){
 }
 // Every Korean text the engine side and the refusals can send has English.
 const left=[]
-for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.rs','src/region.rs','src/orders.rs','src/business.rs','src/immediate.rs','src/session.rs','src/slot.rs','src/journey.rs','src/atlas.rs','src/insights.rs','src/story.rs','src/money.rs','adapter.js']){
+for(const file of ['src/services.rs','src/bank.rs','src/counter.rs','src/invest.rs','src/equities.rs','src/community.rs','src/civic.rs','src/region.rs','src/orders.rs','src/business.rs','src/immediate.rs','src/session.rs','src/slot.rs','src/journey.rs','src/atlas.rs','src/insights.rs','src/story.rs','src/money.rs','adapter.js']){
   const code=fs.readFileSync(__dirname+'/'+file,'utf8').replace(/^\s*\/\/.*$/gm,'')
   for(const [,double,single] of code.matchAll(file.endsWith('.rs')?/"((?:[^"\\]|\\.)*)"/g:/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)){
     // counter.js puts the names of nations and continents in before the text is drawn.

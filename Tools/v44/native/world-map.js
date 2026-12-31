@@ -142,6 +142,115 @@ async function generateWorldMap(view,source){
 const tileTerrain=['plains','pasture','forest','hills','mountain','coast','water']
 const waterTints=['#0a56821c','#2da4a34d','#193f7e40','#8eaed23d']
 
+// The map file has already settled claims at frontiers. Keep its assignment and count
+// direct crown land separately from the regions, even within a single nation.
+function territoryIndex(tiles,nodes){
+  const holders=tiles?.land?.holder
+  if(!holders)return null
+  const land=new Map(),realms=new Map()
+  for(const [i,id] of holders.entries()){
+    const owner=nodes[id]
+    if(tiles.terrain[i]===6 || !owner || ![1,2].includes(owner.level))continue
+    const nation=owner.level===1?id:owner.parent
+    if(!land.has(id))land.set(id,{id,nation,tiles:[],places:[]})
+    const part=land.get(id)
+    part.tiles.push(i)
+    if(tiles.node[i]>=0)part.places.push(tiles.node[i])
+    realms.set(nation,(realms.get(nation)??0)+1)
+  }
+  return land.size?{land,realms}:null
+}
+
+function territoryPath(world,indices){
+  return indices.map(tile=>{
+    const {x,y}=world.tilePoint(tile)
+    return 'M'+x+' '+(y-62)+'l54 31v62l-54 31-54-31v-62Z'
+  }).join('')
+}
+
+function bindTerritories({chart,world,territory,nodes,tiles,reach,name,centre,pan,story}){
+  const {land}=territory
+  const words=(ko,en)=>window.english?en:ko
+  const count=n=>n+words('칸',n===1?' tile':' tiles')
+  const crown=id=>nodes[id].level===1
+  const title=id=>crown(id)?name(id)+' · '+words('왕령 황무지','Crown waste'):name(id)
+  const key=chart.parentElement.parentElement.querySelector('.mapKey')
+  const caption=key.querySelector('#siteCaption')
+  const list=[...land.keys()].sort((a,b)=>land.get(a).nation-land.get(b).nation || a-b)
+  caption.insertAdjacentHTML('afterend',`<div class="landChoice">
+    <button type="button" id="territoryToggle" aria-pressed="false" aria-controls="territorySelect">${words('영토 보기','Territories')}</button>
+    <select id="territorySelect" hidden aria-label="${words('영토 선택','Choose territory')}">${list.map(i=>
+      '<option value="'+i+'">'+title(i)+' · '+count(land.get(i).tiles.length)+'</option>').join('')}</select>
+    ${story?'':'<button type="button" id="areaReport">'+words('지역 현황','Region report')+'</button>'}
+  </div>`)
+  const toggle=key.querySelector('#territoryToggle'),select=key.querySelector('#territorySelect')
+  const report=key.querySelector('#areaReport')
+  const svg=chart.querySelector('svg')
+  const initial=caption.innerHTML
+  let layer
+  const highlightSite=id=>{
+    const cells=reach?.bySettlement?.[id]
+    layer.querySelector('.settlementWash').setAttribute('d',cells?territoryPath(world,cells):'')
+    caption.innerHTML=cells?.length
+      ?name(id)+' · '+words('배정 ','Assigned ')+count(cells.length)+' · '+title(Number(select.value))
+      :title(Number(select.value))+' · '+words('정착지에 커서를 올리면 배정된 칸이 보입니다.','Point to a settlement to see its tiles.')
+  }
+  const focus=part=>{
+    if(!part)return
+    if(report)report.dataset.region=part.id
+    select.value=String(part.id)
+    if(!layer || layer.dataset.area===select.value)return
+    const prior=layer.querySelector('.chosenLand')
+    prior?.classList.remove('chosenLand')
+    layer.querySelector('[data-owner="'+part.id+'"]').classList.add('chosenLand')
+    layer.dataset.area=select.value
+  }
+  const here=land.get(tiles.land.holder[centre])??land.values().next().value
+  const show=enabled=>{
+    territory.enabled=enabled
+    toggle.setAttribute('aria-pressed',String(enabled))
+    select.hidden=!enabled
+    chart.classList.toggle('political',enabled)
+    if(enabled && !layer){
+      // One path per landowner, below route ink and buttons, only when requested.
+      svg.querySelector('defs').insertAdjacentHTML('afterend','<g class="landWash">'+list.map(id=>
+        '<path data-owner="'+id+'" class="'+(crown(id)?'waste':'province')+'" d="'+territoryPath(world,land.get(id).tiles)+'"/>').join('')+'<path class="settlementWash"/></g>')
+      layer=svg.querySelector('.landWash')
+    }
+    const district=enabled?land.get(territory.selected)??here:here
+    focus(district)
+    if(enabled)highlightSite(district.id===here.id?tiles.node[centre]:null)
+    else caption.innerHTML=initial
+  }
+  toggle.onclick=()=>show(!territory.enabled)
+  select.onchange=()=>{
+    const part=land.get(Number(select.value))
+    territory.selected=part.id
+    focus(part)
+    highlightSite(null)
+    pan(world.points.get(part.places[0])??world.tilePoint(part.tiles[0]))
+  }
+  const highlight=e=>{
+    if(!territory.enabled)return
+    const site=e.target.closest('.site')
+    if(site){
+      const id=Number(site.dataset.node)
+      const holder=tiles.land.holder[world.points.get(id)?.tile]
+      if(land.has(holder)){
+        territory.selected=holder
+        focus(land.get(holder))
+        highlightSite(id)
+      }
+    }else highlightSite(null)
+  }
+  chart.addEventListener('pointerover',highlight)
+  chart.addEventListener('focusin',highlight)
+  for(const event of ['pointerleave','focusout'])chart.addEventListener(event,()=>{
+    if(territory.enabled)highlightSite(null)
+  })
+  show(Boolean(territory.enabled))
+}
+
 function axialTile(index,cols){
   const r=Math.floor(index/cols)
   return {q:index%cols-Math.floor(r/2),r}
@@ -217,13 +326,14 @@ function paintWorks(ctx,tiles,pixel,layout){
   for(const work of works){
     for(const tile of work.tiles){
       const {x,y}=at(tile)
-      const dx=(work.kind%3-1)*14,dy=work.kind<3?-20:17
+      const dx=(work.kind%3-1)*14,dy=work.kind<3?-20:work.kind<6?17:work.kind<9?-37:35
       ctx.beginPath()
       ctx.arc(x+dx,y+dy,7,0,Math.PI*2)
       ctx.lineWidth=3
       ctx.strokeStyle='#352a22'
       ctx.stroke()
-      ctx.fillStyle=work.finished?['#b5cf80','#e4a58b','#83c8d4','#dbc078','#f1d48d','#ffe7be'][work.kind]:'#4e4138'
+      ctx.fillStyle=work.finished?(['#b5cf80','#e4a58b','#83c8d4','#dbc078','#f1d48d','#ffe7be',
+        '#fff5dc','#bac2d5','#ed8a59','#b7e39c','#efc34e'][work.kind]??'#ffdfab'):'#4e4138'
       ctx.fill()
     }
   }

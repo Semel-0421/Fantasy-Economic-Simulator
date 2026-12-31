@@ -3,7 +3,7 @@ const fs=require('node:fs')
 const path=require('node:path')
 const vm=require('node:vm')
 const code=['world-map.js','terrain.js'].map(file=>fs.readFileSync(path.join(__dirname,file),'utf8')).join('\n')
-const {engineLayout,terrainEdges,riverArt,walkPoints,paintRoads,paintRiver,riverCrossing,paintCrossing}=vm.runInNewContext(code+'\n;({engineLayout,terrainEdges,riverArt,walkPoints,paintRoads,paintRiver,riverCrossing,paintCrossing})')
+const {territoryIndex,engineLayout,terrainEdges,riverArt,walkPoints,paintRoads,paintRiver,riverCrossing,paintCrossing}=vm.runInNewContext(code+'\n;({territoryIndex,engineLayout,terrainEdges,riverArt,walkPoints,paintRoads,paintRiver,riverCrossing,paintCrossing})')
 
 // Quote paths start on the current tile and cross the horizontal seam by one cell.
 const world={period:432,tilePoint:i=>Number.isInteger(i)&&i>=0&&i<12?
@@ -34,6 +34,21 @@ function grid(cols,rows,wrap){
   const empty=n=>Array(cols*rows).fill(n)
   return {cols,rows,wrap,node:empty(-1),terrain:empty(0),river:empty(false),
     land:{flow:empty(-1),holder:empty(-1),shore:empty(false),road:empty(0)}}
+}
+// The atlas reads assigned land, including disconnected holdings, without inventing radii.
+{
+  const t=grid(4,2,false)
+  t.land.holder=[2,3,2,1,3,2,-1,-1]
+  t.terrain[6]=t.terrain[7]=6
+  t.node=[4,5,-1,-1,-1,6,-1,-1]
+  const nodes=[0,1,2,2,3,3,4].map((level,id)=>({id,level,parent:[-1,0,1,1,2,3,4][id]}))
+  const {land,realms}=territoryIndex(t,nodes)
+  assert.deepEqual(Array.from(land.get(2).tiles),[0,2,5])
+  assert.deepEqual(Array.from(land.get(2).places),[4,6])
+  assert.deepEqual(Array.from(land.get(1).tiles),[3])
+  assert.equal(realms.get(1),6)
+  assert.equal(land.has(-1),false)
+  assert.equal(territoryIndex({...t,land:null},nodes),null)
 }
 function draw(tiles){
   const layout=engineLayout(tiles,[])

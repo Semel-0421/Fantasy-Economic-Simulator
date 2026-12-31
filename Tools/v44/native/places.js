@@ -61,6 +61,7 @@ window.v44Places=(()=>{
     const banking=window.v44Banking
     const doors=(banking?.offices(view)??[]).map(({key})=>
       '<button id="stop-'+key+'" data-office="'+key+'">'+banking.sign(key)+'</button>')
+    if(!view.story)doors.unshift('<button id="community"><img alt="" src="assets/ui/icons/flag.png">지역 현황</button>')
     const guilds=[]
     for(const {kind,key} of view.settlement.places??[]){
       if(kind==='land' && key==='land'){

@@ -1,0 +1,84 @@
+name: windows
+on:
+  # `release/v1.2.3` builds the draft release `v1.2.3`. The draft must exist and hold the opening film.
+  push:
+    branches: ['release/v*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: Tools/v44/native
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: trade
+            modes: opening trade route contract
+          - name: company
+            modes: company services overview
+          - name: story
+            modes: chapter safety eras
+    name: smoke (${{ matrix.name }})
+    runs-on: windows-2022
+    timeout-minutes: 150
+    permissions:
+      contents: write # reads the film from the draft release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/v44-build
+        with:
+          token: ${{ github.token }}
+      - run: cargo build --locked
+      - run: node smoke.cjs target/debug/fes-v44-shell.exe ${{ matrix.modes }}
+
+  checks:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/v44-build
+        with:
+          token: ${{ github.token }}
+      - run: node isolation.cjs
+      - run: npm test
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --no-deps -- -D warnings
+      - run: cargo test --locked
+
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/v44-build
+        with:
+          token: ${{ github.token }}
+      - run: cargo build --release --locked
+      - shell: pwsh
+        run: ./package.ps1
+      - run: node smoke.cjs target/release/fes-v44-shell.exe installed
+      # No workflow artifact: those of a public repository are open to every signed-in user, a draft is not.
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp target/release/fes-v44-shell.exe target/package/
+          gh release upload "${GITHUB_REF_NAME#release/}" --repo "$GITHUB_REPOSITORY" --clobber \
+            target/package/FES-V44-Plan4-Setup.exe target/package/fes-v44-shell.exe target/package/SHA256SUMS.txt

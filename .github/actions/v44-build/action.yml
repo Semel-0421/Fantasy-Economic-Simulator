@@ -1,0 +1,31 @@
+name: V44 screens
+description: Fetch the art and the opening film, then build the screens that the desktop shell embeds.
+inputs:
+  token:
+    description: Token that can read the draft release
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: Tools/v44/native/package-lock.json
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: 1.99.1
+        components: rustfmt, clippy
+    - shell: bash
+      run: git lfs pull --include="Tools/v44/**,Tools/opening/public/**"
+    - shell: bash
+      run: command -v ffmpeg || choco install ffmpeg --no-progress -y
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        gh release download "${GITHUB_REF_NAME#release/}" --repo "$GITHUB_REPOSITORY" --pattern opening.webm --dir Tools/opening/out
+        cd Tools/v44/native
+        npm ci --no-audit --no-fund
+        npm run build
+        test -s dist/film/opening.webm

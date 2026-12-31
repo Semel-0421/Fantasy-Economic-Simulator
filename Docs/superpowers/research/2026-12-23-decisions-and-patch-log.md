@@ -948,6 +948,14 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Lead]** Confirming an exhibit, treasure recovery or a company share order advances a week. The client shows the quantity that can be exhibited and whether the item can be reclaimed. Share receipts separate the requested count from holdings before and after settlement. Route and walking quotes include maker charges and keep tolls separate.
 - **[Measured]** Large free play has 4,811 land tiles with 4,069 in 50 regions and 742 in crown waste. Map dimensions and economic rules are unchanged by this work. The screen index covers 68 player commands. A staged issuer and exhibits exercise the UI without measuring how often they arise or their profitability.
 
+### 2026-12-31 · V44 settlements, publications and weekly movement
+
+- **[User]** Connect the 28 unavailable actions or views and apply five decisions. Integrated at `6c80b170` after [Gemini review #166](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/166) and the engine checks.
+- **[User]** Allow repeated walks within the remaining weekly budget. Away from a settlement, explain the restriction on facility control and posting delivery requests. Compare fares, duration and eligibility before choosing a land or sea link between the same ports.
+- **[User]** Confirm four private-bank policy fields in one weekly order. A facility purchase uses exactly the posted asking price.
+- **[Lead]** Show realized fills, receipt currency and destination, collateral, auction outcomes, road costs and warehouse settlements. The library provides published foreign and regional figures. Keep unpublished amounts distinct from zero and retain the free-play disclosure adjustment lock.
+- **[Measured]** Two walks in week 27 left 66.8% both before and after reload. Week 28 restored 100%. From the same large-map save, land travel took one week and sea travel took two after confirming departure.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

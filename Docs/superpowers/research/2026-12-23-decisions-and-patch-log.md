@@ -956,6 +956,15 @@ Design draft: `Docs/superpowers/specs/2026-12-23-merchant-exits-design.md` on `c
 - **[Lead]** Show realized fills, receipt currency and destination, collateral, auction outcomes, road costs and warehouse settlements. The library provides published foreign and regional figures. Keep unpublished amounts distinct from zero and retain the free-play disclosure adjustment lock.
 - **[Measured]** Two walks in week 27 left 66.8% both before and after reload. Week 28 restored 100%. From the same large-map save, land travel took one week and sea travel took two after confirming departure.
 
+### 2026-12-31 · V44 open requests on the road, repaired
+
+- **[Lead]** `1cb0fbbe` had brought back one line and one check from before `ebfedbaa`, so the request board hid nearby requests while travelling. Joined at `c19a8eb6` after [Gemini review #167](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/167) and the engine checks. The board is readable in transit again and acceptance requires a settlement.
+
+### 2027-01-01 · V44 live checks of the large world and the chapters
+
+- **[Lead]** Test scripts only. Joined at `59a3f1da` after [Gemini review #168](https://github.com/Semel-0421/Fantasy-Economic-Simulator/pull/168) and the engine checks. A fund that pays part or none of a redemption passes when its receipt says so, a trip tries its sale again each week, and `V44_LIVE_TIMEOUT` lengthens the waits for test builds.
+- **[Measured]** All command, map, save and chapter checks passed in Chrome. The Windows build passed its 84 tests, the WebView2 runs and install, repeat and removal. In the release program a new five-continent world or chapter takes about two minutes to prepare, an ordinary week 1.0 to 1.5 seconds and a quarter's weeks 2 to 4 seconds on four cores.
+
 ## 5. Open
 - Timing of the silver unit move (M3 proposed).
 - Noble loans and character rules (manor and patronage design).

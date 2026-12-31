@@ -59,7 +59,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
     shown=v
     weeks=earliest(v)
     const moving=!inSettlement(v)
-    const available=moving?[]:[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
+    const available=[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
     const locked=(v.board.elsewhere??[]).map(row=>({...row,locked:true}))
     const list=requests.html([...available,...locked].filter(row=>guildFilter===null || row.guild===guildFilter))
     const terms=()=>{

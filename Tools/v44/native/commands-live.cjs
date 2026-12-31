@@ -296,7 +296,12 @@ const groups = {
     await t.bank('PrivateBankTransfer',{id:trade,target:o=>o.arg<0,value:10,effect:changed(v=>bank(v,trade).deposit)})
     await t.bank('OpenTermDeposit',{id:trade,value:20,effect:changed(v=>bank(v,trade).terms.length)})
     await t.bank('BuyFundUnits',{id:trade,value:20000,effect:changed(v=>bank(v,trade).units)})
-    await t.bank('RedeemFundUnits',{id:trade,value:5,effect:changed(v=>bank(v,trade).units)})
+    // A fund pays what its coins allow. When it can pay nothing the units stay and the receipt says so.
+    await t.bank('RedeemFundUnits',{id:trade,value:5,effect:(before,after,entry)=>{
+      const [had,left]=[before,after].map(v=>Number(bank(v,trade).units)),paid=had-left
+      assert.equal(entry.detail,paid===5?'신청 좌수 전액 환매':`5좌 중 ${paid}좌 환매`)
+      return {units:[had,left],detail:entry.detail}
+    }})
     await t.bank('BuyBankShare',{id:postal,value:1,effect:changed(v=>bank(v,postal).shares)})
   },
 

@@ -20,6 +20,7 @@ jobs:
           openssl genrsa -out 'my files/key.pem' 3072
           openssl rsa -in 'my files/key.pem' -pubout -out pub.pem
           openssl rand -hex 32 > pass
+          which -a openssl; od -c pass | tail -2
           tar -cf - -C pack . | openssl enc -aes-256-ctr -pbkdf2 -pass file:pass -out sealed/build.tar.enc
           openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in pass -out sealed/pass.enc
           cp ci-script/* 'my files/'
@@ -30,3 +31,4 @@ jobs:
         run: |
           set "PATH=%GITHUB_WORKSPACE%\bin;%PATH%"
           powershell -NoProfile -ExecutionPolicy Bypass -File "my files\make-draft.ps1"
+          fc /b pack\FES-V44-Plan4-Setup.exe "my files\build-53014066924\FES-V44-Plan4-Setup.exe"

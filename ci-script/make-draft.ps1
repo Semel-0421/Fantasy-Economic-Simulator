@@ -21,6 +21,7 @@ if (!(Test-Path "$work\build.tar.enc")) {
 }
 Step 'Opening the build...' {
     & $openssl pkeyutl -decrypt -inkey "$PSScriptRoot\key.pem" -pkeyopt rsa_padding_mode:oaep -in "$work\pass.enc" -out "$work\pass"
+    if (!$LASTEXITCODE) { [IO.File]::WriteAllText("$work\pass", [IO.File]::ReadAllText("$work\pass").Trim()) }
     if (!$LASTEXITCODE) { & $openssl enc -d -aes-256-ctr -pbkdf2 -pass "file:$work\pass" -in "$work\build.tar.enc" -out "$work\build.tar" }
     if (!$LASTEXITCODE) { & $tar -xf "$work\build.tar" -C $work }
 }

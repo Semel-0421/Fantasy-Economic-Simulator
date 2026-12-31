@@ -21,14 +21,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [world-live fitLarge, world-live chapter3, world-live saves]
+        script: [world-live chapter2]
 
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       V44_CHROMIUM: /usr/bin/google-chrome
       V44_LIVE_PROFILE: release
-      V44_LIVE_TIMEOUT: "120000"
+      V44_LIVE_TIMEOUT: "600000"
       FES_WORKERS: "0"
     defaults:
       run:

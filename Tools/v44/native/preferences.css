@@ -95,15 +95,50 @@ body:not(.still) #desk #stage.greet > section.orderDesk:not(.cityPanel):not(#rou
 #desk.entering .welcome>section>:nth-child(5) {animation-delay:2.05s}
 #desk.entering .welcome>section>:nth-child(6) {animation-delay:2.15s}
 #desk.entering :is(.welcome>section>:nth-child(n+7),.welcome>.btn) {animation-delay:2.25s}
-/* Loading: the scene stays, dimmed; the engine reports no progress, so the cart just keeps going. */
-@keyframes driveCart {from{translate:-300px}to{translate:960px}}
-#desk #loading {position:absolute;inset:0;z-index:20;background:#180d1ea8;color:#fff2ce;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-shadow:3px 3px #2a1527;cursor:progress}
-#desk #loading .road {position:relative;width:960px;height:236px;overflow:hidden}
-#desk #loading .road::before {content:"";position:absolute;left:0;right:0;bottom:0;height:48px;border:8px solid transparent;border-image:url(assets/ui/controls/meter-empty.png) 8 fill stretch}
-#desk #loading img {position:absolute;left:0;bottom:-40px;width:320px;height:320px;translate:320px}
-body:not(.still) #desk #loading img {animation:driveCart 3.2s linear infinite}
-#desk #loading b {font-size:38px}
-#desk #loading small {font-size:23px}
+/* Turn the spokes under the painted hubs and rims, matching each wheel to the road speed. */
+#desk .wagon {position:absolute;isolation:isolate}
+#desk .wagon img {display:block;width:100%;height:auto;image-rendering:auto}
+#desk .wagon.rolling {
+  /* A painted axle avoids compiling a gradient on the first rolling frame. */
+  background:url(data:image/svg+xml,%3Csvg%20xmlns=%22http%3A%2F%2Fwww.w3.org/2000/svg%22%20width=%22230%22%20height=%2222%22%3E%3Cpath%20fill=%22%2374302c%22%20d=%22M0%200h230v22H0z%22/%3E%3Cpath%20fill=%22%23321a28%22%20d=%22M0%2016h230v6H0z%22/%3E%3C/svg%3E) 40% 61%/60% 8% no-repeat
+}
+#desk .wagon.rolling img {
+  will-change:transform;
+  /* The moving cart is 384px wide. Cut out only the space between each hub and rim. */
+  clip-path:path(evenodd,"M0 0H384V271H0Z M59 192a39 39 0 1 0 78 0a39 39 0 1 0 -78 0Z M86 192a12 12 0 1 0 24 0a12 12 0 1 0 -24 0Z M217 197a30.5 30.5 0 1 0 61 0a30.5 30.5 0 1 0 -61 0Z M238 197a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0Z")
+}
+#desk .wagon.rolling::before,#desk .wagon.rolling::after {
+  content:"";position:absolute;z-index:-1;border-radius:50%;aspect-ratio:1;
+  /* Paint the eight wooden spokes once instead of blending four gradients every turn. */
+  background:url(data:image/svg+xml,%3Csvg%20xmlns=%22http%3A%2F%2Fwww.w3.org/2000/svg%22%20viewBox=%220%200%20100%20100%22%20fill=%22none%22%3E%3Cdefs%3E%3Cpath%20id=%22s%22%20d=%22M0%2050H100M50%200V100M14%2014L86%2086M14%2086L86%2014%22/%3E%3C/defs%3E%3Cuse%20href=%22%23s%22%20stroke=%22%23331529%22%20stroke-width=%2212%22/%3E%3Cuse%20href=%22%23s%22%20stroke=%22%23934231%22%20stroke-width=%228%22/%3E%3Cuse%20href=%22%23s%22%20stroke=%22%23da8041%22%20stroke-width=%224%22/%3E%3C/svg%3E) center/contain
+}
+#desk .wagon.rolling::before {width:21.4%;left:14.75%;top:55.7%;rotate:calc(var(--leg) * 2turn)}
+#desk .wagon.rolling::after {width:17%;left:55.96%;top:60.9%;rotate:calc(var(--leg) * 2.4turn)}
+/* Leave the player's current surroundings in place for saves and weekly work. */
+#desk #loading {
+  position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  background:#180d1ec9;color:#fff2ce;text-shadow:2px 3px #2a1527;cursor:progress
+}
+#desk #loading:is(.harbor,.returning) {
+  justify-content:flex-start;padding-top:752px;image-rendering:auto;overflow:hidden;
+  background:linear-gradient(transparent 64%,#27142a80 78%,#241226f2 97%),var(--scene) #291829
+}
+/* Prepare the road under the new game's opaque painting. */
+#desk #loading.harbor {--scene:url(assets/scenes/cart-pixel.png) center/cover,url(assets/scenes/trade-road.webp) center 75%/cover}
+#desk #loading.returning {--scene:url(assets/scenes/ledger-pixel.png) center/cover}
+#desk #trip .ride::before {
+  content:"";position:absolute;left:0;width:96%;height:30px;bottom:-16px;z-index:-1;
+  background:radial-gradient(ellipse,#412330bf 12%,transparent 70%)
+}
+#desk #loading b {display:flex;align-items:center;gap:26px;font-size:38px;line-height:1.2}
+#desk #loading small:empty {display:none}
+#desk #loading small {color:#ffdf9b;font-size:24px;line-height:1.2}
+#desk #loading b::before,#desk #loading b::after {
+  content:"";width:184px;height:4px;filter:drop-shadow(0 2px #351d2c);
+  background:linear-gradient(90deg,#f6cf8d 0 11px,transparent 11px) 0 0/23px 100%
+}
+#desk #loading.moving b::before,#desk #loading.moving b::after {animation:passDashes .7s steps(12) infinite}
+@keyframes passDashes {to{background-position:23px 0}}
 #desk.waiting .welcome,#desk.waiting #stage[data-view=stories]>*,#desk.waiting #stage dialog {display:none}
 /* English button labels are longer; leave room for the message beside them. */
 html[lang=en] #desk footer .btn {padding-inline:6px}
@@ -126,30 +161,87 @@ html[lang=en] #desk #routeBook .legs p {font-size:20px;letter-spacing:-.5px;gap:
 #desk #moments .loss {color:#ff9d7a}
 @keyframes hop {40%{transform:translateY(-10px)}70%{transform:translateY(0)}85%{transform:translateY(-4px)}}
 #desk .bounce {display:inline-block;animation:hop .45s ease-out}
-/* A week on the road. The cart stays put; the land runs past it in whole pixels. */
-@keyframes passTile {to{transform:translateX(-336px)}}
-@keyframes jolt {50%{transform:translateY(-8px)}}
-@keyframes dust {from{opacity:.9;transform:none}to{opacity:0;transform:translate(-96px,-24px)}}
-#desk #trip,#desk #arrival {position:absolute;inset:0;z-index:20;overflow:hidden;color:#fff2ce;text-shadow:3px 3px #2a1527;cursor:pointer}
-#desk #trip {background:linear-gradient(#6fb7dd 0 160px,#8ccbe6 160px 290px,#aedcea 290px 400px,#d3ecec 400px)}
-#desk #trip i,#desk #trip img {position:absolute;display:block;image-rendering:pixelated}
-#desk #trip :is(.far,.ground,.way) {left:0;width:1936px;animation:passTile 1.4s steps(84) infinite}
-#desk #trip .far {top:350px;height:384px;background:url(assets/map/terrain/hills.png) 0 0/336px 384px repeat-x;animation-duration:8.4s}
-#desk #trip .ground {top:500px;height:400px;background:url(assets/map/terrain/plains.png) 0 -192px/336px 384px repeat-x,url(assets/map/terrain/plains.png) 168px 96px/336px 384px repeat-x,#b7dd98;animation-duration:2.8s}
-#desk #trip .way {top:640px;height:96px;background:repeating-linear-gradient(90deg,#0000 0 48px,#b98c64 48px 72px,#0000 72px 192px,#e2bd8f 192px 240px,#0000 240px 336px) 0 24px/336px 12px repeat-x,repeating-linear-gradient(90deg,#b98c64 0 36px,#0000 36px 168px,#e2bd8f 168px 192px,#0000 192px 336px) 0 60px/336px 12px repeat-x,#cfa277;border-block:12px solid #a97b56}
-#desk #trip .goal {left:1600px;top:252px;width:384px;height:384px}
-#desk #trip .ride {position:absolute;left:480px;top:400px;width:384px;height:384px}
-#desk #trip .ride img {width:384px;height:384px;animation:jolt .4s steps(1) infinite}
-#desk #trip .ride i {left:24px;top:264px;width:12px;height:12px;background:#f0d9b5;box-shadow:-24px -12px #e2c49b,-12px 12px #f0d9b5;animation:dust .6s steps(8) infinite}
-#desk #trip.sea .far {display:none}
-#desk #trip.sea .ground {background:url(assets/map/terrain/water.png) 0 -192px/336px 384px repeat-x,url(assets/map/terrain/water.png) 168px 96px/336px 384px repeat-x,#66a8bd}
-#desk #trip.sea .way {top:690px;height:36px;border:0;background:repeating-linear-gradient(90deg,#d8f2ec 0 48px,#0000 48px 132px,#8fd0d6 132px 204px,#0000 204px 336px) 0 12px/336px 12px repeat-x}
-#desk #trip.sea .ride img {animation-duration:1s}
-#desk #trip.sea .ride i {background:#e6fbf6;box-shadow:-24px -12px #a9e0df,-12px 12px #e6fbf6}
-#desk #trip p {position:absolute;left:0;right:0;bottom:0;margin:0;padding:18px;background:#2a1527d9;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:38px}
-#desk #trip small {font-size:26px}
-#desk #arrival {background:url(art/town.png) center/cover;image-rendering:pixelated;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;animation:fadeScene .25s ease-out}
+/* One distance drives the painting, the carrier, and both wheel angles. */
+@property --leg {syntax:"<number>";inherits:true;initial-value:0}
+#desk #trip,#desk #arrival {position:absolute;inset:0;z-index:20;overflow:hidden;color:#fff2ce;text-shadow:2px 3px #2a1527;cursor:pointer;image-rendering:auto}
+#desk #trip {
+  --strides:6;--scroll:192;--travel:422;--beat:calc(var(--leg) * var(--strides) * 1turn);
+  background:#382639
+}
+#desk #loading:is(.harbor,.returning)::before,#desk #trip .far {
+  position:absolute;top:0;left:0;width:1792px;height:100%;background:center 75%/cover no-repeat
+}
+/* Fixed URLs let WebView2 move the scenery without repainting it on every change of --leg. */
+#desk #trip.land .far {background-image:url(assets/scenes/trade-road.webp)}
+#desk #trip.trail .far {background-image:url(assets/scenes/stone-trail.webp)}
+#desk #trip.river .far {background-image:url(assets/scenes/river-bank.webp)}
+/* Keep the sea behind the opaque play area even on a long inland trip. */
+body[data-scene]:not([data-scene=start]) #desk,
+#desk #loading:is(.harbor,.returning)::before,#desk #trip.sea .far {background-image:url(assets/scenes/open-sea.webp)}
+#desk:has(#routeBook .legs img[src$="/river-barge.png"]) {
+  background-image:url(assets/scenes/river-bank.webp),url(assets/scenes/open-sea.webp)
+}
+#desk #loading:is(.harbor,.returning)::before {content:"";z-index:-2;mask-image:linear-gradient(transparent 70%,#000);opacity:.35}
+#desk #trip .far {translate:calc(-1px * var(--scroll) * var(--leg))}
+#desk #trip .ride {position:absolute;left:396px;bottom:208px;width:384px;translate:calc(1px * var(--travel) * var(--leg));isolation:isolate}
+#desk #trip:is(.land,.trail) .ride {left:272px}
+#desk #trip .wagon {width:100%;bottom:-29px}
+#desk #trip .wagon.rolling {translate:0 calc(-.8px + .8px * cos(2 * var(--beat)))}
+#desk #trip .draft {
+  position:absolute;left:373px;bottom:-23px;width:256px;height:205px;
+  background:url(assets/scenes/draft-rest.png) -40px -14px/344px auto no-repeat
+}
+#desk #trip .draft:has(canvas) {background:none}
+#desk #trip .draft canvas {display:block;width:100%;height:100%}
+#desk #trip .draft::before {content:"";position:absolute;left:0;bottom:10px;width:96%;height:26px;background:radial-gradient(ellipse,#412330aa,transparent 70%);z-index:-1}
+#desk #trip .draft::after {
+  content:"";position:absolute;left:-30px;bottom:64px;width:205px;height:6px;transform-origin:left center;rotate:-15.5deg;
+  background:#6b3629;border-top:1px solid #371622;border-bottom:1px solid #281624;box-shadow:inset 0 2px #c78647
+}
+#desk #trip:not(.paused) .draft::after {rotate:calc(-15.5deg - .32deg * cos(2 * var(--beat) - .6rad))}
+#desk #trip:is(.land,.trail) .ride i {
+  --dust:mod(calc(var(--leg) * var(--strides) * 2),1);
+  position:absolute;left:64px;bottom:1px;width:7px;height:5px;background:#ffddad;box-shadow:-23px -6px #e7b980,17px 3px #ffd3a1;
+  opacity:calc(.85 * sin(var(--dust) * .5turn));translate:calc(-52px * var(--dust)) calc(-17px * var(--dust))
+}
+#desk #trip.paused .ride i {display:none}
+/* All three hulls ride the same swell. Their draft and response to a wave differ. */
+#desk #trip:is(.river,.sea) .ride {--rise:2px;--pitch:.45deg;--swell:sin(var(--beat));--roll:calc(var(--pitch) * cos(var(--beat)))}
+#desk #trip .ride>img {
+  position:absolute;bottom:-23px;width:100%;height:auto;image-rendering:auto;transform-origin:50% 92%;
+  transform:translateY(calc(var(--rise) * var(--swell))) rotate(var(--roll))
+}
+#desk #trip:is(.river,.sea) .far,#desk #trip:is(.river,.sea) .ride>img {will-change:transform}
+#desk #trip.sea .ride {width:432px;bottom:228px;--rise:4px;--pitch:.95deg}
+#desk #trip.sea .ride:has(img[src$="merchant-sail.png"]) {--rise:3px;--pitch:.6deg}
+#desk #trip.sea .ride img {bottom:-13px}
+#desk #trip.sea .ride img[src$="merchant-sail.png"] {bottom:-8px}
+#desk #trip:is(.river,.sea) .ride::before {background:radial-gradient(ellipse,#092951cc 28%,transparent 70%);width:106%;left:-3%;height:24px;bottom:-13px}
+#desk #loading:is(.harbor,.returning)::after,#desk #trip:is(.river,.sea) .ride i {
+  position:absolute;height:48px;background:url(assets/scenes/bow-foam.png) center/100% auto no-repeat;
+  will-change:transform;transform-origin:62% 50%
+}
+#desk #loading:is(.harbor,.returning)::after {
+  content:"";z-index:-1;left:50%;bottom:17px;width:458px;opacity:.58;transform:translateX(-50%) rotate(.42deg)
+}
+#desk #trip:is(.river,.sea) .ride i {
+  left:-12%;bottom:-19px;width:106%;opacity:calc(.88 + .12 * var(--swell));
+  transform:translate(calc(-4px - 5px * cos(var(--beat))),calc(var(--rise) * var(--swell) * .65)) rotate(calc(.7 * var(--roll))) scaleX(calc(1 + .02 * var(--swell)))
+}
+#desk #trip.sea .ride i {left:-16%}
+#desk #trip.sea .ride img[src$="merchant-sail.png"]+i {left:-20%}
+#desk #trip.paused .ride img {transform:none}
+#desk #trip.paused:is(.river,.sea) .ride i {display:block;transform:none;animation:ripple .7s ease-in-out infinite alternate;clip-path:inset(30% 7% 25% 12%)}
+@keyframes ripple {from{opacity:.32}to{opacity:.86}}
+/* Composite the static caption separately from the scrolling landscape. */
+#desk #trip p {
+  will-change:transform;position:absolute;left:0;right:0;bottom:0;margin:0;padding:72px 20px 30px;display:flex;flex-direction:column;
+  align-items:center;gap:8px;font-size:38px;background:linear-gradient(transparent,#27142acd 43%,#241226f5)
+}
+#desk #trip small {font-size:26px;color:#ffe6b0}
+/* Keep the last stretch of road visible until the destination decodes. */
+#desk #arrival {background:var(--square,url(art/town.png)) center var(--square-y,34%)/cover,linear-gradient(#29182933 55%,#291829 84%);display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;padding:64px 80px;animation:fadeScene .25s ease-out}
 @keyframes fadeScene {from{opacity:0}}
-#desk #arrival > * {background:#2a1527d9;padding:10px 40px;animation:enterPart .4s .15s ease-out backwards}
-#desk #arrival b {font-size:84px;line-height:1.1}
-#desk #arrival small {font-size:36px;animation-delay:.35s}
+#desk #arrival > * {background:#2a1527eb;padding:10px 32px;border-left:6px solid #f0c170;max-width:100%;overflow-wrap:anywhere;animation:enterPart .4s .15s ease-out backwards}
+#desk #arrival b {font-size:68px;line-height:1.15}
+#desk #arrival small {font-size:32px;color:#ffdf9b;animation-delay:.25s}

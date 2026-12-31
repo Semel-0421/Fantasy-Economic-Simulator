@@ -42,6 +42,13 @@ fn settlement_tiles(
     Some(result)
 }
 
+// Saved stops omit the edge index. Resolve parallel routes just as travel does.
+fn non_default_routes(routes: &fes_sim::world::RouteTable) -> Vec<usize> {
+    (0..routes.count())
+        .filter(|&i| routes.trip(routes.from[i], routes.to[i], None) != Some(i))
+        .collect()
+}
+
 // Sent separately so map presentation never changes the saved scenario replay digest.
 pub fn geography(ctx: &SimContext) -> Value {
     use fes_sim::world::{NodeBanks, NodePorts, NodeSpecialties, NodeTable, RouteTable};
@@ -90,6 +97,7 @@ pub fn geography(ctx: &SimContext) -> Value {
     // Same directed edge order as views::map. Variable charges require a live trip quote.
     json!({"nodes":nodes,"goods":goods,"baseFees":routes.base_fee,"mines":mines,
         "reach":{"city":db.config.tile_city_range,"village":db.config.tile_village_range,"bySettlement":by_settlement},
+        "nonDefaultRoutes":non_default_routes(routes),
         "map_tiles":tiles,"route_tiles":route_tiles,
         "player_place":views::player_place(ctx),"seed":ctx.world.get::<fes_sim::SimClock>().seed.to_string()})
 }
@@ -421,11 +429,26 @@ mod tests {
     }
 
     #[test]
+    fn restoring_a_leg_uses_the_same_edge_as_travel() {
+        let routes = fes_sim::world::RouteTable {
+            from: vec![0, 0, 0],
+            to: vec![1, 1, 2],
+            terrain: vec![3, 0, 2],
+            out_start: vec![0, 3, 3],
+            out_count: vec![3, 0, 0],
+            route_index: vec![0, 1, 2],
+            ..Default::default()
+        };
+        assert_eq!(super::non_default_routes(&routes), vec![0]);
+    }
+
+    #[test]
     fn free_map_has_distinct_sites_and_directed_routes() -> Result<(), String> {
         let game = Game::new()?;
         let graph = super::geography(game.0.context());
         let graph_nodes = graph["nodes"].as_array().unwrap();
         assert_eq!(graph["seed"], "1");
+        assert_eq!(graph["nonDefaultRoutes"], json!([]));
         assert_eq!(graph_nodes.iter().filter(|n| n["parent"] == -1).count(), 2);
         let snapshot = game.view()?;
         let atlas = &snapshot["atlas"];

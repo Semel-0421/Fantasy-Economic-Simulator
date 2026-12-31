@@ -14,7 +14,9 @@
 
 ## Windows 실행
 
-승인된 45초 게임용 영상을 `Tools/opening/out/opening.webm`에 두거나 `FES_OPENING_WEBM`에 로컬 파일 경로를 지정한다. PATH에 FFmpeg를 추가하고 `Tools/opening/public/title`과 `Tools/opening/public/fonts/grenzegotisch`의 LFS 원본을 받는다. 화면 빌드가 영상을 복사하고 마지막 프레임을 추출한다. 소스 내보내기에 자막, 글꼴, 제목 그림이 포함된다. 영상은 따로 준비한다.
+승인된 `FES-opening-48s-R5.mp4`를 `Tools/opening/out/`에 두거나 `FES_OPENING_MP4`에 로컬 파일 경로를 지정한다. 전체 저장소에서 `Tools/opening/promo/README.ko.md`의 R5 제작 방법을 참고한다. Git LFS에서 메뉴 로고를 받고 PATH에 FFmpeg와 ffprobe를 추가한다. 빌드 시 1600×900 원본과 스테레오 음원을 그대로 복사한다. 깃펜과 글자, 제목이 나오기 전인 40.5초의 지도를 메뉴 배경으로 쓴다. 소스만 내보낸 경우 영상은 따로 준비한다.
+
+이전 45초 영상을 본 프로필에서도 R5를 한 번 재생한다. 동작 줄이기가 켜져 있으면 재생을 건너뛴다. Esc, Enter, 스페이스 또는 클릭으로 건너뛸 수 있다. 영문 문구와 움직이는 로고는 영상에 들어 있다. 한국어를 선택하면 아래에 한글 자막이 나온다.
 
 기본 경로에 영상이 없으면 개발 빌드는 경고 후 기존 시작 화면으로 미리보기를 제공한다. 명시한 경로에 영상이 없으면 빌드가 실패한다. 임시 Windows 프로필에서 내장 영상을 검사하려면 `node smoke.cjs <디버그 실행 파일> opening`을 실행한다. 이 검사에는 영상이 필요하다.
 

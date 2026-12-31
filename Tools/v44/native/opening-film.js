@@ -1,51 +1,19 @@
-// The film has no baked-in text. Its cue sheet uses the original 1600 × 900 stage at 60 fps.
-const cues=require('../../opening/blender/captions.json')
-const lines={ko:require('../../opening/blender/lines/ko.json'),en:require('../../opening/blender/lines/en.json')}
-const english=require('../../opening/blender/fonts.json').en
-const seen='v44-plan4-opening-seen'
-const titleText='Why Save the World When You Can Buy It? — A Fantasy Economic Sandbox'
+// R5 contains its own English lettering, animated title and soundtrack.
+const korean=require('../../opening/blender/lines/ko.json')
+const seen='v44-plan4-opening-r5-seen'
 
-function artwork(file,alt){
-  const img=new Image()
-  img.src='film/'+file+'.png'
-  img.alt=alt
-  return img
-}
-
-function caption(layer,cue,lang){
-  const box=document.createElement('div')
-  const [x,y,w,h]=cue.box
-  box.dataset.line=cue.id
-  box.style.cssText='left:'+x+'px;top:'+y+'px;width:'+w+'px;height:'+h+'px'
-  layer.append(box)
-  const line=lines[lang][cue.id]
-  if(lang==='en'&&english[cue.id].hand)box.append(artwork('end-en',line))
-  else{
-    const text=document.createElement('span')
-    text.textContent=line
-    box.append(text)
-    if(lang==='en'){
-      const {size,weight,colour,outline}=english[cue.id]
-      text.style.font=weight+' '+size+'px/1.25 OpeningEnglish'
-      text.style.color='rgb('+colour+')'
-      text.style.webkitTextStroke=2*outline.width+'px rgb('+outline.colour+')'
-    }
-    const fit=()=>{text.style.transform='scale('+Math.min(1,(w-8)/text.offsetWidth,(h-8)/text.offsetHeight)+')'}
-    fit()
-    document.fonts.ready.then(fit)
-  }
-  return frame=>{
-    if(cue.reveal==='fade')box.style.opacity=Math.max(0,Math.min(1,(frame-cue.from)/24,(cue.to-frame)/24))
-    else{
-      const fraction=Math.max(0,Math.min(1,(frame-cue.from)/(cue.revealUntil-cue.from)))
-      box.style.clipPath='inset(0 '+(100-100*fraction)+'% 0 0)'
-    }
-  }
+function subtitles(layer,video){
+  const caption=document.createElement('div')
+  caption.className='filmCaption'
+  layer.append(caption)
+  video.addEventListener('timeupdate',()=>{
+    const frame=Math.round(video.currentTime*60)
+    const text=frame>=2450?korean.end:frame>=60&&frame<210?korean.begin:''
+    if(caption.textContent!==text)caption.textContent=text
+  })
 }
 
 window.v44Opening=async function(root,stage){
-  const lang=window.english?'en':'ko'
-  const title=stage.querySelector('.title43')
   stage.querySelector('.welcome').classList.add('filmMenu')
   try{
     if(localStorage.getItem(seen)==='1')return
@@ -56,9 +24,7 @@ window.v44Opening=async function(root,stage){
   layer.id='openingFilm'
   const video=document.createElement('video')
   video.playsInline=true
-  const heading=title.cloneNode(true)
-  heading.replaceChildren(artwork('logo',titleText))
-  layer.append(video,heading)
+  layer.append(video)
   await new Promise(resolve=>{
     const keys=new AbortController()
     const swallow=e=>{e.preventDefault();e.stopImmediatePropagation()}
@@ -88,18 +54,8 @@ window.v44Opening=async function(root,stage){
     try{
       stage.hidden=true
       root.append(layer)
-      const draw=cues.map(cue=>caption(layer,cue,lang))
-      function tick(_,metadata){
-        if(keys.signal.aborted)return
-        const frame=Math.round((metadata?.mediaTime??video.currentTime)*60)
-        heading.hidden=frame<2610
-        for(const update of draw)update(frame)
-        if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(tick)
-        else requestAnimationFrame(tick)
-      }
-      // The film's own mix is independent of the game's music and effects settings.
-      video.src='film/opening.webm'
-      tick()
+      if(!window.english)subtitles(layer,video)
+      video.src='film/opening-r5.mp4'
       video.play().catch(()=>finish())
     }catch(error){
       console.error(error)

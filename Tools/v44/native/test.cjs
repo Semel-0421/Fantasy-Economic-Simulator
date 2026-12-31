@@ -5,28 +5,34 @@ const {pathToFileURL} = require('node:url')
 const {chromium} = require('playwright-core')
 const dir = path.join(__dirname, 'dist')
 // Check each local scene separately from the shared artwork count.
+const overlays=['parcel','saffra-tray','solith-case','river-barge','covered-cart','draft-walk','draft-rest',
+  'coastal-sail','merchant-sail','bow-foam'].map(name=>'assets/scenes/'+name+'.png')
 const localArt=[
   'bread-gate','wheel-shed','stone-quay','net-mending','flatbread-oven','shaded-pier','tidal-lane',
   'tyre-trough','saffra-beds','solith-hills','luneth-yard','mirel-shed','turning-clay','argen-yard',
   'woodland-lane','varn-pasture','mountain-fleece','argen-wedge','argen-slate','mythar-chest','coil-jars',
   'elowen-cove','dravine-light','solith-pass','keshite-cloth','salt-crock','iron-pass','pasture-loom',
-  'parcel'
-]
-  .map(name=>'assets/scenes/'+name+'.png')
+].map(name=>'assets/scenes/'+name+'.png').concat(overlays)
 for(const file of localArt){
   const png=fs.readFileSync(path.join(dir,file))
-  if(file.endsWith('/parcel.png'))assert.equal(png[25],6,'RGBA shop overlay')
+  if(overlays.includes(file))assert.equal(png[25],6,'RGBA overlay '+file)
   else{
     const width=png.readUInt32BE(16),height=png.readUInt32BE(20)
     assert.ok(width>=1600 && height>=900 && Math.abs(width/height-16/9)<0.01,file)
   }
 }
+for(const scene of ['trade-road','stone-trail','river-bank','open-sea']){
+  const file='assets/scenes/'+scene+'.webp'
+  const art=fs.readFileSync(path.join(dir,file))
+  assert.equal(art.toString('ascii',12,16),'VP8L',file)
+  assert.ok(art.equals(fs.readFileSync(path.join(__dirname,'..',file))),file)
+}
 const files = fs.readdirSync(dir, {recursive:true}).map(f => f.replaceAll('\\','/')).filter(f=>!localArt.includes(f))
 assert(!files.some(f=>/\.wasm$|engine43|legacy|\.csv$|\.ron$|\.cjs$/.test(f)))
 assert.equal(files.filter(f=>f.endsWith('.png')&&!f.startsWith('advisors/')&&!f.startsWith('locals/')&&!f.startsWith('film/')).length,379)
 assert(files.includes('assets/ui/research-house.png'))
-if(files.includes('film/opening.webm'))assert.deepEqual(files.filter(f=>f.startsWith('film/')&&f.endsWith('.png')).sort(),
-  ['film/end-en.png','film/last.png','film/logo-edge.png','film/logo.png'])
+assert.deepEqual(files.filter(f=>f.startsWith('film/')).sort(),files.includes('opening-film.js')?
+  ['film/logo-edge.png','film/map.png','film/opening-r5.mp4']:['film/logo-edge.png'])
 for(const scene of ['meadow','forest','highland','coast','post','exchange','auction']){
   const png=fs.readFileSync(path.join(dir,'assets/scenes/'+scene+'-pixel.png'))
   assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1672,941],scene)

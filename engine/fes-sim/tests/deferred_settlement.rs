@@ -141,13 +141,12 @@ fn foreign_bank_sale_reports_the_actual_fund_or_wallet_credit() {
         assert!(sale.coins > 0);
         assert_eq!(sale.account, Account::Player(far));
         let wallet = preview.purse.coins[far as usize] - before;
-        if price == Fx::ONE_RAW {
-            assert_eq!(sale.fund, Some((postal, sale.coins, sale.coins)));
-            assert_eq!(wallet, 0);
+        let expected = if price == Fx::ONE_RAW {
+            (Some((postal, sale.coins, sale.coins)), 0)
         } else {
-            assert_eq!(sale.fund, None);
-            assert_eq!(wallet, sale.coins);
-        }
+            (None, sale.coins)
+        };
+        assert_eq!((sale.fund, wallet), expected);
         assert_eq!(sim.world().get::<PlayerState>().coins[far as usize], before);
         let held = |sim: &fes_sim::Simulation| {
             sim.world()

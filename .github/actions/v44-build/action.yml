@@ -1,9 +1,5 @@
 name: V44 screens
 description: Fetch the art and the opening film, then build the screens that the desktop shell embeds.
-inputs:
-  token:
-    description: Token that can read the draft release
-    required: true
 runs:
   using: composite
   steps:
@@ -20,13 +16,15 @@ runs:
       run: git lfs pull --include="Tools/v44/**,Tools/opening/public/**"
     - shell: bash
       run: command -v ffmpeg || choco install ffmpeg --no-progress -y
+    - uses: actions/cache/restore@v4
+      with:
+        path: Tools/opening/out/opening.webm
+        key: opening-${{ github.sha }}
+        enableCrossOsArchive: true
+        fail-on-cache-miss: true
     - shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.token }}
+      working-directory: Tools/v44/native
       run: |
-        # Without the film the screens build with a warning; package.ps1 refuses to package them.
-        gh release download "${GITHUB_REF_NAME#release/}" --repo "$GITHUB_REPOSITORY" --pattern opening.webm --dir Tools/opening/out ||
-          echo "::warning::The draft release has no opening.webm"
-        cd Tools/v44/native
         npm ci --no-audit --no-fund
         npm run build
+        test -s dist/film/opening.webm

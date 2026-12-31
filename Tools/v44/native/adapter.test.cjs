@@ -68,6 +68,8 @@ test('a shared code names what is really missing',()=>{
   assert.match(reasonText({code:'cart_full'},'previewBusiness',{to_warehouse:true}),/^창고/)
   assert.match(reasonText({code:'cart_full'},'previewBusiness',{to_warehouse:false}),/^수레/)
   assert.match(reasonText({code:'no_funds',text:'You do not hold that many shares.'}),/은행주/)
+  assert.match(reasonText({code:'no_funds',text:'You do not hold that many shares.'},'previewCounter',{op:'SellCompanyShare'}),/상회/)
+  assert.match(reasonText({code:'other',text:'No more of this good can stand here.'},'previewShow'),/전시/)
   assert.match(reasonText({code:'no_funds',text:'You do not hold that many units.'}),/좌수/)
   assert.match(reasonText({code:'no_funds',text:'Not enough cash.'}),/자금/)
 })
@@ -135,7 +137,7 @@ test('sale recovery looks up a receipt after a lost acknowledgement',async()=>{
   assert.equal((await port.rpc('sell')).week,3)
   assert.deepEqual(seen,['hello','sell','lastReply'])
 })
-for(const op of ['wait','cancelPurchase','travel','take','advance','business','counter','storyStart','storyResume','contract']){
+for(const op of ['wait','cancelPurchase','travel','take','advance','business','counter','show','storyStart','storyResume','contract']){
   test(op+' never replays a lost response',async()=>{
     const calls=[]
     const port=context.desktopAdapter(async (_, {req})=>{

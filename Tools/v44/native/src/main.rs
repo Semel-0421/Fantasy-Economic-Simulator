@@ -6,8 +6,11 @@ mod bridge_tests;
 mod business;
 #[cfg(test)]
 mod campaigns;
+mod civic;
+mod community;
 mod counter;
 mod crops;
+mod equities;
 mod holdings;
 mod immediate;
 mod insights;

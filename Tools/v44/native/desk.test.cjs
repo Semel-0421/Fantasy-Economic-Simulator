@@ -13,7 +13,7 @@ async function test(){
     await page.setContent(shell.slice(shell.indexOf('<main>'),shell.indexOf('</main>')+7))
     for (const [,file] of shell.matchAll(/href="([\w.-]+\.css)"/g))
       await page.addStyleTag({path:path.join(__dirname,'..',file)})
-    for(const file of ['desk.css','atlas7.css','story.css','insights.css','research.css','preferences.css','stalls.css'])await page.addStyleTag({path:path.join(__dirname,file)})
+    for(const file of ['desk.css','atlas7.css','story.css','insights.css','research.css','community.css','preferences.css','stalls.css'])await page.addStyleTag({path:path.join(__dirname,file)})
     await page.evaluate(()=>document.fonts.ready)
     const drawn=new Set()
     const checkLayout = async()=>{
@@ -129,6 +129,7 @@ async function test(){
     for(const file of ['money.js','portraits.js','preferences.js','story.js','insights.js','counter.js','listing.js','places.js','neighbours.js','shop-talk.js','stalls.js']) await page.addScriptTag({path:path.join(__dirname,file)})
     await page.addScriptTag({path:path.join(__dirname,'company.js')})
     await page.addScriptTag({path:path.join(__dirname,'research.js')})
+    await page.addScriptTag({path:path.join(__dirname,'community.js')})
     await page.addScriptTag({path:path.join(__dirname,'journey.js')})
     await page.addScriptTag({path:path.join(__dirname,'atlas.js')})
     await page.addScriptTag({path:path.join(__dirname,'moments.js')})

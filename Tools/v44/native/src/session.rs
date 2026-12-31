@@ -258,6 +258,7 @@ impl Session {
                 | "advance"
                 | "take"
                 | "business"
+                | "show"
                 | "counter"
                 | "storyStart"
                 | "storyResume"
@@ -432,6 +433,13 @@ impl Session {
                     .map_err(|_| "계약을 수락할 수 없습니다.")?;
                 Ok(json!({"action":"contract","contract":id}))
             }
+            "previewShow" | "show" => {
+                if game.0.is_scenario() {
+                    return Err("시나리오에서는 전시할 수 없습니다.".into());
+                }
+                Self::require_settlement(game)?;
+                crate::civic::operate(&mut game.0, &r.payload, r.op == "show")
+            }
             "previewTravel"
             | "travel"
             | "wait"
@@ -563,6 +571,16 @@ impl Session {
                     return read(game.0.context());
                 }
                 return read(snap.game()?.0.context());
+            }
+            "community" => {
+                let snap = active()?;
+                if !snap.view["story"].is_null() {
+                    return Err("자유 모드에서 지역 현황을 확인하세요.".into());
+                }
+                if let Some(game) = &self.live {
+                    return Ok(crate::community::community(&game.0));
+                }
+                return Ok(crate::community::community(&snap.game()?.0));
             }
             "securities" => {
                 let snap = active()?;
@@ -874,6 +892,33 @@ mod research_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn community_and_equity_reads_leave_the_current_turn_untouched() {
+        use super::era_tests::request;
+        let path = tempfile::tempdir().unwrap();
+        let mut s = Session::new(path.path().join("free.slot"));
+        let start = request(&mut s, "start", json!({}));
+        let version = s.version;
+        let register = request(&mut s, "community", json!({}));
+        assert_eq!(register["settlement"]["node"], start["node"]);
+        assert!(register["houses"].is_array() && register["groups"].is_array());
+        assert!(register["works"]["sites"].is_array());
+        assert_eq!(register["works"]["show"]["place"], start["node"]);
+        let stocks = request(&mut s, "securities", json!({}));
+        assert!(stocks["companies"].is_array() && stocks["markets"].is_array());
+        for op in ["previewShow", "show"] {
+            let bad = Request {
+                session: Some(s.key.clone()),
+                version,
+                id: s.last + 1,
+                op: op.to_owned(),
+                payload: json!({"kind":"ShowGoods","good":0,"quantity":0}),
+            };
+            assert_eq!(s.handle(bad)["ok"], false);
+        }
+        assert_eq!(s.version, version);
+        assert_eq!(request(&mut s, "view", json!({})), start);
+    }
     #[test]
     fn story_greeting_requires_local_visit_and_logs_only_once() {
         let key = STORY_VILLAGES[0];
@@ -1260,6 +1305,7 @@ mod tests {
                     && map.node_key[row["tile"].as_u64().unwrap() as usize].is_none()
             })
             .expect("a reachable road tile without a settlement");
+        assert_eq!(row["makers"], json!(0));
         let place = &loaded["journey"]["place"];
         assert_eq!(place["queuedSteps"], json!([]));
         assert_eq!(place["queuedLeftPermille"], place["leftPermille"]);

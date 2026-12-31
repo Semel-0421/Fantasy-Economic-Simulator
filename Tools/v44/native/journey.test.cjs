@@ -4,7 +4,7 @@ const fs=require('node:fs'),vm=require('node:vm')
 
 function setup(overrides={}){
   let offers=[]
-  const listing={html(rows){offers=rows;return rows.map(r=>r.city).join('')},chosen(){return offers[0]},bind(){}}
+  const listing={html(rows){offers=rows;return rows.map(r=>r.city).join('')},chosen(){return offers[0]},bind(){},reset(){}}
   const createJourney=vm.runInNewContext(fs.readFileSync(require.resolve('./journey.js'),'utf8')+'\ncreateJourney',{
     window:{v44Money:require('./money.js')},createListing:()=>listing
   })
@@ -38,6 +38,27 @@ test('request terms keep the goods icon and distinguish building sites from town
   }
 })
 
+test('the board reads locked orders on the road and a guild filter can select guild zero',()=>{
+  const {trips,stage}=setup()
+  const local={id:1,city:'Nearby',node:0,turnsAway:1,reward:10,deadline:9,good:1,guild:1}
+  const locked={...local,id:2,city:'Far Market',guild:0,turnsAway:6,refusal:'The request is too far away.'}
+  const view={node:0,week:5,atlas:{routes:[]},board:{onTheRoad:false,requests:[local],elsewhere:[locked]}}
+  trips.board(view)
+  assert.match(stage.innerHTML,/NearbyFar Market/)
+  assert.match(stage.innerHTML,/previewTake/)
+  trips.reset(0)
+  trips.board(view)
+  assert.match(stage.innerHTML,/boardClearGuild/)
+  assert.match(stage.innerHTML,/Far Market.*6주.*너무 멉니다/s)
+  assert.doesNotMatch(stage.innerHTML,/Nearby|previewTake/)
+  assert.equal(trips.payload(),null)
+  trips.reset()
+  trips.board({...view,board:{onTheRoad:true,requests:[],elsewhere:[{...locked,turnsAway:-1,refusal:'No way leads to the request.'}]}})
+  assert.match(stage.innerHTML,/Far Market.*이동 중에는 수락할 수 없습니다/s)
+  assert.doesNotMatch(stage.innerHTML,/-1주|previewTake/)
+  assert.equal(trips.payload(),null)
+})
+
 test('an itinerary announces arrival once and keeps the destination and contract result',()=>{
   const {trips}=setup()
   const v={atlas:{nodes:[{id:1,name:'Ashford'}]}}
@@ -64,6 +85,10 @@ test('overland totals include insurance and tolls only in the currency charged',
   assert.equal(bill.paid,'A 2 골드 14 실버 / B 35 실버')
   assert.equal(bill.tolls,'A 10 실버 / B 35 실버')
   assert.equal(trips.charges({},{...row,insurance:undefined,tolls:[]}).paid,'A 1 골드 95 실버')
+  const named={...row,makers:'17',insurer:0}
+  assert.equal(trips.charges({},named).fare,221n)
+  assert.equal(trips.charges({},named).paid,'A 2 골드 31 실버 / B 35 실버')
+  assert.match(trips.makerFees(named),/생산자 몫 17 실버.*길드 #0/s)
   assert.equal(trips.chance(1),'0.002%')
   assert.equal(trips.chance(0),'0%')
 })
@@ -79,7 +104,7 @@ test('walk quotes preserve the destination on repricing and separate currencies'
   let dialog
   const confirm=(heading,body)=>{dialog=body}
   const route={tile:19,way:[14,19],timePermille:625,leftPermille:0,danger:8192,baseFee:'125',carriage:'50',
-    guards:'20',currency:0,tolls:[{currency:0,coins:'10'},{currency:1,coins:'35'}]}
+    guards:'20',makers:'17',currency:0,tolls:[{currency:0,coins:'10'},{currency:1,coins:'35'}]}
   const other={...route,tile:15,way:[15],tolls:[],danger:1,leftPermille:375}
   const order={tile:19,guards:true,available:[other,route]}
   trips.walk(view,order,confirm)
@@ -89,8 +114,8 @@ test('walk quotes preserve the destination on repricing and separate currencies'
   const output=fields.walkPreview.innerHTML
   assert.match(output,/9 → 14 → 19/)
   assert.match(output,/62\.5%.*0%.*12\.5%/s)
-  assert.match(output,/지불 합계.*A 2 골드 5 실버.*B 35 실버/s)
-  assert.doesNotMatch(output,/2 골드 40 실버/)
+  assert.match(output,/생산자 몫.*17 실버.*지불 합계.*A 2 골드 22 실버.*B 35 실버/s)
+  assert.doesNotMatch(output,/2 골드 57 실버/)
   fields.walkTile.value='0'
   fields.walkTile.onchange()
   assert.equal(order.tile,15)

@@ -49,13 +49,13 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
     text:q=>label(q)+' · '+atlas.place(q.city)+(Number.isSafeInteger(q.guild)&&q.guild>=0?' · '+guild(q.guild):''),empty:()=>'현재 조회할 수 있는 의뢰가 없습니다.',
     columns:[['상품',q=>label(q).split(' · ')[0]],['잔여량',q=>q.open],['개당 보수',q=>q.reward],['기한',q=>q.deadline]],
     row:(q,on)=>`<button class="columns" id="rq${q.id}" data-request="${q.id}" aria-pressed="${on}">
-      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${window.v44Money.columns(q.reward)}</span><span>${q.deadline}주차${q.locked?`<small>${words('열람만','Read only')}</small>`:late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
+      <span>${label(q)}<small>${atlas.place(q.city)}</small></span><span>${number(q.open)}</span><span>${window.v44Money.columns(q.reward)}</span><span>${q.deadline}주차${!canTake(q)?`<small>${words('열람만','Read only')}</small>`:late(shown,q,weeks)?'<small class="urgent">기한 부족</small>':''}</span></button>`})
   function board(v,focus){
     const {lot}=v.board
     shown=v
     weeks=earliest(v)
     const moving=!inSettlement(v)
-    const available=moving?[]:[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
+    const available=[...v.board.requests].sort((a,b)=>late(v,a,weeks)-late(v,b,weeks))
     const locked=(v.board.elsewhere??[]).map(row=>({...row,locked:true}))
     const list=requests.html([...available,...locked].filter(row=>guildFilter===null || row.guild===guildFilter))
     const terms=()=>{
@@ -63,7 +63,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
       const details=r?`<h3>${goodsIcon?.(r)??''}${label(r)} · ${words('의뢰','Request')} ${r.id}</h3><dl>
         ${line(words('의뢰인','Posted by'),(window.english?['Facility','Settlement','Building site']:['시설','정착지','건설 현장'])[r.posterKind]??words('미확인','Unknown'))}
         ${line(words('납품처','Delivery'),atlas.place(r.city))}
-        ${line(words('거리','Distance'),r.turnsAway<0?words('경로 없음','No route'):words(r.turnsAway+'주',r.turnsAway+' weeks'))}
+        ${line(words('거리','Distance'),r.turnsAway<0?words('경로 없음','No route'):words(r.turnsAway+'주',r.turnsAway+(r.turnsAway===1?' week':' weeks')))}
         ${line(words('최소 등급','Minimum grade'),grade()[r.minGrade]??words('미확인','Unknown'))}
         ${Number.isSafeInteger(r.guild)&&r.guild>=0?line(words('접수 길드','Receiving guild'),guild(r.guild)):''}
         ${line(words('개당 보수','Reward per unit'),money(r.reward))}${line(words('기한','Deadline'),words(r.deadline+'주차','Week '+r.deadline))}</dl>`:''
@@ -74,7 +74,7 @@ function createJourney({stage,atlas,button,icon,goodsIcon,label,number,byId}){
       ${details}${status}${r?.locked?`<p role="status">${refusal(r.refusal)}</p>`:''}
       ${!lot&&!moving&&!r?`<p>${words('조회할 의뢰를 선택하세요.','Choose a request to see its terms.')}</p>`:''}
       ${canTake(r)?`${deadline(v,r)}<p class="pledge">수락하면 한 주가 흐릅니다. 미리보기에서 보증금을 확인하세요.</p><form><label for="qty">수량</label><input id="qty" inputmode="numeric" pattern="[1-9][0-9]*" required value="1" maxlength="19">${button('previewTake','미리보기')}</form>`:''}
-      <hr>${r||lot?button('destination','납품처 지도'):''}`
+      <hr>${r||lot?button('destination',lot?words('계약 납품처 지도','Map contract destination'):'납품처 지도'):''}`
     }
     stage.innerHTML=`<section class="paper listings"><h2>${icon('ledger')} 납품 의뢰</h2>
       ${guildFilter!==null?`<p>${guild(guildFilter)} ${button('boardClearGuild',words('모든 의뢰 보기','Show all requests'))}</p>`:''}
